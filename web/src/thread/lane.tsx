@@ -1,0 +1,172 @@
+import { CircleStop, TriangleAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { Member } from "@/api/types";
+import { cn } from "@/lib/cn";
+import { moment } from "@/lib/time";
+import { useData } from "@/state/data";
+import { Actions, whatOf } from "@/thread/actions";
+import { AskCard } from "@/thread/ask-card";
+import { Markdown } from "@/thread/markdown";
+import { MemberName, usePeople } from "@/thread/people";
+import { type AskDone, type Lane, type LaneItem, laneItems, type Round, type Thread } from "@/thread/rounds";
+import { text } from "@/text";
+
+interface LaneViewProps {
+  lane: Lane;
+  round: Round;
+  thread: Thread;
+  answers: ReadonlyMap<string, AskDone>;
+  now: number;
+  /** The only member of the chat: nothing to tell it apart from, so its answer lies on the page without a frame. */
+  alone: boolean;
+}
+
+/**
+ * One member's side of a round. Its name stays in sight while the answer is read, so on a phone, where answers go one
+ * under another, it is always clear whose words these are.
+ */
+export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewProps) {
+  const { member, name } = usePeople();
+  const { memberId, events } = lane;
+  const status = laneStatus(member(memberId), lane, round, thread);
+  const last = events.at(-1);
+  return (
+    <article
+      aria-label={text.chat.answerOf(name(memberId))}
+      className={cn("flex min-w-0 flex-col", !alone && "overflow-clip rounded-xl border bg-card")}
+    >
+      <header
+        className={cn(
+          "flex items-center gap-3 px-3.5 md:px-4",
+          alone ? "pt-1" : "sticky top-0 z-10 h-control border-b bg-card",
+        )}
+      >
+        <h2 className="min-w-0">
+          <MemberName id={memberId} busy={status === "busy" && member(memberId)?.state !== "waiting"} />
+        </h2>
+        {last && status !== "busy" ? (
+          <time dateTime={last.at} className="ms-auto shrink-0 text-small text-muted-foreground tabular-nums">
+            {moment(last.at, now)}
+          </time>
+        ) : null}
+      </header>
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
+        {laneItems(events, answers).map((item) => (
+          <Item key={keyOf(item)} item={item} />
+        ))}
+        {status === "busy" ? <Now member={member(memberId)!} /> : null}
+        {status in quietWords ? (
+          <p className="text-small text-muted-foreground">{quietWords[status as keyof typeof quietWords]}</p>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+type Status = "busy" | "queued" | "sent" | "nothing" | "over";
+
+const quietWords = {
+  queued: text.member.queued,
+  sent: text.member.sent,
+  nothing: text.member.noAnswer,
+};
+
+function laneStatus(member: Member | undefined, { memberId, events }: Lane, round: Round, thread: Thread): Status {
+  const isHere = thread.at[memberId] === round;
+  if (member && member.state !== "idle") {
+    if (isHere) return "busy";
+    if (thread.queue[memberId]?.includes(round)) return "queued";
+  }
+  if (events.length > 0) return "over";
+  return member && isHere ? "sent" : "nothing";
+}
+
+const keyOf = (item: LaneItem) => (item.type === "actions" ? item.key : `event-${item.event.seq}`);
+
+function Item({ item }: { item: LaneItem }) {
+  // A line that can be pressed is taller than its words. Without this it would tear the text apart.
+  const overlap = item.type === "actions" ? "-my-1.5" : undefined;
+  return (
+    <div data-anchor={keyOf(item)} className={overlap}>
+      {contentOf(item)}
+    </div>
+  );
+}
+
+function contentOf(item: LaneItem) {
+  switch (item.type) {
+    case "answer":
+      return <Markdown source={item.event.body.text} />;
+    case "actions":
+      return <Actions {...item} />;
+    case "ask":
+      return <AskCard event={item.event} done={item.done} />;
+    case "note":
+      return <p className="text-small text-muted-foreground wrap-anywhere">{item.event.body.text}</p>;
+    case "turn":
+      return <TurnEnd {...item.event.body} />;
+  }
+}
+
+/** A turn that ended well needs no words. */
+function TurnEnd({ status, problem }: { status: "done" | "stopped" | "failed"; problem?: string }) {
+  if (status === "stopped") {
+    return (
+      <p className="flex items-center gap-2 text-small text-muted-foreground">
+        <CircleStop className="size-4 shrink-0" />
+        {text.member.stopped}
+      </p>
+    );
+  }
+  return (
+    <p className="flex items-start gap-2 rounded-lg bg-danger-tint px-3 py-2 text-small text-danger">
+      <TriangleAlert className="mt-px size-4 shrink-0" />
+      <span className="min-w-0 wrap-anywhere">
+        {problem ? text.member.failedBecause(problem) : text.member.failed}
+      </span>
+    </p>
+  );
+}
+
+/** What is being written, and under it one line about what is going on. The line never leaves, so nothing jumps. */
+function Now({ member }: { member: Member }) {
+  const live = useData((data) => data.live[member.id]);
+  if (member.state === "waiting") return null;
+  const idle = member.state === "starting" ? text.member.starting : text.member.thinking;
+  const doing = live?.tool
+    ? whatOf({ tool: live.tool.name, title: live.tool.title })
+    : live?.text
+      ? text.member.writing
+      : idle;
+  return (
+    <>
+      {/* The key begins every block anew: the last words of the finished one must not stay for a moment */}
+      {live?.text ? <LiveText key={live.block} source={live.text} /> : null}
+      <p className="-my-1.5 flex min-h-control items-center gap-2 text-small text-muted-foreground">
+        <span className="flex size-4 shrink-0 items-center justify-center">
+          <span className="size-1.5 animate-breathe rounded-full bg-current" />
+        </span>
+        <span className="min-w-0 truncate">{doing}</span>
+      </p>
+    </>
+  );
+}
+
+/** The whole text is parsed again each time, and a long one takes a phone longer than a frame. */
+const REDRAW = 100;
+
+function LiveText({ source }: { source: string }) {
+  const [shown, setShown] = useState(source);
+  const drawn = useRef(performance.now());
+  useEffect(() => {
+    const timer = setTimeout(
+      () => {
+        drawn.current = performance.now();
+        setShown(source);
+      },
+      Math.max(0, drawn.current + REDRAW - performance.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [source]);
+  return <Markdown source={shown} />;
+}

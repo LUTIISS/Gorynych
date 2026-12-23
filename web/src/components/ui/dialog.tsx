@@ -1,0 +1,147 @@
+import { X } from "lucide-react";
+import { AlertDialog, Dialog as Radix } from "radix-ui";
+import { type ReactNode, useState } from "react";
+import { problemText } from "@/api/request";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
+import { currentOpener } from "@/lib/opener";
+import { text } from "@/text";
+
+/** Covers only what is visible above the keyboard, so a dialog with a field never hides behind it. */
+const veil = cn(
+  "fixed inset-x-0 top-app-top flex h-app items-end justify-center bg-veil pt-10 md:items-center md:p-6",
+  "data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out",
+);
+
+/** On a phone it comes from below, where the thumb is. On a larger screen it stands in the middle. */
+const panel = cn(
+  "flex max-h-full w-full min-w-0 flex-col border-t bg-card text-body shadow-soft outline-none",
+  "rounded-t-2xl pb-safe-bottom keyboard:pb-0 md:rounded-2xl md:border md:pb-0",
+  "data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out",
+);
+
+/** Radix returns focus only to its own trigger, and dialogs here are opened by the address. */
+function useFocusReturn() {
+  const [opener] = useState(currentOpener);
+  return (event: Event) => {
+    event.preventDefault();
+    opener?.focus();
+  };
+}
+
+/** Otherwise the first thing in focus would be the button that closes what has just been opened. */
+function focusItself(event: Event) {
+  event.preventDefault();
+  if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
+}
+
+interface DialogProps {
+  open: boolean;
+  onClose(): void;
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+  /** Stays in place while the rest scrolls. */
+  footer?: ReactNode;
+  roomy?: boolean;
+}
+
+export function Dialog({ open, onClose, ...content }: DialogProps) {
+  return (
+    <Radix.Root open={open} onOpenChange={(next) => !next && onClose()}>
+      <Radix.Portal>
+        <Radix.Overlay className={veil}>
+          <DialogContent {...content} />
+        </Radix.Overlay>
+      </Radix.Portal>
+    </Radix.Root>
+  );
+}
+
+function DialogContent({ title, description, children, footer, roomy }: Omit<DialogProps, "open" | "onClose">) {
+  const returnFocus = useFocusReturn();
+  return (
+    <Radix.Content
+      className={cn(panel, roomy ? "md:max-w-drawer" : "md:max-w-dialog")}
+      onOpenAutoFocus={focusItself}
+      onCloseAutoFocus={returnFocus}
+      {...(description ? {} : { "aria-describedby": undefined })}
+    >
+      <div className="flex items-center gap-2 ps-5 pe-2.5 pt-2.5 pb-1">
+        <Radix.Title className="min-w-0 flex-1 truncate text-title font-semibold">{title}</Radix.Title>
+        <Radix.Close asChild>
+          <Button variant="ghost" size="icon" aria-label={text.common.close}>
+            <X />
+          </Button>
+        </Radix.Close>
+      </div>
+      <div className="scroller min-h-0 flex-1 px-5 pt-1 pb-5">
+        {description ? (
+          <Radix.Description className="mb-4 text-soft-foreground">{description}</Radix.Description>
+        ) : null}
+        {children}
+      </div>
+      {footer ? <div className="border-t px-5 py-3">{footer}</div> : null}
+    </Radix.Content>
+  );
+}
+
+interface ConfirmProps {
+  open: boolean;
+  onClose(): void;
+  title: string;
+  text: string;
+  action: string;
+  /** The dialog closes when it is done and shows the problem when it is not. */
+  onConfirm(): Promise<unknown>;
+}
+
+export function Confirm({ open, onClose, ...content }: ConfirmProps) {
+  return (
+    <AlertDialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className={veil}>
+          <ConfirmContent onClose={onClose} {...content} />
+        </AlertDialog.Overlay>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}
+
+function ConfirmContent({ onClose, title, text: words, action, onConfirm }: Omit<ConfirmProps, "open">) {
+  const returnFocus = useFocusReturn();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+
+  const confirm = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await onConfirm();
+      onClose();
+    } catch (error) {
+      setProblem(problemText(error));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AlertDialog.Content className={cn(panel, "p-5 md:max-w-dialog md:pb-5")} onCloseAutoFocus={returnFocus}>
+      <AlertDialog.Title className="text-title font-semibold wrap-anywhere">{title}</AlertDialog.Title>
+      <AlertDialog.Description className="mt-1.5 text-soft-foreground">{words}</AlertDialog.Description>
+      {problem ? (
+        <p role="alert" className="mt-3 text-small text-danger">
+          {problem}
+        </p>
+      ) : null}
+      <div className="mt-5 grid grid-cols-2 gap-2 max-md:pb-5 md:flex md:justify-end">
+        <AlertDialog.Cancel asChild>
+          <Button>{text.common.cancel}</Button>
+        </AlertDialog.Cancel>
+        <Button variant="danger" onClick={confirm} disabled={busy}>
+          {action}
+        </Button>
+      </div>
+    </AlertDialog.Content>
+  );
+}

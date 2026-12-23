@@ -1,0 +1,204 @@
+import { type Page, type TestInfo, test as base } from "@playwright/test";
+import { MockCore } from "../mock/core.ts";
+import { bigDiff, world } from "../mock/world.ts";
+import { expect, test } from "./setup.ts";
+
+// Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at.
+
+interface Scene {
+  name: string;
+  path: string;
+  /** Brings the page into the state worth a picture. */
+  act?(page: Page, core: MockCore): Promise<void>;
+  only?: "phone";
+}
+
+const partOfClaude = `Начал с того, как Safari считает размер. Вижу две вещи:
+
+1. \`LimitsTabs\` измеряет вкладку один раз, при открытии страницы.
+2. Прокрутка на iPad меняет высоту окна, и число устаревает.
+
+Проверяю второе на`;
+const partOfCodex = `Согласен с Claude про измерение, но причина глубже: список вкладок не задаёт \`position\`, поэтому слой отсчитывает высоту от страницы.
+
+\`\`\`css
+.tabs {
+  position: relative;
+}
+\`\`\`
+
+Этого хватает, чтобы`;
+
+const scenes: Scene[] = [
+  { name: "chats", path: "/", only: "phone" },
+  { name: "chat", path: "/chat/safari" },
+  {
+    name: "chat-top",
+    path: "/chat/safari",
+    act: async (page) => {
+      await page.getByText("Посмотри на снимок").scrollIntoViewIfNeeded();
+      await page.evaluate(() => {
+        const view = document.querySelector("[data-anchor]")?.closest(".scroller");
+        if (view) view.scrollTop = 0;
+      });
+    },
+  },
+  {
+    name: "chat-live",
+    path: "/chat/safari",
+    act: async (page, core) => {
+      const box = page.getByRole("textbox", { name: "Сообщение" });
+      await box.fill("А почему это видно только на iPad?");
+      await page.getByRole("button", { name: "Отправить", exact: true }).click();
+      await expect.poll(() => core.member(core.actor("safari", 1).id).state).toBe("working");
+      const claude = core.actor("safari", 0);
+      const codex = core.actor("safari", 1);
+      claude.tool("Чтение", "src/limits-tabs.tsx");
+      claude.tool("Правка", "src/limits-tabs.tsx", { detail: bigDiff });
+      claude.tool("Команда", "pnpm test limits");
+      claude.write(partOfClaude);
+      codex.tool("Поиск", "position: relative");
+      codex.write(partOfCodex);
+      codex.startTool({ id: "now", name: "Команда", title: "pnpm exec playwright test tabs --project=webkit" });
+      await expect(page.getByText("Этого хватает")).toBeVisible();
+    },
+  },
+  {
+    name: "chat-three",
+    path: "/chat/cases",
+    act: async (page, core) => {
+      await page.getByRole("textbox", { name: "Сообщение" }).fill("Сравните тексты и выберите лучший для каждого кейса.");
+      await page.getByRole("button", { name: "Отправить", exact: true }).click();
+      const words = "Лучше читается первый вариант: сразу понятно, что изменилось для людей.\n\n- начинается с результата;\n- одна мысль в абзаце.";
+      await expect.poll(() => core.member(core.actor("cases", 2).id).state).toBe("working");
+      core.actor("cases", 0).write(words);
+      core.actor("cases", 1).say("Согласен, но первый абзац я бы сократил. Правлю:");
+      core.actor("cases", 1).ask({
+        tool: "Правка",
+        title: "content/cases/first.md",
+        detail: "content/cases/first.md\n\n- Мы сделали редизайн.\n+ После редизайна заявок стало вдвое больше.",
+      });
+      core.actor("cases", 2).startTool({ id: "1", name: "Чтение", title: "content/cases/second.md" });
+      await expect(page.getByText("Чтение content/cases/second.md")).toBeAttached();
+    },
+  },
+  {
+    name: "connection-lost",
+    path: "/chat/safari",
+    act: async (page, core) => {
+      await core.stop();
+      await expect(page.getByText("Нет связи с Mac, переподключаюсь")).toBeVisible();
+    },
+  },
+  { name: "ask", path: "/chat/order" },
+  {
+    name: "question",
+    path: "/chat/order",
+    act: async (page, core) => {
+      const codex = core.actor("order", 1);
+      codex.finish("stopped");
+      core.actor("order", 0).ask({
+        tool: "Вопрос",
+        title: "Вопрос",
+        questions: [
+          {
+            id: "0",
+            question: "Как показывать аккаунты без лимитов?",
+            many: false,
+            options: [
+              { label: "В конце списка", description: "Видны всегда, вместо процента прочерк" },
+              { label: "Не показывать", description: "Панель короче, но аккаунт как будто пропал" },
+            ],
+          },
+        ],
+      });
+      await expect(page.getByRole("group", { name: "Как показывать аккаунты" })).toBeVisible();
+    },
+  },
+  { name: "new-chat", path: "/new" },
+  { name: "accounts", path: "/accounts" },
+  {
+    name: "sign-in",
+    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    act: async (page, core) => {
+      await expect.poll(() => core.logins.length).toBe(1);
+      core.setLogin(core.logins[0]!.id, { step: "show_code", url: "https://auth.openai.com/device", userCode: "QK7D-M2WX" });
+      await expect(page.getByText("QK7D-M2WX")).toBeVisible();
+    },
+  },
+  { name: "projects", path: "/projects" },
+  {
+    name: "folders",
+    path: "/projects?open=folders",
+    act: async (page) => {
+      await page.getByRole("button", { name: "Открыть папку Projects" }).click();
+      await expect(page.getByText("recipes")).toBeVisible();
+    },
+  },
+  { name: "folders-home", path: "/projects?open=folders" },
+  { name: "devices", path: "/devices" },
+  { name: "device-link", path: "/devices?open=device-link" },
+  {
+    name: "device-link-here",
+    path: "/devices",
+    act: async (page, core) => {
+      core.address = "http://localhost:8800";
+      await page.getByRole("button", { name: "Подключить устройство" }).click();
+      await expect(page.getByText("Пока подключить можно только")).toBeVisible();
+    },
+  },
+  { name: "settings", path: "/chat/safari?open=settings" },
+];
+
+const sizes = {
+  "shots-wide": [{ device: "desktop", width: 1440, height: 900 }],
+  "shots-touch": [
+    { device: "iphone", width: 393, height: 852 },
+    { device: "ipad", width: 834, height: 1194 },
+  ],
+} as const;
+
+for (const scheme of ["dark", "light"] as const) {
+  for (const project of Object.keys(sizes) as (keyof typeof sizes)[]) {
+    for (const { device, width, height } of sizes[project]) {
+      const only = (info: TestInfo) => test.skip(info.project.name !== project, "another camera takes this one");
+      const shoot = (page: Page, name: string) =>
+        page.screenshot({ path: `shots/${device}-${name}-${scheme}.png` });
+
+      for (const scene of scenes) {
+        if (scene.only === "phone" && device !== "iphone") continue;
+        test(`${device}: ${scene.name}, ${scheme}`, async ({ page, core }, info) => {
+          only(info);
+          await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+          await page.setViewportSize({ width, height });
+          await page.goto(core.url + scene.path);
+          await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
+          await scene.act?.(page, core);
+          await page.evaluate(() => document.fonts.ready);
+          await page.waitForTimeout(250);
+          await shoot(page, scene.name);
+        });
+      }
+
+      base(`${device}: first steps, ${scheme}`, async ({ page }, info) => {
+        only(info);
+        const core = new MockCore({ ...world(), chats: [], events: [], projects: [] });
+        await core.start(5290 + info.parallelIndex);
+        await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+        await page.setViewportSize({ width, height });
+        await page.goto(`${core.url}/`);
+        await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
+        await shoot(page, "stranger");
+        core.codes.add("a1b2c3d4e5f6");
+        await page.goto(`${core.url}/connect#a1b2c3d4e5f6`);
+        await expect(page.getByLabel("Название")).toBeVisible();
+        await shoot(page, "connect");
+        await page.context().addCookies([core.cookie]);
+        await page.goto(`${core.url}/new`);
+        await expect(page.getByText("Чат живёт в папке проекта")).toBeVisible();
+        await shoot(page, "new-chat-empty");
+        await core.stop();
+      });
+    }
+  }
+}

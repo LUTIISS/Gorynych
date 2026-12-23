@@ -1,0 +1,55 @@
+import { Ellipsis, Gauge, type LucideIcon, MessagesSquare, Plus } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
+import { Count } from "@/shell/sidebar";
+import { useWaitingCount } from "@/state/data";
+import { text } from "@/text";
+
+const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[] = [
+  { href: "/", label: text.nav.chats, icon: MessagesSquare, paths: ["/"] },
+  { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
+  { href: "/more", label: text.nav.more, icon: Ellipsis, paths: ["/more", "/projects", "/devices"] },
+];
+
+/** The bottom of the phone, under the thumb: three places to go and, apart from them, the main thing to do. */
+export function TabBar() {
+  const [path] = useLocation();
+  const waiting = useWaitingCount();
+  return (
+    <nav aria-label={text.nav.label} className="shrink-0 border-t bg-sidebar pb-safe-bottom">
+      <div className="flex h-16 items-center gap-2 pe-3 ps-1">
+        <ul className="flex h-full flex-1">
+          {tabs.map(({ href, label, icon: Icon, paths }) => {
+            const active = paths.includes(path);
+            const count = href === "/" ? waiting : 0;
+            return (
+              <li key={href} className="h-full flex-1">
+                <Link
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex h-full flex-col items-center justify-center gap-1 rounded-lg text-label font-medium",
+                    active ? "text-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  <span className="relative px-3">
+                    <Icon className={cn("size-6", active && "text-primary-text")} strokeWidth={1.75} />
+                    {count > 0 ? <Count value={count} /> : null}
+                  </span>
+                  {label}
+                  {count > 0 ? <span className="sr-only">{text.nav.needsMeCount(count)}</span> : null}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+        <Button asChild variant="primary" className="size-12 rounded-full p-0 [&_svg]:size-6">
+          <Link href="/new" aria-label={text.nav.newChat}>
+            <Plus />
+          </Link>
+        </Button>
+      </div>
+    </nav>
+  );
+}

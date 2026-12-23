@@ -1,0 +1,203 @@
+import type { Account, Chat, ChatEvent, Live, Login, Project, Provider, Push } from "@/api/types";
+import { type Outgoing, undelivered } from "./outbox";
+
+/** The events of one chat the page holds: always an unbroken run that ends with the newest one. */
+export interface History {
+  events: ChatEvent[];
+  /** The Mac has older ones. */
+  more: boolean;
+  /** The newest page has arrived. Before that `events` has only what the stream brought since the request. */
+  loaded: boolean;
+  status: "idle" | "loading" | "failed";
+}
+
+export interface Person {
+  provider: Provider;
+  accountName: string;
+}
+
+export interface Data {
+  /** The first snapshot has arrived. */
+  ready: boolean;
+  accounts: Account[];
+  projects: Project[];
+  chats: Chat[];
+  logins: Login[];
+  /** What each member is writing or doing right now, by member. */
+  live: Record<string, Live>;
+  /** Everyone seen in any chat, also those who have left: their answers stay in the chat and need a name. */
+  people: Record<string, Person>;
+  /** Only chats that have been opened. */
+  history: Record<string, History>;
+  /** Kept next to the events, so that a message and its stored copy change places in one step. */
+  outbox: Outgoing[];
+  /** The last stored event the stream has brought. The next connection asks for what comes after it. */
+  cursor: number | null;
+  /** `live` already takes into account every event up to this one. */
+  liveAsOf: number;
+}
+
+export const emptyData: Data = {
+  ready: false,
+  accounts: [],
+  projects: [],
+  chats: [],
+  logins: [],
+  live: {},
+  people: {},
+  history: {},
+  outbox: [],
+  cursor: null,
+  liveAsOf: 0,
+};
+
+export interface Applied {
+  data: Data;
+  /** A piece of an answer is missing: only a new snapshot can bring it back. */
+  gap: boolean;
+}
+
+/** No text of this member has been seen yet, so any block may be the next one. */
+const NO_BLOCK = -1;
+
+export function applyPush(data: Data, push: Push): Applied {
+  switch (push.type) {
+    case "snapshot":
+      return whole(applySnapshot(data, push));
+    case "event":
+      return whole(applyEvent(data, push.event));
+    case "live":
+      return applyLive(data, push);
+    case "live_tool":
+      return whole(applyLiveTool(data, push));
+    case "chat":
+      return whole({ ...data, chats: upsert(data.chats, push.chat), people: remember(data.people, [push.chat]) });
+    case "account":
+      return whole({ ...data, accounts: upsert(data.accounts, push.account) });
+    case "account_gone":
+      return whole({ ...data, accounts: data.accounts.filter((account) => account.id !== push.id) });
+    case "projects":
+      return whole({ ...data, projects: push.projects });
+    case "login":
+      return whole({ ...data, logins: withLogin(data.logins, push.login) });
+    default:
+      // A newer core may send what this page does not know yet.
+      return whole(data);
+  }
+}
+
+function whole(data: Data): Applied {
+  return { data, gap: false };
+}
+
+function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): Data {
+  // The count on the Mac went back: its storage was replaced, and nothing held here belongs to it.
+  const replaced = data.cursor !== null && push.lastSeq < data.cursor;
+  return {
+    ...data,
+    ...push.state,
+    ready: true,
+    live: Object.fromEntries(push.live.map((live) => [live.memberId, live])),
+    people: remember(data.people, push.state.chats),
+    history: replaced ? {} : data.history,
+    // On a reconnect the events between the cursor and `lastSeq` are still on their way.
+    // Moving the cursor here would lose them if the connection broke again before they came.
+    cursor: data.cursor === null || replaced ? push.lastSeq : data.cursor,
+    liveAsOf: push.lastSeq,
+  };
+}
+
+function applyEvent(data: Data, event: ChatEvent): Data {
+  const held = data.history[event.chatId];
+  const isNew = event.seq > Math.max(data.cursor ?? 0, data.liveAsOf);
+  return {
+    ...data,
+    history: held
+      ? { ...data.history, [event.chatId]: { ...held, events: mergeEvents(held.events, [event]) } }
+      : data.history,
+    outbox: event.body.kind === "user" ? undelivered(data.outbox, [event]) : data.outbox,
+    // A replayed answer was finished before the snapshot: the text being written now is already the next one.
+    live: isNew ? withoutFinished(data.live, event) : data.live,
+    cursor: Math.max(data.cursor ?? 0, event.seq),
+  };
+}
+
+function withoutFinished(live: Data["live"], { memberId, body }: ChatEvent): Data["live"] {
+  const current = memberId === undefined ? undefined : live[memberId];
+  if (!current) return live;
+  switch (body.kind) {
+    case "answer":
+      return { ...live, [current.memberId]: { ...current, block: current.block + 1, text: "" } };
+    case "tool":
+      if (current.tool?.id !== body.id) return live;
+      return { ...live, [current.memberId]: { ...current, tool: undefined } };
+    case "turn": {
+      const { [current.memberId]: _finished, ...others } = live;
+      return others;
+    }
+    default:
+      return live;
+  }
+}
+
+function applyLive(data: Data, push: Extract<Push, { type: "live" }>): Applied {
+  const current = data.live[push.memberId];
+  // A late piece of a block that is already finished.
+  if (current && push.block < current.block) return whole(data);
+
+  const sameBlock = current?.block === push.block;
+  const have = sameBlock ? current.text : "";
+  if (push.at > have.length) return { data, gap: true };
+
+  const text = have + push.text.slice(have.length - push.at);
+  if (sameBlock && text === have) return whole(data);
+  const next: Live = { ...current, chatId: push.chatId, memberId: push.memberId, block: push.block, text };
+  return whole({ ...data, live: { ...data.live, [push.memberId]: next } });
+}
+
+function applyLiveTool(data: Data, push: Extract<Push, { type: "live_tool" }>): Data {
+  const current = data.live[push.memberId];
+  if (!current && !push.tool) return data;
+  const next: Live = {
+    ...(current ?? { chatId: push.chatId, memberId: push.memberId, block: NO_BLOCK, text: "" }),
+    tool: push.tool ?? undefined,
+  };
+  return { ...data, live: { ...data.live, [push.memberId]: next } };
+}
+
+/** Both lists are in order. The result has every event once, also in order. */
+export function mergeEvents(held: ChatEvent[], incoming: ChatEvent[]): ChatEvent[] {
+  if (incoming.length === 0) return held;
+  if (held.length === 0) return incoming;
+  if (incoming[0]!.seq > held.at(-1)!.seq) return [...held, ...incoming];
+  if (incoming.at(-1)!.seq < held[0]!.seq) return [...incoming, ...held];
+
+  const known = new Set(held.map((event) => event.seq));
+  const fresh = incoming.filter((event) => !known.has(event.seq));
+  if (fresh.length === 0) return held;
+  return [...held, ...fresh].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * News about one thing come by two ways, as the answer to a request and through the stream, and the answer may be read
+ * last though it is the older one. Only something newer than what is held takes its place.
+ */
+export function upsert<T extends { id: string; rev: number }>(list: T[], item: T): T[] {
+  const index = list.findIndex((other) => other.id === item.id);
+  if (index === -1) return [...list, item];
+  return list[index]!.rev >= item.rev ? list : list.with(index, item);
+}
+
+/** An account has one sign-in at a time: a new try replaces the old one, and nobody says that the old one is gone. */
+export function withLogin(logins: Login[], login: Login): Login[] {
+  const held = logins.find(({ accountId }) => accountId === login.accountId);
+  if (held && held.rev >= login.rev) return logins;
+  return [...logins.filter((other) => other !== held), login];
+}
+
+function remember(people: Data["people"], chats: Chat[]): Data["people"] {
+  const seen = chats.flatMap((chat) =>
+    chat.members.map(({ id, provider, accountName }): [string, Person] => [id, { provider, accountName }]),
+  );
+  return { ...people, ...Object.fromEntries(seen) };
+}

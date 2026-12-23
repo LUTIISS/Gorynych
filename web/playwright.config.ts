@@ -1,0 +1,27 @@
+import { defineConfig, devices } from "@playwright/test";
+
+// The Chrome of this Mac as it is: the ready-made description of a desktop pretends to be Windows.
+const chrome = { browserName: "chromium", channel: "chrome" } as const;
+
+// Every worker has a pretend Mac of its own, on port 5290 or 5291 (tests/e2e/setup.ts).
+// The projects run one after another (package.json), so there is never more than one kind of browser at a time.
+export default defineConfig({
+  testDir: "tests/e2e",
+  outputDir: "test-results",
+  fullyParallel: true,
+  workers: 2,
+  reporter: "list",
+  timeout: 30_000,
+  expect: { timeout: 6000 },
+  use: {
+    locale: "ru-RU",
+    timezoneId: "Europe/Moscow",
+    trace: "retain-on-failure",
+  },
+  projects: [
+    { name: "desktop", testIgnore: "shots.spec.ts", use: { ...chrome, viewport: { width: 1280, height: 800 } } },
+    { name: "iphone", testIgnore: "shots.spec.ts", use: { ...devices["iPhone 15"] } },
+    { name: "shots-wide", testMatch: "shots.spec.ts", use: { ...chrome, deviceScaleFactor: 2 } },
+    { name: "shots-touch", testMatch: "shots.spec.ts", use: { ...devices["iPhone 15"], deviceScaleFactor: 2 } },
+  ],
+});

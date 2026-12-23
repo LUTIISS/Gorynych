@@ -1,0 +1,187 @@
+import type { ChatEvent, EventBody } from "@/api/types";
+
+/** A message and what each of those it was sent to did about it. */
+export interface Round {
+  type: "round";
+  key: string;
+  /** Missing when the message itself is further up and has not been loaded yet. */
+  question?: ChatEvent;
+  lanes: Lane[];
+}
+
+/** One member's side of a round. */
+export interface Lane {
+  memberId: string;
+  events: ChatEvent[];
+}
+
+/** Something about the chat as a whole. */
+export interface Remark {
+  type: "remark";
+  key: string;
+  event: ChatEvent;
+}
+
+export interface Thread {
+  parts: (Round | Remark)[];
+  /** The round each member is answering now, or will answer next. */
+  at: Record<string, Round>;
+  /** Rounds that wait until the member has finished an earlier one. */
+  queue: Record<string, Round[]>;
+}
+
+/** What is known about a member while going through the events. */
+interface Track {
+  /** The round of the turn that has begun and has not ended. */
+  open?: Round;
+  /** Rounds not begun yet, the oldest first. */
+  waiting: Round[];
+  last?: Round;
+}
+
+/**
+ * Members answer at the same time and at their own pace, so their events come mixed. An answer belongs to the message
+ * it answers: a member that was busy goes on in the earlier round, and only its next turn moves to the next one.
+ *
+ * The core gives a member one message per turn, in the order they were sent, and every turn ends with an event of its
+ * own. A turn without a message happens too, when something left running in the background comes to an end.
+ */
+export function buildThread(events: ChatEvent[]): Thread {
+  const parts: Thread["parts"] = [];
+  const tracks = new Map<string, Track>();
+  let head: Round | undefined;
+
+  const track = (memberId: string): Track => {
+    let found = tracks.get(memberId);
+    if (!found) {
+      found = { waiting: [] };
+      tracks.set(memberId, found);
+    }
+    return found;
+  };
+
+  /** The round for events whose message is not loaded. */
+  const beforeAll = (): Round => {
+    if (!head) {
+      head = { type: "round", key: "head", lanes: [] };
+      parts.unshift(head);
+    }
+    return head;
+  };
+
+  for (const event of events) {
+    const { body, memberId } = event;
+
+    if (body.kind === "user") {
+      const round: Round = {
+        type: "round",
+        key: `round-${event.seq}`,
+        question: event,
+        lanes: body.to.map((id) => ({ memberId: id, events: [] })),
+      };
+      parts.push(round);
+      for (const id of body.to) track(id).waiting.push(round);
+      continue;
+    }
+
+    if (memberId === undefined) {
+      parts.push({ type: "remark", key: `remark-${event.seq}`, event });
+      continue;
+    }
+
+    // The answer to an ask is shown where the ask is.
+    if (body.kind === "ask_done") continue;
+
+    const member = track(memberId);
+    const round = member.open ?? member.waiting.shift() ?? member.last ?? beforeAll();
+    laneOf(round, memberId).events.push(event);
+    member.last = round;
+    member.open = body.kind === "turn" ? undefined : round;
+  }
+
+  const at: Thread["at"] = {};
+  const queue: Thread["queue"] = {};
+  for (const [id, { open, waiting, last }] of tracks) {
+    const [next, ...later] = waiting;
+    const now = open ?? next ?? last;
+    if (now) at[id] = now;
+    queue[id] = open ? waiting : later;
+  }
+  return { parts, at, queue };
+}
+
+function laneOf(round: Round, memberId: string): Lane {
+  let lane = round.lanes.find((other) => other.memberId === memberId);
+  if (!lane) {
+    lane = { memberId, events: [] };
+    round.lanes.push(lane);
+  }
+  return lane;
+}
+
+export type AskDone = Extract<EventBody, { kind: "ask_done" }>;
+type Of<K extends EventBody["kind"]> = ChatEvent & { body: Extract<EventBody, { kind: K }> };
+
+/** How each ask was answered, by the id of the ask. */
+export function answersToAsks(events: ChatEvent[]): Map<string, AskDone> {
+  const answers = new Map<string, AskDone>();
+  for (const { body } of events) if (body.kind === "ask_done") answers.set(body.id, body);
+  return answers;
+}
+
+/** What a lane shows, top to bottom. */
+export type LaneItem =
+  | { type: "answer"; event: Of<"answer"> }
+  | { type: "actions"; key: string; tools: Of<"tool">[]; allowed: Of<"ask">[] }
+  | { type: "ask"; event: Of<"ask">; done?: AskDone }
+  | { type: "turn"; event: Of<"turn"> }
+  | { type: "note"; event: Of<"note"> };
+
+/**
+ * Actions that follow each other become one item, so a hundred of them take one line. A permission that was given
+ * goes with them: the action itself comes right after it and says the same.
+ */
+export function laneItems(events: ChatEvent[], answers: ReadonlyMap<string, AskDone>): LaneItem[] {
+  const items: LaneItem[] = [];
+
+  const actions = (event: ChatEvent) => {
+    const last = items.at(-1);
+    if (last?.type === "actions") return last;
+    const fresh: Extract<LaneItem, { type: "actions" }> = {
+      type: "actions",
+      key: `actions-${event.seq}`,
+      tools: [],
+      allowed: [],
+    };
+    items.push(fresh);
+    return fresh;
+  };
+
+  for (const event of events) {
+    if (is(event, "tool")) {
+      actions(event).tools.push(event);
+    } else if (is(event, "ask")) {
+      const done = answers.get(event.body.id);
+      const given = done?.allowed && !done.withdrawn && !event.body.questions?.length;
+      if (given) actions(event).allowed.push(event);
+      else items.push({ type: "ask", event, done });
+    } else if (is(event, "answer")) {
+      items.push({ type: "answer", event });
+    } else if (is(event, "turn")) {
+      if (event.body.status !== "done") items.push({ type: "turn", event });
+    } else if (is(event, "note")) {
+      items.push({ type: "note", event });
+    }
+  }
+  return items;
+}
+
+function is<K extends EventBody["kind"]>(event: ChatEvent, kind: K): event is Of<K> {
+  return event.body.kind === kind;
+}
+
+/** Asks nobody has answered yet, the oldest first. */
+export function openAsks(events: ChatEvent[]): Of<"ask">[] {
+  const answers = answersToAsks(events);
+  return events.filter((event): event is Of<"ask"> => is(event, "ask") && !answers.has(event.body.id));
+}

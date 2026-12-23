@@ -1,0 +1,60 @@
+import { useCallback } from "react";
+import { useLocation, useSearchParams } from "wouter";
+
+/** Dialogs live in the address, so a reload in the middle of a sign-in comes back to the same place. */
+export type OverlayName = "settings" | "sign-in" | "add-account" | "folders" | "device-link";
+
+interface Overlay {
+  name: OverlayName | null;
+  /** What it is about, for example the id of an account. */
+  subject: string | null;
+  open(name: OverlayName, subject?: string): void;
+  /** One dialog leads to another: "back" then closes both. */
+  replace(name: OverlayName, subject?: string): void;
+  close(): void;
+}
+
+interface HistoryState {
+  overlay?: boolean;
+}
+
+export function useOverlay(): Overlay {
+  const [path, navigate] = useLocation();
+  const [params] = useSearchParams();
+
+  const show = useCallback(
+    (name: OverlayName, subject: string | undefined, replace: boolean) => {
+      const next = new URLSearchParams(window.location.search);
+      next.set("open", name);
+      if (subject === undefined) next.delete("for");
+      else next.set("for", subject);
+      const state: HistoryState = { overlay: replace ? isPushed() : true };
+      navigate(`${path}?${next}`, { replace, state });
+    },
+    [navigate, path],
+  );
+
+  const close = useCallback(() => {
+    if (isPushed()) {
+      window.history.back();
+      return;
+    }
+    const next = new URLSearchParams(window.location.search);
+    next.delete("open");
+    next.delete("for");
+    navigate(next.size > 0 ? `${path}?${next}` : path, { replace: true });
+  }, [navigate, path]);
+
+  return {
+    name: params.get("open") as OverlayName | null,
+    subject: params.get("for"),
+    open: useCallback((name, subject) => show(name, subject, false), [show]),
+    replace: useCallback((name, subject) => show(name, subject, true), [show]),
+    close,
+  };
+}
+
+/** The dialog was opened by a step in the history, so closing it is a step back. */
+function isPushed(): boolean {
+  return (window.history.state as HistoryState | null)?.overlay === true;
+}

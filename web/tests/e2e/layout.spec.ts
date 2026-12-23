@@ -1,0 +1,241 @@
+import type { Page } from "@playwright/test";
+import type { MockCore } from "../mock/core.ts";
+import { expect, isWide, test } from "./setup.ts";
+import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
+
+interface Place {
+  name: string;
+  path: string;
+  act?(page: Page, core: MockCore): Promise<void>;
+}
+
+/** What an agent may write to break a narrow page. */
+const awkward = [
+  "| Файл | Было | Стало | Почему | Кто |\n| --- | --- | --- | --- | --- |\n| src/components/very/long/path/to/limits-tabs.tsx | отдельный слой на всю страницу | фон самой вкладки | Safari меряет раньше времени | Claude |",
+  "```sh\npnpm exec playwright test tabs --project=webkit --reporter=list --workers=2 --repeat-each=10 --grep 'подложка вкладки'\n```",
+  "https://example.com/a/very/long/address/without/any/place/to/break/the/line/0123456789012345678901234567890123456789",
+  "`одно_очень_длинное_имя_переменной_которое_не_помещается_ни_на_одном_телефоне_в_мире`",
+].join("\n\n");
+
+const places: Place[] = [
+  { name: "chats", path: "/" },
+  { name: "a chat", path: "/chat/safari" },
+  {
+    name: "a chat with awkward text at work",
+    path: "/chat/cases",
+    act: async (page, core) => {
+      await send(page, "Слово".repeat(40));
+      for (const place of [0, 1, 2]) core.actor("cases", place).write(awkward);
+      core.actor("cases", 0).startTool({ id: "1", name: "Команда", title: "pnpm test ".repeat(30) });
+      await expect(lanes(page, "Antigravity").last()).toContainText("limits-tabs.tsx");
+    },
+  },
+  { name: "an ask", path: "/chat/order" },
+  { name: "a new chat", path: "/new" },
+  { name: "subscriptions", path: "/accounts" },
+  { name: "projects", path: "/projects" },
+  { name: "devices", path: "/devices" },
+  { name: "more", path: "/more" },
+  { name: "settings of a chat", path: "/chat/safari?open=settings" },
+  { name: "folders", path: "/projects?open=folders" },
+  { name: "a link for a device", path: "/devices?open=device-link" },
+  {
+    name: "a sign-in",
+    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    act: async (page, core) => {
+      await expect.poll(() => core.logins.length).toBe(1);
+      core.setLogin(core.logins[0]!.id, { step: "show_code", url: "https://auth.example/device", userCode: "QK7D-M2WX" });
+      await expect(page.getByText("QK7D-M2WX")).toBeVisible();
+    },
+  },
+];
+
+async function open(page: Page, core: MockCore, { path, act }: Place) {
+  await page.goto(core.url + path);
+  await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
+  await act?.(page, core);
+}
+
+for (const width of [360, 390, 834, 1280]) {
+  test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
+    await page.setViewportSize({ width, height: 800 });
+    for (const place of places) {
+      await test.step(place.name, async () => {
+        await open(page, core, place);
+        const wide = await page.evaluate(() => {
+          const scrolls = (one: Element) => /auto|scroll/.test(getComputedStyle(one).overflowX);
+          const past: string[] = [];
+          for (const one of document.querySelectorAll<HTMLElement>("body *")) {
+            const { left, right, width } = one.getBoundingClientRect();
+            // One pixel wide are the words that are only for listening.
+            if (width <= 1 || (left >= -0.5 && right <= innerWidth + 0.5)) continue;
+            // Tables, code and the row of members scroll inside themselves.
+            let around = one.parentElement;
+            while (around && !scrolls(around)) around = around.parentElement;
+            if (around && around.getBoundingClientRect().right <= innerWidth + 0.5) continue;
+            past.push(`${one.tagName} ${one.className.toString().slice(0, 60)} ${Math.round(left)}..${Math.round(right)}`);
+          }
+          const pages = [document.documentElement, ...document.querySelectorAll(".scroller")];
+          const sideways = pages.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.className);
+          return { past: past.slice(0, 5), sideways };
+        });
+        expect(wide, place.name).toEqual({ past: [], sideways: [] });
+      });
+    }
+  });
+}
+
+test("everything that can be pressed on a phone is at least 44 px", async ({ page, core, isMobile }) => {
+  test.skip(!isMobile, "a mouse needs less");
+  for (const place of places) {
+    await test.step(place.name, async () => {
+      await open(page, core, place);
+      const small = await page.evaluate(() => {
+        const found: string[] = [];
+        const scope = document.querySelector("[role=dialog]") ?? document.body;
+        for (const one of scope.querySelectorAll<HTMLElement>("a, button, input, textarea, [role=combobox], [role=tab]")) {
+          // Links inside a text are as tall as the text. A checkbox is pressed together with its whole row.
+          if (one.closest(".prose")) continue;
+          const target = one.closest("label") ?? one;
+          const { width, height } = target.getBoundingClientRect();
+          if (width === 0 || height === 0) continue;
+          if (width < 43.5 || height < 43.5) {
+            const words = one.getAttribute("aria-label") ?? one.innerText;
+            found.push(`${words.slice(0, 40)}: ${Math.round(width)} x ${Math.round(height)}`);
+          }
+        }
+        return found;
+      });
+      expect(small, place.name).toEqual([]);
+    });
+  }
+});
+
+test("the composer stays above the keyboard, and the end of the chat stays in sight", async ({ page, core, isMobile, viewport }) => {
+  test.skip(!isMobile, "there is no keyboard on the screen of a Mac");
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(lanes(page, "Codex").last()).toContainText("Не теряется");
+  // What iOS does to the visible part of the page when the keyboard comes.
+  const { width, height } = viewport!;
+  await page.setViewportSize({ width, height: height - 260 });
+  await expect(page.locator("html")).toHaveAttribute("data-keyboard", "open");
+  const box = await boxOf(messageBox(page));
+  expect(box.y + box.height).toBeLessThanOrEqual(height - 260);
+  await expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
+  expect((await boxOf(thread(page))).height).toBeGreaterThan(150);
+
+  await page.setViewportSize({ width, height });
+  await expect(page.locator("html")).toHaveAttribute("data-keyboard", "closed");
+  await expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
+});
+
+test("fields never make iOS zoom into the page", async ({ page, core }) => {
+  for (const path of ["/chat/order", "/new", "/chat/safari?open=settings", "/accounts?open=add-account&for=claude"]) {
+    await page.goto(core.url + path);
+    const fields = page.locator("input:not([type=checkbox]), textarea");
+    await expect(fields.first()).toBeAttached();
+    const sizes = await fields.evaluateAll((all) => all.map((one) => Number.parseFloat(getComputedStyle(one).fontSize)));
+    for (const size of sizes) expect(size, path).toBeGreaterThanOrEqual(16);
+  }
+});
+
+test("Russian is written in Geist, from the Mac itself", async ({ page, core }) => {
+  const foreign: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().startsWith(core.url)) foreign.push(request.url());
+  });
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(lanes(page, "Codex").last()).toContainText("Не теряется");
+  const fonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const loaded = [...document.fonts].filter(({ status }) => status === "loaded");
+    const canvas = document.createElement("canvas").getContext("2d")!;
+    const width = (font: string) => {
+      canvas.font = `400 100px ${font}`;
+      return canvas.measureText("Щётка, фъюжн, ёжик").width;
+    };
+    return {
+      cyrillic: loaded.some(({ family, unicodeRange }) => /Geist Variable/.test(family) && /U\+400-45F/i.test(unicodeRange)),
+      // With a font that lacks these letters both widths would be those of the fallback.
+      own: Math.abs(width('"Geist Variable", monospace') - width("monospace")) > 1,
+      steady: Math.abs(width('"Geist Variable", monospace') - width('"Geist Variable", serif')) < 0.01,
+    };
+  });
+  expect(fonts).toEqual({ cyrillic: true, own: true, steady: true });
+  expect(foreign).toEqual([]);
+});
+
+test("the page can be put on the home screen: every icon it names is there", async ({ page, core, request }) => {
+  await page.goto(`${core.url}/`);
+  const links = await page.locator("link[rel~=icon], link[rel=apple-touch-icon], link[rel=manifest]").evaluateAll((all) =>
+    all.map((one) => (one as HTMLLinkElement).href),
+  );
+  expect(links).toHaveLength(3);
+  const manifest = await (await request.get(`${core.url}/manifest.webmanifest`)).json();
+  expect(manifest).toMatchObject({ display: "standalone", start_url: "/", lang: "ru" });
+  const icons: string[] = manifest.icons.map(({ src }: { src: string }) => core.url + src);
+  for (const url of [...links, ...icons]) {
+    const answer = await request.get(url);
+    expect(answer.status(), url).toBe(200);
+    expect((await answer.body()).length, url).toBeGreaterThan(100);
+  }
+  const colors = await page.locator("meta[name=theme-color]").evaluateAll((all) => all.map((one) => one.getAttribute("content")));
+  expect(new Set(colors).size).toBe(2);
+});
+
+test("the ground under Safari's own bars is the ground of the page in both themes", async ({ page, core }) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${core.url}/accounts`);
+    const [ground, named] = await page.evaluate(() => {
+      const meta = [...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")].find((one) => matchMedia(one.media).matches);
+      const probe = document.createElement("i");
+      probe.style.color = meta!.content;
+      document.body.append(probe);
+      return [getComputedStyle(document.body).backgroundColor, getComputedStyle(probe).color];
+    });
+    expect(named).toBe(ground);
+  }
+});
+
+test("on a tablet the sidebar folds into a strip and slides over the chat", async ({ page, core }) => {
+  await page.setViewportSize({ width: 834, height: 1112 });
+  await page.goto(`${core.url}/chat/safari`);
+  const claude = lanes(page, "Claude").first();
+  const codex = lanes(page, "Codex").first();
+  await expect(claude).toBeAttached();
+  expect((await boxOf(codex)).x).toBeGreaterThan((await boxOf(claude)).x + 200);
+
+  await page.getByRole("button", { name: "Развернуть панель" }).click();
+  const drawer = page.getByRole("dialog", { name: "Разделы" });
+  await drawer.getByRole("link", { name: /Загрузка видео/ }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: /Загрузка видео/ })).toBeVisible();
+});
+
+test("on a wide screen the sidebar folds and unfolds", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "a phone has no sidebar");
+  await page.goto(`${core.url}/chat/safari`);
+  await page.getByRole("button", { name: "Свернуть панель" }).click();
+  await expect(page.getByRole("region", { name: "Лимиты подписок" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Нужен я: 1 чат ждёт ответа" }).click();
+  await expect(page.getByRole("link", { name: /Порядок лимитов/ })).toBeVisible();
+});
+
+test("the phone keeps three places and a new chat under the thumb", async ({ page, core, isMobile, viewport }) => {
+  test.skip(!isMobile, "a wide screen has the sidebar");
+  await page.goto(`${core.url}/`);
+  const bar = page.getByRole("navigation", { name: "Разделы" });
+  await expect(bar.getByRole("link")).toHaveText([/Чаты/, "Подписки", "Ещё", ""]);
+  expect((await boxOf(bar)).y).toBeGreaterThan(viewport!.height * 0.85);
+  await bar.getByRole("link", { name: "Ещё" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Устройства" }).click();
+  await expect(bar.getByRole("link", { name: "Ещё" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Назад" }).click();
+  await bar.getByRole("link", { name: /^Чаты/ }).click();
+  await page.getByRole("link", { name: /Подложка вкладки/ }).click();
+  await expect(bar).toHaveCount(0);
+  await page.getByRole("link", { name: "Назад" }).click();
+  await bar.getByRole("link", { name: "Новый чат" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Новый чат" })).toBeVisible();
+});

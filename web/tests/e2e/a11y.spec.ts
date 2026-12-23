@@ -1,0 +1,167 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import type { MockCore } from "../mock/core.ts";
+import { expect, test } from "./setup.ts";
+import { lanes, messageBox, send } from "./steps.ts";
+
+interface Place {
+  name: string;
+  path: string;
+  act?(page: Page, core: MockCore): Promise<void>;
+}
+
+const places: Place[] = [
+  { name: "chats", path: "/" },
+  { name: "a chat", path: "/chat/safari" },
+  {
+    name: "a chat at work",
+    path: "/chat/safari",
+    act: async (page, core) => {
+      core.failures.push({ request: "/messages", how: "refuse", problem: "Выбери, кому отвечать" });
+      await send(page, "Не дойдёт");
+      await expect(page.getByText("Не доставлено.")).toBeVisible();
+      await send(page, "Дойдёт");
+      const claude = core.actor("safari", 0);
+      claude.tool("Команда", "pnpm test", { failed: true, detail: "error" });
+      claude.tool("Правка", "src/a.ts", { detail: "@@ -1 +1 @@\n-a\n+b" });
+      claude.write("Пишу `код` и [ссылку](https://example.com).\n\n- [x] сделано\n- [ ] нет");
+      core.actor("safari", 1).finish("failed", "Лимит закончился.");
+      const group = lanes(page, "Claude").last().getByRole("button", { name: /^Выполнил 2 действия/ });
+      await group.click();
+      await page.getByRole("button", { name: "Правка src/a.ts" }).last().click();
+      await expect(lanes(page, "Codex").last()).toContainText("Лимит закончился.");
+    },
+  },
+  { name: "a permission", path: "/chat/order" },
+  {
+    name: "questions",
+    path: "/chat/video",
+    act: async (page, core) => {
+      const options = [{ label: "Да", description: "Сразу" }, { label: "Нет" }];
+      core.actor("video").ask({
+        tool: "Вопрос",
+        title: "Вопрос",
+        questions: [
+          { id: "0", question: "Чинить?", many: false, options },
+          { id: "1", question: "Где?", many: true, options },
+        ],
+      });
+      await page.getByRole("group", { name: "Где?" }).getByRole("button", { name: "Нет" }).click();
+    },
+  },
+  { name: "a new chat", path: "/new" },
+  { name: "subscriptions", path: "/accounts" },
+  { name: "adding an account", path: "/accounts?open=add-account&for=codex" },
+  {
+    name: "a sign-in",
+    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    act: async (page, core) => {
+      await expect.poll(() => core.logins.length).toBe(1);
+      core.setLogin(core.logins[0]!.id, { step: "open_link", url: "https://claude.example/x", wantsCode: true });
+      await expect(page.getByLabel("Код со страницы")).toBeVisible();
+    },
+  },
+  {
+    name: "a question before removing",
+    path: "/accounts",
+    act: (page) => page.getByRole("button", { name: "Удалить Работа" }).click(),
+  },
+  { name: "projects", path: "/projects" },
+  { name: "folders", path: "/projects?open=folders" },
+  { name: "devices", path: "/devices" },
+  { name: "a link for a device", path: "/devices?open=device-link" },
+  { name: "more", path: "/more" },
+  { name: "settings of a chat", path: "/chat/safari?open=settings" },
+  { name: "a chat that is not there", path: "/chat/nowhere" },
+];
+
+for (const colorScheme of ["dark", "light"] as const) {
+  test(`every screen is readable and reachable for everyone, ${colorScheme}`, async ({ page, context, core }) => {
+    test.setTimeout(120_000);
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    const check = async (name: string) => {
+      // Dialogs fade in, and half-faded text has no contrast.
+      await page.waitForTimeout(200);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      const serious = violations.filter(({ impact }) => impact === "serious" || impact === "critical");
+      const found = serious.flatMap(({ id, nodes }) =>
+        nodes.map(({ target, failureSummary }) => `${id}: ${target.join(" ")} ${failureSummary?.split("\n").at(-1)?.trim()}`),
+      );
+      expect.soft(found, name).toEqual([]);
+    };
+
+    for (const place of places) {
+      await test.step(place.name, async () => {
+        await page.goto(core.url + place.path);
+        await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
+        await place.act?.(page, core);
+        await check(place.name);
+      });
+    }
+    await test.step("without connection", async () => {
+      await context.clearCookies();
+      await page.goto(core.url);
+      await expect(page.getByLabel("Или вставь ссылку сюда")).toBeVisible();
+      await check("a stranger");
+      await page.goto(`${core.url}/connect#a1b2c3d4e5f6`);
+      await expect(page.getByLabel("Название")).toBeVisible();
+      await check("connecting");
+    });
+  });
+}
+
+test("a dialog keeps the focus inside and gives it back", async ({ page, core, isMobile }) => {
+  await page.goto(`${core.url}/projects`);
+  const opener = page.getByRole("button", { name: "Добавить проект" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Выбери папку" });
+  await expect(dialog.getByRole("button", { name: "Открыть папку Projects" })).toBeVisible();
+  await expect(dialog).toBeFocused();
+  if (!isMobile) {
+    for (let step = 0; step < 12; step += 1) {
+      await page.keyboard.press("Tab");
+      expect(await dialog.evaluate((one) => one.contains(document.activeElement))).toBe(true);
+    }
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(new URL(page.url()).search).toBe("");
+});
+
+test("the system's step back closes a dialog and stays on the page", async ({ page, core }) => {
+  await page.goto(`${core.url}/accounts`);
+  await page.getByRole("button", { name: "Добавить аккаунт Codex" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Подписки" })).toBeVisible();
+});
+
+test("a chat can be led with the keyboard alone, and the focus is always seen", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "a phone has no Tab");
+  await page.goto(`${core.url}/chat/order`);
+  await expect(messageBox(page)).toBeFocused();
+  const allow = page.getByRole("button", { name: "Разрешить" });
+  await expect(async () => {
+    await page.keyboard.press("Shift+Tab");
+    await expect(allow).toBeFocused({ timeout: 50 });
+  }).toPass();
+  const outline = await allow.evaluate((one) => getComputedStyle(one).outlineStyle + getComputedStyle(one).outlineWidth);
+  expect(outline).toBe("solid2px");
+  await page.keyboard.press("Enter");
+  await expect(lanes(page, "Codex")).toContainText("Разрешено");
+});
+
+test("what is worth interrupting for is said aloud, and only that", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  const claude = core.actor("video");
+  const voice = page.locator("p[aria-live=polite].sr-only");
+  claude.say("Нашёл причину.");
+  await expect(lanes(page, "Claude")).toContainText("Нашёл причину.");
+  await expect(voice).toHaveText("");
+  claude.ask({ tool: "Команда", title: "pnpm add sharp", detail: "pnpm add sharp" });
+  await expect(voice).toHaveText("Claude просит разрешения. pnpm add sharp");
+  claude.finish();
+  await expect(voice).toHaveText("Claude: ответ готов");
+});

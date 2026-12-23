@@ -1,0 +1,41 @@
+import type { LimitWindow } from "@/api/types";
+import { cn } from "@/lib/cn";
+import { type Level, levelOf, percentOf, resetWords } from "@/lib/limits";
+import { text } from "@/text";
+
+const barColors: Record<Level, string> = { normal: "bg-bar", high: "bg-bar-warning", full: "bg-bar-danger" };
+const textColors: Record<Level, string> = { normal: "text-foreground", high: "text-warning", full: "text-danger" };
+
+export function Percent({ value, className }: { value: number; className?: string }) {
+  return (
+    <span className={cn("font-medium tabular-nums", textColors[levelOf(value)], className)}>
+      {text.common.percent(value)}
+    </span>
+  );
+}
+
+/** Each window of an account: how much is spent and when it starts anew. */
+export function LimitBars({ limits, now, className }: { limits: LimitWindow[]; now: number; className?: string }) {
+  return (
+    <ul className={cn("flex flex-col gap-3 text-small", className)}>
+      {limits.map((window) => {
+        const percent = percentOf(window);
+        return (
+          <li key={window.key}>
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate text-soft-foreground">{window.label}</span>
+              <Percent value={percent} />
+            </div>
+            <div className="my-1 h-1.5 overflow-hidden rounded-full bg-track">
+              <div
+                className={cn("h-full rounded-full transition-[width] duration-300", barColors[levelOf(percent)])}
+                style={{ width: `${percent}%` }}
+              />
+            </div>
+            <p className="text-muted-foreground tabular-nums">{resetWords(window, now)}</p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

@@ -1,0 +1,117 @@
+import { expect, test } from "./setup.ts";
+import { lanes, messages, send } from "./steps.ts";
+
+const LOST = "Нет связи с Mac, переподключаюсь";
+
+test("an answer cut in the middle goes on from the same place, with nothing lost or doubled", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  const claude = core.actor("video");
+  const lane = lanes(page, "Claude").last();
+  claude.write("Срок задан ");
+  await expect(lane).toContainText("Срок задан");
+
+  await core.stop();
+  // Meanwhile the Mac goes on: this block is finished, there was an action, and the next block has begun.
+  claude.write("в настройках прокси.");
+  claude.endBlock();
+  claude.tool("Чтение", "nginx.conf");
+  claude.write("Меняю 60 секунд ");
+  await expect(page.getByText(LOST)).toBeVisible();
+  await expect(lane).toContainText("Срок задан");
+
+  await core.wakeUp();
+  await expect(lane).toContainText("Меняю 60 секунд");
+  await expect(page.getByText(LOST)).toHaveCount(0);
+  claude.write("на 600.");
+  await expect(lane).toContainText("Меняю 60 секунд на 600.");
+  claude.finish();
+  await expect(lane).not.toContainText("Пишет");
+
+  const words = await lane.innerText();
+  for (const once of ["Срок задан в настройках прокси.", "Чтение nginx.conf", "Меняю 60 секунд на 600."]) {
+    expect(words.split(once), once).toHaveLength(2);
+  }
+  expect(core.sent("GET /api/stream").at(-1)!.path).toMatch(/\?after=\d+$/);
+});
+
+test("a short break is healed without a word", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  const claude = core.actor("video");
+  await expect(lanes(page, "Claude")).toContainText("Обрыв не случайный");
+  const before = core.sent("GET /api/stream").length;
+  await page.evaluate((words) => {
+    const seen = window as unknown as { sawLost: boolean };
+    seen.sawLost = false;
+    new MutationObserver(() => {
+      if (document.body.innerText.includes(words)) seen.sawLost = true;
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  }, LOST);
+
+  core.dropStreams();
+  claude.say("Пришло во время разрыва.");
+  await expect(lanes(page, "Claude").last()).toContainText("Пришло во время разрыва.");
+  expect(core.sent("GET /api/stream").length).toBeGreaterThan(before);
+  expect(await page.evaluate(() => (window as unknown as { sawLost: boolean }).sawLost)).toBe(false);
+});
+
+test("a missed piece of an answer is noticed and brought back", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  const claude = core.actor("video");
+  claude.write("Один ");
+  await expect(lanes(page, "Claude").last()).toContainText("Один");
+  // Something was written that never came to the page.
+  const push = core.push.bind(core);
+  core.push = () => {};
+  claude.write("два ");
+  core.push = push;
+  claude.write("три");
+  await expect(lanes(page, "Claude").last()).toContainText("Один два три");
+});
+
+test("coming back to the page catches up at once", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  await expect(lanes(page, "Claude")).toContainText("Обрыв не случайный");
+  await expect.poll(() => core.listeners).toBe(1);
+  const after = core.lastSeq;
+  const before = core.sent("GET /api/stream").length;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => core.sent("GET /api/stream").length).toBe(before + 1);
+  expect(core.sent("GET /api/stream").at(-1)!.path).toBe(`/api/stream?after=${after}`);
+  await expect.poll(() => core.listeners).toBe(1);
+  core.actor("video").say("Уже по новой линии.");
+  await expect(page.getByText("Уже по новой линии.")).toHaveCount(1);
+});
+
+test("a message written without connection can be sent when it is back", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(messages(page).last()).toBeVisible();
+  await core.stop();
+  await expect(page.getByText(LOST)).toBeVisible();
+  await send(page, "Из лифта");
+  const message = messages(page).filter({ hasText: "Из лифта" });
+  await expect(message).toContainText("Не доставлено");
+  await core.wakeUp();
+  await expect(page.getByText(LOST)).toHaveCount(0);
+  await message.getByRole("button", { name: "Отправить ещё раз" }).click();
+  await expect(message).not.toContainText("Не доставлено");
+  await expect(lanes(page, "Claude").last()).toContainText("Думает");
+});
+
+test("a chat that could not be read is read by itself when the connection is back", async ({ page, core }) => {
+  core.failures.push({ request: "/chats/safari/events", how: "drop", times: Number.POSITIVE_INFINITY });
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(page.getByRole("heading", { name: "Чат не загрузился" })).toBeVisible();
+  await core.stop();
+  await expect(page.getByText(LOST)).toBeVisible();
+  core.failures.length = 0;
+  await core.wakeUp();
+  await expect(page.getByText("Берём вариант Claude")).toBeVisible();
+});
+
+test("a Mac that is silent from the very beginning is named, and the page goes on trying", async ({ page, core }) => {
+  core.failures.push({ request: "GET /api/hello", how: "drop", times: Number.POSITIVE_INFINITY });
+  await page.goto(`${core.url}/accounts`);
+  await expect(page.getByRole("heading", { name: "Mac не отвечает" })).toBeVisible();
+  core.failures.length = 0;
+  await expect(page.getByRole("heading", { level: 1, name: "Подписки" })).toBeVisible();
+});

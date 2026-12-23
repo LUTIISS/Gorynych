@@ -1,0 +1,232 @@
+import { KeyRound, Plus, RotateCw, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { refreshAccount, removeAccount } from "@/api/calls";
+import { problemText } from "@/api/request";
+import type { Account, AccountStatus, Provider } from "@/api/types";
+import { LimitBars } from "@/components/limit-bars";
+import { ProviderMark } from "@/components/provider-mark";
+import { SkeletonRows } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Confirm } from "@/components/ui/dialog";
+import { Pill, type PillTone } from "@/components/ui/pill";
+import { useNow } from "@/lib/hooks";
+import { signInWarning } from "@/lib/limits";
+import { useOverlay } from "@/lib/overlay";
+import { ago } from "@/lib/time";
+import { Screen } from "@/shell/screen";
+import { change, useData } from "@/state/data";
+import { showNotice } from "@/state/notice";
+import { accountStatusNames, providerNames, text } from "@/text";
+
+const providers: Provider[] = ["claude", "codex", "antigravity"];
+
+export function AccountsScreen() {
+  const ready = useData((data) => data.ready);
+  const accounts = useData((data) => data.accounts);
+  const now = useNow();
+  return (
+    <Screen title={text.accounts.title}>
+      {ready ? (
+        <div className="flex flex-col gap-8">
+          {providers.map((provider) => (
+            <ProviderSection
+              key={provider}
+              provider={provider}
+              accounts={accounts.filter((account) => account.provider === provider)}
+              now={now}
+            />
+          ))}
+        </div>
+      ) : (
+        <SkeletonRows count={3} className="h-44 rounded-xl" />
+      )}
+    </Screen>
+  );
+}
+
+interface ProviderSectionProps {
+  provider: Provider;
+  accounts: Account[];
+  now: number;
+}
+
+function ProviderSection({ provider, accounts, now }: ProviderSectionProps) {
+  const overlay = useOverlay();
+  const name = providerNames[provider];
+  // The program itself is missing, so there is nothing to sign in with.
+  const installed = accounts.some(({ status }) => status !== "not_installed");
+  return (
+    <section aria-labelledby={`provider-${provider}`}>
+      <div className="mb-2 flex min-h-control items-center justify-between gap-3">
+        <h2 id={`provider-${provider}`} className="flex items-center gap-2.5 text-title font-semibold">
+          <ProviderMark provider={provider} className="size-5" />
+          {name}
+        </h2>
+        {provider === "antigravity" || !installed ? null : (
+          <Button
+            variant="ghost"
+            size="compact"
+            className="-me-3"
+            aria-label={text.accounts.addTo(name)}
+            onClick={() => overlay.open("add-account", provider)}
+          >
+            <Plus />
+            {text.accounts.add}
+          </Button>
+        )}
+      </div>
+      {provider === "antigravity" ? (
+        <p className="mb-3 max-w-read text-small text-muted-foreground">{text.accounts.antigravity}</p>
+      ) : null}
+      {accounts.length === 0 ? (
+        <p className="text-muted-foreground">{text.accounts.none}</p>
+      ) : (
+        <ul className="cards gap-3">
+          {accounts.map((account) => (
+            <AccountCard key={account.id} account={account} now={now} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const statusTones: Record<AccountStatus, PillTone> = {
+  checking: "neutral",
+  ready: "success",
+  signed_out: "warning",
+  not_installed: "neutral",
+  problem: "danger",
+};
+
+function AccountCard({ account, now }: { account: Account; now: number }) {
+  const overlay = useOverlay();
+  const goesOn = useData((data) =>
+    data.logins.some(({ accountId, step }) => accountId === account.id && step !== "done" && step !== "failed"),
+  );
+  const [removing, setRemoving] = useState(false);
+  const { status, provider, limits } = account;
+  const warning = signInWarning(account, now);
+  const signedOut = status === "signed_out";
+  const signIn = goesOn ? text.accounts.goOn : signedOut ? text.accounts.signIn : warning ? text.accounts.renew : undefined;
+
+  return (
+    <li aria-label={`${providerNames[provider]} ${account.name}`} className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate font-semibold">{account.name}</h3>
+          <p className="flex flex-wrap gap-x-3 text-small text-muted-foreground">
+            {account.plan ? <span className="text-soft-foreground">{account.plan}</span> : null}
+            {account.email ? <span className="min-w-0 truncate">{account.email}</span> : null}
+            {account.own && !account.email ? <span>{text.accounts.own}</span> : null}
+          </p>
+        </div>
+        <Pill tone={statusTones[status]}>{accountStatusNames[status]}</Pill>
+      </div>
+
+      {limits.length > 0 ? <LimitBars limits={limits} now={now} /> : null}
+      <Explanation account={account} />
+      {warning && !signedOut ? (
+        <p className="rounded-lg bg-warning-tint px-3 py-2 text-small text-warning">{warning}</p>
+      ) : null}
+
+      {signIn ? (
+        <Button
+          variant={signedOut || goesOn ? "primary" : "secondary"}
+          className="self-start"
+          onClick={() => overlay.open("sign-in", account.id)}
+        >
+          <KeyRound />
+          {signIn}
+        </Button>
+      ) : null}
+
+      <div className="-mb-1.5 mt-auto flex items-center justify-between gap-2">
+        <Check account={account} now={now} />
+        {account.own ? null : (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="flush-end [&_svg]:size-4"
+            onClick={() => setRemoving(true)}
+            aria-label={text.accounts.removeLabel(account.name)}
+            title={text.accounts.remove}
+          >
+            <Trash2 />
+          </Button>
+        )}
+      </div>
+      <Confirm
+        open={removing}
+        onClose={() => setRemoving(false)}
+        title={text.accounts.removeTitle(account.name)}
+        text={text.accounts.removeText}
+        action={text.accounts.remove}
+        onConfirm={async () => {
+          await removeAccount(account.id);
+          change(({ accounts }) => ({ accounts: accounts.filter(({ id }) => id !== account.id) }));
+        }}
+      />
+    </li>
+  );
+}
+
+/** One plain sentence when the state alone does not say what to do. */
+function Explanation({ account: { status, provider, problem, limits } }: { account: Account }) {
+  const words: Record<AccountStatus, string | undefined> = {
+    checking: undefined,
+    ready: limits.length === 0 ? text.accounts.noLimits : undefined,
+    signed_out: text.accounts.signedOutText,
+    not_installed: text.accounts.notInstalledText(providerNames[provider]),
+    problem: problem ?? text.accounts.problemText,
+  };
+  const said = words[status];
+  if (!said) return null;
+  return <p className="text-small text-soft-foreground wrap-anywhere">{said}</p>;
+}
+
+/** Asks the program again. The news comes through the stream, so the button waits for the account to change. */
+function Check({ account, now }: { account: Account; now: number }) {
+  const [asked, setAsked] = useState(false);
+  useEffect(() => setAsked(false), [account]);
+  useEffect(() => {
+    if (!asked) return;
+    // Nothing has changed since the last time, and then no news comes at all.
+    const timer = setTimeout(() => setAsked(false), 8000);
+    return () => clearTimeout(timer);
+  }, [asked]);
+
+  const check = async () => {
+    setAsked(true);
+    try {
+      await refreshAccount(account.id);
+    } catch (error) {
+      showNotice(text.accounts.checkFailed(problemText(error)));
+      setAsked(false);
+    }
+  };
+
+  const busy = asked || account.status === "checking";
+  const words = busy
+    ? accountStatusNames.checking
+    : account.limitsCheckedAt
+      ? text.accounts.checkedAgo(ago(account.limitsCheckedAt, now))
+      : text.accounts.check;
+  return (
+    <Button
+      variant="ghost"
+      size="compact"
+      className="font-normal text-muted-foreground tabular-nums -ms-3"
+      disabled={busy}
+      onClick={check}
+      title={text.accounts.check}
+    >
+      <RotateCw className={busy ? "animate-turn" : undefined} />
+      <span>
+        {words}
+        {/* What is seen tells when, what is heard also tells what a press does and to whom */}
+        {busy ? null : <span className="sr-only">. {text.accounts.checkLabel(account.name)}</span>}
+      </span>
+    </Button>
+  );
+}

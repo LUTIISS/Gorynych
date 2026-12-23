@@ -1,0 +1,47 @@
+import type { ChatEvent } from "@/api/types";
+
+/** A message on its way to the Mac. Lives only while the page is open. */
+export interface Outgoing {
+  /** The same for every attempt, so that a message that did arrive is not sent twice. */
+  key: string;
+  chatId: string;
+  text: string;
+  to: string[];
+  status: "sending" | "sent" | "failed";
+  /** Why it was not delivered, ready to show. */
+  problem?: string;
+  /** Known as soon as the Mac has answered. */
+  seq?: number;
+  /** The newest event of the chat at the moment of sending: the stored copy can only come later. */
+  after: number;
+}
+
+/**
+ * Messages that are not among the stored events yet. The stored copy may come before the answer to the request, and
+ * after a broken connection it may come without any answer, so without a number it is recognised by its content.
+ */
+export function undelivered(outbox: Outgoing[], events: ChatEvent[]): Outgoing[] {
+  const claimed = new Set<number>();
+  const arrived = new Set<string>();
+
+  for (const { key, seq } of outbox) {
+    if (seq !== undefined && events.some((event) => event.seq === seq)) {
+      claimed.add(seq);
+      arrived.add(key);
+    }
+  }
+  for (const message of outbox) {
+    if (message.seq !== undefined) continue;
+    const copy = events.find((event) => !claimed.has(event.seq) && isCopy(event, message));
+    if (!copy) continue;
+    claimed.add(copy.seq);
+    arrived.add(message.key);
+  }
+  return outbox.filter(({ key }) => !arrived.has(key));
+}
+
+function isCopy({ seq, chatId, body }: ChatEvent, message: Outgoing): boolean {
+  if (body.kind !== "user" || chatId !== message.chatId || seq <= message.after) return false;
+  const sameMembers = body.to.length === message.to.length && message.to.every((id) => body.to.includes(id));
+  return sameMembers && body.text === message.text;
+}

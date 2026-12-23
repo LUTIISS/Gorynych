@@ -1,0 +1,233 @@
+import { expect, isWide, test } from "./setup.ts";
+import { boxOf, lanes, leftBelow, messageBox, messages, send, sendButton } from "./steps.ts";
+
+test("a message that was not delivered can be sent again with the same key", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  core.failures.push({ request: "/messages", how: "drop" });
+  await send(page, "Дойди до Mac");
+
+  const message = messages(page).filter({ hasText: "Дойди до Mac" });
+  await expect(message).toContainText("Не доставлено. Нет связи с Mac.");
+  await expect(messageBox(page)).toHaveValue("");
+  await message.getByRole("button", { name: "Отправить ещё раз" }).click();
+  await expect(message).not.toContainText("Не доставлено");
+  await expect(message).toHaveCount(1);
+
+  const [first, second] = core.sent("/messages");
+  expect(second!.body).toEqual(first!.body);
+  expect(core.events.filter(({ body }) => body.kind === "user" && body.text === "Дойди до Mac")).toHaveLength(1);
+});
+
+test("a message that did arrive is never shown or stored twice, though its answer got lost", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  core.failures.push({ request: "/messages", how: "lose" });
+  await send(page, "Только один раз");
+  const message = messages(page).filter({ hasText: "Только один раз" });
+  await expect.poll(() => core.sent("/messages").length).toBe(1);
+  await expect(message).toHaveCount(1);
+  await expect(message).not.toContainText("Не доставлено");
+  await expect(lanes(page, "Claude").last()).toContainText("Думает");
+});
+
+test("words of the Mac about a refusal are shown, and the message can be put away", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  core.failures.push({ request: "/messages", how: "refuse", problem: "Выбери, кому отвечать" });
+  await send(page, "Никому");
+  const message = messages(page).filter({ hasText: "Никому" });
+  await expect(message).toContainText("Не доставлено. Выбери, кому отвечать");
+  await message.getByRole("button", { name: "Убрать" }).click();
+  await expect(message).toHaveCount(0);
+});
+
+test("chips choose who answers, and the choice holds while the chat is open", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const chips = page.getByRole("group", { name: "Кто ответит" });
+  const claude = chips.getByRole("button", { name: "Claude", exact: true });
+  await expect(claude).toHaveAttribute("aria-pressed", "true");
+  await expect(messageBox(page)).toHaveAttribute("placeholder", "Сообщение для Claude и Codex");
+
+  await claude.click();
+  await expect(messageBox(page)).toHaveAttribute("placeholder", "Сообщение для Codex");
+  await send(page, "Только Codex");
+  await expect(messages(page).last()).toContainText("Только Codex");
+  const codexId = core.actor("safari", 1).id;
+  await expect.poll(() => core.sent("/messages").at(-1)?.body.to).toEqual([codexId]);
+  await expect(claude).toHaveAttribute("aria-pressed", "false");
+
+  await chips.getByRole("button", { name: "Codex", exact: true }).click();
+  await messageBox(page).fill("Некому");
+  await expect(sendButton(page)).toBeDisabled();
+});
+
+test("each member at work can be stopped, and the end is said in words", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(page.getByRole("button", { name: /^Остановить/ })).toHaveCount(0);
+  await send(page, "Начинайте");
+  core.actor("safari", 0).write("Начал и не");
+  await expect(lanes(page, "Claude").last()).toContainText("Начал и не");
+
+  await page.getByRole("button", { name: "Остановить: Claude" }).click();
+  await expect(lanes(page, "Claude").last()).toContainText("Остановлено");
+  await expect(lanes(page, "Claude").last()).toContainText("Начал и не");
+  await expect(page.getByRole("button", { name: "Остановить: Claude" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Остановить: Codex" })).toBeVisible();
+
+  core.actor("safari", 1).finish("failed", "Лимит на 5 часов закончился.");
+  await expect(lanes(page, "Codex").last()).toContainText("Не закончил. Лимит на 5 часов закончился.");
+});
+
+test("a member shows what it is doing now, and finished actions fold into one line", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await send(page, "Проверь тесты");
+  const claude = core.actor("safari", 0);
+  const lane = lanes(page, "Claude").last();
+  await expect(lane).toContainText("Думает");
+  claude.startTool({ id: "1", name: "Команда", title: "pnpm test" });
+  await expect(lane).toContainText("Команда pnpm test");
+  claude.endTool({ detail: "3 passed" });
+  await expect(lane.getByRole("button", { name: "Команда pnpm test" })).toBeVisible();
+  claude.tool("Чтение", "src/app.tsx");
+  claude.tool("Команда", "pnpm build", { failed: true, detail: "error: нет такого файла" });
+
+  const group = lane.getByRole("button", { name: "Выполнил 3 действия, 1 с ошибкой" });
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await expect(lane.getByText("src/app.tsx")).toHaveCount(0);
+  await group.click();
+  await expect(lane.getByText("Чтение src/app.tsx")).toBeVisible();
+  await lane.getByRole("button", { name: "Команда pnpm build" }).click();
+  await expect(lane.getByText("error: нет такого файла")).toBeVisible();
+});
+
+test("a busy member finishes the earlier answer in its place, and the next message waits", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  const claude = core.actor("video");
+  await send(page, "И ещё одно");
+  await expect(lanes(page, "Claude").last()).toContainText("Ответит, когда закончит прошлое");
+  claude.say("Срок задан в прокси.");
+  await expect(lanes(page, "Claude").first()).toContainText("Срок задан в прокси.");
+  claude.finish();
+  claude.say("Теперь второе.");
+  await expect(lanes(page, "Claude").last()).toContainText("Теперь второе.");
+  await expect(lanes(page, "Claude").first()).not.toContainText("Теперь второе.");
+});
+
+test("an answer that has only begun stays under its message when the next one is sent", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await send(page, "Первое");
+  const claude = core.actor("safari", 0);
+  claude.write("Отвечаю на первое");
+  await expect(lanes(page, "Claude").last()).toContainText("Отвечаю на первое");
+  await send(page, "Второе");
+  await expect(messages(page).last()).toContainText("Второе");
+  await expect(lanes(page, "Claude").last()).toContainText("Ответит, когда закончит прошлое");
+  await expect(lanes(page, "Claude").nth(-2)).toContainText("Отвечаю на первое");
+});
+
+test("unsent text waits in its own chat", async ({ page, core, viewport }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await messageBox(page).fill("Недописанное");
+  const open = async (title: RegExp) => {
+    if (!isWide(viewport?.width)) await page.getByRole("link", { name: "Назад" }).click();
+    await page.getByRole("link", { name: title }).click();
+  };
+  await open(/Загрузка видео/);
+  await expect(messageBox(page)).toHaveValue("");
+  await messageBox(page).fill("Другое");
+  await open(/Подложка вкладки/);
+  await expect(messageBox(page)).toHaveValue("Недописанное");
+  await open(/Загрузка видео/);
+  await expect(messageBox(page)).toHaveValue("Другое");
+});
+
+test("Enter sends from a keyboard and breaks the line on a phone", async ({ page, core, isMobile }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const box = messageBox(page);
+  await box.click();
+  await box.pressSequentially("Первая");
+  await box.press("Shift+Enter");
+  await box.pressSequentially("вторая");
+  await expect(box).toHaveValue("Первая\nвторая");
+  await box.press("Enter");
+  if (isMobile) {
+    await expect(box).toHaveValue("Первая\nвторая\n");
+    expect(core.sent("/messages")).toHaveLength(0);
+    await sendButton(page).click();
+  }
+  await expect(messages(page).last()).toContainText("Первая вторая");
+  await expect.poll(() => core.sent("/messages")[0]?.body.text).toBe("Первая\nвторая");
+});
+
+test("the field grows with the text up to 40% of the height", async ({ page, core, viewport }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const box = messageBox(page);
+  const one = (await boxOf(box)).height;
+  await box.fill("раз\nдва\nтри\nчетыре");
+  const four = (await boxOf(box)).height;
+  expect(four).toBeGreaterThan(one + 60);
+  await box.fill(Array.from({ length: 60 }, (_, line) => `строка ${line}`).join("\n"));
+  const most = (await boxOf(box)).height;
+  expect(most).toBeLessThanOrEqual(viewport!.height * 0.4 + 1);
+  expect(most).toBeGreaterThan(viewport!.height * 0.35);
+  // The end of the chat is still there above the field.
+  await expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
+  await box.fill("");
+  expect((await boxOf(box)).height).toBe(one);
+});
+
+test("text from an agent stays text: no foreign tags, pictures or links to nowhere", async ({ page, core }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(request.url()));
+  await page.goto(`${core.url}/chat/video`);
+  core.actor("video").say(
+    [
+      `<img src="https://evil.example/x.png" onerror="window.broken = true"> <script>window.broken = true</script>`,
+      "![схема](https://evil.example/pixel.png)",
+      "[сайт](https://example.com) [файл](/Users/me/app.tsx) [ловушка](javascript:window.broken=true)",
+      "```sh\npnpm test\n```",
+    ].join("\n\n"),
+  );
+  const lane = lanes(page, "Claude").last();
+  await expect(lane.getByText("<script>window.broken = true</script>")).toBeVisible();
+  await expect(lane.locator("img, script")).toHaveCount(0);
+  const site = lane.getByRole("link", { name: "сайт" });
+  await expect(site).toHaveAttribute("target", "_blank");
+  await expect(site).toHaveAttribute("rel", /noopener/);
+  await expect(lane.getByRole("link", { name: "Картинка: схема" })).toBeVisible();
+  await expect(lane.getByText("файл")).toBeVisible();
+  await expect(lane.getByRole("link", { name: /файл|ловушка/ })).toHaveCount(0);
+  expect(await page.evaluate(() => "broken" in window)).toBe(false);
+  expect(asked.filter((url) => url.includes("evil.example"))).toEqual([]);
+});
+
+test("a chat can be renamed, its members changed, and the chat put into the archive", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await page.getByRole("button", { name: "Участники и настройки" }).click();
+  const dialog = page.getByRole("dialog", { name: "Участники и настройки" });
+  await dialog.getByLabel("Название чата").fill("Вкладки в Safari");
+  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Вкладки в Safari", includeHidden: true })).toBeVisible();
+
+  await dialog.getByRole("combobox", { name: "Режим: Codex Основная" }).click();
+  await page.getByRole("option", { name: "Решает сам" }).click();
+  await expect.poll(() => core.member(core.actor("safari", 1).id).mode).toBe("auto");
+  await dialog.getByRole("button", { name: "Antigravity Основная" }).click();
+  await expect.poll(() => core.chat("safari").members.length).toBe(3);
+
+  await dialog.getByRole("button", { name: "Убрать из чата: Claude Основная" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Убрать" }).click();
+  await expect.poll(() => core.chat("safari").members.map(({ provider }) => provider)).toEqual(["codex", "antigravity"]);
+  await dialog.getByRole("button", { name: "В архив" }).click();
+  await expect(dialog.getByRole("button", { name: "Вернуть из архива" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Закрыть" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // What the one who left has said stays under its name.
+  await expect(lanes(page, "Claude").first()).toContainText("Подложка тянется");
+});
+
+test("an address of a chat that is not there leads back to the chats", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/nowhere`);
+  await expect(page.getByRole("heading", { name: "Такого чата нет" }).first()).toBeVisible();
+  await page.getByRole("link", { name: "К чатам" }).click();
+  await expect(page.getByRole("link", { name: /Порядок лимитов/ })).toBeVisible();
+});

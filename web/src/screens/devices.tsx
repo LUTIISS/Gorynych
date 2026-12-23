@@ -1,0 +1,112 @@
+import { Laptop, type LucideIcon, MonitorSmartphone, Smartphone, Tablet, Unplug } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { readDevices, removeDevice } from "@/api/calls";
+import { problemText } from "@/api/request";
+import type { Device } from "@/api/types";
+import { Failure, SkeletonRows } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { Confirm } from "@/components/ui/dialog";
+import { Pill } from "@/components/ui/pill";
+import { useNow } from "@/lib/hooks";
+import { useOverlay } from "@/lib/overlay";
+import { ago, day } from "@/lib/time";
+import { Screen } from "@/shell/screen";
+import { text } from "@/text";
+
+export function DevicesScreen() {
+  const overlay = useOverlay();
+  const now = useNow();
+  const [devices, setDevices] = useState<Device[]>();
+  const [problem, setProblem] = useState<string>();
+
+  const load = useCallback(async () => {
+    setProblem(undefined);
+    try {
+      setDevices(await readDevices());
+    } catch (error) {
+      setProblem(problemText(error));
+    }
+  }, []);
+
+  // Devices do not come through the stream. The list is read on opening and when the link dialog has closed.
+  const linking = overlay.name === "device-link";
+  useEffect(() => {
+    if (!linking) void load();
+  }, [linking, load]);
+
+  return (
+    <Screen title={text.devices.title} back="/more">
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-soft-foreground">{text.devices.lead}</p>
+          <Button variant="primary" onClick={() => overlay.open("device-link")}>
+            <MonitorSmartphone />
+            {text.devices.add}
+          </Button>
+        </div>
+        {problem !== undefined ? (
+          <Failure title={text.devices.loadFailed} problem={problem} onRetry={() => void load()} />
+        ) : !devices ? (
+          <SkeletonRows count={3} className="h-16 rounded-xl" />
+        ) : (
+          <ul className="flex flex-col divide-y rounded-xl border bg-card">
+            {devices.map((device) => (
+              <DeviceRow
+                key={device.id}
+                device={device}
+                now={now}
+                onGone={() => setDevices(devices.filter(({ id }) => id !== device.id))}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </Screen>
+  );
+}
+
+function iconOf(name: string): LucideIcon {
+  if (/iphone|телефон|android/i.test(name)) return Smartphone;
+  if (/ipad|планшет/i.test(name)) return Tablet;
+  return Laptop;
+}
+
+function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGone(): void }) {
+  const [leaving, setLeaving] = useState(false);
+  const Icon = iconOf(device.name);
+  return (
+    <li className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 py-2 ps-4 pe-2">
+      <Icon className="size-5 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-x-2">
+          <span className="min-w-0 truncate font-medium">{device.name}</span>
+          {device.current ? <Pill tone="primary">{text.devices.current}</Pill> : null}
+        </p>
+        <p className="text-small text-muted-foreground tabular-nums">
+          {device.current ? text.devices.seenNow : text.devices.seen(ago(device.seenAt, now))}
+          <span className="max-sm:hidden">. {text.devices.since(day(device.createdAt, now))}</span>
+        </p>
+      </div>
+      <Button
+        variant="ghost"
+        size="compact"
+        aria-label={text.devices.disconnectLabel(device.name)}
+        onClick={() => setLeaving(true)}
+      >
+        <Unplug className="max-sm:hidden" />
+        {text.devices.disconnect}
+      </Button>
+      <Confirm
+        open={leaving}
+        onClose={() => setLeaving(false)}
+        title={text.devices.disconnectTitle(device.name)}
+        text={device.current ? text.devices.disconnectSelfText : text.devices.disconnectText}
+        action={text.devices.disconnect}
+        onConfirm={async () => {
+          await removeDevice(device.id);
+          onGone();
+        }}
+      />
+    </li>
+  );
+}

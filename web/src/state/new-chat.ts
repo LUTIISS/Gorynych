@@ -1,0 +1,21 @@
+import type { Settings } from "@/lib/chats";
+import { createStore } from "./store";
+
+/**
+ * The form of a new chat. Survives a walk to other pages, for example to sign in, and dies with the page.
+ * What the person has not touched follows the suggestion.
+ */
+export interface NewChatDraft {
+  projectId?: string;
+  /** By account. */
+  members?: Record<string, Settings>;
+  words: string;
+}
+
+export const emptyDraft: NewChatDraft = { words: "" };
+
+export const newChatDraft = createStore<NewChatDraft>(emptyDraft);
+
+export function editNewChat(change: Partial<NewChatDraft>) {
+  newChatDraft.set({ ...newChatDraft.get(), ...change });
+}

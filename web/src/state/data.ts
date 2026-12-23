@@ -1,0 +1,32 @@
+import type { Account, Chat, Login, Project } from "@/api/types";
+import { waiting } from "@/lib/chats";
+import { type Data, emptyData, upsert, withLogin } from "./reduce";
+import { createStore, useStore } from "./store";
+
+/** Everything the page knows from the Mac. */
+export const data = createStore<Data>(emptyData);
+
+export function useData<S>(select: (data: Data) => S): S {
+  return useStore(data, select);
+}
+
+/** How many chats wait for the person. */
+export function useWaitingCount(): number {
+  return useData((data) => data.chats.filter((chat) => waiting(chat).length > 0).length);
+}
+
+export function change(update: (current: Data) => Partial<Data>) {
+  const current = data.get();
+  data.set({ ...current, ...update(current) });
+}
+
+// The Mac answers a request and also tells everyone through the stream. Whichever is newer is shown.
+export const putChat = (chat: Chat) => change(({ chats }) => ({ chats: upsert(chats, chat) }));
+export const putAccount = (account: Account) => change(({ accounts }) => ({ accounts: upsert(accounts, account) }));
+export const putLogin = (login: Login) => change(({ logins }) => ({ logins: withLogin(logins, login) }));
+export const putProject = (project: Project) =>
+  change(({ projects }) => ({ projects: projects.some(({ id }) => id === project.id) ? projects : [...projects, project] }));
+
+/** The stream says nothing about a sign-in that was called off. */
+export const dropLogin = (loginId: string) =>
+  change(({ logins }) => ({ logins: logins.filter(({ id }) => id !== loginId) }));

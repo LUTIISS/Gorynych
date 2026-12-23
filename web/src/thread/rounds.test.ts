@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import type { ChatEvent, EventBody } from "@/api/types";
+import { answersToAsks, buildThread, laneItems, openAsks, type Round, type Thread } from "./rounds";
+
+let seq = 0;
+
+function add(body: EventBody, memberId?: string): ChatEvent {
+  seq += 1;
+  return { seq, chatId: "c1", memberId, at: "2026-12-23T10:00:00Z", body };
+}
+
+const say = (text: string, ...to: string[]) => add({ kind: "user", text, to });
+const answer = (memberId: string, text: string) => add({ kind: "answer", text }, memberId);
+const tool = (memberId: string, title: string, failed = false) =>
+  add({ kind: "tool", id: title, name: "Bash", title, failed }, memberId);
+const ask = (memberId: string, id: string) =>
+  add({ kind: "ask", id, tool: "Bash", title: id, detail: "pnpm add sharp" }, memberId);
+const askDone = (memberId: string, id: string, allowed: boolean) => add({ kind: "ask_done", id, allowed }, memberId);
+const end = (memberId: string, status: "done" | "stopped" | "failed" = "done") =>
+  add({ kind: "turn", status }, memberId);
+
+/** Readable form: the message, then who said what under it. */
+function read({ parts }: Thread) {
+  return parts.map((part) =>
+    part.type === "remark" ? part.event.body : [textOf(part), Object.fromEntries(part.lanes.map(words))],
+  );
+}
+
+const textOf = (round: Round) => (round.question?.body.kind === "user" ? round.question.body.text : null);
+const words = ({ memberId, events }: Round["lanes"][number]) => [
+  memberId,
+  events.flatMap(({ body }) => (body.kind === "answer" ? [body.text] : body.kind === "turn" ? [body.status] : [])),
+];
+
+describe("putting answers under their messages", () => {
+  it("separates members who answer at the same time", () => {
+    const thread = buildThread([
+      say("Вопрос", "a", "b"),
+      answer("a", "а1"),
+      answer("b", "б1"),
+      answer("a", "а2"),
+      end("a"),
+      end("b"),
+    ]);
+    expect(read(thread)).toEqual([["Вопрос", { a: ["а1", "а2", "done"], b: ["б1", "done"] }]]);
+  });
+
+  it("lets a busy member finish the earlier message in its place", () => {
+    const thread = buildThread([
+      say("Первый", "a", "b"),
+      answer("a", "а1"),
+      end("a"),
+      answer("b", "б1"),
+      say("Второй", "a", "b"),
+      answer("b", "б1 дальше"),
+      answer("a", "а2"),
+      end("b"),
+      answer("b", "б2"),
+    ]);
+    expect(read(thread)).toEqual([
+      ["Первый", { a: ["а1", "done"], b: ["б1", "б1 дальше", "done"] }],
+      ["Второй", { a: ["а2"], b: ["б2"] }],
+    ]);
+  });
+
+  it("knows what is being answered now and what waits in the queue", () => {
+    const thread = buildThread([say("Первый", "a"), answer("a", "а1"), say("Второй", "a"), say("Третий", "a")]);
+    expect(textOf(thread.at.a!)).toBe("Первый");
+    expect(thread.queue.a!.map(textOf)).toEqual(["Второй", "Третий"]);
+  });
+
+  it("shows a member that has not begun at the message it will answer", () => {
+    const thread = buildThread([say("Первый", "a"), answer("a", "а1"), end("a"), say("Второй", "a")]);
+    expect(textOf(thread.at.a!)).toBe("Второй");
+    expect(thread.queue.a).toEqual([]);
+  });
+
+  it("does not move an answer that has only begun when another message is sent", () => {
+    // Nothing of the second answer is stored yet, there is only the text being written.
+    const events = [say("Первый", "a"), answer("a", "а1"), end("a"), say("Второй", "a"), say("Третий", "a")];
+    const thread = buildThread(events);
+    expect(textOf(thread.at.a!)).toBe("Второй");
+    expect(thread.queue.a!.map(textOf)).toEqual(["Третий"]);
+  });
+
+  it("adds a turn that nobody asked for to the last round", () => {
+    const events = [say("Первый", "a"), answer("a", "а1"), end("a"), answer("a", "сборка готова"), end("a")];
+    const next = [say("Второй", "a"), answer("a", "а2"), end("a")];
+    expect(read(buildThread([...events, ...next]))).toEqual([
+      ["Первый", { a: ["а1", "done", "сборка готова", "done"] }],
+      ["Второй", { a: ["а2", "done"] }],
+    ]);
+  });
+
+  it("collects what came before the first loaded message, one lane per member", () => {
+    const thread = buildThread([answer("a", "конец"), answer("b", "тоже"), end("a"), say("Дальше", "a")]);
+    expect(read(thread)).toEqual([
+      [null, { a: ["конец", "done"], b: ["тоже"] }],
+      ["Дальше", { a: [] }],
+    ]);
+    expect(thread.parts[0]!.key).toBe("head");
+  });
+
+  it("keeps a failed start under the message that caused it", () => {
+    const thread = buildThread([say("Первый", "a"), end("a", "failed"), say("Второй", "a"), answer("a", "а2")]);
+    expect(read(thread)).toEqual([
+      ["Первый", { a: ["failed"] }],
+      ["Второй", { a: ["а2"] }],
+    ]);
+  });
+
+  it("puts a remark about the whole chat between the rounds", () => {
+    const note = add({ kind: "note", text: "Codex вышел из чата" });
+    expect(read(buildThread([say("Первый", "a"), answer("a", "а1"), note]))[1]).toEqual(note.body);
+  });
+});
+
+describe("what a lane shows", () => {
+  const show = (events: ChatEvent[]) =>
+    laneItems(events, answersToAsks(events)).map((item) =>
+      item.type === "actions" ? `${item.tools.length} действий, ${item.allowed.length} разрешено` : item.type,
+    );
+
+  it("folds actions that follow each other and starts a new group after an answer", () => {
+    expect(show([tool("a", "1"), tool("a", "2"), tool("a", "3"), answer("a", "Готово"), tool("a", "4")])).toEqual([
+      "3 действий, 0 разрешено",
+      "answer",
+      "1 действий, 0 разрешено",
+    ]);
+  });
+
+  it("does not let a given permission break the group", () => {
+    expect(show([tool("a", "1"), ask("a", "q"), askDone("a", "q", true), tool("a", "2")])).toEqual([
+      "2 действий, 1 разрешено",
+    ]);
+  });
+
+  it("shows a refusal and an open ask on their own", () => {
+    const refused = [tool("a", "1"), ask("a", "q"), askDone("a", "q", false), tool("a", "2")];
+    expect(show(refused)).toEqual(["1 действий, 0 разрешено", "ask", "1 действий, 0 разрешено"]);
+    expect(show([tool("a", "1"), ask("a", "q")])).toEqual(["1 действий, 0 разрешено", "ask"]);
+  });
+
+  it("says nothing about a turn that ended well", () => {
+    expect(show([answer("a", "Готово"), end("a")])).toEqual(["answer"]);
+    expect(show([answer("a", "Готово"), end("a", "stopped")])).toEqual(["answer", "turn"]);
+  });
+});
+
+describe("open asks", () => {
+  it("are those without an answer", () => {
+    const events = [ask("a", "q1"), askDone("a", "q1", true), ask("b", "q2")];
+    expect(openAsks(events).map(({ body }) => body.id)).toEqual(["q2"]);
+  });
+});
