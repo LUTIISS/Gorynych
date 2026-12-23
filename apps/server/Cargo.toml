@@ -22,6 +22,7 @@ base64 = "0.22"
 ciborium = "0.2"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
+hmac = "0.12"
 jiff.workspace = true
 libc.workspace = true
 p256 = { version = "0.13", features = ["ecdsa"] }

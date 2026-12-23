@@ -49,5 +49,11 @@ data=$(mktemp -d)
 SHTAB_DATA="$data" "$app/Contents/MacOS/Shtab" --check
 rm -rf "$data"
 
-ditto -c -k --keepParent "$app" dist/Shtab-macOS.zip
+# Without the marks of the Finder: another unpacker would leave them as files beside the real ones, and the signature
+# would not hold.
+ditto -c -k --norsrc --noextattr --noqtn --keepParent "$app" dist/Shtab-macOS.zip
+unpacked=$(mktemp -d)
+unzip -q dist/Shtab-macOS.zip -d "$unpacked"
+codesign --verify --strict --deep "$unpacked/Shtab.app"
+rm -rf "$unpacked"
 du -sh "$app" dist/Shtab-macOS.zip

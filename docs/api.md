@@ -6,7 +6,10 @@ The core is a Rust service on the Mac. The page is a React app that the core ser
 - Times are ISO 8601 strings in UTC. Ids are opaque strings.
 - Every request except `GET /api/hello`, `POST /api/pair` and those under `/api/face` needs the cookie of a connected
   device. Without it the answer is `401 {"code":"not_connected"}` and the page shows how to connect.
-- The window of the app on the Mac gets a cookie from the app itself. It is not a device and is not in the list.
+- Browsers on the Mac open `http://shtab.localhost:<port>`. A cookie goes to every port of a name, so under plain
+  `localhost` any other local server would be given the key: there a page is sent on to the right name, and a link is
+  refused.
+- The window of the app shows its key in `User-Agent`. It is not a device and is not in the list.
 - A request that changes something carries `Content-Type: application/json` and `X-Shtab: 1`.
 - A refusal is `{ "code": string, "problem": string }`. `problem` is Russian text for the person.
 
@@ -75,13 +78,15 @@ the one with the greater `rev`; a snapshot replaces everything.
 `key` is a random string the page makes per action. The same key twice does the thing once, so the page may repeat
 a request after a broken connection.
 
-A connection link looks like `<address>/connect#<code>`. The code is in the hash, so it reaches no log.
+A connection link looks like `<address>/connect#<code>`. The code is in the hash, so it reaches no log. A link that a
+device has made dies with the device.
 
 ## From outside
 
-Over the public address (`SHTAB_ADDRESS`) a link is not enough: the person also shows a face (WebAuthn, ES256, the
-person always verified). On the Mac itself none of this is asked, and `needs` is always `null`. **The page does not have
-this part yet, and nothing leads to the service from outside yet.**
+The service has two doors (`Door` in `apps/server/src/lib.rs`), and the listener decides which one a request has come
+through, never the request. Through the outer one a link is not enough: the person also shows a face (WebAuthn, ES256,
+the person always verified). On the Mac itself none of this is asked, and `needs` is always `null`. **The outer door is
+not opened yet, and the page does not have this part.**
 
 | Request | Body | Answer |
 | --- | --- | --- |
@@ -90,7 +95,8 @@ this part yet, and nothing leads to the service from outside yet.**
 | `POST /api/face` | | `{ challenge, host }`: a question for a key the person already has |
 | `POST /api/face/done` | `{ id, client, data, signature, name }` | `{}`; a browser that was not known gets a cookie |
 
-Bytes travel as base64url without padding: `client` is `clientDataJSON`, `data` is `authenticatorData`.
+Bytes travel as base64url without padding: `client` is `clientDataJSON`, `data` is `authenticatorData`, `host` is the name
+that the key belongs to. Every face brings a new cookie, so a copy of the old one is worth nothing after it.
 
 - `make_key`: the link was good, and the key has to be made within 10 minutes.
 - `show_face`: nobody has used the page for an hour, or a day has passed since the face was last shown. It also comes as

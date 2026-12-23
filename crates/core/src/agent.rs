@@ -79,6 +79,8 @@ pub enum Out {
     AskGone(String),
     Limits(Vec<LimitWindow>),
     Note(String),
+    /// Whether something it has started goes on after its answer.
+    Background(bool),
     Turn(TurnStatus, Option<String>),
     /// The program has ended. With a problem when nobody asked it to.
     Gone(Option<String>),
@@ -165,7 +167,10 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 }
             },
             order = orders.recv() => match order {
-                Some(In::Say(text)) => protocol.say(&text, &mut io),
+                Some(In::Say(text)) => {
+                    give_up = None;
+                    protocol.say(&text, &mut io);
+                }
                 Some(In::Stop) => {
                     protocol.stop(&mut io);
                     give_up.get_or_insert_with(|| Instant::now() + STOPPING);
@@ -182,7 +187,6 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
             () = tokio::time::sleep_until(give_up.unwrap_or_else(Instant::now)), if give_up.is_some() => {
                 // It does not hear the request. Dropping the program ends it with all it has started.
                 drop(program);
-                let _ = said.send(Out::Turn(TurnStatus::Stopped, None));
                 let _ = said.send(Out::Gone(None));
                 return;
             }

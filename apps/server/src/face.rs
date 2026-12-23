@@ -21,8 +21,22 @@ const HAS_KEY: u8 = 0x40;
 pub struct Place {
     /// `https://hq.example.com`
     pub origin: String,
-    /// `hq.example.com`
+    /// `hq.example.com`, with the port when it is not the usual one. What the browser writes into `Host`.
     pub host: String,
+    /// The same without the port: a key belongs to a name.
+    pub name: String,
+}
+
+impl Place {
+    pub fn of(address: &str) -> Option<Self> {
+        let origin = address.trim_end_matches('/').to_owned();
+        let host = origin.strip_prefix("https://")?.to_owned();
+        let name = match host.rsplit_once(':') {
+            Some((name, port)) if port.parse::<u16>().is_ok() => name.to_owned(),
+            _ => host.clone(),
+        };
+        Some(Self { origin, host, name })
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -58,7 +72,7 @@ struct Said<'a> {
 
 fn authenticator<'a>(data: &'a [u8], place: &Place) -> Result<Said<'a>> {
     ensure!(data.len() >= 37, "authenticator data is too short");
-    ensure!(data[..32] == Sha256::digest(place.host.as_bytes())[..], "a key of another site");
+    ensure!(data[..32] == Sha256::digest(place.name.as_bytes())[..], "a key of another site");
     let flags = data[32];
     ensure!(flags & PRESENT != 0 && flags & VERIFIED != 0, "the person was not verified");
     Ok(Said { flags, counter: u32::from_be_bytes(data[33..37].try_into()?), rest: &data[37..] })
@@ -113,7 +127,7 @@ mod tests {
     use super::*;
 
     fn place() -> Place {
-        Place { origin: "https://hq.example.com".into(), host: "hq.example.com".into() }
+        Place::of("https://hq.example.com/").unwrap()
     }
 
     fn known(phone: &Phone) -> NewKey {
@@ -129,6 +143,19 @@ mod tests {
         assert_eq!(question(&client, "webauthn.get", &place()).unwrap(), "q");
         let (data, signature) = phone.sign(&client, "hq.example.com");
         assert_eq!(check(&client, &data, &signature, &key.key, 0, &place()).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_key_belongs_to_the_name_whatever_the_port() {
+        let place = Place::of("https://hq.example.com:8443").unwrap();
+        assert_eq!((place.host.as_str(), place.name.as_str()), ("hq.example.com:8443", "hq.example.com"));
+        let phone = Phone::new(7);
+        let key = new_key(&phone.attestation("hq.example.com"), &place).unwrap();
+        let client = client("webauthn.get", "q", "https://hq.example.com:8443");
+        assert!(question(&client, "webauthn.get", &place).is_ok());
+        let (data, signature) = phone.sign(&client, "hq.example.com");
+        assert!(check(&client, &data, &signature, &key.key, 0, &place).is_ok());
+        assert!(Place::of("http://hq.example.com").is_none(), "without encryption there is no way in from outside");
     }
 
     #[test]

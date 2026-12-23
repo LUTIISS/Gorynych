@@ -7,19 +7,20 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use axum::Json;
-use axum::extract::{Request, State};
+use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
+use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use crate::Server;
 use crate::api::{Refused, refuse};
 use crate::face::{self, Place};
+use crate::{Door, NAME, Server};
 
 const COOKIE: &str = "shtab";
 const LINK_LIVES: i64 = 5 * 60;
@@ -36,27 +37,45 @@ const DAY: i64 = 24 * 60 * 60;
 const FRESH: i64 = 5 * 60;
 const QUESTION_LIVES: i64 = 3 * 60;
 
-/// Questions that have been asked and not answered yet. Each is good for one answer.
-#[derive(Default)]
-pub struct Questions(Mutex<HashMap<String, i64>>);
+/// Questions for a face. A question carries its own end and our signature, so nothing has to be remembered about the
+/// ones that were only asked: anybody may ask, and thousands of such questions push nobody else's out.
+pub struct Questions {
+    key: [u8; 32],
+    /// Those that were answered, until they end. Each is good for one answer.
+    answered: Mutex<HashMap<String, i64>>,
+}
+
+impl Default for Questions {
+    fn default() -> Self {
+        Self { key: random(), answered: Mutex::default() }
+    }
+}
 
 impl Questions {
-    fn ask(&self) -> String {
-        let mut open = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let now = seconds();
-        open.retain(|_, ends| *ends > now);
-        // Anybody can ask for a question, so there is an end to how many are remembered.
-        if open.len() > 200 {
-            open.clear();
-        }
-        let question = face::encode(secret().as_bytes());
-        open.insert(question.clone(), now + QUESTION_LIVES);
-        question
+    fn signature(&self, said: &[u8]) -> Hmac<Sha256> {
+        let mut signature = <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("any length is a key");
+        signature.update(said);
+        signature
     }
 
+    fn ask(&self) -> String {
+        let said = [&(seconds() + QUESTION_LIVES).to_be_bytes()[..], &random::<16>()].concat();
+        let signature = self.signature(&said).finalize().into_bytes();
+        face::encode(&[&said[..], &signature].concat())
+    }
+
+    /// To be called only when everything else about the answer is right.
     fn answered(&self, question: &str) -> Result<()> {
-        let mut open = self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        ensure!(open.remove(question).is_some_and(|ends| ends > seconds()), "Проверка устарела. Попробуй ещё раз");
+        const OLD: &str = "Проверка устарела. Попробуй ещё раз";
+        let bytes = face::decode(question)?;
+        ensure!(bytes.len() == 8 + 16 + 32, OLD);
+        let (said, signature) = bytes.split_at(24);
+        ensure!(self.signature(said).verify_slice(signature).is_ok(), OLD);
+        let ends = i64::from_be_bytes(said[..8].try_into()?);
+        let now = seconds();
+        let mut answered = self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        answered.retain(|_, ends| *ends > now);
+        ensure!(ends > now && answered.insert(question.to_owned(), ends).is_none(), OLD);
         Ok(())
     }
 }
@@ -65,15 +84,15 @@ fn seconds() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
-/// The device that a request has come from.
-#[derive(Clone)]
-pub struct ThisDevice(pub String);
+fn random<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).expect("the system has no random numbers");
+    bytes
+}
 
 /// 160 random bits, in letters that survive copying.
 fn secret() -> String {
-    let mut bytes = [0u8; 20];
-    getrandom::fill(&mut bytes).expect("the system has no random numbers");
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    random::<20>().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Only this is stored, so a copy of the data opens nothing.
@@ -90,12 +109,28 @@ pub fn new_link(address: &str, keep: impl FnOnce(&str, i64) -> Result<()>) -> Re
     Ok((format!("{address}/connect#{code}"), jiff::Timestamp::from_second(ends)?.to_string()))
 }
 
-pub async fn from_our_page(State(server): State<Arc<Server>>, request: Request, next: Next) -> Response {
+pub async fn from_our_page(
+    State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
+    request: Request,
+    next: Next,
+) -> Response {
     let headers = request.headers();
     let text = |name: header::HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
-    let host = text(header::HOST).or(request.uri().host()).unwrap_or_default().to_owned();
-    if !server.hosts.contains(&host) {
+    let host = host(headers).to_owned();
+    let name = host.strip_suffix(&format!(":{}", server.port)).unwrap_or_default();
+    let known = match door {
+        Door::Home => [NAME, "127.0.0.1", "localhost", "[::1]"].contains(&name),
+        Door::Outside => server.place.as_ref().is_some_and(|place| place.host == host),
+    };
+    if !known {
+        // A foreign page that has pointed its own name at this Mac.
         return refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Штаб открывается по другому адресу");
+    }
+    let page = !request.uri().path().starts_with("/api");
+    if door == Door::Home && name != NAME && page && !is_window(&server, headers) {
+        let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
+        return Redirect::temporary(&format!("{}{path}", crate::home_address(server.port))).into_response();
     }
     let changes = !matches!(*request.method(), Method::GET | Method::HEAD);
     // A foreign page can send a form here, but it can neither add a header of its own nor hide where it is from.
@@ -124,14 +159,35 @@ pub async fn from_our_page(State(server): State<Arc<Server>>, request: Request, 
 
 /// The window of the app. It is not a device: nobody connects it, and nobody can take it away.
 const WINDOW: &str = "window";
+const WINDOW_SAYS: &str = " Shtab/";
 
 impl Server {
-    /// The cookie for the window of the app, its name and its value. It is made anew at every start, is known to the
-    /// window alone and is written down nowhere.
-    pub fn window_cookie(&self) -> Option<(&'static str, String)> {
-        let token = secret();
-        self.window.set(hash(&token)).ok()?;
-        Some((COOKIE, token))
+    /// What the window of the app adds to its User-Agent. It is made anew at every start, is known to the window alone
+    /// and is written down nowhere. A cookie would do as well until macOS ends the part of WebKit that keeps cookies,
+    /// and the window would be a stranger in the middle of the day.
+    pub fn window_key(&self) -> Option<String> {
+        let key = secret();
+        self.window.set(hash(&key)).ok()?;
+        Some(format!("{WINDOW_SAYS}{key}"))
+    }
+}
+
+fn is_window(server: &Server, headers: &HeaderMap) -> bool {
+    let said = headers.get(header::USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    said.rsplit_once(WINDOW_SAYS).is_some_and(|(_, key)| server.window.get() == Some(&hash(key)))
+}
+
+/// Who has sent a request. An open stream keeps this, to ask again whether it may go on.
+#[derive(Clone)]
+pub struct Visitor {
+    pub device: String,
+    door: Door,
+    headers: HeaderMap,
+}
+
+impl Visitor {
+    pub fn may_stay(&self, server: &Server) -> bool {
+        matches!(pass(server, self.door, &self.headers, false), Pass::Yes(_))
     }
 }
 
@@ -156,20 +212,14 @@ fn host(headers: &HeaderMap) -> &str {
     headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default()
 }
 
-/// The public address, when the request has come over it.
-fn outside<'a>(server: &'a Server, headers: &HeaderMap) -> Option<&'a Place> {
-    server.place.as_ref().filter(|place| place.host == host(headers))
-}
-
 /// `fresh`: the face must have been shown just now.
-pub fn pass(server: &Server, headers: &HeaderMap, fresh: bool) -> Pass {
-    let Some(token) = cookie(headers).map(|token| hash(&token)) else { return Pass::Stranger };
-    let at_home = outside(server, headers).is_none();
-    if at_home && server.window.get() == Some(&token) {
+pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pass {
+    if door == Door::Home && is_window(server, headers) {
         return Pass::Yes(WINDOW.into());
     }
-    let Some(known) = server.core.device_of(&token).ok().flatten() else { return Pass::Stranger };
-    if at_home {
+    let known = cookie(headers).and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
+    let Some(known) = known else { return Pass::Stranger };
+    if door == Door::Home {
         return Pass::Yes(known.device);
     }
     let now = seconds();
@@ -191,52 +241,70 @@ fn opens_wider(request: &Request) -> bool {
     }
 }
 
-pub async fn connected(State(server): State<Arc<Server>>, mut request: Request, next: Next) -> Response {
+pub async fn connected(
+    State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let fresh = opens_wider(&request);
-    let device = match pass(&server, request.headers(), fresh) {
+    let device = match pass(&server, door, request.headers(), fresh) {
         Pass::Yes(device) => device,
-        Pass::Stranger => return refuse(StatusCode::UNAUTHORIZED, "not_connected", "Это устройство не подключено"),
-        Pass::MakeKey(_) => return refuse(StatusCode::UNAUTHORIZED, "make_key", "Осталось подтвердить, что это ты"),
         Pass::ShowFace if fresh => return refuse(StatusCode::FORBIDDEN, "show_face", "Подтверди ещё раз, что это ты"),
-        Pass::ShowFace => return refuse(StatusCode::UNAUTHORIZED, "show_face", "Подтверди, что это ты"),
+        other => return not_let_in(&other),
     };
     let _ = server.core.seen_device(&device);
-    request.extensions_mut().insert(ThisDevice(device));
+    let headers = request.headers().clone();
+    request.extensions_mut().insert(Visitor { device, door, headers });
     next.run(request).await
 }
 
-pub async fn hello(State(server): State<Arc<Server>>, headers: HeaderMap) -> Json<Value> {
-    let pass = pass(&server, &headers, false);
+pub fn not_let_in(pass: &Pass) -> Response {
+    let (code, words) = match pass {
+        Pass::MakeKey(_) => ("make_key", "Осталось подтвердить, что это ты"),
+        Pass::ShowFace => ("show_face", "Подтверди, что это ты"),
+        _ => ("not_connected", "Это устройство не подключено"),
+    };
+    refuse(StatusCode::UNAUTHORIZED, code, words)
+}
+
+pub async fn hello(
+    State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
+    headers: HeaderMap,
+) -> Json<Value> {
+    let pass = pass(&server, door, &headers, false);
     let needs = match pass {
         Pass::Yes(_) => None,
         Pass::MakeKey(_) => Some("make_key"),
         Pass::ShowFace => Some("show_face"),
         // A page installed on the phone does not know what its browser knew, but the key is there for both.
-        Pass::Stranger => outside(&server, &headers).map(|_| "link_or_face"),
+        Pass::Stranger => (door == Door::Outside).then_some("link_or_face"),
     };
     Json(json!({ "connected": matches!(pass, Pass::Yes(_)), "needs": needs }))
 }
 
-fn with_cookie(headers: &HeaderMap, token: &str, answer: Value) -> Result<Response, Refused> {
-    let host = host(headers);
+fn with_cookie(door: Door, token: &str) -> Result<Response, Refused> {
     // Safari does not keep a Secure cookie from http, and only this Mac itself comes by http.
-    let home = ["localhost:", "127.0.0.1:", "[::1]:"].iter().any(|name| host.starts_with(name));
-    let secure = if home { "" } else { "; Secure" };
+    let secure = if door == Door::Home { "" } else { "; Secure" };
     let cookie =
         format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", COOKIE_LIVES.as_secs());
-    let mut response = Json(answer).into_response();
+    let mut response = Json(json!({})).into_response();
     response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie)?);
     Ok(response)
 }
 
-fn only_outside<'a>(server: &'a Server, headers: &HeaderMap) -> Result<&'a Place> {
-    outside(server, headers).context("На самом Mac это не нужно")
+fn only_outside(server: &Server, door: Door) -> Result<&Place> {
+    server.place.as_ref().filter(|_| door == Door::Outside).context("На самом Mac это не нужно")
 }
 
 /// A question for a key that the person already has.
-pub async fn ask_face(State(server): State<Arc<Server>>, headers: HeaderMap) -> Result<Json<Value>, Refused> {
-    let place = only_outside(&server, &headers)?;
-    Ok(Json(json!({ "challenge": server.questions.ask(), "host": place.host })))
+pub async fn ask_face(
+    State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
+) -> Result<Json<Value>, Refused> {
+    let place = only_outside(&server, door)?;
+    Ok(Json(json!({ "challenge": server.questions.ask(), "host": place.name })))
 }
 
 #[derive(Deserialize)]
@@ -250,36 +318,50 @@ pub struct Face {
 
 pub async fn show_face(
     State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
     headers: HeaderMap,
     Json(face): Json<Face>,
 ) -> Result<Response, Refused> {
-    let place = only_outside(&server, &headers)?;
+    let place = only_outside(&server, door)?;
     let client = face::decode(&face.client)?;
-    server.questions.answered(&face::question(&client, "webauthn.get", place)?)?;
+    let question = face::question(&client, "webauthn.get", place)?;
     let (key, counter) =
         server.core.passkey(&face.id)?.context("Этот ключ больше не подходит. Подключи устройство новой ссылкой")?;
     let counter =
         face::check(&client, &face::decode(&face.data)?, &face::decode(&face.signature)?, &key, counter, place)?;
+    server.questions.answered(&question)?;
     server.core.count_passkey(&face.id, counter)?;
-    let known = cookie(&headers).and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
-    if let Some(known) = known.filter(|known| known.passkey.as_deref() == Some(face.id.as_str())) {
-        server.core.prove_device(&known.device, &face.id)?;
-        return Ok(Json(json!({})).into_response());
-    }
+    // Always a new cookie. If the old one had been copied, the copy must not live on with the face of the person.
     let token = secret();
-    server.core.connect_with_passkey(&face.id, &face.name, &hash(&token))?;
-    with_cookie(&headers, &token, json!({}))
+    let known = cookie(&headers).and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
+    match known.filter(|known| known.passkey.as_deref() == Some(face.id.as_str())) {
+        Some(known) => {
+            server.core.prove_device(&known.device, &face.id, Some(&hash(&token)))?;
+            // Streams that were opened with the old one end, and the page opens its own again.
+            let _ = server.cut.send(known.device);
+        }
+        None => server.core.connect_with_passkey(&face.id, &face.name, &hash(&token))?,
+    }
+    with_cookie(door, &token)
 }
 
 /// A question for a key that is made now, right after the link.
-pub async fn ask_key(State(server): State<Arc<Server>>, headers: HeaderMap) -> Result<Json<Value>, Refused> {
-    let place = only_outside(&server, &headers)?;
-    let Pass::MakeKey(device) = pass(&server, &headers, false) else {
-        return Err(anyhow::anyhow!("Сначала открой ссылку с Mac").into());
-    };
-    Ok(Json(
-        json!({ "challenge": server.questions.ask(), "host": place.host, "user": face::encode(device.as_bytes()) }),
-    ))
+pub async fn ask_key(
+    State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, Refused> {
+    let place = only_outside(&server, door)?;
+    let device = without_a_key(&server, door, &headers)?;
+    let user = face::encode(device.as_bytes());
+    Ok(Json(json!({ "challenge": server.questions.ask(), "host": place.name, "user": user })))
+}
+
+fn without_a_key(server: &Server, door: Door, headers: &HeaderMap) -> Result<String> {
+    match pass(server, door, headers, false) {
+        Pass::MakeKey(device) => Ok(device),
+        _ => bail!("Сначала открой ссылку с Mac"),
+    }
 }
 
 #[derive(Deserialize)]
@@ -290,18 +372,18 @@ pub struct Key {
 
 pub async fn keep_key(
     State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
     headers: HeaderMap,
     Json(key): Json<Key>,
 ) -> Result<Json<Value>, Refused> {
-    let place = only_outside(&server, &headers)?;
-    let Pass::MakeKey(device) = pass(&server, &headers, false) else {
-        return Err(anyhow::anyhow!("Сначала открой ссылку с Mac").into());
-    };
+    let place = only_outside(&server, door)?;
+    let device = without_a_key(&server, door, &headers)?;
     let client = face::decode(&key.client)?;
-    server.questions.answered(&face::question(&client, "webauthn.create", place)?)?;
+    let question = face::question(&client, "webauthn.create", place)?;
     let new = face::new_key(&face::decode(&key.attestation)?, place)?;
+    server.questions.answered(&question)?;
     server.core.add_passkey(&new.id, &new.key, new.counter)?;
-    server.core.prove_device(&device, &new.id)?;
+    server.core.prove_device(&device, &new.id, None)?;
     Ok(Json(json!({})))
 }
 
@@ -313,14 +395,19 @@ pub struct Pair {
 
 pub async fn pair(
     State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
     headers: HeaderMap,
     Json(pair): Json<Pair>,
 ) -> Result<Response, Refused> {
+    if door == Door::Home && !host(&headers).starts_with(NAME) {
+        // The cookie would go to every other server under that name.
+        return Ok(refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Открой ссылку такой, какая она есть"));
+    }
     let token = secret();
     if !server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? {
         tokio::time::sleep(Duration::from_millis(400)).await;
         let words = "Ссылка уже использована или устарела. Создай новую на Mac";
         return Ok(refuse(StatusCode::GONE, "bad_link", words));
     }
-    with_cookie(&headers, &token, json!({}))
+    with_cookie(door, &token)
 }

@@ -2,16 +2,16 @@
 //! the icon in the menu bar bring it back. The page is the same one a browser gets, and has no way into the app: what
 //! agents write is shown there.
 
-use std::process::{Command, Stdio, exit};
+use std::process::exit;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use objc2_app_kit::NSWindow;
-use objc2_foundation::NSString;
+use objc2_app_kit::{NSWindow, NSWorkspace};
+use objc2_foundation::{NSString, NSURL};
 use shtab_core::model::{Chat, MemberState};
 use shtab_core::{Core, Paths};
-use shtab_server::{Service, USUAL_PORT, listen, new_link};
+use shtab_server::{Home, Service, USUAL_PORT, home_address, new_link};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
@@ -19,14 +19,18 @@ use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS as _, WindowBuild
 use tao::window::{Theme, Window, WindowBuilder};
 use tokio::runtime::Runtime;
 use tray_icon::menu::MenuEvent;
-use wry::cookie::{Cookie, SameSite};
 use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
 use crate::alert;
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
 
+/// The page reads this to tell a Mac from a phone. The key of the window comes after it.
+const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
 enum Wish {
     Pick(Pick),
+    /// Whether to leave: the person has answered, or there was nothing to ask about.
+    Leave(bool),
     /// Every program has ended, nothing holds the app any more.
     Closed,
     /// Only with `--check`: what the page says about itself.
@@ -57,11 +61,12 @@ pub fn run(check: bool) -> ! {
 
 async fn start(check: bool) -> Result<Service> {
     // Another user of this Mac may have an app of their own at the usual port.
-    let listener = match listen(if check { 0 } else { USUAL_PORT }).await {
-        Ok(listener) => listener,
-        Err(_) => listen(0).await?,
+    let usual = if check { None } else { Home::at(USUAL_PORT).await.ok() };
+    let home = match usual {
+        Some(home) => home,
+        None => Home::anywhere().await?,
     };
-    Service::start(&Paths::usual()?, listener, None).await
+    Service::start(&Paths::usual()?, home).await
 }
 
 fn fail(check: bool, problem: &anyhow::Error) -> ! {
@@ -75,9 +80,11 @@ fn fail(check: bool, problem: &anyhow::Error) -> ! {
 struct Desk {
     page: WebView,
     window: Window,
-    origin: String,
+    port: u16,
     wishes: EventLoopProxy<Wish>,
     size: f64,
+    /// The question about leaving is on the screen, or the app is leaving already.
+    asking: bool,
     check: bool,
 }
 
@@ -96,16 +103,13 @@ impl Desk {
             .with_visible(false)
             .build(events)?;
         window.set_background_color(Some(frame(window.theme())));
-        // SAFETY: the pointer is the window made above, it is alive, and this is the main thread.
-        let native = unsafe { &*window.ns_window().cast::<NSWindow>() };
-        if !check {
-            native.setFrameAutosaveName(&NSString::from_str("main"));
-        }
-
         let ours = origin.clone();
+        let key = service.server.window_key().context("the window has its key already")?;
         let mut builder = WebViewBuilder::new()
-            // Nothing of it stays on the disk: the key of the window is made anew at every start.
+            // Nothing of the page stays on the disk.
             .with_incognito(true)
+            .with_user_agent(format!("{SAFARI}{key}"))
+            .with_url(&origin)
             .with_background_color(ground(window.theme()))
             .with_devtools(cfg!(debug_assertions))
             .with_navigation_handler(move |url| {
@@ -126,11 +130,18 @@ impl Desk {
             });
         }
         let page = builder.build(&window)?;
-        let (name, value) = service.server.window_cookie().context("the window has its key already")?;
-        let cookie = Cookie::build((name, value)).domain("127.0.0.1").path("/").http_only(true);
-        page.set_cookie(&cookie.same_site(SameSite::Strict).build())?;
-        page.load_url(&origin)?;
-        Ok(Self { page, window, origin, wishes, size: 1.0, check })
+        let desk = Self { page, window, port: service.port, wishes, size: 1.0, asking: false, check };
+        if !check {
+            // Where the person has put the window, it opens the next time.
+            desk.native().setFrameAutosaveName(&NSString::from_str("main"));
+        }
+        Ok(desk)
+    }
+
+    fn native(&self) -> &NSWindow {
+        // SAFETY: tao gives the window it holds, which is alive as long as `self.window` is. All of this runs on the
+        // main thread: neither the window nor the page can be sent to another.
+        unsafe { &*self.window.ns_window().cast::<NSWindow>() }
     }
 
     fn run(mut self, events: EventLoop<Wish>, runtime: Runtime, service: Service) -> ! {
@@ -144,6 +155,7 @@ impl Desk {
         let mut closed = false;
         events.run(move |event, _, flow| {
             *flow = ControlFlow::Wait;
+            let core = &service.server.core;
             match event {
                 Event::NewEvents(StartCause::Init) if self.check => self.question(&runtime),
                 // Only now is the app running, and macOS takes a menu and an icon.
@@ -161,24 +173,24 @@ impl Desk {
                     self.window.set_background_color(Some(frame(theme)));
                     let _ = self.page.set_background_color(ground(theme));
                 }
-                Event::UserEvent(Wish::Pick(Pick::Quit)) => {
-                    if may_end(&service.core) {
-                        self.window.set_visible(false);
-                        let (core, wishes) = (service.core.clone(), self.wishes.clone());
-                        runtime.spawn(async move {
-                            core.close().await;
-                            let _ = wishes.send_event(Wish::Closed);
-                        });
-                    }
+                Event::UserEvent(Wish::Pick(Pick::Quit)) => self.ask_to_leave(core),
+                Event::UserEvent(Wish::Leave(false)) => self.asking = false,
+                Event::UserEvent(Wish::Leave(true)) => {
+                    self.window.set_visible(false);
+                    let (core, wishes) = (core.clone(), self.wishes.clone());
+                    runtime.spawn(async move {
+                        core.close().await;
+                        let _ = wishes.send_event(Wish::Closed);
+                    });
                 }
-                Event::UserEvent(Wish::Pick(pick)) => self.pick(pick, &service.core),
+                Event::UserEvent(Wish::Pick(pick)) => self.pick(pick, core),
                 Event::UserEvent(Wish::Closed) => {
                     closed = true;
                     *flow = ControlFlow::Exit;
                 }
                 Event::UserEvent(Wish::Report(said)) => {
                     println!("{said}");
-                    runtime.block_on(service.core.close());
+                    runtime.block_on(core.close());
                     exit(if said.contains(r#""works":true"#) { 0 } else { 1 });
                 }
                 Event::UserEvent(Wish::TooLong) => {
@@ -186,7 +198,7 @@ impl Desk {
                     exit(1);
                 }
                 // The Mac is shutting down, or somebody has chosen Quit in the Dock.
-                Event::LoopDestroyed if !closed => runtime.block_on(service.core.close()),
+                Event::LoopDestroyed if !closed => runtime.block_on(core.close()),
                 _ => {}
             }
             // Dropping the icon would take it out of the menu bar.
@@ -205,13 +217,10 @@ impl Desk {
             Pick::Show => self.show(),
             Pick::NewChat => self.go("/new"),
             Pick::Devices => self.go("/devices"),
-            Pick::Browser => {
-                let name = self.origin.replace("127.0.0.1", "localhost");
-                match new_link(&name, |code, ends| core.add_link(code, ends)) {
-                    Ok((url, _)) => open_in_browser(&url),
-                    Err(problem) => eprintln!("{problem:#}"),
-                }
-            }
+            Pick::Browser => match new_link(&home_address(self.port), |code, ends| core.add_link(code, ends, None)) {
+                Ok((url, _)) => open_in_browser(&url),
+                Err(problem) => eprintln!("{problem:#}"),
+            },
             Pick::Reload => _ = self.page.reload(),
             Pick::Bigger => self.resize((self.size + 0.1).min(2.0)),
             Pick::Smaller => self.resize((self.size - 0.1).max(0.6)),
@@ -219,6 +228,29 @@ impl Desk {
             Pick::Close => self.window.set_visible(false),
             Pick::Quit => {}
         }
+    }
+
+    /// Asks before it takes somebody away from work.
+    fn ask_to_leave(&mut self, core: &Core) {
+        if std::mem::replace(&mut self.asking, true) {
+            return;
+        }
+        let wishes = self.wishes.clone();
+        let Some(words) = core.state().ok().and_then(|state| at_work(&state.chats)) else {
+            let _ = wishes.send_event(Wish::Leave(true));
+            return;
+        };
+        self.show();
+        alert::ask(
+            self.native(),
+            "Агенты ещё работают",
+            &words,
+            "Выйти",
+            "Остаться",
+            move |leave| {
+                let _ = wishes.send_event(Wish::Leave(leave));
+            },
+        );
     }
 
     fn resize(&mut self, size: f64) {
@@ -280,17 +312,14 @@ fn may_leave(url: &str) -> bool {
     ["https://", "http://", "mailto:"].iter().any(|kind| url.starts_with(kind))
 }
 
+/// By the system itself and not by the program `open`: what a program is started with can be read by everybody on this
+/// Mac, and a link that connects a browser is as good as a key.
 fn open_in_browser(url: &str) {
-    if may_leave(url) {
-        let mut open = Command::new("/usr/bin/open");
-        let _ = open.arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    if may_leave(url)
+        && let Some(url) = NSURL::URLWithString(&NSString::from_str(url))
+    {
+        NSWorkspace::sharedWorkspace().openURL(&url);
     }
-}
-
-/// Asks before it takes somebody away from work.
-fn may_end(core: &Core) -> bool {
-    let words = core.state().ok().and_then(|state| at_work(&state.chats));
-    words.is_none_or(|words| alert::ask("Агенты ещё работают", &words, "Выйти", "Остаться"))
 }
 
 fn at_work(chats: &[Chat]) -> Option<String> {

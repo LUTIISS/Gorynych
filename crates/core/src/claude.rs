@@ -193,6 +193,9 @@ impl Protocol for Claude {
             Some("system") if message["subtype"] == "compact_boundary" => {
                 io.out.push(Out::Note("Разговор стал длинным, и Claude сжал его начало".into()));
             }
+            Some("system") if message["subtype"] == "background_tasks_changed" => {
+                io.out.push(Out::Background(message["tasks"].as_array().is_some_and(|tasks| !tasks.is_empty())));
+            }
             Some("stream_event") if !from_helper => self.streamed_event(&message["event"], io),
             Some("assistant") if !from_helper => self.assistant(&message["message"], io),
             Some("user") if !from_helper && message["isReplay"] != true => self.results(&message["message"], io),

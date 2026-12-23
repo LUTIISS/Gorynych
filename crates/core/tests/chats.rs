@@ -63,9 +63,9 @@ async fn each_hears_what_the_other_has_said() {
     desk.say(&chat, "что слышал");
     desk.turns(&ids).await;
     let claude = desk.said(&chat, ids[0]).pop().unwrap();
-    assert!(claude.contains("[Codex]\nТы сказал: привет"), "{claude}");
+    assert!(claude.contains("[Codex]\n> Ты сказал: привет"), "{claude}");
     assert!(!claude.contains("[Claude]"), "its own words come back to it: {claude}");
-    assert!(desk.said(&chat, ids[1]).pop().unwrap().contains("[Claude]\nТы сказал: привет"));
+    assert!(desk.said(&chat, ids[1]).pop().unwrap().contains("[Claude]\n> Ты сказал: привет"));
 }
 
 #[test(flavor = "multi_thread")]
@@ -88,7 +88,7 @@ async fn somebody_who_joins_later_hears_the_whole_chat() {
     desk.turns(&[&codex.id]).await;
     let heard = desk.said(&chat, &codex.id).pop().unwrap();
     assert!(
-        heard.contains("[The person, to Claude]\nпривет") && heard.contains("[Claude]\nТы сказал: привет"),
+        heard.contains("[The person, to Claude]\n> привет") && heard.contains("[Claude]\n> Ты сказал: привет"),
         "{heard}"
     );
 }
@@ -287,7 +287,7 @@ async fn a_conversation_the_program_has_lost_is_told_again() {
         assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done, "{account}");
         let heard = desk.said(&chat, &id).pop().unwrap();
         assert!(
-            heard.contains("[The person, to you]\nзапомни слово арбуз") && heard.contains("[You, earlier]"),
+            heard.contains("[The person, to you]\n> запомни слово арбуз") && heard.contains("[You, earlier]"),
             "{account}: {heard}"
         );
         let events = desk.core.events(&chat.id, None, 100).unwrap().0;
@@ -422,7 +422,7 @@ async fn somebody_who_has_left_does_not_answer_but_is_still_quoted() {
     assert!(desk.core.say(&chat.id, "привет", &[ids[1].to_owned()]).is_err());
     desk.core.say(&chat.id, "что слышал", &[ids[0].to_owned()]).unwrap();
     desk.turns(&ids[..1]).await;
-    assert!(desk.said(&chat, ids[0]).pop().unwrap().contains("[Codex]\nТы сказал: привет"));
+    assert!(desk.said(&chat, ids[0]).pop().unwrap().contains("[Codex]\n> Ты сказал: привет"));
 }
 
 /// Codex and Antigravity count their asks from zero after every start.

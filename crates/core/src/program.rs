@@ -164,15 +164,18 @@ impl Program {
             }
         });
         let errors = Arc::new(Mutex::new(VecDeque::new()));
-        let mut stderr = BufReader::new(child.stderr.take().context("no errors")?).lines();
+        let mut stderr = BufReader::new(child.stderr.take().context("no errors")?);
         let kept = errors.clone();
         let errors_read = tokio::spawn(async move {
-            while let Ok(Some(line)) = stderr.next_line().await {
+            // As bytes: a program may print anything here, and one that finds its error output closed may die of it.
+            let mut line = Vec::new();
+            while stderr.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
                 let mut kept = kept.lock().unwrap();
-                kept.push_back(line);
+                kept.push_back(String::from_utf8_lossy(&line).trim_end().chars().take(2000).collect());
                 if kept.len() > 12 {
                     kept.pop_front();
                 }
+                line.clear();
             }
         });
         Ok(Self { child, group, input: Some(input), lines, errors, errors_read: Some(errors_read) })
@@ -225,9 +228,38 @@ impl Program {
 
 impl Drop for Program {
     fn drop(&mut self) {
+        // The programs run commands in groups of their own, so ending one group is not enough. Once the program has
+        // ended by itself nobody is its child any more, and what it has left running was meant to go on.
+        if let (Some(pid), Ok(None)) = (self.child.id(), self.child.try_wait()) {
+            for pid in family(pid as i32) {
+                // SAFETY: plain numbers of processes that are alive and were started by this program.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
+            }
+        }
         // Also reaches what the program has left behind in its group.
         self.signal(libc::SIGKILL);
     }
+}
+
+/// Everything that a process has started, and what those have started, and so on.
+fn family(root: i32) -> Vec<i32> {
+    let Ok(said) = std::process::Command::new("/bin/ps").args(["-axo", "pid=,ppid="]).output() else {
+        return Vec::new();
+    };
+    let pairs: Vec<(i32, i32)> = String::from_utf8_lossy(&said.stdout)
+        .lines()
+        .filter_map(|line| {
+            let mut numbers = line.split_whitespace().map(str::parse);
+            Some((numbers.next()?.ok()?, numbers.next()?.ok()?))
+        })
+        .collect();
+    let mut found = vec![root];
+    let mut looked_at = 0;
+    while let Some(parent) = found.get(looked_at).copied() {
+        looked_at += 1;
+        found.extend(pairs.iter().filter(|(_, of)| *of == parent).map(|(pid, _)| *pid));
+    }
+    found.split_off(1)
 }
 
 /// Runs a program to its end and gives what it said, or `None` when it took too long.

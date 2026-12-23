@@ -15,7 +15,7 @@ use tokio::sync::broadcast::Receiver;
 
 use crate::Server;
 use crate::api::Refused;
-use crate::guard::ThisDevice;
+use crate::guard::Visitor;
 
 #[derive(Deserialize)]
 pub struct From {
@@ -26,7 +26,7 @@ struct Flow {
     waiting: VecDeque<Event>,
     pushes: Receiver<Arc<Push>>,
     cut: Receiver<String>,
-    device: String,
+    visitor: Visitor,
     /// An open page is a page in use, even while nobody types.
     in_use: tokio::time::Interval,
     server: Arc<Server>,
@@ -42,19 +42,17 @@ fn event(push: &Push) -> Event {
 
 pub async fn stream(
     State(server): State<Arc<Server>>,
-    Extension(ThisDevice(device)): Extension<ThisDevice>,
+    Extension(visitor): Extension<Visitor>,
     Query(from): Query<From>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refused> {
     let (first, pushes) = server.core.subscribe(from.after)?;
+    let cut = server.cut.subscribe();
+    // The device may have been disconnected since its request was looked at, and before anybody could tell us.
+    if !visitor.may_stay(&server) {
+        return Err(anyhow::anyhow!("Это устройство не подключено").into());
+    }
     let in_use = tokio::time::interval(Duration::from_secs(5 * 60));
-    let flow = Flow {
-        waiting: first.iter().map(event).collect(),
-        pushes,
-        cut: server.cut.subscribe(),
-        device,
-        in_use,
-        server,
-    };
+    let flow = Flow { waiting: first.iter().map(event).collect(), pushes, cut, visitor, in_use, server };
     let stream = futures_util::stream::unfold(flow, |mut flow| async move {
         loop {
             if let Some(event) = flow.waiting.pop_front() {
@@ -67,9 +65,13 @@ pub async fn stream(
                     Err(_) => return None,
                 },
                 _ = flow.in_use.tick() => {
-                    let _ = flow.server.core.seen_device(&flow.device);
+                    if !flow.visitor.may_stay(&flow.server) {
+                        return None;
+                    }
+                    let _ = flow.server.core.seen_device(&flow.visitor.device);
                 }
-                cut = flow.cut.recv() => if cut.is_ok_and(|id| id == flow.device) {
+                // Somebody was disconnected. Who it was is not always known here: many at once overtake a slow reader.
+                _ = flow.cut.recv() => if !flow.visitor.may_stay(&flow.server) {
                     return None;
                 },
             }

@@ -23,14 +23,18 @@ pub struct Antigravity {
     writing: Option<String>,
     tools: HashSet<String>,
     asks: HashMap<String, (Value, Value)>,
+    stopping: bool,
+    /// The conversation is open and the mode is the one that was asked for.
+    ready: bool,
 }
 
 #[derive(Clone, Copy)]
 enum Request {
     Hello,
     Open,
+    Mode,
+    Model,
     Turn,
-    Other,
 }
 
 pub fn hello() -> Value {
@@ -55,6 +59,8 @@ impl Antigravity {
             writing: None,
             tools: HashSet::new(),
             asks: HashMap::new(),
+            stopping: false,
+            ready: false,
         }
     }
 
@@ -79,13 +85,25 @@ impl Antigravity {
             Mode::Auto => Some("auto"),
             Mode::Plan => Some("plan"),
         };
-        if let Some(mode) = mode {
-            self.call("session/set_mode", json!({ "sessionId": session, "modeId": mode }), Request::Other, io);
-        }
         if let Some(model) = self.model.clone() {
-            self.call("session/set_model", json!({ "sessionId": session, "modelId": model }), Request::Other, io);
+            self.call("session/set_model", json!({ "sessionId": session, "modelId": model }), Request::Model, io);
         }
-        self.session = Some(session);
+        self.session = Some(session.clone());
+        match mode {
+            // Nothing is said before the answer: in another mode it could do more than the person allows.
+            Some(mode) => {
+                self.call("session/set_mode", json!({ "sessionId": session, "modeId": mode }), Request::Mode, io)
+            }
+            None => self.begin(io),
+        }
+    }
+
+    fn begin(&mut self, io: &mut Io) {
+        self.ready = true;
+        if std::mem::take(&mut self.stopping) {
+            self.held.clear();
+            io.out.push(Out::Turn(TurnStatus::Stopped, None));
+        }
         for text in std::mem::take(&mut self.held) {
             self.say(&text, io);
         }
@@ -112,7 +130,7 @@ impl Antigravity {
                     self.opened(session, io);
                 }
             }
-            (Request::Open, Some(said)) if self.old_session.is_some() && !said.contains("auth") => {
+            (Request::Open, Some(_)) if self.old_session.is_some() && message["error"]["code"] != -32000 => {
                 io.out.push(Out::SessionLost);
             }
             (Request::Turn, None) => {
@@ -129,13 +147,21 @@ impl Antigravity {
                     _ => Out::Turn(TurnStatus::Done, None),
                 });
             }
-            (Request::Hello | Request::Open | Request::Turn, Some(said)) => {
+            (Request::Hello | Request::Open, Some(said)) => io.out.push(Out::Gone(Some(said.to_owned()))),
+            (Request::Mode, None) => self.begin(io),
+            (Request::Mode, Some(said)) => {
+                io.out.push(Out::Gone(Some(format!("Antigravity не принял выбранный режим. {said}"))));
+            }
+            (Request::Model, Some(said)) => {
+                io.out.push(Out::Note(format!("Antigravity не принял выбранную модель и отвечает своей. {said}")));
+            }
+            (Request::Model, None) => {}
+            (Request::Turn, Some(said)) => {
                 self.end_text(io);
                 let more = message["error"]["data"].as_str().or(message["error"]["data"]["message"].as_str());
                 let said = more.map_or_else(|| said.to_owned(), |more| format!("{said}: {more}"));
                 io.out.push(Out::Turn(TurnStatus::Failed, Some(said)));
             }
-            (Request::Other, _) => {}
         }
     }
 
@@ -235,7 +261,7 @@ impl Protocol for Antigravity {
     }
 
     fn say(&mut self, text: &str, io: &mut Io) {
-        let Some(session) = &self.session else {
+        let Some(session) = self.session.as_ref().filter(|_| self.ready) else {
             self.held.push(text.to_owned());
             return;
         };
@@ -248,9 +274,11 @@ impl Protocol for Antigravity {
         for (_, (id, _)) in self.asks.drain() {
             io.write.push(json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "cancelled" } } }));
         }
-        if let Some(session) = &self.session {
+        if let Some(session) = self.session.as_ref().filter(|_| self.ready) {
             let params = json!({ "sessionId": session });
             io.write.push(json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": params }));
+        } else {
+            self.stopping = true;
         }
     }
 
@@ -289,6 +317,11 @@ mod tests {
         agent.hello(&launch(None), &mut io);
         agent.read(&json!({"id":1,"result":{"protocolVersion":1}}), &mut io);
         agent.read(&json!({"id":2,"result":{"sessionId":"s","models":{}}}), &mut io);
+        agent.say("до режима", &mut io);
+        assert!(!io.write.iter().any(|sent| sent["method"] == "session/prompt"), "said before the mode was there");
+        agent.held.clear();
+        agent.read(&json!({"id":3,"result":{}}), &mut io);
+        agent.read(&json!({"id":4,"result":{}}), &mut io);
         (agent, io)
     }
 
@@ -307,8 +340,8 @@ mod tests {
     fn a_conversation_opens_with_its_mode_and_model() {
         let (_, io) = open();
         let methods: Vec<&str> = io.write.iter().filter_map(|sent| sent["method"].as_str()).collect();
-        assert_eq!(methods, ["initialize", "session/new", "session/set_mode", "session/set_model"]);
-        assert_eq!(io.write[2]["params"]["modeId"], "accept-edits");
+        assert_eq!(methods, ["initialize", "session/new", "session/set_model", "session/set_mode"]);
+        assert_eq!(io.write[3]["params"]["modeId"], "accept-edits");
         assert_eq!(io.out, [Out::Session("s".into())]);
     }
 
@@ -377,6 +410,19 @@ mod tests {
         assert_eq!(io.write[1]["method"], "session/cancel");
         agent.read(&json!({"id":5,"result":{"stopReason":"cancelled"}}), &mut io);
         assert_eq!(io.out.last(), Some(&Out::Turn(TurnStatus::Stopped, None)));
+    }
+
+    /// The code is the one of the protocol.
+    #[test]
+    fn a_login_that_has_run_out_is_not_a_lost_conversation() {
+        for (code, lost) in [(-32000, false), (-32603, true)] {
+            let mut agent = Antigravity::new(&launch(Some("old")));
+            let mut io = Io::default();
+            agent.hello(&launch(Some("old")), &mut io);
+            agent.read(&json!({"id":1,"result":{}}), &mut io);
+            agent.read(&json!({"id":2,"error":{"code":code,"message":"Authentication required"}}), &mut io);
+            assert_eq!(io.out.contains(&Out::SessionLost), lost, "{:?}", io.out);
+        }
     }
 
     #[test]

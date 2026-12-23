@@ -14,16 +14,18 @@ use http_body_util::BodyExt as _;
 use phone::{Phone, client};
 use serde_json::{Value, json};
 use shtab_core::{Core, Paths};
-use shtab_server::{Server, Service, listen, new_link, router};
+use shtab_server::{Door, Home, Server, Service, new_link, router};
 use tokio::test;
 use tower::ServiceExt as _;
 
-const HOST: &str = "localhost:8800";
+const HOST: &str = "shtab.localhost:8800";
 const OUTSIDE: &str = "hq.example.com";
 const ORIGIN: &str = "https://hq.example.com";
 
 struct Desk {
-    app: Router,
+    /// What this Mac reaches, and what the connection to the outside will reach.
+    home: Router,
+    outside: Router,
     server: Arc<Server>,
     core: Arc<Core>,
     project: String,
@@ -37,6 +39,12 @@ struct Said {
     body: Value,
 }
 
+impl Said {
+    fn new_cookie(&self) -> String {
+        self.cookie.as_ref().unwrap_or_else(|| panic!("no cookie: {}", self.body)).split(';').next().unwrap().to_owned()
+    }
+}
+
 impl Desk {
     async fn new() -> Self {
         shtab_stand_in::install();
@@ -45,12 +53,17 @@ impl Desk {
         std::fs::create_dir(&folder).unwrap();
         let core = Core::open(&Paths { data: dir.path().join("data") }).unwrap();
         let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
-        let server = Server::new(core.clone(), 8800, Some("https://hq.example.com".into()));
-        Self { app: router(server.clone()), server, core, project, dir }
+        let server = Server::new(core.clone(), 8800, Some(ORIGIN));
+        let [home, outside] = [Door::Home, Door::Outside].map(|door| router(server.clone(), door));
+        Self { home, outside, server, core, project, dir }
     }
 
     async fn send(&self, request: Request<Body>) -> Said {
-        let answer = self.app.clone().oneshot(request).await.unwrap();
+        self.through(&self.home, request).await
+    }
+
+    async fn through(&self, door: &Router, request: Request<Body>) -> Said {
+        let answer = door.clone().oneshot(request).await.unwrap();
         let (status, headers) = (answer.status(), answer.headers().clone());
         let cookie = headers.get(header::SET_COOKIE).map(|value| value.to_str().unwrap().to_owned());
         let bytes = answer.into_body().collect().await.unwrap().to_bytes();
@@ -74,12 +87,13 @@ impl Desk {
             .header("origin", ORIGIN)
             .header("cookie", cookie)
             .header("x-shtab", "1");
-        self.send(request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()).await
+        let request = request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap();
+        self.through(&self.outside, request).await
     }
 
     async fn look(&self, cookie: &str, path: &str) -> Said {
-        self.send(Request::get(path).header("host", OUTSIDE).header("cookie", cookie).body(Body::empty()).unwrap())
-            .await
+        let request = Request::get(path).header("host", OUTSIDE).header("cookie", cookie);
+        self.through(&self.outside, request.body(Body::empty()).unwrap()).await
     }
 
     async fn show(&self, cookie: &str, phone: &Phone, question: &str) -> Said {
@@ -97,7 +111,7 @@ impl Desk {
     /// The whole way in from outside: the link, then the face.
     async fn phone(&self, phone: &Phone) -> String {
         let said = self.outside("", "/api/pair", json!({ "code": self.code(), "name": "iPhone" })).await;
-        let cookie = said.cookie.unwrap().split(';').next().unwrap().to_owned();
+        let cookie = said.new_cookie();
         let asked = self.outside(&cookie, "/api/face/new", json!({})).await.body;
         let words = client("webauthn.create", asked["challenge"].as_str().unwrap(), ORIGIN);
         let key = json!({ "client": BASE64.encode(words), "attestation": BASE64.encode(phone.attestation(OUTSIDE)) });
@@ -117,11 +131,20 @@ impl Desk {
         let code = self.code();
         let said = self.post("", "/api/pair", json!({ "code": code, "name": name })).await;
         assert_eq!(said.status, StatusCode::OK);
-        said.cookie.unwrap().split(';').next().unwrap().to_owned()
+        said.new_cookie()
+    }
+
+    /// Disconnects a device by its name, from the Mac.
+    async fn disconnect(&self, mac: &str, name: &str) {
+        let devices = self.get(mac, "/api/devices").await.body;
+        let lost = devices.as_array().unwrap().iter().find(|device| device["name"] == name).unwrap()["id"].clone();
+        let request = Request::delete(format!("/api/devices/{}", lost.as_str().unwrap()));
+        let request = request.header("host", HOST).header("cookie", mac).header("x-shtab", "1");
+        assert_eq!(self.send(request.body(Body::empty()).unwrap()).await.status, StatusCode::OK);
     }
 
     fn code(&self) -> String {
-        let (url, _) = new_link("http://x", |code, ends| self.core.add_link(code, ends)).unwrap();
+        let (url, _) = new_link("http://x", |code, ends| self.core.add_link(code, ends, None)).unwrap();
         url.split_once('#').unwrap().1.to_owned()
     }
 }
@@ -170,7 +193,7 @@ async fn a_link_connects_one_device_once() {
 #[test(flavor = "multi_thread")]
 async fn an_old_link_is_dead() {
     let desk = Desk::new().await;
-    let (url, _) = new_link("http://x", |code, _| desk.core.add_link(code, 1)).unwrap();
+    let (url, _) = new_link("http://x", |code, _| desk.core.add_link(code, 1, None)).unwrap();
     let code = url.split_once('#').unwrap().1;
     let said = desk.post("", "/api/pair", json!({ "code": code, "name": "x" })).await;
     assert_eq!(said.status, StatusCode::GONE);
@@ -179,9 +202,7 @@ async fn an_old_link_is_dead() {
 #[test(flavor = "multi_thread")]
 async fn over_the_public_address_the_cookie_never_travels_in_the_open() {
     let desk = Desk::new().await;
-    let body = json!({ "code": desk.code(), "name": "iPhone" }).to_string();
-    let request = Request::post("/api/pair").header("host", "hq.example.com").header("x-shtab", "1");
-    let said = desk.send(request.header("content-type", "application/json").body(Body::from(body)).unwrap()).await;
+    let said = desk.outside("", "/api/pair", json!({ "code": desk.code(), "name": "iPhone" })).await;
     assert!(said.cookie.unwrap().ends_with("; Secure"));
     let mac = desk.device("Mac").await;
     let link = desk.post(&mac, "/api/devices/link", json!({})).await.body;
@@ -241,17 +262,8 @@ async fn a_disconnected_device_is_cut_off_at_once() {
     let (mac, phone) = (desk.device("Mac").await, desk.device("iPhone").await);
     let mut stream = Stream::open(&desk, &phone, "/api/stream").await;
     stream.next().await.unwrap();
-    let devices = desk.get(&mac, "/api/devices").await.body;
-    let lost = devices.as_array().unwrap().iter().find(|device| device["name"] == "iPhone").unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let request = Request::delete(format!("/api/devices/{lost}"))
-        .header("host", HOST)
-        .header("cookie", &mac)
-        .header("x-shtab", "1");
-    assert_eq!(desk.send(request.body(Body::empty()).unwrap()).await.status, StatusCode::OK);
-    while stream.next().await.is_some() {}
+    desk.disconnect(&mac, "iPhone").await;
+    stream.ends().await;
     assert_eq!(desk.get(&phone, "/api/state").await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(desk.get(&mac, "/api/state").await.status, StatusCode::OK);
 }
@@ -292,7 +304,7 @@ async fn folders_are_shown_inside_the_home_only() {
 async fn from_outside_a_link_is_not_enough() {
     let desk = Desk::new().await;
     let said = desk.outside("", "/api/pair", json!({ "code": desk.code(), "name": "iPhone" })).await;
-    let cookie = said.cookie.unwrap().split(';').next().unwrap().to_owned();
+    let cookie = said.new_cookie();
     assert_eq!(desk.look(&cookie, "/api/state").await.body["code"], "make_key");
     assert_eq!(desk.look(&cookie, "/api/hello").await.body, json!({ "connected": false, "needs": "make_key" }));
     // Whoever finds this cookie later cannot make a key of his own with it.
@@ -317,8 +329,11 @@ async fn a_stolen_cookie_is_of_no_use_after_a_while() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
     assert_eq!(desk.look(&cookie, "/api/state").await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(desk.show(&cookie, &phone, &desk.question().await).await.status, StatusCode::OK);
+    let stolen = cookie;
+    let cookie = desk.show(&stolen, &phone, &desk.question().await).await.new_cookie();
     assert_eq!(desk.look(&cookie, "/api/state").await.status, StatusCode::OK);
+    // The face of the owner must not bring the copy back to life.
+    assert_eq!(desk.look(&stolen, "/api/state").await.body["code"], "not_connected");
     // Even a page in constant use asks once a day.
     desk.later("proven = proven - 90000");
     assert_eq!(desk.look(&cookie, "/api/state").await.body["code"], "show_face");
@@ -342,19 +357,10 @@ async fn the_page_on_the_home_screen_comes_in_with_the_same_face_and_is_lost_wit
     let safari = desk.phone(&phone).await;
     assert_eq!(desk.look("", "/api/hello").await.body["needs"], "link_or_face");
     let said = desk.show("", &phone, &desk.question().await).await;
-    let installed = said.cookie.unwrap().split(';').next().unwrap().to_owned();
+    let installed = said.new_cookie();
     assert_eq!(desk.look(&installed, "/api/state").await.status, StatusCode::OK);
     let mac = desk.device("Mac").await;
-    let devices = desk.get(&mac, "/api/devices").await.body;
-    let lost = devices.as_array().unwrap().iter().find(|device| device["name"] == "iPhone").unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let request = Request::delete(format!("/api/devices/{lost}"))
-        .header("host", HOST)
-        .header("cookie", &mac)
-        .header("x-shtab", "1");
-    desk.send(request.body(Body::empty()).unwrap()).await;
+    desk.disconnect(&mac, "iPhone").await;
     for cookie in [&safari, &installed] {
         assert_eq!(desk.look(cookie, "/api/state").await.body["code"], "not_connected");
     }
@@ -373,7 +379,7 @@ async fn what_opens_the_door_wider_asks_for_the_face_again() {
         assert_eq!((said.status, &said.body["code"]), (StatusCode::FORBIDDEN, &json!("show_face")), "{path}");
     }
     assert_eq!(desk.look(&cookie, "/api/state").await.status, StatusCode::OK);
-    desk.show(&cookie, &phone, &desk.question().await).await;
+    let cookie = desk.show(&cookie, &phone, &desk.question().await).await.new_cookie();
     assert_eq!(desk.outside(&cookie, "/api/devices/link", json!({})).await.status, StatusCode::OK);
 }
 
@@ -392,14 +398,134 @@ async fn on_the_mac_itself_no_face_is_asked() {
 #[test(flavor = "multi_thread")]
 async fn the_window_of_the_app_comes_in_by_itself_and_only_on_the_mac() {
     let desk = Desk::new().await;
-    let (name, value) = desk.server.window_cookie().unwrap();
-    let window = format!("{name}={value}");
-    assert_eq!(desk.get(&window, "/api/hello").await.body["connected"], true);
-    assert_eq!(desk.get(&window, "/api/state").await.status, StatusCode::OK);
+    let key = desk.server.window_key().unwrap();
+    let look = async |door: &Router, host: &str, path: &str| {
+        let request = Request::get(path).header("host", host).header("user-agent", format!("Mozilla/5.0{key}"));
+        desk.through(door, request.body(Body::empty()).unwrap()).await
+    };
+    let number = "127.0.0.1:8800";
+    assert_eq!(look(&desk.home, number, "/api/hello").await.body["connected"], true);
+    assert_eq!(look(&desk.home, number, "/api/state").await.status, StatusCode::OK);
+    assert_eq!(look(&desk.home, number, "/chat/1").await.status, StatusCode::OK);
     // Nobody has connected it, so there is nothing to show among the devices and nothing to take away.
-    assert_eq!(desk.get(&window, "/api/devices").await.body, json!([]));
-    assert_eq!(desk.look(&window, "/api/state").await.status, StatusCode::UNAUTHORIZED);
-    assert!(desk.server.window_cookie().is_none(), "there is one window and one key");
+    assert_eq!(look(&desk.home, number, "/api/devices").await.body, json!([]));
+    assert_eq!(look(&desk.outside, OUTSIDE, "/api/state").await.status, StatusCode::UNAUTHORIZED);
+    assert!(desk.server.window_key().is_none(), "there is one window and one key");
+}
+
+/// Browsers send a cookie to every port of a name, and `localhost` belongs to every program on this Mac.
+#[test(flavor = "multi_thread")]
+async fn a_browser_gets_its_key_only_under_a_name_of_our_own() {
+    let desk = Desk::new().await;
+    for host in ["localhost:8800", "127.0.0.1:8800", "[::1]:8800"] {
+        let request = Request::get("/chat/1?a=b").header("host", host).body(Body::empty()).unwrap();
+        let page = desk.send(request).await;
+        assert_eq!(page.status, StatusCode::TEMPORARY_REDIRECT, "{host}");
+        assert_eq!(page.headers["location"], "http://shtab.localhost:8800/chat/1?a=b");
+        let body = json!({ "code": desk.code(), "name": "x" }).to_string();
+        let request = Request::post("/api/pair").header("host", host).header("x-shtab", "1");
+        let said = desk.send(request.header("content-type", "application/json").body(Body::from(body)).unwrap()).await;
+        assert_eq!((said.body["code"].as_str(), said.cookie), (Some("wrong_address"), None), "{host}");
+    }
+    let mac = desk.device("Mac").await;
+    let same = Server::new(desk.core.clone(), 8800, None);
+    let request = Request::post("/api/devices/link").header("host", HOST).header("cookie", mac).header("x-shtab", "1");
+    let link = desk.through(&router(same, Door::Home), request.body(Body::empty()).unwrap()).await.body;
+    assert!(link["url"].as_str().unwrap().starts_with("http://shtab.localhost:8800/connect#"), "{link}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_request_from_outside_cannot_call_itself_one_of_this_mac() {
+    let desk = Desk::new().await;
+    let cookie = desk.phone(&Phone::new(1)).await;
+    desk.later("proven = 0");
+    for host in [HOST, "127.0.0.1:8800", "localhost:8800", ""] {
+        let request = Request::get("/api/state").header("host", host).header("cookie", &cookie);
+        let said = desk.through(&desk.outside, request.body(Body::empty()).unwrap()).await;
+        assert_eq!(said.body["code"], "wrong_address", "{host}");
+    }
+    let whole = Request::get(format!("{ORIGIN}/api/state")).header("cookie", &cookie).body(Body::empty()).unwrap();
+    assert_ne!(desk.through(&desk.outside, whole).await.status, StatusCode::OK);
+    assert_eq!(desk.look(&cookie, "/api/state").await.body["code"], "show_face");
+}
+
+#[test(flavor = "multi_thread")]
+async fn strangers_who_ask_a_lot_do_not_push_out_the_person() {
+    let desk = Desk::new().await;
+    let phone = Phone::new(1);
+    let cookie = desk.phone(&phone).await;
+    let question = desk.question().await;
+    for _ in 0..300 {
+        desk.question().await;
+    }
+    assert_eq!(desk.show(&cookie, &phone, &question).await.status, StatusCode::OK);
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_link_that_a_lost_device_has_made_is_dead_too() {
+    let desk = Desk::new().await;
+    let (mac, phone) = (desk.device("Mac").await, desk.device("iPhone").await);
+    let mut codes = Vec::new();
+    for cookie in [&phone, &mac] {
+        let link = desk.post(cookie, "/api/devices/link", json!({})).await.body;
+        codes.push(link["url"].as_str().unwrap().split_once('#').unwrap().1.to_owned());
+    }
+    desk.disconnect(&mac, "iPhone").await;
+    let mut tries = Vec::new();
+    for code in codes {
+        tries.push(desk.post("", "/api/pair", json!({ "code": code, "name": "x" })).await.status);
+    }
+    assert_eq!(tries, [StatusCode::GONE, StatusCode::OK]);
+}
+
+/// Every browser and installed page of one phone has a stream, and many of them are cut at the same moment.
+#[test(flavor = "multi_thread")]
+async fn a_lost_phone_hears_nothing_more_however_many_pages_it_has_open() {
+    let desk = Desk::new().await;
+    let phone = Phone::new(1);
+    let mut pages = vec![desk.phone(&phone).await];
+    for _ in 0..24 {
+        pages.push(desk.show("", &phone, &desk.question().await).await.new_cookie());
+    }
+    let mut streams = Vec::new();
+    for cookie in &pages {
+        streams.push(Stream::through(&desk.outside, OUTSIDE, cookie, "/api/stream").await);
+    }
+    let mac = desk.device("Mac").await;
+    let opening = pages[0].clone();
+    // One more page that opens at this very moment.
+    let (late, ()) = tokio::join!(
+        async {
+            let mut late = Vec::new();
+            for _ in 0..40 {
+                let request = Request::get("/api/stream").header("host", OUTSIDE).header("cookie", &opening);
+                let answer = desk.outside.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+                if answer.status() == StatusCode::OK {
+                    late.push(Stream { body: answer.into_body(), text: String::new() });
+                }
+                tokio::task::yield_now().await;
+            }
+            late
+        },
+        desk.disconnect(&mac, "iPhone"),
+    );
+    for mut stream in streams.into_iter().chain(late) {
+        stream.ends().await;
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn an_open_page_closes_when_the_face_was_shown_too_long_ago() {
+    let desk = Desk::new().await;
+    let cookie = desk.phone(&Phone::new(1)).await;
+    let mut stream = Stream::through(&desk.outside, OUTSIDE, &cookie, "/api/stream").await;
+    stream.next().await.unwrap();
+    let mac = desk.device("Mac").await;
+    desk.device("iPad").await;
+    desk.later("proven = proven - 90000");
+    // It looks every few minutes, and whenever somebody is disconnected.
+    desk.disconnect(&mac, "iPad").await;
+    stream.ends().await;
 }
 
 #[test(flavor = "multi_thread")]
@@ -407,21 +533,31 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
     shtab_stand_in::install();
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths { data: dir.path().join("data") };
-    let first = Service::start(&paths, listen(0).await.unwrap(), None).await.unwrap();
-    let second = Service::start(&paths, listen(0).await.unwrap(), None).await;
+    let first = Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
+    let second = Service::start(&paths, Home::anywhere().await.unwrap()).await;
     assert_eq!(second.err().unwrap().to_string(), "Штаб уже работает");
-    assert!(listen(first.port).await.unwrap_err().to_string().contains("занят"));
+    assert!(Home::at(first.port).await.err().unwrap().to_string().contains("занят"));
 
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    let mut line = tokio::net::TcpStream::connect(("127.0.0.1", first.port)).await.unwrap();
-    let ask = format!("GET /api/hello HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n", first.port);
-    line.write_all(ask.as_bytes()).await.unwrap();
-    let mut answer = String::new();
-    line.read_to_string(&mut answer).await.unwrap();
-    assert!(answer.starts_with("HTTP/1.1 200") && answer.contains(r#""connected":false"#), "{answer}");
-
+    // Both addresses that the name means are ours, so nobody else can wait at one of them.
+    for address in ["127.0.0.1", "::1"] {
+        let mut line = tokio::net::TcpStream::connect((address, first.port)).await.unwrap();
+        let host = format!("shtab.localhost:{}", first.port);
+        let ask = format!("GET /api/hello HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+        line.write_all(ask.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        line.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200") && answer.contains(r#""connected":false"#), "{answer}");
+    }
     drop(first);
-    Service::start(&paths, listen(0).await.unwrap(), None).await.unwrap();
+    Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_port_that_somebody_holds_at_the_other_address_is_not_ours() {
+    let theirs = tokio::net::TcpListener::bind(("::1", 0)).await.unwrap();
+    let port = theirs.local_addr().unwrap().port();
+    assert!(Home::at(port).await.is_err());
 }
 
 /// Reads the events of the stream one by one.
@@ -432,10 +568,20 @@ struct Stream {
 
 impl Stream {
     async fn open(desk: &Desk, cookie: &str, path: &str) -> Self {
-        let request = Request::get(path).header("host", HOST).header("cookie", cookie).body(Body::empty()).unwrap();
-        let answer = desk.app.clone().oneshot(request).await.unwrap();
+        Self::through(&desk.home, HOST, cookie, path).await
+    }
+
+    async fn through(door: &Router, host: &str, cookie: &str, path: &str) -> Self {
+        let request = Request::get(path).header("host", host).header("cookie", cookie).body(Body::empty()).unwrap();
+        let answer = door.clone().oneshot(request).await.unwrap();
         assert_eq!(answer.headers()["content-type"], "text/event-stream");
         Self { body: answer.into_body(), text: String::new() }
+    }
+
+    /// It may still say what was on its way. A stream that goes on is alive for ever, with a word every 15 seconds.
+    async fn ends(&mut self) {
+        let end = async { while self.next().await.is_some() {} };
+        tokio::time::timeout(Duration::from_secs(10), end).await.expect("the stream goes on");
     }
 
     async fn next(&mut self) -> Option<Value> {

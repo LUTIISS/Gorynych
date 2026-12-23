@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::{Extension, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
@@ -15,7 +15,7 @@ use shtab_core::model::{Answers, Chat, Device, Login, Member, Mode, NewMember, P
 use shtab_core::provider::Provider;
 
 use crate::folders::{self, FolderList};
-use crate::guard::{self, ThisDevice};
+use crate::guard::{self, Visitor};
 use crate::{Server, stream};
 
 type Shared = State<Arc<Server>>;
@@ -231,14 +231,13 @@ async fn give_code(State(server): Shared, Path(id): Path<String>, Json(given): J
     Ok(Json(server.core.give_code(&id, &given.code)?))
 }
 
-async fn devices(State(server): Shared, Extension(ThisDevice(device)): Extension<ThisDevice>) -> Answer<Vec<Device>> {
-    Ok(Json(server.core.devices(&device)?))
+async fn devices(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Vec<Device>> {
+    Ok(Json(server.core.devices(&visitor.device)?))
 }
 
-async fn link(State(server): Shared, headers: HeaderMap) -> Answer<Value> {
-    let host = headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default();
-    let address = server.place.as_ref().map_or_else(|| format!("http://{host}"), |place| place.origin.clone());
-    let (url, expires_at) = guard::new_link(&address, |code, ends| server.core.add_link(code, ends))?;
+async fn link(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
+    let keep = |code: &str, ends| server.core.add_link(code, ends, Some(&visitor.device));
+    let (url, expires_at) = guard::new_link(&server.address(), keep)?;
     Ok(Json(json!({ "url": url, "expiresAt": expires_at })))
 }
 

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::agent::{self, Agent, In, Out};
 use crate::core::Core;
-use crate::model::{Answers, Body, LiveTool, MemberState, TurnStatus};
+use crate::model::{Answers, Body, LiveTool, MemberState, Mode, TurnStatus};
 
 pub enum Order {
     /// There may be something to do.
@@ -28,6 +28,12 @@ pub enum Order {
     Leave,
 }
 
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Settings {
+    pub model: Option<String>,
+    pub mode: Mode,
+}
+
 pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
     let (orders, inbox) = mpsc::unbounded_channel();
     tokio::spawn(async move {
@@ -37,7 +43,8 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             agent: None,
             busy: false,
             stopping: false,
-            changed: false,
+            settings: Settings::default(),
+            background: false,
             tools: HashMap::new(),
             asks: Vec::new(),
             said: None,
@@ -60,7 +67,10 @@ struct Work {
     agent: Option<Agent>,
     busy: bool,
     stopping: bool,
-    changed: bool,
+    /// What the running program was started with.
+    settings: Settings,
+    /// It has something of its own going on, like a server that the person has asked for.
+    background: bool,
     tools: HashMap<String, LiveTool>,
     asks: Vec<OpenAsk>,
     /// The message being answered, to say it again to a new conversation when the old one is lost.
@@ -86,8 +96,9 @@ impl Work {
                         self.tell(In::Stop);
                     },
                     Some(Order::Answer { id, allow, note, answers }) => self.answer(&id, allow, note, answers),
-                    Some(Order::Changed) => if self.busy { self.changed = true } else { self.close() },
+                    Some(Order::Changed) => if !self.busy { self.close() },
                     Some(Order::Leave) | None => {
+                        self.core.end_block(&self.id);
                         self.close();
                         return;
                     }
@@ -97,7 +108,7 @@ impl Work {
                     None => self.agent = None,
                 },
                 // An idle program holds hundreds of megabytes. The conversation is taken up again when needed.
-                () = tokio::time::sleep_until(rest), if self.agent.is_some() && !self.busy => self.close(),
+                () = tokio::time::sleep_until(rest), if self.agent.is_some() && !self.busy && !self.background => self.close(),
             }
         }
     }
@@ -112,19 +123,23 @@ impl Work {
         // The program saves what it has to and ends; nobody waits for it.
         self.tell(In::Close);
         self.agent = None;
-        self.changed = false;
+        self.background = false;
     }
 
     /// Takes the next message of the queue. `false` when there is none.
     fn next(&mut self) -> bool {
-        if std::mem::take(&mut self.changed) {
+        let Some((seq, text, settings)) = self.core.next_message(&self.id) else { return false };
+        // Read together with the message, so settings that were changed before it was sent always count for it.
+        if self.agent.is_some() && self.settings != settings {
             self.close();
         }
-        let Some((seq, text)) = self.core.next_message(&self.id) else { return false };
+        let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
+        // What cannot be marked as taken would be taken again and again.
+        if !self.core.begin(&self.id, seq, state) {
+            return false;
+        }
         self.busy = true;
         self.said = Some(seq);
-        let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
-        self.core.begin(&self.id, seq, state);
         self.say(text);
         true
     }
@@ -132,7 +147,10 @@ impl Work {
     fn say(&mut self, text: String) {
         if self.agent.is_none() {
             match self.core.launch(&self.id) {
-                Ok(launch) => self.agent = Some(agent::start(launch)),
+                Ok(launch) => {
+                    self.settings = Settings { model: launch.model.clone(), mode: launch.mode };
+                    self.agent = Some(agent::start(launch));
+                }
                 Err(problem) => return self.finish(TurnStatus::Failed, Some(format!("{problem:#}"))),
             }
         }
@@ -167,6 +185,9 @@ impl Work {
             Out::SessionLost => {
                 self.agent = None;
                 core.set_session(&id, None);
+                if self.stopping {
+                    return self.finish(TurnStatus::Stopped, None);
+                }
                 match self.said.and_then(|seq| core.whole_story(&id, seq)) {
                     Some(text) => {
                         core.emit(
@@ -213,9 +234,11 @@ impl Work {
             }
             Out::Limits(windows) => core.set_limits(&id, windows),
             Out::Note(text) => core.emit(&id, Body::Note { text }),
+            Out::Background(going) => self.background = going,
             Out::Turn(status, problem) => self.finish(status, problem),
             Out::Gone(problem) => {
                 self.agent = None;
+                self.background = false;
                 if self.busy {
                     let words = problem.unwrap_or_default();
                     let status = if self.stopping { TurnStatus::Stopped } else { TurnStatus::Failed };

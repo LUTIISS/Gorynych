@@ -75,7 +75,7 @@ CREATE TABLE done(key TEXT PRIMARY KEY, answer TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE device(id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, created TEXT NOT NULL, seen TEXT NOT NULL,
     passkey TEXT, born INTEGER NOT NULL, proven INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE passkey(id TEXT PRIMARY KEY, key BLOB NOT NULL, counter INTEGER NOT NULL);
-CREATE TABLE link(code TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+CREATE TABLE link(code TEXT PRIMARY KEY, expires INTEGER NOT NULL, device TEXT);
 PRAGMA user_version = 1;
 COMMIT;
 ";
@@ -352,9 +352,10 @@ impl Store {
 
     // Devices
 
-    pub fn add_link(&self, code: &str, expires: i64) -> Result<()> {
+    /// `device`: who has made it. It goes with the device.
+    pub fn add_link(&self, code: &str, expires: i64, device: Option<&str>) -> Result<()> {
         self.db.execute("DELETE FROM link WHERE expires < ?", [jiff::Timestamp::now().as_second()])?;
-        self.db.execute("INSERT INTO link(code, expires) VALUES(?, ?)", params![code, expires])?;
+        self.db.execute("INSERT INTO link(code, expires, device) VALUES(?, ?, ?)", params![code, expires, device])?;
         Ok(())
     }
 
@@ -391,10 +392,10 @@ impl Store {
         Ok(())
     }
 
-    /// The person has just shown a face, a finger or the code of the device.
-    pub fn prove_device(&self, id: &str, passkey: &str) -> Result<()> {
-        let sql = "UPDATE device SET passkey = ?, proven = ?, used = ? WHERE id = ?";
-        self.db.execute(sql, params![passkey, seconds(), seconds(), id])?;
+    /// The person has just shown a face, a finger or the code of the device. With `token` its cookie is replaced.
+    pub fn prove_device(&self, id: &str, passkey: &str, token: Option<&str>) -> Result<()> {
+        let sql = "UPDATE device SET passkey = ?, proven = ?, used = ?, token = coalesce(?, token) WHERE id = ?";
+        self.db.execute(sql, params![passkey, seconds(), seconds(), token, id])?;
         Ok(())
     }
 
@@ -429,6 +430,9 @@ impl Store {
                 row.get(0)
             })?;
         self.db.execute("DELETE FROM passkey WHERE id = ?", [key])?;
+        for device in &gone {
+            self.db.execute("DELETE FROM link WHERE device = ?", [device])?;
+        }
         Ok(gone)
     }
 }

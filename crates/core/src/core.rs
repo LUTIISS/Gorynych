@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -52,7 +52,7 @@ impl Paths {
         if !store.exists() {
             bail!("Сначала запусти службу: shtab serve");
         }
-        Store::open(&store)?.add_link(code_hash, expires)
+        Store::open(&store)?.add_link(code_hash, expires, None)
     }
 
     pub fn usual() -> Result<Self> {
@@ -73,6 +73,7 @@ pub struct Core {
     /// One repeated request at a time, or two copies of it could both find that nothing has been done yet.
     once: Mutex<()>,
     running: Arc<AtomicUsize>,
+    closing: AtomicBool,
 }
 
 pub(crate) struct Inner {
@@ -84,6 +85,14 @@ pub(crate) struct Inner {
     tasks: HashMap<String, mpsc::UnboundedSender<Order>>,
     awake: Awake,
     rev: AtomicU64,
+}
+
+pub(crate) struct AtWork(Arc<AtomicUsize>);
+
+impl Drop for AtWork {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 /// What a member is doing at this moment.
@@ -130,6 +139,7 @@ impl Core {
             patience,
             once: Mutex::new(()),
             running: Arc::default(),
+            closing: AtomicBool::new(false),
         });
         core.recover()?;
         Ok(core)
@@ -150,6 +160,16 @@ impl Core {
 
     pub(crate) fn patience(&self) -> Duration {
         self.patience
+    }
+
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
+    /// As long as this lives, closing waits. For programs that would be cut off in the middle of saving a login.
+    pub(crate) fn at_work(&self) -> AtWork {
+        self.running.fetch_add(1, Ordering::Relaxed);
+        AtWork(self.running.clone())
     }
 
     /// An empty folder for programs that are only asked about themselves.
@@ -210,7 +230,7 @@ impl Core {
         });
         let mut first = vec![Push::Snapshot { state: inner.state()?, live: live.collect(), last_seq }];
         if let Some(after) = after {
-            let missed = inner.store.events_after(after, 5000)?;
+            let missed = inner.store.events_after(after, usize::MAX)?;
             first.extend(missed.into_iter().map(|event| Push::Event { event }));
         }
         Ok((first, self.push.subscribe()))
@@ -262,15 +282,30 @@ impl Core {
         Ok(shown)
     }
 
-    pub fn remove_account(&self, id: &str) -> Result<()> {
+    pub fn remove_account(self: &Arc<Self>, id: &str) -> Result<()> {
         let account = AccountRef::parse(id)?;
         let mut inner = self.lock();
         if inner.store.uses(&account)? > 0 {
             bail!("На этой подписке сейчас отвечает агент. Останови его и попробуй ещё раз");
         }
-        self.accounts.remove(&account)?;
+        self.accounts.folder(&account).context("Основную подписку этого Mac убрать нельзя")?;
         inner.known.remove(&account);
+        inner.logins.retain(|_, task| task.login.account_id != id);
+        for member in inner.store.everyone()?.into_iter().filter(|member| member.account == account) {
+            if let Some(task) = inner.tasks.remove(&member.id) {
+                let _ = task.send(Order::Leave);
+            }
+        }
         self.send(Push::AccountGone { id: id.to_owned() });
+        drop(inner);
+        let core = self.clone();
+        tokio::spawn(async move {
+            // The program forgets the login itself, then its folder is set aside.
+            core.sign_out(&account).await;
+            if let Err(problem) = core.accounts.remove(&account) {
+                eprintln!("{problem:#}");
+            }
+        });
         Ok(())
     }
 
@@ -307,6 +342,8 @@ impl Core {
         if members.is_empty() {
             bail!("Выбери хотя бы одну подписку");
         }
+        // Before anything is made: a refused text must not leave an empty chat behind.
+        text.map_or(Ok(()), fits)?;
         let id = Uuid::new_v4().to_string();
         {
             let inner = self.lock();
@@ -341,9 +378,7 @@ impl Core {
         if text.is_empty() {
             bail!("Пустое сообщение");
         }
-        if text.chars().count() > LONGEST_MESSAGE {
-            bail!("Сообщение слишком длинное. Положи текст в файл проекта и напиши, где он лежит");
-        }
+        fits(text)?;
         let seq = {
             let inner = self.lock();
             let known = inner.chat(chat)?;
@@ -424,7 +459,13 @@ impl Core {
         if !self.lock().store.open_asks(member)?.iter().any(|open| open == ask) {
             bail!("На это уже ответили, или вопрос больше не нужен");
         }
+        let row = self.lock().store.member(member)?.context("Такого участника нет")?;
+        // Only Claude Code takes words along with a yes or a no. The others hear them as the next message.
+        let words = note.clone().filter(|note| row.account.provider != Provider::Claude && !note.trim().is_empty());
         self.order(member, Order::Answer { id: ask.to_owned(), allow, note, answers });
+        if let Some(words) = words {
+            self.say(&row.chat, &words, std::slice::from_ref(&row.id))?;
+        }
         Ok(())
     }
 
@@ -445,8 +486,14 @@ impl Core {
 
     /// Lets every program save what it is saving. The tasks end with the core.
     pub async fn close(&self) {
-        for (_, task) in self.lock().tasks.drain() {
-            let _ = task.send(Order::Leave);
+        self.closing.store(true, Ordering::Relaxed);
+        {
+            let mut inner = self.lock();
+            for (_, task) in inner.tasks.drain() {
+                let _ = task.send(Order::Leave);
+            }
+            // Without somebody to give the code a sign-in calls itself off.
+            inner.logins.clear();
         }
         // The tasks need a moment to pass the word on.
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -455,15 +502,19 @@ impl Core {
 
     // For a member at work. Nothing here may fail loudly: an answer goes on even if the disk is full.
 
-    pub(crate) fn next_message(&self, id: &str) -> Option<(i64, String)> {
+    pub(crate) fn next_message(&self, id: &str) -> Option<(i64, String, member::Settings)> {
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
         let next = inner.store.queue(&member).ok()?.into_iter().next()?;
         let Body::User { text, .. } = &next.body else { return None };
-        let missed = inner.store.between(&member.chat, member.seen, next.seq).ok()?;
+        let new = member.session.is_none();
+        let missed = inner.store.between(&member.chat, if new { 0 } else { member.seen }, next.seq).ok()?;
         let names = inner.names(&member.chat).ok()?;
         let voices: Vec<Voice> = names.iter().map(|(id, name)| Voice { member: id, name }).collect();
-        Some((next.seq, talk::compose(text, id, &voices, &missed, member.session.is_none())))
+        // Without a conversation there is nothing that it could remember.
+        let told =
+            if new { talk::retell(text, id, &voices, &missed) } else { talk::compose(text, id, &voices, &missed) };
+        Some((next.seq, told, member::Settings { model: member.model, mode: member.mode }))
     }
 
     pub(crate) fn whole_story(&self, id: &str, seq: i64) -> Option<String> {
@@ -478,10 +529,14 @@ impl Core {
     }
 
     pub(crate) fn launch(&self, id: &str) -> Result<Launch> {
-        let inner = self.lock();
-        let member = inner.store.member(id)?.context("Такого участника нет")?;
-        let chat = inner.store.chat(&member.chat)?.context("Такого чата нет")?;
-        let folder = PathBuf::from(inner.store.project_path(&chat.project)?.context("Такого проекта нет")?);
+        let (member, folder) = {
+            let inner = self.lock();
+            let member = inner.store.member(id)?.context("Такого участника нет")?;
+            let chat = inner.store.chat(&member.chat)?.context("Такого чата нет")?;
+            let folder = inner.store.project_path(&chat.project)?.context("Такого проекта нет")?;
+            (member, PathBuf::from(folder))
+        };
+        // Without the lock: a drive that sleeps takes seconds to answer, and nobody else should wait for it.
         if !folder.is_dir() {
             bail!("Папки проекта {} больше нет", folder.display());
         }
@@ -513,12 +568,16 @@ impl Core {
         inner.emit(self, member, &body);
     }
 
-    pub(crate) fn begin(&self, id: &str, seq: i64, state: MemberState) {
+    pub(crate) fn begin(&self, id: &str, seq: i64, state: MemberState) -> bool {
         let mut inner = self.lock();
-        let _ = inner.store.begin(id, seq);
+        if let Err(error) = inner.store.begin(id, seq) {
+            eprintln!("a message was not taken: {error:#}");
+            return false;
+        }
         inner.awake.set(id, true);
         drop(inner);
         self.set_state(id, state);
+        true
     }
 
     pub(crate) fn set_state(&self, id: &str, state: MemberState) {
@@ -593,8 +652,8 @@ impl Core {
 
     // Devices
 
-    pub fn add_link(&self, code_hash: &str, expires: i64) -> Result<()> {
-        self.lock().store.add_link(code_hash, expires)
+    pub fn add_link(&self, code_hash: &str, expires: i64, device: Option<&str>) -> Result<()> {
+        self.lock().store.add_link(code_hash, expires, device)
     }
 
     /// A good code turns into a device, once.
@@ -612,7 +671,7 @@ impl Core {
         let id = Uuid::new_v4().to_string();
         let inner = self.lock();
         inner.store.add_device(&id, &device_name(name), token_hash, Some(passkey))?;
-        inner.store.prove_device(&id, passkey)
+        inner.store.prove_device(&id, passkey, None)
     }
 
     pub fn device_of(&self, token_hash: &str) -> Result<Option<Presence>> {
@@ -623,8 +682,8 @@ impl Core {
         self.lock().store.seen_device(id)
     }
 
-    pub fn prove_device(&self, id: &str, passkey: &str) -> Result<()> {
-        self.lock().store.prove_device(id, passkey)
+    pub fn prove_device(&self, id: &str, passkey: &str, token_hash: Option<&str>) -> Result<()> {
+        self.lock().store.prove_device(id, passkey, token_hash)
     }
 
     pub fn add_passkey(&self, id: &str, key: &[u8], counter: u32) -> Result<()> {
@@ -655,6 +714,13 @@ impl Core {
     pub fn remove_device(&self, id: &str) -> Result<Vec<String>> {
         self.lock().store.remove_device(id)
     }
+}
+
+fn fits(text: &str) -> Result<()> {
+    if text.chars().count() > LONGEST_MESSAGE {
+        bail!("Сообщение слишком длинное. Положи текст в файл проекта и напиши, где он лежит");
+    }
+    Ok(())
 }
 
 fn device_name(name: &str) -> String {

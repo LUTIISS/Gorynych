@@ -6,6 +6,12 @@
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
 //! - `который раз`: how many messages this conversation has had, to see that it is the same one
 //! - `ошибка`: fails politely;  `упади`: dies in the middle;  `лимит`: tells that 93% is spent
+//! - `права`: says what it may do without asking;  `мусор`: prints a byte that is no letter among its errors
+//! - `фон 10`: ends its answer, and a second later comes back by itself with news from the background
+//! - `долго`: runs a command in a group of its own, as the real programs do, and hears nothing meanwhile
+//!
+//! A file `refuse` in its folder makes it refuse to open a conversation, a file `slow` makes it think before it says who
+//! is signed in, and save something when it has.
 //!
 //! Conversations and logins are files in the folder of the account, as with the real programs.
 
@@ -29,10 +35,12 @@ fn main() {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match name.as_str() {
         "claude" => match words[..] {
+            ["auth", "logout"] => sign_out(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "status", ..] => claude_status(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "login"] => sign_in(&home("CLAUDE_CONFIG_DIR"), "https://claude.example/oauth/authorize?x=1"),
             _ => talk(&mut Claude::start(home("CLAUDE_CONFIG_DIR"), &words)),
         },
+        "codex" if words == ["logout"] => sign_out(&home("CODEX_HOME")),
         "codex" => talk(&mut Codex::start(home("CODEX_HOME"))),
         "agy" => match words[..] {
             ["login", "--status"] if signed_in(&home("NOTHING")) => {
@@ -57,8 +65,16 @@ fn signed_in(home: &Path) -> bool {
         || (home.parent().is_some_and(|up| up.ends_with("stand-in-home")) && !home.join("signed-out").exists())
 }
 
+fn sign_out(home: &Path) {
+    let _ = std::fs::remove_file(home.join("signed-in"));
+}
+
 fn claude_status(home: &Path) {
     let yes = signed_in(home);
+    if home.join("slow").exists() {
+        std::thread::sleep(Duration::from_millis(2000));
+        std::fs::write(home.join("saved"), "").unwrap();
+    }
     println!(
         "{}",
         json!({"loggedIn": yes, "email": yes.then_some("c@example.com"), "planTier": yes.then_some("max_20x"), "loginExpiresAt": yes.then_some("2027-01-05T00:00:00Z")})
@@ -120,6 +136,9 @@ trait Wire {
     fn limit(&mut self);
     fn end(&mut self, how: End);
     fn memory(&self) -> PathBuf;
+    /// What it may do without asking.
+    fn rights(&self) -> String;
+    fn background(&mut self, _going: bool) {}
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -149,6 +168,8 @@ fn say(wire: &mut dyn Wire, text: &str) {
 fn answer(wire: &mut dyn Wire, text: &str) {
     let memory = wire.memory();
     let times = std::fs::read_to_string(&memory).unwrap_or_default().lines().count() + 1;
+    // The real programs make their folder when it is not there.
+    std::fs::create_dir_all(memory.parent().unwrap()).unwrap();
     std::fs::write(&memory, "x\n".repeat(times)).unwrap();
     let order = text.lines().last().unwrap_or_default().trim().to_owned();
     let (order, number) = match order.rsplit_once(' ') {
@@ -213,7 +234,36 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             wire.limit();
             say(wire, "Осталось мало.");
         }
+        "права" => {
+            let rights = wire.rights();
+            say(wire, &rights);
+        }
         "ошибка" => return wire.end(End::Failed),
+        "фон" => {
+            wire.background(true);
+            say(wire, "Запустил, скажу, когда закончится.");
+            wire.end(End::Done);
+            std::thread::sleep(Duration::from_millis(100 * number as u64));
+            say(wire, "Сборка закончилась.");
+            wire.background(false);
+        }
+        "долго" => {
+            use std::os::unix::process::CommandExt as _;
+            use std::process::Stdio;
+            let mut command = std::process::Command::new("/bin/sleep");
+            command.arg("300").process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            std::fs::write("pid", command.spawn().unwrap().id().to_string()).unwrap();
+            for n in 0..100_000 {
+                wire.piece(&format!("жду{n} "));
+                wire.hear(Some(Duration::from_millis(50)));
+            }
+        }
+        "мусор" => {
+            std::io::stderr().write_all(b"caf\xe9\n").unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            eprintln!("just a warning");
+            say(wire, "готово");
+        }
         "упади" => {
             wire.piece("Начал и ");
             eprintln!("everything is lost");
@@ -234,6 +284,7 @@ struct Claude {
     message: u32,
     open: bool,
     asked: Value,
+    mode: Option<String>,
 }
 
 impl Claude {
@@ -241,7 +292,15 @@ impl Claude {
         let after = |name: &str| words.iter().position(|word| *word == name).map(|place| words[place + 1].to_owned());
         let old = after("--resume");
         let session = old.clone().or(after("--session-id")).unwrap_or_else(|| "quiet".into());
-        let claude = Self { heard: listen(), home, session, message: 0, open: false, asked: Value::Null };
+        let claude = Self {
+            heard: listen(),
+            home,
+            session,
+            message: 0,
+            open: false,
+            asked: Value::Null,
+            mode: after("--permission-mode"),
+        };
         if old.is_some() && !claude.memory().exists() {
             let said = format!("No conversation found with session ID: {}", claude.session);
             write(json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]}));
@@ -360,7 +419,18 @@ impl Wire for Claude {
     fn memory(&self) -> PathBuf {
         self.home.join(format!("talk-{}", self.session))
     }
+
+    fn rights(&self) -> String {
+        self.mode.clone().unwrap_or(AS_CONFIGURED.into())
+    }
+
+    fn background(&mut self, going: bool) {
+        let tasks = if going { json!([{"task_id":"t","task_type":"local_bash"}]) } else { json!([]) };
+        write(json!({"type":"system","subtype":"background_tasks_changed","tasks":tasks}));
+    }
 }
+
+const AS_CONFIGURED: &str = "как настроено";
 
 // Codex: `codex app-server`.
 
@@ -381,19 +451,38 @@ impl Codex {
         write(json!({"jsonrpc":"2.0","method":method,"params":params}));
     }
 
+    /// Codex writes them down with the conversation, and goes on with them until it is given others.
+    fn take_rights(&self, params: &Value) {
+        if let Some(reviewer) = params["approvalsReviewer"].as_str() {
+            let rights = format!("{reviewer} {}", params["sandbox"].as_str().unwrap_or_default());
+            std::fs::write(self.memory().with_extension("rights"), rights).unwrap();
+        }
+    }
+
     fn call(&mut self, message: &Value) -> Heard {
         let (id, params) = (&message["id"], &message["params"]);
         let reply = |result: Value| write(json!({"jsonrpc":"2.0","id":id,"result":result}));
         match message["method"].as_str() {
             Some("initialize") => reply(json!({"userAgent":"stand-in"})),
+            Some("thread/start") if self.home.join("refuse").exists() => {
+                write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"error loading config"}}));
+            }
+            // A conversation of which nothing remains. It says what the program is configured for.
+            Some("thread/start") if params["ephemeral"] == true => {
+                reply(
+                    json!({"thread":{"id":"nothing"},"approvalPolicy":"on-request","approvalsReviewer":"user","sandbox":{"type":"readOnly"},"model":"gpt-x"}),
+                );
+            }
             Some("thread/start") => {
                 self.thread = format!("thread-{}", std::process::id());
                 std::fs::write(self.memory(), "").unwrap();
+                self.take_rights(params);
                 reply(json!({"thread":{"id":self.thread}}));
             }
             Some("thread/resume") => {
                 self.thread = params["threadId"].as_str().unwrap().to_owned();
                 if self.memory().exists() {
+                    self.take_rights(params);
                     reply(json!({"thread":{"id":self.thread}}));
                 } else {
                     let said = format!("thread/resume failed: no rollout found for thread id {}", self.thread);
@@ -508,6 +597,10 @@ impl Wire for Codex {
     fn memory(&self) -> PathBuf {
         self.home.join(format!("talk-{}", self.thread))
     }
+
+    fn rights(&self) -> String {
+        std::fs::read_to_string(self.memory().with_extension("rights")).unwrap_or(AS_CONFIGURED.into())
+    }
 }
 
 // Antigravity: `agy acp`.
@@ -518,11 +611,12 @@ struct Acp {
     session: String,
     turn: Value,
     message: u32,
+    mode: Option<String>,
 }
 
 impl Acp {
     fn start(home: PathBuf) -> Self {
-        Self { heard: listen(), home, session: String::new(), turn: Value::Null, message: 0 }
+        Self { heard: listen(), home, session: String::new(), turn: Value::Null, message: 0, mode: None }
     }
 
     fn update(&self, update: Value) {
@@ -533,6 +627,16 @@ impl Acp {
         let id = message["id"].clone();
         let reply = |result: Value| write(json!({"jsonrpc":"2.0","id":id,"result":result}));
         match message["method"].as_str() {
+            Some("session/new" | "session/resume") if self.home.join("refuse").exists() => {
+                write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"Authentication required"}}));
+            }
+            Some("session/set_mode") if self.home.join("refuse-mode").exists() => {
+                write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"unknown mode"}}));
+            }
+            Some("session/set_mode") => {
+                self.mode = message["params"]["modeId"].as_str().map(str::to_owned);
+                reply(json!({}));
+            }
             Some("session/new") => {
                 self.session = format!("session-{}", std::process::id());
                 std::fs::write(self.memory(), "").unwrap();
@@ -619,5 +723,9 @@ impl Wire for Acp {
 
     fn memory(&self) -> PathBuf {
         self.home.join(format!("talk-{}", self.session))
+    }
+
+    fn rights(&self) -> String {
+        self.mode.clone().unwrap_or(AS_CONFIGURED.into())
     }
 }

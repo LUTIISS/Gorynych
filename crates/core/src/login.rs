@@ -18,6 +18,8 @@ use crate::provider::Provider;
 
 /// Codes of these services live for about a quarter of an hour.
 const PATIENCE: Duration = Duration::from_secs(15 * 60);
+/// A sign-in may be called off at the very moment it succeeds.
+const CALLED_OFF: Duration = Duration::from_secs(5);
 
 pub struct LoginTask {
     pub login: Login,
@@ -55,12 +57,17 @@ impl Core {
         self.send(Push::Login { login: login.clone() });
         let (core, id) = (self.clone(), login.id.clone());
         tokio::spawn(async move {
+            let at_work = core.at_work();
             let done = tokio::time::timeout(PATIENCE, core.sign_in(&id, &account, codes)).await;
+            drop(at_work);
             let problem = match done {
                 Ok(Ok(())) => None,
                 Ok(Err(error)) => Some(format!("{error:#}")),
                 Err(_) => Some("Время на вход вышло. Начни ещё раз".into()),
             };
+            while core.lock().checking.contains(&account) {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
             core.check(&account).await;
             let signed_in = core.lock().known.get(&account).is_some_and(|known| known.status == AccountStatus::Ready);
             core.change_login(&id, |login| {
@@ -84,6 +91,21 @@ impl Core {
             bail!("Этот вход уже закончился. Начни ещё раз");
         }
         Ok(task.login.clone())
+    }
+
+    /// Its idle programs have just been told to end, and get a moment for that.
+    pub(crate) async fn sign_out(&self, account: &AccountRef) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let Ok(mut run) = self.command(account) else { return };
+        run.args(match account.provider {
+            Provider::Claude => &["auth", "logout"][..],
+            Provider::Codex => &["logout"],
+            Provider::Antigravity => return,
+        });
+        run.current_dir(self.quiet_folder());
+        if let Err(problem) = program::ask(run, Duration::from_secs(20)).await {
+            eprintln!("{} did not sign out: {problem:#}", account.id());
+        }
     }
 
     pub fn cancel_login(&self, id: &str) {
@@ -147,7 +169,10 @@ impl Core {
                 },
                 code = codes.recv() => match code {
                     Some(code) => program.send_line(&code),
-                    None => bail!("Вход отменён"),
+                    None => {
+                        program.close(CALLED_OFF).await;
+                        bail!("Вход отменён");
+                    }
                 },
             }
         }
@@ -172,7 +197,10 @@ impl Core {
                 line = program.line() => line,
                 gone = codes.recv() => match gone {
                     Some(_) => continue,
-                    None => bail!("Вход отменён"),
+                    None => {
+                        program.close(CALLED_OFF).await;
+                        bail!("Вход отменён");
+                    }
                 },
             };
             let Some(line) = line else {

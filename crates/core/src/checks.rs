@@ -58,9 +58,10 @@ impl Core {
     }
 
     pub(crate) async fn check(&self, account: &AccountRef) {
-        if !self.lock().checking.insert(account.clone()) {
+        if self.is_closing() || !self.lock().checking.insert(account.clone()) {
             return;
         }
+        let _at_work = self.at_work();
         let found = self.look(account).await;
         self.lock().checking.remove(account);
         self.update_account(account, |known| match found {
