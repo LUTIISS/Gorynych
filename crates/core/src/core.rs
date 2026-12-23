@@ -388,9 +388,7 @@ impl Core {
                 bail!("Выбери, кому отвечать");
             }
             if known.title == "Новый чат" {
-                let line = text.lines().next().unwrap_or_default();
-                let title: String = line.chars().take(60).collect();
-                inner.store.change_chat(chat, Some(title.trim()), None)?;
+                inner.store.change_chat(chat, Some(&title_of(text)), None)?;
             }
             let event = inner.store.add_event(chat, None, &Body::User { text: text.to_owned(), to })?;
             let seq = event.seq;
@@ -723,6 +721,18 @@ fn fits(text: &str) -> Result<()> {
     Ok(())
 }
 
+/// The first line of the first message, up to a whole word.
+fn title_of(text: &str) -> String {
+    const LONGEST: usize = 60;
+    let line = text.lines().next().unwrap_or_default().trim();
+    if line.chars().count() <= LONGEST {
+        return line.to_owned();
+    }
+    let start: String = line.chars().take(LONGEST).collect();
+    let whole = start.rsplit_once(' ').map_or(start.as_str(), |(whole, _)| whole);
+    format!("{}…", whole.trim_end_matches(|c: char| !c.is_alphanumeric()))
+}
+
 fn device_name(name: &str) -> String {
     let name: String = crate::tools::title(name).chars().take(60).collect();
     if name.is_empty() { "Устройство".into() } else { name }
@@ -819,5 +829,25 @@ impl Inner {
             Ok(event) => core.send(Push::Event { event }),
             Err(error) => eprintln!("an event was not stored: {error:#}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::title_of;
+
+    #[test]
+    fn a_chat_is_named_by_whole_words() {
+        for (text, title) in [
+            ("Почини вход", "Почини вход"),
+            ("  Почини вход \n и проверь", "Почини вход"),
+            (
+                "Допиши в конец файла notes.md одну строку: своё имя (Claude или Antigravity) и слово готово",
+                "Допиши в конец файла notes.md одну строку: своё имя (Claude…",
+            ),
+        ] {
+            assert_eq!(title_of(text), title);
+        }
+        assert_eq!(title_of(&"я".repeat(100)).chars().count(), 61, "one endless word is cut all the same");
     }
 }
