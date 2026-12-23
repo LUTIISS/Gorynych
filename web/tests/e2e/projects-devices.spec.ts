@@ -57,8 +57,9 @@ test("a link for a new device is shown as a code, counts down, and tells when it
   await expect(dialog).toContainText("Наведи камеру нового устройства на код");
   expect(core.sent("POST /api/devices/link")).toHaveLength(1);
 
-  // The dialog has to see the list before somebody joins, to know who is new.
-  await expect.poll(() => core.sent("GET /api/devices").length).toBeGreaterThan(1);
+  // The dialog has to have seen the list before somebody joins, to know who is new. The first request is of the page
+  // behind it, and the dialog asks for the second time only when it has read the first answer.
+  await expect.poll(() => core.sent("GET /api/devices").length).toBeGreaterThan(2);
   core.devices.push(device("watch", "iPad в сумке"));
   await expect(dialog.getByText("Подключено: iPad в сумке")).toBeVisible();
   await dialog.getByRole("button", { name: "Готово" }).click();
