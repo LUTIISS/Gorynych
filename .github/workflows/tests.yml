@@ -34,3 +34,34 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # All of them, also when some fail: a run on another system is worth reading to the end.
       - run: cargo test --workspace --no-fail-fast
+
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm exec playwright install --with-deps webkit
+      - run: pnpm e2e
+      # The page together with the real service, which is built from the same commit.
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm whole
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failed-pages
+          path: web/test-results
+          retention-days: 7
