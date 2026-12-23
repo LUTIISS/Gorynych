@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use common::{Desk, member};
-use shtab_core::model::*;
-use shtab_core::provider::Provider;
+use fugue_core::model::*;
+use fugue_core::provider::Provider;
 use tokio::test;
 
 const ALL: [&str; 3] = ["claude/own", "codex/own", "antigravity/own"];
@@ -277,7 +277,8 @@ async fn a_conversation_the_program_has_lost_is_told_again() {
         let id = chat.members[0].id.clone();
         desk.say(&chat, "запомни слово арбуз");
         desk.turns(&[&id]).await;
-        desk.core.change_member(&id, None, Some(Mode::Ask)).unwrap();
+        // Another model is a new start of the program.
+        desk.core.change_member(&id, Some(Some("haiku".into())), None).unwrap();
         for file in std::fs::read_dir(desk.data.join("accounts").join(place)).unwrap().flatten() {
             if file.file_name().to_string_lossy().starts_with("talk-") {
                 std::fs::remove_file(file.path()).unwrap();
@@ -397,17 +398,14 @@ async fn a_folder_that_is_gone_is_said_in_words() {
 }
 
 #[test(flavor = "multi_thread")]
-async fn agents_are_not_given_the_home_folder_or_the_cores_own() {
+async fn any_folder_can_be_a_project_but_not_the_whole_disk_and_not_the_cores_own() {
     let desk = Desk::new().await;
-    let home = std::env::home_dir().unwrap();
-    for path in [
-        "/",
-        home.to_str().unwrap(),
-        desk.data.to_str().unwrap(),
-        desk.data.parent().unwrap().to_str().unwrap(),
-        "/nowhere",
-    ] {
+    for path in ["/", desk.data.to_str().unwrap(), desk.data.join("accounts").to_str().unwrap(), "/nowhere"] {
         assert!(desk.core.add_project(path).is_err(), "{path}");
+    }
+    let home = std::env::home_dir().unwrap();
+    for path in [home.to_str().unwrap(), desk.data.parent().unwrap().to_str().unwrap()] {
+        assert_eq!(desk.core.add_project(path).unwrap().path, path);
     }
 }
 
@@ -466,4 +464,400 @@ async fn of_two_states_of_a_chat_the_newer_one_is_known() {
     }
     desk.restart();
     assert!(desk.core.state().unwrap().chats[0].rev > seen, "a core that starts again goes on counting");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_mode_counts_in_the_middle_of_an_answer_or_the_page_says_that_it_does_not() {
+    let mut desk = Desk::new().await;
+    for (account, before, after, at_once, rights) in [
+        ("claude/own", Mode::Program, Mode::Auto, true, "auto"),
+        ("claude/own", Mode::Auto, Mode::Ask, true, "default"),
+        ("claude/own", Mode::Auto, Mode::Program, false, "как настроено"),
+        ("antigravity/own", Mode::Edits, Mode::Plan, true, "plan"),
+        // Codex cannot change it, but it asks: wider rights count at once, narrower ones with the next answer.
+        ("codex/own", Mode::Program, Mode::Auto, true, "user workspace-write"),
+        ("codex/own", Mode::Ask, Mode::Full, true, "user workspace-write"),
+        ("codex/own", Mode::Auto, Mode::Ask, false, "user read-only"),
+    ] {
+        let what = format!("{account} from {before:?} to {after:?}");
+        let chat = desk.chat(&[account]);
+        let id = chat.members[0].id.clone();
+        desk.core.change_member(&id, None, Some(before)).unwrap();
+        desk.say(&chat, "медленно 30");
+        desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+        let changed = desk.core.change_member(&id, None, Some(after)).unwrap();
+        assert_eq!(changed.later, !at_once, "{what}");
+        assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done, "{what}: the answer goes on");
+        desk.say(&chat, "права");
+        desk.turns(&[&id]).await;
+        assert_eq!(desk.said(&chat, &id).pop().unwrap(), rights, "{what}");
+        let now = desk.core.state().unwrap().chats.into_iter().find(|other| other.id == chat.id).unwrap();
+        assert!(!now.members[0].later, "{what}");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_mode_that_the_program_refuses_is_said_and_does_not_count() {
+    let mut desk = Desk::new().await;
+    desk.core.create_account(Provider::Claude, "x").unwrap();
+    std::fs::write(desk.data.join("accounts/claude/x/refuse-mode"), "").unwrap();
+    let chat = desk.chat(&["claude/x"]);
+    let id = chat.members[0].id.clone();
+    desk.say(&chat, "медленно 30");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+    let said = desk.until("a word about it", |push| match push {
+        Push::Event { event } => match &event.body {
+            Body::Note { text } => Some(text.clone()),
+            _ => None,
+        },
+        _ => None,
+    });
+    assert!(said.await.contains("не принял этот режим"));
+    let now = desk.core.state().unwrap().chats.remove(0);
+    assert!(now.members[0].later, "the page has to know that it does not count yet");
+}
+
+/// Not every subscription has the automatic mode of its program. Ours is there all the same.
+#[test(flavor = "multi_thread")]
+async fn deciding_by_itself_works_also_where_the_program_does_not_have_it() {
+    let mut desk = Desk::new().await;
+    desk.core.create_account(Provider::Claude, "x").unwrap();
+    std::fs::write(desk.data.join("accounts/claude/x/refuse-mode"), "auto").unwrap();
+    let chat = desk.chat(&["claude/x"]);
+    let id = chat.members[0].id.clone();
+    desk.say(&chat, "команда");
+    desk.ask().await;
+    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+    desk.turns(&[&id]).await;
+    desk.say(&chat, "права");
+    desk.turns(&[&id]).await;
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "default", "the program asks about everything");
+    desk.say(&chat, "команда");
+    desk.turns(&[&id]).await;
+    let events = desk.core.events(&chat.id, None, 100).unwrap().0;
+    let by_mode = |event: &&ChatEvent| matches!(event.body, Body::AskDone { allowed: true, auto: true, .. });
+    assert_eq!(events.iter().filter(by_mode).count(), 2, "and the core answers");
+    assert!(!events.iter().any(|event| matches!(event.body, Body::Note { .. })), "nothing to say about it");
+}
+
+#[test(flavor = "multi_thread")]
+async fn after_the_plan_everybody_goes_on_as_before_it() {
+    let mut desk = Desk::new().await;
+    let mode = |desk: &Desk, chat: &Chat| {
+        let chat = desk.core.state().unwrap().chats.into_iter().find(|other| other.id == chat.id).unwrap();
+        chat.members[0].mode
+    };
+    for (before, after, rights) in [
+        (Some(Mode::Edits), Mode::Edits, "acceptEdits"),
+        (Some(Mode::Full), Mode::Full, "default"),
+        (Some(Mode::Program), Mode::Ask, "default"),
+        // The chat has begun with the plan: whoever approves it wants it done.
+        (None, Mode::Auto, "auto"),
+    ] {
+        let member = NewMember { mode: before.unwrap_or(Mode::Plan), ..common::member("claude/own") };
+        let chat = desk.core.create_chat(&desk.project, &[member], None).unwrap();
+        let id = chat.members[0].id.clone();
+        desk.core.change_member(&id, None, Some(Mode::Plan)).unwrap();
+        // It is not forgotten with a restart.
+        desk.restart();
+        desk.say(&chat, "план");
+        let (ask, _) = desk.ask().await;
+        desk.core.answer(&ask, true, None, BTreeMap::new()).unwrap();
+        desk.turns(&[&id]).await;
+        assert_eq!(mode(&desk, &chat), after, "{before:?}");
+        desk.say(&chat, "права");
+        desk.turns(&[&id]).await;
+        assert_eq!(desk.said(&chat, &id).pop().unwrap(), rights, "{before:?}");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn an_approved_plan_ends_the_mode_of_planning() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    desk.core.change_member(&id, None, Some(Mode::Plan)).unwrap();
+    desk.say(&chat, "план");
+    let (ask, body) = desk.ask().await;
+    assert!(matches!(body, Body::Ask { detail, .. } if detail.contains("Сначала тест")));
+    desk.core.answer(&ask, true, None, BTreeMap::new()).unwrap();
+    desk.turns(&[&id]).await;
+    let mode = |desk: &Desk| desk.core.state().unwrap().chats[0].members[0].mode;
+    assert_eq!(mode(&desk), Mode::Ask, "the page must not say \"only a plan\" of an agent that works");
+    desk.say(&chat, "права");
+    desk.turns(&[&id]).await;
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "default");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_chat_in_the_trash_stops_and_comes_back_as_it_was() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    desk.say(&chat, "медленно 400");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    desk.say(&chat, "этого уже не надо");
+    let away = desk.core.change_chat(&chat.id, None, None, Some(true)).unwrap();
+    assert!(away.deleted_at.is_some());
+    assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Stopped);
+    let everyone = [id.clone()];
+    assert!(desk.core.say(&chat.id, "привет", &everyone).unwrap_err().to_string().contains("в корзине"));
+    let back = desk.core.change_chat(&chat.id, None, None, Some(false)).unwrap();
+    assert!(back.deleted_at.is_none() && back.members[0].queued == 0);
+    desk.say(&chat, "который раз");
+    desk.turns(&[&id]).await;
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "раз 2", "the same conversation, without what had waited");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_chat_is_erased_only_out_of_the_trash_and_then_for_good() {
+    let mut desk = Desk::new().await;
+    let [keep, throw] = [desk.chat(&["claude/own"]), desk.chat(&["codex/own"])];
+    desk.say(&throw, "тайное слово арбуз");
+    desk.turns(&[&throw.members[0].id]).await;
+    assert!(desk.core.erase_chat(&throw.id).is_err(), "not from the list itself");
+    desk.core.change_chat(&throw.id, None, None, Some(true)).unwrap();
+    desk.core.erase_chat(&throw.id).unwrap();
+    let gone = desk.until("the news", |push| match push {
+        Push::ChatGone { id } => Some(id.clone()),
+        _ => None,
+    });
+    assert_eq!(gone.await, throw.id);
+    let chats = desk.core.state().unwrap().chats;
+    assert_eq!(chats.iter().map(|chat| chat.id.as_str()).collect::<Vec<_>>(), [keep.id.as_str()]);
+    desk.core.close().await;
+    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    for table in ["event", "member", "words", "chat"] {
+        let sql = format!("SELECT count(*) FROM {table} WHERE {} = ?", if table == "chat" { "id" } else { "chat" });
+        let left: i64 = db.query_row(&sql, [&throw.id], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn the_trash_empties_itself_after_a_month() {
+    let mut desk = Desk::new().await;
+    let [old, fresh] = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];
+    for chat in [&old, &fresh] {
+        desk.core.change_chat(&chat.id, None, None, Some(true)).unwrap();
+    }
+    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    db.execute("UPDATE chat SET deleted = '2026-01-01T00:00:00Z' WHERE id = ?", [&old.id]).unwrap();
+    desk.core.keep_tidy();
+    let gone = desk.until("the news", |push| match push {
+        Push::ChatGone { id } => Some(id.clone()),
+        _ => None,
+    });
+    assert_eq!(gone.await, old.id);
+    assert_eq!(desk.core.state().unwrap().chats[0].id, fresh.id);
+    desk.core.empty_trash().unwrap();
+    assert!(desk.core.state().unwrap().chats.is_empty());
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_was_said_is_found_by_its_words() {
+    let mut desk = Desk::new().await;
+    let [tree, other] = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];
+    for (chat, text) in [(&tree, "Поставь ёлку в углу"), (&other, "Почини \"вход\" 100%")] {
+        desk.say(chat, text);
+        desk.turns(&[&chat.members[0].id]).await;
+    }
+    let places = |desk: &Desk, asked: &str| -> Vec<(String, bool, bool)> {
+        let found = desk.core.find(asked).unwrap();
+        found.hits.into_iter().map(|hit| (hit.chat_id, hit.seq.is_some(), hit.member_id.is_some())).collect()
+    };
+    let of = |chat: &Chat| (chat.id.clone(), false, false);
+    // The title, the answer and the message, the newest first.
+    let everywhere = [of(&tree), (tree.id.clone(), true, true), (tree.id.clone(), true, false)];
+    for asked in ["елку", "ЁЛКУ", "поставь угл", "в елку", "сказал ёлк"] {
+        let expected = if asked.starts_with("сказал") { &everywhere[1..2] } else { &everywhere[..] };
+        assert_eq!(places(&desk, asked), expected, "{asked}");
+    }
+    for asked in ["\"вход\"", "100%", "вх"] {
+        assert_eq!(places(&desk, asked).len(), 3, "{asked}");
+    }
+    for asked in ["", "  ", "нет такого", "* OR", "елку вход"] {
+        assert!(places(&desk, asked).is_empty(), "{asked}");
+    }
+    desk.core.change_chat(&tree.id, None, None, Some(true)).unwrap();
+    assert!(places(&desk, "елку").is_empty(), "the trash is not looked through");
+}
+
+#[test(flavor = "multi_thread")]
+async fn somebody_who_has_left_keeps_the_name() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own", "codex/own"]);
+    desk.say(&chat, "привет");
+    desk.turns(&[&chat.members[0].id, &chat.members[1].id]).await;
+    desk.core.remove_member(&chat.members[1].id).unwrap();
+    desk.restart();
+    let now = desk.core.state().unwrap().chats.remove(0);
+    assert_eq!(
+        (now.members.len(), now.former[0].id.as_str(), now.former[0].provider),
+        (1, chat.members[1].id.as_str(), Provider::Codex)
+    );
+}
+
+/// The complaint about the first version: the mode was switched, and the agent went on asking.
+#[test(flavor = "multi_thread")]
+async fn whoever_decides_by_himself_does_not_ask_and_what_was_asked_before_is_answered() {
+    let mut desk = Desk::new().await;
+    for account in ALL {
+        let chat = desk.chat(&[account]);
+        let id = chat.members[0].id.clone();
+        desk.say(&chat, "команда");
+        let (ask, _) = desk.ask().await;
+        // The question is open, and the person changes the mode instead of answering.
+        let member = desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+        assert!(!member.later, "{account}");
+        assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done, "{account}");
+        assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Ответ был: да", "{account}");
+        assert!(desk.core.answer(&ask, true, None, BTreeMap::new()).is_err(), "{account}: answered already");
+        // From now on nothing is asked, and the chat never waits.
+        desk.say(&chat, "команда");
+        let mut waited = false;
+        desk.until("the end", |push| {
+            waited |= matches!(push, Push::Chat { chat } if chat.members[0].state == MemberState::Waiting);
+            matches!(push, Push::Event { event } if matches!(event.body, Body::Turn { .. })).then_some(())
+        })
+        .await;
+        assert!(!waited, "{account} waited for the person");
+        let events = desk.core.events(&chat.id, None, 100).unwrap().0;
+        let by_mode = |event: &&ChatEvent| matches!(event.body, Body::AskDone { allowed: true, auto: true, .. });
+        assert_eq!(events.iter().filter(by_mode).count(), 2, "{account}: the chat says that nobody was asked");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_could_do_harm_is_asked_about_even_then() {
+    let mut desk = Desk::new().await;
+    for account in ALL {
+        let chat = desk.chat(&[account]);
+        let id = chat.members[0].id.clone();
+        desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+        desk.say(&chat, "опасная команда");
+        let (ask, body) = desk.ask().await;
+        assert!(matches!(body, Body::Ask { detail, .. } if detail.contains("git push")), "{account}");
+        assert_eq!(desk.state_of(&chat, &id), MemberState::Waiting, "{account}");
+        desk.core.answer(&ask, false, None, BTreeMap::new()).unwrap();
+        desk.turns(&[&id]).await;
+        // With all rights nobody is asked about anything.
+        desk.core.change_member(&id, None, Some(Mode::Full)).unwrap();
+        desk.say(&chat, "опасная команда");
+        desk.turns(&[&id]).await;
+        assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Ответ был: да", "{account}");
+        // And the rights can be taken back.
+        desk.core.change_member(&id, None, Some(Mode::Ask)).unwrap();
+        desk.say(&chat, "команда");
+        let (ask, _) = desk.ask().await;
+        desk.core.answer(&ask, false, None, BTreeMap::new()).unwrap();
+        desk.turns(&[&id]).await;
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn no_mode_answers_a_question_for_the_person() {
+    let mut desk = Desk::new().await;
+    for account in ["claude/own", "codex/own"] {
+        let chat = desk.chat(&[account]);
+        desk.core.change_member(&chat.members[0].id, None, Some(Mode::Full)).unwrap();
+        desk.say(&chat, "вопрос");
+        let (ask, _) = desk.ask().await;
+        assert_eq!(desk.state_of(&chat, &chat.members[0].id), MemberState::Waiting, "{account}");
+        desk.core.answer(&ask, false, None, BTreeMap::new()).unwrap();
+        desk.turns(&[&chat.members[0].id]).await;
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_has_ended_or_was_asked_is_marked_until_somebody_looks() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    let now = |desk: &Desk| {
+        let chat = desk.core.state().unwrap().chats.into_iter().find(|other| other.id == chat.id).unwrap();
+        (chat.unread, chat.outcome)
+    };
+    let last = |desk: &Desk| desk.core.events(&chat.id, None, 1).unwrap().0[0].seq;
+    assert_eq!(now(&desk), (false, None));
+    desk.say(&chat, "команда");
+    let (ask, _) = desk.ask().await;
+    assert_eq!(now(&desk), (true, None), "it asks");
+    desk.core.saw(&chat.id, last(&desk)).unwrap();
+    assert_eq!(now(&desk), (false, None));
+    desk.core.answer(&ask, true, None, BTreeMap::new()).unwrap();
+    desk.turns(&[&id]).await;
+    assert_eq!(now(&desk), (true, Some(TurnStatus::Done)));
+    // A late word about an older event changes nothing, and neither does a restart.
+    desk.core.saw(&chat.id, 1).unwrap();
+    assert!(now(&desk).0);
+    let seq = last(&desk);
+    desk.core.saw(&chat.id, seq).unwrap();
+    let heard = desk.until("the news", |push| match push {
+        Push::Chat { chat } if !chat.unread => Some(chat.outcome),
+        _ => None,
+    });
+    assert_eq!(heard.await, Some(TurnStatus::Done), "every open page hears that it was read");
+    desk.say(&chat, "ошибка");
+    assert!(!now(&desk).0, "whoever writes has read");
+    desk.turns(&[&id]).await;
+    desk.restart();
+    assert_eq!(now(&desk), (true, Some(TurnStatus::Failed)));
+}
+
+#[test(flavor = "multi_thread")]
+async fn settings_are_the_same_on_every_device_and_after_a_restart() {
+    let mut desk = Desk::new().await;
+    let set = |desk: &Desk, changes: serde_json::Value| desk.core.set(changes.as_object().unwrap());
+    set(&desk, serde_json::json!({ "palette": "plum", "groups": ["a", "b"] })).unwrap();
+    let heard = desk.until("the settings", |push| match push {
+        Push::Settings { settings } => Some(settings.len()),
+        _ => None,
+    });
+    assert_eq!(heard.await, 2);
+    set(&desk, serde_json::json!({ "palette": null, "voice": { "language": "ru" } })).unwrap();
+    assert!(set(&desk, serde_json::json!({ "long": "x".repeat(30_000) })).is_err());
+    assert!(set(&desk, serde_json::json!({ "": 1 })).is_err());
+    desk.restart();
+    let settings = serde_json::Value::Object(desk.core.state().unwrap().settings);
+    assert_eq!(settings, serde_json::json!({ "groups": ["a", "b"], "voice": { "language": "ru" } }));
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_word_without_a_name_goes_to_those_who_were_spoken_to_last() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own", "codex/own"]);
+    let ids: Vec<String> = chat.members.iter().map(|member| member.id.clone()).collect();
+    let heard = |desk: &Desk| {
+        let last = desk.core.events(&chat.id, None, 500).unwrap().0.into_iter().rev();
+        last.filter_map(|event| if let Body::User { to, .. } = event.body { Some(to) } else { None }).next().unwrap()
+    };
+    desk.core.say_again(&chat.id, "привет").unwrap();
+    desk.turns(&[&ids[0], &ids[1]]).await;
+    assert_eq!(heard(&desk), ids, "nobody was spoken to yet, so it is for everybody");
+    desk.core.say(&chat.id, "привет", &ids[1..]).unwrap();
+    desk.turns(&[&ids[1]]).await;
+    desk.core.say_again(&chat.id, "дальше").unwrap();
+    desk.turns(&[&ids[1]]).await;
+    assert_eq!(heard(&desk), ids[1..]);
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_the_mode_has_answered_is_no_news() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+    desk.say(&chat, "команда");
+    let mut unread = false;
+    desk.until("the end", |push| {
+        if let Push::Chat { chat } = push {
+            unread |= chat.unread && chat.members[0].state != MemberState::Idle;
+        }
+        matches!(push, Push::Event { event } if matches!(event.body, Body::Turn { .. })).then_some(())
+    })
+    .await;
+    assert!(!unread, "nobody has to look before it is done");
 }

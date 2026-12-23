@@ -20,6 +20,8 @@ pub struct ChatRow {
     pub created: String,
     pub updated: String,
     pub archived: bool,
+    /// In the trash since then.
+    pub deleted: Option<String>,
 }
 
 #[derive(Clone)]
@@ -29,10 +31,20 @@ pub struct MemberRow {
     pub account: AccountRef,
     pub model: Option<String>,
     pub mode: Mode,
+    /// What to go on with when the plan is approved.
+    pub after_plan: Option<Mode>,
     pub session: Option<String>,
     /// The last event it has been told about. Messages after it are its queue.
     pub seen: i64,
     pub busy: bool,
+}
+
+/// Where the browser of a device takes news, and what they are sealed with.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PushTo {
+    pub endpoint: String,
+    pub key: Vec<u8>,
+    pub secret: Vec<u8>,
 }
 
 /// Who is behind a request, as far as the store knows. Times are in seconds.
@@ -55,12 +67,11 @@ pub struct DeviceRow {
     pub seen: String,
 }
 
-/// Grows when the tables change. A change comes with the way from the version before it.
-const VERSION: i64 = 1;
+/// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
+/// so there is only one.
+const VERSION: i64 = 2;
 
-/// All or nothing: a Mac that loses its power in the middle must not leave half of them.
-const TABLES: &str = "
-BEGIN;
+const FIRST: &str = "
 CREATE TABLE project(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE chat(id TEXT PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, created TEXT NOT NULL,
     updated TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0);
@@ -76,8 +87,21 @@ CREATE TABLE device(id TEXT PRIMARY KEY, name TEXT NOT NULL, token TEXT NOT NULL
     passkey TEXT, born INTEGER NOT NULL, proven INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE passkey(id TEXT PRIMARY KEY, key BLOB NOT NULL, counter INTEGER NOT NULL);
 CREATE TABLE link(code TEXT PRIMARY KEY, expires INTEGER NOT NULL, device TEXT);
-PRAGMA user_version = 1;
-COMMIT;
+";
+
+/// The trash, what the person has looked at, settings, what the service keeps for itself, where to send news, the index of everything that was said, and how the limits were
+/// spent.
+const SECOND: &str = "
+ALTER TABLE chat ADD COLUMN deleted TEXT;
+ALTER TABLE member ADD COLUMN after_plan TEXT;
+ALTER TABLE chat ADD COLUMN looked INTEGER NOT NULL DEFAULT 0;
+UPDATE chat SET looked = (SELECT coalesce(max(seq), 0) FROM event WHERE event.chat = chat.id);
+CREATE TABLE setting(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE own(name TEXT PRIMARY KEY, value BLOB NOT NULL);
+CREATE TABLE push(device TEXT PRIMARY KEY, endpoint TEXT NOT NULL, key BLOB NOT NULL, secret BLOB NOT NULL);
+CREATE VIRTUAL TABLE words USING fts5(text, chat UNINDEXED, tokenize = 'trigram');
+CREATE TABLE spent(account TEXT NOT NULL, key TEXT NOT NULL, used REAL NOT NULL, resets TEXT, at INTEGER NOT NULL);
+CREATE INDEX spent_account ON spent(account, key, at);
 ";
 
 pub fn now() -> String {
@@ -104,6 +128,7 @@ fn chat(row: &Row) -> rusqlite::Result<ChatRow> {
         created: row.get(3)?,
         updated: row.get(4)?,
         archived: row.get(5)?,
+        deleted: row.get(6)?,
     })
 }
 
@@ -112,36 +137,87 @@ fn member(row: &Row) -> rusqlite::Result<MemberRow> {
     let (provider, name) = account.split_once('/').unwrap_or(("claude", crate::accounts::OWN));
     let provider = crate::provider::Provider::ALL.into_iter().find(|p| p.key() == provider);
     let mode: String = row.get(4)?;
+    let after_plan: Option<String> = row.get(8)?;
     Ok(MemberRow {
         id: row.get(0)?,
         chat: row.get(1)?,
         account: AccountRef { provider: provider.unwrap_or(crate::provider::Provider::Claude), name: name.into() },
         model: row.get(3)?,
         mode: serde_json::from_value(mode.into()).unwrap_or_default(),
+        after_plan: after_plan.and_then(|mode| serde_json::from_value(mode.into()).ok()),
         session: row.get(5)?,
         seen: row.get(6)?,
         busy: row.get(7)?,
     })
 }
 
+fn found(row: &Row) -> rusqlite::Result<ChatEvent> {
+    let body: String = row.get(5)?;
+    let body = serde_json::from_str(&body).unwrap_or(Body::Note { text: String::new() });
+    Ok(ChatEvent { seq: row.get(0)?, chat_id: row.get(1)?, member_id: row.get(2)?, at: row.get(3)?, body })
+}
+
+/// What can be looked for.
+pub fn words_of(body: &Body) -> Option<&str> {
+    match body {
+        Body::User { text, .. } | Body::Answer { text } => Some(text),
+        _ => None,
+    }
+}
+
+/// People write "е" for "ё" and expect to find both. Large and small letters are the business of the index.
+fn fold(text: &str) -> String {
+    text.replace('ё', "е").replace('Ё', "Е")
+}
+
+const INDEX: &str = "INSERT INTO words(rowid, text, chat) VALUES(?, ?, ?)";
 const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
-const CHAT: &str = "SELECT id, project, title, created, updated, archived FROM chat";
-const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy FROM member";
+const CHAT: &str = "SELECT id, project, title, created, updated, archived, deleted FROM chat";
+const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan FROM member";
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path).with_context(|| format!("Не удалось открыть {}", path.display()))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
-        // The `shtab link` command writes into the same file while the core runs.
+        // The `fugue link` command writes into the same file while the core runs.
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version == 0 {
-            db.execute_batch(TABLES)?;
-        }
         if version > VERSION {
-            bail!("Эти данные записал более новый Штаб. Обнови приложение");
+            bail!("Эти данные записал более новый Fugue. Обнови приложение");
         }
-        Ok(Self { db })
+        let mut store = Self { db };
+        if version < VERSION {
+            store.renew(version, path)?;
+        }
+        Ok(store)
+    }
+
+    fn renew(&mut self, from: i64, path: &Path) -> Result<()> {
+        if from > 0 {
+            // The way there is tested, and still these are the only chats there are.
+            let copy = path.with_file_name(format!("before-version-{VERSION}.db"));
+            let _ = std::fs::remove_file(&copy);
+            self.db.execute("VACUUM INTO ?", [copy.to_string_lossy()]).context("Не удалось сделать копию чатов")?;
+        }
+        // All or nothing: a Mac that loses its power in the middle must not leave half of it.
+        let change = self.db.transaction()?;
+        if from < 1 {
+            change.execute_batch(FIRST)?;
+        }
+        if from < 2 {
+            change.execute_batch(SECOND)?;
+            let mut said = change.prepare(&format!("{EVENT} WHERE kind IN ('user', 'answer')"))?;
+            let mut index = change.prepare(INDEX)?;
+            for event in said.query_map([], event)? {
+                let event = event?;
+                if let Some(text) = words_of(&event.body) {
+                    index.execute(params![event.seq, fold(text), event.chat_id])?;
+                }
+            }
+        }
+        change.pragma_update(None, "user_version", VERSION)?;
+        change.commit()?;
+        Ok(())
     }
 
     fn all<T>(
@@ -202,6 +278,103 @@ impl Store {
         Ok(())
     }
 
+    /// `Some(false)` takes it out of the trash.
+    pub fn throw_away(&self, id: &str, away: bool) -> Result<()> {
+        self.db.execute("UPDATE chat SET deleted = ? WHERE id = ?", params![away.then(now), id])?;
+        // What waited for an answer does not start when the chat comes back.
+        self.db.execute(
+            "UPDATE member SET seen = (SELECT coalesce(max(seq), 0) FROM event WHERE chat = ?1) WHERE chat = ?1 AND ?2",
+            params![id, away],
+        )?;
+        Ok(())
+    }
+
+    /// Chats in the trash, all of them or those thrown away before a moment.
+    pub fn trash(&self, before: Option<&str>) -> Result<Vec<String>> {
+        let sql = "SELECT id FROM chat WHERE deleted IS NOT NULL AND (?1 IS NULL OR deleted < ?1)";
+        self.all(sql, [before], |row| row.get(0))
+    }
+
+    /// Whether something has ended or is being asked that the person has not seen. What a mode has answered or somebody
+    /// on another device is no news.
+    pub fn is_unread(&self, chat: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM event e JOIN chat c ON c.id = e.chat
+            WHERE e.chat = ? AND e.seq > c.looked AND (e.kind = 'turn' OR e.kind = 'ask' AND NOT EXISTS(
+                SELECT 1 FROM event d WHERE d.chat = e.chat AND d.seq > e.seq AND d.kind = 'ask_done'
+                    AND json_extract(d.body, '$.id') = json_extract(e.body, '$.id'))))";
+        Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
+    }
+
+    pub fn look(&self, chat: &str, seq: i64) -> Result<()> {
+        self.db.execute("UPDATE chat SET looked = max(looked, ?) WHERE id = ?", params![seq, chat])?;
+        Ok(())
+    }
+
+    /// Whom the person has spoken to last.
+    pub fn last_said(&self, chat: &str) -> Result<Vec<String>> {
+        let sql = format!("{EVENT} WHERE chat = ? AND kind = 'user' ORDER BY seq DESC LIMIT 1");
+        let last = self.db.query_row(&sql, [chat], event).optional()?;
+        Ok(last.map_or(Vec::new(), |event| if let Body::User { to, .. } = event.body { to } else { Vec::new() }))
+    }
+
+    /// How the last answer in the chat has ended.
+    pub fn outcome(&self, chat: &str) -> Result<Option<Body>> {
+        let sql = format!("{EVENT} WHERE chat = ? AND kind = 'turn' ORDER BY seq DESC LIMIT 1");
+        Ok(self.db.query_row(&sql, [chat], event).optional()?.map(|event| event.body))
+    }
+
+    // Settings
+
+    pub fn settings(&self) -> Result<serde_json::Map<String, serde_json::Value>> {
+        let read = |row: &Row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?));
+        let all = self.all("SELECT name, value FROM setting ORDER BY name", [], read)?;
+        Ok(all.into_iter().filter_map(|(name, value)| Some((name, serde_json::from_str(&value).ok()?))).collect())
+    }
+
+    /// `None` forgets it.
+    pub fn set(&self, name: &str, value: Option<&serde_json::Value>) -> Result<()> {
+        match value {
+            Some(value) => {
+                let sql = "INSERT OR REPLACE INTO setting(name, value) VALUES(?, ?)";
+                self.db.execute(sql, [name, &value.to_string()])?
+            }
+            None => self.db.execute("DELETE FROM setting WHERE name = ?", [name])?,
+        };
+        Ok(())
+    }
+
+    /// For good.
+    pub fn erase_chat(&mut self, id: &str) -> Result<()> {
+        let change = self.db.transaction()?;
+        change.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
+        for table in ["event", "member"] {
+            change.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
+        }
+        change.execute("DELETE FROM chat WHERE id = ?", [id])?;
+        change.commit()?;
+        Ok(())
+    }
+
+    /// What was said and has all of these words in it, the newest first, without the trash.
+    pub fn find(&self, words: &[String], most: usize) -> Result<Vec<ChatEvent>> {
+        // The index knows pieces of three letters. Shorter words are looked for in what the longer ones have found.
+        let long: Vec<String> = words
+            .iter()
+            .filter(|word| word.chars().count() >= 3)
+            .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
+            .collect();
+        let columns = "SELECT e.seq, e.chat, e.member, e.at, e.kind, e.body FROM";
+        let here = "JOIN chat c ON c.id = e.chat WHERE c.deleted IS NULL AND e.kind IN ('user', 'answer')";
+        if long.is_empty() {
+            let sql = format!("{columns} event e {here} AND ? IS NOT NULL ORDER BY e.seq DESC LIMIT ?");
+            return self.all(&sql, params!["", most as i64], found);
+        }
+        let sql = format!(
+            "{columns} words w JOIN event e ON e.seq = w.rowid {here} AND words MATCH ? ORDER BY w.rowid DESC LIMIT ?"
+        );
+        self.all(&sql, params![long.join(" AND "), most as i64], found)
+    }
+
     pub fn change_chat(&self, id: &str, title: Option<&str>, archived: Option<bool>) -> Result<()> {
         let sql = "UPDATE chat SET title = coalesce(?, title), archived = coalesce(?, archived) WHERE id = ?";
         self.db.execute(sql, params![title, archived, id])?;
@@ -246,14 +419,17 @@ impl Store {
         seen: i64,
     ) -> Result<()> {
         self.db.execute(
-            "INSERT INTO member(id, chat, account, model, mode, seen) VALUES(?, ?, ?, ?, ?, ?)",
-            params![id, chat, account.id(), model, text_of(&mode), seen],
+            "INSERT INTO member(id, chat, account, model, mode, seen, after_plan) VALUES(?, ?, ?, ?, ?, ?, ?)",
+            // Somebody who begins with a plan and approves it wants it done.
+            params![id, chat, account.id(), model, text_of(&mode), seen, text_of(&Mode::Auto)],
         )?;
         Ok(())
     }
 
     pub fn set_settings(&self, id: &str, model: Option<&str>, mode: Mode) -> Result<()> {
-        self.db.execute("UPDATE member SET model = ?, mode = ? WHERE id = ?", params![model, text_of(&mode), id])?;
+        let sql = "UPDATE member SET model = ?1, mode = ?2,
+            after_plan = CASE WHEN ?2 = 'plan' AND mode != 'plan' THEN mode ELSE after_plan END WHERE id = ?3";
+        self.db.execute(sql, params![model, text_of(&mode), id])?;
         Ok(())
     }
 
@@ -287,6 +463,9 @@ impl Store {
             params![chat, member, at, kind, value.to_string()],
         )?;
         let seq = self.db.last_insert_rowid();
+        if let Some(text) = words_of(body) {
+            self.db.execute(INDEX, params![seq, fold(text), chat])?;
+        }
         self.db.execute("UPDATE chat SET updated = ? WHERE id = ?", [&at, chat])?;
         Ok(ChatEvent { seq, chat_id: chat.into(), member_id: member.map(str::to_owned), at, body: body.clone() })
     }
@@ -335,6 +514,22 @@ impl Store {
             }
         }
         Ok(open)
+    }
+
+    // Limits
+
+    /// Keeps how much was spent, for the picture of it. Not every answer: a point when it has changed, or twice an hour.
+    pub fn note_spent(&self, account: &str, key: &str, used: f64, resets: Option<&str>) -> Result<()> {
+        let sql = "SELECT used, at FROM spent WHERE account = ? AND key = ? ORDER BY at DESC LIMIT 1";
+        let last: Option<(f64, i64)> =
+            self.db.query_row(sql, [account, key], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+        if last.is_some_and(|(before, at)| (before - used).abs() < 1.0 && seconds() - at < 30 * 60) {
+            return Ok(());
+        }
+        let sql = "INSERT INTO spent(account, key, used, resets, at) VALUES(?, ?, ?, ?, ?)";
+        self.db.execute(sql, params![account, key, used, resets, seconds()])?;
+        self.db.execute("DELETE FROM spent WHERE at < ?", [seconds() - 90 * 24 * 3600])?;
+        Ok(())
     }
 
     // Requests that must not be done twice
@@ -425,15 +620,43 @@ impl Store {
     pub fn remove_device(&self, id: &str) -> Result<Vec<String>> {
         let key: Option<String> =
             self.db.query_row("SELECT passkey FROM device WHERE id = ?", [id], |row| row.get(0)).optional()?.flatten();
-        let gone =
+        let gone: Vec<String> =
             self.all("DELETE FROM device WHERE id = ? OR passkey = ? RETURNING id", params![id, key], |row| {
                 row.get(0)
             })?;
         self.db.execute("DELETE FROM passkey WHERE id = ?", [key])?;
         for device in &gone {
             self.db.execute("DELETE FROM link WHERE device = ?", [device])?;
+            self.set_push(device, None)?;
         }
         Ok(gone)
+    }
+
+    pub fn set_push(&self, device: &str, to: Option<&PushTo>) -> Result<()> {
+        self.db.execute("DELETE FROM push WHERE device = ?", [device])?;
+        if let Some(PushTo { endpoint, key, secret }) = to {
+            // A page that was installed anew is another device with the same address.
+            self.db.execute("DELETE FROM push WHERE endpoint = ?", [endpoint])?;
+            let sql = "INSERT INTO push(device, endpoint, key, secret) VALUES(?, ?, ?, ?)";
+            self.db.execute(sql, params![device, endpoint, key, secret])?;
+        }
+        Ok(())
+    }
+
+    pub fn pushes(&self) -> Result<Vec<(String, PushTo)>> {
+        self.all("SELECT device, endpoint, key, secret FROM push ORDER BY device", [], |row| {
+            Ok((row.get(0)?, PushTo { endpoint: row.get(1)?, key: row.get(2)?, secret: row.get(3)? }))
+        })
+    }
+
+    /// What the service keeps for itself. No page gets to see it.
+    pub fn own(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        Ok(self.db.query_row("SELECT value FROM own WHERE name = ?", [name], |row| row.get(0)).optional()?)
+    }
+
+    pub fn keep_own(&self, name: &str, value: &[u8]) -> Result<()> {
+        self.db.execute("INSERT OR REPLACE INTO own(name, value) VALUES(?, ?)", params![name, value])?;
+        Ok(())
     }
 }
 
@@ -449,6 +672,72 @@ mod tests {
         assert!(Store::open(&path).is_ok(), "the same version opens again");
         Connection::open(&path).unwrap().pragma_update(None, "user_version", VERSION + 1).unwrap();
         let problem = Store::open(&path).err().unwrap().to_string();
-        assert!(problem.contains("более новый Штаб"), "{problem}");
+        assert!(problem.contains("более новый Fugue"), "{problem}");
+    }
+
+    /// Data of version 0.1.0 with one chat in it.
+    fn first_version(path: &Path) {
+        let db = Connection::open(path).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-1.sql")).unwrap();
+        db.execute_batch(
+            r#"INSERT INTO project(id, name, path) VALUES('p', 'сайт', '/tmp/сайт');
+            INSERT INTO chat(id, project, title, created, updated) VALUES('c', 'p', 'Шапка', '2026-12-23T20:00:00Z', '2026-12-23T20:05:00Z');
+            INSERT INTO member(id, chat, account, mode, session, seen) VALUES('m', 'c', 'claude/own', 'auto', 's', 1);
+            INSERT INTO event(chat, member, at, kind, body) VALUES
+                ('c', NULL, '2026-12-23T20:00:00Z', 'user', '{"kind":"user","text":"Сделай ёлку","to":["m"]}'),
+                ('c', 'm', '2026-12-23T20:04:00Z', 'answer', '{"kind":"answer","text":"Готово, ёлка в углу"}'),
+                ('c', 'm', '2026-12-23T20:05:00Z', 'turn', '{"kind":"turn","status":"done"}');"#,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn chats_of_the_first_version_come_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shtab.db");
+        first_version(&path);
+        for _ in 0..2 {
+            let store = Store::open(&path).unwrap();
+            let chat = store.chat("c").unwrap().unwrap();
+            assert_eq!((chat.title.as_str(), chat.deleted), ("Шапка", None));
+            assert_eq!(store.page("c", i64::MAX, 100).unwrap().len(), 3);
+            let member = store.member("m").unwrap().unwrap();
+            assert_eq!((member.session.as_deref(), member.mode), (Some("s"), Mode::Auto));
+            let found = store.find(&["елк".into()], 10).unwrap();
+            assert_eq!(
+                found.iter().map(|event| event.seq).collect::<Vec<_>>(),
+                [2, 1],
+                "what was said before is found too"
+            );
+        }
+        let copy = Connection::open(dir.path().join("before-version-2.db")).unwrap();
+        let version: i64 = copy.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let events: i64 = copy.query_row("SELECT count(*) FROM event", [], |row| row.get(0)).unwrap();
+        assert_eq!((version, events), (1, 3), "a copy from before stays");
+    }
+
+    #[test]
+    fn data_that_could_not_be_renewed_stays_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shtab.db");
+        first_version(&path);
+        // Something in the way of the second step.
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE spent(x)").unwrap();
+        assert!(Store::open(&path).is_err());
+        let db = Connection::open(&path).unwrap();
+        let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        let columns = db.prepare("SELECT * FROM chat").unwrap().column_count();
+        assert_eq!((version, columns), (1, 6), "half of a change was left");
+    }
+
+    #[test]
+    fn how_the_limits_were_spent_is_kept_without_repeating_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("shtab.db")).unwrap();
+        for used in [10.0, 10.2, 10.4, 12.0, 0.0] {
+            store.note_spent("claude/own", "five_hour", used, None).unwrap();
+        }
+        let kept = store.all("SELECT used FROM spent ORDER BY rowid", [], |row| row.get::<_, f64>(0)).unwrap();
+        assert_eq!(kept, [10.0, 12.0, 0.0]);
     }
 }

@@ -15,6 +15,14 @@ pub fn tell(title: &str, words: &str) {
     }
 }
 
+/// The same over a window, and without waiting.
+pub fn tell_over(window: &NSWindow, title: &str, words: &str) {
+    if let Some(alert) = alert(title, words, &["Понятно"]) {
+        alert.window().setPreventsApplicationTerminationWhenModal(false);
+        alert.beginSheetModalForWindow_completionHandler(window, None);
+    }
+}
+
 /// Over a window, and without waiting: everything else goes on behind the question, and a Mac that shuts down meanwhile
 /// is not held up. `then` hears whether the person has chosen to do it. Escape means no.
 pub fn ask(window: &NSWindow, title: &str, words: &str, yes: &str, no: &str, then: impl FnOnce(bool) + 'static) {

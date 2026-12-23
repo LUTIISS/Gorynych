@@ -1,5 +1,5 @@
 [package]
-name = "shtab-stand-in"
+name = "fugue-stand-in"
 description = "Stands in for claude, codex and agy in tests"
 version.workspace = true
 edition.workspace = true

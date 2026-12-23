@@ -1,0 +1,281 @@
+//! News on the screen of a phone whose page is closed. The Mac seals them for the phone and hands them to the service that
+//! the phone has named, which is Apple for an iPhone: it sees whom to wake up and cannot read what for.
+//! The standards: RFC 8291 (what is sealed), RFC 8292 (who sends it), RFC 8030 (how it is handed over).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use aes_gcm::aead::Aead as _;
+use aes_gcm::{Aes128Gcm, KeyInit as _};
+use anyhow::{Context as _, Result, ensure};
+use fugue_core::PushTo;
+use hmac::{Hmac, Mac as _};
+use p256::ecdsa::signature::Signer as _;
+use p256::ecdsa::{Signature, SigningKey};
+use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::{PublicKey, SecretKey, ecdh};
+use serde_json::json;
+use sha2::{Digest as _, Sha256};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::task::AbortHandle;
+
+use crate::Server;
+use crate::face::{decode, encode};
+use crate::news::{Can, News, Watch, Word};
+
+/// Somebody who sees it on the Mac at once does not need it on the phone as well.
+const PATIENCE: Duration = Duration::from_secs(8);
+/// After that it is no news any more.
+const LIVES: Duration = Duration::from_secs(12 * 3600);
+/// The name of our own key among the things that the service keeps for itself.
+const KEY: &str = "push";
+
+/// The services of the browsers. A page could name any address, and the Mac would knock there.
+const SERVICES: &[&str] = &["push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com"];
+
+fn is_a_service(endpoint: &str) -> bool {
+    let host = endpoint.strip_prefix("https://").and_then(|rest| rest.split('/').next());
+    let is_known = |host: &str| SERVICES.iter().any(|known| host == *known || host.ends_with(&format!(".{known}")));
+    // Tests have one of their own.
+    host.is_some_and(is_known)
+        || std::env::var_os("FUGUE_PROGRAMS").is_some() && endpoint.starts_with("http://127.0.0.1:")
+}
+
+pub fn check(to: &PushTo) -> Result<()> {
+    ensure!(is_a_service(&to.endpoint), "Такой службы уведомлений я не знаю");
+    ensure!(to.secret.len() == 16 && PublicKey::from_sec1_bytes(&to.key).is_ok(), "bad keys");
+    Ok(())
+}
+
+/// Ours, made once: the phone takes news only from the one it has said yes to.
+fn own_key(server: &Server) -> Result<SigningKey> {
+    if let Some(kept) = server.core.own(KEY)? {
+        return SigningKey::from_slice(&kept).context("our key is broken");
+    }
+    let mut bytes = [0u8; 32];
+    loop {
+        getrandom::fill(&mut bytes).expect("the system has no random numbers");
+        // Almost any number is a key.
+        if let Ok(key) = SigningKey::from_slice(&bytes) {
+            server.core.keep_own(KEY, &bytes)?;
+            return Ok(key);
+        }
+    }
+}
+
+fn open_part(key: &SigningKey) -> String {
+    encode(key.verifying_key().to_encoded_point(false).as_bytes())
+}
+
+pub fn public_key(server: &Server) -> Result<String> {
+    Ok(open_part(&own_key(server)?))
+}
+
+/// Tells the phones what happens, until the core is gone.
+pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
+    let (first, mut pushes) = server.core.subscribe(None)?;
+    let (server, patience) = (Arc::downgrade(server), patience.unwrap_or(PATIENCE));
+    tokio::spawn(async move {
+        let mut watch = Watch::default();
+        let mut waiting: HashMap<String, AbortHandle> = HashMap::new();
+        let mut count = 0;
+        for push in first {
+            watch.hear(&push);
+        }
+        loop {
+            let push = match pushes.recv().await {
+                Ok(push) => push,
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return,
+            };
+            for word in watch.hear(&push) {
+                match word {
+                    Word::Count(chats) => count = chats,
+                    Word::Take(name) => {
+                        if let Some(task) = waiting.remove(&name) {
+                            task.abort();
+                        }
+                    }
+                    Word::Tell(news) => {
+                        let Some(server) = server.upgrade() else { return };
+                        let name = news.name.clone();
+                        let task = tokio::spawn(async move {
+                            tokio::time::sleep(patience).await;
+                            tell(&server, &news, count).await;
+                        });
+                        if let Some(older) = waiting.insert(name, task.abort_handle()) {
+                            older.abort();
+                        }
+                    }
+                    Word::Begins => {}
+                }
+            }
+            waiting.retain(|_, task| !task.is_finished());
+        }
+    });
+    Ok(())
+}
+
+async fn tell(server: &Arc<Server>, news: &News, count: usize) {
+    let Ok(phones) = server.core.pushes() else { return };
+    let said = json!({
+        "title": news.title,
+        "body": format!("{}\n{}", news.who, news.text).trim(),
+        "chat": news.chat,
+        "tag": news.name,
+        "count": count.max(1),
+    });
+    for (device, to) in phones {
+        match send(server, &to, news, &said.to_string()).await {
+            // The page was removed from the phone, or the person has taken the permission back.
+            Ok(404 | 410) => {
+                let _ = server.core.set_push(&device, None);
+            }
+            Ok(200..300) => {}
+            Ok(status) => eprintln!("the push service has said {status}"),
+            Err(problem) => eprintln!("a push was not handed over: {problem:#}"),
+        }
+    }
+}
+
+async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Result<u16> {
+    check(to)?;
+    let sealed = seal(said.as_bytes(), to, &secret_key(), &random())?;
+    let from = server.place().map_or_else(|| "https://github.com/LUTIISS/Fugue".into(), |place| place.origin.clone());
+    let now = jiff::Timestamp::now().as_second();
+    let pass = pass(&own_key(server)?, &to.endpoint, &from, now)?;
+    let request = ureq::post(&to.endpoint)
+        .config()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .http_status_as_error(false)
+        .build()
+        .header("authorization", pass)
+        .header("content-encoding", "aes128gcm")
+        .header("content-type", "application/octet-stream")
+        .header("ttl", LIVES.as_secs().to_string())
+        .header("urgency", if news.can == Can::Reply { "normal" } else { "high" })
+        // What has not arrived yet is replaced by the newer of the same name.
+        .header("topic", encode(&Sha256::digest(&news.name)[..24]));
+    let answer = tokio::task::spawn_blocking(move || request.send(&sealed[..])).await??;
+    Ok(answer.status().as_u16())
+}
+
+/// Says who sends it. The service lets nobody else write to this phone.
+fn pass(key: &SigningKey, endpoint: &str, from: &str, now: i64) -> Result<String> {
+    let service: Vec<&str> = endpoint.splitn(4, '/').collect();
+    ensure!(service.len() >= 3, "bad address");
+    let head = encode(json!({ "typ": "JWT", "alg": "ES256" }).to_string().as_bytes());
+    let ends = now + LIVES.as_secs() as i64;
+    let claims = json!({ "aud": service[..3].join("/"), "exp": ends, "sub": from }).to_string();
+    let said = format!("{head}.{}", encode(claims.as_bytes()));
+    let signature: Signature = key.sign(said.as_bytes());
+    Ok(format!("vapid t={said}.{}, k={}", encode(&signature.to_bytes()), open_part(key)))
+}
+
+fn random<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    getrandom::fill(&mut bytes).expect("the system has no random numbers");
+    bytes
+}
+
+/// For one message only.
+fn secret_key() -> SecretKey {
+    loop {
+        if let Ok(key) = SecretKey::from_slice(&random::<32>()) {
+            return key;
+        }
+    }
+}
+
+fn hmac(key: &[u8], said: &[&[u8]]) -> [u8; 32] {
+    let mut hmac = <Hmac<Sha256> as hmac::Mac>::new_from_slice(key).expect("any length is a key");
+    said.iter().for_each(|part| hmac.update(part));
+    hmac.finalize().into_bytes().into()
+}
+
+/// The names are those of RFC 8291.
+fn seal(plaintext: &[u8], to: &PushTo, ours: &SecretKey, salt: &[u8; 16]) -> Result<Vec<u8>> {
+    const RECORD: u32 = 4096;
+    let ua_public = PublicKey::from_sec1_bytes(&to.key).context("the key of the phone is broken")?;
+    let as_public = ours.public_key().to_encoded_point(false);
+    let ecdh_secret = ecdh::diffie_hellman(ours.to_nonzero_scalar(), ua_public.as_affine());
+    let prk_key = hmac(&to.secret, &[ecdh_secret.raw_secret_bytes()]);
+    let ikm = hmac(&prk_key, &[b"WebPush: info\0", &to.key, as_public.as_bytes(), &[1]]);
+    let prk = hmac(salt, &[&ikm]);
+    let cek = hmac(&prk, &[b"Content-Encoding: aes128gcm\0", &[1]]);
+    let nonce = hmac(&prk, &[b"Content-Encoding: nonce\0", &[1]]);
+    // One record, and this byte says that it is the last one.
+    let padded = [plaintext, &[2]].concat();
+    ensure!(padded.len() + 16 <= RECORD as usize, "too long for one push");
+    let cipher = Aes128Gcm::new_from_slice(&cek[..16]).expect("sixteen bytes");
+    let sealed = cipher.encrypt(nonce[..12].into(), &padded[..]).map_err(|_| anyhow::anyhow!("cannot seal"))?;
+    let head = [&salt[..], &RECORD.to_be_bytes(), &[as_public.len() as u8], as_public.as_bytes()].concat();
+    Ok([head, sealed].concat())
+}
+
+/// From the words of a browser.
+pub fn read(endpoint: String, key: &str, secret: &str) -> Result<PushTo> {
+    let to = PushTo { endpoint, key: decode(key)?, secret: decode(secret)? };
+    check(&to)?;
+    Ok(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use p256::ecdsa::VerifyingKey;
+    use p256::ecdsa::signature::Verifier as _;
+
+    use super::*;
+
+    /// The example of RFC 8291, section 5 and appendix A.
+    #[test]
+    fn a_message_is_sealed_as_the_standard_shows() {
+        let bytes = |text: &str| decode(&text.replace([' ', '\n'], "")).unwrap();
+        let to = PushTo {
+            endpoint: "https://web.push.apple.com/x".into(),
+            key: bytes("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"),
+            secret: bytes("BTBZMqHH6r4Tts7J_aSIgg"),
+        };
+        let ours = SecretKey::from_slice(&bytes("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw")).unwrap();
+        let salt: [u8; 16] = bytes("DGv6ra1nlYgDCS1FRnbzlw").try_into().unwrap();
+        let sealed = seal(b"When I grow up, I want to be a watermelon", &to, &ours, &salt).unwrap();
+        let head = "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8";
+        let rest = "8pfeW0KbunFT06SuDKoJH9Ql87S1QUrdirN6GcG7sFz1y1sqLgVi1VhjVkHsUoEsbI_0LpXMuGvnzQ";
+        assert_eq!(sealed, [bytes(head), bytes(rest)].concat());
+        assert!(seal(&[b'x'; 5000], &to, &ours, &salt).is_err());
+    }
+
+    #[test]
+    fn the_pass_names_the_service_and_is_signed_by_us() {
+        let key = SigningKey::from_slice(&[7; 32]).unwrap();
+        let pass = pass(&key, "https://web.push.apple.com/abc/def", "https://hq.example.com", 1_000).unwrap();
+        let (token, open) = pass.strip_prefix("vapid t=").unwrap().split_once(", k=").unwrap();
+        let (said, signature) = token.rsplit_once('.').unwrap();
+        let open = VerifyingKey::from_sec1_bytes(&decode(open).unwrap()).unwrap();
+        open.verify(said.as_bytes(), &Signature::from_slice(&decode(signature).unwrap()).unwrap()).unwrap();
+        let claims: serde_json::Value =
+            serde_json::from_slice(&decode(said.split_once('.').unwrap().1).unwrap()).unwrap();
+        assert_eq!(
+            claims,
+            json!({ "aud": "https://web.push.apple.com", "exp": 44_200, "sub": "https://hq.example.com" })
+        );
+    }
+
+    #[test]
+    fn the_mac_knocks_only_at_the_services_of_the_browsers() {
+        for good in ["https://web.push.apple.com/a", "https://fcm.googleapis.com/fcm/send/x"] {
+            assert!(is_a_service(good), "{good}");
+        }
+        for bad in [
+            "http://web.push.apple.com/a",
+            "https://push.apple.com.evil.example/a",
+            "https://evilpush.apple.com.example/",
+            "https://notpush.apple.community/",
+            "https://192.168.1.1/admin",
+            "http://127.0.0.1:8800/api",
+        ] {
+            assert!(!is_a_service(bad), "{bad}");
+        }
+    }
+}

@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Out, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
+use crate::risk::Need;
 use crate::tools;
 
 const QUESTION: &str = "AskUserQuestion";
@@ -23,6 +24,8 @@ pub struct Claude {
     asks: HashMap<String, Ask>,
     stopping: bool,
     requests: u32,
+    /// The mode it was asked to take last.
+    wanted: Mode,
 }
 
 struct Ask {
@@ -40,6 +43,7 @@ impl Claude {
             asks: HashMap::new(),
             stopping: false,
             requests: 0,
+            wanted: Mode::Program,
         }
     }
 
@@ -119,8 +123,9 @@ impl Claude {
             PLAN => ("План готов. Выполнять?".to_owned(), tools::claude_ask(&tool, &input)),
             _ => (title, tools::claude_ask(&tool, &input)),
         };
+        let need = need(&tool, &input);
         self.asks.insert(id.to_owned(), Ask { tool, input });
-        io.out.push(Out::Ask { id: id.to_owned(), tool: name, title, detail, questions });
+        io.out.push(Out::Ask { id: id.to_owned(), tool: name, title, detail, questions, need });
     }
 
     fn ended(&mut self, message: &Value, io: &mut Io) {
@@ -161,14 +166,7 @@ impl Protocol for Claude {
         if let Some(model) = &launch.model {
             add("--model", model);
         }
-        let mode = match launch.mode {
-            Mode::Program => None,
-            Mode::Ask => Some("default"),
-            Mode::Edits => Some("acceptEdits"),
-            Mode::Auto => Some("auto"),
-            Mode::Plan => Some("plan"),
-        };
-        if let Some(mode) = mode {
+        if let Some(mode) = name_of(launch.mode) {
             add("--permission-mode", mode);
         }
         match &launch.session {
@@ -192,6 +190,24 @@ impl Protocol for Claude {
             }
             Some("system") if message["subtype"] == "compact_boundary" => {
                 io.out.push(Out::Note("Разговор стал длинным, и Claude сжал его начало".into()));
+            }
+            Some("system") if message["subtype"] == "status" => {
+                let now = [Mode::Ask, Mode::Edits, Mode::Auto, Mode::Plan]
+                    .into_iter()
+                    .find(|mode| name_of(*mode) == message["permissionMode"].as_str());
+                io.out.extend(now.map(Out::Mode));
+            }
+            Some("control_response") => {
+                let answer = &message["response"];
+                if answer["request_id"].as_str().is_some_and(|id| id.starts_with(MODE)) && answer["subtype"] == "error"
+                {
+                    if self.wanted == Mode::Auto {
+                        // Not every subscription has it. Then it asks about everything, and the core answers.
+                        return self.mode(Mode::Ask, io);
+                    }
+                    let said = answer["error"].as_str().unwrap_or_default();
+                    io.out.push(Out::ModeRefused(format!("Claude не принял этот режим. {said}").trim().to_owned()));
+                }
             }
             Some("system") if message["subtype"] == "background_tasks_changed" => {
                 io.out.push(Out::Background(message["tasks"].as_array().is_some_and(|tasks| !tasks.is_empty())));
@@ -232,6 +248,16 @@ impl Protocol for Claude {
         }));
     }
 
+    fn mode(&mut self, mode: Mode, io: &mut Io) {
+        self.wanted = mode;
+        self.requests += 1;
+        io.write.push(json!({
+            "type": "control_request",
+            "request_id": format!("{MODE}{}", self.requests),
+            "request": { "subtype": "set_permission_mode", "mode": name_of(mode) }
+        }));
+    }
+
     fn stop(&mut self, io: &mut Io) {
         self.stopping = true;
         self.requests += 1;
@@ -268,6 +294,34 @@ impl Protocol for Claude {
         io.write.push(json!({ "type": "control_response", "response": {
             "subtype": "success", "request_id": id, "response": response
         }}));
+    }
+}
+
+fn need(tool: &str, input: &Value) -> Need {
+    let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
+    match tool {
+        QUESTION => Need::Question,
+        PLAN => Need::Plan,
+        "Bash" => Need::Command(text("command"), None),
+        "Edit" | "MultiEdit" | "Write" => Need::Edit(vec![text("file_path")]),
+        "NotebookEdit" => Need::Edit(vec![text("notebook_path")]),
+        "Read" | "Glob" | "Grep" | "WebFetch" | "WebSearch" | "Skill" | "Task" | "Agent" => Need::Look,
+        _ => Need::Other,
+    }
+}
+
+const MODE: &str = "mode-";
+
+/// `None` leaves it to the settings of the program.
+fn name_of(mode: Mode) -> Option<&'static str> {
+    match mode {
+        Mode::Program => None,
+        // With all rights it still asks about everything, and is told yes at once: that way the person can take the rights
+        // back in the middle of an answer.
+        Mode::Ask | Mode::Full => Some("default"),
+        Mode::Edits => Some("acceptEdits"),
+        Mode::Auto => Some("auto"),
+        Mode::Plan => Some("plan"),
     }
 }
 

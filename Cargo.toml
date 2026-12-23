@@ -10,12 +10,12 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-shtab-core = { path = "crates/core" }
+fugue-core = { path = "crates/core" }
 
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "signal", "net"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "sync", "time", "signal", "net", "fs"] }
 uuid = { version = "1", features = ["v4"] }
 jiff = "1"
 libc = "0.2"

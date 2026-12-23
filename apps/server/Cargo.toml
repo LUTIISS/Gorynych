@@ -1,5 +1,5 @@
 [package]
-name = "shtab"
+name = "fugue"
 description = "The service: the page, its requests and its guard"
 version.workspace = true
 edition.workspace = true
@@ -8,14 +8,15 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
-name = "shtab_server"
+name = "fugue_server"
 path = "src/lib.rs"
 
 [[bin]]
-name = "shtab"
+name = "fugue"
 path = "src/main.rs"
 
 [dependencies]
+aes-gcm = "0.10"
 anyhow.workspace = true
 axum = "0.8"
 base64 = "0.22"
@@ -25,17 +26,18 @@ getrandom = "0.4"
 hmac = "0.12"
 jiff.workspace = true
 libc.workspace = true
-p256 = { version = "0.13", features = ["ecdsa"] }
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 rust-embed = "8"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
-shtab-core.workspace = true
+fugue-core.workspace = true
 tokio.workspace = true
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
 rusqlite = "0.44"
-shtab-stand-in = { path = "../../crates/stand-in" }
+fugue-stand-in = { path = "../../crates/stand-in" }
 tempfile.workspace = true
 tower = { version = "0.5", features = ["util"] }

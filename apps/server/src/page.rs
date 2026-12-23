@@ -1,15 +1,28 @@
 //! The built page, inside the program itself.
 
+use std::sync::Arc;
+
+use axum::Extension;
 use axum::body::Body;
-use axum::http::{StatusCode, Uri, header};
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
+use serde_json::Value;
+
+use crate::guard::{Pass, WINDOW, pass};
+use crate::{Door, Server};
 
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
 struct Files;
 
-pub async fn page(uri: Uri) -> Response {
+pub async fn page(
+    State(server): State<Arc<Server>>,
+    Extension(door): Extension<Door>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Response {
     let path = uri.path().trim_start_matches('/');
     let (path, file) = match Files::get(path) {
         Some(file) if !path.is_empty() => (path, file),
@@ -33,5 +46,44 @@ pub async fn page(uri: Uri) -> Response {
     };
     // Built files carry a hash in their names, so a new version has new names.
     let keep = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)], Body::from(file.data)).into_response()
+    let body = match (path, pass(&server, door, &headers, false)) {
+        ("index.html", Pass::Yes(who)) => {
+            let look = ["palette", "theme"].map(|name| (name, server.core.setting(name)));
+            Body::from(dressed(&String::from_utf8_lossy(&file.data), &look, who == WINDOW))
+        }
+        _ => Body::from(file.data),
+    };
+    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)], body).into_response()
+}
+
+/// The page with the look the person has chosen from its first moment on. Its own settings come later, and until then
+/// it would be seen in another color.
+fn dressed(page: &str, look: &[(&str, Option<Value>)], in_the_app: bool) -> String {
+    let is_word = |word: &str| (1..=20).contains(&word.len()) && word.bytes().all(|letter| letter.is_ascii_lowercase());
+    let mut marks: String = look
+        .iter()
+        .filter_map(|(name, value)| {
+            let word = value.as_ref()?.as_str().filter(|word| is_word(word))?;
+            Some(format!(" data-{name}=\"{word}\""))
+        })
+        .collect();
+    if in_the_app {
+        marks.push_str(" data-app");
+    }
+    page.replacen("<html", &format!("<html{marks}"), 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_word_gets_into_the_page() {
+        let look = |value: Value| dressed("<!doctype html><html lang=\"ru\">", &[("theme", Some(value))], false);
+        assert_eq!(look("dark".into()), "<!doctype html><html data-theme=\"dark\" lang=\"ru\">");
+        for value in ["\"><script>".into(), "".into(), "Dark".into(), 1.into(), Value::Null] {
+            assert_eq!(look(value), "<!doctype html><html lang=\"ru\">");
+        }
+        assert_eq!(dressed("<html>", &[("palette", None)], true), "<html data-app>");
+    }
 }

@@ -4,24 +4,30 @@ mod api;
 mod face;
 mod folders;
 mod guard;
+pub mod news;
+mod outside;
 mod page;
+pub mod push;
 mod stream;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::sync::{Arc, OnceLock};
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use anyhow::{Context as _, Result};
 use axum::middleware::from_fn_with_state;
 use axum::{Extension, Router};
-use shtab_core::{Core, Hold, Paths};
+use fugue_core::{Core, Hold, Paths};
+use serde::Serialize;
 use tokio::net::TcpListener;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 
 pub use guard::new_link;
+pub use outside::Outside;
 
 /// Where browsers on this Mac open the page. They send a cookie to every port of a name, so under plain `localhost` any
 /// other server on this Mac would be given the key. This name is ours alone, and it leads to this Mac as well.
-pub const NAME: &str = "shtab.localhost";
+pub const NAME: &str = "fugue.localhost";
 
 /// The port that a person can remember.
 pub const USUAL_PORT: u16 = 8800;
@@ -38,31 +44,83 @@ pub enum Door {
 pub struct Server {
     pub core: Arc<Core>,
     port: u16,
-    /// The public address.
-    place: Option<face::Place>,
+    /// The public address, as soon as there is one.
+    place: RwLock<Option<Arc<face::Place>>>,
+    way: outside::Way,
     questions: guard::Questions,
     /// The key of the window of the app, as a hash.
     window: OnceLock<String>,
     /// Devices that have just been disconnected. Their open streams end.
     cut: broadcast::Sender<String>,
+    app: OnceLock<App>,
+    news: broadcast::Sender<News>,
 }
+
+/// What happens to the service itself and not to a chat. Open pages hear it with everything else.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum News {
+    Outside {
+        outside: Outside,
+    },
+    /// One more device, or one less, or its key: ask again.
+    Devices,
+}
+
+/// What only the app can do. The page may ask for it in a window of the app: elsewhere nobody would see it.
+pub enum Wish {
+    /// The window of macOS for choosing a folder.
+    Folder(oneshot::Sender<Option<PathBuf>>),
+    /// Shows a folder in the Finder.
+    Reveal(PathBuf),
+    /// How the app is set up in macOS, after the change, if there is one.
+    Facts { at_login: Option<bool>, tell: oneshot::Sender<Result<Facts>> },
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Facts {
+    /// It opens when the person signs in to the Mac.
+    pub at_login: bool,
+    /// macOS shows its notices. Missing while the person has not been asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notices: Option<bool>,
+}
+
+pub type App = Box<dyn Fn(Wish) + Send + Sync>;
 
 impl Server {
     pub fn new(core: Arc<Core>, port: u16, address: Option<&str>) -> Arc<Self> {
-        let place = address.and_then(face::Place::of);
+        let place = RwLock::new(address.and_then(face::Place::of).map(Arc::new));
         Arc::new(Self {
             core,
             port,
             place,
+            way: Default::default(),
             questions: Default::default(),
             window: OnceLock::new(),
             cut: broadcast::channel(16).0,
+            app: OnceLock::new(),
+            news: broadcast::channel(64).0,
         })
+    }
+
+    /// The service is a part of an app with windows of its own.
+    pub fn belongs_to(&self, app: App) {
+        let _ = self.app.set(app);
+    }
+
+    fn place(&self) -> Option<Arc<face::Place>> {
+        self.place.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Where a new device opens the page.
     pub fn address(&self) -> String {
-        self.place.as_ref().map_or_else(|| home_address(self.port), |place| place.origin.clone())
+        self.place().map_or_else(|| home_address(self.port), |place| place.origin.clone())
+    }
+
+    fn tell(&self, news: News) {
+        let _ = self.news.send(news);
     }
 }
 
@@ -95,7 +153,10 @@ impl Service {
         let port = home.port;
         let core = Core::open(paths)?;
         core.watch_accounts();
+        core.keep_tidy();
         let server = Server::new(core, port, None);
+        server.open_outside_again();
+        push::follow(&server, None)?;
         for listener in home.listeners {
             tokio::spawn(axum::serve(listener, router(server.clone(), Door::Home)).into_future());
         }

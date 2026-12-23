@@ -1,8 +1,8 @@
 mod common;
 
 use common::Desk;
-use shtab_core::model::*;
-use shtab_core::provider::Provider;
+use fugue_core::model::*;
+use fugue_core::provider::Provider;
 use tokio::test;
 
 async fn checked(desk: &mut Desk, id: &str) -> Account {

@@ -15,6 +15,7 @@ use tokio::time::Instant;
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
 use crate::program::Program;
 use crate::provider::Provider;
+use crate::risk::Need;
 
 /// Waits until every program has ended by itself, but not for ever.
 pub async fn all_closed(running: &AtomicUsize) {
@@ -46,7 +47,14 @@ pub struct Launch {
 pub enum In {
     Say(String),
     Stop,
-    Answer { id: String, allow: bool, note: Option<String>, answers: Answers },
+    Answer {
+        id: String,
+        allow: bool,
+        note: Option<String>,
+        answers: Answers,
+    },
+    /// From now on, also in the middle of an answer.
+    Mode(Mode),
     Close,
 }
 
@@ -74,11 +82,16 @@ pub enum Out {
         title: String,
         detail: String,
         questions: Option<Vec<Question>>,
+        need: Need,
     },
     /// It does not need the answer any more.
     AskGone(String),
     Limits(Vec<LimitWindow>),
     Note(String),
+    /// The program works in this mode now. It may have changed it by itself, after a plan that was approved.
+    Mode(Mode),
+    /// It has not taken the mode it was told in the middle.
+    ModeRefused(String),
     /// Whether something it has started goes on after its answer.
     Background(bool),
     Turn(TurnStatus, Option<String>),
@@ -98,6 +111,8 @@ pub trait Protocol: Send {
     fn read(&mut self, message: &Value, io: &mut Io);
     fn say(&mut self, text: &str, io: &mut Io);
     fn stop(&mut self, io: &mut Io);
+    /// Only for programs that can change it while they run (`Provider::takes_mode`).
+    fn mode(&mut self, _mode: Mode, _io: &mut Io) {}
     fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io);
 }
 
@@ -178,6 +193,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 Some(In::Answer { id, allow, note, answers }) => {
                     protocol.answer(&id, allow, note.as_deref(), &answers, &mut io);
                 }
+                Some(In::Mode(mode)) => protocol.mode(mode, &mut io),
                 Some(In::Close) | None => {
                     program.close(CLOSING).await;
                     let _ = said.send(Out::Gone(None));

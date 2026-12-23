@@ -6,11 +6,11 @@ The core is a Rust service on the Mac. The page is a React app that the core ser
 - Times are ISO 8601 strings in UTC. Ids are opaque strings.
 - Every request except `GET /api/hello`, `POST /api/pair` and those under `/api/face` needs the cookie of a connected
   device. Without it the answer is `401 {"code":"not_connected"}` and the page shows how to connect.
-- Browsers on the Mac open `http://shtab.localhost:<port>`. A cookie goes to every port of a name, so under plain
+- Browsers on the Mac open `http://fugue.localhost:<port>`. A cookie goes to every port of a name, so under plain
   `localhost` any other local server would be given the key: there a page is sent on to the right name, and a link is
   refused.
 - The window of the app shows its key in `User-Agent`. It is not a device and is not in the list.
-- A request that changes something carries `Content-Type: application/json` and `X-Shtab: 1`.
+- A request that changes something carries `Content-Type: application/json` and `X-Fugue: 1`.
 - A refusal is `{ "code": string, "problem": string }`. `problem` is Russian text for the person.
 
 ## How a chat works
@@ -22,6 +22,29 @@ tells it what the others said since its last turn, so everybody knows the whole 
 
 A message to a member that is still busy waits in its queue (`Member.queued`).
 
+### What an agent may do without asking
+
+The person chooses a mode for each member. The programs have modes of their own, and what they still ask about comes to
+the core, which answers for the person as far as the mode goes (`crates/core/src/risk.rs`):
+
+- `ask`: every edit and command is asked about.
+- `edits`: edits inside the project are made at once, commands are asked about.
+- `auto`: also commands, except those that could do harm that is hard to undo or that leave this Mac: `sudo`, deleting
+  outside the project, `git push`, publishing, keys, scripts that come from the net and go right into a shell.
+- `full`: nothing is asked but questions and the approval of a plan. No mode answers those.
+- `plan`: only looks and writes a plan. When it is approved, the mode from before it comes back; a chat that has begun
+  with a plan goes on with `auto`.
+- `program`: as the program itself is set up.
+
+What the core has answered is an `ask` and an `ask_done` with `auto: true`, and the member never becomes `waiting`. A
+change to a wider mode also answers what has been asked before.
+
+### What the person has not seen
+
+`Chat.unread` is true when an answer has ended or something was asked after the last event the person has looked at.
+The page sends `POST /api/chats/:id/look` with the greatest `seq` on the screen, while the chat is really in front of the
+person. Whoever writes has read. `Chat.outcome` is how the last answer has ended.
+
 ## Reading
 
 | Request | Answer |
@@ -29,8 +52,13 @@ A message to a member that is still busy waits in its queue (`Member.queued`).
 | `GET /api/hello` | `{ connected: boolean, needs: null \| "make_key" \| "show_face" \| "link_or_face" }`, see "From outside" |
 | `GET /api/state` | `State` |
 | `GET /api/chats/:id/events?before=SEQ&limit=100` | `{ events: ChatEvent[], more: boolean }`, oldest first |
-| `GET /api/folders?path=PATH` | `FolderList`; without `path`, the home folder, with the drives of the Mac at the end |
+| `GET /api/folders?path=PATH` | `FolderList`; without `path`, the home folder, with the drives of the Mac at the end. `path` may be written as in a terminal: `~/site`, `Мои\ проекты`, or relative to the home folder |
+| `GET /api/folders/find?q=WORDS` | `FolderList` with up to 40 folders whose names have all the words, projects with git first. `path` is the home folder. Takes up to 1.5 seconds |
 | `GET /api/devices` | `Device[]` |
+| `GET /api/outside` | `Outside`, see "From outside" |
+| `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
+| `GET /api/app` | `{ version, window?: { atLogin, notices? } }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
+| `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
 
 ## Live
 
@@ -52,22 +80,36 @@ with the last `seq` it has.
 | Request | Body | Answer |
 | --- | --- | --- |
 | `POST /api/chats` | `{ key, projectId, members: NewMember[], text? }` | `Chat`; `text` goes to all members |
-| `PATCH /api/chats/:id` | `{ title?, archived? }` | `Chat` |
+| `PATCH /api/chats/:id` | `{ title?, archived?, deleted? }` | `Chat`; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
+| `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
+| `DELETE /api/trash` | | `{}`; all of it, for good |
 | `POST /api/chats/:id/messages` | `{ key, text, to: string[] }` | `{ seq }` |
 | `POST /api/chats/:id/members` | `NewMember` | `Member` |
-| `PATCH /api/members/:id` | `{ model?, mode? }` | `Member`; counts from the next answer |
-| `DELETE /api/members/:id` | | `{}`; what it said stays in the chat |
+| `PATCH /api/members/:id` | `{ model?, mode? }` | `Member`; a mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
+| `DELETE /api/members/:id` | | `{}`; what it said stays in the chat, and its name in `Chat.former` |
 | `POST /api/members/:id/stop` | | `{}` |
 | `POST /api/asks/:id` | `{ allow, note?, answers? }` | `{}`; `answers` maps a question's id to the chosen labels or own words |
-| `POST /api/projects` | `{ path }` | `Project` |
+| `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
+| `POST /api/projects` | `{ path }` | `Project`; any folder but the whole disk and the app's own data, the home folder too |
+| `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
+| `POST /api/projects/:id/reveal` | | `{}`; shows the folder in the Finder. Only for a window of the app |
+| `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
 | `DELETE /api/projects/:id` | | `{}`; the folder itself is never touched |
 | `POST /api/accounts` | `{ provider, name }` | `Account`, signed out |
 | `DELETE /api/accounts/:id` | | `{}`; never the Mac's own one |
 | `POST /api/accounts/:id/refresh` | | `{}`; the news comes as a push |
 | `POST /api/accounts/:id/login` | | `Login` |
 | `POST /api/logins/:id/code` | `{ code }` | `Login` |
-| `DELETE /api/logins/:id` | | `{}` |
-| `POST /api/devices/link` | | `{ url, expiresAt }`: a link that works once |
+| `DELETE /api/logins/:id` | | `{}`; everybody hears `login_gone` |
+| `PATCH /api/settings` | `{ name: value }` | `{}`; changes what is named, `null` forgets it. Everybody hears `settings` |
+| `POST /api/voice/model` | | `Voice`; begins to fetch the model, 574 MB. How far it is comes as `voice` |
+| `POST /api/voice/ready` | | `{}`; loads the model, up to 10 seconds the first time. Sent when the person begins to speak, so that the words come soon after the last one |
+| `POST /api/voice?language=ru&words=NAMES` | sound | `{ text }`, see "Speech" |
+| `POST /api/devices/link?here=true` | | `{ url, expiresAt }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac |
+| `POST /api/push` | what `PushSubscription.toJSON()` gives | `{}`; news come to this device from now on |
+| `DELETE /api/push` | | `{}` |
+| `POST /api/outside` | `{ on }` | `Outside`; opens or closes the way from outside. Only on the Mac itself |
+| `DELETE /api/outside` | | `Outside`; closes it and gives the address back: no phone will find the next one. Only on the Mac itself |
 | `DELETE /api/devices/:id` | | `{}`; the device is cut off at once |
 | `POST /api/pair` | `{ code, name }` | `{}` and the cookie |
 
@@ -81,12 +123,73 @@ a request after a broken connection.
 A connection link looks like `<address>/connect#<code>`. The code is in the hash, so it reaches no log. A link that a
 device has made dies with the device.
 
+A chat in the trash is in `State.chats` like any other, with `deletedAt`. Messages to it are refused. What the programs
+keep of it on their side is theirs and stays.
+
+`State.settings` belongs to the page: the core keeps the values, up to 20 000 characters each, and does not look into
+them. They are the same on every device. Nothing about the app is kept in a browser. Two of them have to be there before
+the page can ask: the service writes `palette` and `theme` (`light` or `dark`, without it the one of the system) as
+`data-palette` and `data-theme` into `<html>`, if they are words of small latin letters. A window of the app also gets
+`data-app`.
+
+## Speech
+
+The page records, and Whisper on the Mac writes down what was said. The sound does not leave the Mac and is not kept.
+The body is a WAV file: one channel, 16 bits, 16 000 times a second, up to 60 MB, which is half an hour. `language` is
+two letters or `auto`. `words` are names that are likely to be said, up to 600 characters. Silence gives an empty text.
+
+`State.voice.ready` says whether that works. Without it the model has to be fetched first; the one that Echo has is used
+where it lies. A browser gives the microphone only to `https` and to `localhost`, which `fugue.localhost` belongs to.
+
+## Notices
+
+The app tells the person in the corner of the screen that an agent asks for something or that everybody in a chat has
+finished, unless the main window or the window of that chat is in front. The setting `notices` says about what: `all`
+(also without the setting), `asks`, `none`. `apps/mac/src/news.rs` decides, the page has nothing to do with it.
+
+On a phone the page is woken up by a push. Its body, once opened, is `{ title, body, chat, tag, count }`; a later one with
+the same `tag` takes the place of the earlier, `count` is how many chats have something for the person. It is sent when
+nobody has looked at the chat for 8 seconds, about the same things and under the same setting. An iPhone knows pushes from
+iOS 16.4 on and only for a page on its Home Screen, and asks for permission only after a touch.
+
+## Windows
+
+`/w/:id` is a chat alone, without the list and the sections. The page opens it with `window.open`: a browser makes a
+window of it, and so does the app, which opens the same windows again after a restart. For everything else that only the
+app can do the page asks the service, and only a window of the app gets an answer.
+
+In a window of the app the page reaches to the upper edge. The strip of 28 px there belongs to macOS: the three buttons
+lie on it at the left, and it moves the window, so nothing of the page may stand there.
+
 ## From outside
 
 The service has two doors (`Door` in `apps/server/src/lib.rs`), and the listener decides which one a request has come
 through, never the request. Through the outer one a link is not enough: the person also shows a face (WebAuthn, ES256,
-the person always verified). On the Mac itself none of this is asked, and `needs` is always `null`. **The outer door is
-not opened yet, and the page does not have this part.**
+the person always verified). On the Mac itself none of this is asked, and `needs` is always `null`.
+
+### The address
+
+A program inside the app (`helpers/tunnel`) is a node of its own in the network of Tailscale and keeps a public address
+there (Funnel). Nothing is installed on the phone, the Mac opens no port, and the VPN of the Mac stays as it is. The name
+of the address becomes public, so the link and the face are what protects.
+
+`Outside` is `{ step, url?, address?, problem? }`, and every change comes as `{ type: "outside", outside }`:
+
+| `step` | What it means |
+| --- | --- |
+| `missing` | This build cannot do it |
+| `off` | |
+| `starting` | |
+| `sign_in` | The person signs in to Tailscale at `url`, once in half a year |
+| `approve` | The Mac waits to be let into the network of a company, at `url` |
+| `allow` | Signed in, and has to allow a public address at `url`, once |
+| `opening` | `address` is known and does not answer yet: a minute, the first time up to ten |
+| `open` | A phone gets in at `address` |
+| `broken` | `problem` in the words of the program, English. It is tried again by itself |
+
+`{ type: "devices" }` says that a device came or went: ask for `GET /api/devices` again.
+
+### The face
 
 | Request | Body | Answer |
 | --- | --- | --- |

@@ -2,16 +2,17 @@
 //! does what the last line of a message says, so a test reads like a conversation:
 //!
 //! - `медленно 20`: twenty pieces, one every 50 ms;     - `глухо`: writes for ever and does not hear a stop
-//! - `команда`: asks to run a command;                  - `вопрос`: asks to choose a color
+//! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
 //! - `который раз`: how many messages this conversation has had, to see that it is the same one
 //! - `ошибка`: fails politely;  `упади`: dies in the middle;  `лимит`: tells that 93% is spent
+//! - `план`: shows a plan and, when it is approved, goes on in another mode by itself
 //! - `права`: says what it may do without asking;  `мусор`: prints a byte that is no letter among its errors
 //! - `фон 10`: ends its answer, and a second later comes back by itself with news from the background
 //! - `долго`: runs a command in a group of its own, as the real programs do, and hears nothing meanwhile
 //!
 //! A file `refuse` in its folder makes it refuse to open a conversation, a file `slow` makes it think before it says who
-//! is signed in, and save something when it has.
+//! is signed in, and save something when it has. A file `refuse-mode` names the mode it refuses, an empty one means all.
 //!
 //! Conversations and logins are files in the folder of the account, as with the real programs.
 
@@ -55,8 +56,53 @@ fn main() {
             ),
             _ => talk(&mut Acp::start(home("NOTHING"))),
         },
+        "fugue-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
+        // Writes down what it was given, so that a test can see it.
+        "whisper-cli" => {
+            let after = |name: &str| words.iter().position(|word| *word == name).map(|place| words[place + 1]);
+            let sound = std::fs::read(after("-f").unwrap()).unwrap();
+            if sound.ends_with(b"noise") {
+                eprintln!("error: failed to read the audio");
+                std::process::exit(2);
+            }
+            let silent = if sound.ends_with(b"silence") { "" } else { "Почини вход" };
+            println!("\n {silent}\n  {} {}\n", after("-l").unwrap_or("en"), after("--prompt").unwrap_or("без слов"));
+        }
         other => panic!("nobody taught me to be {other}"),
     }
+}
+
+/// Keeps no address and says that it does. A file `signed-in` in its folder is the person who has signed in, and a file
+/// `break` ends it once.
+fn tunnel(folder: &Path, door: &Path) {
+    let say = |said: Value| write(said);
+    std::fs::create_dir_all(folder).unwrap();
+    assert!(door.exists(), "there is nobody to hand anything over to");
+    let home = folder.to_owned();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            if line.unwrap() == "forget" {
+                std::fs::write(home.parent().unwrap().with_extension("forgotten"), "").unwrap();
+                break;
+            }
+        }
+        std::process::exit(0);
+    });
+    let wait = || std::thread::sleep(Duration::from_millis(20));
+    say(json!({"step":"starting"}));
+    if !folder.join("signed-in").exists() {
+        say(json!({"step":"sign_in","url":"https://login.example.com/a/1"}));
+    }
+    while !folder.join("signed-in").exists() {
+        wait();
+    }
+    let address = "https://fugue.example.ts.net";
+    say(json!({"step":"opening","address":address}));
+    say(json!({"step":"open","address":address}));
+    while std::fs::remove_file(folder.join("break")).is_err() {
+        wait();
+    }
+    say(json!({"step":"broken","problem":"the relay is gone"}));
 }
 
 /// The Mac's own login is there from the start; a new account has to sign in.
@@ -93,6 +139,10 @@ fn sign_in(home: &Path, url: &str) {
     }
     std::fs::write(home.join("signed-in"), "").unwrap();
     println!("Login successful.");
+}
+
+fn refuses(home: &Path, mode: &str) -> bool {
+    std::fs::read_to_string(home.join("refuse-mode")).is_ok_and(|named| named.is_empty() || named == mode)
 }
 
 fn write(message: Value) {
@@ -139,6 +189,9 @@ trait Wire {
     /// What it may do without asking.
     fn rights(&self) -> String;
     fn background(&mut self, _going: bool) {}
+    fn plan(&mut self) {
+        self.ask("the plan");
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -188,10 +241,11 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             }
             wire.end_block();
         }
-        "команда" => {
+        "команда" | "опасная команда" => {
+            let command = if order == "команда" { "rm -rf dist" } else { "git push" };
             say(wire, "Сейчас выполню.");
-            wire.tool("rm -rf dist");
-            wire.ask("rm -rf dist");
+            wire.tool(command);
+            wire.ask(command);
             let answer = loop {
                 match wire.hear(None) {
                     Some(Heard::Answer(answer)) => break answer,
@@ -233,6 +287,17 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         "лимит" => {
             wire.limit();
             say(wire, "Осталось мало.");
+        }
+        "план" => {
+            wire.plan();
+            loop {
+                match wire.hear(None) {
+                    Some(Heard::Answer(answer)) => break say(wire, &format!("План: {answer}")),
+                    Some(Heard::Stop) => return wire.end(End::Stopped),
+                    Some(Heard::End) | None => return,
+                    Some(_) => {}
+                }
+            }
         }
         "права" => {
             let rights = wire.rights();
@@ -313,6 +378,12 @@ impl Claude {
         write(json!({"type":"stream_event","event":event,"parent_tool_use_id":null}));
     }
 
+    /// It always says in which mode it goes on, whoever has changed it.
+    fn goes_on_in(&mut self, mode: &str) {
+        self.mode = Some(mode.to_owned());
+        write(json!({"type":"system","subtype":"status","status":null,"permissionMode":mode}));
+    }
+
     fn request(&mut self, tool: &str, input: Value) {
         self.asked = input.clone();
         write(
@@ -338,6 +409,17 @@ impl Wire for Claude {
             Some("control_request") => {
                 let answer = match message["request"]["subtype"].as_str() {
                     Some("interrupt") => return Some(Heard::Stop),
+                    Some("set_permission_mode") => {
+                        let mode = message["request"]["mode"].as_str().unwrap().to_owned();
+                        if refuses(&self.home, &mode) {
+                            write(
+                                json!({"type":"control_response","response":{"subtype":"error","request_id":message["request_id"],"error":"not for this account"}}),
+                            );
+                            return Some(Heard::Other);
+                        }
+                        self.goes_on_in(&mode);
+                        json!({ "mode": mode })
+                    }
                     Some("initialize") => {
                         json!({"models":[{"value":"opus","displayName":"Opus","description":"Самая сильная"},{"value":"haiku","displayName":"Haiku"}]})
                     }
@@ -358,6 +440,9 @@ impl Wire for Claude {
                     }
                     (Some("allow"), None) => {
                         assert_eq!(said["updatedInput"], self.asked, "the command must come back untouched");
+                        if self.asked["plan"].is_string() {
+                            self.goes_on_in("default");
+                        }
                         "да".into()
                     }
                     _ => said["message"].as_str().unwrap().to_owned(),
@@ -422,6 +507,10 @@ impl Wire for Claude {
 
     fn rights(&self) -> String {
         self.mode.clone().unwrap_or(AS_CONFIGURED.into())
+    }
+
+    fn plan(&mut self) {
+        self.request("ExitPlanMode", json!({"plan":"Сначала тест, потом код."}));
     }
 
     fn background(&mut self, going: bool) {
@@ -540,6 +629,7 @@ impl Wire for Codex {
             (Some("accept"), _) => "да".into(),
             (Some(_), _) => "нет".into(),
             (None, Some(color)) => color.into(),
+            _ if result["answers"].is_object() => "ничего".into(),
             _ => return Some(Heard::Other),
         }))
     }
@@ -630,7 +720,9 @@ impl Acp {
             Some("session/new" | "session/resume") if self.home.join("refuse").exists() => {
                 write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"Authentication required"}}));
             }
-            Some("session/set_mode") if self.home.join("refuse-mode").exists() => {
+            Some("session/set_mode")
+                if refuses(&self.home, message["params"]["modeId"].as_str().unwrap_or_default()) =>
+            {
                 write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"unknown mode"}}));
             }
             Some("session/set_mode") => {

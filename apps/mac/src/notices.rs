@@ -1,0 +1,215 @@
+//! News in the corner of the screen, with buttons, and a number on the icon in the Dock.
+
+use objc2::rc::Retained;
+use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send};
+use objc2_app_kit::NSApplication;
+use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
+use objc2_user_notifications::{
+    UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification, UNNotificationAction,
+    UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
+    UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions, UNNotificationRequest,
+    UNNotificationResponse, UNNotificationSettings, UNNotificationSound, UNTextInputNotificationAction,
+    UNTextInputNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+};
+
+use fugue_server::news::{ASK, Can, News};
+
+/// What the person has done with the news.
+#[derive(PartialEq, Debug)]
+pub enum Reply {
+    Open(String),
+    Allow { ask: String, yes: bool },
+    Say { chat: String, text: String },
+}
+
+const YES: &str = "yes";
+const NO: &str = "no";
+const SAY: &str = "say";
+
+struct Ears {
+    heard: Box<dyn Fn(Reply)>,
+}
+
+define_class!(
+    // SAFETY: NSObject has no demands on its subclasses, and there is no `Drop`.
+    #[unsafe(super(NSObject))]
+    #[name = "FugueEars"]
+    #[ivars = Ears]
+    struct Delegate;
+
+    // SAFETY: NSObjectProtocol has no demands.
+    unsafe impl NSObjectProtocol for Delegate {}
+
+    // SAFETY: the signatures are those of the protocol.
+    unsafe impl UNUserNotificationCenterDelegate for Delegate {
+        /// Without this nothing is shown while a window of the app is in front, and that may be another chat.
+        #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+        fn before(
+            &self,
+            _: &UNUserNotificationCenter,
+            _: &UNNotification,
+            show: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+        ) {
+            show.call((UNNotificationPresentationOptions::Banner
+                | UNNotificationPresentationOptions::List
+                | UNNotificationPresentationOptions::Sound,));
+        }
+
+        #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+        fn after(
+            &self,
+            _: &UNUserNotificationCenter,
+            response: &UNNotificationResponse,
+            done: &block2::DynBlock<dyn Fn()>,
+        ) {
+            let request = response.notification().request();
+            let said =
+                response.downcast_ref::<UNTextInputNotificationResponse>().map(|said| said.userText().to_string());
+            let reply = reply(
+                &response.actionIdentifier().to_string(),
+                &request.identifier().to_string(),
+                &request.content().threadIdentifier().to_string(),
+                said,
+            );
+            if let Some(reply) = reply {
+                (self.ivars().heard)(reply);
+            }
+            done.call(());
+        }
+    }
+);
+
+fn reply(pressed: &str, name: &str, chat: &str, said: Option<String>) -> Option<Reply> {
+    // SAFETY: a constant of the system.
+    let open = unsafe { UNNotificationDefaultActionIdentifier }.to_string();
+    match (pressed, said) {
+        (YES | NO, _) => {
+            let ask = name.strip_prefix(ASK)?.to_owned();
+            Some(Reply::Allow { ask, yes: pressed == YES })
+        }
+        (SAY, Some(text)) if !text.trim().is_empty() => Some(Reply::Say { chat: chat.to_owned(), text }),
+        (pressed, _) if pressed == open => Some(Reply::Open(chat.to_owned())),
+        // Thrown away.
+        _ => None,
+    }
+}
+
+pub struct Notices {
+    center: Retained<UNUserNotificationCenter>,
+    /// The center does not hold it.
+    _delegate: Retained<Delegate>,
+}
+
+impl Notices {
+    /// `None` without a bundle, like in a build for work on the app: macOS would end the process.
+    pub fn new(heard: impl Fn(Reply) + 'static) -> Option<Self> {
+        NSBundle::mainBundle().bundleIdentifier()?;
+        let center = UNUserNotificationCenter::currentNotificationCenter();
+        let delegate = Delegate::alloc().set_ivars(Ears { heard: Box::new(heard) });
+        // SAFETY: `init` of NSObject.
+        let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
+        center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        let text = NSString::from_str;
+        let button = |id: &str, name: &str, options| {
+            UNNotificationAction::actionWithIdentifier_title_options(&text(id), &text(name), options)
+        };
+        let allow = button(YES, "Разрешить", UNNotificationActionOptions::AuthenticationRequired);
+        let deny = button(NO, "Запретить", UNNotificationActionOptions::Destructive);
+        let say =
+            UNTextInputNotificationAction::actionWithIdentifier_title_options_textInputButtonTitle_textInputPlaceholder(
+                &text(SAY),
+                &text("Ответить"),
+                UNNotificationActionOptions::AuthenticationRequired,
+                &text("Отправить"),
+                &text("Что дальше?"),
+            );
+        let kind = |can: Can, actions: &NSArray<UNNotificationAction>| {
+            UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
+                &text(category(can)),
+                actions,
+                &NSArray::new(),
+                UNNotificationCategoryOptions::empty(),
+            )
+        };
+        center.setNotificationCategories(&NSSet::from_retained_slice(&[
+            kind(Can::Allow, &NSArray::from_retained_slice(&[allow, deny])),
+            kind(Can::Reply, &NSArray::from_retained_slice(&[Retained::into_super(say)])),
+        ]));
+        Some(Self { center, _delegate: delegate })
+    }
+
+    /// macOS asks the person once and remembers the answer.
+    pub fn may_we(&self) {
+        let options = UNAuthorizationOptions::Alert | UNAuthorizationOptions::Badge | UNAuthorizationOptions::Sound;
+        let answered = block2::RcBlock::new(|_: objc2::runtime::Bool, _: *mut NSError| {});
+        self.center.requestAuthorizationWithOptions_completionHandler(options, &answered);
+    }
+
+    pub fn tell(&self, news: &News) {
+        let text = NSString::from_str;
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&text(&news.title));
+        content.setSubtitle(&text(&news.who));
+        content.setBody(&text(&news.text));
+        content.setThreadIdentifier(&text(&news.chat));
+        content.setCategoryIdentifier(&text(category(news.can)));
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&text(&news.name), &content, None);
+        self.center.addNotificationRequest_withCompletionHandler(&request, None);
+    }
+
+    pub fn take(&self, name: &str) {
+        self.center
+            .removeDeliveredNotificationsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(name)]));
+    }
+
+    /// Whether macOS shows them. `None` while the person has not been asked.
+    pub fn are_shown(&self, then: impl Fn(Option<bool>) + 'static) {
+        let read = block2::RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
+            // SAFETY: the system gives a live object for the time of the call.
+            then(match unsafe { settings.as_ref() }.authorizationStatus() {
+                UNAuthorizationStatus::NotDetermined => None,
+                status => Some(status != UNAuthorizationStatus::Denied),
+            });
+        });
+        self.center.getNotificationSettingsWithCompletionHandler(&read);
+    }
+}
+
+fn category(can: Can) -> &'static str {
+    match can {
+        Can::Open => "open",
+        Can::Allow => "allow",
+        Can::Reply => "reply",
+    }
+}
+
+/// How many chats have something for the person.
+pub fn count(chats: usize) {
+    let Some(main) = MainThreadMarker::new() else { return };
+    let words = (chats > 0).then(|| NSString::from_str(&chats.to_string()));
+    NSApplication::sharedApplication(main).dockTile().setBadgeLabel(words.as_deref());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_button_answers_the_ask_it_stands_under() {
+        let pressed = |button: &str, name: &str, said: Option<&str>| reply(button, name, "c", said.map(str::to_owned));
+        let allow = |yes| Some(Reply::Allow { ask: "m:1".into(), yes });
+        assert_eq!(pressed(YES, "ask:m:1", None), allow(true));
+        assert_eq!(pressed(NO, "ask:m:1", None), allow(false));
+        assert_eq!(pressed(YES, "done:c", None), None);
+        let say = Reply::Say { chat: "c".into(), text: "дальше".into() };
+        assert_eq!(pressed(SAY, "done:c", Some("дальше")), Some(say));
+        assert_eq!(pressed(SAY, "done:c", Some(" ")), None);
+        assert_eq!(
+            pressed("com.apple.UNNotificationDefaultActionIdentifier", "done:c", None),
+            Some(Reply::Open("c".into()))
+        );
+        assert_eq!(pressed("com.apple.UNNotificationDismissActionIdentifier", "done:c", None), None);
+    }
+}

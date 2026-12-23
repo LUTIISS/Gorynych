@@ -1,0 +1,318 @@
+//! One window with the page in it.
+
+use std::path::Path;
+
+use anyhow::Result;
+use objc2::MainThreadMarker;
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSWindow, NSWorkspace,
+};
+use objc2_foundation::{NSArray, NSString, NSURL};
+use tao::dpi::LogicalSize;
+use tao::event_loop::EventLoopWindowTarget;
+use tao::platform::macos::{WindowBuilderExtMacOS as _, WindowExtMacOS as _};
+use tao::window::{Theme, Window, WindowBuilder, WindowId};
+use wry::{NewWindowResponse, PermissionKind, PermissionResponse, WebView, WebViewBuilder};
+
+/// The page reads this to tell a Mac from a phone. The key of the window comes after it.
+const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
+/// What a page has to say to the app.
+pub enum Said {
+    /// The page has asked for a window of its own for a chat.
+    Open(String),
+    Title(WindowId, String),
+    /// Only with `--check`.
+    Report(String),
+}
+
+pub struct Kind<'a> {
+    /// `/` for the main window, `/w/ID` for a chat.
+    pub path: &'a str,
+    pub size: (f64, f64),
+    pub check: bool,
+}
+
+pub struct Sheet {
+    page: WebView,
+    window: Window,
+    pub path: String,
+    size: f64,
+}
+
+impl Sheet {
+    /// `origin`: the service by number and not by name, at `localhost` somebody else may listen on the other kind of
+    /// address. `key`: what tells the service that this is a window of its own app.
+    pub fn new<T>(
+        events: &EventLoopWindowTarget<T>,
+        origin: &str,
+        key: &str,
+        kind: &Kind,
+        say: impl Fn(Said) + Clone + 'static,
+    ) -> Result<Self> {
+        let window = WindowBuilder::new()
+            .with_title("Fugue")
+            .with_inner_size(LogicalSize::new(kind.size.0, kind.size.1))
+            .with_min_inner_size(LogicalSize::new(380.0, 420.0))
+            // The page reaches to the upper edge and leaves room for the three buttons: it has a palette of its own, and
+            // a strip that is painted here would be of another color.
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            // The page has the name at its top already. The title is still there for the list of windows.
+            .with_title_hidden(true)
+            .with_visible(false)
+            .build(events)?;
+        window.set_background_color(Some(ground(window.theme())));
+        let id = window.id();
+        let mut builder = WebViewBuilder::new()
+            // Nothing of the page stays on the disk.
+            .with_incognito(true)
+            .with_user_agent(format!("{SAFARI}{key}"))
+            .with_url(format!("{origin}{}", kind.path))
+            .with_background_color(ground(window.theme()))
+            .with_devtools(cfg!(debug_assertions))
+            // To speak instead of typing. macOS itself asks the person, once.
+            .with_permission_handler(|what| match what {
+                PermissionKind::Microphone => PermissionResponse::Allow,
+                _ => PermissionResponse::Deny,
+            })
+            .with_navigation_handler({
+                let origin = origin.to_owned();
+                move |url| {
+                    let at_home = url == "about:blank" || is_ours(&url, &origin);
+                    if !at_home {
+                        open_in_browser(&url);
+                    }
+                    at_home
+                }
+            })
+            .with_new_window_req_handler({
+                let (origin, say) = (origin.to_owned(), say.clone());
+                move |url, _| {
+                    match chat_window(&url, &origin) {
+                        Some(path) => say(Said::Open(path)),
+                        None if !is_ours(&url, &origin) => open_in_browser(&url),
+                        None => {}
+                    }
+                    NewWindowResponse::Deny
+                }
+            })
+            .with_document_title_changed_handler({
+                let say = say.clone();
+                move |title| say(Said::Title(id, title))
+            });
+        if kind.check {
+            builder = builder.with_ipc_handler(move |said| say(Said::Report(said.body().clone())));
+        }
+        let page = builder.build(&window)?;
+        Ok(Self { page, window, path: kind.path.to_owned(), size: 1.0 })
+    }
+
+    pub fn id(&self) -> WindowId {
+        self.window.id()
+    }
+
+    pub fn native(&self) -> &NSWindow {
+        // SAFETY: tao gives the window it holds, which is alive as long as `self.window` is. All of this runs on the
+        // main thread: neither the window nor the page can be sent to another.
+        unsafe { &*self.window.ns_window().cast::<NSWindow>() }
+    }
+
+    pub fn show(&self) {
+        self.window.set_minimized(false);
+        self.window.set_visible(true);
+        self.window.set_focus();
+    }
+
+    pub fn hide(&self) {
+        self.window.set_visible(false);
+    }
+
+    pub fn is_in_front(&self) -> bool {
+        self.native().isKeyWindow()
+    }
+
+    pub fn name(&self, title: &str) {
+        self.window.set_title(title);
+    }
+
+    pub fn dress(&self, theme: Theme) {
+        self.window.set_background_color(Some(ground(theme)));
+        let _ = self.page.set_background_color(ground(theme));
+    }
+
+    pub fn reload(&self) {
+        let _ = self.page.reload();
+    }
+
+    pub fn resize(&mut self, size: f64) {
+        self.size = size.clamp(0.6, 2.0);
+        let _ = self.page.zoom(self.size);
+    }
+
+    pub fn size(&self) -> f64 {
+        self.size
+    }
+
+    /// Without loading the page again, so nothing that is being written there is lost.
+    pub fn go(&self, path: &str) {
+        let _ = self.page.evaluate_script(&format!("history.pushState(null, '', '{path}')"));
+        self.show();
+    }
+
+    /// Where the page is now, without the address of the service.
+    pub fn place(&self) -> String {
+        let url = self.page.url().unwrap_or_default();
+        url.splitn(4, '/').nth(3).map(|path| format!("/{path}")).unwrap_or_default()
+    }
+
+    /// In the words of macOS, which also know the screen.
+    pub fn frame(&self) -> String {
+        self.native().stringWithSavedFrame().to_string()
+    }
+
+    pub fn put(&self, frame: &str) {
+        self.native().setFrameFromString(&NSString::from_str(frame));
+    }
+
+    /// A new window beside another one, a little lower, as macOS does it.
+    pub fn put_beside(&self, other: &Self) {
+        let theirs = other.native().frame();
+        let mut corner = theirs.origin;
+        corner.x += 28.0;
+        corner.y += theirs.size.height - 28.0;
+        self.native().setFrameTopLeftPoint(corner);
+    }
+
+    /// Asks the page what it shows, again and again until it shows something or the time is up.
+    pub fn question(&self) {
+        const ASK: &str = r#"
+            (async () => {
+                const said = { works: false };
+                for (let turn = 0; turn < 100 && !said.works; turn++) {
+                    await new Promise((next) => setTimeout(next, 100));
+                    const hello = await fetch("/api/hello").then((answer) => answer.json()).catch(String);
+                    said.connected = hello.connected === true;
+                    said.secure = window.isSecureContext;
+                    said.shows = document.getElementById("root")?.innerText.replace(/\s+/g, " ").trim().slice(0, 300);
+                    said.works = said.connected && said.secure && !!said.shows;
+                }
+                window.ipc.postMessage(JSON.stringify(said));
+            })()"#;
+        let _ = self.page.evaluate_script(&format!(
+            "if (document.readyState === 'complete' && location.protocol === 'http:') {{ {ASK} }} \
+             else addEventListener('load', () => {{ {ASK} }})"
+        ));
+    }
+}
+
+/// The address of a chat alone. Nothing else of ours opens a window.
+fn chat_window(url: &str, origin: &str) -> Option<String> {
+    let path = url.strip_prefix(origin)?;
+    is_chat_window(path).then(|| path.to_owned())
+}
+
+/// Also asked about what was read from the disk.
+pub fn is_chat_window(path: &str) -> bool {
+    path.strip_prefix("/w/")
+        .is_some_and(|id| !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-'))
+}
+
+type Color = (u8, u8, u8, u8);
+
+/// Until the page is there, the ground of its usual palette is seen and not a white flash.
+fn ground(theme: Theme) -> Color {
+    if theme == Theme::Dark { (0x17, 0x17, 0x1a, 255) } else { (0xfb, 0xfb, 0xfc, 255) }
+}
+
+/// Light or dark, whatever macOS is. `None` follows it. The page in the windows follows them.
+pub fn dress_all(theme: Option<Theme>) {
+    let Some(main) = MainThreadMarker::new() else { return };
+    // SAFETY: names that the system gives.
+    let name = theme
+        .map(|theme| unsafe { if theme == Theme::Dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } });
+    let appearance = name.and_then(NSAppearance::appearanceNamed);
+    NSApplication::sharedApplication(main).setAppearance(appearance.as_deref());
+}
+
+fn is_ours(url: &str, origin: &str) -> bool {
+    url.strip_prefix(origin).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+}
+
+/// A link may come from an agent. Only what a browser is for is handed on, never a file or a program.
+fn may_leave(url: &str) -> bool {
+    ["https://", "http://", "mailto:"].iter().any(|kind| url.starts_with(kind))
+}
+
+/// By the system itself and not by the program `open`: what a program is started with can be read by everybody on this
+/// Mac, and a link that connects a browser is as good as a key.
+pub fn open_in_browser(url: &str) {
+    if may_leave(url)
+        && let Some(url) = NSURL::URLWithString(&NSString::from_str(url))
+    {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+}
+
+/// Selected in the folder around it. Opening it would start it, if it is an app.
+pub fn show_in_finder(folder: &Path) {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+    NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_has_the_colors_of_the_page() {
+        let css = include_str!("../../../web/src/index.css");
+        let [light, dark] = [Theme::Light, Theme::Dark].map(|theme| {
+            let (red, green, blue, _) = ground(theme);
+            format!("#{red:02x}{green:02x}{blue:02x}")
+        });
+        let token = format!("--background: light-dark({light}, {dark});");
+        assert!(css.contains(&token), "{token} is not in the page");
+    }
+
+    #[test]
+    fn a_link_from_an_agent_opens_a_browser_and_never_a_file_or_a_program() {
+        for url in ["https://example.com/a", "http://localhost:3000", "mailto:somebody@example.com"] {
+            assert!(may_leave(url), "{url}");
+        }
+        for url in
+            ["file:///Applications/Calculator.app", "/etc/passwd", "ssh://host", "x-apple.systempreferences:", "-a"]
+        {
+            assert!(!may_leave(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn only_the_page_of_the_service_opens_in_the_window() {
+        let origin = "http://127.0.0.1:8800";
+        for url in [origin, "http://127.0.0.1:8800/", "http://127.0.0.1:8800/chat/1", "http://127.0.0.1:8800#a"] {
+            assert!(is_ours(url, origin), "{url}");
+        }
+        for url in
+            ["http://127.0.0.1:88001/", "http://127.0.0.1:8800.example.com/", "http://127.0.0.1:8800@example.com"]
+        {
+            assert!(!is_ours(url, origin), "{url}");
+        }
+    }
+
+    #[test]
+    fn only_a_chat_gets_a_window_of_its_own() {
+        let origin = "http://127.0.0.1:8800";
+        let chat = "http://127.0.0.1:8800/w/0cb70297-10b2-436e-a73f-6b7032b51a1d";
+        assert_eq!(chat_window(chat, origin).as_deref(), Some("/w/0cb70297-10b2-436e-a73f-6b7032b51a1d"));
+        for url in [
+            "http://127.0.0.1:8800/devices",
+            "http://127.0.0.1:8800/w/",
+            "http://127.0.0.1:8800/w/a'b",
+            "http://127.0.0.1:8800/w/../devices",
+            "https://example.com/w/abc",
+        ] {
+            assert_eq!(chat_window(url, origin), None, "{url}");
+        }
+    }
+}

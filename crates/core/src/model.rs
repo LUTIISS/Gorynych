@@ -74,7 +74,10 @@ pub enum Mode {
     Program,
     Ask,
     Edits,
+    /// Decides by itself, and asks only about what could do harm (`risk.rs`).
     Auto,
+    /// Asks about nothing at all.
+    Full,
     Plan,
 }
 
@@ -101,6 +104,18 @@ pub struct Member {
     pub mode: Mode,
     pub state: MemberState,
     pub queued: usize,
+    /// The settings were changed in the middle of an answer, and the program takes them only for the next one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub later: bool,
+}
+
+/// Somebody who has left. What was said stays, and needs a name.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Former {
+    pub id: String,
+    pub provider: Provider,
+    pub account_name: String,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
@@ -112,7 +127,17 @@ pub struct Chat {
     pub created_at: String,
     pub updated_at: String,
     pub archived: bool,
+    /// In the trash since then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
     pub members: Vec<Member>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub former: Vec<Former>,
+    /// An answer has ended or a question was asked, and the person has not looked yet.
+    pub unread: bool,
+    /// How the last answer has ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<TurnStatus>,
     /// Grows with every change, so that a page can tell which of two is newer.
     pub rev: u64,
 }
@@ -178,6 +203,9 @@ pub enum Body {
         answers: Option<Answers>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         withdrawn: bool,
+        /// The mode said yes, not the person.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        auto: bool,
     },
     Turn {
         status: TurnStatus,
@@ -250,6 +278,9 @@ pub struct State {
     pub projects: Vec<Project>,
     pub chats: Vec<Chat>,
     pub logins: Vec<Login>,
+    /// What the person has set on any device. The core keeps it and does not understand it.
+    pub settings: serde_json::Map<String, serde_json::Value>,
+    pub voice: crate::voice::Voice,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -260,10 +291,36 @@ pub enum Push {
     Live { chat_id: String, member_id: String, block: u32, at: usize, text: String },
     LiveTool { chat_id: String, member_id: String, tool: Option<LiveTool> },
     Chat { chat: Chat },
+    ChatGone { id: String },
     Account { account: Account },
     AccountGone { id: String },
     Projects { projects: Vec<Project> },
     Login { login: Login },
+    LoginGone { id: String },
+    Settings { settings: serde_json::Map<String, serde_json::Value> },
+    Voice { voice: crate::voice::Voice },
+}
+
+/// One place where the words were found.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hit {
+    pub chat_id: String,
+    /// Missing when it is the title that matches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seq: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<String>,
+    pub at: String,
+    pub text: String,
+    /// In UTF-16 units.
+    pub marks: Vec<[usize; 2]>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Found {
+    pub hits: Vec<Hit>,
+    pub more: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]

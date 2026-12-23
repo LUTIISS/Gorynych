@@ -2,6 +2,7 @@
 //! or broken holds nobody up.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use uuid::Uuid;
 use crate::agent::{self, Agent, In, Out};
 use crate::core::Core;
 use crate::model::{Answers, Body, LiveTool, MemberState, Mode, TurnStatus};
+use crate::risk::{self, Need};
 
 pub enum Order {
     /// There may be something to do.
@@ -44,6 +46,9 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             busy: false,
             stopping: false,
             settings: Settings::default(),
+            before: Mode::default(),
+            chosen: Mode::default(),
+            folder: PathBuf::new(),
             background: false,
             tools: HashMap::new(),
             asks: Vec::new(),
@@ -59,6 +64,7 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
 struct OpenAsk {
     name: String,
     of_the_program: String,
+    need: Need,
 }
 
 struct Work {
@@ -67,8 +73,13 @@ struct Work {
     agent: Option<Agent>,
     busy: bool,
     stopping: bool,
-    /// What the running program was started with.
+    /// What the running program works with.
     settings: Settings,
+    /// The mode before the last change, if the program does not take the new one.
+    before: Mode,
+    /// The mode the person has chosen. Asks of the program are answered by it, whatever the program was started with.
+    chosen: Mode,
+    folder: PathBuf,
     /// It has something of its own going on, like a server that the person has asked for.
     background: bool,
     tools: HashMap<String, LiveTool>,
@@ -95,8 +106,8 @@ impl Work {
                         self.stopping = true;
                         self.tell(In::Stop);
                     },
-                    Some(Order::Answer { id, allow, note, answers }) => self.answer(&id, allow, note, answers),
-                    Some(Order::Changed) => if !self.busy { self.close() },
+                    Some(Order::Answer { id, allow, note, answers }) => self.answered(&id, allow, note, answers, false),
+                    Some(Order::Changed) => self.changed(),
                     Some(Order::Leave) | None => {
                         self.core.end_block(&self.id);
                         self.close();
@@ -126,9 +137,38 @@ impl Work {
         self.background = false;
     }
 
+    /// The person has changed the settings. Where the program can, the mode counts at once, also for the answer that is
+    /// being written. Otherwise the program is started anew for the next message.
+    fn changed(&mut self) {
+        let Some((provider, wanted)) = self.core.settings(&self.id) else { return };
+        self.chosen = wanted.mode;
+        self.answer_what_the_mode_allows();
+        if self.agent.is_none() || self.settings == wanted {
+            return;
+        }
+        if self.settings.model == wanted.model && provider.takes_mode(wanted.mode) {
+            self.before = self.settings.mode;
+            self.settings = wanted;
+            self.tell(In::Mode(self.settings.mode));
+            self.core.works_with(&self.id, Some(&self.settings));
+        } else if !self.busy {
+            self.close();
+        }
+    }
+
+    /// Somebody who gives an agent more rights does not want to press "allow" for what it has asked before.
+    fn answer_what_the_mode_allows(&mut self) {
+        let allowed = |ask: &OpenAsk| risk::allows(self.chosen, &ask.need, &self.folder);
+        let names: Vec<String> = self.asks.iter().filter(|ask| allowed(ask)).map(|ask| ask.name.clone()).collect();
+        for name in names {
+            self.answered(&name, true, None, Answers::new(), true);
+        }
+    }
+
     /// Takes the next message of the queue. `false` when there is none.
     fn next(&mut self) -> bool {
         let Some((seq, text, settings)) = self.core.next_message(&self.id) else { return false };
+        self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         if self.agent.is_some() && self.settings != settings {
             self.close();
@@ -148,7 +188,9 @@ impl Work {
         if self.agent.is_none() {
             match self.core.launch(&self.id) {
                 Ok(launch) => {
+                    self.folder.clone_from(&launch.folder);
                     self.settings = Settings { model: launch.model.clone(), mode: launch.mode };
+                    self.core.works_with(&self.id, Some(&self.settings));
                     self.agent = Some(agent::start(launch));
                 }
                 Err(problem) => return self.finish(TurnStatus::Failed, Some(format!("{problem:#}"))),
@@ -157,11 +199,12 @@ impl Work {
         self.tell(In::Say(text));
     }
 
-    fn answer(&mut self, name: &str, allow: bool, note: Option<String>, answers: Answers) {
+    fn answered(&mut self, name: &str, allow: bool, note: Option<String>, answers: Answers, auto: bool) {
         let Some(place) = self.asks.iter().position(|ask| ask.name == name) else { return };
         let ask = self.asks.remove(place);
         let shown = (!answers.is_empty()).then(|| answers.clone());
-        self.core.emit(&self.id, Body::AskDone { id: ask.name, allowed: allow, answers: shown, withdrawn: false });
+        self.core
+            .emit(&self.id, Body::AskDone { id: ask.name, allowed: allow, answers: shown, withdrawn: false, auto });
         if self.asks.is_empty() {
             self.core.set_state(&self.id, MemberState::Working);
         }
@@ -214,14 +257,20 @@ impl Work {
                 }
                 core.show_tool(&id, self.tools.values().next().cloned());
             }
-            Out::Ask { id: ask, tool, title, detail, questions } => {
+            Out::Ask { id: ask, tool, title, detail, questions, need } => {
                 core.end_block(&id);
                 // The part before the colon leads an answer back to this member.
                 let name = format!("{id}:{}", Uuid::new_v4());
-                self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask });
-                // In this order: whoever sees the ask must find the member waiting.
-                core.set_state(&id, MemberState::Waiting);
-                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions });
+                let allowed = !self.stopping && risk::allows(self.chosen, &need, &self.folder);
+                self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask, need });
+                if !allowed {
+                    // In this order: whoever sees the ask must find the member waiting.
+                    core.set_state(&id, MemberState::Waiting);
+                }
+                core.emit(&id, Body::Ask { id: name.clone(), tool, title, detail, questions });
+                if allowed {
+                    self.answered(&name, true, None, Answers::new(), true);
+                }
             }
             Out::AskGone(ask) => {
                 if let Some(place) = self.asks.iter().position(|open| open.of_the_program == ask) {
@@ -235,6 +284,19 @@ impl Work {
             Out::Limits(windows) => core.set_limits(&id, windows),
             Out::Note(text) => core.emit(&id, Body::Note { text }),
             Out::Background(going) => self.background = going,
+            // A plan that was approved is over, and the program goes on in another mode by itself.
+            Out::Mode(mode) => {
+                if self.settings.mode == Mode::Plan && mode != Mode::Plan {
+                    self.settings.mode = mode;
+                    core.leave_plan(&id, &self.settings);
+                    self.changed();
+                }
+            }
+            Out::ModeRefused(said) => {
+                self.settings.mode = self.before;
+                core.works_with(&id, Some(&self.settings));
+                core.emit(&id, Body::Note { text: said });
+            }
             Out::Turn(status, problem) => self.finish(status, problem),
             Out::Gone(problem) => {
                 self.agent = None;
@@ -254,7 +316,10 @@ impl Work {
     }
 
     fn withdraw(&self, ask: OpenAsk) {
-        self.core.emit(&self.id, Body::AskDone { id: ask.name, allowed: false, answers: None, withdrawn: true });
+        self.core.emit(
+            &self.id,
+            Body::AskDone { id: ask.name, allowed: false, answers: None, withdrawn: true, auto: false },
+        );
     }
 
     fn finish(&mut self, status: TurnStatus, problem: Option<String>) {

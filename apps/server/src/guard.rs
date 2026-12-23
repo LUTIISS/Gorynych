@@ -20,9 +20,9 @@ use sha2::{Digest as _, Sha256};
 
 use crate::api::{Refused, refuse};
 use crate::face::{self, Place};
-use crate::{Door, NAME, Server};
+use crate::{Door, NAME, News, Server};
 
-const COOKIE: &str = "shtab";
+const COOKIE: &str = "fugue";
 const LINK_LIVES: i64 = 5 * 60;
 /// Browsers do not keep a cookie longer than this.
 const COOKIE_LIVES: Duration = Duration::from_secs(400 * 24 * 3600);
@@ -121,11 +121,11 @@ pub async fn from_our_page(
     let name = host.strip_suffix(&format!(":{}", server.port)).unwrap_or_default();
     let known = match door {
         Door::Home => [NAME, "127.0.0.1", "localhost", "[::1]"].contains(&name),
-        Door::Outside => server.place.as_ref().is_some_and(|place| place.host == host),
+        Door::Outside => server.place().is_some_and(|place| place.host == host),
     };
     if !known {
         // A foreign page that has pointed its own name at this Mac.
-        return refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Штаб открывается по другому адресу");
+        return refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Fugue открывается по другому адресу");
     }
     let page = !request.uri().path().starts_with("/api");
     if door == Door::Home && name != NAME && page && !is_window(&server, headers) {
@@ -136,8 +136,8 @@ pub async fn from_our_page(
     // A foreign page can send a form here, but it can neither add a header of its own nor hide where it is from.
     let foreign =
         text(header::ORIGIN).is_some_and(|origin| origin.split_once("://").is_none_or(|(_, from)| from != host));
-    if changes && (foreign || !headers.contains_key("x-shtab")) {
-        return refuse(StatusCode::FORBIDDEN, "foreign_page", "Этот запрос пришёл не со страницы Штаба");
+    if changes && (foreign || !headers.contains_key("x-fugue")) {
+        return refuse(StatusCode::FORBIDDEN, "foreign_page", "Этот запрос пришёл не со страницы Fugue");
     }
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
@@ -158,8 +158,8 @@ pub async fn from_our_page(
 }
 
 /// The window of the app. It is not a device: nobody connects it, and nobody can take it away.
-const WINDOW: &str = "window";
-const WINDOW_SAYS: &str = " Shtab/";
+pub const WINDOW: &str = "window";
+const WINDOW_SAYS: &str = " Fugue/";
 
 impl Server {
     /// What the window of the app adds to its User-Agent. It is made anew at every start, is known to the window alone
@@ -186,6 +186,14 @@ pub struct Visitor {
 }
 
 impl Visitor {
+    pub fn is_the_window(&self) -> bool {
+        self.device == WINDOW
+    }
+
+    pub fn is_on_this_mac(&self) -> bool {
+        self.door == Door::Home
+    }
+
     pub fn may_stay(&self, server: &Server) -> bool {
         matches!(pass(server, self.door, &self.headers, false), Pass::Yes(_))
     }
@@ -294,8 +302,8 @@ fn with_cookie(door: Door, token: &str) -> Result<Response, Refused> {
     Ok(response)
 }
 
-fn only_outside(server: &Server, door: Door) -> Result<&Place> {
-    server.place.as_ref().filter(|_| door == Door::Outside).context("На самом Mac это не нужно")
+fn only_outside(server: &Server, door: Door) -> Result<Arc<Place>> {
+    server.place().filter(|_| door == Door::Outside).context("На самом Mac это не нужно")
 }
 
 /// A question for a key that the person already has.
@@ -324,11 +332,11 @@ pub async fn show_face(
 ) -> Result<Response, Refused> {
     let place = only_outside(&server, door)?;
     let client = face::decode(&face.client)?;
-    let question = face::question(&client, "webauthn.get", place)?;
+    let question = face::question(&client, "webauthn.get", &place)?;
     let (key, counter) =
         server.core.passkey(&face.id)?.context("Этот ключ больше не подходит. Подключи устройство новой ссылкой")?;
     let counter =
-        face::check(&client, &face::decode(&face.data)?, &face::decode(&face.signature)?, &key, counter, place)?;
+        face::check(&client, &face::decode(&face.data)?, &face::decode(&face.signature)?, &key, counter, &place)?;
     server.questions.answered(&question)?;
     server.core.count_passkey(&face.id, counter)?;
     // Always a new cookie. If the old one had been copied, the copy must not live on with the face of the person.
@@ -342,6 +350,7 @@ pub async fn show_face(
         }
         None => server.core.connect_with_passkey(&face.id, &face.name, &hash(&token))?,
     }
+    server.tell(News::Devices);
     with_cookie(door, &token)
 }
 
@@ -379,11 +388,12 @@ pub async fn keep_key(
     let place = only_outside(&server, door)?;
     let device = without_a_key(&server, door, &headers)?;
     let client = face::decode(&key.client)?;
-    let question = face::question(&client, "webauthn.create", place)?;
-    let new = face::new_key(&face::decode(&key.attestation)?, place)?;
+    let question = face::question(&client, "webauthn.create", &place)?;
+    let new = face::new_key(&face::decode(&key.attestation)?, &place)?;
     server.questions.answered(&question)?;
     server.core.add_passkey(&new.id, &new.key, new.counter)?;
     server.core.prove_device(&device, &new.id, None)?;
+    server.tell(News::Devices);
     Ok(Json(json!({})))
 }
 
@@ -409,5 +419,6 @@ pub async fn pair(
         let words = "Ссылка уже использована или устарела. Создай новую на Mac";
         return Ok(refuse(StatusCode::GONE, "bad_link", words));
     }
+    server.tell(News::Devices);
     with_cookie(door, &token)
 }

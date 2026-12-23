@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::agent::{Io, Launch, Out, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
+use crate::risk::Need;
 use crate::tools;
 
 pub struct Codex {
@@ -27,7 +28,7 @@ pub struct Codex {
     problem: Option<String>,
     stopping: bool,
     /// What it is about to do to files, by the action. The question itself does not say it.
-    patches: HashMap<String, String>,
+    patches: HashMap<String, (Vec<String>, String)>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,7 +44,7 @@ const TOOL_OF_A_SERVER: &str = "mcpServer/elicitation/request";
 
 pub fn hello() -> Value {
     json!({
-        "clientInfo": { "name": "shtab", "title": "Штаб", "version": env!("CARGO_PKG_VERSION") },
+        "clientInfo": { "name": "fugue", "title": "Fugue", "version": env!("CARGO_PKG_VERSION") },
         "capabilities": { "experimentalApi": true }
     })
 }
@@ -57,13 +58,14 @@ impl Codex {
         let rights = match launch.mode {
             Mode::Program => None,
             Mode::Ask | Mode::Plan => Some(("on-request", "read-only")),
-            Mode::Edits | Mode::Auto => Some(("on-request", "workspace-write")),
+            Mode::Edits | Mode::Auto | Mode::Full => Some(("on-request", "workspace-write")),
         };
         if let Some((approval, sandbox)) = rights {
             open["approvalPolicy"] = json!(approval);
             open["sandbox"] = json!(sandbox);
-            // "Decides by itself": a model of Codex's own answers what it would ask.
-            open["approvalsReviewer"] = json!(if launch.mode == Mode::Auto { "auto_review" } else { "user" });
+            // Everything comes to the core, which answers for the person where the mode allows it. Codex has a reviewer of
+            // its own, but not for every account, and it could not be switched off in the middle of an answer.
+            open["approvalsReviewer"] = json!("user");
         }
         if let Some(session) = &launch.session {
             open["threadId"] = json!(session);
@@ -197,7 +199,9 @@ impl Codex {
                 if done {
                     self.patches.remove(&id);
                 } else {
-                    self.patches.insert(id.clone(), format!("{paths}\n\n{diffs}"));
+                    let whole = item["changes"].as_array().into_iter().flatten();
+                    let whole = whole.filter_map(|change| change["path"].as_str()).map(str::to_owned);
+                    self.patches.insert(id.clone(), (whole.collect(), format!("{paths}\n\n{diffs}")));
                 }
                 ("Правка", paths, Some(diffs))
             }
@@ -224,21 +228,42 @@ impl Codex {
             Some(reason) if !reason.is_empty() => format!("{what}\n\n{reason}"),
             _ => what,
         };
+        let mut need = Need::Other;
         let (tool, title, detail, questions) = match method {
             "item/commandExecution/requestApproval" => {
                 let host = &params["networkApprovalContext"]["host"];
-                let command = whole_command(params).or(host.as_str()).unwrap_or_default().to_owned();
+                let command = whole_command(params);
+                need = match (params["kind"].as_str(), command) {
+                    (None | Some("command"), Some(command)) => {
+                        Need::Command(command.to_owned(), params["cwd"].as_str().map(PathBuf::from))
+                    }
+                    // Only a way to a host, like the one packages come from: that is reading.
+                    (None | Some("command"), None) => Need::Look,
+                    // What is typed into a program that runs already.
+                    (Some("writeStdin"), _) => Need::Other,
+                    // "Requires a fresh human decision."
+                    _ => Need::Question,
+                };
+                let command = command.or(host.as_str()).unwrap_or_default().to_owned();
                 ("Команда", tools::title(&command), because(command), None)
             }
             "item/fileChange/requestApproval" => {
-                let what = self.patches.get(params["itemId"].as_str().unwrap_or_default()).cloned().unwrap_or_default();
+                let patch = self.patches.get(params["itemId"].as_str().unwrap_or_default()).cloned();
+                let (paths, what) = patch.unwrap_or_default();
+                // With a folder to grant it wants more than this one change.
+                if params["grantRoot"].is_null() {
+                    need = Need::Edit(paths);
+                }
                 ("Правка", "Изменить файлы".into(), because(what), None)
             }
             "item/permissions/requestApproval" => {
                 let wanted = serde_json::to_string_pretty(&params["permissions"]).unwrap_or_default();
                 ("Доступ", "Дать больше прав до конца ответа".into(), because(wanted), None)
             }
-            "item/tool/requestUserInput" => ("Вопрос", "Вопрос".into(), String::new(), Some(questions(params))),
+            "item/tool/requestUserInput" => {
+                need = Need::Question;
+                ("Вопрос", "Вопрос".into(), String::new(), Some(questions(params)))
+            }
             // A yes or no to a tool of a connected server. A form to fill in cannot be shown.
             TOOL_OF_A_SERVER
                 if params["requestedSchema"]["properties"].as_object().is_some_and(|form| form.is_empty()) =>
@@ -260,7 +285,7 @@ impl Codex {
             }
         };
         self.asks.insert(id.clone(), (message["id"].clone(), method.to_owned(), params.clone()));
-        io.out.push(Out::Ask { id, tool: tool.into(), title, detail, questions });
+        io.out.push(Out::Ask { id, tool: tool.into(), title, detail, questions, need });
     }
 
     fn news(&mut self, method: &str, params: &Value, io: &mut Io) {

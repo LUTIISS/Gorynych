@@ -109,7 +109,9 @@ impl Core {
     }
 
     pub fn cancel_login(&self, id: &str) {
-        self.lock().logins.remove(id);
+        if self.lock().logins.remove(id).is_some() {
+            self.send(Push::LoginGone { id: id.to_owned() });
+        }
     }
 
     fn change_login(&self, id: &str, change: impl FnOnce(&mut Login)) {

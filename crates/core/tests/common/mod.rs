@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use shtab_core::model::*;
-use shtab_core::{Core, Paths};
+use fugue_core::model::*;
+use fugue_core::{Core, Paths};
 use tokio::sync::broadcast::Receiver;
 
 pub struct Desk {
@@ -28,13 +28,13 @@ impl Desk {
     }
 
     pub async fn with_patience(patience: Duration) -> Self {
-        shtab_stand_in::install();
+        fugue_stand_in::install();
         let dir = tempfile::tempdir().unwrap();
         // Folders of people have names like this one.
         let folder = dir.path().canonicalize().unwrap().join("Мой проект");
         std::fs::create_dir(&folder).unwrap();
         let data = dir.path().join("data");
-        let core = Core::open_with(&Paths { data: data.clone() }, patience).unwrap();
+        let core = Core::open_with(&Paths::new(data.clone()), patience).unwrap();
         let data = data.canonicalize().unwrap();
         let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
         let heard = core.subscribe(None).unwrap().1;
@@ -43,7 +43,7 @@ impl Desk {
 
     /// The core dies without a word, and a new one starts on the same data.
     pub fn restart(&mut self) {
-        self.core = Core::open(&Paths { data: self.data.clone() }).unwrap();
+        self.core = Core::open(&Paths::new(self.data.clone())).unwrap();
         self.heard = self.core.subscribe(None).unwrap().1;
     }
 

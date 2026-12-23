@@ -51,11 +51,41 @@ impl AccountRef {
 #[derive(Clone, Debug)]
 pub struct Accounts {
     root: PathBuf,
+    /// Where the programs keep what belongs to the account of this Mac.
+    home: PathBuf,
+}
+
+/// What the person has set up once and expects everywhere: rules, skills, commands, settings with their guards. Never
+/// a login, and never a conversation.
+fn shared(provider: Provider) -> (&'static str, &'static [&'static str]) {
+    match provider {
+        Provider::Claude => {
+            (".claude", &["CLAUDE.md", "settings.json", "skills", "commands", "agents", "plugins", "output-styles"])
+        }
+        Provider::Codex => (".codex", &["AGENTS.md", "config.toml", "skills", "prompts", "rules"]),
+        Provider::Antigravity => ("", &[]),
+    }
 }
 
 impl Accounts {
-    pub fn new(root: PathBuf) -> Self {
-        Self { root }
+    pub fn new(root: PathBuf, home: PathBuf) -> Self {
+        Self { root, home }
+    }
+
+    /// An account of ours works by the same rules as the main one. These are links, so there is one copy and a change
+    /// counts everywhere. What the account has of its own stays.
+    pub fn share(&self, account: &AccountRef) -> Result<()> {
+        let Some(folder) = self.folder(account) else { return Ok(()) };
+        let (of_main, names) = shared(account.provider);
+        for name in names {
+            let (from, to) = (self.home.join(of_main).join(name), folder.join(name));
+            // `exists` follows a link, so one that leads nowhere is made anew.
+            if from.exists() && !to.exists() {
+                let _ = std::fs::remove_file(&to);
+                std::os::unix::fs::symlink(&from, &to)?;
+            }
+        }
+        Ok(())
     }
 
     pub fn folder(&self, account: &AccountRef) -> Option<PathBuf> {
@@ -139,7 +169,7 @@ mod tests {
 
     fn accounts() -> (tempfile::TempDir, Accounts) {
         let dir = tempfile::tempdir().unwrap();
-        let accounts = Accounts::new(dir.path().join("accounts"));
+        let accounts = Accounts::new(dir.path().join("accounts"), dir.path().join("home"));
         (dir, accounts)
     }
 
@@ -211,5 +241,32 @@ mod tests {
     fn antigravity_has_one_account_only() {
         let (_dir, accounts) = accounts();
         assert!(accounts.create(Provider::Antigravity, "second").is_err());
+    }
+
+    #[test]
+    fn another_account_works_by_the_rules_of_the_main_one_and_keeps_its_login() {
+        let (dir, accounts) = accounts();
+        let main = dir.path().join("home/.claude");
+        std::fs::create_dir_all(main.join("skills/dance")).unwrap();
+        for file in ["CLAUDE.md", "settings.json", ".credentials.json", "history.jsonl"] {
+            std::fs::write(main.join(file), "main").unwrap();
+        }
+        let account = accounts.create(Provider::Claude, "work").unwrap();
+        let folder = accounts.folder(&account).unwrap();
+        std::fs::write(folder.join("settings.json"), "its own").unwrap();
+        std::os::unix::fs::symlink("/nowhere", folder.join("skills")).unwrap();
+        for _ in 0..2 {
+            accounts.share(&account).unwrap();
+            assert!(folder.join("skills/dance").is_dir());
+            assert_eq!(std::fs::read_to_string(folder.join("CLAUDE.md")).unwrap(), "main");
+            assert_eq!(std::fs::read_to_string(folder.join("settings.json")).unwrap(), "its own");
+            assert!(!folder.join(".credentials.json").exists() && !folder.join("history.jsonl").exists());
+        }
+        std::fs::write(main.join("CLAUDE.md"), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(folder.join("CLAUDE.md")).unwrap(), "new");
+        // Taking the account away takes the links, and what they lead to stays.
+        accounts.remove(&account).unwrap();
+        assert!(main.join("skills/dance").is_dir());
+        accounts.share(&AccountRef::own(Provider::Claude)).unwrap();
     }
 }

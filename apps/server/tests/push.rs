@@ -1,0 +1,178 @@
+//! News for a phone with a closed page, and a service of its browser that only pretends.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use aes_gcm::aead::Aead as _;
+use aes_gcm::{Aes128Gcm, KeyInit as _};
+use axum::body::Bytes;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use fugue_core::model::{Mode, NewMember};
+use fugue_core::{Core, Paths};
+use fugue_server::{Server, push};
+use hmac::{Hmac, Mac as _};
+use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::{PublicKey, SecretKey, ecdh};
+use serde_json::{Value, json};
+use sha2::Sha256;
+use tokio::test;
+
+const SECRET: [u8; 16] = [5; 16];
+
+/// The service of the browser, and the phone behind it.
+struct Phone {
+    key: SecretKey,
+    address: String,
+    came: Arc<Mutex<Vec<(HeaderMap, Bytes)>>>,
+    answers: Arc<Mutex<StatusCode>>,
+}
+
+type Kept = State<(Arc<Mutex<Vec<(HeaderMap, Bytes)>>>, Arc<Mutex<StatusCode>>)>;
+
+impl Phone {
+    async fn new() -> Self {
+        let (came, answers) = (Arc::default(), Arc::new(Mutex::new(StatusCode::CREATED)));
+        async fn take(State((came, answers)): Kept, headers: HeaderMap, body: Bytes) -> StatusCode {
+            came.lock().unwrap().push((headers, body));
+            *answers.lock().unwrap()
+        }
+        let service =
+            axum::Router::new().route("/{*path}", post(take)).with_state((Arc::clone(&came), Arc::clone(&answers)));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}/phone/1", listener.local_addr().unwrap());
+        tokio::spawn(axum::serve(listener, service).into_future());
+        Self { key: SecretKey::from_slice(&[3; 32]).unwrap(), address, came, answers }
+    }
+
+    fn open_key(&self) -> Vec<u8> {
+        self.key.public_key().to_encoded_point(false).as_bytes().to_vec()
+    }
+
+    /// Waits for the next one and opens it as the browser does.
+    async fn next(&self) -> (HeaderMap, Value) {
+        for _ in 0..500 {
+            let first = {
+                let mut came = self.came.lock().unwrap();
+                if came.is_empty() { None } else { Some(came.remove(0)) }
+            };
+            if let Some((headers, body)) = first {
+                return (headers, self.unseal(&body));
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("nothing has come");
+    }
+
+    /// Written apart from the way it is sealed, from the side of the browser.
+    fn unseal(&self, body: &[u8]) -> Value {
+        let hash = |key: &[u8], said: &[u8]| -> Vec<u8> {
+            let mut hmac = <Hmac<Sha256> as hmac::Mac>::new_from_slice(key).unwrap();
+            hmac.update(said);
+            hmac.finalize().into_bytes().to_vec()
+        };
+        let (salt, theirs, sealed) = (&body[..16], &body[21..86], &body[86..]);
+        assert_eq!(body[20], 65);
+        let shared =
+            ecdh::diffie_hellman(self.key.to_nonzero_scalar(), PublicKey::from_sec1_bytes(theirs).unwrap().as_affine());
+        let info = [b"WebPush: info\0", &self.open_key()[..], theirs, &[1]].concat();
+        let first = hash(&hash(&SECRET, shared.raw_secret_bytes()), &info);
+        let main = hash(salt, &first);
+        let key = hash(&main, b"Content-Encoding: aes128gcm\0\x01");
+        let nonce = hash(&main, b"Content-Encoding: nonce\0\x01");
+        let cipher = Aes128Gcm::new_from_slice(&key[..16]).unwrap();
+        let mut plain = cipher.decrypt(nonce[..12].into(), sealed).unwrap();
+        assert_eq!(plain.pop(), Some(2));
+        serde_json::from_slice(&plain).unwrap()
+    }
+}
+
+struct Desk {
+    core: Arc<Core>,
+    server: Arc<Server>,
+    project: String,
+    _dir: tempfile::TempDir,
+}
+
+impl Desk {
+    fn new() -> Self {
+        fugue_stand_in::install();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Проект");
+        std::fs::create_dir(&folder).unwrap();
+        let core = Core::open(&Paths::new(dir.path().join("data"))).unwrap();
+        let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
+        let server = Server::new(core.clone(), 8800, Some("https://hq.example.com"));
+        Self { core, server, project, _dir: dir }
+    }
+
+    fn give(&self, phone: &Phone) {
+        let (key, secret) = (BASE64.encode(phone.open_key()), BASE64.encode(SECRET));
+        let to = push::read(phone.address.clone(), &key, &secret).unwrap();
+        self.core.set_push("phone", Some(&to)).unwrap();
+    }
+
+    fn ask(&self, text: &str) -> String {
+        let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask };
+        self.core.create_chat(&self.project, &[member], Some(text)).unwrap().id
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    push::follow(&desk.server, Some(Duration::from_millis(30))).unwrap();
+    let chat = desk.ask("команда");
+    let (headers, asked) = phone.next().await;
+    assert_eq!(headers["content-encoding"], "aes128gcm");
+    assert_eq!(headers["urgency"], "high");
+    assert!(headers["authorization"].to_str().unwrap().contains(&push::public_key(&desk.server).unwrap()));
+    assert!(headers["topic"].len() <= 32);
+    let body = "Claude просит разрешение\nrm -rf dist";
+    assert_eq!((&asked["title"], &asked["body"], &asked["chat"]), (&json!("команда"), &json!(body), &json!(chat)));
+    assert_eq!(asked["count"], 1);
+    let ask = asked["tag"].as_str().unwrap().strip_prefix("ask:").unwrap();
+    desk.core.answer(ask, true, None, Default::default()).unwrap();
+    let (headers, done) = phone.next().await;
+    assert_eq!((&headers["urgency"], &done["tag"]), (&"normal".parse().unwrap(), &json!(format!("done:{chat}"))));
+    assert_eq!(done["body"], "Claude закончил\nОтвет был: да");
+}
+
+#[test(flavor = "multi_thread")]
+async fn whoever_sees_it_on_the_mac_is_not_told_again() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    push::follow(&desk.server, Some(Duration::from_millis(400))).unwrap();
+    let (first, mut pushes) = desk.core.subscribe(None).unwrap();
+    drop(first);
+    let chat = desk.ask("привет");
+    loop {
+        let push = serde_json::to_value(&*pushes.recv().await.unwrap()).unwrap();
+        if push["type"] == "chat" && push["chat"]["unread"] == true {
+            break;
+        }
+    }
+    desk.core.saw(&chat, i64::MAX).unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert!(phone.came.lock().unwrap().is_empty());
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_page_that_was_removed_from_the_phone_is_forgotten() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    *phone.answers.lock().unwrap() = StatusCode::GONE;
+    push::follow(&desk.server, Some(Duration::ZERO)).unwrap();
+    desk.ask("привет");
+    phone.next().await;
+    let forgotten = async {
+        while !desk.core.pushes().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), forgotten).await.unwrap();
+}

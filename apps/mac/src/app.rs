@@ -1,50 +1,65 @@
-//! The app: the service and one window that shows its page. Closing the window leaves the agents at work; the Dock and
-//! the icon in the menu bar bring it back. The page is the same one a browser gets, and has no way into the app: what
-//! agents write is shown there.
+//! The app: the service and the windows that show its page. Closing them leaves the agents at work; the Dock and the
+//! icon in the menu bar bring the main one back. The page is the same one a browser gets, and has no way into the app:
+//! what agents write is shown there. A chat gets a window of its own when the page asks for one the way any page does.
 
+use std::cell::Cell;
+use std::collections::HashMap;
 use std::process::exit;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use objc2_app_kit::{NSWindow, NSWorkspace};
-use objc2_foundation::{NSString, NSURL};
-use shtab_core::model::{Chat, MemberState};
-use shtab_core::{Core, Paths};
-use shtab_server::{Home, Service, USUAL_PORT, home_address, new_link};
-use tao::dpi::LogicalSize;
+use fugue_core::model::{Chat, MemberState, Push};
+use fugue_core::{Core, Paths};
+use fugue_server::news::{Watch, Word};
+use fugue_server::{Facts, Home, Service, USUAL_PORT, Wish as Asked, home_address, new_link};
+use objc2_foundation::NSString;
+use serde_json::Value;
 use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy};
-use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS as _, WindowBuilderExtMacOS as _, WindowExtMacOS as _};
-use tao::window::{Theme, Window, WindowBuilder};
+use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS as _};
+use tao::window::{Theme, WindowId};
 use tokio::runtime::Runtime;
+use tokio::sync::broadcast::error::RecvError;
 use tray_icon::menu::MenuEvent;
-use wry::{NewWindowResponse, WebView, WebViewBuilder};
 
-use crate::alert;
+use crate::keep::{Keep, Kept};
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
+use crate::notices::{self, Notices, Reply};
+use crate::sheet::{Kind, Said, Sheet, dress_all, is_chat_window, open_in_browser, show_in_finder};
+use crate::{alert, login, panel};
 
-/// The page reads this to tell a Mac from a phone. The key of the window comes after it.
-const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
+const CHAT_SIZE: (f64, f64) = (560.0, 780.0);
 
 enum Wish {
     Pick(Pick),
+    Said(Said),
+    /// Now and then: where the windows are.
+    Keep,
+    /// The page in one of our windows wants something that only the app can do.
+    Asked(Asked),
+    News(Vec<Word>),
+    /// The person has chosen the look of the page, and with it the one of the windows.
+    Dress(Option<Theme>),
+    /// The person has done something with a notice.
+    Reply(Reply),
     /// Whether to leave: the person has answered, or there was nothing to ask about.
     Leave(bool),
     /// Every program has ended, nothing holds the app any more.
     Closed,
-    /// Only with `--check`: what the page says about itself.
-    Report(String),
+    /// Only with `--check`.
     TooLong,
 }
 
 /// `check` opens the real page in a window that nobody sees, tells whether it works, and ends. The build runs it.
 pub fn run(check: bool) -> ! {
     let ready = Runtime::new().context("no runtime").and_then(|runtime| {
-        let service = runtime.block_on(start(check))?;
-        Ok((runtime, service))
+        let paths = Paths::usual()?;
+        let service = runtime.block_on(start(&paths, check))?;
+        Ok((runtime, paths, service))
     });
-    let (runtime, service) = match ready {
+    let (runtime, paths, service) = match ready {
         Ok(ready) => ready,
         Err(problem) => fail(check, &problem),
     };
@@ -53,152 +68,149 @@ pub fn run(check: bool) -> ! {
         events.set_activation_policy(ActivationPolicy::Prohibited);
         events.set_activate_ignoring_other_apps(false);
     }
-    match Desk::new(&events, &service, check) {
+    match Desk::new(&events, &service, Keep::open(&paths.data), check) {
         Ok(desk) => desk.run(events, runtime, service),
         Err(problem) => fail(check, &problem),
     }
 }
 
-async fn start(check: bool) -> Result<Service> {
+async fn start(paths: &Paths, check: bool) -> Result<Service> {
     // Another user of this Mac may have an app of their own at the usual port.
     let usual = if check { None } else { Home::at(USUAL_PORT).await.ok() };
     let home = match usual {
         Some(home) => home,
         None => Home::anywhere().await?,
     };
-    Service::start(&Paths::usual()?, home).await
+    Service::start(paths, home).await
 }
 
 fn fail(check: bool, problem: &anyhow::Error) -> ! {
     eprintln!("{problem:#}");
     if !check {
-        alert::tell("Штаб не запустился", &format!("{problem:#}"));
+        alert::tell("Fugue не запустился", &format!("{problem:#}"));
     }
     exit(1)
 }
 
 struct Desk {
-    page: WebView,
-    window: Window,
+    main: Sheet,
+    /// Chats in windows of their own.
+    chats: HashMap<WindowId, Sheet>,
+    keep: Keep,
+    origin: String,
+    key: String,
     port: u16,
     wishes: EventLoopProxy<Wish>,
-    size: f64,
+    /// Only while the app is running for the person.
+    notices: Option<Notices>,
     /// The question about leaving is on the screen, or the app is leaving already.
     asking: bool,
     check: bool,
 }
 
 impl Desk {
-    fn new(events: &EventLoop<Wish>, service: &Service, check: bool) -> Result<Self> {
-        let wishes = events.create_proxy();
-        // By number and not by name: at `localhost` somebody else may listen on the other kind of address.
+    fn new(events: &EventLoop<Wish>, service: &Service, keep: Keep, check: bool) -> Result<Self> {
         let origin = format!("http://127.0.0.1:{}", service.port);
-        let window = WindowBuilder::new()
-            .with_title("Штаб")
-            .with_inner_size(LogicalSize::new(1240.0, 820.0))
-            .with_min_inner_size(LogicalSize::new(380.0, 520.0))
-            .with_titlebar_transparent(true)
-            // The page has the name at its top already. The title is still there for the list of windows.
-            .with_title_hidden(true)
-            .with_visible(false)
-            .build(events)?;
-        window.set_background_color(Some(frame(window.theme())));
-        let ours = origin.clone();
         let key = service.server.window_key().context("the window has its key already")?;
-        let mut builder = WebViewBuilder::new()
-            // Nothing of the page stays on the disk.
-            .with_incognito(true)
-            .with_user_agent(format!("{SAFARI}{key}"))
-            .with_url(&origin)
-            .with_background_color(ground(window.theme()))
-            .with_devtools(cfg!(debug_assertions))
-            .with_navigation_handler(move |url| {
-                let at_home = url == "about:blank" || is_ours(&url, &ours);
-                if !at_home {
-                    open_in_browser(&url);
-                }
-                at_home
-            })
-            .with_new_window_req_handler(|url, _| {
-                open_in_browser(&url);
-                NewWindowResponse::Deny
-            });
-        if check {
-            let wishes = wishes.clone();
-            builder = builder.with_ipc_handler(move |said| {
-                let _ = wishes.send_event(Wish::Report(said.body().clone()));
-            });
-        }
-        let page = builder.build(&window)?;
-        let desk = Self { page, window, port: service.port, wishes, size: 1.0, asking: false, check };
+        let wishes = events.create_proxy();
+        let main = Sheet::new(events, &origin, &key, &Kind { check, ..MAIN }, passed_on(&wishes))?;
         if !check {
             // Where the person has put the window, it opens the next time.
-            desk.native().setFrameAutosaveName(&NSString::from_str("main"));
+            main.native().setFrameAutosaveName(&NSString::from_str("main"));
         }
-        Ok(desk)
-    }
-
-    fn native(&self) -> &NSWindow {
-        // SAFETY: tao gives the window it holds, which is alive as long as `self.window` is. All of this runs on the
-        // main thread: neither the window nor the page can be sent to another.
-        unsafe { &*self.window.ns_window().cast::<NSWindow>() }
+        let page = wishes.clone();
+        service.server.belongs_to(Box::new(move |asked| {
+            let _ = page.send_event(Wish::Asked(asked));
+        }));
+        let chats = HashMap::new();
+        Ok(Self { main, chats, keep, origin, key, port: service.port, wishes, notices: None, asking: false, check })
     }
 
     fn run(mut self, events: EventLoop<Wish>, runtime: Runtime, service: Service) -> ! {
         let wishes = self.wishes.clone();
-        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
             if let Some(pick) = Pick::read(event.id.as_ref()) {
                 let _ = wishes.send_event(Wish::Pick(pick));
             }
         })));
         let mut kept = None;
         let mut closed = false;
-        events.run(move |event, _, flow| {
+        events.run(move |event, target, flow| {
             *flow = ControlFlow::Wait;
             let core = &service.server.core;
             match event {
-                Event::NewEvents(StartCause::Init) if self.check => self.question(&runtime),
+                Event::NewEvents(StartCause::Init) if self.check => {
+                    self.main.question();
+                    self.later(&runtime, Duration::from_secs(40), || Wish::TooLong);
+                }
                 // Only now is the app running, and macOS takes a menu and an icon.
                 Event::NewEvents(StartCause::Init) => {
-                    let (menu, icon) = (main_menu(), icon_in_the_menu_bar());
+                    let (menu, icon) = (main_menu(login::is_on()), icon_in_the_menu_bar());
                     for problem in [menu.as_ref().err(), icon.as_ref().err()].into_iter().flatten() {
                         eprintln!("{problem:#}");
                     }
                     kept = Some((menu, icon));
-                    self.show();
+                    self.open_again(target);
+                    self.main.show();
+                    self.later(&runtime, KEEP_EVERY, || Wish::Keep);
+                    self.watch(&runtime, core);
                 }
-                Event::Reopen { .. } => self.show(),
-                Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => self.window.set_visible(false),
-                Event::WindowEvent { event: WindowEvent::ThemeChanged(theme), .. } => {
-                    self.window.set_background_color(Some(frame(theme)));
-                    let _ = self.page.set_background_color(ground(theme));
+                Event::Reopen { has_visible_windows: false, .. } => self.main.show(),
+                Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => self.close(window_id),
+                Event::WindowEvent { window_id, event: WindowEvent::ThemeChanged(theme), .. } => {
+                    self.sheet(window_id).dress(theme);
+                }
+                Event::UserEvent(Wish::Said(Said::Open(path))) => self.open(target, &path),
+                Event::UserEvent(Wish::Said(Said::Title(id, title))) => self.sheet(id).name(&title),
+                Event::UserEvent(Wish::Said(Said::Report(said))) => {
+                    println!("{said}");
+                    runtime.block_on(core.close());
+                    exit(if said.contains(r#""works":true"#) { 0 } else { 1 });
+                }
+                Event::UserEvent(Wish::Asked(asked)) => {
+                    self.asked(asked);
+                    if let Some((Ok((_, at_login)), _)) = &kept {
+                        at_login.set_checked(login::is_on());
+                    }
+                }
+                Event::UserEvent(Wish::News(words)) => self.news(words),
+                Event::UserEvent(Wish::Dress(theme)) => dress_all(theme),
+                Event::UserEvent(Wish::Reply(reply)) => self.reply(reply, core),
+                Event::UserEvent(Wish::Keep) => {
+                    self.keep_windows();
+                    self.later(&runtime, KEEP_EVERY, || Wish::Keep);
                 }
                 Event::UserEvent(Wish::Pick(Pick::Quit)) => self.ask_to_leave(core),
                 Event::UserEvent(Wish::Leave(false)) => self.asking = false,
                 Event::UserEvent(Wish::Leave(true)) => {
-                    self.window.set_visible(false);
+                    self.keep_windows();
+                    self.main.hide();
+                    self.chats.values().for_each(Sheet::hide);
                     let (core, wishes) = (core.clone(), self.wishes.clone());
                     runtime.spawn(async move {
                         core.close().await;
                         let _ = wishes.send_event(Wish::Closed);
                     });
                 }
-                Event::UserEvent(Wish::Pick(pick)) => self.pick(pick, core),
+                Event::UserEvent(Wish::Pick(pick)) => {
+                    self.pick(pick, core, target);
+                    if let (Pick::AtLogin, Some((Ok((_, at_login)), _))) = (pick, &kept) {
+                        at_login.set_checked(login::is_on());
+                    }
+                }
                 Event::UserEvent(Wish::Closed) => {
                     closed = true;
                     *flow = ControlFlow::Exit;
-                }
-                Event::UserEvent(Wish::Report(said)) => {
-                    println!("{said}");
-                    runtime.block_on(core.close());
-                    exit(if said.contains(r#""works":true"#) { 0 } else { 1 });
                 }
                 Event::UserEvent(Wish::TooLong) => {
                     eprintln!("The page has not answered");
                     exit(1);
                 }
                 // The Mac is shutting down, or somebody has chosen Quit in the Dock.
-                Event::LoopDestroyed if !closed => runtime.block_on(core.close()),
+                Event::LoopDestroyed if !closed => {
+                    self.keep_windows();
+                    runtime.block_on(core.close());
+                }
                 _ => {}
             }
             // Dropping the icon would take it out of the menu bar.
@@ -206,26 +218,206 @@ impl Desk {
         })
     }
 
-    fn show(&self) {
-        self.window.set_minimized(false);
-        self.window.set_visible(true);
-        self.window.set_focus();
+    fn later(&self, runtime: &Runtime, wait: Duration, wish: impl FnOnce() -> Wish + Send + 'static) {
+        let wishes = self.wishes.clone();
+        runtime.spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = wishes.send_event(wish());
+        });
     }
 
-    fn pick(&mut self, pick: Pick, core: &Arc<Core>) {
+    /// Follows everything that happens, for the notices.
+    fn watch(&mut self, runtime: &Runtime, core: &Core) {
+        let replies = self.wishes.clone();
+        self.notices = Notices::new(move |reply| {
+            let _ = replies.send_event(Wish::Reply(reply));
+        });
+        dress_all(theme_of(core.setting("theme").as_ref()));
+        let Ok((first, mut pushes)) = core.subscribe(None) else { return };
+        let (wishes, mut watch) = (self.wishes.clone(), Watch::default());
+        runtime.spawn(async move {
+            for push in first {
+                let _ = wishes.send_event(Wish::News(watch.hear(&push)));
+            }
+            loop {
+                match pushes.recv().await {
+                    Ok(push) => {
+                        if let Push::Settings { settings } = &*push {
+                            let _ = wishes.send_event(Wish::Dress(theme_of(settings.get("theme"))));
+                        }
+                        let words = watch.hear(&push);
+                        if !words.is_empty() && wishes.send_event(Wish::News(words)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => return,
+                }
+            }
+        });
+    }
+
+    fn news(&self, words: Vec<Word>) {
+        for word in words {
+            match (word, &self.notices) {
+                (Word::Count(chats), _) => notices::count(chats),
+                (Word::Tell(news), Some(notices)) if !self.is_seen(&news.chat) => notices.tell(&news),
+                (Word::Take(name), Some(notices)) => notices.take(&name),
+                (Word::Begins, Some(notices)) => notices.may_we(),
+                _ => {}
+            }
+        }
+    }
+
+    /// The main window tells everything itself, and a window with a chat tells what happens in it.
+    fn is_seen(&self, chat: &str) -> bool {
+        let of_chat = window_of(chat);
+        self.main.is_in_front() || self.chats.values().any(|sheet| sheet.path == of_chat && sheet.is_in_front())
+    }
+
+    fn reply(&mut self, reply: Reply, core: &Arc<Core>) {
+        let done = match reply {
+            Reply::Open(chat) => {
+                let of_chat = window_of(&chat);
+                match self.chats.values().find(|sheet| sheet.path == of_chat) {
+                    Some(sheet) => sheet.show(),
+                    None => self.main.go(&format!("/chat/{chat}")),
+                }
+                Ok(())
+            }
+            Reply::Allow { ask, yes } => core.answer(&ask, yes, None, Default::default()),
+            Reply::Say { chat, text } => core.say_again(&chat, &text).map(drop),
+        };
+        if let Err(problem) = done {
+            alert::tell_over(self.main.native(), "Не получилось", &format!("{problem:#}"));
+            self.main.show();
+        }
+    }
+
+    fn asked(&mut self, asked: Asked) {
+        match asked {
+            Asked::Folder(chosen) => panel::choose_folder(self.in_front().native(), move |path| {
+                let _ = chosen.send(path);
+            }),
+            Asked::Reveal(folder) => show_in_finder(&folder),
+            Asked::Facts { at_login, tell } => {
+                if let Some(Err(problem)) = at_login.map(login::set) {
+                    let _ = tell.send(Err(anyhow::anyhow!(problem)));
+                    return;
+                }
+                let at_login = login::is_on();
+                let tell = Cell::new(Some(tell));
+                let then = move |notices| {
+                    if let Some(tell) = tell.take() {
+                        let _ = tell.send(Ok(Facts { at_login, notices }));
+                    }
+                };
+                match &self.notices {
+                    Some(notices) => notices.are_shown(then),
+                    None => then(None),
+                }
+            }
+        }
+    }
+
+    fn sheet(&self, id: WindowId) -> &Sheet {
+        self.chats.get(&id).unwrap_or(&self.main)
+    }
+
+    /// The window that the person works in.
+    fn in_front(&mut self) -> &mut Sheet {
+        self.chats.values_mut().find(|sheet| sheet.is_in_front()).unwrap_or(&mut self.main)
+    }
+
+    /// A chat that has a window already comes to the front.
+    fn open(&mut self, target: &EventLoopWindowTarget<Wish>, path: &str) {
+        if let Some(sheet) = self.chats.values().find(|sheet| sheet.path == path) {
+            return sheet.show();
+        }
+        if let Some(sheet) = self.add(target, path) {
+            let beside = self.chats.values().find(|other| other.is_in_front()).unwrap_or(&self.main);
+            self.chats[&sheet].put_beside(beside);
+            self.chats[&sheet].show();
+            self.keep_windows();
+        }
+    }
+
+    /// As they were left the last time.
+    fn open_again(&mut self, target: &EventLoopWindowTarget<Wish>) {
+        for Kept { path, frame } in self.keep.last() {
+            if let Some(sheet) = self.add(target, &path) {
+                self.chats[&sheet].put(&frame);
+                self.chats[&sheet].show();
+            }
+        }
+    }
+
+    fn add(&mut self, target: &EventLoopWindowTarget<Wish>, path: &str) -> Option<WindowId> {
+        let kind = Kind { path, size: CHAT_SIZE, check: false };
+        match Sheet::new(target, &self.origin, &self.key, &kind, passed_on(&self.wishes)) {
+            Ok(sheet) => {
+                let id = sheet.id();
+                self.chats.insert(id, sheet);
+                Some(id)
+            }
+            Err(problem) => {
+                eprintln!("no window for {path}: {problem:#}");
+                None
+            }
+        }
+    }
+
+    /// The main window only hides: the agents are at work, and it comes back at once.
+    fn close(&mut self, id: WindowId) {
+        match self.chats.remove(&id) {
+            Some(_) => self.keep_windows(),
+            None => self.main.hide(),
+        }
+    }
+
+    fn keep_windows(&mut self) {
+        let mut windows: Vec<Kept> =
+            self.chats.values().map(|sheet| Kept { path: sheet.path.clone(), frame: sheet.frame() }).collect();
+        windows.sort_by(|a, b| a.path.cmp(&b.path));
+        self.keep.save(windows);
+    }
+
+    fn pick(&mut self, pick: Pick, core: &Core, target: &EventLoopWindowTarget<Wish>) {
         match pick {
-            Pick::Show => self.show(),
-            Pick::NewChat => self.go("/new"),
-            Pick::Devices => self.go("/devices"),
+            Pick::Show => self.main.show(),
+            Pick::NewChat => self.main.go("/new"),
+            Pick::Devices => self.main.go("/devices"),
+            Pick::Settings => self.main.go("/settings"),
+            Pick::Detach => {
+                let place = self.main.place().replacen("/chat/", "/w/", 1);
+                let path = place.split(['?', '#']).next().unwrap_or_default();
+                if is_chat_window(path) {
+                    self.open(target, path);
+                }
+            }
             Pick::Browser => match new_link(&home_address(self.port), |code, ends| core.add_link(code, ends, None)) {
                 Ok((url, _)) => open_in_browser(&url),
                 Err(problem) => eprintln!("{problem:#}"),
             },
-            Pick::Reload => _ = self.page.reload(),
-            Pick::Bigger => self.resize((self.size + 0.1).min(2.0)),
-            Pick::Smaller => self.resize((self.size - 0.1).max(0.6)),
-            Pick::UsualSize => self.resize(1.0),
-            Pick::Close => self.window.set_visible(false),
+            Pick::AtLogin => {
+                if let Err(problem) = login::set(!login::is_on()) {
+                    alert::tell_over(self.main.native(), "Не получилось", &problem);
+                }
+            }
+            Pick::Reload => self.in_front().reload(),
+            Pick::Bigger => {
+                let sheet = self.in_front();
+                sheet.resize(sheet.size() + 0.1);
+            }
+            Pick::Smaller => {
+                let sheet = self.in_front();
+                sheet.resize(sheet.size() - 0.1);
+            }
+            Pick::UsualSize => self.in_front().resize(1.0),
+            Pick::Close => {
+                let id = self.in_front().id();
+                self.close(id);
+            }
             Pick::Quit => {}
         }
     }
@@ -240,9 +432,9 @@ impl Desk {
             let _ = wishes.send_event(Wish::Leave(true));
             return;
         };
-        self.show();
+        self.main.show();
         alert::ask(
-            self.native(),
+            self.main.native(),
             "Агенты ещё работают",
             &words,
             "Выйти",
@@ -252,74 +444,27 @@ impl Desk {
             },
         );
     }
+}
 
-    fn resize(&mut self, size: f64) {
-        self.size = size;
-        let _ = self.page.zoom(size);
-    }
+const KEEP_EVERY: Duration = Duration::from_secs(5);
 
-    /// Without loading the page again, so nothing that is being written there is lost.
-    fn go(&self, path: &str) {
-        let _ = self.page.evaluate_script(&format!("history.pushState(null, '', '{path}')"));
-        self.show();
-    }
-
-    /// Asks the page what it shows, again and again until it shows something or the time is up.
-    fn question(&self, runtime: &Runtime) {
-        const ASK: &str = r#"
-            (async () => {
-                const said = { works: false };
-                for (let turn = 0; turn < 100 && !said.works; turn++) {
-                    await new Promise((next) => setTimeout(next, 100));
-                    const hello = await fetch("/api/hello").then((answer) => answer.json()).catch(String);
-                    said.connected = hello.connected === true;
-                    said.secure = window.isSecureContext;
-                    said.shows = document.getElementById("root")?.innerText.replace(/\s+/g, " ").trim().slice(0, 300);
-                    said.works = said.connected && said.secure && !!said.shows;
-                }
-                window.ipc.postMessage(JSON.stringify(said));
-            })()"#;
-        let wishes = self.wishes.clone();
-        runtime.spawn(async move {
-            tokio::time::sleep(Duration::from_secs(40)).await;
-            let _ = wishes.send_event(Wish::TooLong);
-        });
-        let _ = self.page.evaluate_script(&format!(
-            "if (document.readyState === 'complete' && location.protocol === 'http:') {{ {ASK} }} \
-             else addEventListener('load', () => {{ {ASK} }})"
-        ));
+fn passed_on(wishes: &EventLoopProxy<Wish>) -> impl Fn(Said) + Clone + 'static {
+    let wishes = wishes.clone();
+    move |said| {
+        let _ = wishes.send_event(Wish::Said(said));
     }
 }
 
-type Color = (u8, u8, u8, u8);
-
-/// The strip with the buttons of the window has the color of the sidebar below it, so both read as one frame.
-fn frame(theme: Theme) -> Color {
-    if theme == Theme::Dark { (0x13, 0x11, 0x0f, 255) } else { (0xeb, 0xe9, 0xe5, 255) }
-}
-
-/// Until the page is there, its own ground is seen and not a white flash.
-fn ground(theme: Theme) -> Color {
-    if theme == Theme::Dark { (0x1c, 0x1a, 0x19, 255) } else { (0xf5, 0xf4, 0xf1, 255) }
-}
-
-fn is_ours(url: &str, origin: &str) -> bool {
-    url.strip_prefix(origin).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
-}
-
-/// A link may come from an agent. Only what a browser is for is handed on, never a file or a program.
-fn may_leave(url: &str) -> bool {
-    ["https://", "http://", "mailto:"].iter().any(|kind| url.starts_with(kind))
-}
-
-/// By the system itself and not by the program `open`: what a program is started with can be read by everybody on this
-/// Mac, and a link that connects a browser is as good as a key.
-fn open_in_browser(url: &str) {
-    if may_leave(url)
-        && let Some(url) = NSURL::URLWithString(&NSString::from_str(url))
-    {
-        NSWorkspace::sharedWorkspace().openURL(&url);
+fn theme_of(setting: Option<&Value>) -> Option<Theme> {
+    match setting?.as_str()? {
+        "light" => Some(Theme::Light),
+        "dark" => Some(Theme::Dark),
+        _ => None,
     }
+}
+
+fn window_of(chat: &str) -> String {
+    format!("/w/{chat}")
 }
 
 fn at_work(chats: &[Chat]) -> Option<String> {
@@ -335,47 +480,10 @@ fn at_work(chats: &[Chat]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use shtab_core::model::{Member, Mode};
-    use shtab_core::provider::Provider;
+    use fugue_core::model::{Member, Mode};
+    use fugue_core::provider::Provider;
 
     use super::*;
-
-    #[test]
-    fn the_window_has_the_colors_of_the_page() {
-        let css = include_str!("../../../web/src/index.css");
-        let (light, dark) = css.split_once("prefers-color-scheme: dark").unwrap();
-        for (theme, css) in [(Theme::Light, light), (Theme::Dark, dark)] {
-            for (name, (red, green, blue, _)) in [("sidebar", frame(theme)), ("background", ground(theme))] {
-                let token = format!("--{name}: #{red:02x}{green:02x}{blue:02x};");
-                assert!(css.contains(&token), "{token} is not in the {theme:?} theme of the page");
-            }
-        }
-    }
-
-    #[test]
-    fn a_link_from_an_agent_opens_a_browser_and_never_a_file_or_a_program() {
-        for url in ["https://example.com/a", "http://localhost:3000", "mailto:somebody@example.com"] {
-            assert!(may_leave(url), "{url}");
-        }
-        for url in
-            ["file:///Applications/Calculator.app", "/etc/passwd", "ssh://host", "x-apple.systempreferences:", "-a"]
-        {
-            assert!(!may_leave(url), "{url}");
-        }
-    }
-
-    #[test]
-    fn only_the_page_of_the_service_opens_in_the_window() {
-        let origin = "http://127.0.0.1:8800";
-        for url in [origin, "http://127.0.0.1:8800/", "http://127.0.0.1:8800/chat/1", "http://127.0.0.1:8800#a"] {
-            assert!(is_ours(url, origin), "{url}");
-        }
-        for url in
-            ["http://127.0.0.1:88001/", "http://127.0.0.1:8800.example.com/", "http://127.0.0.1:8800@example.com"]
-        {
-            assert!(!is_ours(url, origin), "{url}");
-        }
-    }
 
     fn chat(title: &str, state: MemberState, queued: usize) -> Chat {
         let member = Member {
@@ -388,6 +496,7 @@ mod tests {
             mode: Mode::Program,
             state,
             queued,
+            later: false,
         };
         Chat {
             id: "c".into(),
@@ -396,7 +505,11 @@ mod tests {
             created_at: String::new(),
             updated_at: String::new(),
             archived: false,
+            deleted_at: None,
             members: vec![member],
+            former: Vec::new(),
+            unread: false,
+            outcome: None,
             rev: 0,
         }
     }

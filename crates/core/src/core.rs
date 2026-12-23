@@ -19,12 +19,16 @@ use crate::member::{self, Order};
 use crate::model::*;
 use crate::program;
 use crate::provider::Provider;
+use crate::search;
 pub use crate::store::Presence;
-use crate::store::{MemberRow, Store, now};
+use crate::store::{self, MemberRow, PushTo, Store, now};
 use crate::talk::{self, Voice};
+use crate::voice;
 
 pub struct Paths {
     pub data: PathBuf,
+    /// Where the programs keep the settings of the person.
+    pub home: PathBuf,
 }
 
 /// The folder of data is taken as long as this lives.
@@ -38,11 +42,17 @@ impl Drop for Hold {
 }
 
 impl Paths {
+    /// Away from everything that belongs to the person.
+    pub fn new(data: PathBuf) -> Self {
+        let home = data.join("home");
+        Self { data, home }
+    }
+
     /// Only one core may work with a folder: a second one would take the work of the first for broken off.
     pub fn hold(&self) -> Result<Hold> {
         std::fs::create_dir_all(&self.data).with_context(|| format!("Не удалось создать {}", self.data.display()))?;
         let file = std::fs::File::create(self.data.join("in-use"))?;
-        file.try_lock().map_err(|_| anyhow::anyhow!("Штаб уже работает"))?;
+        file.try_lock().map_err(|_| anyhow::anyhow!("Fugue уже работает"))?;
         Ok(Hold(file))
     }
 
@@ -50,17 +60,19 @@ impl Paths {
     pub fn add_link(&self, code_hash: &str, expires: i64) -> Result<()> {
         let store = self.data.join("shtab.db");
         if !store.exists() {
-            bail!("Сначала запусти службу: shtab serve");
+            bail!("Сначала запусти службу: fugue serve");
         }
         Store::open(&store)?.add_link(code_hash, expires, None)
     }
 
     pub fn usual() -> Result<Self> {
-        let data = match std::env::var_os("SHTAB_DATA") {
+        let home = std::env::home_dir().context("no home folder")?;
+        let data = match std::env::var_os("FUGUE_DATA") {
             Some(data) => data.into(),
-            None => std::env::home_dir().context("no home folder")?.join("Library/Application Support/Shtab"),
+            // From before the app was called Fugue.
+            None => home.join("Library/Application Support/Shtab"),
         };
-        Ok(Self { data })
+        Ok(Self { data, home })
     }
 }
 
@@ -74,6 +86,8 @@ pub struct Core {
     once: Mutex<()>,
     running: Arc<AtomicUsize>,
     closing: AtomicBool,
+    fetching: Mutex<voice::Fetching>,
+    hearing: tokio::sync::Mutex<()>,
 }
 
 pub(crate) struct Inner {
@@ -103,9 +117,12 @@ struct Now {
     block: u32,
     text: String,
     tool: Option<LiveTool>,
+    /// What its program works with at the moment.
+    with: Option<member::Settings>,
 }
 
 const LONGEST_MESSAGE: usize = 200_000;
+const DAYS_IN_THE_TRASH: i64 = 30;
 
 impl Core {
     pub fn open(paths: &Paths) -> Result<Arc<Self>> {
@@ -118,7 +135,7 @@ impl Core {
         let data = paths.data.canonicalize()?;
         accounts::private(&data)?;
         let store = Store::open(&data.join("shtab.db"))?;
-        let accounts = Accounts::new(data.join("accounts"));
+        let accounts = Accounts::new(data.join("accounts"), paths.home.clone());
         let known = accounts.list().into_iter().map(|account| (account.clone(), unknown(&account))).collect();
         let inner = Inner {
             store,
@@ -140,6 +157,8 @@ impl Core {
             once: Mutex::new(()),
             running: Arc::default(),
             closing: AtomicBool::new(false),
+            fetching: Mutex::default(),
+            hearing: tokio::sync::Mutex::new(()),
         });
         core.recover()?;
         Ok(core)
@@ -160,6 +179,18 @@ impl Core {
 
     pub(crate) fn patience(&self) -> Duration {
         self.patience
+    }
+
+    pub fn data(&self) -> &Path {
+        &self.data
+    }
+
+    pub(crate) fn fetching(&self) -> MutexGuard<'_, voice::Fetching> {
+        self.fetching.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn hearing(&self) -> &tokio::sync::Mutex<()> {
+        &self.hearing
     }
 
     pub(crate) fn is_closing(&self) -> bool {
@@ -188,10 +219,10 @@ impl Core {
         let inner = self.lock();
         for member in inner.store.unfinished()? {
             for id in inner.store.open_asks(&member.id)? {
-                let gone = Body::AskDone { id, allowed: false, answers: None, withdrawn: true };
+                let gone = Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false };
                 inner.store.add_event(&member.chat, Some(&member.id), &gone)?;
             }
-            let problem = Some("Штаб перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится".into());
+            let problem = Some("Fugue перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится".into());
             inner.store.add_event(
                 &member.chat,
                 Some(&member.id),
@@ -214,11 +245,13 @@ impl Core {
     // Reading
 
     pub fn state(&self) -> Result<State> {
-        self.lock().state()
+        let voice = self.voice();
+        self.lock().state(voice)
     }
 
     /// Everything a page needs to begin or to catch up, and the channel with all that follows.
     pub fn subscribe(&self, after: Option<i64>) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
+        let voice = self.voice();
         let inner = self.lock();
         let last_seq = inner.store.last_seq()?;
         let live = inner.live.iter().filter(|(_, now)| now.state != MemberState::Idle).map(|(id, now)| Live {
@@ -228,7 +261,7 @@ impl Core {
             text: now.text.clone(),
             tool: now.tool.clone(),
         });
-        let mut first = vec![Push::Snapshot { state: inner.state()?, live: live.collect(), last_seq }];
+        let mut first = vec![Push::Snapshot { state: inner.state(voice)?, live: live.collect(), last_seq }];
         if let Some(after) = after {
             let missed = inner.store.events_after(after, usize::MAX)?;
             first.extend(missed.into_iter().map(|event| Push::Event { event }));
@@ -253,9 +286,9 @@ impl Core {
         if !path.is_dir() {
             bail!("Это не папка");
         }
-        let home = std::env::home_dir().context("no home folder")?;
-        if path == Path::new("/") || path == home || self.data.starts_with(&path) || path.starts_with(&self.data) {
-            bail!("Эту папку целиком агентам отдавать нельзя, выбери папку проекта");
+        // The home folder is as good as any other, if that is where the person works: the page says what it means.
+        if path == Path::new("/") || path.starts_with(&self.data) {
+            bail!("Эту папку проектом сделать нельзя");
         }
         let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let inner = self.lock();
@@ -317,7 +350,12 @@ impl Core {
             change(known);
             if *known != before {
                 known.rev = rev;
-                self.send(Push::Account { account: known.clone() });
+                let known = known.clone();
+                for LimitWindow { key, used, resets_at, .. } in &known.limits {
+                    // Only for the picture of it: nothing depends on whether it was written.
+                    let _ = inner.store.note_spent(&known.id, key, *used, resets_at.as_deref());
+                }
+                self.send(Push::Account { account: known });
             }
         }
     }
@@ -364,13 +402,120 @@ impl Core {
         self.lock().chat(&id)
     }
 
-    pub fn change_chat(&self, id: &str, title: Option<&str>, archived: Option<bool>) -> Result<Chat> {
+    pub fn change_chat(
+        self: &Arc<Self>,
+        id: &str,
+        title: Option<&str>,
+        archived: Option<bool>,
+        deleted: Option<bool>,
+    ) -> Result<Chat> {
         let title = title.map(str::trim).filter(|title| !title.is_empty()).map(crate::tools::title);
-        let inner = self.lock();
-        inner.store.change_chat(id, title.as_deref(), archived)?;
-        let chat = inner.chat(id)?;
-        self.send(Push::Chat { chat: chat.clone() });
+        let chat = {
+            let inner = self.lock();
+            inner.store.change_chat(id, title.as_deref(), archived)?;
+            if let Some(deleted) = deleted {
+                inner.store.throw_away(id, deleted)?;
+            }
+            let chat = inner.chat(id)?;
+            self.send(Push::Chat { chat: chat.clone() });
+            chat
+        };
+        if deleted == Some(true) {
+            let at_work = chat.members.iter().filter(|member| member.state != MemberState::Idle);
+            at_work.for_each(|member| self.order(&member.id, Order::Stop));
+        }
         Ok(chat)
+    }
+
+    /// The person has seen everything up to this event.
+    pub fn saw(&self, chat: &str, seq: i64) -> Result<()> {
+        let inner = self.lock();
+        let before = inner.store.is_unread(chat)?;
+        inner.store.look(chat, seq)?;
+        if before != inner.store.is_unread(chat)? {
+            self.send(Push::Chat { chat: inner.chat(chat)? });
+        }
+        Ok(())
+    }
+
+    pub fn setting(&self, name: &str) -> Option<serde_json::Value> {
+        self.lock().store.settings().ok()?.remove(name)
+    }
+
+    /// Changes what is named and leaves the rest. `null` forgets a setting.
+    pub fn set(&self, changes: &serde_json::Map<String, serde_json::Value>) -> Result<()> {
+        let inner = self.lock();
+        for (name, value) in changes {
+            if name.is_empty() || name.len() > 60 || value.to_string().len() > 20_000 {
+                bail!("Такую настройку не сохранить");
+            }
+            inner.store.set(name, Some(value).filter(|value| !value.is_null()))?;
+        }
+        self.send(Push::Settings { settings: inner.store.settings()? });
+        Ok(())
+    }
+
+    /// For good, and only out of the trash.
+    pub fn erase_chat(&self, id: &str) -> Result<()> {
+        let mut inner = self.lock();
+        if inner.store.chat(id)?.context("Такого чата нет")?.deleted.is_none() {
+            bail!("Сначала убери чат в корзину");
+        }
+        inner.erase(self, id)
+    }
+
+    pub fn empty_trash(&self) -> Result<()> {
+        let mut inner = self.lock();
+        for id in inner.store.trash(None)? {
+            inner.erase(self, &id)?;
+        }
+        Ok(())
+    }
+
+    /// Erases what has been in the trash for long enough, now and then every few hours.
+    pub fn keep_tidy(self: &Arc<Self>) {
+        let core = Arc::downgrade(self);
+        tokio::spawn(async move {
+            while let Some(core) = core.upgrade() {
+                if let Err(problem) = core.tidy() {
+                    eprintln!("the trash was not emptied: {problem:#}");
+                }
+                drop(core);
+                tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+            }
+        });
+    }
+
+    fn tidy(&self) -> Result<()> {
+        let before = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * DAYS_IN_THE_TRASH)).to_string();
+        let mut inner = self.lock();
+        for id in inner.store.trash(Some(&before))? {
+            inner.erase(self, &id)?;
+        }
+        Ok(())
+    }
+
+    /// Titles and everything that was said, without the trash.
+    pub fn find(&self, asked: &str) -> Result<Found> {
+        const MOST: usize = 60;
+        let words = search::words(asked);
+        if words.is_empty() {
+            return Ok(Found { hits: Vec::new(), more: false });
+        }
+        let inner = self.lock();
+        let titles = inner.store.chats()?.into_iter().filter(|chat| chat.deleted.is_none()).filter_map(|chat| {
+            let (text, marks) = search::hit(&chat.title, &words)?;
+            Some(Hit { chat_id: chat.id, seq: None, member_id: None, at: chat.updated, text, marks })
+        });
+        let said = inner.store.find(&words, 3000)?.into_iter().filter_map(|event| {
+            let (text, marks) = search::hit(store::words_of(&event.body)?, &words)?;
+            let ChatEvent { seq, chat_id, member_id, at, .. } = event;
+            Some(Hit { chat_id, seq: Some(seq), member_id, at, text, marks })
+        });
+        let mut hits: Vec<Hit> = titles.collect();
+        let (said, more) = search::thin_out(said, MOST);
+        hits.extend(said);
+        Ok(Found { hits, more })
     }
 
     pub fn say(self: &Arc<Self>, chat: &str, text: &str, to: &[String]) -> Result<i64> {
@@ -382,6 +527,9 @@ impl Core {
         let seq = {
             let inner = self.lock();
             let known = inner.chat(chat)?;
+            if known.deleted_at.is_some() {
+                bail!("Чат в корзине. Верни его, чтобы продолжить");
+            }
             let mut to: Vec<String> = to.to_vec();
             to.dedup();
             if to.is_empty() || !to.iter().all(|id| known.members.iter().any(|member| member.id == *id)) {
@@ -392,12 +540,26 @@ impl Core {
             }
             let event = inner.store.add_event(chat, None, &Body::User { text: text.to_owned(), to })?;
             let seq = event.seq;
+            // Whoever writes has read.
+            inner.store.look(chat, seq)?;
             self.send(Push::Event { event });
             self.send(Push::Chat { chat: inner.chat(chat)? });
             seq
         };
         to.iter().for_each(|id| self.order(id, Order::Wake));
         Ok(seq)
+    }
+
+    /// Where there is nobody to choose from, like in a notice: to those the person has spoken to last.
+    pub fn say_again(self: &Arc<Self>, chat: &str, text: &str) -> Result<i64> {
+        let to: Vec<String> = {
+            let inner = self.lock();
+            let members = inner.chat(chat)?.members;
+            let last = inner.store.last_said(chat)?;
+            let heard = |id: &String| last.is_empty() || last.contains(id);
+            members.into_iter().map(|member| member.id).filter(heard).collect()
+        };
+        self.say(chat, text, &to)
     }
 
     pub fn add_member(&self, chat: &str, new: &NewMember) -> Result<Member> {
@@ -418,10 +580,18 @@ impl Core {
         mode: Option<Mode>,
     ) -> Result<Member> {
         let member = {
-            let inner = self.lock();
+            let mut inner = self.lock();
             let row = inner.store.member(id)?.context("Такого участника нет")?;
             let model = model.unwrap_or(row.model.clone()).filter(|model| !model.is_empty());
-            inner.store.set_settings(id, model.as_deref(), mode.unwrap_or(row.mode))?;
+            let mode = mode.unwrap_or(row.mode);
+            inner.store.set_settings(id, model.as_deref(), mode)?;
+            // The program is told in a moment. Until it says no, it is taken at its word.
+            if let Some(with) = inner.live.get_mut(id).and_then(|now| now.with.as_mut())
+                && with.model == model
+                && row.account.provider.takes_mode(mode)
+            {
+                with.mode = mode;
+            }
             self.send(Push::Chat { chat: inner.chat(&row.chat)? });
             inner.member(&inner.store.member(id)?.context("no member")?)?
         };
@@ -515,6 +685,35 @@ impl Core {
         Some((next.seq, told, member::Settings { model: member.model, mode: member.mode }))
     }
 
+    pub(crate) fn settings(&self, id: &str) -> Option<(Provider, member::Settings)> {
+        let row = self.lock().store.member(id).ok()??;
+        Some((row.account.provider, member::Settings { model: row.model, mode: row.mode }))
+    }
+
+    /// What the program of a member works with. The page shows when that is not yet what the person has chosen.
+    pub(crate) fn works_with(&self, id: &str, settings: Option<&member::Settings>) {
+        let mut inner = self.lock();
+        let now = inner.live.entry(id.to_owned()).or_default();
+        if now.with.as_ref() == settings {
+            return;
+        }
+        now.with = settings.cloned();
+        inner.push_chat_of(self, id);
+    }
+
+    /// The plan is approved and the program goes on. In the mode from before the plan, if that is known.
+    pub(crate) fn leave_plan(&self, id: &str, settings: &member::Settings) {
+        let mut inner = self.lock();
+        inner.live.entry(id.to_owned()).or_default().with = Some(settings.clone());
+        if let Ok(Some(row)) = inner.store.member(id)
+            && row.mode == Mode::Plan
+        {
+            let mode = row.after_plan.filter(|mode| *mode != Mode::Program).unwrap_or(settings.mode);
+            let _ = inner.store.set_settings(id, row.model.as_deref(), mode);
+        }
+        inner.push_chat_of(self, id);
+    }
+
     pub(crate) fn whole_story(&self, id: &str, seq: i64) -> Option<String> {
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
@@ -551,6 +750,7 @@ impl Core {
         if !self.accounts.exists(account) {
             bail!("Такой подписки больше нет");
         }
+        self.accounts.share(account).context("Не удалось взять правила и скиллы основной подписки")?;
         let mut run = program::command(&program);
         if let Some((name, value)) = self.accounts.environment(account) {
             run.env(name, value);
@@ -712,6 +912,23 @@ impl Core {
     pub fn remove_device(&self, id: &str) -> Result<Vec<String>> {
         self.lock().store.remove_device(id)
     }
+
+    /// Where news for this device go. `None`: nowhere.
+    pub fn set_push(&self, device: &str, to: Option<&PushTo>) -> Result<()> {
+        self.lock().store.set_push(device, to)
+    }
+
+    pub fn pushes(&self) -> Result<Vec<(String, PushTo)>> {
+        self.lock().store.pushes()
+    }
+
+    pub fn own(&self, name: &str) -> Result<Option<Vec<u8>>> {
+        self.lock().store.own(name)
+    }
+
+    pub fn keep_own(&self, name: &str, value: &[u8]) -> Result<()> {
+        self.lock().store.keep_own(name, value)
+    }
 }
 
 fn fits(text: &str) -> Result<()> {
@@ -763,19 +980,28 @@ impl Inner {
         self.rev.fetch_add(1, Ordering::Relaxed)
     }
 
-    fn state(&self) -> Result<State> {
+    fn state(&self, voice: voice::Voice) -> Result<State> {
         let chats = self.store.chats()?.into_iter().map(|row| self.chat(&row.id)).collect::<Result<_>>()?;
         Ok(State {
             accounts: self.known.values().cloned().collect(),
             projects: self.store.projects()?,
             chats,
             logins: self.logins.values().map(|task| task.login.clone()).collect(),
+            settings: self.store.settings()?,
+            voice,
         })
     }
 
     fn chat(&self, id: &str) -> Result<Chat> {
         let row = self.store.chat(id)?.context("Такого чата нет")?;
-        let members = self.store.members(id)?.iter().map(|row| self.member(row)).collect::<Result<_>>()?;
+        let members: Vec<Member> = self.store.members(id)?.iter().map(|row| self.member(row)).collect::<Result<_>>()?;
+        let everybody = self.store.everybody(id)?.into_iter();
+        let former = everybody.filter(|row| !members.iter().any(|member| member.id == row.id)).map(|row| Former {
+            provider: row.account.provider,
+            account_name: row.account.shown_name().to_owned(),
+            id: row.id,
+        });
+        let former = former.collect();
         Ok(Chat {
             id: row.id,
             project_id: row.project,
@@ -783,12 +1009,46 @@ impl Inner {
             created_at: row.created,
             updated_at: row.updated,
             archived: row.archived,
+            deleted_at: row.deleted,
             members,
+            former,
+            unread: self.store.is_unread(id)?,
+            outcome: match self.store.outcome(id)? {
+                Some(Body::Turn { status, .. }) => Some(status),
+                _ => None,
+            },
             rev: self.next_rev(),
         })
     }
 
+    fn push_chat_of(&self, core: &Core, member: &str) {
+        if let Ok(Some(row)) = self.store.member(member)
+            && let Ok(chat) = self.chat(&row.chat)
+        {
+            core.send(Push::Chat { chat });
+        }
+    }
+
+    fn erase(&mut self, core: &Core, id: &str) -> Result<()> {
+        for member in self.store.everybody(id)? {
+            if let Some(task) = self.tasks.remove(&member.id) {
+                let _ = task.send(Order::Leave);
+            }
+            self.live.remove(&member.id);
+            self.awake.set(&member.id, false);
+        }
+        self.store.erase_chat(id)?;
+        core.send(Push::ChatGone { id: id.to_owned() });
+        Ok(())
+    }
+
     fn member(&self, row: &MemberRow) -> Result<Member> {
+        let now = self.live.get(&row.id);
+        let state = now.map(|now| now.state).unwrap_or_default();
+        let counts =
+            |with: &member::Settings| with.model == row.model && row.account.provider.counts_now(with.mode, row.mode);
+        let later =
+            state != MemberState::Idle && now.and_then(|now| now.with.as_ref()).is_some_and(|with| !counts(with));
         Ok(Member {
             id: row.id.clone(),
             chat_id: row.chat.clone(),
@@ -797,8 +1057,9 @@ impl Inner {
             account_name: row.account.shown_name().to_owned(),
             model: row.model.clone(),
             mode: row.mode,
-            state: self.live.get(&row.id).map(|now| now.state).unwrap_or_default(),
+            state,
             queued: self.store.queue(row)?.len(),
+            later,
         })
     }
 

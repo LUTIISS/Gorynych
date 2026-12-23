@@ -1,0 +1,234 @@
+//! The way in from outside, for a phone. A program of ours (`helpers/tunnel`) keeps a public address and hands over what
+//! comes to it through a socket in the data folder. The Mac opens no port, and the relay on the way cannot read
+//! anything: what it carries is sealed on the phone and opened here. Who may come in is decided by `guard.rs`.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail};
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::net::UnixListener;
+use tokio::process::Command;
+use tokio::sync::oneshot;
+use tokio::task::AbortHandle;
+
+use crate::face::Place;
+use crate::{Door, News, Server, router};
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum Outside {
+    /// This build has nothing to open the way with.
+    #[default]
+    Missing,
+    Off,
+    Starting,
+    /// The person has to sign in at this address, once in half a year.
+    SignIn {
+        url: String,
+    },
+    /// In the network of a company somebody has to let the Mac in.
+    Approve {
+        url: String,
+    },
+    /// Signed in, and has to allow a public address, once.
+    Allow {
+        url: String,
+    },
+    /// The address is known and does not work yet. The first time it takes minutes.
+    Opening {
+        address: String,
+    },
+    Open {
+        address: String,
+    },
+    Broken {
+        problem: String,
+    },
+}
+
+impl Outside {
+    fn address(&self) -> Option<&str> {
+        match self {
+            Self::Opening { address } | Self::Open { address } => Some(address),
+            _ => None,
+        }
+    }
+}
+
+/// What to do with the place in the network when the way is closed.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    /// The address stays, and the way opens there again.
+    Keep,
+    Forget,
+}
+
+#[derive(Default)]
+pub struct Way {
+    now: Mutex<Outside>,
+    /// Ends the program that keeps the address.
+    stop: Mutex<Option<oneshot::Sender<End>>>,
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+const HELPER: &str = "fugue-tunnel";
+/// Its presence says that the way is to be open.
+const ON: &str = "on";
+
+impl Server {
+    pub fn outside(&self) -> Outside {
+        locked(&self.way.now).clone()
+    }
+
+    fn tell_outside(&self, now: Outside) {
+        if let Some(address) = now.address() {
+            // Kept when the way breaks: keys and cookies belong to this name, and it comes back.
+            *self.place.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Place::of(address).map(Arc::new);
+        }
+        *locked(&self.way.now) = now.clone();
+        self.tell(News::Outside { outside: now });
+    }
+
+    fn outside_folder(&self) -> PathBuf {
+        self.core.data().join("outside")
+    }
+
+    /// As the person has left it.
+    pub fn open_outside_again(self: &Arc<Self>) {
+        let is_wanted = self.outside_folder().join(ON).exists();
+        *locked(&self.way.now) = if fugue_core::helper(HELPER).is_some() { Outside::Off } else { Outside::Missing };
+        if is_wanted && let Err(problem) = self.open_outside() {
+            self.tell_outside(Outside::Broken { problem: format!("{problem:#}") });
+        }
+    }
+
+    pub fn open_outside(self: &Arc<Self>) -> Result<()> {
+        let helper = fugue_core::helper(HELPER).context("В этой сборке нет доступа снаружи")?;
+        let mut stop = locked(&self.way.stop);
+        if stop.as_ref().is_some_and(|stop| !stop.is_closed()) {
+            return Ok(());
+        }
+        let folder = self.outside_folder();
+        std::fs::create_dir_all(&folder)?;
+        // Here lie the keys of the Mac in that network.
+        std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+        std::fs::write(folder.join(ON), "")?;
+        let (tell, told) = oneshot::channel();
+        *stop = Some(tell);
+        drop(stop);
+        self.tell_outside(Outside::Starting);
+        tokio::spawn(keep_open(self.clone(), helper, folder, told));
+        Ok(())
+    }
+
+    /// `forget`: also gives the address back. The next one will be another, and no phone will know it.
+    pub fn close_outside(&self, forget: bool) -> Result<()> {
+        if self.outside() == Outside::Missing {
+            bail!("В этой сборке нет доступа снаружи");
+        }
+        let folder = self.outside_folder();
+        let _ = std::fs::remove_file(folder.join(ON));
+        let stop = locked(&self.way.stop).take();
+        let end = if forget { End::Forget } else { End::Keep };
+        let is_told = stop.is_some_and(|stop| stop.send(end).is_ok());
+        if forget && !is_told && folder.exists() {
+            std::fs::remove_dir_all(&folder)?;
+        }
+        self.tell_outside(Outside::Off);
+        Ok(())
+    }
+}
+
+async fn keep_open(server: Arc<Server>, helper: PathBuf, folder: PathBuf, mut stop: oneshot::Receiver<End>) {
+    const LONGEST: Duration = Duration::from_secs(60);
+    let mut wait = Duration::from_secs(2);
+    loop {
+        let began = Instant::now();
+        let problem = match run(&server, &helper, &folder, &mut stop).await {
+            Ok(None) => return,
+            Ok(Some(problem)) => problem,
+            Err(problem) => format!("{problem:#}"),
+        };
+        server.tell_outside(Outside::Broken { problem });
+        if began.elapsed() > 10 * LONGEST {
+            wait = Duration::from_secs(2);
+        }
+        tokio::select! {
+            () = tokio::time::sleep(wait) => {}
+            _ = &mut stop => return,
+        }
+        wait = (2 * wait).min(LONGEST);
+    }
+}
+
+/// Nobody comes through the door any more when this is gone.
+struct Guests(AbortHandle);
+
+impl Drop for Guests {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// `None` when it was told to stop, otherwise what went wrong.
+async fn run(
+    server: &Arc<Server>,
+    helper: &Path,
+    folder: &Path,
+    stop: &mut oneshot::Receiver<End>,
+) -> Result<Option<String>> {
+    let door = folder.join("door");
+    let _ = std::fs::remove_file(&door);
+    let listener = UnixListener::bind(&door).context("no door for the outside")?;
+    let guests = tokio::spawn(axum::serve(listener, router(server.clone(), Door::Outside)).into_future());
+    let _guests = Guests(guests.abort_handle());
+    let mut child = Command::new(helper)
+        .arg(folder.join("node"))
+        .arg(&door)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .context("Не запустилась программа, которая держит адрес")?;
+    let mut lines = BufReader::new(child.stdout.take().context("no output")?).lines();
+    let mut last = String::new();
+    loop {
+        tokio::select! {
+            line = lines.next_line() => match line {
+                Ok(Some(line)) => {
+                    let Ok(now) = serde_json::from_str::<Outside>(&line) else { continue };
+                    if let Outside::Broken { problem } = &now {
+                        last.clone_from(problem);
+                    }
+                    server.tell_outside(now);
+                }
+                _ => {
+                    let ended = if last.is_empty() { "Программа, которая держит адрес, закрылась".into() } else { last };
+                    return Ok(Some(ended));
+                }
+            },
+            end = &mut *stop => {
+                let mut input = child.stdin.take();
+                if end == Ok(End::Forget) && let Some(input) = &mut input {
+                    let _ = input.write_all(b"forget\n").await;
+                }
+                // It ends when nobody speaks to it.
+                drop(input);
+                let _ = tokio::time::timeout(Duration::from_secs(12), child.wait()).await;
+                if end == Ok(End::Forget) {
+                    let _ = child.kill().await;
+                    std::fs::remove_dir_all(folder)?;
+                }
+                return Ok(None);
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::agent::{Io, Launch, Out, Protocol};
 use crate::model::{Answers, Mode, TurnStatus};
+use crate::risk::Need;
 use crate::tools;
 
 pub struct Antigravity {
@@ -33,6 +34,7 @@ enum Request {
     Hello,
     Open,
     Mode,
+    ModeNow,
     Model,
     Turn,
 }
@@ -41,8 +43,19 @@ pub fn hello() -> Value {
     json!({
         "protocolVersion": 1,
         "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-        "clientInfo": { "name": "shtab", "version": env!("CARGO_PKG_VERSION") }
+        "clientInfo": { "name": "fugue", "version": env!("CARGO_PKG_VERSION") }
     })
+}
+
+/// `None` leaves it to the settings of the program.
+fn name_of(mode: Mode) -> Option<&'static str> {
+    match mode {
+        Mode::Program => None,
+        Mode::Ask => Some("default"),
+        Mode::Edits => Some("accept-edits"),
+        Mode::Auto | Mode::Full => Some("auto"),
+        Mode::Plan => Some("plan"),
+    }
 }
 
 impl Antigravity {
@@ -78,13 +91,7 @@ impl Antigravity {
 
     fn opened(&mut self, session: String, io: &mut Io) {
         io.out.push(Out::Session(session.clone()));
-        let mode = match self.mode {
-            Mode::Program => None,
-            Mode::Ask => Some("default"),
-            Mode::Edits => Some("accept-edits"),
-            Mode::Auto => Some("auto"),
-            Mode::Plan => Some("plan"),
-        };
+        let mode = name_of(self.mode);
         if let Some(model) = self.model.clone() {
             self.call("session/set_model", json!({ "sessionId": session, "modelId": model }), Request::Model, io);
         }
@@ -149,13 +156,22 @@ impl Antigravity {
             }
             (Request::Hello | Request::Open, Some(said)) => io.out.push(Out::Gone(Some(said.to_owned()))),
             (Request::Mode, None) => self.begin(io),
+            // It asks about everything then, and the core answers.
+            (request @ (Request::Mode | Request::ModeNow), Some(_)) if self.mode == Mode::Auto => {
+                self.mode = Mode::Ask;
+                let params = json!({ "sessionId": self.session, "modeId": name_of(self.mode) });
+                self.call("session/set_mode", params, request, io);
+            }
             (Request::Mode, Some(said)) => {
                 io.out.push(Out::Gone(Some(format!("Antigravity не принял выбранный режим. {said}"))));
             }
             (Request::Model, Some(said)) => {
                 io.out.push(Out::Note(format!("Antigravity не принял выбранную модель и отвечает своей. {said}")));
             }
-            (Request::Model, None) => {}
+            (Request::ModeNow, Some(said)) => {
+                io.out.push(Out::ModeRefused(format!("Antigravity не принял этот режим. {said}")));
+            }
+            (Request::Model | Request::ModeNow, None) => {}
             (Request::Turn, Some(said)) => {
                 self.end_text(io);
                 let more = message["error"]["data"].as_str().or(message["error"]["data"]["message"].as_str());
@@ -226,7 +242,20 @@ impl Antigravity {
         let detail = detail.unwrap_or_else(|| serde_json::to_string_pretty(&call["rawInput"]).unwrap_or_default());
         let id = message["id"].to_string();
         self.asks.insert(id.clone(), (message["id"].clone(), message["params"]["options"].clone()));
-        io.out.push(Out::Ask { id, tool, title, detail, questions: None });
+        io.out.push(Out::Ask { id, tool, title, detail, questions: None, need: need(call) });
+    }
+}
+
+fn need(call: &Value) -> Need {
+    let command = call["rawInput"]["CommandLine"].as_str();
+    match (call["kind"].as_str(), command) {
+        (_, Some(command)) => Need::Command(command.to_owned(), None),
+        (Some("edit"), None) => {
+            let places = call["locations"].as_array().into_iter().flatten().filter_map(|place| place["path"].as_str());
+            Need::Edit(places.map(str::to_owned).collect())
+        }
+        (Some("read" | "search" | "fetch" | "think"), None) => Need::Look,
+        _ => Need::Other,
     }
 }
 
@@ -267,6 +296,14 @@ impl Protocol for Antigravity {
         };
         let params = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": text }] });
         self.call("session/prompt", params, Request::Turn, io);
+    }
+
+    fn mode(&mut self, mode: Mode, io: &mut Io) {
+        self.mode = mode;
+        // Not open yet: it opens with the new one.
+        let Some(session) = self.session.clone().filter(|_| self.ready) else { return };
+        let params = json!({ "sessionId": session, "modeId": name_of(mode) });
+        self.call("session/set_mode", params, Request::ModeNow, io);
     }
 
     fn stop(&mut self, io: &mut Io) {

@@ -1,0 +1,347 @@
+//! What is worth telling somebody who is not looking: an agent needs an answer, or everybody in a chat has finished.
+//! Only decides and finds the words; showing is `notices.rs`.
+
+use std::collections::HashMap;
+
+use fugue_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus};
+use serde_json::{Map, Value};
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct News {
+    /// Later news of the same name take the place of the earlier.
+    pub name: String,
+    pub chat: String,
+    pub title: String,
+    pub who: String,
+    pub text: String,
+    pub can: Can,
+}
+
+/// What the person can do without opening the chat.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Can {
+    /// Nothing: there is something to read or to choose.
+    Open,
+    Allow,
+    Reply,
+}
+
+#[derive(PartialEq, Debug)]
+pub enum Word {
+    Tell(News),
+    /// It is over, or somebody has seen it.
+    Take(String),
+    /// How many chats have something for the person.
+    Count(usize),
+    /// Somebody begins to work, so there will be news.
+    Begins,
+}
+
+/// The setting of the page. Without it everything is told.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+enum Wanted {
+    #[default]
+    All,
+    Asks,
+    Nothing,
+}
+
+impl Wanted {
+    fn of(settings: &Map<String, Value>) -> Self {
+        match settings.get("notices").and_then(Value::as_str) {
+            Some("asks") => Self::Asks,
+            Some("none") => Self::Nothing,
+            _ => Self::All,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Watch {
+    chats: HashMap<String, Chat>,
+    /// The last words of each chat.
+    said: HashMap<String, String>,
+    /// Who has ended since the chat was quiet, and what went wrong.
+    ended: HashMap<String, Vec<(String, TurnStatus, Option<String>)>>,
+    wanted: Wanted,
+    count: usize,
+}
+
+impl Watch {
+    pub fn hear(&mut self, push: &Push) -> Vec<Word> {
+        let mut words = Vec::new();
+        match push {
+            Push::Snapshot { state, .. } => {
+                self.chats = state.chats.iter().map(|chat| (chat.id.clone(), chat.clone())).collect();
+                self.wanted = Wanted::of(&state.settings);
+            }
+            Push::Settings { settings } => self.wanted = Wanted::of(settings),
+            Push::Event { event } => self.event(event, &mut words),
+            Push::Chat { chat } => {
+                if !chat.unread {
+                    words.push(Word::Take(done(&chat.id)));
+                }
+                self.chats.insert(chat.id.clone(), chat.clone());
+                if chat.members.iter().all(is_free) {
+                    let ended = self.ended.remove(&chat.id).unwrap_or_default();
+                    words.extend(self.finished(chat, &ended).map(Word::Tell));
+                }
+            }
+            Push::ChatGone { id } => {
+                self.chats.remove(id);
+                words.push(Word::Take(done(id)));
+            }
+            _ => {}
+        }
+        let count = self.chats.values().filter(|chat| wants_somebody(chat)).count();
+        if count != self.count {
+            self.count = count;
+            words.push(Word::Count(count));
+        }
+        words
+    }
+
+    fn event(&mut self, event: &ChatEvent, words: &mut Vec<Word>) {
+        let chat = &event.chat_id;
+        match &event.body {
+            Body::User { .. } => words.push(Word::Begins),
+            Body::Answer { text } => _ = self.said.insert(chat.clone(), text.clone()),
+            Body::Turn { status, problem } => {
+                let member = event.member_id.clone().unwrap_or_default();
+                self.ended.entry(chat.clone()).or_default().push((member, *status, problem.clone()));
+            }
+            Body::AskDone { id, .. } => words.push(Word::Take(asked(id))),
+            Body::Ask { id, title, detail, questions, tool } if self.wanted != Wanted::Nothing => {
+                let Some(chat) = self.chats.get(chat) else { return };
+                let member = chat.members.iter().find(|member| Some(&member.id) == event.member_id.as_ref());
+                // Whoever does not wait has been given the answer by the mode already.
+                let Some(member) = member.filter(|member| member.state == MemberState::Waiting) else { return };
+                let who = name_of(member, chat);
+                let question = questions.iter().flatten().next();
+                let (who, text, can) = match question {
+                    Some(question) => (format!("{who} спрашивает"), question.question.clone(), Can::Open),
+                    None if tool == "План" => (format!("{who}: план готов"), short(detail), Can::Open),
+                    None => (format!("{who} просит разрешение"), title.clone(), Can::Allow),
+                };
+                words.push(Word::Tell(News {
+                    name: asked(id),
+                    chat: chat.id.clone(),
+                    title: chat.title.clone(),
+                    who,
+                    text,
+                    can,
+                }));
+            }
+            _ => {}
+        }
+    }
+
+    fn finished(&self, chat: &Chat, ended: &[(String, TurnStatus, Option<String>)]) -> Option<News> {
+        // What the person has stopped is no news.
+        let ended: Vec<_> = ended.iter().filter(|(_, status, _)| *status != TurnStatus::Stopped).collect();
+        if self.wanted != Wanted::All || ended.is_empty() || !chat.unread || chat.deleted_at.is_some() {
+            return None;
+        }
+        let mut names: Vec<String> = Vec::new();
+        for (id, ..) in &ended {
+            let name = chat.members.iter().find(|member| member.id == *id).map(|member| name_of(member, chat));
+            names.extend(name.filter(|name| !names.contains(name)));
+        }
+        let failed = ended.iter().find(|(_, status, _)| *status == TurnStatus::Failed);
+        let (who, text) = match (failed, names.as_slice()) {
+            (Some((id, _, problem)), _) => {
+                let who = chat.members.iter().find(|member| member.id == *id).map(|member| name_of(member, chat));
+                (format!("{}: не получилось", who.unwrap_or_default()), problem.clone().unwrap_or_default())
+            }
+            (None, [one]) => (format!("{one} закончил"), short(self.said.get(&chat.id).map_or("", String::as_str))),
+            (None, _) => ("Все закончили".into(), names.join(", ")),
+        };
+        let (name, title) = (done(&chat.id), chat.title.clone());
+        Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply })
+    }
+}
+
+fn done(chat: &str) -> String {
+    format!("done:{chat}")
+}
+
+pub const ASK: &str = "ask:";
+
+fn asked(ask: &str) -> String {
+    format!("{ASK}{ask}")
+}
+
+fn is_free(member: &Member) -> bool {
+    member.state == MemberState::Idle && member.queued == 0
+}
+
+fn wants_somebody(chat: &Chat) -> bool {
+    let is_waiting = chat.members.iter().any(|member| member.state == MemberState::Waiting);
+    !chat.archived && chat.deleted_at.is_none() && (chat.unread || is_waiting)
+}
+
+/// The name of the account only where it tells two of a kind apart.
+fn name_of(member: &Member, chat: &Chat) -> String {
+    let title = member.provider.title();
+    let is_alone = chat.members.iter().filter(|other| other.provider == member.provider).count() < 2;
+    if is_alone { title.to_owned() } else { format!("{title} ({})", member.account_name) }
+}
+
+/// The beginning of a text, without its marks.
+fn short(text: &str) -> String {
+    const LONGEST: usize = 180;
+    let lines = text.lines().map(|line| line.trim_start_matches(['#', '>', ' ', '-', '*']).trim());
+    let plain: String = lines.filter(|line| !line.is_empty() && !line.starts_with("```")).collect::<Vec<_>>().join(" ");
+    let plain = plain.replace("**", "").replace('`', "");
+    if plain.chars().count() <= LONGEST {
+        return plain;
+    }
+    let cut: String = plain.chars().take(LONGEST).collect();
+    let whole = cut.rsplit_once(' ').map_or(cut.as_str(), |(whole, _)| whole);
+    format!("{}…", whole.trim_end_matches([',', '.', ':', ';']))
+}
+
+#[cfg(test)]
+mod tests {
+    use fugue_core::model::{Mode, Question};
+    use fugue_core::provider::Provider;
+
+    use super::*;
+
+    const DONE: TurnStatus = TurnStatus::Done;
+
+    fn chat(states: &[MemberState], unread: bool) -> Chat {
+        let member = |(place, state): (usize, &MemberState)| Member {
+            id: format!("m{place}"),
+            chat_id: "c".into(),
+            account_id: "claude/own".into(),
+            provider: Provider::Claude,
+            account_name: ["личный", "рабочий"][place].into(),
+            model: None,
+            mode: Mode::Program,
+            state: *state,
+            queued: 0,
+            later: false,
+        };
+        Chat {
+            id: "c".into(),
+            project_id: "p".into(),
+            title: "Сайт".into(),
+            created_at: String::new(),
+            updated_at: String::new(),
+            archived: false,
+            deleted_at: None,
+            members: states.iter().enumerate().map(member).collect(),
+            former: Vec::new(),
+            unread,
+            outcome: None,
+            rev: 0,
+        }
+    }
+
+    fn now(states: &[MemberState], unread: bool) -> Push {
+        Push::Chat { chat: chat(states, unread) }
+    }
+
+    fn event(member: &str, body: Body) -> Push {
+        let member_id = Some(member.to_owned());
+        Push::Event { event: ChatEvent { seq: 1, chat_id: "c".into(), member_id, at: String::new(), body } }
+    }
+
+    fn ask(member: &str, questions: Option<Vec<Question>>) -> Push {
+        let (id, tool) = (format!("{member}:1"), "Команда".into());
+        event(member, Body::Ask { id, tool, title: "git push".into(), detail: String::new(), questions })
+    }
+
+    fn turn(member: &str, status: TurnStatus, problem: Option<&str>) -> Push {
+        event(member, Body::Turn { status, problem: problem.map(str::to_owned) })
+    }
+
+    /// Everything that is told while these come in.
+    fn told(watch: &mut Watch, pushes: &[Push]) -> Vec<News> {
+        let words = pushes.iter().flat_map(|push| watch.hear(push));
+        words.filter_map(|word| if let Word::Tell(news) = word { Some(news) } else { None }).collect()
+    }
+
+    use MemberState::{Idle, Waiting, Working};
+
+    #[test]
+    fn an_answer_is_told_when_the_whole_chat_is_quiet() {
+        let mut watch = Watch::default();
+        let said = event(
+            "m0",
+            Body::Answer {
+                text: "## Готово\n\nПочинил `вход`, **тесты** зелёные.".into()
+            },
+        );
+        let one = [now(&[Working], false), said, turn("m0", DONE, None), now(&[Idle], true)];
+        let news = told(&mut watch, &one).remove(0);
+        assert_eq!((news.title.as_str(), news.who.as_str()), ("Сайт", "Claude закончил"));
+        assert_eq!((news.text.as_str(), news.can), ("Готово Починил вход, тесты зелёные.", Can::Reply));
+        let first = [turn("m0", DONE, None), now(&[Idle, Working], true)];
+        assert_eq!(told(&mut watch, &first), [], "the other one still works");
+        let news = told(&mut watch, &[turn("m1", DONE, None), now(&[Idle, Idle], true)]).remove(0);
+        assert_eq!((news.who.as_str(), news.text.as_str()), ("Все закончили", "Claude (личный), Claude (рабочий)"));
+        assert_eq!(told(&mut watch, &[now(&[Idle, Idle], true)]), [], "once");
+    }
+
+    #[test]
+    fn a_failure_is_told_and_what_the_person_has_stopped_or_seen_is_not() {
+        let mut watch = Watch::default();
+        let failed = [turn("m0", TurnStatus::Failed, Some("Лимит исчерпан")), now(&[Idle], true)];
+        let news = told(&mut watch, &failed).remove(0);
+        assert_eq!((news.who.as_str(), news.text.as_str()), ("Claude: не получилось", "Лимит исчерпан"));
+        assert_eq!(told(&mut watch, &[turn("m0", TurnStatus::Stopped, None), now(&[Idle], true)]), []);
+        assert_eq!(told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], false)]), [], "it was read at once");
+    }
+
+    #[test]
+    fn who_waits_for_the_person_says_so_and_who_was_answered_by_the_mode_does_not() {
+        let mut watch = Watch::default();
+        assert_eq!(told(&mut watch, &[now(&[Working], false), ask("m0", None)]), []);
+        let news = told(&mut watch, &[now(&[Waiting], false), ask("m0", None)]).remove(0);
+        assert_eq!((news.name.as_str(), news.can), ("ask:m0:1", Can::Allow));
+        assert_eq!((news.who.as_str(), news.text.as_str()), ("Claude просит разрешение", "git push"));
+        let question =
+            Question {
+                id: "q".into(), question: "Какой цвет?".into(), header: None, many: false, options: Vec::new()
+            };
+        let news = told(&mut watch, &[ask("m0", Some(vec![question]))]).remove(0);
+        assert_eq!((news.text.as_str(), news.can), ("Какой цвет?", Can::Open));
+        let done = Body::AskDone { id: "m0:1".into(), allowed: true, answers: None, withdrawn: false, auto: false };
+        assert_eq!(watch.hear(&event("m0", done)), [Word::Take("ask:m0:1".into())]);
+    }
+
+    #[test]
+    fn the_number_is_of_chats_that_want_somebody() {
+        let mut watch = Watch::default();
+        let mut count = |chat: Chat| {
+            let words = watch.hear(&Push::Chat { chat });
+            words.into_iter().find_map(|word| if let Word::Count(count) = word { Some(count) } else { None })
+        };
+        assert_eq!(count(chat(&[Waiting], false)), Some(1));
+        assert_eq!(count(chat(&[Idle], true)), None, "it is still one");
+        assert_eq!(count(Chat { id: "other".into(), ..chat(&[Idle], true) }), Some(2));
+        assert_eq!(count(Chat { archived: true, ..chat(&[Idle], true) }), Some(1));
+        assert_eq!(count(Chat { id: "other".into(), ..chat(&[Idle], false) }), Some(0));
+    }
+
+    #[test]
+    fn the_person_can_have_less_of_it() {
+        let quiet = |value: &str| {
+            let settings = serde_json::json!({ "notices": value }).as_object().unwrap().clone();
+            let mut watch = Watch::default();
+            watch.hear(&Push::Settings { settings });
+            let asks = told(&mut watch, &[now(&[Waiting], false), ask("m0", None)]).len();
+            let ends = told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], true)]).len();
+            (asks, ends)
+        };
+        assert_eq!([quiet("all"), quiet("asks"), quiet("none")], [(1, 1), (1, 0), (0, 0)]);
+    }
+
+    #[test]
+    fn a_long_text_ends_at_a_word() {
+        let text = short(&"слово ".repeat(60));
+        assert!(text.ends_with("слово…") && text.chars().count() < 185, "{text}");
+    }
+}

@@ -5,7 +5,7 @@ fn main() {
     println!("cargo::rerun-if-changed=../../web/dist");
     if !page.join("index.html").exists() {
         std::fs::create_dir_all(page).expect("web/dist cannot be made");
-        let words = "<!doctype html><meta charset=\"utf-8\"><title>Штаб</title><p>Страница ещё не собрана: pnpm build в папке web";
+        let words = "<!doctype html><meta charset=\"utf-8\"><title>Fugue</title><p>Страница ещё не собрана: pnpm build в папке web";
         std::fs::write(page.join("index.html"), words).expect("web/dist cannot be written");
     }
 }
