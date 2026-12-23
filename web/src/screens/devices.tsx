@@ -84,7 +84,7 @@ function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGon
         </p>
         <p className="text-small text-muted-foreground tabular-nums">
           {device.current ? text.devices.seenNow : text.devices.seen(ago(device.seenAt, now))}
-          <span className="max-sm:hidden">. {text.devices.since(day(device.createdAt, now))}</span>
+          <span className="ms-3 max-sm:hidden">{text.devices.since(day(device.createdAt, now))}</span>
         </p>
       </div>
       <Button

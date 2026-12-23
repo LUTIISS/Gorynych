@@ -264,7 +264,8 @@ export function world() {
     devices: [
       device("mac", "Mac", { createdAt: earlier(20 * DAY) }),
       device("iphone", "iPhone", { createdAt: earlier(19 * DAY), seenAt: earlier(7 * MINUTE) }),
-      device("ipad", "iPad на кухне", { createdAt: earlier(4 * DAY), seenAt: earlier(28 * HOUR) }),
+      // A whole day, so that it is yesterday at any hour, also right after midnight.
+      device("ipad", "iPad на кухне", { createdAt: earlier(4 * DAY), seenAt: earlier(DAY) }),
     ],
     folders,
   };
