@@ -1,0 +1,22 @@
+# Working on Штаб
+
+Read `README.md` first: it has the parts, the commands and the decisions.
+
+- **The contract** is `docs/api.md` with `web/src/api/types.ts` and `crates/core/src/model.rs`. Change all three together.
+- **A protocol only translates.** `claude.rs`, `codex.rs` and `antigravity.rs` turn messages into `Out` and orders into
+  messages; waiting, writing and ending is `agent.rs`. What a program really says is recorded first and then written
+  into a test. Never guess a shape.
+- **Everything that is stored is pushed under the same lock** (`core.rs`), or a page can miss it.
+- **Tests never spend anybody's limits.** `crates/stand-in` plays all three programs and does what the last line of a
+  message says. A try with the real ones uses the cheapest models, a temporary folder and `SHTAB_DATA`.
+- **A login never leaves its program**: do not read, copy or log it. Close `claude` by ending its input and give it
+  time, a kill can lose the login it is just renewing.
+- **What agents write is foreign text.** It is never HTML, never a command, and never passes for the person's words.
+- **Texts for the person** are Russian, plain, addressed as "ты", without emoji and arrows. Code, comments and test names
+  are English. A test is named by a sentence about what the person gets.
+- **Nothing opens by itself on the Mac**: no browser, no window. The app is tried with `--check`, which shows nothing.
+- **The page has no way into the app** (`apps/mac`): no messages, no functions. Agents write what is shown there.
+- **A new permission of macOS needs its words in `packaging/macos/Info.plist`**, also when only a command of an agent asks
+  for it. Without them macOS ends the command.
+- **A change comes with its test.** Break the code once to see the test fail: one that cannot fail protects nothing.
+- Build with `CARGO_TARGET_DIR=~/Library/Caches/shtab-build`; the folder grows, delete it after big work.

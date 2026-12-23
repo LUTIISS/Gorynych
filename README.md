@@ -1,0 +1,82 @@
+# Штаб
+
+One window to talk to the agents of all your subscriptions at once: Claude Code, Codex and Antigravity, on your own Mac.
+The name is a working one.
+
+A chat belongs to a project folder and has members. A member is one subscription with a conversation of its own, and
+it stays on that subscription for good. All members answer at the same time and work in the same folder, and each is
+told what the others said.
+
+## Install
+
+Take `Shtab-macOS.zip` from [Releases](https://github.com/LUTIISS/Shtab/releases) (Apple silicon, macOS 14 or newer),
+unpack it, move `Shtab` to Applications, and run once in Terminal, because Apple does not know the signature:
+
+```sh
+xattr -cr /Applications/Shtab.app
+```
+
+The app uses the programs that are installed, `claude`, `codex` and `agy`, and the subscriptions they are signed in to.
+Any of them may be missing. Closing the window leaves the agents at work: the icon in the menu bar brings it back.
+
+The data is in `~/Library/Application Support/Shtab`: the chats, and a folder with the login of every subscription that
+was added in the app.
+
+## Parts
+
+| Where | What |
+| --- | --- |
+| `crates/core` | Subscriptions, chats, the three programs behind them, the store |
+| `crates/stand-in` | One program that plays `claude`, `codex` and `agy` in tests |
+| `apps/server` | The service: requests, live stream, the guard, the page inside the program |
+| `apps/mac` | The app: the service, a window for its page, an icon in the menu bar |
+| `web` | The page: React, built into the service |
+| `packaging/macos` | The bundle, its icon and its signature |
+| `docs/api.md` | The contract between the service and the page |
+
+## Build
+
+```sh
+packaging/macos/bundle.sh   # dist/Shtab.app and dist/Shtab-macOS.zip
+scripts/build.sh            # dist/shtab, the service without a window, for work on the page
+dist/shtab serve            # http://shtab.localhost:8800, reachable from this Mac only
+dist/shtab link             # a link that connects one browser, once, for 5 minutes
+```
+
+A release is a tag `vX.Y.Z` of the version in `Cargo.toml` with `Shtab-macOS.zip` attached. The zip is made on a Mac that
+has the certificate (`packaging/macos/certificate.sh`), so that macOS keeps the permissions from version to version.
+
+## Test
+
+```sh
+cargo test --workspace      # the core, the service and the app, with programs that only pretend
+cd web && pnpm test && pnpm e2e   # the page with a pretend core, in Chrome and on the engine of an iPhone
+pnpm whole                  # the real page with the real service
+```
+
+Nobody's limits are spent. GitHub runs the same after every push. `bundle.sh` opens the page of the built app in a window
+that nobody sees, and stops when it does not work.
+
+Build with `CARGO_TARGET_DIR=~/Library/Caches/shtab-build`.
+
+## Decisions
+
+- **The programs are the official ones, in their modes for other programs.** `claude -p` with stream-json,
+  `codex app-server`, `agy acp`. The chat is drawn by us, not by a terminal: a terminal is no use on a phone.
+- **An account is a folder** (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Signing in is done by the program itself;
+  a link and a code pass through the page. Antigravity has one account: its login goes with the home folder.
+- **No login is ever read.** Limits, plans and models come from the programs on request and cost nothing.
+- **Members are not kept out of each other's way.** They share the folder, as programs in two terminals do. They are
+  told to read a file again before they change it.
+- **The window is a browser window.** The app shows the same page a phone will get, so there is one interface. The page has
+  no way into the app, because agents write what is shown on it.
+- **The core listens on the Mac itself only.** Other devices will come through a connection that the Mac opens. Browsers
+  here use `shtab.localhost` and not `localhost`, whose cookies go to every other local server as well.
+- **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
+- **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
+  From outside the person shows a face as well (`apps/server/src/face.rs`).
+
+## Not there yet
+
+- The link for a phone: the service is ready for it, the connection and the page for the face are not.
+- Helpers that start other agents, and the board with tasks.
