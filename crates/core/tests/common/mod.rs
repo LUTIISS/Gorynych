@@ -1,0 +1,115 @@
+//! A desk for tests: a core of its own in a temporary folder, with programs that only pretend.
+
+// Every test file is a program of its own and uses only a part of the desk.
+#![allow(dead_code)]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use shtab_core::model::*;
+use shtab_core::{Core, Paths};
+use tokio::sync::broadcast::Receiver;
+
+pub struct Desk {
+    pub core: Arc<Core>,
+    pub project: String,
+    pub folder: PathBuf,
+    pub data: PathBuf,
+    heard: Receiver<Arc<Push>>,
+    _dir: tempfile::TempDir,
+}
+
+pub const PATIENCE: Duration = Duration::from_secs(15);
+
+impl Desk {
+    pub async fn new() -> Self {
+        Self::with_patience(Duration::from_secs(600)).await
+    }
+
+    pub async fn with_patience(patience: Duration) -> Self {
+        shtab_stand_in::install();
+        let dir = tempfile::tempdir().unwrap();
+        // Folders of people have names like this one.
+        let folder = dir.path().canonicalize().unwrap().join("Мой проект");
+        std::fs::create_dir(&folder).unwrap();
+        let data = dir.path().join("data");
+        let core = Core::open_with(&Paths { data: data.clone() }, patience).unwrap();
+        let data = data.canonicalize().unwrap();
+        let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
+        let heard = core.subscribe(None).unwrap().1;
+        Self { core, project, folder, data, heard, _dir: dir }
+    }
+
+    /// The core dies without a word, and a new one starts on the same data.
+    pub fn restart(&mut self) {
+        self.core = Core::open(&Paths { data: self.data.clone() }).unwrap();
+        self.heard = self.core.subscribe(None).unwrap().1;
+    }
+
+    pub fn chat(&self, accounts: &[&str]) -> Chat {
+        let members: Vec<NewMember> = accounts.iter().map(|id| member(id)).collect();
+        self.core.create_chat(&self.project, &members, None).unwrap()
+    }
+
+    pub fn say(&self, chat: &Chat, text: &str) -> i64 {
+        let everyone: Vec<String> = chat.members.iter().map(|member| member.id.clone()).collect();
+        self.core.say(&chat.id, text, &everyone).unwrap()
+    }
+
+    pub async fn until<T>(&mut self, what: &str, mut found: impl FnMut(&Push) -> Option<T>) -> T {
+        let wait = async {
+            loop {
+                let push = self.heard.recv().await.expect("the core is gone");
+                if let Some(found) = found(&push) {
+                    return found;
+                }
+            }
+        };
+        tokio::time::timeout(PATIENCE, wait).await.unwrap_or_else(|_| panic!("waited too long for {what}"))
+    }
+
+    /// Waits until everybody named has finished, and says how each did.
+    pub async fn turns(&mut self, members: &[&str]) -> Vec<(TurnStatus, Option<String>)> {
+        let mut ends: Vec<Option<(TurnStatus, Option<String>)>> = vec![None; members.len()];
+        self.until("the end of an answer", |push| {
+            if let Push::Event { event: ChatEvent { member_id: Some(id), body: Body::Turn { status, problem }, .. } } =
+                push
+                && let Some(place) = members.iter().position(|member| member == id)
+            {
+                ends[place] = Some((*status, problem.clone()));
+            }
+            ends.iter().all(Option::is_some).then_some(())
+        })
+        .await;
+        ends.into_iter().map(Option::unwrap).collect()
+    }
+
+    pub async fn ask(&mut self) -> (String, Body) {
+        self.until("an ask", |push| match push {
+            Push::Event { event } => match &event.body {
+                Body::Ask { id, .. } => Some((id.clone(), event.body.clone())),
+                _ => None,
+            },
+            _ => None,
+        })
+        .await
+    }
+
+    /// Everything a member has said in a chat.
+    pub fn said(&self, chat: &Chat, member: &str) -> Vec<String> {
+        let events = self.core.events(&chat.id, None, 500).unwrap().0.into_iter();
+        let of_member = events.filter(|event| event.member_id.as_deref() == Some(member));
+        of_member.filter_map(|event| if let Body::Answer { text } = event.body { Some(text) } else { None }).collect()
+    }
+
+    pub fn state_of(&self, chat: &Chat, member: &str) -> MemberState {
+        let chats = self.core.state().unwrap().chats;
+        let chat = chats.into_iter().find(|found| found.id == chat.id).unwrap();
+        chat.members.into_iter().find(|found| found.id == member).unwrap().state
+    }
+}
+
+pub fn member(account: &str) -> NewMember {
+    NewMember { account_id: account.into(), model: None, mode: Mode::Program }
+}

@@ -1,0 +1,507 @@
+//! Claude through Claude Code, the official program, in its mode for other programs: one JSON message per line both
+//! ways. One process carries the conversation for as long as it is used, and `--resume` takes it up again later.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::agent::{Io, Launch, Out, Protocol};
+use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
+use crate::tools;
+
+const QUESTION: &str = "AskUserQuestion";
+const PLAN: &str = "ExitPlanMode";
+
+pub struct Claude {
+    folder: PathBuf,
+    /// Messages whose text has come piece by piece. The whole message that follows repeats it.
+    streamed: HashSet<String>,
+    writing: bool,
+    tools: HashSet<String>,
+    asks: HashMap<String, Ask>,
+    stopping: bool,
+    requests: u32,
+}
+
+struct Ask {
+    tool: String,
+    input: Value,
+}
+
+impl Claude {
+    pub fn new(folder: &Path) -> Self {
+        Self {
+            folder: folder.to_owned(),
+            streamed: HashSet::new(),
+            writing: false,
+            tools: HashSet::new(),
+            asks: HashMap::new(),
+            stopping: false,
+            requests: 0,
+        }
+    }
+
+    fn end_text(&mut self, io: &mut Io) {
+        if std::mem::take(&mut self.writing) {
+            io.out.push(Out::TextEnd);
+        }
+    }
+
+    fn streamed_event(&mut self, event: &Value, io: &mut Io) {
+        match event["type"].as_str() {
+            Some("message_start") => {
+                if let Some(id) = event["message"]["id"].as_str() {
+                    self.streamed.insert(id.to_owned());
+                }
+            }
+            Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+                self.writing = true;
+                io.out.push(Out::Text(event["delta"]["text"].as_str().unwrap_or_default().to_owned()));
+            }
+            Some("content_block_stop") => self.end_text(io),
+            _ => {}
+        }
+    }
+
+    fn assistant(&mut self, message: &Value, io: &mut Io) {
+        let known = message["id"].as_str().is_some_and(|id| self.streamed.contains(id));
+        for block in message["content"].as_array().into_iter().flatten() {
+            match block["type"].as_str() {
+                // What the program says by itself, like a refusal of the service, does not come in pieces.
+                Some("text") if !known => {
+                    io.out.push(Out::Text(block["text"].as_str().unwrap_or_default().to_owned()));
+                    io.out.push(Out::TextEnd);
+                }
+                Some("tool_use") => {
+                    let tool = block["name"].as_str().unwrap_or_default();
+                    // These two are shown as cards with buttons.
+                    if tool == QUESTION || tool == PLAN {
+                        continue;
+                    }
+                    let id = block["id"].as_str().unwrap_or_default().to_owned();
+                    let (name, title) = tools::claude(tool, &block["input"], &self.folder);
+                    self.tools.insert(id.clone());
+                    io.out.push(Out::ToolStart { id, name, title });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn results(&mut self, message: &Value, io: &mut Io) {
+        for block in message["content"].as_array().into_iter().flatten() {
+            let id = block["tool_use_id"].as_str().unwrap_or_default();
+            if block["type"] == "tool_result" && self.tools.remove(id) {
+                let detail = tools::detail(&tools::result_text(&block["content"]));
+                io.out.push(Out::ToolEnd { id: id.to_owned(), detail, failed: block["is_error"] == true });
+            }
+        }
+    }
+
+    fn asked(&mut self, message: &Value, io: &mut Io) {
+        let request = &message["request"];
+        let Some(id) = message["request_id"].as_str() else { return };
+        if request["subtype"] != "can_use_tool" {
+            // Nothing else is offered to the program, so whatever it asks for is not there.
+            io.write.push(json!({ "type": "control_response", "response": {
+                "subtype": "error", "request_id": id, "error": "not supported"
+            }}));
+            return;
+        }
+        let tool = request["tool_name"].as_str().unwrap_or_default().to_owned();
+        let input = request["input"].clone();
+        let (name, title) = tools::claude(&tool, &input, &self.folder);
+        let questions = (tool == QUESTION).then(|| questions(&input));
+        let (title, detail) = match tool.as_str() {
+            QUESTION => ("Вопрос".to_owned(), String::new()),
+            PLAN => ("План готов. Выполнять?".to_owned(), tools::claude_ask(&tool, &input)),
+            _ => (title, tools::claude_ask(&tool, &input)),
+        };
+        self.asks.insert(id.to_owned(), Ask { tool, input });
+        io.out.push(Out::Ask { id: id.to_owned(), tool: name, title, detail, questions });
+    }
+
+    fn ended(&mut self, message: &Value, io: &mut Io) {
+        self.end_text(io);
+        self.streamed.clear();
+        for id in self.asks.drain().map(|(id, _)| id) {
+            io.out.push(Out::AskGone(id));
+        }
+        let stopped = std::mem::take(&mut self.stopping);
+        let said = message["result"].as_str().or(message["errors"][0].as_str()).unwrap_or_default().trim();
+        io.out.push(if stopped {
+            Out::Turn(TurnStatus::Stopped, None)
+        } else if message["is_error"] == true || message["subtype"] != "success" {
+            let said = if said.is_empty() { "Claude Code остановился с ошибкой" } else { said };
+            Out::Turn(TurnStatus::Failed, Some(said.to_owned()))
+        } else {
+            Out::Turn(TurnStatus::Done, None)
+        });
+    }
+}
+
+impl Protocol for Claude {
+    fn arguments(&self, launch: &Launch) -> Vec<String> {
+        let mut arguments: Vec<String> = [
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--include-partial-messages",
+            "--verbose",
+            "--permission-prompt-tool",
+            "stdio",
+        ]
+        .map(String::from)
+        .into();
+        let mut add = |name: &str, value: &str| arguments.extend([name.to_owned(), value.to_owned()]);
+        if let Some(model) = &launch.model {
+            add("--model", model);
+        }
+        let mode = match launch.mode {
+            Mode::Program => None,
+            Mode::Ask => Some("default"),
+            Mode::Edits => Some("acceptEdits"),
+            Mode::Auto => Some("auto"),
+            Mode::Plan => Some("plan"),
+        };
+        if let Some(mode) = mode {
+            add("--permission-mode", mode);
+        }
+        match &launch.session {
+            Some(session) => add("--resume", session),
+            // Named by us, so the conversation can be found even if the program dies before its first word.
+            None => add("--session-id", &Uuid::new_v4().to_string()),
+        }
+        arguments
+    }
+
+    fn hello(&mut self, _launch: &Launch, _io: &mut Io) {}
+
+    fn read(&mut self, message: &Value, io: &mut Io) {
+        // A helper that Claude has started inside its answer talks to Claude, not to the person.
+        let from_helper = message["parent_tool_use_id"].is_string();
+        match message["type"].as_str() {
+            Some("system") if message["subtype"] == "init" => {
+                if let Some(session) = message["session_id"].as_str() {
+                    io.out.push(Out::Session(session.to_owned()));
+                }
+            }
+            Some("system") if message["subtype"] == "compact_boundary" => {
+                io.out.push(Out::Note("Разговор стал длинным, и Claude сжал его начало".into()));
+            }
+            Some("stream_event") if !from_helper => self.streamed_event(&message["event"], io),
+            Some("assistant") if !from_helper => self.assistant(&message["message"], io),
+            Some("user") if !from_helper && message["isReplay"] != true => self.results(&message["message"], io),
+            Some("control_request") => self.asked(message, io),
+            Some("control_cancel_request") => {
+                if let Some(id) = message["request_id"].as_str()
+                    && self.asks.remove(id).is_some()
+                {
+                    io.out.push(Out::AskGone(id.to_owned()));
+                }
+            }
+            Some("rate_limit_event") => {
+                let windows = limits_of_event(&message["rate_limit_info"]);
+                if !windows.is_empty() {
+                    io.out.push(Out::Limits(windows));
+                }
+            }
+            Some("result") => {
+                if session_is_gone(message) {
+                    io.out.push(Out::SessionLost);
+                } else {
+                    self.ended(message, io);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn say(&mut self, text: &str, io: &mut Io) {
+        io.write.push(json!({
+            "type": "user",
+            "uuid": Uuid::new_v4().to_string(),
+            "message": { "role": "user", "content": [{ "type": "text", "text": text }] }
+        }));
+    }
+
+    fn stop(&mut self, io: &mut Io) {
+        self.stopping = true;
+        self.requests += 1;
+        io.write.push(json!({
+            "type": "control_request",
+            "request_id": format!("stop-{}", self.requests),
+            "request": { "subtype": "interrupt" }
+        }));
+    }
+
+    fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io) {
+        let Some(ask) = self.asks.remove(id) else { return };
+        let response = if allow {
+            let mut input = ask.input;
+            if ask.tool == QUESTION {
+                // Claude Code wants the words of the question as the key and the labels in one line.
+                let chosen = questions(&input).into_iter().filter_map(|question| {
+                    let chosen = answers.get(&question.id)?.join(", ");
+                    Some((question.question, Value::from(chosen)))
+                });
+                input["answers"] = Value::Object(chosen.collect());
+            }
+            json!({ "behavior": "allow", "updatedInput": input })
+        } else {
+            let note = note.map(str::trim).filter(|note| !note.is_empty());
+            let said = match note {
+                Some(note) => format!("The person said no: {note}"),
+                None => {
+                    "The person said no. Do not try the same thing in another way; ask if you need to know why.".into()
+                }
+            };
+            json!({ "behavior": "deny", "message": said })
+        };
+        io.write.push(json!({ "type": "control_response", "response": {
+            "subtype": "success", "request_id": id, "response": response
+        }}));
+    }
+}
+
+fn session_is_gone(result: &Value) -> bool {
+    let errors = result["errors"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let mut said = errors.chain(result["result"].as_str());
+    result["is_error"] == true && said.any(|said| said.contains("No conversation found"))
+}
+
+fn questions(input: &Value) -> Vec<Question> {
+    let list = input["questions"].as_array().into_iter().flatten().enumerate();
+    list.map(|(place, question)| Question {
+        id: place.to_string(),
+        question: question["question"].as_str().unwrap_or_default().to_owned(),
+        header: question["header"].as_str().map(str::to_owned),
+        many: question["multiSelect"] == true,
+        options: question["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|option| Choice {
+                label: option["label"].as_str().unwrap_or_default().to_owned(),
+                description: option["description"].as_str().map(str::to_owned),
+            })
+            .collect(),
+    })
+    .collect()
+}
+
+pub fn window(key: &str, used: f64, resets_at: Option<String>) -> LimitWindow {
+    let label = match key {
+        "five_hour" => "5 часов",
+        "seven_day" => "Неделя",
+        "seven_day_opus" => "Неделя, Opus",
+        "seven_day_sonnet" => "Неделя, Sonnet",
+        other => other,
+    };
+    LimitWindow { key: key.to_owned(), label: label.to_owned(), used: used.clamp(0.0, 100.0), resets_at }
+}
+
+const WINDOWS: [&str; 4] = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];
+
+/// With every answer Claude Code tells how much is spent, as a part of one and with a time in seconds.
+fn limits_of_event(info: &Value) -> Vec<LimitWindow> {
+    let one = |key: &&str| {
+        let found = &info["unifiedWindows"][*key];
+        let resets_at = found["resetsAt"].as_i64().and_then(|at| jiff::Timestamp::from_second(at).ok());
+        Some(window(key, found["utilization"].as_f64()? * 100.0, resets_at.map(|at| at.to_string())))
+    };
+    WINDOWS.iter().filter_map(one).collect()
+}
+
+/// The answer to `get_usage` counts in percent and names the time in words.
+pub fn limits_of_usage(usage: &Value) -> Vec<LimitWindow> {
+    let one = |key: &&str| {
+        let found = &usage["rate_limits"][*key];
+        let used = found["utilization_precise"].as_f64().or(found["utilization"].as_f64())?;
+        Some(window(key, used, found["resets_at"].as_str().map(str::to_owned)))
+    };
+    WINDOWS.iter().filter_map(one).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::Provider;
+
+    fn read(claude: &mut Claude, messages: &[Value]) -> Io {
+        let mut io = Io::default();
+        messages.iter().for_each(|message| claude.read(message, &mut io));
+        io
+    }
+
+    fn claude() -> Claude {
+        Claude::new(Path::new("/p"))
+    }
+
+    fn launch(session: Option<&str>, mode: Mode) -> Launch {
+        Launch {
+            provider: Provider::Claude,
+            run: tokio::process::Command::new("claude"),
+            folder: "/p".into(),
+            model: Some("opus".into()),
+            mode,
+            session: session.map(str::to_owned),
+            running: Default::default(),
+        }
+    }
+
+    #[test]
+    fn an_answer_in_pieces_is_not_repeated_by_the_whole_message() {
+        let start = json!({"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}},"parent_tool_use_id":null});
+        let piece = |text: &str| json!({"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":text}},"parent_tool_use_id":null});
+        let whole = json!({"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Привет, мир"}]},"parent_tool_use_id":null});
+        let stop = json!({"type":"stream_event","event":{"type":"content_block_stop"},"parent_tool_use_id":null});
+        let io = read(&mut claude(), &[start, piece("Привет, "), piece("мир"), whole, stop]);
+        assert_eq!(io.out, [Out::Text("Привет, ".into()), Out::Text("мир".into()), Out::TextEnd]);
+    }
+
+    #[test]
+    fn what_the_program_says_by_itself_is_shown_too() {
+        let refusal = json!({"type":"assistant","message":{"id":"x","model":"<synthetic>","content":[{"type":"text","text":"Лимит"}]},"parent_tool_use_id":null});
+        assert_eq!(read(&mut claude(), &[refusal]).out, [Out::Text("Лимит".into()), Out::TextEnd]);
+    }
+
+    #[test]
+    fn a_command_is_asked_about_and_the_answer_goes_back_word_for_word() {
+        let mut claude = claude();
+        let ask = json!({"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash",
+            "input":{"command":"rm -rf dist","description":"Clean"},"tool_use_id":"t1"}});
+        let io = read(&mut claude, &[ask]);
+        assert!(
+            matches!(&io.out[..], [Out::Ask { id, tool, detail, questions: None, .. }] if id == "r1" && tool == "Команда" && detail == "rm -rf dist")
+        );
+        let mut io = Io::default();
+        claude.answer("r1", true, None, &Answers::new(), &mut io);
+        assert_eq!(
+            io.write[0]["response"]["response"],
+            json!({"behavior":"allow","updatedInput":{"command":"rm -rf dist","description":"Clean"}})
+        );
+        // The same button twice must not answer the next ask.
+        let mut io = Io::default();
+        claude.answer("r1", true, None, &Answers::new(), &mut io);
+        assert!(io.write.is_empty());
+    }
+
+    #[test]
+    fn a_no_takes_the_reason_with_it() {
+        let mut claude = claude();
+        read(
+            &mut claude,
+            &[
+                json!({"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"x"}}}),
+            ],
+        );
+        let mut io = Io::default();
+        claude.answer("r1", false, Some("сначала покажи план"), &Answers::new(), &mut io);
+        let said = &io.write[0]["response"]["response"];
+        assert_eq!(said["behavior"], "deny");
+        assert!(said["message"].as_str().unwrap().contains("сначала покажи план"));
+    }
+
+    #[test]
+    fn a_question_is_answered_with_a_label_or_with_own_words() {
+        let mut claude = claude();
+        let input = json!({"questions":[
+            {"question":"Какой цвет?","header":"Цвет","multiSelect":false,"options":[{"label":"Синий","description":"Как небо"},{"label":"Зелёный"}]},
+            {"question":"Что ещё?","multiSelect":true,"options":[{"label":"А"},{"label":"Б"}]}]});
+        let io = read(
+            &mut claude,
+            &[
+                json!({"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":input}}),
+            ],
+        );
+        let Out::Ask { questions: Some(questions), .. } = &io.out[0] else { panic!("{:?}", io.out) };
+        assert_eq!((questions.len(), questions[0].many, questions[1].many), (2, false, true));
+        let mut io = Io::default();
+        let answers =
+            Answers::from([("0".into(), vec!["тёплый серый".into()]), ("1".into(), vec!["А".into(), "Б".into()])]);
+        claude.answer("q", true, None, &answers, &mut io);
+        let sent = &io.write[0]["response"]["response"]["updatedInput"];
+        assert_eq!(sent["answers"], json!({"Какой цвет?":"тёплый серый","Что ещё?":"А, Б"}));
+        assert_eq!(sent["questions"], input["questions"]);
+    }
+
+    #[test]
+    fn a_tool_is_followed_from_its_start_to_its_result() {
+        let used = json!({"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"t","name":"Edit","input":{"file_path":"/p/a.rs"}}]},"parent_tool_use_id":null});
+        let result = json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","is_error":true,"content":[{"type":"text","text":"нет такого файла"}]}]},"parent_tool_use_id":null});
+        let io = read(&mut claude(), &[used, result]);
+        assert_eq!(
+            io.out,
+            [
+                Out::ToolStart { id: "t".into(), name: "Правка".into(), title: "a.rs".into() },
+                Out::ToolEnd { id: "t".into(), detail: Some("нет такого файла".into()), failed: true },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_helper_inside_the_answer_does_not_talk_to_the_person() {
+        let inner = json!({"type":"assistant","message":{"id":"m","content":[{"type":"text","text":"внутри"},{"type":"tool_use","id":"t","name":"Bash","input":{}}]},"parent_tool_use_id":"task"});
+        assert!(read(&mut claude(), &[inner]).out.is_empty());
+    }
+
+    #[test]
+    fn an_end_is_done_failed_or_stopped() {
+        let ok = json!({"type":"result","subtype":"success","is_error":false,"result":"готово"});
+        let bad =
+            json!({"type":"result","subtype":"success","is_error":true,"result":"You've hit your limit · resets 3pm"});
+        let cut = json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":["aborted"]});
+        let mut claude = claude();
+        assert_eq!(read(&mut claude, &[ok]).out, [Out::Turn(TurnStatus::Done, None)]);
+        assert_eq!(
+            read(&mut claude, &[bad]).out,
+            [Out::Turn(TurnStatus::Failed, Some("You've hit your limit · resets 3pm".into()))]
+        );
+        let mut io = Io::default();
+        claude.stop(&mut io);
+        assert_eq!(io.write[0]["request"]["subtype"], "interrupt");
+        assert_eq!(read(&mut claude, std::slice::from_ref(&cut)).out, [Out::Turn(TurnStatus::Stopped, None)]);
+        // The next failure is a failure again.
+        assert!(
+            matches!(&read(&mut claude, &[cut]).out[..], [Out::Turn(TurnStatus::Failed, Some(said))] if said == "aborted")
+        );
+    }
+
+    #[test]
+    fn a_lost_conversation_is_told_apart_from_a_failed_answer() {
+        let lost = json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: x"]});
+        assert_eq!(read(&mut claude(), &[lost]).out, [Out::SessionLost]);
+    }
+
+    #[test]
+    fn limits_come_in_percent_from_both_places() {
+        let event = json!({"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.17,"resetsAt":1798060800},"seven_day":{"utilization":0.45,"resetsAt":1798484400}}}});
+        let io = read(&mut claude(), &[event]);
+        let Out::Limits(windows) = &io.out[0] else { panic!() };
+        assert_eq!(
+            (windows[0].label.as_str(), windows[0].used.round(), windows[1].used.round()),
+            ("5 часов", 17.0, 45.0)
+        );
+        assert_eq!(windows[0].resets_at.as_deref(), Some("2026-12-23T21:20:00Z"));
+        let usage = json!({"rate_limits":{"five_hour":{"utilization":17,"utilization_precise":17.4,"resets_at":"2026-12-23T21:20:00Z"},"seven_day_opus":null}});
+        assert_eq!(limits_of_usage(&usage), [window("five_hour", 17.4, Some("2026-12-23T21:20:00Z".into()))]);
+    }
+
+    #[test]
+    fn a_new_conversation_is_named_and_an_old_one_is_taken_up() {
+        let new = claude().arguments(&launch(None, Mode::Program));
+        assert!(new.contains(&"--session-id".into()) && !new.contains(&"--permission-mode".into()));
+        let old = claude().arguments(&launch(Some("s1"), Mode::Edits)).join(" ");
+        assert!(
+            old.contains("--resume s1")
+                && old.contains("--permission-mode acceptEdits")
+                && old.contains("--model opus")
+        );
+        assert!(!old.contains("--session-id"));
+    }
+}

@@ -1,0 +1,623 @@
+//! Plays `claude`, `codex` and `agy` in tests, by the name it is started with. It speaks their real protocols and
+//! does what the last line of a message says, so a test reads like a conversation:
+//!
+//! - `медленно 20`: twenty pieces, one every 50 ms;     - `глухо`: writes for ever and does not hear a stop
+//! - `команда`: asks to run a command;                  - `вопрос`: asks to choose a color
+//! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
+//! - `который раз`: how many messages this conversation has had, to see that it is the same one
+//! - `ошибка`: fails politely;  `упади`: dies in the middle;  `лимит`: tells that 93% is spent
+//!
+//! Conversations and logins are files in the folder of the account, as with the real programs.
+
+use std::io::{BufRead as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+fn main() {
+    let mut arguments: Vec<String> = std::env::args().collect();
+    let name = Path::new(&arguments.remove(0)).file_name().unwrap().to_string_lossy().into_owned();
+    let home = |variable: &str| -> PathBuf {
+        let home = std::env::var_os(variable)
+            .or_else(|| std::env::var_os("STAND_IN_HOME").map(|h| Path::new(&h).join(&name).into()));
+        let home = PathBuf::from(home.expect("a stand-in needs STAND_IN_HOME"));
+        std::fs::create_dir_all(&home).unwrap();
+        home
+    };
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match name.as_str() {
+        "claude" => match words[..] {
+            ["auth", "status", ..] => claude_status(&home("CLAUDE_CONFIG_DIR")),
+            ["auth", "login"] => sign_in(&home("CLAUDE_CONFIG_DIR"), "https://claude.example/oauth/authorize?x=1"),
+            _ => talk(&mut Claude::start(home("CLAUDE_CONFIG_DIR"), &words)),
+        },
+        "codex" => talk(&mut Codex::start(home("CODEX_HOME"))),
+        "agy" => match words[..] {
+            ["login", "--status"] if signed_in(&home("NOTHING")) => {
+                println!("Signed in as g@example.com (Google OAuth).")
+            }
+            ["login", "--status"] => std::process::exit(1),
+            ["login", ..] => sign_in(&home("NOTHING"), "https://accounts.example/auth?x=1"),
+            ["models"] => println!("gemini-a\tGemini A\ngemini-b\tGemini B"),
+            ["usage", ..] => println!(
+                "{}",
+                json!({"command":{"data":{"groups":[{"buckets":[{"id":"w","window":"weekly","remaining_fraction":0.4}]}]}}})
+            ),
+            _ => talk(&mut Acp::start(home("NOTHING"))),
+        },
+        other => panic!("nobody taught me to be {other}"),
+    }
+}
+
+/// The Mac's own login is there from the start; a new account has to sign in.
+fn signed_in(home: &Path) -> bool {
+    home.join("signed-in").exists()
+        || (home.parent().is_some_and(|up| up.ends_with("stand-in-home")) && !home.join("signed-out").exists())
+}
+
+fn claude_status(home: &Path) {
+    let yes = signed_in(home);
+    println!(
+        "{}",
+        json!({"loggedIn": yes, "email": yes.then_some("c@example.com"), "planTier": yes.then_some("max_20x"), "loginExpiresAt": yes.then_some("2027-01-05T00:00:00Z")})
+    );
+}
+
+fn sign_in(home: &Path, url: &str) {
+    println!("Opening browser to sign in…\nIf the browser didn't open, visit:\n{url}");
+    print!("Paste code here if prompted > ");
+    std::io::stdout().flush().unwrap();
+    let mut code = String::new();
+    std::io::stdin().read_line(&mut code).unwrap();
+    if code.trim() != "good" {
+        eprintln!("Invalid code");
+        std::process::exit(1);
+    }
+    std::fs::write(home.join("signed-in"), "").unwrap();
+    println!("Login successful.");
+}
+
+fn write(message: Value) {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{message}").unwrap();
+    out.flush().unwrap();
+}
+
+fn listen() -> Receiver<Value> {
+    let (heard, listen) = channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if let Ok(message) = serde_json::from_str(&line)
+                && heard.send(message).is_err()
+            {
+                break;
+            }
+        }
+    });
+    listen
+}
+
+enum Heard {
+    Said(String),
+    Stop,
+    /// The answer to an ask, already in words.
+    Answer(String),
+    Other,
+    End,
+}
+
+/// One of the three languages.
+trait Wire {
+    fn hear(&mut self, wait: Option<Duration>) -> Option<Heard>;
+    fn piece(&mut self, text: &str);
+    fn end_block(&mut self);
+    fn tool(&mut self, command: &str);
+    fn tool_done(&mut self, output: &str, failed: bool);
+    fn ask(&mut self, command: &str);
+    fn question(&mut self);
+    fn limit(&mut self);
+    fn end(&mut self, how: End);
+    fn memory(&self) -> PathBuf;
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Done,
+    Stopped,
+    Failed,
+}
+
+fn talk(wire: &mut dyn Wire) {
+    loop {
+        match wire.hear(None) {
+            Some(Heard::Said(text)) => answer(wire, &text),
+            Some(Heard::End) | None => return,
+            Some(_) => {}
+        }
+    }
+}
+
+fn say(wire: &mut dyn Wire, text: &str) {
+    for word in text.split_inclusive(' ') {
+        wire.piece(word);
+    }
+    wire.end_block();
+}
+
+fn answer(wire: &mut dyn Wire, text: &str) {
+    let memory = wire.memory();
+    let times = std::fs::read_to_string(&memory).unwrap_or_default().lines().count() + 1;
+    std::fs::write(&memory, "x\n".repeat(times)).unwrap();
+    let order = text.lines().last().unwrap_or_default().trim().to_owned();
+    let (order, number) = match order.rsplit_once(' ') {
+        Some((word, number)) if number.parse::<u32>().is_ok() => (word.to_owned(), number.parse().unwrap()),
+        _ => (order, 20),
+    };
+    match order.as_str() {
+        "медленно" | "глухо" => {
+            let deaf = order == "глухо";
+            for n in 0..if deaf { 100_000 } else { number } {
+                wire.piece(&format!("кусок{n} "));
+                if matches!(wire.hear(Some(Duration::from_millis(50))), Some(Heard::Stop)) && !deaf {
+                    wire.end_block();
+                    return wire.end(End::Stopped);
+                }
+            }
+            wire.end_block();
+        }
+        "команда" => {
+            say(wire, "Сейчас выполню.");
+            wire.tool("rm -rf dist");
+            wire.ask("rm -rf dist");
+            let answer = loop {
+                match wire.hear(None) {
+                    Some(Heard::Answer(answer)) => break answer,
+                    Some(Heard::Stop) => return wire.end(End::Stopped),
+                    Some(Heard::End) | None => return,
+                    Some(_) => {}
+                }
+            };
+            wire.tool_done(&answer, answer != "да");
+            say(wire, &format!("Ответ был: {answer}"));
+        }
+        "вопрос" => {
+            wire.question();
+            loop {
+                match wire.hear(None) {
+                    Some(Heard::Answer(answer)) => break say(wire, &format!("Выбрано: {answer}")),
+                    Some(Heard::Stop) => return wire.end(End::Stopped),
+                    Some(Heard::End) | None => return,
+                    Some(_) => {}
+                }
+            }
+        }
+        "среда" => {
+            let seen = |name: &str| format!("{name}={}", std::env::var(name).unwrap_or_else(|_| "нет".into()));
+            let names = [
+                "CLAUDE_CONFIG_DIR",
+                "CODEX_HOME",
+                "CLAUDECODE",
+                "ANTHROPIC_API_KEY",
+                "OPENAI_API_KEY",
+                "DISABLE_AUTOUPDATER",
+            ];
+            let here = std::env::current_dir().unwrap();
+            let words = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+            say(wire, &format!("{} папка={} слова={words}", names.map(seen).join(" "), here.display()));
+        }
+        "что слышал" => say(wire, text),
+        "который раз" => say(wire, &format!("раз {times}")),
+        "лимит" => {
+            wire.limit();
+            say(wire, "Осталось мало.");
+        }
+        "ошибка" => return wire.end(End::Failed),
+        "упади" => {
+            wire.piece("Начал и ");
+            eprintln!("everything is lost");
+            std::thread::sleep(Duration::from_millis(50));
+            std::process::exit(3);
+        }
+        _ => say(wire, &format!("Ты сказал: {order}")),
+    }
+    wire.end(End::Done);
+}
+
+// Claude Code: `claude -p` with JSON lines both ways.
+
+struct Claude {
+    heard: Receiver<Value>,
+    home: PathBuf,
+    session: String,
+    message: u32,
+    open: bool,
+    asked: Value,
+}
+
+impl Claude {
+    fn start(home: PathBuf, words: &[&str]) -> Self {
+        let after = |name: &str| words.iter().position(|word| *word == name).map(|place| words[place + 1].to_owned());
+        let old = after("--resume");
+        let session = old.clone().or(after("--session-id")).unwrap_or_else(|| "quiet".into());
+        let claude = Self { heard: listen(), home, session, message: 0, open: false, asked: Value::Null };
+        if old.is_some() && !claude.memory().exists() {
+            let said = format!("No conversation found with session ID: {}", claude.session);
+            write(json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]}));
+            std::process::exit(1);
+        }
+        claude
+    }
+
+    fn event(&self, event: Value) {
+        write(json!({"type":"stream_event","event":event,"parent_tool_use_id":null}));
+    }
+
+    fn request(&mut self, tool: &str, input: Value) {
+        self.asked = input.clone();
+        write(
+            json!({"type":"control_request","request_id":format!("ask-{}", self.message),"request":{"subtype":"can_use_tool","tool_name":tool,"input":input}}),
+        );
+    }
+}
+
+impl Wire for Claude {
+    fn hear(&mut self, wait: Option<Duration>) -> Option<Heard> {
+        let message = match wait {
+            Some(wait) => self.heard.recv_timeout(wait).ok()?,
+            None => match self.heard.recv() {
+                Ok(message) => message,
+                Err(_) => return Some(Heard::End),
+            },
+        };
+        Some(match message["type"].as_str() {
+            Some("user") => {
+                write(json!({"type":"system","subtype":"init","session_id":self.session}));
+                Heard::Said(message["message"]["content"][0]["text"].as_str().unwrap().to_owned())
+            }
+            Some("control_request") => {
+                let answer = match message["request"]["subtype"].as_str() {
+                    Some("interrupt") => return Some(Heard::Stop),
+                    Some("initialize") => {
+                        json!({"models":[{"value":"opus","displayName":"Opus","description":"Самая сильная"},{"value":"haiku","displayName":"Haiku"}]})
+                    }
+                    _ => {
+                        json!({"rate_limits":{"five_hour":{"utilization":17,"resets_at":"2027-01-01T00:00:00Z"},"seven_day":{"utilization":45}}})
+                    }
+                };
+                write(
+                    json!({"type":"control_response","response":{"subtype":"success","request_id":message["request_id"],"response":answer}}),
+                );
+                Heard::Other
+            }
+            Some("control_response") => {
+                let said = &message["response"]["response"];
+                Heard::Answer(match (said["behavior"].as_str(), said["updatedInput"]["answers"].as_object()) {
+                    (Some("allow"), Some(answers)) => {
+                        answers.values().map(|a| a.as_str().unwrap()).collect::<Vec<_>>().join("; ")
+                    }
+                    (Some("allow"), None) => {
+                        assert_eq!(said["updatedInput"], self.asked, "the command must come back untouched");
+                        "да".into()
+                    }
+                    _ => said["message"].as_str().unwrap().to_owned(),
+                })
+            }
+            _ => Heard::Other,
+        })
+    }
+
+    fn piece(&mut self, text: &str) {
+        if !std::mem::replace(&mut self.open, true) {
+            self.message += 1;
+            self.event(json!({"type":"message_start","message":{"id":format!("m{}", self.message)}}));
+        }
+        self.event(json!({"type":"content_block_delta","delta":{"type":"text_delta","text":text}}));
+    }
+
+    fn end_block(&mut self) {
+        self.open = false;
+        self.event(json!({"type":"content_block_stop"}));
+    }
+
+    fn tool(&mut self, command: &str) {
+        let used = json!({"type":"tool_use","id":"tool","name":"Bash","input":{"command":command}});
+        write(json!({"type":"assistant","message":{"id":"t","content":[used]},"parent_tool_use_id":null}));
+    }
+
+    fn tool_done(&mut self, output: &str, failed: bool) {
+        let result = json!({"type":"tool_result","tool_use_id":"tool","content":output,"is_error":failed});
+        write(json!({"type":"user","message":{"content":[result]},"parent_tool_use_id":null}));
+    }
+
+    fn ask(&mut self, command: &str) {
+        self.request("Bash", json!({"command":command,"description":"Clean"}));
+    }
+
+    fn question(&mut self) {
+        self.request("AskUserQuestion", json!({"questions":[{"question":"Какой цвет?","header":"Цвет","multiSelect":false,"options":[{"label":"Синий"},{"label":"Зелёный"}]}]}));
+    }
+
+    fn limit(&mut self) {
+        write(
+            json!({"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.93,"resetsAt":1798060800}}}}),
+        );
+    }
+
+    fn end(&mut self, how: End) {
+        write(match how {
+            End::Done => json!({"type":"result","subtype":"success","is_error":false,"result":"ok"}),
+            End::Stopped => {
+                json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":["aborted"]})
+            }
+            End::Failed => {
+                json!({"type":"result","subtype":"success","is_error":true,"result":"You've hit your limit"})
+            }
+        });
+    }
+
+    fn memory(&self) -> PathBuf {
+        self.home.join(format!("talk-{}", self.session))
+    }
+}
+
+// Codex: `codex app-server`.
+
+struct Codex {
+    heard: Receiver<Value>,
+    home: PathBuf,
+    thread: String,
+    item: u32,
+    text: String,
+}
+
+impl Codex {
+    fn start(home: PathBuf) -> Self {
+        Self { heard: listen(), home, thread: String::new(), item: 0, text: String::new() }
+    }
+
+    fn note(&self, method: &str, params: Value) {
+        write(json!({"jsonrpc":"2.0","method":method,"params":params}));
+    }
+
+    fn call(&mut self, message: &Value) -> Heard {
+        let (id, params) = (&message["id"], &message["params"]);
+        let reply = |result: Value| write(json!({"jsonrpc":"2.0","id":id,"result":result}));
+        match message["method"].as_str() {
+            Some("initialize") => reply(json!({"userAgent":"stand-in"})),
+            Some("thread/start") => {
+                self.thread = format!("thread-{}", std::process::id());
+                std::fs::write(self.memory(), "").unwrap();
+                reply(json!({"thread":{"id":self.thread}}));
+            }
+            Some("thread/resume") => {
+                self.thread = params["threadId"].as_str().unwrap().to_owned();
+                if self.memory().exists() {
+                    reply(json!({"thread":{"id":self.thread}}));
+                } else {
+                    let said = format!("thread/resume failed: no rollout found for thread id {}", self.thread);
+                    write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
+                }
+            }
+            Some("turn/start") => {
+                reply(json!({"turn":{"id":"turn"}}));
+                self.note("turn/started", json!({"turn":{"id":"turn"}}));
+                return Heard::Said(params["input"][0]["text"].as_str().unwrap().to_owned());
+            }
+            Some("turn/interrupt") => {
+                reply(Value::Null);
+                return Heard::Stop;
+            }
+            Some("account/read") => {
+                let who =
+                    signed_in(&self.home).then(|| json!({"type":"chatgpt","email":"x@example.com","planType":"plus"}));
+                reply(json!({"account":who}));
+            }
+            Some("account/rateLimits/read") => {
+                reply(json!({"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300}}}))
+            }
+            Some("model/list") => reply(
+                json!({"data":[{"id":"gpt-x","displayName":"GPT-X"},{"id":"old","displayName":"Old","hidden":true}]}),
+            ),
+            Some("account/login/start") => {
+                reply(
+                    json!({"type":"chatgptDeviceCode","loginId":"l","verificationUrl":"https://auth.example/device","userCode":"ABCD-1234"}),
+                );
+                std::thread::sleep(Duration::from_millis(600));
+                std::fs::write(self.home.join("signed-in"), "").unwrap();
+                self.note("account/login/completed", json!({"loginId":"l","success":true}));
+            }
+            _ => {}
+        }
+        Heard::Other
+    }
+}
+
+impl Wire for Codex {
+    fn hear(&mut self, wait: Option<Duration>) -> Option<Heard> {
+        let message = match wait {
+            Some(wait) => self.heard.recv_timeout(wait).ok()?,
+            None => match self.heard.recv() {
+                Ok(message) => message,
+                Err(_) => return Some(Heard::End),
+            },
+        };
+        if message["method"].is_string() {
+            return Some(self.call(&message));
+        }
+        let result = &message["result"];
+        Some(Heard::Answer(match (result["decision"].as_str(), result["answers"]["color"]["answers"][0].as_str()) {
+            (Some("accept"), _) => "да".into(),
+            (Some(_), _) => "нет".into(),
+            (None, Some(color)) => color.into(),
+            _ => return Some(Heard::Other),
+        }))
+    }
+
+    fn piece(&mut self, text: &str) {
+        self.text.push_str(text);
+        self.note("item/agentMessage/delta", json!({"itemId":format!("i{}", self.item),"delta":text}));
+    }
+
+    fn end_block(&mut self) {
+        let text = std::mem::take(&mut self.text);
+        self.note("item/completed", json!({"item":{"type":"agentMessage","id":format!("i{}", self.item),"text":text}}));
+        self.item += 1;
+    }
+
+    fn tool(&mut self, command: &str) {
+        self.note(
+            "item/started",
+            json!({"item":{"type":"commandExecution","id":"tool","command":command,"status":"inProgress"}}),
+        );
+    }
+
+    fn tool_done(&mut self, output: &str, failed: bool) {
+        let status = if failed { "declined" } else { "completed" };
+        self.note("item/completed", json!({"item":{"type":"commandExecution","id":"tool","command":"rm -rf dist","status":status,"aggregatedOutput":output,"exitCode":0}}));
+    }
+
+    fn ask(&mut self, command: &str) {
+        write(
+            json!({"jsonrpc":"2.0","id":0,"method":"item/commandExecution/requestApproval","params":{"command":command}}),
+        );
+    }
+
+    fn question(&mut self) {
+        let question = json!({"id":"color","question":"Какой цвет?","header":"Цвет","options":[{"label":"Синий"},{"label":"Зелёный"}]});
+        write(json!({"jsonrpc":"2.0","id":0,"method":"item/tool/requestUserInput","params":{"questions":[question]}}));
+    }
+
+    fn limit(&mut self) {
+        self.note(
+            "account/rateLimits/updated",
+            json!({"rateLimits":{"primary":{"usedPercent":93,"windowDurationMins":300}}}),
+        );
+    }
+
+    fn end(&mut self, how: End) {
+        let (status, error) = match how {
+            End::Done => ("completed", Value::Null),
+            End::Stopped => ("interrupted", Value::Null),
+            End::Failed => ("failed", json!({"message":"You've hit your limit"})),
+        };
+        self.note("turn/completed", json!({"turn":{"id":"turn","status":status,"error":error}}));
+    }
+
+    fn memory(&self) -> PathBuf {
+        self.home.join(format!("talk-{}", self.thread))
+    }
+}
+
+// Antigravity: `agy acp`.
+
+struct Acp {
+    heard: Receiver<Value>,
+    home: PathBuf,
+    session: String,
+    turn: Value,
+    message: u32,
+}
+
+impl Acp {
+    fn start(home: PathBuf) -> Self {
+        Self { heard: listen(), home, session: String::new(), turn: Value::Null, message: 0 }
+    }
+
+    fn update(&self, update: Value) {
+        write(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":self.session,"update":update}}));
+    }
+
+    fn call(&mut self, message: &Value) -> Heard {
+        let id = message["id"].clone();
+        let reply = |result: Value| write(json!({"jsonrpc":"2.0","id":id,"result":result}));
+        match message["method"].as_str() {
+            Some("session/new") => {
+                self.session = format!("session-{}", std::process::id());
+                std::fs::write(self.memory(), "").unwrap();
+                reply(json!({"sessionId":self.session}));
+            }
+            Some("session/resume") => {
+                self.session = message["params"]["sessionId"].as_str().unwrap().to_owned();
+                if self.memory().exists() {
+                    reply(json!({"sessionId":self.session}));
+                } else {
+                    write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"Failed to read session"}}));
+                }
+            }
+            Some("session/prompt") => {
+                self.turn = id;
+                return Heard::Said(message["params"]["prompt"][0]["text"].as_str().unwrap().to_owned());
+            }
+            Some("session/cancel") => return Heard::Stop,
+            _ => reply(json!({})),
+        }
+        Heard::Other
+    }
+}
+
+impl Wire for Acp {
+    fn hear(&mut self, wait: Option<Duration>) -> Option<Heard> {
+        let message = match wait {
+            Some(wait) => self.heard.recv_timeout(wait).ok()?,
+            None => match self.heard.recv() {
+                Ok(message) => message,
+                Err(_) => return Some(Heard::End),
+            },
+        };
+        if message["method"].is_string() {
+            return Some(self.call(&message));
+        }
+        Some(match message["result"]["outcome"]["optionId"].as_str() {
+            Some("yes") => Heard::Answer("да".into()),
+            Some(_) => Heard::Answer("нет".into()),
+            None => Heard::Other,
+        })
+    }
+
+    fn piece(&mut self, text: &str) {
+        self.update(json!({"sessionUpdate":"agent_message_chunk","messageId":format!("m{}", self.message),"content":{"type":"text","text":text}}));
+    }
+
+    fn end_block(&mut self) {
+        self.message += 1;
+    }
+
+    fn tool(&mut self, command: &str) {
+        self.update(json!({"sessionUpdate":"tool_call","toolCallId":"tool","kind":"execute","status":"pending","title":command}));
+    }
+
+    fn tool_done(&mut self, output: &str, failed: bool) {
+        let status = if failed { "failed" } else { "completed" };
+        self.update(json!({"sessionUpdate":"tool_call_update","toolCallId":"tool","kind":"execute","title":"rm -rf dist","status":status,"rawOutput":{"output":output}}));
+    }
+
+    fn ask(&mut self, command: &str) {
+        let options = json!([{"optionId":"yes","kind":"allow_once"},{"optionId":"no","kind":"reject_once"}]);
+        let call = json!({"toolCallId":"tool","kind":"execute","title":command,"rawInput":{"CommandLine":command}});
+        write(
+            json!({"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"toolCall":call,"options":options}}),
+        );
+    }
+
+    fn question(&mut self) {
+        // It has no questions with choices: a yes to a tool is all it can ask for.
+        self.ask("choose");
+    }
+
+    fn limit(&mut self) {}
+
+    fn end(&mut self, how: End) {
+        let turn = std::mem::take(&mut self.turn);
+        write(match how {
+            End::Done => json!({"jsonrpc":"2.0","id":turn,"result":{"stopReason":"end_turn"}}),
+            End::Stopped => json!({"jsonrpc":"2.0","id":turn,"result":{"stopReason":"cancelled"}}),
+            End::Failed => json!({"jsonrpc":"2.0","id":turn,"error":{"code":-32000,"message":"You've hit your limit"}}),
+        });
+    }
+
+    fn memory(&self) -> PathBuf {
+        self.home.join(format!("talk-{}", self.session))
+    }
+}

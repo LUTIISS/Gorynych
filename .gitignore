@@ -1,0 +1,11 @@
+/target
+/dist
+node_modules
+/web/dist
+/web/shots
+/web/test-results
+/web/playwright-report
+.DS_Store
+
+# Notes and pictures that stay on this Mac
+/_handoff

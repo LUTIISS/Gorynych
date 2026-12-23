@@ -1,0 +1,191 @@
+//! One conversation with one program. A protocol only translates: it reads the program's messages and says what they
+//! mean, and it knows what to write for what the core wants. The loop here does the waiting, the writing and the
+//! ending, so that a protocol can be tested on recorded messages alone.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::process::Command;
+use tokio::sync::mpsc;
+use tokio::time::Instant;
+
+use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
+use crate::program::Program;
+use crate::provider::Provider;
+
+/// Waits until every program has ended by itself, but not for ever.
+pub async fn all_closed(running: &AtomicUsize) {
+    let limit = Instant::now() + CLOSING;
+    while running.load(Ordering::Relaxed) > 0 && Instant::now() < limit {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// How long a program has to stop by itself before it is ended.
+const STOPPING: Duration = Duration::from_secs(8);
+/// How long a program has to save what it is saving when its conversation is closed.
+const CLOSING: Duration = Duration::from_secs(10);
+
+pub struct Launch {
+    pub provider: Provider,
+    /// The program, already with the environment of its account.
+    pub run: Command,
+    pub folder: PathBuf,
+    pub model: Option<String>,
+    pub mode: Mode,
+    /// The conversation to go on with.
+    pub session: Option<String>,
+    /// Counts the programs of a core that still have something to finish.
+    pub running: Arc<AtomicUsize>,
+}
+
+#[derive(Debug)]
+pub enum In {
+    Say(String),
+    Stop,
+    Answer { id: String, allow: bool, note: Option<String>, answers: Answers },
+    Close,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Out {
+    /// The name of the conversation, to go on with it later.
+    Session(String),
+    /// The conversation it was asked to go on with is gone.
+    SessionLost,
+    Text(String),
+    TextEnd,
+    ToolStart {
+        id: String,
+        name: String,
+        title: String,
+    },
+    ToolEnd {
+        id: String,
+        detail: Option<String>,
+        failed: bool,
+    },
+    Ask {
+        id: String,
+        tool: String,
+        title: String,
+        detail: String,
+        questions: Option<Vec<Question>>,
+    },
+    /// It does not need the answer any more.
+    AskGone(String),
+    Limits(Vec<LimitWindow>),
+    Note(String),
+    Turn(TurnStatus, Option<String>),
+    /// The program has ended. With a problem when nobody asked it to.
+    Gone(Option<String>),
+}
+
+#[derive(Default)]
+pub struct Io {
+    pub write: Vec<Value>,
+    pub out: Vec<Out>,
+}
+
+pub trait Protocol: Send {
+    fn arguments(&self, launch: &Launch) -> Vec<String>;
+    fn hello(&mut self, launch: &Launch, io: &mut Io);
+    fn read(&mut self, message: &Value, io: &mut Io);
+    fn say(&mut self, text: &str, io: &mut Io);
+    fn stop(&mut self, io: &mut Io);
+    fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io);
+}
+
+pub fn protocol(launch: &Launch) -> Box<dyn Protocol> {
+    match launch.provider {
+        Provider::Claude => Box::new(crate::claude::Claude::new(&launch.folder)),
+        Provider::Codex => Box::new(crate::codex::Codex::new(launch)),
+        Provider::Antigravity => Box::new(crate::antigravity::Antigravity::new(launch)),
+    }
+}
+
+pub struct Agent {
+    pub input: mpsc::UnboundedSender<In>,
+    pub output: mpsc::UnboundedReceiver<Out>,
+}
+
+pub fn start(launch: Launch) -> Agent {
+    let (input, orders) = mpsc::unbounded_channel();
+    let (said, output) = mpsc::unbounded_channel();
+    let running = launch.running.clone();
+    running.fetch_add(1, Ordering::Relaxed);
+    tokio::spawn(async move {
+        run(launch, orders, said).await;
+        running.fetch_sub(1, Ordering::Relaxed);
+    });
+    Agent { input, output }
+}
+
+async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: mpsc::UnboundedSender<Out>) {
+    let mut protocol = protocol(&launch);
+    let arguments = protocol.arguments(&launch);
+    let mut run = std::mem::replace(&mut launch.run, Command::new(""));
+    run.args(arguments).current_dir(&launch.folder);
+    let mut program = match Program::start(run) {
+        Ok(program) => program,
+        Err(error) => {
+            let _ = said.send(Out::Gone(Some(format!("{error:#}"))));
+            return;
+        }
+    };
+    let mut io = Io::default();
+    let mut give_up: Option<Instant> = None;
+    protocol.hello(&launch, &mut io);
+    loop {
+        for message in io.write.drain(..) {
+            program.send(&message);
+        }
+        for out in io.out.drain(..) {
+            if matches!(out, Out::Turn(..)) {
+                give_up = None;
+            }
+            if said.send(out).is_err() {
+                program.close(CLOSING).await;
+                return;
+            }
+        }
+        tokio::select! {
+            line = program.line() => match line {
+                // Programs also print plain words now and then.
+                Some(line) => if let Ok(message) = serde_json::from_str::<Value>(&line) {
+                    protocol.read(&message, &mut io);
+                },
+                None => {
+                    let words = program.last_words().await;
+                    let _ = said.send(Out::Gone(Some(words)));
+                    return;
+                }
+            },
+            order = orders.recv() => match order {
+                Some(In::Say(text)) => protocol.say(&text, &mut io),
+                Some(In::Stop) => {
+                    protocol.stop(&mut io);
+                    give_up.get_or_insert_with(|| Instant::now() + STOPPING);
+                }
+                Some(In::Answer { id, allow, note, answers }) => {
+                    protocol.answer(&id, allow, note.as_deref(), &answers, &mut io);
+                }
+                Some(In::Close) | None => {
+                    program.close(CLOSING).await;
+                    let _ = said.send(Out::Gone(None));
+                    return;
+                }
+            },
+            () = tokio::time::sleep_until(give_up.unwrap_or_else(Instant::now)), if give_up.is_some() => {
+                // It does not hear the request. Dropping the program ends it with all it has started.
+                drop(program);
+                let _ = said.send(Out::Turn(TurnStatus::Stopped, None));
+                let _ = said.send(Out::Gone(None));
+                return;
+            }
+        }
+    }
+}

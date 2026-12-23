@@ -1,0 +1,255 @@
+//! Starting the programs of the subscriptions: found where the user's shell finds them, with a clean environment, and
+//! ended together with everything they have started.
+
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::mpsc;
+
+/// What a session of these programs leaves in the environment of everything it runs: its identity and its private
+/// channels. A core that was itself started from such a session would hand them on, and the new conversation would
+/// take itself for a part of the old one and keep no history. The list is Luna's (see THIRD-PARTY.md).
+const INHERITED: &[&str] = &[
+    "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_PID",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_THREAD_ID",
+    "CODEX_SESSION_ID",
+    "CODEX_VERSION",
+    "CODEX_CI",
+    "CODEX_PERMISSION_PROFILE",
+    "CODEX_TOOL_CALL_ID",
+    "CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS",
+    "CODEX_NETWORK_PROXY_ACTIVE",
+    "CODEX_NETWORK_PROXY_CREDENTIAL_BROKER_ACTIVE",
+    "CODEX_SANDBOX",
+    "CODEX_SANDBOX_NETWORK_DISABLED",
+    "CODEX_HOME",
+];
+
+/// With a key in the environment a program would bill that instead of using the subscription.
+const KEYS: &[&str] = &[
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+];
+
+/// In tests every program comes from this folder, and nobody's subscription is touched.
+pub const STAND_INS: &str = "SHTAB_PROGRAMS";
+
+pub fn find(name: &str) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(STAND_INS) {
+        return Some(Path::new(&dir).join(name)).filter(|path| path.is_file());
+    }
+    std::env::split_paths(&*SEARCH_PATH).map(|dir| dir.join(name)).find(|path| path.is_file())
+}
+
+/// A service gets a bare PATH, so the user's shell is asked for the real one. That can take a second, and it happens
+/// once.
+static SEARCH_PATH: LazyLock<OsString> = LazyLock::new(|| {
+    let home = std::env::home_dir().unwrap_or_default();
+    let mut dirs: Vec<PathBuf> = shell_path().map(|path| std::env::split_paths(&path).collect()).unwrap_or_default();
+    dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    dirs.extend([".local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin"].map(|dir| home.join(dir)));
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].map(PathBuf::from));
+    let mut unique: Vec<PathBuf> = Vec::new();
+    for dir in dirs {
+        if dir.is_absolute() && !unique.contains(&dir) {
+            unique.push(dir);
+        }
+    }
+    std::env::join_paths(unique).unwrap_or_default()
+});
+
+fn shell_path() -> Option<String> {
+    const MARK: &str = "shtab-path:";
+    let mut shell = std::process::Command::new(std::env::var_os("SHELL").unwrap_or("/bin/zsh".into()));
+    shell.args(["-ilc", &format!("printf '\\n{MARK}%s\\n' \"$PATH\"")]);
+    let mut child = shell.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    // Someone's start-up script may wait for an answer that never comes.
+    for _ in 0..50 {
+        if child.try_wait().ok()?.is_some() {
+            let said = child.wait_with_output().ok()?;
+            let said = String::from_utf8_lossy(&said.stdout).into_owned();
+            return said.lines().find_map(|line| line.strip_prefix(MARK)).map(str::to_owned);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    None
+}
+
+/// A command with a clean environment. It is the leader of its own group, so that all of it can be ended at once.
+pub fn command(program: &Path) -> Command {
+    let mut run = Command::new(program);
+    for name in INHERITED.iter().chain(KEYS) {
+        run.env_remove(name);
+    }
+    if std::env::var_os(STAND_INS).is_none() {
+        run.env("PATH", &*SEARCH_PATH);
+    }
+    if let Some((name, value)) = letters(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty())) {
+        run.env(name, value);
+    }
+    run.process_group(0);
+    run
+}
+
+/// A terminal says which letters it shows, the Finder does not. Without it the programs an agent runs print question
+/// marks instead of Russian names.
+fn letters(set: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
+    let known = ["LC_ALL", "LC_CTYPE", "LANG"].into_iter().any(set);
+    (!known).then_some(("LANG", "en_US.UTF-8"))
+}
+
+/// One line of a tool's result can hold a picture. More than this is not a message any more.
+const LONGEST_LINE: usize = 64 * 1024 * 1024;
+
+/// A running program that reads and writes one JSON message per line.
+pub struct Program {
+    child: Child,
+    group: i32,
+    input: Option<mpsc::UnboundedSender<String>>,
+    lines: mpsc::Receiver<String>,
+    errors: Arc<Mutex<VecDeque<String>>>,
+    /// Done once the error output has been read to its end.
+    errors_read: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Program {
+    pub fn start(mut run: Command) -> Result<Self> {
+        run.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = run.spawn().context("Не удалось запустить программу")?;
+        let group = child.id().context("no pid")? as i32;
+        let mut stdin = child.stdin.take().context("no input")?;
+        let (input, mut to_write) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            while let Some(line) = to_write.recv().await {
+                if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+                    break;
+                }
+            }
+        });
+        let (line, lines) = mpsc::channel(256);
+        let mut stdout = BufReader::new(child.stdout.take().context("no output")?);
+        tokio::spawn(async move {
+            let mut buffer = Vec::new();
+            while stdout.read_until(b'\n', &mut buffer).await.is_ok_and(|n| n > 0) {
+                if buffer.len() <= LONGEST_LINE {
+                    let text = String::from_utf8_lossy(&buffer).trim().to_owned();
+                    if !text.is_empty() && line.send(text).await.is_err() {
+                        break;
+                    }
+                }
+                buffer.clear();
+                buffer.shrink_to(1 << 20);
+            }
+        });
+        let errors = Arc::new(Mutex::new(VecDeque::new()));
+        let mut stderr = BufReader::new(child.stderr.take().context("no errors")?).lines();
+        let kept = errors.clone();
+        let errors_read = tokio::spawn(async move {
+            while let Ok(Some(line)) = stderr.next_line().await {
+                let mut kept = kept.lock().unwrap();
+                kept.push_back(line);
+                if kept.len() > 12 {
+                    kept.pop_front();
+                }
+            }
+        });
+        Ok(Self { child, group, input: Some(input), lines, errors, errors_read: Some(errors_read) })
+    }
+
+    /// Never waits: a program that has stopped listening is noticed by its end.
+    pub fn send(&self, message: &Value) {
+        self.send_line(&message.to_string());
+    }
+
+    pub fn send_line(&self, line: &str) {
+        if let Some(input) = &self.input {
+            let _ = input.send(format!("{line}\n"));
+        }
+    }
+
+    /// `None` once the program has nothing more to say.
+    pub async fn line(&mut self) -> Option<String> {
+        self.lines.recv().await
+    }
+
+    /// The end of its error output, to explain a sudden end. The output and the errors come by two ways, so the errors
+    /// may still be on theirs when the output has ended.
+    pub async fn last_words(&mut self) -> String {
+        if let Some(read) = self.errors_read.take() {
+            let _ = tokio::time::timeout(Duration::from_millis(500), read).await;
+        }
+        self.errors.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n").trim().to_owned()
+    }
+
+    /// Asks it to end by closing its input. A program that is killed right after an answer can lose the renewed login
+    /// it was just saving, so it gets time.
+    pub async fn close(mut self, patience: Duration) {
+        self.input = None;
+        let ended = tokio::time::timeout(patience, async {
+            while self.lines.recv().await.is_some() {}
+            let _ = self.child.wait().await;
+        });
+        if ended.await.is_err() {
+            self.signal(libc::SIGTERM);
+            let _ = tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await;
+        }
+    }
+
+    fn signal(&self, signal: i32) {
+        // SAFETY: `kill` takes plain numbers. The group is the program's own, made in `command`.
+        unsafe { libc::kill(-self.group, signal) };
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        // Also reaches what the program has left behind in its group.
+        self.signal(libc::SIGKILL);
+    }
+}
+
+/// Runs a program to its end and gives what it said, or `None` when it took too long.
+pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::Output> {
+    run.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    let child = run.spawn().context("Не удалось запустить программу")?;
+    Ok(tokio::time::timeout(patience, child.wait_with_output()).await.context("Программа не отвечает")??)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::letters;
+
+    #[test]
+    fn russian_names_stay_readable_when_the_app_is_opened_from_the_finder() {
+        assert_eq!(letters(|_| false), Some(("LANG", "en_US.UTF-8")));
+    }
+
+    #[test]
+    fn a_language_the_person_has_chosen_is_left_alone() {
+        for chosen in ["LC_ALL", "LC_CTYPE", "LANG"] {
+            assert_eq!(letters(|name| name == chosen), None, "{chosen}");
+        }
+    }
+}

@@ -1,0 +1,411 @@
+//! Google's subscriptions through Antigravity's `agy`, the official program. `agy acp` speaks the Agent Client
+//! Protocol: JSON-RPC, one message per line.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use crate::agent::{Io, Launch, Out, Protocol};
+use crate::model::{Answers, Mode, TurnStatus};
+use crate::tools;
+
+pub struct Antigravity {
+    folder: PathBuf,
+    model: Option<String>,
+    mode: Mode,
+    old_session: Option<String>,
+    next: u64,
+    waiting: HashMap<u64, Request>,
+    session: Option<String>,
+    held: Vec<String>,
+    /// The message that is being written.
+    writing: Option<String>,
+    tools: HashSet<String>,
+    asks: HashMap<String, (Value, Value)>,
+}
+
+#[derive(Clone, Copy)]
+enum Request {
+    Hello,
+    Open,
+    Turn,
+    Other,
+}
+
+pub fn hello() -> Value {
+    json!({
+        "protocolVersion": 1,
+        "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
+        "clientInfo": { "name": "shtab", "version": env!("CARGO_PKG_VERSION") }
+    })
+}
+
+impl Antigravity {
+    pub fn new(launch: &Launch) -> Self {
+        Self {
+            folder: launch.folder.clone(),
+            model: launch.model.clone(),
+            mode: launch.mode,
+            old_session: launch.session.clone(),
+            next: 0,
+            waiting: HashMap::new(),
+            session: None,
+            held: Vec::new(),
+            writing: None,
+            tools: HashSet::new(),
+            asks: HashMap::new(),
+        }
+    }
+
+    fn call(&mut self, method: &str, params: Value, what: Request, io: &mut Io) {
+        self.next += 1;
+        self.waiting.insert(self.next, what);
+        io.write.push(json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params }));
+    }
+
+    fn end_text(&mut self, io: &mut Io) {
+        if self.writing.take().is_some() {
+            io.out.push(Out::TextEnd);
+        }
+    }
+
+    fn opened(&mut self, session: String, io: &mut Io) {
+        io.out.push(Out::Session(session.clone()));
+        let mode = match self.mode {
+            Mode::Program => None,
+            Mode::Ask => Some("default"),
+            Mode::Edits => Some("accept-edits"),
+            Mode::Auto => Some("auto"),
+            Mode::Plan => Some("plan"),
+        };
+        if let Some(mode) = mode {
+            self.call("session/set_mode", json!({ "sessionId": session, "modeId": mode }), Request::Other, io);
+        }
+        if let Some(model) = self.model.clone() {
+            self.call("session/set_model", json!({ "sessionId": session, "modelId": model }), Request::Other, io);
+        }
+        self.session = Some(session);
+        for text in std::mem::take(&mut self.held) {
+            self.say(&text, io);
+        }
+    }
+
+    fn answered(&mut self, message: &Value, io: &mut Io) {
+        let Some(what) = message["id"].as_u64().and_then(|id| self.waiting.remove(&id)) else { return };
+        let error = message["error"]["message"].as_str();
+        match (what, error) {
+            (Request::Hello, None) => {
+                let mut params = json!({ "cwd": self.folder, "mcpServers": [] });
+                match &self.old_session {
+                    // Resuming does not repeat what was said, unlike loading.
+                    Some(session) => {
+                        params["sessionId"] = json!(session);
+                        self.call("session/resume", params, Request::Open, io);
+                    }
+                    None => self.call("session/new", params, Request::Open, io),
+                }
+            }
+            (Request::Open, None) => {
+                let session = message["result"]["sessionId"].as_str().map(str::to_owned).or(self.old_session.clone());
+                if let Some(session) = session {
+                    self.opened(session, io);
+                }
+            }
+            (Request::Open, Some(said)) if self.old_session.is_some() && !said.contains("auth") => {
+                io.out.push(Out::SessionLost);
+            }
+            (Request::Turn, None) => {
+                self.end_text(io);
+                for id in self.asks.drain().map(|(id, _)| id) {
+                    io.out.push(Out::AskGone(id));
+                }
+                io.out.push(match message["result"]["stopReason"].as_str() {
+                    Some("cancelled") => Out::Turn(TurnStatus::Stopped, None),
+                    Some("refusal") => Out::Turn(TurnStatus::Failed, Some("Модель отказалась отвечать".into())),
+                    Some("max_tokens" | "max_turn_requests") => {
+                        Out::Turn(TurnStatus::Failed, Some("Ответ упёрся в предел длины".into()))
+                    }
+                    _ => Out::Turn(TurnStatus::Done, None),
+                });
+            }
+            (Request::Hello | Request::Open | Request::Turn, Some(said)) => {
+                self.end_text(io);
+                let more = message["error"]["data"].as_str().or(message["error"]["data"]["message"].as_str());
+                let said = more.map_or_else(|| said.to_owned(), |more| format!("{said}: {more}"));
+                io.out.push(Out::Turn(TurnStatus::Failed, Some(said)));
+            }
+            (Request::Other, _) => {}
+        }
+    }
+
+    fn update(&mut self, update: &Value, io: &mut Io) {
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") if update["content"]["type"] == "text" => {
+                let message = update["messageId"].as_str().unwrap_or_default().to_owned();
+                if self.writing.as_ref().is_some_and(|writing| *writing != message) {
+                    self.end_text(io);
+                }
+                self.writing = Some(message);
+                io.out.push(Out::Text(update["content"]["text"].as_str().unwrap_or_default().to_owned()));
+            }
+            Some("tool_call" | "tool_call_update") => self.tool(update, io),
+            _ => {}
+        }
+    }
+
+    fn tool(&mut self, update: &Value, io: &mut Io) {
+        let id = update["toolCallId"].as_str().unwrap_or_default().to_owned();
+        if update["title"].is_string() && self.tools.insert(id.clone()) {
+            self.end_text(io);
+            let (name, title) = self.describe(update);
+            io.out.push(Out::ToolStart { id: id.clone(), name, title });
+        }
+        let failed = update["status"] == "failed";
+        if (failed || update["status"] == "completed") && self.tools.remove(&id) {
+            let raw = &update["rawOutput"];
+            let output = raw["output"].as_str().or(raw["error"].as_str()).map(str::to_owned);
+            let detail = output.or_else(|| changes(update)).as_deref().and_then(tools::detail);
+            let failed = failed || raw["exit_code"].as_i64().is_some_and(|code| code != 0);
+            io.out.push(Out::ToolEnd { id, detail, failed });
+        }
+    }
+
+    fn describe(&self, call: &Value) -> (String, String) {
+        let name = match call["kind"].as_str() {
+            Some("execute") => "Команда",
+            Some("read") => "Чтение",
+            Some("edit") => "Правка",
+            Some("delete") => "Удаление",
+            Some("move") => "Перенос",
+            Some("search") => "Поиск",
+            Some("fetch") => "Страница",
+            _ => "Инструмент",
+        };
+        let path = call["locations"][0]["path"].as_str().map(|path| tools::short_path(path, &self.folder));
+        let title = path.unwrap_or_else(|| call["title"].as_str().unwrap_or_default().to_owned());
+        (name.to_owned(), tools::title(&title))
+    }
+
+    fn asked(&mut self, message: &Value, io: &mut Io) {
+        if message["method"] != "session/request_permission" {
+            io.write.push(json!({ "jsonrpc": "2.0", "id": message["id"], "error": { "code": -32601, "message": "not supported" } }));
+            return;
+        }
+        self.end_text(io);
+        let call = &message["params"]["toolCall"];
+        let (tool, title) = self.describe(call);
+        let command = call["rawInput"]["CommandLine"].as_str().map(str::to_owned);
+        let detail = command.or_else(|| changes(call));
+        let detail = detail.unwrap_or_else(|| serde_json::to_string_pretty(&call["rawInput"]).unwrap_or_default());
+        let id = message["id"].to_string();
+        self.asks.insert(id.clone(), (message["id"].clone(), message["params"]["options"].clone()));
+        io.out.push(Out::Ask { id, tool, title, detail, questions: None });
+    }
+}
+
+/// A change of a file as the person can read it.
+fn changes(call: &Value) -> Option<String> {
+    let parts = call["content"].as_array()?.iter().filter(|part| part["type"] == "diff");
+    let parts = parts.map(|part| {
+        let text = |key: &str| part[key].as_str().unwrap_or_default();
+        format!("{}\n\n{}", text("path"), tools::change(text("oldText"), text("newText")))
+    });
+    let parts: Vec<String> = parts.collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+impl Protocol for Antigravity {
+    fn arguments(&self, _launch: &Launch) -> Vec<String> {
+        vec!["acp".into()]
+    }
+
+    fn hello(&mut self, _launch: &Launch, io: &mut Io) {
+        self.call("initialize", hello(), Request::Hello, io);
+    }
+
+    fn read(&mut self, message: &Value, io: &mut Io) {
+        match message["method"].as_str() {
+            Some(_) if !message["id"].is_null() => self.asked(message, io),
+            // What comes before the conversation is open belongs to no answer.
+            Some("session/update") if self.session.is_some() => self.update(&message["params"]["update"], io),
+            Some(_) => {}
+            None => self.answered(message, io),
+        }
+    }
+
+    fn say(&mut self, text: &str, io: &mut Io) {
+        let Some(session) = &self.session else {
+            self.held.push(text.to_owned());
+            return;
+        };
+        let params = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": text }] });
+        self.call("session/prompt", params, Request::Turn, io);
+    }
+
+    fn stop(&mut self, io: &mut Io) {
+        // The protocol wants every open ask answered before the turn is called off.
+        for (_, (id, _)) in self.asks.drain() {
+            io.write.push(json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": { "outcome": "cancelled" } } }));
+        }
+        if let Some(session) = &self.session {
+            let params = json!({ "sessionId": session });
+            io.write.push(json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": params }));
+        }
+    }
+
+    fn answer(&mut self, id: &str, allow: bool, _note: Option<&str>, _answers: &Answers, io: &mut Io) {
+        let Some((id, options)) = self.asks.remove(id) else { return };
+        let wanted = if allow { "allow_once" } else { "reject_once" };
+        let option = options.as_array().into_iter().flatten().find(|option| option["kind"] == wanted);
+        let outcome = match option {
+            Some(option) => json!({ "outcome": "selected", "optionId": option["optionId"] }),
+            None => json!({ "outcome": "cancelled" }),
+        };
+        io.write.push(json!({ "jsonrpc": "2.0", "id": id, "result": { "outcome": outcome } }));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::Provider;
+
+    fn launch(session: Option<&str>) -> Launch {
+        Launch {
+            provider: Provider::Antigravity,
+            run: tokio::process::Command::new("agy"),
+            folder: "/p".into(),
+            model: Some("gemini-helium-low".into()),
+            mode: Mode::Edits,
+            session: session.map(str::to_owned),
+            running: Default::default(),
+        }
+    }
+
+    fn open() -> (Antigravity, Io) {
+        let mut agent = Antigravity::new(&launch(None));
+        let mut io = Io::default();
+        agent.hello(&launch(None), &mut io);
+        agent.read(&json!({"id":1,"result":{"protocolVersion":1}}), &mut io);
+        agent.read(&json!({"id":2,"result":{"sessionId":"s","models":{}}}), &mut io);
+        (agent, io)
+    }
+
+    fn update(update: Value) -> Value {
+        json!({"method":"session/update","params":{"sessionId":"s","update":update}})
+    }
+
+    // The shapes below were recorded with agy 1.6.3 on 2026-12-23.
+    fn command(status: &str) -> Value {
+        json!({"sessionUpdate":"tool_call_update","toolCallId":"c","kind":"execute","status":status,
+            "title":"echo привет > b.txt","rawInput":{"CommandLine":"echo привет > b.txt"},
+            "rawOutput":{"output":"Command exited with code 0.\n","exit_code":0}})
+    }
+
+    #[test]
+    fn a_conversation_opens_with_its_mode_and_model() {
+        let (_, io) = open();
+        let methods: Vec<&str> = io.write.iter().filter_map(|sent| sent["method"].as_str()).collect();
+        assert_eq!(methods, ["initialize", "session/new", "session/set_mode", "session/set_model"]);
+        assert_eq!(io.write[2]["params"]["modeId"], "accept-edits");
+        assert_eq!(io.out, [Out::Session("s".into())]);
+    }
+
+    #[test]
+    fn text_and_a_command_come_in_their_order() {
+        let (mut agent, _) = open();
+        let mut io = Io::default();
+        let chunk = |id: &str, text: &str| {
+            update(json!({"sessionUpdate":"agent_message_chunk","messageId":id,"content":{"type":"text","text":text}}))
+        };
+        agent.say("давай", &mut io);
+        for message in [
+            chunk("a", "Сей"),
+            chunk("a", "час"),
+            update(command("in_progress")),
+            update(command("pending")),
+            update(command("completed")),
+            chunk("b", "готово"),
+        ] {
+            agent.read(&message, &mut io);
+        }
+        agent.read(&json!({"id":5,"result":{"stopReason":"end_turn"}}), &mut io);
+        assert_eq!(
+            io.out,
+            [
+                Out::Text("Сей".into()),
+                Out::Text("час".into()),
+                Out::TextEnd,
+                Out::ToolStart {
+                    id: "c".into(), name: "Команда".into(), title: "echo привет > b.txt".into()
+                },
+                Out::ToolEnd { id: "c".into(), detail: Some("Command exited with code 0.".into()), failed: false },
+                Out::Text("готово".into()),
+                Out::TextEnd,
+                Out::Turn(TurnStatus::Done, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_permission_is_answered_with_the_option_the_program_offered() {
+        let (mut agent, _) = open();
+        let ask = json!({"id":77,"method":"session/request_permission","params":{"toolCall":command("pending"),
+            "options":[{"optionId":"allow","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}});
+        for (allow, option) in [(true, "allow"), (false, "deny")] {
+            let mut io = Io::default();
+            agent.read(&ask, &mut io);
+            assert!(matches!(&io.out[0], Out::Ask { id, detail, .. } if id == "77" && detail == "echo привет > b.txt"));
+            agent.answer("77", allow, None, &Answers::new(), &mut io);
+            assert_eq!(
+                io.write[0],
+                json!({"jsonrpc":"2.0","id":77,"result":{"outcome":{"outcome":"selected","optionId":option}}})
+            );
+        }
+    }
+
+    #[test]
+    fn a_stop_answers_what_was_asked_and_calls_the_turn_off() {
+        let (mut agent, _) = open();
+        let mut io = Io::default();
+        agent.say("давай", &mut io);
+        agent.read(&json!({"id":77,"method":"session/request_permission","params":{"toolCall":command("pending"),"options":[]}}), &mut io);
+        io.write.clear();
+        agent.stop(&mut io);
+        assert_eq!(io.write[0]["result"]["outcome"]["outcome"], "cancelled");
+        assert_eq!(io.write[1]["method"], "session/cancel");
+        agent.read(&json!({"id":5,"result":{"stopReason":"cancelled"}}), &mut io);
+        assert_eq!(io.out.last(), Some(&Out::Turn(TurnStatus::Stopped, None)));
+    }
+
+    #[test]
+    fn an_old_conversation_is_taken_up_without_repeating_it() {
+        let mut agent = Antigravity::new(&launch(Some("old")));
+        let mut io = Io::default();
+        agent.hello(&launch(Some("old")), &mut io);
+        agent.read(&json!({"id":1,"result":{}}), &mut io);
+        assert_eq!(
+            (io.write[1]["method"].as_str(), io.write[1]["params"]["sessionId"].as_str()),
+            (Some("session/resume"), Some("old"))
+        );
+        agent.read(
+            &update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"старое"}})),
+            &mut io,
+        );
+        agent.read(&json!({"id":2,"result":{}}), &mut io);
+        assert_eq!(io.out, [Out::Session("old".into())]);
+        let mut lost = Antigravity::new(&launch(Some("old")));
+        let mut io = Io::default();
+        lost.hello(&launch(Some("old")), &mut io);
+        lost.read(&json!({"id":1,"result":{}}), &mut io);
+        lost.read(&json!({"id":2,"error":{"code":-32603,"message":"session not found"}}), &mut io);
+        assert_eq!(io.out, [Out::SessionLost]);
+    }
+
+    #[test]
+    fn a_change_of_a_file_is_shown_before_the_yes() {
+        let call = json!({"content":[{"type":"diff","path":"/p/a.txt","oldText":"раз","newText":"два"}]});
+        assert_eq!(changes(&call).unwrap(), "/p/a.txt\n\n- раз\n+ два");
+    }
+}
