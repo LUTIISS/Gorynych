@@ -31,3 +31,19 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Speech
+
+- whisper.cpp, https://github.com/ggml-org/whisper.cpp, version 1.9.6: the program that turns speech into text, inside the
+  app. MIT license, Copyright (c) 2023-2026 The ggml authors.
+- Silero VAD, https://github.com/snakers4/silero-vad, as converted in https://huggingface.co/ggml-org/whisper-vad: the small
+  model that finds where somebody speaks. MIT license, Copyright (c) 2020-present Silero Team.
+- Whisper large-v3-turbo by OpenAI, fetched on demand from https://huggingface.co/ggerganov/whisper.cpp. MIT license,
+  Copyright (c) 2022 OpenAI.
+
+The text of the MIT license is the one above.
+
+## The way from outside
+
+`helpers/tunnel` is built on Tailscale, https://github.com/tailscale/tailscale, BSD 3-Clause, Copyright (c) 2020 Tailscale
+Inc & contributors. The licenses of everything in that program lie in the app as `TUNNEL-LICENSES.txt`.

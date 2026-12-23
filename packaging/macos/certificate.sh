@@ -6,7 +6,7 @@
 # that inherits the permissions of this one, so it stays private.
 set -euo pipefail
 
-signing="${SHTAB_SIGNING:-$HOME/.config/shtab-signing}"
+signing="${FUGUE_SIGNING:-$HOME/.config/shtab-signing}"
 if [ -e "$signing/shtab.p12" ]; then
     echo "There is a certificate in $signing already. A new one would make macOS ask for every permission again."
     exit 0

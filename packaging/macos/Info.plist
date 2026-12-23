@@ -5,11 +5,11 @@
 	<key>CFBundleIdentifier</key>
 	<string>dev.gorynych.app</string>
 	<key>CFBundleName</key>
-	<string>Штаб</string>
+	<string>Fugue</string>
 	<key>CFBundleDisplayName</key>
-	<string>Штаб</string>
+	<string>Fugue</string>
 	<key>CFBundleExecutable</key>
-	<string>Shtab</string>
+	<string>Fugue</string>
 	<key>CFBundleIconFile</key>
 	<string>icon</string>
 	<key>CFBundlePackageType</key>
@@ -22,7 +22,7 @@
 	<string>VERSION</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>ru</string>
-	<!-- The file is called Shtab.app, the Finder shows the name from the lproj folders. -->
+	<!-- The file is called Fugue.app, the Finder shows the name from the lproj folders. -->
 	<key>LSHasLocalizedDisplayName</key>
 	<true/>
 	<key>LSMinimumSystemVersion</key>
@@ -57,7 +57,7 @@
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Команда агента управляет другой программой.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Команда агента просит микрофон.</string>
+	<string>Чтобы говорить вместо того, чтобы печатать. Речь превращается в текст на этом Mac и никуда не уходит.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Команда агента просит камеру.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 824 824" width="824" height="824">
+  <!-- The same without corners: a phone cuts its own. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34343a" />
+      <stop offset="1" stop-color="#141417" />
+    </linearGradient>
+  </defs>
+  <rect width="824" height="824" fill="url(#ground)" />
+  <rect x="132" y="192" width="900" height="112" rx="56" fill="#e58c63" />
+  <rect x="272" y="356" width="900" height="112" rx="56" fill="#2fc6a6" />
+  <rect x="412" y="520" width="900" height="112" rx="56" fill="#4f9dff" />
+</svg>

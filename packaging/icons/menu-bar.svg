@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36">
+  <!-- 18 points for a sharp screen. macOS paints it itself, only the shape counts. -->
+  <path d="M6.5 6H32v5H6.5a2.5 2.5 0 0 1 0-5zM13.5 15H32v5H13.5a2.5 2.5 0 0 1 0-5zM20.5 24H32v5H20.5a2.5 2.5 0 0 1 0-5z" />
+</svg>

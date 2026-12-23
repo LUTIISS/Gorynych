@@ -1,4 +1,4 @@
-# Working on Штаб
+# Working on Fugue
 
 Read `README.md` first: it has the parts, the commands and the decisions.
 
@@ -8,7 +8,7 @@ Read `README.md` first: it has the parts, the commands and the decisions.
   into a test. Never guess a shape.
 - **Everything that is stored is pushed under the same lock** (`core.rs`), or a page can miss it.
 - **Tests never spend anybody's limits.** `crates/stand-in` plays all three programs and does what the last line of a
-  message says. A try with the real ones uses the cheapest models, a temporary folder and `SHTAB_DATA`.
+  message says. A try with the real ones uses the cheapest models, a temporary folder and `FUGUE_DATA`.
 - **A login never leaves its program**: do not read, copy or log it. Close `claude` by ending its input and give it
   time, a kill can lose the login it is just renewing.
 - **What agents write is foreign text.** It is never HTML, never a command, and never passes for the person's words.
@@ -19,4 +19,4 @@ Read `README.md` first: it has the parts, the commands and the decisions.
 - **A new permission of macOS needs its words in `packaging/macos/Info.plist`**, also when only a command of an agent asks
   for it. Without them macOS ends the command.
 - **A change comes with its test.** Break the code once to see the test fail: one that cannot fail protects nothing.
-- Build with `CARGO_TARGET_DIR=~/Library/Caches/shtab-build`; the folder grows, delete it after big work.
+- Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`; the folder grows, delete it after big work.
