@@ -1,0 +1,40 @@
+[package]
+name = "shtab"
+description = "The service: the page, its requests and its guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "shtab_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "shtab"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum = "0.8"
+base64 = "0.22"
+ciborium = "0.2"
+futures-util = { version = "0.3", default-features = false }
+getrandom = "0.4"
+jiff.workspace = true
+libc.workspace = true
+p256 = { version = "0.13", features = ["ecdsa"] }
+rust-embed = "8"
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+shtab-core.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+http-body-util = "0.1"
+rusqlite = "0.44"
+shtab-stand-in = { path = "../../crates/stand-in" }
+tempfile.workspace = true
+tower = { version = "0.5", features = ["util"] }
