@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>dev.gorynych.app</string>
+	<key>CFBundleName</key>
+	<string>Штаб</string>
+	<key>CFBundleDisplayName</key>
+	<string>Штаб</string>
+	<key>CFBundleExecutable</key>
+	<string>Shtab</string>
+	<key>CFBundleIconFile</key>
+	<string>icon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>VERSION</string>
+	<key>CFBundleVersion</key>
+	<string>VERSION</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ru</string>
+	<!-- The file is called Shtab.app, the Finder shows the name from the lproj folders. -->
+	<key>LSHasLocalizedDisplayName</key>
+	<true/>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- The agents go on while the window is closed. macOS would put such an app to sleep. -->
+	<key>LSAppNapIsDisabled</key>
+	<true/>
+	<!-- The window shows a page from this Mac itself, over plain http. Nothing else may be loaded that way. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<!-- macOS holds the app responsible for every command of an agent, and shows these words when it asks the person.
+	     Without them it does not ask: it ends the command. -->
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Проект, с которым работают агенты, лежит на рабочем столе.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Проект, с которым работают агенты, лежит в «Документах».</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Агенту нужен файл из «Загрузок».</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Проект, с которым работают агенты, лежит на внешнем диске.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Проект, с которым работают агенты, лежит на сетевом диске.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Команда агента обращается к устройству в твоей сети.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Команда агента управляет другой программой.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Команда агента просит микрофон.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Команда агента просит камеру.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Команда агента просит Bluetooth.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Команда агента просит контакты.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Команда агента просит календарь.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Команда агента просит напоминания.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Команда агента просит фотографии.</string>
+</dict>
+</plist>
