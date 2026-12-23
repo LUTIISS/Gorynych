@@ -1,3 +1,21 @@
+/** An iPad with a keyboard calls itself a Mac, and has the same keys. */
+export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+interface Shortcut {
+  /** The place on the keyboard. With the Russian layout the letter there is "л", and the shortcut is the same. */
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
+
+/** Command+K on a Mac, Control+K elsewhere. On a Mac Control+K cuts a line in every field, and has to stay so. */
+export function isSearchShortcut({ code, metaKey, ctrlKey, shiftKey, altKey }: Shortcut, mac = isMac): boolean {
+  if (code !== "KeyK" || shiftKey || altKey) return false;
+  return mac ? metaKey && !ctrlKey : ctrlKey && !metaKey;
+}
+
 export interface KeyPress {
   key: string;
   code: string;

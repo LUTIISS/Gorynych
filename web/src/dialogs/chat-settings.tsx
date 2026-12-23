@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Plus } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { addMember, changeChat, changeMember, removeMember } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -11,7 +11,9 @@ import { Field } from "@/components/ui/field";
 import type { Settings } from "@/lib/chats";
 import { accountLabel } from "@/lib/names";
 import { SectionLabel } from "@/shell/chat-list";
+import { archive, remove } from "@/state/chat-actions";
 import { putChat, useData } from "@/state/data";
+import { chooseMode, useModeOf } from "@/state/modes";
 import { providerNames, text } from "@/text";
 
 interface ChatSettingsDialogProps {
@@ -24,12 +26,12 @@ export function ChatSettingsDialog({ open, chatId, onClose }: ChatSettingsDialog
   const chat = useData((data) => data.chats.find(({ id }) => id === chatId));
   return (
     <Dialog open={open && chat !== undefined} onClose={onClose} title={text.settings.title} roomy>
-      {chat ? <ChatSettings chat={chat} /> : null}
+      {chat ? <ChatSettings chat={chat} onClose={onClose} /> : null}
     </Dialog>
   );
 }
 
-function ChatSettings({ chat }: { chat: Chat }) {
+function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
   const accounts = useData((data) => data.accounts);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -52,6 +54,12 @@ function ChatSettings({ chat }: { chat: Chat }) {
     }
   };
 
+  // What follows is told in a notice with a way back, and it would lie under this dialog.
+  const leaveAnd = (act: () => Promise<void>) => () => {
+    onClose();
+    void act();
+  };
+
   return (
     <div className="flex flex-col gap-6">
       {problem ? (
@@ -69,7 +77,7 @@ function ChatSettings({ chat }: { chat: Chat }) {
               member={member}
               account={accounts.find(({ id }) => id === member.accountId)}
               // An empty model is the program's own choice.
-              onChange={({ mode, model = "" }) => attempt(() => changeMember(member.id, { mode, model }))}
+              onModel={(model = "") => attempt(() => changeMember(member.id, { model }))}
             />
           ))}
         </ul>
@@ -92,14 +100,14 @@ function ChatSettings({ chat }: { chat: Chat }) {
           </div>
         </section>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-        <p className="min-w-0 flex-1 basis-popup text-small text-muted-foreground">{text.settings.archiveText}</p>
-        <Button
-          disabled={busy}
-          onClick={() => attempt(async () => putChat(await changeChat(chat.id, { archived: !chat.archived })))}
-        >
+      <div className="flex flex-wrap gap-2 border-t pt-4">
+        <Button onClick={leaveAnd(() => archive(chat, !chat.archived))}>
           {chat.archived ? <ArchiveRestore /> : <Archive />}
-          {chat.archived ? text.settings.unarchive : text.settings.archive}
+          {chat.archived ? text.actions.unarchive : text.actions.archive}
+        </Button>
+        <Button variant="ghost" className="text-danger" onClick={leaveAnd(() => remove(chat))}>
+          <Trash2 />
+          {text.actions.remove}
         </Button>
       </div>
     </div>
@@ -136,18 +144,21 @@ interface MemberRowProps {
   member: Member;
   account: Account | undefined;
   /** Resolves to whether it has been accepted. */
-  onChange(settings: Settings): Promise<boolean>;
+  onModel(model: string | undefined): Promise<boolean>;
 }
 
-function MemberRow({ member, account, onChange }: MemberRowProps) {
+function MemberRow({ member, account, onModel }: MemberRowProps) {
   const [leaving, setLeaving] = useState(false);
+  const mode = useModeOf()(member);
   // Shown until the stream brings the same, so the choice does not jump back for a moment.
-  const [chosen, setChosen] = useState<Settings>();
-  const { model, mode } = member;
-  useEffect(() => setChosen(undefined), [model, mode]);
+  const [chosen, setChosen] = useState<Pick<Settings, "model">>();
+  const { model } = chosen ?? member;
+  useEffect(() => setChosen(undefined), [member.model]);
   const choose = async (settings: Settings) => {
-    setChosen(settings);
-    if (!(await onChange(settings))) setChosen(undefined);
+    if (settings.mode !== mode) chooseMode([member.id], settings.mode);
+    if (settings.model === model) return;
+    setChosen({ model: settings.model });
+    if (!(await onModel(settings.model))) setChosen(undefined);
   };
   const label = accountLabel(member);
   const name = [providerNames[member.provider], label].filter(Boolean).join(" ");
@@ -169,7 +180,8 @@ function MemberRow({ member, account, onChange }: MemberRowProps) {
           {text.settings.remove}
         </Button>
       </div>
-      <MemberSettings name={name} models={account?.models ?? []} value={chosen ?? member} onChange={choose} />
+      <MemberSettings name={name} models={account?.models ?? []} value={{ model, mode }} onChange={choose} />
+      {member.later ? <p className="text-small text-muted-foreground">{text.mode.laterOne}</p> : null}
       <Confirm
         open={leaving}
         onClose={() => setLeaving(false)}

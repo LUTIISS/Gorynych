@@ -7,7 +7,7 @@ import { useWaitingCount } from "@/state/data";
 import { text } from "@/text";
 
 const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[] = [
-  { href: "/", label: text.nav.chats, icon: MessagesSquare, paths: ["/"] },
+  { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats"] },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
   { href: "/more", label: text.nav.more, icon: Ellipsis, paths: ["/more", "/projects", "/devices"] },
 ];
@@ -22,7 +22,7 @@ export function TabBar() {
         <ul className="flex h-full flex-1">
           {tabs.map(({ href, label, icon: Icon, paths }) => {
             const active = paths.includes(path);
-            const count = href === "/" ? waiting : 0;
+            const count = href === "/chats" ? waiting : 0;
             return (
               <li key={href} className="h-full flex-1">
                 <Link

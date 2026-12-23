@@ -217,12 +217,17 @@ test("a chat can be renamed, its members changed, and the chat put into the arch
   await page.getByRole("alertdialog").getByRole("button", { name: "Убрать" }).click();
   await expect.poll(() => core.chat("safari").members.map(({ provider }) => provider)).toEqual(["codex", "antigravity"]);
   await dialog.getByRole("button", { name: "В архив" }).click();
-  await expect(dialog.getByRole("button", { name: "Вернуть из архива" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Закрыть" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByText("«Вкладки в Safari» в архиве")).toBeVisible();
+  expect(core.chat("safari").archived).toBe(true);
+  await page.getByRole("button", { name: "Вернуть", exact: true }).click();
+  await expect.poll(() => core.chat("safari").archived).toBe(false);
 
-  // What the one who left has said stays under its name.
+  // What the one who left has said stays under its name, also for a page that has never seen it in the chat.
   await expect(lanes(page, "Claude").first()).toContainText("Подложка тянется");
+  await page.reload();
+  await expect(lanes(page, "Claude").first()).toContainText("Подложка тянется");
+  await expect(page.getByText("Бывший участник")).toHaveCount(0);
 });
 
 test("an address of a chat that is not there leads back to the chats", async ({ page, core }) => {

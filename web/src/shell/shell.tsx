@@ -14,6 +14,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const inside = path.startsWith("/chat/") || path === "/new";
 
+  // The chat alone: no sidebar, no tabs, no way to other places.
+  if (path.startsWith("/w/")) {
+    return (
+      <div className="fixed inset-x-0 top-app-top isolate flex h-app flex-col">
+        <main className="flex min-h-0 flex-1 flex-col">{children}</main>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-x-0 top-app-top isolate flex h-app">
       {wide ? (

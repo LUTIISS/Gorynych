@@ -1,35 +1,55 @@
-import { SlidersHorizontal } from "lucide-react";
-import { useEffect } from "react";
-import { Link } from "wouter";
+import { AppWindow, SlidersHorizontal, Undo2 } from "lucide-react";
+import { type ReactNode, useEffect, useMemo } from "react";
+import { Link, useSearchParams } from "wouter";
+import { useHistoryState } from "wouter/use-browser-location";
 import type { Chat } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { waiting } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { useNow } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
+import { inApp, openChatWindow } from "@/lib/windows";
+import { erasedWhen } from "@/shell/chat-row";
 import { Screen, ScreenHeader } from "@/shell/screen";
+import { restore, titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
-import { leaveHistory, openHistory } from "@/state/history";
+import { LEAP, leaveHistory, loadOlder, openHistory } from "@/state/history";
+import { showNotice } from "@/state/notice";
 import { useSession } from "@/state/session";
 import { Composer } from "@/thread/composer";
-import { GUTTER } from "@/thread/dock";
+import { Dock, GUTTER } from "@/thread/dock";
 import { PeopleOfChat } from "@/thread/people";
-import { ThreadView, threadWidth } from "@/thread/thread-view";
+import { openAsks } from "@/thread/rounds";
+import { type Goal, ThreadView, threadWidth } from "@/thread/thread-view";
 import { text } from "@/text";
 
-export function ChatScreen({ id }: { id: string }) {
+interface ChatScreenProps {
+  id: string;
+  /** In a window of its own. There is nothing else in it, so nothing leads to other places. */
+  alone?: boolean;
+}
+
+export function ChatScreen({ id, alone = false }: ChatScreenProps) {
   const chat = useData((data) => data.chats.find((other) => other.id === id));
   const ready = useData((data) => data.ready);
+  const back = alone ? undefined : "/";
 
   if (!chat && ready) {
+    // Only a window that a page has opened may be closed by a page. The app has a way of its own.
+    const canClose = alone && window.opener !== null;
+    const toChats = (
+      <Button asChild>
+        <Link href="/">{text.chat.toChats}</Link>
+      </Button>
+    );
     return (
-      <Screen title={text.chat.missing} back="/">
+      <Screen title={text.chat.missing} back={back}>
         <Message
           title={text.chat.missing}
           action={
-            <Button asChild>
-              <Link href="/">{text.chat.toChats}</Link>
-            </Button>
+            canClose ? <Button onClick={() => window.close()}>{text.windows.close}</Button> : inApp() && alone ? null : toChats
           }
         >
           {text.chat.missingText}
@@ -40,7 +60,7 @@ export function ChatScreen({ id }: { id: string }) {
   if (!chat) {
     return (
       <>
-        <ScreenHeader title="" back="/" />
+        <ScreenHeader title="" back={back} />
         <ThreadSkeleton />
       </>
     );
@@ -48,12 +68,27 @@ export function ChatScreen({ id }: { id: string }) {
   // The key gives every chat a composer and a reading place of its own.
   return (
     <PeopleOfChat key={chat.id} chat={chat}>
-      <OpenChat chat={chat} />
+      <OpenChat chat={chat} alone={alone} />
     </PeopleOfChat>
   );
 }
 
-function OpenChat({ chat }: { chat: Chat }) {
+/** What the search has left for the chat: the words, and the moment, so that the same message can be asked for twice. */
+interface Jump {
+  words: string;
+  time: number;
+}
+
+/** The message to open the chat at, from the address. */
+function useGoal(): Goal | undefined {
+  const [params] = useSearchParams();
+  const seq = Number(params.get("at") ?? Number.NaN);
+  const jump = useHistoryState<{ jump?: Jump } | null>()?.jump;
+  const [words = "", time] = [jump?.words, jump?.time];
+  return useMemo(() => (Number.isInteger(seq) ? { seq, words } : undefined), [seq, words, time]);
+}
+
+function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
   const history = useData((data) => data.history[chat.id]);
   const lost = useSession((session) => session.lost);
   const missing = history === undefined;
@@ -71,61 +106,128 @@ function OpenChat({ chat }: { chat: Chat }) {
     // Only when the connection changes: a refusal from the Mac must not turn into a loop.
   }, [lost]);
 
+  const wanted = useGoal();
+  const oldest = history?.events[0]?.seq;
+  const tooFar = wanted !== undefined && history?.loaded && history.more && oldest !== undefined && oldest > wanted.seq;
+  const stuck = tooFar && history.status === "failed";
+  useEffect(() => {
+    if (tooFar && history?.status === "idle") void loadOlder(chat.id, LEAP);
+  }, [chat.id, tooFar, history?.status]);
+
+  // Everything back to that place is here. If the message itself is not, there is nothing to go to.
+  const arrived = wanted !== undefined && history?.loaded && !tooFar;
+  const isThere = arrived && history.events.some(({ seq }) => seq === wanted.seq);
+  useEffect(() => {
+    if (arrived && !isThere) showNotice(text.chat.placeGone);
+    // Once for every wish, not every time the chat goes on.
+  }, [wanted, arrived]);
+
   return (
     <>
-      <ChatHeader chat={chat} />
-      {history?.loaded ? (
-        <ThreadView chat={chat} history={history} />
-      ) : failed ? (
+      <ChatHeader chat={chat} alone={alone} asks={history?.loaded ? openAsks(history.events).length : undefined} />
+      {failed || stuck ? (
         <div className="scroller min-h-0 flex-1 px-5 md:px-10">
           <Failure
             title={text.chat.loadFailed}
-            onRetry={() => void openHistory(chat.id)}
+            onRetry={() => void (stuck ? loadOlder(chat.id, LEAP) : openHistory(chat.id))}
             className={cn("mx-auto pt-8", threadWidth(chat))}
           />
         </div>
+      ) : history?.loaded && !tooFar ? (
+        <ThreadView chat={chat} history={history} goal={isThere ? wanted : undefined} />
       ) : (
-        <ThreadSkeleton className={threadWidth(chat)} lanes={chat.members.length} />
+        <ThreadSkeleton
+          className={threadWidth(chat)}
+          lanes={chat.members.length}
+          words={tooFar ? text.chat.lookingFor : undefined}
+        />
       )}
-      <Composer />
+      {chat.deletedAt ? <InTrash chat={chat} /> : <Composer />}
     </>
   );
 }
 
-function ChatHeader({ chat }: { chat: Chat }) {
+/** Stands where the composer was: nobody answers in a chat that has been thrown out. */
+function InTrash({ chat }: { chat: Chat }) {
+  const now = useNow();
+  return (
+    <Dock>
+      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border bg-card p-2 ps-3.5 md:ps-4">
+        <p className="min-w-0 flex-1 basis-popup py-1 text-small text-soft-foreground">
+          {text.chat.inTrash(erasedWhen(chat, now))}
+        </p>
+        <Button variant="primary" onClick={() => void restore(chat)}>
+          <Undo2 />
+          {text.actions.restore}
+        </Button>
+      </div>
+    </Dock>
+  );
+}
+
+function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: number | undefined }) {
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const overlay = useOverlay();
+  const inWindow = inApp() ? text.windows.openInApp : text.windows.open;
   return (
     <ScreenHeader
-      title={chat.title || text.chats.untitled}
-      back="/"
-      column={{ gutter: GUTTER, width: threadWidth(chat), inset: "md:ps-4" }}
+      title={titleOf(chat)}
+      back={alone ? undefined : "/"}
+      // Until the chat is loaded, those who wait are all that is known.
+      asksHere={asks || waiting(chat).length}
+      column={{ gutter: GUTTER, width: threadWidth(chat), inset: alone ? "ps-3.5 md:ps-4" : "md:ps-4" }}
       below={project?.name ?? text.chats.noProject}
       actions={
-        <Button
-          variant="ghost"
-          onClick={() => overlay.open("settings")}
-          aria-label={text.chat.settings}
-          title={text.chat.settings}
-          className="px-3 md:-me-3"
-        >
-          <span className="flex items-center gap-1 max-md:hidden">
-            {chat.members.map((member) => (
-              <ProviderMark key={member.id} provider={member.provider} />
-            ))}
-          </span>
-          <SlidersHorizontal className="max-md:size-5" />
-        </Button>
+        <div className="flex shrink-0 md:-me-3">
+          {alone ? null : (
+            <HeaderButton label={inWindow} onClick={() => openChatWindow(chat.id)} className="max-md:hidden">
+              <AppWindow />
+            </HeaderButton>
+          )}
+          {chat.deletedAt ? null : (
+            <HeaderButton label={text.chat.settings} onClick={() => overlay.open("settings")}>
+              <span className="flex items-center gap-1 max-md:hidden">
+                {chat.members.map((member) => (
+                  <ProviderMark key={member.id} provider={member.provider} />
+                ))}
+              </span>
+              <SlidersHorizontal className="max-md:size-5" />
+            </HeaderButton>
+          )}
+        </div>
       }
     />
   );
 }
 
-/** Has the shape of a round, so the text comes in without moving the page around. */
-function ThreadSkeleton({ className = "max-w-read", lanes = 1 }: { className?: string; lanes?: number }) {
+interface HeaderButtonProps {
+  label: string;
+  onClick(): void;
+  className?: string;
+  children: ReactNode;
+}
+
+function HeaderButton({ label, onClick, className, children }: HeaderButtonProps) {
   return (
-    <div role="status" aria-label={text.common.loading} className={cn("min-h-0 flex-1 overflow-hidden", GUTTER)}>
+    <Button variant="ghost" onClick={onClick} aria-label={label} title={label} className={cn("px-3", className)}>
+      {children}
+    </Button>
+  );
+}
+
+interface ThreadSkeletonProps {
+  className?: string;
+  lanes?: number;
+  /** When it takes longer than usual, and there is a reason to tell. */
+  words?: string;
+}
+
+/** Has the shape of a round, so the text comes in without moving the page around. */
+function ThreadSkeleton({ className = "max-w-read", lanes = 1, words }: ThreadSkeletonProps) {
+  return (
+    <div role="status" aria-label={words ?? text.common.loading} className={cn("min-h-0 flex-1 overflow-hidden", GUTTER)}>
       <div className={cn("mx-auto flex w-full flex-col gap-2 pt-3 md:pt-6", className)}>
+        {words ? <p className="px-3.5 pb-2 text-small text-muted-foreground md:px-4">{words}</p> : null}
         <div className="skeleton h-12 rounded-xl" />
         <div className="lanes gap-2 md:gap-3">
           {Array.from({ length: Math.max(1, lanes) }, (_, lane) => (

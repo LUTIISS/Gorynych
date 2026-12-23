@@ -1,4 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <circle cx="256" cy="256" r="256" fill="#8b5db3" />
-  <path d="M112 152h42v170h81V152h42v170h81V152h42v209H112z" fill="#ffffff" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <clipPath id="sheet"><rect width="32" height="32" rx="7" /></clipPath>
+  <g clip-path="url(#sheet)">
+    <rect width="32" height="32" fill="#242428" />
+    <rect x="6" y="6" width="40" height="4" rx="2" fill="#e58c63" />
+    <rect x="12" y="14" width="40" height="4" rx="2" fill="#2fc6a6" />
+    <rect x="18" y="22" width="40" height="4" rx="2" fill="#4f9dff" />
+  </g>
 </svg>

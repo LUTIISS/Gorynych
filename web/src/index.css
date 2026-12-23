@@ -183,6 +183,7 @@
   --container-crowd: 112rem;
   --container-dialog: 29rem;
   --container-drawer: 34rem;
+  --container-palette: 42rem;
 
   --ease-out: cubic-bezier(0.22, 0.8, 0.3, 1);
 
@@ -297,6 +298,12 @@
   --color-qr-paper: #ffffff;
   --color-qr-ink: #13110f;
 
+  /* The mark of the app has the colours of its icon, in both themes */
+  --color-mark-sheet: #242428;
+  --color-mark-clay: #e58c63;
+  --color-mark-green: #2fc6a6;
+  --color-mark-blue: #4f9dff;
+
   --shadow-soft: var(--lift);
 
   --spacing-control: var(--control);
@@ -356,6 +363,16 @@
     outline-offset: 2px;
   }
 
+  /* The place a search has led to is marked in its own way (src/thread/find-words.ts) */
+  [data-anchor]:focus-visible {
+    outline: none;
+  }
+
+  [type="search"]::-webkit-search-cancel-button,
+  [type="search"]::-webkit-search-decoration {
+    display: none;
+  }
+
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),
   label[for],
@@ -366,6 +383,11 @@
   ::placeholder {
     color: var(--muted-foreground);
     opacity: 1;
+  }
+
+  /* Words that have been searched for, for a moment (src/thread/find-words.ts) */
+  ::highlight(found) {
+    background-color: color-mix(in oklab, var(--primary) 42%, transparent);
   }
 
   ::selection {

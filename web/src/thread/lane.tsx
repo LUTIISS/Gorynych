@@ -8,6 +8,7 @@ import { Actions, whatOf } from "@/thread/actions";
 import { AskCard } from "@/thread/ask-card";
 import { Markdown } from "@/thread/markdown";
 import { MemberName, usePeople } from "@/thread/people";
+import { nameOf } from "@/thread/range";
 import { type AskDone, type Lane, type LaneItem, laneItems, type Round, type Thread } from "@/thread/rounds";
 import { text } from "@/text";
 
@@ -52,7 +53,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
       </header>
       <div className={cn("flex min-w-0 flex-1 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
         {laneItems(events, answers).map((item) => (
-          <Item key={keyOf(item)} item={item} />
+          <Item key={nameOf(item)} item={item} />
         ))}
         {status === "busy" ? <Now member={member(memberId)!} /> : null}
         {status in quietWords ? (
@@ -81,13 +82,11 @@ function laneStatus(member: Member | undefined, { memberId, events }: Lane, roun
   return member && isHere ? "sent" : "nothing";
 }
 
-const keyOf = (item: LaneItem) => (item.type === "actions" ? item.key : `event-${item.event.seq}`);
-
 function Item({ item }: { item: LaneItem }) {
   // A line that can be pressed is taller than its words. Without this it would tear the text apart.
   const overlap = item.type === "actions" ? "-my-1.5" : undefined;
   return (
-    <div data-anchor={keyOf(item)} className={overlap}>
+    <div data-anchor={nameOf(item)} className={overlap}>
       {contentOf(item)}
     </div>
   );

@@ -1,6 +1,6 @@
 import type { Account, Chat, Login, Project } from "@/api/types";
 import { waiting } from "@/lib/chats";
-import { type Data, emptyData, upsert, withLogin } from "./reduce";
+import { type Data, emptyData, upsert, withLogin, withoutChat } from "./reduce";
 import { createStore, useStore } from "./store";
 
 /** Everything the page knows from the Mac. */
@@ -12,7 +12,7 @@ export function useData<S>(select: (data: Data) => S): S {
 
 /** How many chats wait for the person. */
 export function useWaitingCount(): number {
-  return useData((data) => data.chats.filter((chat) => waiting(chat).length > 0).length);
+  return useData((data) => data.chats.filter((chat) => !chat.deletedAt && waiting(chat).length > 0).length);
 }
 
 export function change(update: (current: Data) => Partial<Data>) {
@@ -27,6 +27,8 @@ export const putLogin = (login: Login) => change(({ logins }) => ({ logins: with
 export const putProject = (project: Project) =>
   change(({ projects }) => ({ projects: projects.some(({ id }) => id === project.id) ? projects : [...projects, project] }));
 
-/** The stream says nothing about a sign-in that was called off. */
+/** At once, without waiting for the stream to say the same. */
 export const dropLogin = (loginId: string) =>
   change(({ logins }) => ({ logins: logins.filter(({ id }) => id !== loginId) }));
+
+export const dropChat = (chatId: string) => data.set(withoutChat(data.get(), chatId));

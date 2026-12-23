@@ -1,5 +1,5 @@
 import { ArrowDown, MessageCircleQuestionMark } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Chat } from "@/api/types";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -14,11 +14,15 @@ import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
 import { usePeople } from "@/thread/people";
 import { OutgoingQuestion, SentQuestion } from "@/thread/question";
+import { EVERYTHING, isIn, pieceWith, rangeAround, rangeOfEnd, startOf, widen } from "@/thread/range";
 import { answersToAsks, buildThread, openAsks, type Round, type Thread } from "@/thread/rounds";
 import { useThreadScroll } from "@/thread/use-thread-scroll";
 import { text } from "@/text";
 
 const noMessages: Outgoing[] = [];
+
+/** So many events are drawn around a found message, and so many more each time the person comes near the edge. */
+const AROUND = 120;
 
 /** The more members, the wider the page: each answer keeps a readable width. */
 export function threadWidth({ members }: Chat): string {
@@ -26,7 +30,21 @@ export function threadWidth({ members }: Chat): string {
   return members.length === 2 ? "max-w-pair" : "max-w-crowd";
 }
 
-export function ThreadView({ chat, history }: { chat: Chat; history: History }) {
+/** A message to open the chat at. A new object is a new wish, even for the same message. */
+export interface Goal {
+  seq: number;
+  /** The words it was found by. */
+  words: string;
+}
+
+interface ThreadViewProps {
+  chat: Chat;
+  history: History;
+  /** Has to be among the loaded events. */
+  goal?: Goal;
+}
+
+export function ThreadView({ chat, history, goal }: ThreadViewProps) {
   const { name } = usePeople();
   const { events, more, status } = history;
   const now = useNow();
@@ -37,15 +55,83 @@ export function ThreadView({ chat, history }: { chat: Chat; history: History }) 
   }, [outbox, chat.id]);
   const thread = useMemo(() => buildThread(events), [events]);
   const answers = useMemo(() => answersToAsks(events), [events]);
-  const { view, content, away, hiddenAsks, toEnd, toAsk } = useThreadScroll();
+  const asks = useMemo(() => openAsks(events), [events]);
+  const { parts } = thread;
+
+  // A chat is drawn as a whole, until a place far up is wanted: thousands of events would hold a phone for seconds.
+  const [range, setRange] = useState(() => (goal ? rangeAround(parts, goal.seq, AROUND) : EVERYTHING));
+  const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isIn(part, range))), [parts, range]);
+  const complete = range.to === EVERYTHING.to;
+  const { view, content, away, hiddenAsks, toEnd, toAsk, toPiece } = useThreadScroll({
+    complete,
+    fromEnd: goal === undefined,
+    asking: [...new Set(asks.flatMap(({ memberId }) => memberId ?? []))],
+  });
+
+  // Where to go once what has to be there is drawn.
+  const next = useRef<{ piece: string; words: string } | { ask: string } | "end" | null>(null);
+  const known = useRef({ parts, answers, asks });
+  useLayoutEffect(() => {
+    known.current = { parts, answers, asks };
+  });
+
+  const goTo = useCallback((seq: number, words: string) => {
+    const { parts, answers } = known.current;
+    const piece = pieceWith(parts, seq, answers);
+    if (!piece) return;
+    next.current = { piece, words };
+    // Drawn anew even when it is there already: then the effect below runs in any case.
+    setRange(rangeAround(parts, seq, AROUND));
+  }, []);
+
+  useLayoutEffect(() => {
+    if (goal) goTo(goal.seq, goal.words);
+  }, [goal, goTo]);
+
+  useLayoutEffect(() => {
+    const wanted = next.current;
+    if (!wanted) return;
+    next.current = null;
+    if (wanted === "end") toEnd();
+    else if ("ask" in wanted) toAsk(wanted.ask);
+    else toPiece(wanted.piece, wanted.words);
+  }, [range, toEnd, toAsk, toPiece]);
+
+  const goToEnd = useCallback(() => {
+    next.current = "end";
+    setRange((range) =>
+      range.to === EVERYTHING.to ? { ...range } : rangeOfEnd(known.current.parts, AROUND),
+    );
+  }, []);
+
+  const goToAsk = (memberId: string) => {
+    if (toAsk(memberId)) return;
+    const ask = asks.find((event) => event.memberId === memberId);
+    if (!ask) return;
+    next.current = { ask: memberId };
+    setRange(rangeAround(parts, ask.seq, AROUND));
+  };
 
   // One's own message is always worth seeing, wherever the page was.
   const sent = outgoing.at(-1)?.key;
   useEffect(() => {
-    if (sent) toEnd();
-  }, [sent, toEnd]);
+    if (sent) goToEnd();
+  }, [sent, goToEnd]);
 
-  const top = useOlder(chat, history, view);
+  const widenBy = (side: "from" | "to") => setRange((range) => widen(known.current.parts, range, side, AROUND));
+  const hasAbove = range.from !== EVERYTHING.from;
+  const top = useEdge(view, {
+    // A page may add less height than the view has: many actions fold into one line. So the edge is looked at again.
+    again: drawn[0] ? startOf(drawn[0]) : 0,
+    waits: hasAbove || (more && status === "idle"),
+    onNear: () => (hasAbove ? widenBy("from") : void loadOlder(chat.id)),
+  });
+  const bottom = useEdge(view, {
+    again: drawn.length > 0 ? startOf(drawn.at(-1)!) : 0,
+    waits: !complete,
+    onNear: () => widenBy("to"),
+  });
+  useAskAbove(chat, history, asks);
 
   const empty = events.length === 0 && outgoing.length === 0;
   const alone = chat.members.length === 1;
@@ -54,13 +140,13 @@ export function ThreadView({ chat, history }: { chat: Chat; history: History }) 
       <div ref={view} className={cn("scroller unanchored quiet-scrollbar min-h-0 flex-1", GUTTER)}>
         <div ref={top} />
         <div ref={content} className={cn("mx-auto flex w-full flex-col gap-6 pt-3 pb-8 md:pt-6", threadWidth(chat))}>
-          {more ? <Older status={status} onRetry={() => void loadOlder(chat.id)} /> : null}
+          {more || hasAbove ? <Older status={status} onRetry={() => void loadOlder(chat.id)} /> : null}
           {empty ? (
             <Message title={text.chat.empty} className="px-3.5 pt-6 md:px-4">
               {alone ? text.chat.emptyTextOne(name(chat.members[0]!.id)) : text.chat.emptyText}
             </Message>
           ) : null}
-          {thread.parts.map((part) =>
+          {drawn.map((part) =>
             part.type === "round" ? (
               <RoundView key={part.key} round={part} thread={thread} answers={answers} now={now} alone={alone} />
             ) : (
@@ -69,24 +155,23 @@ export function ThreadView({ chat, history }: { chat: Chat; history: History }) 
               </p>
             ),
           )}
-          {outgoing.map((message) => (
-            <OutgoingQuestion key={message.key} message={message} />
-          ))}
+          {complete ? outgoing.map((message) => <OutgoingQuestion key={message.key} message={message} />) : null}
         </div>
+        <div ref={bottom} />
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center gap-2 px-2 *:pointer-events-auto">
         {hiddenAsks.length > 0 ? (
           <Button
             variant="primary"
             className="min-w-0 rounded-full shadow-soft"
-            onClick={() => toAsk(hiddenAsks[0]!)}
+            onClick={() => goToAsk(hiddenAsks[0]!)}
           >
             <MessageCircleQuestionMark />
             <span className="truncate">{text.ask.waits(hiddenAsks.map(name))}</span>
           </Button>
         ) : null}
         {away ? (
-          <Button className="rounded-full shadow-soft" onClick={toEnd}>
+          <Button className="rounded-full shadow-soft" onClick={goToEnd}>
             <ArrowDown />
             {text.chat.down}
           </Button>
@@ -132,37 +217,48 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
   );
 }
 
-/**
- * Loads earlier events before the person gets to the top. Also when a member waits for an answer to something that is
- * further up than what has been loaded: otherwise the chat would say "waiting" and show no question.
- */
-function useOlder(chat: Chat, { events, more, status }: History, view: React.RefObject<HTMLDivElement | null>) {
-  const top = useRef<HTMLDivElement>(null);
-  const waits = more && status === "idle";
-  const oldest = events[0]?.seq;
+interface Edge {
+  /** A change of it means that the edge has moved, and has to be looked at anew. */
+  again: number;
+  /** There is something to do when the person comes near. */
+  waits: boolean;
+  onNear(): void;
+}
 
-  // Made anew after every page, because a page may add less height than the view has: many actions fold into one line.
-  // A new observer looks at the beginning once the place on the screen has been settled.
+/** Tells when the person is about to reach an edge of what is drawn, long before there is nothing left to see. */
+function useEdge(view: RefObject<HTMLDivElement | null>, { again, waits, onNear }: Edge) {
+  const edge = useRef<HTMLDivElement>(null);
+  const near = useRef(onNear);
+  useLayoutEffect(() => {
+    near.current = onNear;
+  });
+
+  // A new observer looks once the place on the screen has been settled.
   useEffect(() => {
-    if (!top.current || !waits) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) void loadOlder(chat.id);
-      },
-      { root: view.current, rootMargin: "1200px 0px 0px" },
-    );
-    observer.observe(top.current);
+    if (!edge.current || !waits) return;
+    const observer = new IntersectionObserver(([entry]) => entry?.isIntersecting && near.current(), {
+      root: view.current,
+      rootMargin: "1200px 0px",
+    });
+    observer.observe(edge.current);
     return () => observer.disconnect();
-  }, [chat.id, view, waits, oldest]);
+  }, [view, waits, again]);
 
+  return edge;
+}
+
+/**
+ * A member may wait for an answer to something that is further up than what has been loaded. Without going there the
+ * chat would say "waiting" and show no question.
+ */
+function useAskAbove(chat: Chat, { more, status }: History, asks: ReturnType<typeof openAsks>) {
+  const waits = more && status === "idle";
   useEffect(() => {
     if (!waits) return;
-    const asking = new Set(openAsks(events).map(({ memberId }) => memberId));
+    const asking = new Set(asks.map(({ memberId }) => memberId));
     const askIsAbove = chat.members.some(({ id, state }) => state === "waiting" && !asking.has(id));
     if (askIsAbove) void loadOlder(chat.id);
-  }, [chat, events, waits]);
-
-  return top;
+  }, [chat, asks, waits]);
 }
 
 /** Holds the place of what is above. It is loaded long before the person gets here. */

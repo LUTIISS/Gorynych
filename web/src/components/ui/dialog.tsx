@@ -20,12 +20,15 @@ const panel = cn(
   "data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out",
 );
 
-/** Radix returns focus only to its own trigger, and dialogs here are opened by the address. */
-function useFocusReturn() {
+/**
+ * Radix returns focus only to its own trigger, and dialogs here are opened by the address. What was done in the dialog
+ * may have given the focus to somebody else already: a chat that was chosen, a message that was found.
+ */
+export function useFocusReturn() {
   const [opener] = useState(currentOpener);
   return (event: Event) => {
     event.preventDefault();
-    opener?.focus();
+    if (document.activeElement === document.body) opener?.focus();
   };
 }
 

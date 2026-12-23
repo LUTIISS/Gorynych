@@ -11,7 +11,7 @@ interface Line {
 
 const snapshot = (lastSeq: number): Push => ({
   type: "snapshot",
-  state: { accounts: [], projects: [], chats: [], logins: [] },
+  state: { accounts: [], projects: [], chats: [], logins: [], settings: {}, voice: { ready: false, size: 0 } },
   live: [],
   lastSeq,
 });

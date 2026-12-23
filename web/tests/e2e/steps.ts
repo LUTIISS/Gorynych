@@ -18,6 +18,13 @@ export const lanes = (page: Page, name: string) => page.getByRole("article", { n
 /** The part of a chat that scrolls. */
 export const thread = (page: Page) => page.locator(".unanchored");
 
+/**
+ * The key of shortcuts, as the page sees it: Command on anything from Apple, Control elsewhere. The machine of the test
+ * does not count, on GitHub an iPhone is pretended on Linux.
+ */
+export const commandKey = (page: Page) =>
+  page.evaluate(() => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Meta" : "Control"));
+
 export async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();
   expect(box, `${locator} is on the page`).not.toBeNull();

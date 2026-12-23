@@ -8,6 +8,10 @@ interface MessageBoxProps extends Omit<ComponentProps<"textarea">, "value" | "on
   value: string;
   onChange(value: string): void;
   onSubmit(): void;
+  /** The focus is wanted somewhere else, for example at a message the chat was opened at. */
+  waits?: boolean;
+  /** Escape right before gives the key its usual meaning back, so that nobody is caught in the field. */
+  onShiftTab?(): void;
 }
 
 /** The field and its twin have to break lines in the same places. */
@@ -18,16 +22,26 @@ const lines = "col-start-1 row-start-1 min-w-0 whitespace-pre-wrap wrap-break-wo
  * twin with the same text. Measuring the field instead would mean folding it for a moment, and the chat above would
  * jump to fill the place.
  */
-export function MessageBox({ value, onChange, onSubmit, className, ...props }: MessageBoxProps) {
+export function MessageBox({ value, onChange, onSubmit, onShiftTab, waits, className, ...props }: MessageBoxProps) {
   const box = useRef<HTMLTextAreaElement>(null);
+  const leaving = useRef(false);
 
   // Focus opens the keyboard on a touch screen and hides half of the chat, so there it is left to the person.
   useLayoutEffect(() => {
-    if (!matchMedia(TOUCH).matches) box.current?.focus();
+    if (!waits && !matchMedia(TOUCH).matches) box.current?.focus();
+    // Only when the chat opens.
   }, []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const { key, code, shiftKey, altKey, ctrlKey, metaKey } = event;
+    // Shift is pressed on the way to Shift+Tab and says nothing yet.
+    if (key === "Escape") leaving.current = true;
+    else if (key !== "Shift" && key !== "Tab") leaving.current = false;
+    if (key === "Tab" && shiftKey && !altKey && !ctrlKey && !metaKey && onShiftTab && !leaving.current) {
+      event.preventDefault();
+      onShiftTab();
+      return;
+    }
     const press = { key, code, shiftKey, altKey, ctrlKey, metaKey, isComposing: event.nativeEvent.isComposing };
     const hands = {
       touch: matchMedia(TOUCH).matches,
@@ -51,6 +65,9 @@ export function MessageBox({ value, onChange, onSubmit, className, ...props }: M
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
+        onBlur={() => {
+          leaving.current = false;
+        }}
         className={cn(
           lines,
           "quiet-scrollbar resize-none overflow-y-auto overscroll-contain bg-transparent",

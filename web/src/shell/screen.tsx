@@ -1,18 +1,56 @@
 import { ChevronLeft } from "lucide-react";
-import { type ReactNode, useEffect } from "react";
-import { Link } from "wouter";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { isAlone } from "@/lib/windows";
 import { useWaitingCount } from "@/state/data";
 import { useSession } from "@/state/session";
 import { text } from "@/text";
 
-/** The name of the page in the tab, and how many chats wait for the person. */
-export function usePageTitle(title: string | undefined) {
+/** The name of the page in the tab, and how many chats wait for the person. A window of a chat is named by the chat. */
+export function usePageTitle(title: string | undefined, asksHere = 0) {
   const waiting = useWaitingCount();
   useEffect(() => {
-    document.title = text.app.title(title, waiting);
-  }, [title, waiting]);
+    document.title =
+      isAlone() && title ? text.app.windowTitle(title, asksHere) : text.app.title(title, waiting);
+  }, [title, waiting, asksHere]);
+}
+
+/** A step back leads to the list as it was left, with its filters. Without one there is still a way. */
+function BackLink({ to }: { to: string }) {
+  return (
+    <Button asChild variant="ghost" size="icon" className="md:hidden">
+      <Link
+        href={to}
+        aria-label={text.common.back}
+        onClick={(event) => {
+          if (!(window.history.state as { fromList?: boolean } | null)?.fromList) return;
+          event.preventDefault();
+          window.history.back();
+        }}
+      >
+        <ChevronLeft />
+      </Link>
+    </Button>
+  );
+}
+
+const places = new Map<string, number>();
+
+/** Where a page was scrolled to when it was left. Coming back to a long list, one wants the same row under the finger. */
+function useKeptScroll() {
+  const view = useRef<HTMLDivElement>(null);
+  const [path] = useLocation();
+  useLayoutEffect(() => {
+    const box = view.current;
+    if (!box) return;
+    box.scrollTop = places.get(path) ?? 0;
+    return () => {
+      places.set(path, box.scrollTop);
+    };
+  }, [path]);
+  return view;
 }
 
 interface HeaderProps {
@@ -22,14 +60,16 @@ interface HeaderProps {
   /** Under the title, quieter. */
   below?: string;
   actions?: ReactNode;
+  /** How many questions are open in this very chat. Only for a window of its own. */
+  asksHere?: number;
   /** The width and the sides of what stands under the header, so the title begins where the text does. */
   column?: { gutter: string; width: string; inset?: string };
 }
 
 const pageColumn = { gutter: "px-4 md:px-8", width: "max-w-page" };
 
-export function ScreenHeader({ title, back, below, actions, column = pageColumn }: HeaderProps) {
-  usePageTitle(title);
+export function ScreenHeader({ title, back, below, actions, asksHere, column = pageColumn }: HeaderProps) {
+  usePageTitle(title, asksHere);
   return (
     <header className={cn("shrink-0 border-b bg-background pt-safe-top", column.gutter, back && "max-md:ps-1")}>
       <div
@@ -39,13 +79,7 @@ export function ScreenHeader({ title, back, below, actions, column = pageColumn 
           column.inset,
         )}
       >
-        {back ? (
-          <Button asChild variant="ghost" size="icon" className="md:hidden">
-            <Link href={back} aria-label={text.common.back}>
-              <ChevronLeft />
-            </Link>
-          </Button>
-        ) : null}
+        {back ? <BackLink to={back} /> : null}
         <div className="min-w-0 flex-1 py-1">
           <h1 className={cn("truncate text-title font-semibold", !back && "max-md:text-heading")} title={title}>
             {title}
@@ -81,10 +115,11 @@ function Below({ children }: { children?: string }) {
 
 /** A page that is read from top to bottom. */
 export function Screen({ children, ...header }: HeaderProps & { children: ReactNode }) {
+  const view = useKeptScroll();
   return (
     <>
       <ScreenHeader {...header} />
-      <div className="scroller quiet-scrollbar min-h-0 flex-1">
+      <div ref={view} className="scroller quiet-scrollbar min-h-0 flex-1">
         <div className={cn("pt-4 pb-10 md:pt-6", pageColumn.gutter)}>
           <div className={cn("mx-auto", pageColumn.width)}>{children}</div>
         </div>

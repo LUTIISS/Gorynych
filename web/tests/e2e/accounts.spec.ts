@@ -12,6 +12,9 @@ test("signing in: open the page, paste its code, done", async ({ page, core }) =
   const dialog = page.getByRole("dialog", { name: "Вход: Claude Работа" });
   await expect(dialog.getByText("Готовлю вход на Mac")).toBeVisible();
 
+  // Which account it will be is said before the link is there to be opened.
+  await expect(dialog.getByText("Подключится тот аккаунт, в который ты вошёл на странице по ссылке.")).toBeVisible();
+
   const { id } = core.logins[0]!;
   core.setLogin(id, { step: "open_link", url: "https://claude.ai/oauth/authorize?x=1", wantsCode: true });
   const link = dialog.getByRole("link", { name: "Открыть страницу" });
@@ -25,6 +28,7 @@ test("signing in: open the page, paste its code, done", async ({ page, core }) =
   core.setAccount("claude/Работа", { status: "ready", email: "work@example.com" });
   core.setLogin(id, { step: "done" });
   await expect(dialog.getByText("Вход выполнен")).toBeVisible();
+  await expect(dialog.getByText("Подключён аккаунт work@example.com.")).toBeVisible();
   await dialog.getByRole("button", { name: "Готово" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(card(page, "Claude Работа").getByText("Готова")).toBeVisible();
@@ -54,6 +58,51 @@ test("signing in with a shown code goes on after the page was closed by the phon
   await expect.poll(() => core.logins.length).toBe(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(core.sent("POST /api/accounts")).toHaveLength(1);
+});
+
+test("the same account connected twice is noticed, and another one can be taken instead", async ({ page, core }) => {
+  await page.goto(`${core.url}/accounts`);
+  await card(page, "Codex Вторая").getByRole("button", { name: "Войти" }).click();
+  const dialog = page.getByRole("dialog", { name: "Вход: Codex Вторая" });
+  await expect.poll(() => core.logins.length).toBe(1);
+  const first = core.logins[0]!.id;
+  // The browser has signed in with the account it remembers.
+  core.setAccount("codex/Вторая", { status: "ready", email: "Me@example.com" });
+  core.setLogin(first, { step: "done" });
+  await expect(dialog.getByText("Это тот же аккаунт, что у подписки «Основная».")).toBeVisible();
+
+  // The press is seen at once, however long the Mac takes to answer.
+  const letGo = core.hold("/login");
+  await dialog.getByRole("button", { name: "Войти другим аккаунтом" }).click();
+  await expect(dialog.getByText("Готовлю вход на Mac")).toBeVisible();
+  letGo();
+  await expect.poll(() => core.logins.length).toBe(1);
+  const second = core.logins[0]!.id;
+  expect(second).not.toBe(first);
+  core.setLogin(second, { step: "show_code", url: "https://auth.openai.com/device", userCode: "QK7D-M2WX" });
+  await expect(dialog.getByText("QK7D-M2WX")).toBeVisible();
+  core.setLogin(second, { step: "done" });
+  // Still the same one. This time it is meant.
+  await dialog.getByRole("button", { name: "Оставить так" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card(page, "Codex Вторая")).toContainText("Тот же аккаунт, что у «Основная». Лимиты общие.");
+  await expect(card(page, "Codex Основная")).toContainText("Тот же аккаунт, что у «Вторая». Лимиты общие.");
+  // Another program with the same address is another account.
+  await expect(card(page, "Claude Основная")).not.toContainText("Лимиты общие");
+  core.setAccount("codex/Вторая", { email: "study@example.com" });
+  await expect(page.getByText("Лимиты общие")).toHaveCount(0);
+});
+
+test("a sign-in called off on another device goes away here too", async ({ page, core }) => {
+  await page.goto(`${core.url}/accounts`);
+  await card(page, "Codex Вторая").getByRole("button", { name: "Войти" }).click();
+  await expect.poll(() => core.logins.length).toBe(1);
+  await page.getByRole("button", { name: "Закрыть" }).click();
+  await expect(card(page, "Codex Вторая").getByRole("button", { name: "Продолжить вход" })).toBeVisible();
+  const { id } = core.logins[0]!;
+  core.logins = [];
+  core.push({ type: "login_gone", id });
+  await expect(card(page, "Codex Вторая").getByRole("button", { name: "Войти", exact: true })).toBeVisible();
 });
 
 test("a sign-in that failed says why and can be tried again", async ({ page, core }) => {

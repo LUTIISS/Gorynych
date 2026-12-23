@@ -20,7 +20,11 @@ type Method = "GET" | "POST" | "PATCH" | "DELETE";
 
 interface Options {
   body?: unknown;
+  /** Instead of a body: what was recorded, as it is. */
+  sound?: Blob;
   timeout?: number;
+  /** Calls the request off when nobody needs the answer any more. */
+  signal?: AbortSignal;
 }
 
 let onStranger = () => {};
@@ -30,16 +34,21 @@ export function whenNotConnected(handler: () => void) {
   onStranger = handler;
 }
 
-export async function request<T>(method: Method, path: string, { body, timeout = 30_000 }: Options = {}): Promise<T> {
+export async function request<T>(
+  method: Method,
+  path: string,
+  { body, sound, timeout = 30_000, signal }: Options = {},
+): Promise<T> {
   let status: number;
   let answer: unknown;
   try {
     const response = await fetch(path, {
       method,
-      headers: method === "GET" ? undefined : { "Content-Type": "application/json", "X-Shtab": "1" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers:
+        method === "GET" ? undefined : { "Content-Type": sound ? "audio/wav" : "application/json", "X-Fugue": "1" },
+      body: sound ?? (body === undefined ? undefined : JSON.stringify(body)),
       cache: "no-store",
-      signal: AbortSignal.timeout(timeout),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     });
     status = response.status;
     answer = parse(await response.text());

@@ -4,6 +4,8 @@ import { undelivered } from "./outbox";
 import { type History, mergeEvents } from "./reduce";
 
 const PAGE = 100;
+/** For going back to a place far up: fewer and larger steps. */
+export const LEAP = 500;
 
 const fresh: History = { events: [], more: false, loaded: false, status: "loading" };
 
@@ -33,13 +35,13 @@ export async function openHistory(chatId: string) {
   }
 }
 
-export async function loadOlder(chatId: string) {
+export async function loadOlder(chatId: string, limit = PAGE) {
   const held = data.get().history[chatId];
   const oldest = held?.events[0];
   if (!held?.loaded || !held.more || held.status === "loading" || !oldest) return;
   put(chatId, (history) => ({ ...history, status: "loading" }));
   try {
-    const { events, more } = await readEvents(chatId, PAGE, oldest.seq);
+    const { events, more } = await readEvents(chatId, limit, oldest.seq);
     put(chatId, (history) => ({ ...history, events: mergeEvents(history.events, events), more, status: "idle" }));
   } catch {
     put(chatId, (history) => ({ ...history, status: "failed" }));

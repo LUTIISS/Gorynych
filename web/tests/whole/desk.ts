@@ -10,14 +10,14 @@ import { BUILT, type Built } from "./build.ts";
 export class Desk {
   readonly url: string;
   readonly #byNumber: string;
-  readonly #dir = realpathSync(mkdtempSync(join(tmpdir(), "shtab-whole-")));
+  readonly #dir = realpathSync(mkdtempSync(join(tmpdir(), "fugue-whole-")));
   readonly #built = JSON.parse(process.env[BUILT]!) as Built;
   readonly #environment: Record<string, string>;
   #service?: ChildProcess;
 
   constructor(port: number) {
     // The name that the service gives to browsers. Node asks by number, it may not know such names.
-    this.url = `http://shtab.localhost:${port}`;
+    this.url = `http://fugue.localhost:${port}`;
     this.#byNumber = `http://127.0.0.1:${port}`;
     const place = (...names: string[]) => join(this.#dir, ...names);
     mkdirSync(place("home", "Мой проект", ".git"), { recursive: true });
@@ -26,15 +26,15 @@ export class Desk {
     this.#environment = {
       PATH: process.env.PATH ?? "",
       HOME: place("home"),
-      SHTAB_PORT: String(port),
-      SHTAB_DATA: place("data"),
-      SHTAB_PROGRAMS: place("programs"),
+      FUGUE_PORT: String(port),
+      FUGUE_DATA: place("data"),
+      FUGUE_PROGRAMS: place("programs"),
       STAND_IN_HOME: place("stand-in-home"),
     };
   }
 
   async start() {
-    this.#service = spawn(this.#built.shtab, ["serve"], { env: this.#environment, stdio: "ignore" });
+    this.#service = spawn(this.#built.fugue, ["serve"], { env: this.#environment, stdio: "ignore" });
     for (let turn = 0; turn < 100; turn++) {
       if (await fetch(`${this.#byNumber}/api/hello`).then(({ ok }) => ok, () => false)) return;
       await pause(100);
@@ -52,7 +52,7 @@ export class Desk {
   }
 
   link(): string {
-    return execFileSync(this.#built.shtab, ["link"], { env: this.#environment, encoding: "utf8" }).split("\n")[0]!;
+    return execFileSync(this.#built.fugue, ["link"], { env: this.#environment, encoding: "utf8" }).split("\n")[0]!;
   }
 
   clear() {

@@ -18,7 +18,12 @@ const awkward = [
 ].join("\n\n");
 
 const places: Place[] = [
-  { name: "chats", path: "/" },
+  { name: "the first page", path: "/" },
+  { name: "all chats", path: "/chats?state=needs" },
+  { name: "the trash", path: "/chats?tab=trash" },
+  { name: "the search", path: "/chats?open=search&for=подложка" },
+  { name: "a chat in the trash", path: "/chat/thrown" },
+  { name: "a chat in a window of its own", path: "/w/cases" },
   { name: "a chat", path: "/chat/safari" },
   {
     name: "a chat with awkward text at work",
@@ -32,6 +37,7 @@ const places: Place[] = [
   },
   { name: "an ask", path: "/chat/order" },
   { name: "a new chat", path: "/new" },
+  { name: "adding a subscription", path: "/new?open=add-account" },
   { name: "subscriptions", path: "/accounts" },
   { name: "projects", path: "/projects" },
   { name: "devices", path: "/devices" },
@@ -56,7 +62,7 @@ async function open(page: Page, core: MockCore, { path, act }: Place) {
   await act?.(page, core);
 }
 
-for (const width of [360, 390, 834, 1280]) {
+for (const width of [320, 390, 834, 1280]) {
   test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
     await page.setViewportSize({ width, height: 800 });
     for (const place of places) {
@@ -129,10 +135,18 @@ test("the composer stays above the keyboard, and the end of the chat stays in si
   await expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
 });
 
-test("fields never make iOS zoom into the page", async ({ page, core }) => {
-  for (const path of ["/chat/order", "/new", "/chat/safari?open=settings", "/accounts?open=add-account&for=claude"]) {
+test("fields never make iOS zoom into the page", async ({ page, core, isMobile }) => {
+  test.skip(!isMobile, "only a touch screen zooms");
+  for (const path of [
+    "/chat/order",
+    "/new",
+    "/chats?q=лимит",
+    "/chats?open=search",
+    "/chat/safari?open=settings",
+    "/accounts?open=add-account&for=claude",
+  ]) {
     await page.goto(core.url + path);
-    const fields = page.locator("input:not([type=checkbox]), textarea");
+    const fields = page.locator("input:not([type=checkbox], [type=radio]), textarea");
     await expect(fields.first()).toBeAttached();
     const sizes = await fields.evaluateAll((all) => all.map((one) => Number.parseFloat(getComputedStyle(one).fontSize)));
     for (const size of sizes) expect(size, path).toBeGreaterThanOrEqual(16);
@@ -208,6 +222,12 @@ test("on a tablet the sidebar folds into a strip and slides over the chat", asyn
 
   await page.getByRole("button", { name: "Развернуть панель" }).click();
   const drawer = page.getByRole("dialog", { name: "Разделы" });
+  // A question about a chat lies over the panel and leads back to it.
+  await drawer.getByRole("button", { name: "Действия: Загрузка видео обрывается на 90%" }).click();
+  await page.getByRole("menuitem", { name: "Переименовать" }).click();
+  await page.getByRole("dialog", { name: "Переименовать чат" }).getByLabel("Название чата").fill("Загрузка видео");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Переименовать чат" })).toHaveCount(0);
   await drawer.getByRole("link", { name: /Загрузка видео/ }).click();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1, name: /Загрузка видео/ })).toBeVisible();

@@ -1,6 +1,6 @@
 import { type Page, type TestInfo, test as base } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
-import { bigDiff, world } from "../mock/world.ts";
+import { bigDiff, manyProjects, world } from "../mock/world.ts";
 import { expect, test } from "./setup.ts";
 
 // Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at.
@@ -10,7 +10,9 @@ interface Scene {
   path: string;
   /** Brings the page into the state worth a picture. */
   act?(page: Page, core: MockCore): Promise<void>;
-  only?: "phone";
+  only?: "phone" | "desktop";
+  /** For a window that is not as large as the screen. */
+  size?: { width: number; height: number };
 }
 
 const partOfClaude = `Начал с того, как Safari считает размер. Вижу две вещи:
@@ -30,7 +32,53 @@ const partOfCodex = `Согласен с Claude про измерение, но 
 Этого хватает, чтобы`;
 
 const scenes: Scene[] = [
-  { name: "chats", path: "/", only: "phone" },
+  { name: "chats", path: "/chats" },
+  { name: "chats-filtered", path: "/chats?state=free&account=antigravity%2Fown" },
+  {
+    name: "chats-actions",
+    path: "/chats",
+    act: async (page) => {
+      await page.getByRole("main").getByRole("button", { name: /^Действия: Загрузка видео/ }).click();
+      await expect(page.getByRole("menu")).toBeVisible();
+    },
+  },
+  {
+    name: "chats-removed",
+    path: "/chats",
+    act: async (page) => {
+      await page.getByRole("main").getByRole("button", { name: /^Действия: Уведомление/ }).click();
+      await page.getByRole("menuitem", { name: "Удалить" }).click();
+      await expect(page.getByRole("button", { name: "Вернуть", exact: true })).toBeVisible();
+    },
+  },
+  { name: "trash", path: "/chats?tab=trash" },
+  { name: "chat-in-trash", path: "/chat/thrown" },
+  { name: "search-recent", path: "/chats?open=search" },
+  {
+    name: "search",
+    path: "/chat/order?open=search&for=подложк",
+    act: async (page) => {
+      await expect(page.getByRole("option").filter({ hasText: "motion.div" })).toBeVisible();
+    },
+  },
+  {
+    name: "search-found",
+    path: "/chat/order?open=search&for=подложк",
+    act: async (page) => {
+      await page.getByRole("option").filter({ hasText: "motion.div" }).click();
+      await expect(page.locator("[data-anchor]:focus")).toBeVisible();
+    },
+  },
+  {
+    name: "modes",
+    path: "/chat/safari",
+    act: async (page) => {
+      await page.getByRole("button", { name: /^Режим/ }).click();
+      await expect(page.getByRole("menu")).toBeVisible();
+    },
+  },
+  { name: "window", path: "/w/order", only: "desktop", size: { width: 560, height: 780 } },
+  { name: "window-smallest", path: "/w/order", only: "desktop", size: { width: 380, height: 420 } },
   { name: "chat", path: "/chat/safari" },
   {
     name: "chat-top",
@@ -116,6 +164,17 @@ const scenes: Scene[] = [
     },
   },
   { name: "new-chat", path: "/new" },
+  {
+    name: "new-chat-projects",
+    path: "/new",
+    act: async (page, core) => {
+      core.state.projects.push(...manyProjects());
+      core.push({ type: "projects", projects: core.state.projects });
+      await page.getByRole("combobox", { name: "Проект" }).click();
+      await expect(page.getByRole("option", { name: /^Музей/ })).toBeAttached();
+    },
+  },
+  { name: "new-chat-subscription", path: "/new?open=add-account" },
   { name: "accounts", path: "/accounts" },
   {
     name: "sign-in",
@@ -124,6 +183,26 @@ const scenes: Scene[] = [
       await expect.poll(() => core.logins.length).toBe(1);
       core.setLogin(core.logins[0]!.id, { step: "show_code", url: "https://auth.openai.com/device", userCode: "QK7D-M2WX" });
       await expect(page.getByText("QK7D-M2WX")).toBeVisible();
+    },
+  },
+  {
+    name: "sign-in-link",
+    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    act: async (page, core) => {
+      await expect.poll(() => core.logins.length).toBe(1);
+      const url = "https://auth.openai.com/authorize";
+      core.setLogin(core.logins[0]!.id, { step: "open_link", url, wantsCode: true });
+      await expect(page.getByRole("link", { name: "Открыть страницу" })).toBeVisible();
+    },
+  },
+  {
+    name: "sign-in-twin",
+    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    act: async (page, core) => {
+      await expect.poll(() => core.logins.length).toBe(1);
+      core.setAccount("codex/Вторая", { status: "ready", email: "me@example.com" });
+      core.setLogin(core.logins[0]!.id, { step: "done" });
+      await expect(page.getByRole("button", { name: "Войти другим аккаунтом" })).toBeVisible();
     },
   },
   { name: "projects", path: "/projects" },
@@ -167,10 +246,11 @@ for (const scheme of ["dark", "light"] as const) {
 
       for (const scene of scenes) {
         if (scene.only === "phone" && device !== "iphone") continue;
+        if (scene.only === "desktop" && device !== "desktop") continue;
         test(`${device}: ${scene.name}, ${scheme}`, async ({ page, core }, info) => {
           only(info);
           await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
-          await page.setViewportSize({ width, height });
+          await page.setViewportSize(scene.size ?? { width, height });
           await page.goto(core.url + scene.path);
           await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
           await scene.act?.(page, core);

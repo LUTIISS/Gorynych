@@ -9,6 +9,7 @@ import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/dialog";
 import { Pill, type PillTone } from "@/components/ui/pill";
+import { twinOf } from "@/lib/accounts";
 import { useNow } from "@/lib/hooks";
 import { signInWarning } from "@/lib/limits";
 import { useOverlay } from "@/lib/overlay";
@@ -105,6 +106,7 @@ function AccountCard({ account, now }: { account: Account; now: number }) {
     data.logins.some(({ accountId, step }) => accountId === account.id && step !== "done" && step !== "failed"),
   );
   const [removing, setRemoving] = useState(false);
+  const twin = useData((data) => twinOf(account, data.accounts));
   const { status, provider, limits } = account;
   const warning = signInWarning(account, now);
   const signedOut = status === "signed_out";
@@ -126,6 +128,7 @@ function AccountCard({ account, now }: { account: Account; now: number }) {
 
       {limits.length > 0 ? <LimitBars limits={limits} now={now} /> : null}
       <Explanation account={account} />
+      {twin ? <p className="text-small text-muted-foreground">{text.accounts.twin(twin.name)}</p> : null}
       {warning && !signedOut ? (
         <p className="rounded-lg bg-warning-tint px-3 py-2 text-small text-warning">{warning}</p>
       ) : null}

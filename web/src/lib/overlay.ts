@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { useLocation, useSearchParams } from "wouter";
 
 /** Dialogs live in the address, so a reload in the middle of a sign-in comes back to the same place. */
-export type OverlayName = "settings" | "sign-in" | "add-account" | "folders" | "device-link";
+export type OverlayName = "settings" | "sign-in" | "add-account" | "folders" | "device-link" | "search";
 
 interface Overlay {
   name: OverlayName | null;
@@ -53,6 +53,9 @@ export function useOverlay(): Overlay {
     close,
   };
 }
+
+/** What the address says at this very moment. */
+export const overlayNow = () => new URLSearchParams(window.location.search).get("open") as OverlayName | null;
 
 /** The dialog was opened by a step in the history, so closing it is a step back. */
 function isPushed(): boolean {

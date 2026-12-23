@@ -1,14 +1,18 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
+import { useSearchParams } from "wouter";
 import { stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Member } from "@/api/types";
+import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
 import { useData } from "@/state/data";
 import { keepDraft, readDraft } from "@/state/drafts";
+import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
 import { showNotice } from "@/state/notice";
 import { sendMessage } from "@/state/send";
 import { Dock } from "@/thread/dock";
@@ -23,6 +27,9 @@ export function Composer() {
   const [words, setWords] = useState(() => readDraft(chat.id));
   // Who is left out, not who is chosen: someone who joins while the chat is open answers like everyone else.
   const [leftOut, setLeftOut] = useState<string[]>([]);
+  const at = useSearchParams()[0].get("at");
+  const modeOf = useModeOf();
+  const hint = useId();
 
   const to = members.filter(({ id }) => !leftOut.includes(id)).map(({ id }) => id);
   const ready = to.length > 0 && words.trim() !== "";
@@ -56,61 +63,72 @@ export function Composer() {
   }
 
   const several = members.length > 1;
-  const box = (
-    <MessageBox
-      name="message"
-      aria-label={text.composer.label}
-      placeholder={placeholderFor(to.map(name), members.length)}
-      value={words}
-      onChange={write}
-      onSubmit={send}
-      enterKeyHint="enter"
-      autoComplete="off"
-      className={several ? "px-3.5 pt-3 pb-2 md:px-4" : "min-h-control py-2.5 ps-2 pe-1 md:ps-2.5"}
-    />
-  );
-  const sendButton = (
-    <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
-      <ArrowUp />
-    </Button>
-  );
+  // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
+  const subjects = to.length > 0 ? members.filter(({ id }) => to.includes(id)) : members;
+  const mode = commonMode(subjects.map(modeOf));
+  const later = subjects.filter((member) => member.later).map((member) => name(member.id));
+  const [only] = members;
 
   return (
     <Dock>
       <SignedOut members={members} />
+      {later.length > 0 ? (
+        <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
+      ) : null}
       <form
         onSubmit={send}
-        className="rounded-2xl border border-input bg-card transition-colors duration-150 focus-within:border-ring"
+        className="@container rounded-2xl border border-input bg-card transition-colors duration-150 focus-within:border-ring"
       >
-        {several ? (
-          <>
-            {box}
-            <div className="flex items-end gap-2 p-1.5 pt-0">
-              <div
-                role="group"
-                aria-label={text.composer.to}
-                className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 ps-0.5"
-              >
-                {members.map((member) => (
-                  <MemberChip
-                    key={member.id}
-                    member={member}
-                    name={name(member.id)}
-                    chosen={!leftOut.includes(member.id)}
-                    onToggle={() => toggle(member.id)}
-                  />
-                ))}
-              </div>
-              <div className="p-0.5">{sendButton}</div>
+        <MessageBox
+          name="message"
+          aria-label={text.composer.label}
+          aria-describedby={hint}
+          placeholder={placeholderFor(to.map(name), members.length)}
+          value={words}
+          onChange={write}
+          onSubmit={send}
+          waits={at !== null}
+          onShiftTab={to.length > 0 ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined}
+          enterKeyHint="enter"
+          autoComplete="off"
+          className="px-3.5 pt-3 pb-2 md:px-4"
+        />
+        <span id={hint} hidden>
+          {text.mode.howToLeave}
+        </span>
+        <div className="flex items-center gap-1 p-2 pt-0">
+          <ModeButton
+            mode={mode}
+            onChoose={(next) => chooseMode(to, next)}
+            onEach={() => overlay.open("settings")}
+            disabled={to.length === 0}
+            crowded={several}
+          />
+          <ModeAnnouncer mode={mode} />
+          {several ? (
+            <div
+              role="group"
+              aria-label={text.composer.to}
+              className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain"
+            >
+              {members.map((member) => (
+                <MemberChip
+                  key={member.id}
+                  member={member}
+                  name={name(member.id)}
+                  chosen={!leftOut.includes(member.id)}
+                  onToggle={() => toggle(member.id)}
+                />
+              ))}
             </div>
-          </>
-        ) : (
-          <div className="flex items-end gap-1.5 p-1.5">
-            {box}
-            {members[0]!.state === "idle" ? null : <StopButton member={members[0]!} name={name(members[0]!.id)} />}
-            {sendButton}
-          </div>
-        )}
+          ) : (
+            <span className="flex-1" />
+          )}
+          {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
+          <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
+            <ArrowUp />
+          </Button>
+        </div>
       </form>
     </Dock>
   );

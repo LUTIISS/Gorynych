@@ -1,4 +1,4 @@
-import type { Account, Chat, ChatEvent, Live, Login, Project, Provider, Push } from "@/api/types";
+import type { Account, Chat, ChatEvent, Live, Login, Project, Push, Settings, Voice } from "@/api/types";
 import { type Outgoing, undelivered } from "./outbox";
 
 /** The events of one chat the page holds: always an unbroken run that ends with the newest one. */
@@ -11,11 +11,6 @@ export interface History {
   status: "idle" | "loading" | "failed";
 }
 
-export interface Person {
-  provider: Provider;
-  accountName: string;
-}
-
 export interface Data {
   /** The first snapshot has arrived. */
   ready: boolean;
@@ -23,10 +18,13 @@ export interface Data {
   projects: Project[];
   chats: Chat[];
   logins: Login[];
+  /** As the Mac has them. */
+  settings: Settings;
+  /** Changed here and on their way to the Mac. They count at once. */
+  wanted: Settings;
+  voice: Voice;
   /** What each member is writing or doing right now, by member. */
   live: Record<string, Live>;
-  /** Everyone seen in any chat, also those who have left: their answers stay in the chat and need a name. */
-  people: Record<string, Person>;
   /** Only chats that have been opened. */
   history: Record<string, History>;
   /** Kept next to the events, so that a message and its stored copy change places in one step. */
@@ -43,8 +41,10 @@ export const emptyData: Data = {
   projects: [],
   chats: [],
   logins: [],
+  settings: {},
+  wanted: {},
+  voice: { ready: false, size: 0 },
   live: {},
-  people: {},
   history: {},
   outbox: [],
   cursor: null,
@@ -71,7 +71,9 @@ export function applyPush(data: Data, push: Push): Applied {
     case "live_tool":
       return whole(applyLiveTool(data, push));
     case "chat":
-      return whole({ ...data, chats: upsert(data.chats, push.chat), people: remember(data.people, [push.chat]) });
+      return whole({ ...data, chats: upsert(data.chats, push.chat) });
+    case "chat_gone":
+      return whole(withoutChat(data, push.id));
     case "account":
       return whole({ ...data, accounts: upsert(data.accounts, push.account) });
     case "account_gone":
@@ -80,6 +82,12 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, projects: push.projects });
     case "login":
       return whole({ ...data, logins: withLogin(data.logins, push.login) });
+    case "login_gone":
+      return whole({ ...data, logins: data.logins.filter(({ id }) => id !== push.id) });
+    case "settings":
+      return whole({ ...data, settings: push.settings });
+    case "voice":
+      return whole({ ...data, voice: push.voice });
     default:
       // A newer core may send what this page does not know yet.
       return whole(data);
@@ -98,7 +106,6 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     ...push.state,
     ready: true,
     live: Object.fromEntries(push.live.map((live) => [live.memberId, live])),
-    people: remember(data.people, push.state.chats),
     history: replaced ? {} : data.history,
     // On a reconnect the events between the cursor and `lastSeq` are still on their way.
     // Moving the cursor here would lose them if the connection broke again before they came.
@@ -188,16 +195,20 @@ export function upsert<T extends { id: string; rev: number }>(list: T[], item: T
   return list[index]!.rev >= item.rev ? list : list.with(index, item);
 }
 
-/** An account has one sign-in at a time: a new try replaces the old one, and nobody says that the old one is gone. */
+/** An account has one sign-in at a time: a new try replaces the old one. */
 export function withLogin(logins: Login[], login: Login): Login[] {
   const held = logins.find(({ accountId }) => accountId === login.accountId);
   if (held && held.rev >= login.rev) return logins;
   return [...logins.filter((other) => other !== held), login];
 }
 
-function remember(people: Data["people"], chats: Chat[]): Data["people"] {
-  const seen = chats.flatMap((chat) =>
-    chat.members.map(({ id, provider, accountName }): [string, Person] => [id, { provider, accountName }]),
-  );
-  return { ...people, ...Object.fromEntries(seen) };
+/** Erased for good, with everything that was held of it. */
+export function withoutChat(data: Data, chatId: string): Data {
+  const { [chatId]: _erased, ...history } = data.history;
+  return {
+    ...data,
+    history,
+    chats: data.chats.filter(({ id }) => id !== chatId),
+    outbox: data.outbox.filter((message) => message.chatId !== chatId),
+  };
 }

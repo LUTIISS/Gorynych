@@ -6,7 +6,7 @@ const chrome = { browserName: "chromium", channel: "chrome" } as const;
 // The machines of GitHub draw every frame without a graphics card, several times slower than any Mac.
 const slow = process.env.CI ? 4 : 1;
 
-// Every worker has a pretend Mac of its own, on port 5290 or 5291 (tests/e2e/setup.ts).
+// Every worker has a pretend Mac of its own, on a port from 5290 to 5293 (tests/e2e/setup.ts).
 // The projects run one after another (package.json), so there is never more than one kind of browser at a time.
 export default defineConfig({
   testDir: "tests/e2e",

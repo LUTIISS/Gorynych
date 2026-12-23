@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Штаб",
-  "short_name": "Штаб",
+  "name": "Fugue",
+  "short_name": "Fugue",
   "description": "Разговор с несколькими агентами сразу",
   "lang": "ru",
   "start_url": "/",

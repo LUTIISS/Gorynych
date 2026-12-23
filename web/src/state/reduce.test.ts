@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Account, Chat, ChatEvent, EventBody, Live, Login, Push, State } from "@/api/types";
 import { applyPush, type Data, emptyData, mergeEvents } from "./reduce";
 
-const state: State = { accounts: [], projects: [], chats: [], logins: [] };
+const state: State = { accounts: [], projects: [], chats: [], logins: [], settings: {}, voice: { ready: false, size: 0 } };
 
 function event(seq: number, body: EventBody = { kind: "answer", text: `№${seq}` }, memberId = "m1"): ChatEvent {
   return { seq, chatId: "c1", memberId, at: "2026-12-23T10:00:00Z", body };
@@ -216,6 +216,7 @@ describe("everything else", () => {
     createdAt: "2026-12-23T10:00:00Z",
     updatedAt: "2026-12-23T10:00:00Z",
     archived: false,
+    unread: false,
     members: [
       {
         id: "m1",
@@ -235,9 +236,27 @@ describe("everything else", () => {
     expect(data.chats.map(({ title }) => title)).toEqual(["Новое"]);
   });
 
-  it("remembers the name of a member who has left", () => {
-    const data = run(emptyData, snapshot(0), { type: "chat", chat }, { type: "chat", chat: { ...chat, rev: 2, members: [] } });
-    expect(data.people.m1).toEqual({ provider: "claude", accountName: "Личный" });
+  it("forgets an erased chat with everything it held of it", () => {
+    const waiting: Data["outbox"] = [
+      { key: "k", chatId: "c1", text: "Не успело", to: ["m1"], status: "failed", after: 0 },
+      { key: "l", chatId: "c2", text: "Другое", to: ["m2"], status: "failed", after: 0 },
+    ];
+    const data = run(
+      { ...opened, outbox: waiting },
+      snapshot(0),
+      { type: "chat", chat },
+      { type: "chat", chat: { ...chat, id: "c2" } },
+      { type: "chat_gone", id: "c1" },
+    );
+    expect(data.chats.map(({ id }) => id)).toEqual(["c2"]);
+    expect(data.history).toEqual({});
+    expect(data.outbox.map(({ key }) => key)).toEqual(["l"]);
+  });
+
+  it("drops a sign-in that was called off elsewhere", () => {
+    const login: Login = { id: "l1", rev: 1, accountId: "claude/work", step: "open_link", wantsCode: true };
+    const data = run(emptyData, snapshot(0), { type: "login", login }, { type: "login_gone", id: "l1" });
+    expect(data.logins).toEqual([]);
   });
 
   it("keeps one sign-in per account, the last one", () => {
@@ -287,7 +306,7 @@ describe("everything else", () => {
 
   it("takes a snapshot as it is, even with smaller numbers", () => {
     const before = run(emptyData, snapshot(0), { type: "chat", chat: { ...chat, rev: 9, title: "Старое" } });
-    const state = { accounts: [], projects: [], chats: [{ ...chat, rev: 1 }], logins: [] };
+    const state = { accounts: [], projects: [], chats: [{ ...chat, rev: 1 }], logins: [], settings: {}, voice: { ready: false, size: 0 } };
     expect(run(before, { type: "snapshot", state, live: [], lastSeq: 0 }).chats[0]!.title).toBe("Чат");
   });
 

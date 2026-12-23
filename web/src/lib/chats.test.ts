@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account, Chat, Member, Project } from "@/api/types";
-import { arrange, suggest } from "./chats";
+import { arrange, daysLeft, filterChats, lately, placeOf, suggest } from "./chats";
 
 const projects: Project[] = [
   { id: "site", name: "site", path: "/p/site" },
@@ -27,6 +27,7 @@ const chat = (id: string, projectId: string, minute: number, more: Partial<Chat>
   createdAt: "2026-12-23T10:00:00Z",
   updatedAt: `2026-12-23T10:${String(minute).padStart(2, "0")}:00Z`,
   archived: false,
+  unread: false,
   members: [member("a")],
   ...more,
 });
@@ -62,13 +63,72 @@ describe("the list of chats", () => {
 
   it("brings back an archived chat when it asks for something", () => {
     const asking = chat("1", "app", 5, { archived: true, members: [member("a", { state: "waiting" })] });
-    const { needsMe, archived } = arrange([asking, chat("2", "app", 6, { archived: true })], projects);
-    expect([ids(needsMe), ids(archived)]).toEqual([["1"], ["2"]]);
+    const { needsMe, groups } = arrange([asking, chat("2", "app", 6, { archived: true })], projects);
+    expect([ids(needsMe), groups]).toEqual([["1"], []]);
+  });
+
+  it("has nothing from the trash", () => {
+    const thrown = { deletedAt: "2026-12-23T10:00:00Z" };
+    const asking = chat("1", "app", 5, { ...thrown, members: [member("a", { state: "waiting" })] });
+    expect(arrange([asking, chat("2", "app", 6, thrown)], projects)).toEqual({ needsMe: [], groups: [] });
   });
 
   it("does not lose chats of a removed project", () => {
     const { groups } = arrange([chat("1", "gone", 5)], projects);
     expect(groups).toMatchObject([{ projectId: "gone", project: undefined }]);
+  });
+});
+
+describe("finding chats", () => {
+  const chats = [
+    chat("Лимиты в панели", "site", 1, { members: [member("a"), member("b")] }),
+    chat("Приём платежей", "app", 2, { members: [member("a", { state: "waiting" })] }),
+    chat("Ёлка на сайте", "site", 3, { members: [member("b", { state: "starting" })] }),
+  ];
+  const found = (filters: Parameters<typeof filterChats>[1]) => ids(filterChats(chats, filters));
+
+  it("goes by the title, the project, the subscription and what is going on", () => {
+    expect(found({})).toHaveLength(3);
+    expect(found({ words: "панели лим" })).toEqual(["Лимиты в панели"]);
+    expect(found({ projectId: "site" })).toEqual(["Лимиты в панели", "Ёлка на сайте"]);
+    expect(found({ accountId: "a" })).toEqual(["Лимиты в панели", "Приём платежей"]);
+    expect(found({ activity: "needs" })).toEqual(["Приём платежей"]);
+    expect(found({ activity: "working" })).toEqual(["Ёлка на сайте"]);
+    expect(found({ activity: "free" })).toEqual(["Лимиты в панели"]);
+  });
+
+  it("takes all conditions together", () => {
+    expect(found({ projectId: "site", accountId: "b", words: "елка" })).toEqual(["Ёлка на сайте"]);
+    expect(found({ projectId: "app", activity: "free" })).toEqual([]);
+  });
+});
+
+describe("the trash", () => {
+  const now = Date.parse("2026-12-23T10:00:00Z");
+  const before = (days: number) => new Date(now - days * 86_400_000).toISOString();
+
+  it("is stronger than the archive", () => {
+    expect(placeOf(chat("1", "app", 1))).toBe("chats");
+    expect(placeOf(chat("1", "app", 1, { archived: true }))).toBe("archive");
+    expect(placeOf(chat("1", "app", 1, { archived: true, deletedAt: before(1) }))).toBe("trash");
+  });
+
+  it("keeps a chat for thirty days", () => {
+    expect(daysLeft(before(0), now)).toBe(30);
+    // The page has not looked at its clock yet since the chat was thrown out.
+    expect(daysLeft(before(-0.001), now)).toBe(30);
+    expect(daysLeft(before(0.9), now)).toBe(30);
+    expect(daysLeft(before(28.5), now)).toBe(2);
+    expect(daysLeft(before(29.5), now)).toBe(0);
+    expect(daysLeft(before(31), now)).toBe(0);
+  });
+});
+
+describe("the list of projects", () => {
+  it("begins with the lately used, and ends with those nobody has talked in, by name", () => {
+    const all = ["b", "я", "a", "а"].map((id) => ({ id, name: id, path: `/p/${id}` }));
+    const chats = [chat("1", "b", 1), chat("2", "a", 9), chat("3", "b", 5)];
+    expect(lately(all, chats).map(({ id }) => id)).toEqual(["a", "b", "а", "я"]);
   });
 });
 

@@ -1,10 +1,8 @@
 import { createContext, use, useMemo } from "react";
-import type { Chat, Member } from "@/api/types";
+import type { Chat, Former, Member } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { cn } from "@/lib/cn";
 import { accountLabel, shortName } from "@/lib/names";
-import { useData } from "@/state/data";
-import type { Data } from "@/state/reduce";
 import { providerNames, text } from "@/text";
 
 interface People {
@@ -13,7 +11,8 @@ interface People {
   member(id: string): Member | undefined;
   /** The shortest name that tells one from the others in this chat. */
   name(id: string): string;
-  person(id: string): Data["people"][string] | undefined;
+  /** Also those who have left. */
+  person(id: string): Member | Former | undefined;
 }
 
 const PeopleContext = createContext<People | null>(null);
@@ -25,19 +24,19 @@ export function usePeople(): People {
 }
 
 export function PeopleOfChat({ chat, children }: { chat: Chat; children: React.ReactNode }) {
-  const known = useData((data) => data.people);
   const people = useMemo<People>(() => {
-    const person = (id: string) => chat.members.find((member) => member.id === id) ?? known[id];
+    const everybody = [...chat.members, ...(chat.former ?? [])];
+    const person = (id: string) => everybody.find((one) => one.id === id);
     return {
       chat,
       person,
       member: (id) => chat.members.find((member) => member.id === id),
       name(id) {
         const found = person(id);
-        return found ? shortName(found, chat.members) : text.chat.gone;
+        return found ? shortName(found, everybody) : text.chat.gone;
       },
     };
-  }, [chat, known]);
+  }, [chat]);
   return <PeopleContext value={people}>{children}</PeopleContext>;
 }
 

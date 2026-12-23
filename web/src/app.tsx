@@ -53,6 +53,8 @@ function Pages() {
         <NewChatScreen />
       </Route>
       <Route path="/chat/:id">{({ id }) => <ChatScreen id={id} />}</Route>
+      <Route path="/w/:id">{({ id }) => <ChatScreen id={id} alone />}</Route>
+      <Route path="/chats" component={ChatsScreen} />
       <Route path="/accounts" component={AccountsScreen} />
       <Route path="/projects" component={ProjectsScreen} />
       <Route path="/devices" component={DevicesScreen} />

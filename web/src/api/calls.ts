@@ -1,16 +1,21 @@
 import { request } from "@/api/request";
 import type {
   Account,
+  AppFacts,
+  AppSetup,
   Chat,
   ChatEvent,
   Device,
   FolderList,
+  Found,
   Login,
   Member,
   Mode,
   NewMember,
   Project,
   Provider,
+  Settings,
+  Voice,
 } from "@/api/types";
 
 /** Ids may contain a slash, as in "claude/own". */
@@ -34,8 +39,20 @@ export interface NewChat {
 }
 export const createChat = (chat: NewChat) => request<Chat>("POST", "/api/chats", { body: chat });
 
-export const changeChat = (chatId: string, change: { title?: string; archived?: boolean }) =>
+export const changeChat = (chatId: string, change: { title?: string; archived?: boolean; deleted?: boolean }) =>
   request<Chat>("PATCH", `/api/chats/${id(chatId)}`, { body: change });
+
+/** The person has seen everything up to this event. */
+export const look = (chatId: string, seq: number) =>
+  request("POST", `/api/chats/${id(chatId)}/look`, { body: { seq } });
+
+/** For good. Only what lies in the trash can be erased. */
+export const eraseChat = (chatId: string) => request("DELETE", `/api/chats/${id(chatId)}`);
+
+export const emptyTrash = () => request("DELETE", "/api/trash");
+
+export const search = (words: string, signal: AbortSignal) =>
+  request<Found>("GET", `/api/search?q=${id(words)}`, { signal });
 
 export const say = (chatId: string, message: { key: string; text: string; to: string[] }) =>
   request<{ seq: number }>("POST", `/api/chats/${id(chatId)}/messages`, { body: message });
@@ -61,6 +78,16 @@ export const answerAsk = (askId: string, answer: AskAnswer) =>
 export const readFolders = (path?: string) =>
   request<FolderList>("GET", path === undefined ? "/api/folders" : `/api/folders?path=${id(path)}`);
 
+/** By words in the name of a folder. Takes up to a second and a half. */
+export const findFolders = (words: string, signal: AbortSignal) =>
+  request<FolderList>("GET", `/api/folders/find?q=${id(words)}`, { signal });
+
+/** The window of macOS. Nobody knows how long the person will look around in it. */
+export const chooseFolder = () =>
+  request<{ path: string | null }>("POST", "/api/folders/choose", { timeout: 60 * 60_000 });
+
+export const revealProject = (projectId: string) => request("POST", `/api/projects/${id(projectId)}/reveal`);
+
 export const addProject = (path: string) => request<Project>("POST", "/api/projects", { body: { path } });
 
 export const removeProject = (projectId: string) => request("DELETE", `/api/projects/${id(projectId)}`);
@@ -78,6 +105,25 @@ export const sendLoginCode = (loginId: string, code: string) =>
   request<Login>("POST", `/api/logins/${id(loginId)}/code`, { body: { code } });
 
 export const cancelLogin = (loginId: string) => request("DELETE", `/api/logins/${id(loginId)}`);
+
+/** Changes what is named, `null` forgets it. */
+export const saveSettings = (changes: Settings) => request("PATCH", "/api/settings", { body: changes });
+
+export const readApp = () => request<AppFacts>("GET", "/api/app");
+
+export const setUpApp = (change: { atLogin: boolean }) => request<AppSetup>("PATCH", "/api/app", { body: change });
+
+export const fetchVoiceModel = () => request<Voice>("POST", "/api/voice/model");
+
+/** Loads the model while the person begins to speak. */
+export const getReadyToHear = () => request("POST", "/api/voice/ready", { timeout: 60_000 });
+
+export const hear = (sound: Blob, language: string, words: string, signal?: AbortSignal) =>
+  request<{ text: string }>("POST", `/api/voice?language=${id(language)}&words=${id(words)}`, {
+    sound,
+    signal,
+    timeout: 200_000,
+  });
 
 export const readDevices = () => request<Device[]>("GET", "/api/devices");
 

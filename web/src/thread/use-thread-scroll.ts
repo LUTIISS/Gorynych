@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { markForMoment, placesOf } from "@/thread/find-words";
 
 /** Coming back down this close to the end means the person wants to follow again. */
 const NEAR = 32;
@@ -7,15 +8,27 @@ const FAR = 96;
 /** A scroll this soon after a wheel, a finger or a key is the person's. */
 const BY_HAND = 700;
 
+interface Options {
+  /** The end of the chat is drawn. Without it there is nothing to follow, however far down the person goes. */
+  complete: boolean;
+  /** Begins at the end. Otherwise whoever uses this goes to a place of its own. */
+  fromEnd: boolean;
+  /** Members with an open ask, also when the ask is not drawn. */
+  asking: string[];
+}
+
 interface ThreadScroll {
   view: RefObject<HTMLDivElement | null>;
   content: RefObject<HTMLDivElement | null>;
   /** The person has gone up and new text comes out of sight. */
   away: boolean;
-  /** Members whose open ask is out of sight, the nearest to the beginning first. */
+  /** Members whose open ask is out of sight or not drawn. */
   hiddenAsks: string[];
   toEnd(): void;
-  toAsk(memberId: string): void;
+  /** All of these return false when there is no such thing on the page. */
+  toAsk(memberId: string): boolean;
+  /** Puts a piece in the middle, or the found words when the piece is taller than the view, marks it and goes to it. */
+  toPiece(name: string, words: string): boolean;
 }
 
 interface Anchor {
@@ -30,12 +43,21 @@ interface Anchor {
  *
  * Pieces are marked with `data-anchor`, open asks with `data-open-ask`.
  */
-export function useThreadScroll(): ThreadScroll {
+export function useThreadScroll(options: Options): ThreadScroll {
   const view = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
+  const following = useRef(options.fromEnd);
   const [away, setAway] = useState(false);
   const [hiddenAsks, setHiddenAsks] = useState<string[]>([]);
+
+  // Read by what runs between renders.
+  const now = useRef(options);
+  const lookAgain = useRef(() => {});
+  const asking = options.asking.join();
+  useLayoutEffect(() => {
+    now.current = options;
+  });
+  useLayoutEffect(() => lookAgain.current(), [options.complete, asking]);
 
   useLayoutEffect(() => {
     const box = view.current;
@@ -79,14 +101,18 @@ export function useThreadScroll(): ThreadScroll {
       lastTop = box.scrollTop;
       lastEnd = end();
       remember();
-      setAway(!following.current && left() > FAR);
+      const { complete, asking } = now.current;
+      setAway(!following.current && (left() > FAR || !complete));
       const { top, bottom } = box.getBoundingClientRect();
-      const hidden = [...body.querySelectorAll<HTMLElement>("[data-open-ask]")].filter((card) => {
+      const isHidden = (card: Element) => {
         const place = card.getBoundingClientRect();
         return place.bottom < top + NEAR || place.top > bottom - NEAR;
+      };
+      const hidden = asking.filter((member) => {
+        const cards = [...body.querySelectorAll(`[data-open-ask="${CSS.escape(member)}"]`)];
+        return cards.length === 0 || cards.some(isHidden);
       });
-      const members = [...new Set(hidden.map((card) => card.dataset.openAsk!))];
-      setHiddenAsks((before) => (before.join() === members.join() ? before : members));
+      setHiddenAsks((before) => (before.join() === hidden.join() ? before : hidden));
     };
 
     const onHands = () => {
@@ -98,9 +124,9 @@ export function useThreadScroll(): ThreadScroll {
       // The browser itself moves up when the content or the view changes and the old position is past the end.
       // So a move up means the person only when nothing else has changed, or when there was a hand in it.
       const byPerson = end() === lastEnd || performance.now() - hands < BY_HAND;
-      if (left() <= 1) following.current = true;
+      if (left() <= 1) following.current = now.current.complete;
       else if (top < lastTop && byPerson) following.current = false;
-      else if (top > lastTop && left() < NEAR) following.current = true;
+      else if (top > lastTop && left() < NEAR) following.current = now.current.complete;
       if (!following.current) hold();
       look();
     };
@@ -109,9 +135,10 @@ export function useThreadScroll(): ThreadScroll {
     const onResize = () => {
       if (following.current) box.scrollTop = box.scrollHeight;
       else hold();
-      if (left() <= 1) following.current = true;
+      if (left() <= 1) following.current = now.current.complete;
       look();
     };
+    lookAgain.current = look;
 
     // Opening the details of something at the end must not push it out of sight.
     const onClick = ({ target }: MouseEvent) => {
@@ -146,11 +173,34 @@ export function useThreadScroll(): ThreadScroll {
 
   const toAsk = useCallback((memberId: string) => {
     const card = content.current?.querySelector<HTMLElement>(`[data-open-ask="${CSS.escape(memberId)}"]`);
-    if (!card) return;
+    if (!card) return false;
     following.current = false;
     card.scrollIntoView({ block: "center" });
+    lookAgain.current();
     card.focus({ preventScroll: true });
+    return true;
   }, []);
 
-  return { view, content, away, hiddenAsks, toEnd, toAsk };
+  const toPiece = useCallback((name: string, words: string) => {
+    const box = view.current;
+    const piece = content.current?.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(name)}"]`);
+    if (!box || !piece) return false;
+    following.current = false;
+    const places = placesOf(piece, words);
+    const { top, height } = box.getBoundingClientRect();
+    // An answer may be several screens long. Then its middle means nothing, and the found words are what is wanted.
+    const whole = piece.getBoundingClientRect();
+    const wanted = whole.height > height * 0.8 && places[0] ? places[0].getBoundingClientRect() : whole;
+    const above = wanted.height > height * 0.8 ? height * 0.2 : (height - wanted.height) / 2;
+    box.scrollTop += wanted.top - top - above;
+    // What was in sight before has nothing to do with this place, so it must not be held on to.
+    lookAgain.current();
+    markForMoment(piece, places);
+    // Whoever listens hears it, and the keys that scroll work at once.
+    piece.tabIndex = -1;
+    piece.focus({ preventScroll: true });
+    return true;
+  }, []);
+
+  return { view, content, away, hiddenAsks, toEnd, toAsk, toPiece };
 }

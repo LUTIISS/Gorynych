@@ -1,18 +1,42 @@
 import { test as base, expect } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
-import { world } from "../mock/world.ts";
+import { chat, claudeOwn, codexOwn, projects, Scribe, world } from "../mock/world.ts";
 
 interface Fixtures {
   /** A pretend Mac with chats in every state. The browser is already connected to it. */
   core: MockCore;
+  /** Another pretend Mac, with one chat that is much longer than a page of history. */
+  long: MockCore;
   /** Words of the browser about something that went wrong and was not expected. */
   complaints: string[];
 }
 
+/** Two copies of the page can be tested at the same time, each from a port of its own. */
+const PORT = Number(process.env.FUGUE_TEST_PORT ?? 5290);
+
+/** How many messages of the person are in the long chat. Each has one short answer. */
+export const ROUNDS = 150;
+
 export const test = base.extend<Fixtures>({
   core: async ({ context }, use, info) => {
     const core = new MockCore(world());
-    await core.start(5290 + info.parallelIndex);
+    await core.start(PORT + info.parallelIndex);
+    await context.addCookies([core.cookie]);
+    await use(core);
+    await core.stop();
+  },
+
+  long: async ({ context }, use, info) => {
+    const accounts = [claudeOwn(), codexOwn()];
+    const one = chat("long", "Очень длинный чат", accounts);
+    const scribe = new Scribe(Date.now() - 3 * 3_600_000);
+    for (let round = 1; round <= ROUNDS; round += 1) {
+      const member = one.members[round % 2]!;
+      scribe.ask(one, `Вопрос ${round}`, [member]);
+      scribe.answer(member, `Ответ ${round}.\n\nЕщё абзац, чтобы ответ занимал место.`).end(member);
+    }
+    const core = new MockCore({ accounts, projects, chats: [one], events: scribe.events });
+    await core.start(PORT + info.parallelIndex + 2);
     await context.addCookies([core.cookie]);
     await use(core);
     await core.stop();

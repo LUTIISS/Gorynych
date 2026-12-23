@@ -1,5 +1,5 @@
 import { MockCore } from "../mock/core.ts";
-import { world } from "../mock/world.ts";
+import { manyProjects, world } from "../mock/world.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf, lanes, messageBox, messages } from "./steps.ts";
 
@@ -77,7 +77,7 @@ test("two members with settings of their own answer at the same time, each in it
 
 test("a member that begins at once is seen at work, though the answer to the request comes last", async ({ page, core }) => {
   core.onTurn = (member) => member.write("Уже пишу");
-  await page.goto(`${core.url}/new?project=shtab`);
+  await page.goto(`${core.url}/new?project=fugue`);
   await firstWords(page).fill("Быстро");
   const answer = page.waitForResponse((response) => response.url().endsWith("/api/chats"));
   await page.getByRole("button", { name: "Начать чат" }).click();
@@ -114,6 +114,98 @@ test("the first project is added right there, and the chat begins in it", async 
   await core.stop();
 });
 
+test("of many projects the lately used come first, and the rest are found by name", async ({ page, core, isMobile }) => {
+  await page.goto(`${core.url}/new`);
+  const project = page.getByRole("combobox", { name: "Проект", exact: true });
+  const options = page.getByRole("option");
+  // Three are seen at a glance: there is nothing to search in.
+  await project.click();
+  await expect(options).toHaveText([/^fugue/, /^video-editor/, /^studio-site/]);
+  await expect(page.getByRole("combobox", { name: "Найти проект" })).toHaveCount(0);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(project).toHaveText("video-editor");
+  await expect(options).toHaveCount(0);
+
+  core.state.projects.push(...manyProjects());
+  core.push({ type: "projects", projects: core.state.projects });
+  await project.click();
+  await expect(options).toHaveText([/^fugue/, /^video-editor/, /^studio-site/, /^Аптека/, /^Блог/, /^Ёлка/, /^Календарь/, /^Музей/, /^Рецепты/]);
+  await expect(page.getByRole("option", { selected: true })).toHaveText(/^video-editor/);
+  const find = page.getByRole("combobox", { name: "Найти проект" });
+  // The keyboard of a phone comes only when it is wanted.
+  if (isMobile) await expect(find).not.toBeFocused();
+  else await expect(find).toBeFocused();
+  await find.fill("ракета");
+  await expect(page.getByText("Такого проекта нет.")).toBeVisible();
+  await find.fill("елка");
+  await expect(options).toHaveText([/^Ёлка/]);
+  await page.keyboard.press("Enter");
+  await expect(project).toHaveText("Ёлка");
+
+  // One that is not in the list yet is added from here.
+  await project.click();
+  await page.getByRole("button", { name: "Добавить проект" }).click();
+  await page.getByRole("button", { name: "Открыть папку Projects" }).click();
+  await page.getByRole("button", { name: "Добавить проект recipes" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(project).toHaveText("recipes");
+});
+
+test("the subscriptions with the most room come first, and a new one is added without losing the form", async ({
+  page,
+  core,
+}) => {
+  await page.goto(`${core.url}/new`);
+  const rows = page.getByRole("region", { name: "Кто участвует" }).getByRole("listitem");
+  await expect(rows).toHaveText([
+    /^Antigravity Основная/,
+    /^Codex Основная/,
+    /^Claude Основная.*Больше места/,
+    /^Claude Работа/,
+    /^Codex Вторая.*Нужно войти/,
+    "Добавить подписку",
+  ]);
+  await expect(page.getByText("Больше места")).toHaveCount(1);
+  // The limits go on changing, and no row runs from under a finger.
+  const limits = core.state.accounts.find(({ id }) => id === "antigravity/own")!.limits.map((one) => ({ ...one, used: 99 }));
+  core.setAccount("antigravity/own", { limits });
+  await expect(rows.first()).toContainText("99%");
+  await expect(rows.first()).toContainText("Antigravity");
+
+  await firstWords(page).fill("Не потеряйся");
+  await page.getByRole("checkbox", { name: "Claude Работа" }).check();
+  await page.getByRole("button", { name: "Добавить подписку" }).click();
+  const dialog = page.getByRole("dialog", { name: "Добавить подписку" });
+  await expect(dialog.getByRole("radio", { name: "Claude" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: "Antigravity" })).toBeDisabled();
+  await expect(dialog.getByRole("radio", { name: "Antigravity" })).toHaveAccessibleDescription(
+    "Второй аккаунт пока добавить нельзя.",
+  );
+  await dialog.getByText("Codex").click();
+  await dialog.getByLabel("Как его назвать").fill("Учёба");
+  await dialog.getByRole("button", { name: "Добавить и войти" }).click();
+  expect(core.sent("POST /api/accounts")[0]!.body).toEqual({ provider: "codex", name: "Учёба" });
+  await expect(page.getByRole("dialog", { name: "Вход: Codex Учёба" })).toBeVisible();
+  await expect.poll(() => core.logins.length).toBe(1);
+  core.setAccount("codex/Учёба", { status: "ready", email: "study@example.com" });
+  core.setLogin(core.logins[0]!.id, { step: "done" });
+  await page.getByRole("button", { name: "Готово" }).click();
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(4);
+  await expect(page.getByRole("checkbox", { name: "Codex Учёба" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Claude Работа" })).toBeChecked();
+  await expect(firstWords(page)).toHaveValue("Не потеряйся");
+  // Whoever is new stands at the end, before the way to add one more.
+  await expect(rows.nth(5)).toHaveText(/^Codex Учёба/);
+  // The mark can be taken away again, and does not come back by itself.
+  await page.getByRole("checkbox", { name: "Codex Учёба" }).uncheck();
+  core.setAccount("codex/Учёба", { plan: "Plus" });
+  await expect(rows.nth(5)).toContainText("Plus");
+  await expect(page.getByRole("checkbox", { name: "Codex Учёба" })).not.toBeChecked();
+});
+
 test("a signed-out subscription is seen, and after signing in it can be chosen", async ({ page, core }) => {
   await page.goto(`${core.url}/new`);
   await firstWords(page).fill("Не потеряйся");
@@ -125,7 +217,9 @@ test("a signed-out subscription is seen, and after signing in it can be chosen",
   core.setLogin(core.logins[0]!.id, { step: "done" });
   core.setAccount("codex/Вторая", { status: "ready" });
   await page.getByRole("button", { name: "Готово" }).click();
-  await page.getByRole("checkbox", { name: "Codex Вторая" }).check();
+  // Whoever has been signed in from here is wanted here.
+  await expect(page.getByRole("checkbox", { name: "Codex Вторая" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Codex Основная" })).toBeChecked();
   await expect(firstWords(page)).toHaveValue("Не потеряйся");
 });
 
@@ -158,5 +252,5 @@ test("nothing is remembered in the browser", async ({ page, context, core }) => 
     databases: (await indexedDB.databases()).length,
   }));
   expect(kept).toEqual({ local: 0, session: 0, cookies: "", databases: 0 });
-  expect((await context.cookies()).map(({ name }) => name)).toEqual(["shtab"]);
+  expect((await context.cookies()).map(({ name }) => name)).toEqual(["fugue"]);
 });

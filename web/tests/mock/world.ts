@@ -69,7 +69,7 @@ export const antigravityOwn = () =>
   });
 
 export const projects: Project[] = [
-  { id: "shtab", name: "shtab", path: "/Users/me/Projects/shtab" },
+  { id: "fugue", name: "fugue", path: "/Users/me/Projects/fugue" },
   { id: "video-editor", name: "video-editor", path: "/Users/me/Projects/video-editor" },
   { id: "studio-site", name: "studio-site", path: "/Users/me/Projects/studio-site" },
 ];
@@ -92,11 +92,12 @@ export function chat(id: string, title: string, accounts: Account[], more: Parti
   return {
     id,
     rev: 1,
-    projectId: "shtab",
+    projectId: "fugue",
     title,
     createdAt: earlier(DAY),
     updatedAt: earlier(5 * MINUTE),
     archived: false,
+    unread: false,
     members: accounts.map((one) => member(id, one)),
     ...more,
   };
@@ -172,6 +173,14 @@ export const bigDiff = `--- a/src/limits-tabs.tsx
    return (
      <div role="tablist" className="tabs">`;
 
+/** More projects than fit at a glance, all without chats. */
+export const manyProjects = (): Project[] =>
+  ["Аптека", "Блог", "Ёлка", "Календарь", "Музей", "Рецепты"].map((name) => ({
+    id: name,
+    name,
+    path: `/Users/me/Projects/${name}`,
+  }));
+
 /** A full house: chats in every state, for screenshots and for a walk around the page. */
 export function world() {
   const claude = claudeOwn();
@@ -197,6 +206,11 @@ export function world() {
     updatedAt: earlier(26 * HOUR),
   });
   const old = chat("old", "Перенос со старого оркестратора", [claude], { archived: true, updatedAt: earlier(9 * DAY) });
+  const thrown = chat("thrown", "Черновик письма для студии", [codex], {
+    projectId: "studio-site",
+    updatedAt: earlier(6 * DAY),
+    deletedAt: earlier(3 * DAY - HOUR),
+  });
 
   const scribe = new Scribe();
   const [a, b] = safari.members as [Member, Member];
@@ -256,10 +270,16 @@ export function world() {
   scribe.ask(cases, "Напиши по абзацу на каждый кейс.").answer(h, "Черновики в `content/cases`.").end(h);
   for (const one of cases.members.slice(1)) scribe.answer(one, "Мой вариант рядом, в том же файле.").end(one);
 
+  scribe
+    .ask(old, "Перенеси список задач со старой доски.")
+    .answer(old.members[0]!, "Перенёс 14 задач. Доска больше не нужна.")
+    .end(old.members[0]!);
+  scribe.ask(thrown, "Набросай письмо: сроки сдвинулись на неделю.").end(thrown.members[0]!);
+
   return {
     accounts: [claude, work, codex, second, antigravity],
     projects: structuredClone(projects),
-    chats: [safari, order, video, toast, cases, old],
+    chats: [safari, order, video, toast, cases, old, thrown],
     events: scribe.events,
     devices: [
       device("mac", "Mac", { createdAt: earlier(20 * DAY) }),
@@ -275,6 +295,7 @@ const home = "/Users/me";
 
 const homeFolder: FolderList = {
   path: home,
+  home,
   folders: [
     ...["Desktop", "Documents", "Downloads", "Movies", "Projects"].map((name) => ({
       name,
@@ -291,20 +312,22 @@ export const folders: Record<string, FolderList> = {
   [home]: homeFolder,
   "/Volumes/HDD": {
     path: "/Volumes/HDD",
+    home,
     parent: home,
     folders: [{ name: "archive", path: "/Volumes/HDD/archive", git: false }],
   },
-  "/Volumes/HDD/archive": { path: "/Volumes/HDD/archive", parent: "/Volumes/HDD", folders: [] },
+  "/Volumes/HDD/archive": { path: "/Volumes/HDD/archive", home, parent: "/Volumes/HDD", folders: [] },
   [`${home}/Projects`]: {
     path: `${home}/Projects`,
+    home,
     parent: home,
     folders: [
       { name: "archive", path: `${home}/Projects/archive`, git: false },
       { name: "recipes", path: `${home}/Projects/recipes`, git: true },
       { name: "studio-site", path: `${home}/Projects/studio-site`, git: true },
       { name: "video-editor", path: `${home}/Projects/video-editor`, git: true },
-      { name: "shtab", path: `${home}/Projects/shtab`, git: true },
+      { name: "fugue", path: `${home}/Projects/fugue`, git: true },
     ],
   },
-  [`${home}/Projects/archive`]: { path: `${home}/Projects/archive`, parent: `${home}/Projects`, folders: [] },
+  [`${home}/Projects/archive`]: { path: `${home}/Projects/archive`, home, parent: `${home}/Projects`, folders: [] },
 };

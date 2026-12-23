@@ -7,6 +7,7 @@ import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { twinOf } from "@/lib/accounts";
 import { useNow } from "@/lib/hooks";
 import { signInWarning } from "@/lib/limits";
 import { dropLogin, putLogin, useData } from "@/state/data";
@@ -32,7 +33,11 @@ export function SignInDialog({ open, accountId, onClose }: SignInDialogProps) {
 }
 
 function SignIn({ account, onClose }: { account: Account; onClose(): void }) {
-  const login = useData((data) => data.logins.find(({ accountId }) => accountId === account.id));
+  const found = useData((data) => data.logins.find(({ accountId }) => accountId === account.id));
+  // A finished sign-in that has brought the wrong account is put aside, and the next one begins.
+  const [passed, setPassed] = useState<string>();
+  const again = passed !== undefined;
+  const login = found?.id === passed ? undefined : found;
   const now = useNow();
   const [refused, setRefused] = useState<string>();
   const begun = useRef(false);
@@ -48,7 +53,7 @@ function SignIn({ account, onClose }: { account: Account; onClose(): void }) {
 
   // Opening this is already the wish to sign in. A sign-in that is under way goes on, also after a reload.
   const goesOn = login !== undefined && login.step !== "failed" && login.step !== "done";
-  const nothingToDo = account.status === "ready" && signInWarning(account, now) === undefined;
+  const nothingToDo = !again && account.status === "ready" && signInWarning(account, now) === undefined;
   useEffect(() => {
     if (begun.current || goesOn || nothingToDo) return;
     begun.current = true;
@@ -67,9 +72,17 @@ function SignIn({ account, onClose }: { account: Account; onClose(): void }) {
 
   if (refused !== undefined) return <Failed problem={refused} onRetry={start} />;
   if (login?.step === "failed") return <Failed problem={login.problem} onRetry={start} />;
-  if (login?.step === "done" || (!login && nothingToDo)) return <Done account={account} onClose={onClose} />;
+  if (login?.step === "done" || (!login && nothingToDo)) {
+    const withOther = () => {
+      setPassed(login?.id ?? "");
+      void start();
+    };
+    return <Done account={account} onOther={withOther} onClose={onClose} />;
+  }
   return (
     <div className="flex flex-col gap-5">
+      {/* From the first moment, so that it is read while the Mac prepares the link */}
+      <p className="text-soft-foreground">{text.signIn.whose}</p>
       {!login || login.step === "starting" || !login.url ? <Waiting>{text.signIn.starting}</Waiting> : null}
       {login?.url && login.step === "open_link" ? <OpenLink key={login.id} login={login} url={login.url} /> : null}
       {login?.url && login.step === "show_code" ? <ShowCode login={login} url={login.url} /> : null}
@@ -212,18 +225,43 @@ function Failed({ problem, onRetry }: { problem?: string; onRetry(): void }) {
   );
 }
 
-function Done({ account, onClose }: { account: Account; onClose(): void }) {
+interface DoneProps {
+  account: Account;
+  onOther(): void;
+  onClose(): void;
+}
+
+/** Which account has come out of it. Easy to get wrong: the browser signs in with the account it remembers. */
+function Done({ account, onOther, onClose }: DoneProps) {
+  const twin = useData((data) => twinOf(account, data.accounts));
   return (
     <div role="status" className="flex flex-col items-start gap-4">
-      <div>
+      <div className="flex flex-col gap-1">
         <p className="font-medium">{text.signIn.done}</p>
-        <p className="mt-1 text-soft-foreground">
-          {text.signIn.doneText(`${providerNames[account.provider]} ${account.name}`)}
-        </p>
+        {account.email ? <p className="text-soft-foreground wrap-anywhere">{text.signIn.doneAs(account.email)}</p> : null}
+        {twin ? null : (
+          <p className="text-soft-foreground">
+            {text.signIn.doneText(`${providerNames[account.provider]} ${account.name}`)}
+          </p>
+        )}
       </div>
-      <Button variant="primary" onClick={onClose}>
-        {text.common.ready}
-      </Button>
+      {twin ? (
+        <>
+          <p className="rounded-lg bg-warning-tint px-3 py-2 text-small text-warning">{text.signIn.twin(twin.name)}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" onClick={onOther}>
+              {text.signIn.other}
+            </Button>
+            <Button variant="ghost" onClick={onClose}>
+              {text.signIn.keep}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button variant="primary" onClick={onClose}>
+          {text.common.ready}
+        </Button>
+      )}
     </div>
   );
 }

@@ -1,29 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
-import { MockCore } from "../mock/core.ts";
-import { chat, claudeOwn, codexOwn, projects, Scribe } from "../mock/world.ts";
-import { expect, test as base } from "./setup.ts";
+import { expect, ROUNDS, test } from "./setup.ts";
 import { boxOf, lanes, leftBelow, messageBox, messages, send, thread } from "./steps.ts";
-
-const ROUNDS = 150;
-
-/** A chat that is much longer than one page of history. */
-const test = base.extend<{ long: MockCore }>({
-  long: async ({ context }, use, info) => {
-    const accounts = [claudeOwn(), codexOwn()];
-    const one = chat("long", "Очень длинный чат", accounts);
-    const scribe = new Scribe(Date.now() - 3 * 3_600_000);
-    for (let round = 1; round <= ROUNDS; round += 1) {
-      const member = one.members[round % 2]!;
-      scribe.ask(one, `Вопрос ${round}`, [member]);
-      scribe.answer(member, `Ответ ${round}.\n\nЕщё абзац, чтобы ответ занимал место.`).end(member);
-    }
-    const core = new MockCore({ accounts, projects, chats: [one], events: scribe.events });
-    await core.start(5290 + info.parallelIndex + 2);
-    await context.addCookies([core.cookie]);
-    await use(core);
-    await core.stop();
-  },
-});
 
 /** Turns the wheel up like a person: a step, a look, another step. */
 async function scrollUp(page: Page, steps: number, by = 600) {
@@ -44,7 +21,7 @@ async function watchMoves(page: Page, element: Locator): Promise<() => Promise<n
     watch.largestMove = 0;
     new ResizeObserver(() => {
       watch.largestMove = Math.max(watch.largestMove, Math.abs(node.getBoundingClientRect().top - start));
-    }).observe(node.closest(".unanchored")!.lastElementChild!);
+    }).observe(node.closest(".unanchored")!.children[1]!);
   });
   return () => page.evaluate(() => (window as unknown as { largestMove: number }).largestMove);
 }
@@ -253,7 +230,7 @@ async function betweenFrames(page: Page, change: "shrinks and grows" | "grows un
     const block = (height: number) => {
       const one = document.createElement("div");
       one.style.height = `${height}px`;
-      view.lastElementChild!.append(one);
+      view.children[1]!.append(one);
       return one;
     };
     const tail = block(300);

@@ -8,10 +8,38 @@ interface Place {
   name: string;
   path: string;
   act?(page: Page, core: MockCore): Promise<void>;
+  /** Only this part is looked at. What is behind an open menu cannot be reached, and axe does not know it. */
+  part?: string;
 }
 
 const places: Place[] = [
-  { name: "chats", path: "/" },
+  { name: "the first page", path: "/" },
+  { name: "all chats", path: "/chats?state=needs" },
+  { name: "the archive", path: "/chats?tab=archive" },
+  { name: "the trash", path: "/chats?tab=trash" },
+  { name: "no chat found", path: "/chats?q=ракета" },
+  { name: "a chat in the trash", path: "/chat/thrown" },
+  { name: "a chat in a window of its own", path: "/w/order" },
+  {
+    name: "actions of a chat",
+    path: "/chats",
+    part: "[role=menu]",
+    act: (page) => page.getByRole("main").getByRole("button", { name: /^Действия: Загрузка видео/ }).click(),
+  },
+  {
+    name: "the search",
+    path: "/chats?open=search&for=аккаунт",
+    act: (page) => expect(page.getByRole("option").filter({ hasText: "Пусть первым" })).toBeVisible(),
+  },
+  {
+    name: "modes",
+    path: "/chat/cases",
+    part: "[role=menu]",
+    act: async (page, core) => {
+      core.setMember(core.actor("cases", 0).id, { mode: "plan" });
+      await page.getByRole("button", { name: "Режимы разные" }).click();
+    },
+  },
   { name: "a chat", path: "/chat/safari" },
   {
     name: "a chat at work",
@@ -50,6 +78,12 @@ const places: Place[] = [
     },
   },
   { name: "a new chat", path: "/new" },
+  {
+    name: "the choice of a project",
+    path: "/new",
+    act: (page) => page.getByRole("combobox", { name: "Проект" }).click(),
+  },
+  { name: "adding a subscription from a new chat", path: "/new?open=add-account" },
   { name: "subscriptions", path: "/accounts" },
   { name: "adding an account", path: "/accounts?open=add-account&for=codex" },
   {
@@ -79,10 +113,10 @@ for (const colorScheme of ["dark", "light"] as const) {
   test(`every screen is readable and reachable for everyone, ${colorScheme}`, async ({ page, context, core }) => {
     test.setTimeout(120_000);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    const check = async (name: string) => {
+    const check = async (name: string, part = "html") => {
       // Dialogs fade in, and half-faded text has no contrast.
       await page.waitForTimeout(200);
-      const { violations } = await new AxeBuilder({ page }).analyze();
+      const { violations } = await new AxeBuilder({ page }).include(part).analyze();
       const serious = violations.filter(({ impact }) => impact === "serious" || impact === "critical");
       const found = serious.flatMap(({ id, nodes }) =>
         nodes.map(({ target, failureSummary }) => `${id}: ${target.join(" ")} ${failureSummary?.split("\n").at(-1)?.trim()}`),
@@ -95,7 +129,7 @@ for (const colorScheme of ["dark", "light"] as const) {
         await page.goto(core.url + place.path);
         await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
         await place.act?.(page, core);
-        await check(place.name);
+        await check(place.name, place.part);
       });
     }
     await test.step("without connection", async () => {
@@ -142,6 +176,8 @@ test("a chat can be led with the keyboard alone, and the focus is always seen", 
   test.skip(isMobile, "a phone has no Tab");
   await page.goto(`${core.url}/chat/order`);
   await expect(messageBox(page)).toBeFocused();
+  // In the message Shift+Tab changes the mode. Escape gives it its usual meaning back.
+  await page.keyboard.press("Escape");
   const allow = page.getByRole("button", { name: "Разрешить" });
   await expect(async () => {
     await page.keyboard.press("Shift+Tab");

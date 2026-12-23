@@ -8,7 +8,7 @@ export function Calm({ title, lead, children }: { title: string; lead?: ReactNod
   return (
     <main className="scroller fixed inset-x-0 top-app-top flex h-app flex-col px-5 pt-safe-top pb-safe-bottom keyboard:pb-0">
       <div className="m-auto flex w-full max-w-dialog flex-col gap-6 py-10">
-        <Logo className="size-12 text-heading" />
+        <Logo className="size-12" />
         <div className="flex flex-col gap-2">
           <h1 className="text-heading font-semibold">{title}</h1>
           {lead ? <p className="text-soft-foreground">{lead}</p> : null}

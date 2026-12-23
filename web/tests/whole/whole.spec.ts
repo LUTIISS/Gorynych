@@ -122,7 +122,7 @@ test("the device that is disconnected sees nothing more", async ({ page, desk })
 
 test("a browser that was sent to the plain address finds its way to the right one", async ({ page, desk }) => {
   await connect(page, desk);
-  await page.goto(`${desk.url.replace("shtab.localhost", "localhost")}/accounts`);
+  await page.goto(`${desk.url.replace("fugue.localhost", "localhost")}/accounts`);
   await expect(page).toHaveURL(`${desk.url}/accounts`);
   await expect(page.getByRole("heading", { level: 1, name: "Подписки" })).toBeVisible();
 });

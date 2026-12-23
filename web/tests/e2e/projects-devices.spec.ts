@@ -1,4 +1,5 @@
 import { device } from "../mock/core.ts";
+import { manyProjects } from "../mock/world.ts";
 import { expect, test } from "./setup.ts";
 
 test("a project is added through folders and removed from the list only", async ({ page, core }) => {
@@ -8,7 +9,7 @@ test("a project is added through folders and removed from the list only", async 
   // The whole home folder is too much for an agent.
   await expect(dialog.getByRole("button", { name: /^Добавить/ })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Открыть папку Projects" }).click();
-  await expect(dialog.getByRole("listitem").filter({ hasText: "shtab" })).toContainText("Уже в списке");
+  await expect(dialog.getByRole("listitem").filter({ hasText: "fugue" })).toContainText("Уже в списке");
   await dialog.getByRole("button", { name: "Открыть папку archive" }).click();
   await expect(dialog.getByText("В этой папке нет других папок.")).toBeVisible();
   await dialog.getByRole("button", { name: "Добавить «archive»" }).click();
@@ -21,6 +22,25 @@ test("a project is added through folders and removed from the list only", async 
   await expect(confirm).toContainText("Папка на диске останется");
   await confirm.getByRole("button", { name: "Убрать" }).click();
   await expect(page.getByText("~/Projects/archive")).toHaveCount(0);
+});
+
+test("many projects are searched, and each leads to its chats", async ({ page, core }) => {
+  await page.goto(`${core.url}/projects`);
+  const rows = page.getByRole("list", { name: "Проекты" }).getByRole("listitem");
+  await expect(rows).toHaveCount(3);
+  const find = page.getByRole("searchbox", { name: "Найти проект" });
+  await expect(find).toHaveCount(0);
+  core.state.projects.push(...manyProjects());
+  core.push({ type: "projects", projects: core.state.projects });
+  await expect(rows).toHaveCount(9);
+  await find.fill("ракета");
+  await expect(page.getByText("Такого проекта нет.")).toBeVisible();
+  await find.fill("site");
+  await expect(rows).toHaveText([/^studio-site/]);
+  await expect(rows.locator("mark")).toHaveText("site");
+  // Those in the archive and in the trash are not counted.
+  await rows.getByRole("link", { name: "1 чат, проект studio-site" }).click();
+  await expect(page).toHaveURL(`${core.url}/chats?project=studio-site`);
 });
 
 test("a drive of the Mac is opened like a folder and keeps its name", async ({ page, core }) => {
@@ -41,10 +61,10 @@ test("a folder that does not open says why and leaves the person where they were
   await page.goto(`${core.url}/projects?open=folders`);
   const dialog = page.getByRole("dialog", { name: "Выбери папку" });
   await dialog.getByRole("button", { name: "Открыть папку Downloads" }).click();
-  await expect(dialog.getByText("macOS не пускает Штаб в эту папку")).toBeVisible();
+  await expect(dialog.getByText("macOS не пускает Fugue в эту папку")).toBeVisible();
   await dialog.getByRole("button", { name: "Открыть папку Projects" }).click();
   await expect(dialog.getByRole("button", { name: "Открыть папку recipes" })).toBeVisible();
-  await expect(dialog.getByText("macOS не пускает Штаб в эту папку")).toHaveCount(0);
+  await expect(dialog.getByText("macOS не пускает Fugue в эту папку")).toHaveCount(0);
 });
 
 test("a link for a new device is shown as a code, counts down, and tells when it was used", async ({ page, core }) => {
@@ -119,7 +139,7 @@ test("a device is disconnected after a question, and this one goes to the calm s
   await expect(page.getByText("iPad на кухне")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Отключить Mac" }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("Штаб здесь сразу закроется");
+  await expect(page.getByRole("alertdialog")).toContainText("Fugue здесь сразу закроется");
   await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
   await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
 });
