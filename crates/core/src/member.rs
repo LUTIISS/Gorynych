@@ -198,8 +198,9 @@ impl Work {
                 // The part before the colon leads an answer back to this member.
                 let name = format!("{id}:{}", Uuid::new_v4());
                 self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask });
-                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions });
+                // In this order: whoever sees the ask must find the member waiting.
                 core.set_state(&id, MemberState::Waiting);
+                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions });
             }
             Out::AskGone(ask) => {
                 if let Some(place) = self.asks.iter().position(|open| open.of_the_program == ask) {
