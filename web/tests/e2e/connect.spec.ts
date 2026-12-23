@@ -10,7 +10,8 @@ test.beforeEach(async ({ context, core }) => {
 test("a link connects the device, and its code does not stay in the address", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/connect#${CODE}`);
   const name = page.getByLabel("Название");
-  await expect(name).toHaveValue(isMobile ? "iPhone" : "Mac");
+  // On GitHub the desktop is a Linux.
+  await expect(name).toHaveValue(isMobile ? "iPhone" : /^(Mac|Компьютер с Linux)$/);
   await name.fill("Телефон в кармане");
   await page.getByRole("button", { name: "Подключить" }).click();
 
