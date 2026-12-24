@@ -32,6 +32,7 @@ use crate::files;
 use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
 use crate::library;
+use crate::pauses::Pauses;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -129,6 +130,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/devices/{id}", delete(remove_device))
         .route("/push", get(push).post(take_push).delete(drop_push))
         .route("/outside", get(outside).post(open_outside).delete(forget_outside))
+        .route("/outside/pauses", get(pauses))
         .merge(files::routes())
         .merge(library::routes())
 }
@@ -567,6 +569,10 @@ async fn drop_push(State(server): Shared, Extension(visitor): Extension<Visitor>
 
 async fn outside(State(server): Shared) -> Json<Outside> {
     Json(server.outside())
+}
+
+async fn pauses(State(server): Shared) -> Json<Pauses> {
+    Json(server.pauses())
 }
 
 #[derive(Deserialize)]

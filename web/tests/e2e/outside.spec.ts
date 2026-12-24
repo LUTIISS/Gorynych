@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { letIn, test } from "./face-steps.ts";
+import { somePauses } from "./phone-scenes.ts";
 import { expect } from "./setup.ts";
 
 const ADDRESS = "https://gorynych.tail1a2b3c.ts.net";
@@ -236,4 +237,44 @@ test("a browser on this Mac gets a link of its own, and going back and forth mak
     "/api/devices/link",
     "/api/devices/link?here=true",
   ]);
+});
+
+test.describe("whoever wonders why the phone could not get in", () => {
+  test("reads how often that was, what was behind it and when, and can hand it on without any name", async ({ page, core, context }) => {
+    core.outside = { step: "open", address: ADDRESS };
+    await page.goto(`${core.url}/devices`);
+    await expect(block(page)).toContainText("За сутки без перерывов.");
+    core.pauses.pauses = somePauses();
+    // The Mac tells of the way once more, and the page asks what is new.
+    core.setOutside({ step: "open", address: ADDRESS });
+    // The night in which the Mac slept is in the list and not in the sentence.
+    await expect(block(page)).toContainText("За сутки телефон не мог войти 4 раза, дольше всего 1 мин.");
+    await expect(block(page)).toContainText("Чаще всего Mac не хватало памяти");
+    await block(page).getByText("Когда именно").click();
+    const rows = block(page).getByRole("listitem");
+    await expect(rows).toHaveCount(5);
+    await expect(rows.first()).toContainText(/12 с\s*Mac замер, не хватало памяти/);
+    await expect(rows.last()).toContainText(/7 ч\s*Mac спал/);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
+    await block(page).getByRole("button", { name: "Скопировать для отчёта" }).click();
+    await expect(block(page).getByRole("button", { name: "Скопировано" })).toBeVisible();
+  });
+
+  test("sees since when anybody has looked, on the phone as well", async ({ page, context, core, phone }) => {
+    const since = new Date(Date.now() - 40 * 60_000);
+    core.pauses = { since: since.toISOString(), pauses: [{ from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() - 22_000).toISOString(), why: "line", load: 0 }] };
+    core.outside = { step: "open", address: ADDRESS };
+    await letIn(context, core, phone);
+    await page.goto(`${core.phoneUrl}/devices`);
+    await expect(block(page)).toContainText(/С \d\d:\d\d телефон не мог войти один раз: 38 с\./);
+    await expect(block(page)).toContainText("Если на нём включён VPN, дело скорее всего в нём.");
+  });
+
+  test("hears nothing about it before the Mac has looked", async ({ page, core }) => {
+    core.outside = { step: "open", address: ADDRESS };
+    core.pauses = { pauses: [] };
+    await page.goto(`${core.url}/devices`);
+    await expect(block(page).getByText(ADDRESS)).toBeVisible();
+    await expect(block(page)).not.toContainText(/не мог войти|без перерывов/);
+  });
 });

@@ -53,6 +53,8 @@ function start(language = "ru-RU") {
   };
   new Function("self", "caches", "fetch", source)(self, caches, fetch);
 
+  /** How long the page has waited for its last answer. */
+  const last = { took: 0 };
   /** Everything the browser would wait for before it ends the worker. */
   const send = async (kind: string, event: object = {}) => {
     const waits: Promise<unknown>[] = [];
@@ -61,7 +63,8 @@ function start(language = "ru-RU") {
       ...event,
       waitUntil: (work: Promise<unknown>) => waits.push(work),
       respondWith: (response: Promise<Response>) => {
-        answer = response;
+        const began = Date.now();
+        answer = response.finally(() => (last.took = Date.now() - began));
       },
     });
     const said = await answer;
@@ -72,12 +75,14 @@ function start(language = "ru-RU") {
   const kept = () => [...(stores.get("gorynych-page")?.keys() ?? [])].toSorted();
   const push = (said: unknown) => send("push", { data: { json: () => JSON.parse(said as string) } });
   const shown = () => self.registration.showNotification.mock.calls;
-  return { self, files, fetch, pages, stores, send, get, kept, push, shown };
+  return { self, files, fetch, pages, stores, send, get, kept, push, shown, last };
 }
 
 const page = (url: string, visibilityState = "hidden"): Page => ({ url: HOME + url, visibilityState, postMessage: vi.fn(), focus: vi.fn() });
 
-const version = (n: number) => `<script src="/assets/index-${n}.js"></script><link href="/assets/index-${n}.css">`;
+/** With a script of its own inside, as the real one has. What that one names is not a file of the page. */
+const version = (n: number) =>
+  `<script>register("/sw.js")</script><script src="/assets/index-${n}.js"></script><link href="/assets/index-${n}.css">`;
 function serve(files: Map<string, string>, n: number) {
   files.clear();
   files.set("/", version(n));
@@ -223,8 +228,8 @@ describe("the page itself", () => {
     expect(await (await settle(get("/assets/index-1.js")))!.text()).toBe("code 1");
   });
 
-  it("does not wait longer than four seconds, and what comes later is there the next time", async () => {
-    const { files, send, get, fetch, stores } = start();
+  it("does not wait longer than two seconds, and what comes later is there the next time", async () => {
+    const { files, send, get, fetch, stores, last } = start();
     serve(files, 1);
     await settle(send("install"));
     serve(files, 2);
@@ -235,11 +240,12 @@ describe("the page itself", () => {
         return real(request);
       });
     };
-    slowly(3000);
-    expect(await (await settle(get("/", "navigate"), 3000))!.text()).toBe(version(2));
+    slowly(1500);
+    expect(await (await settle(get("/", "navigate"), 1500))!.text()).toBe(version(2));
     serve(files, 3);
     slowly(9000);
     expect(await (await settle(get("/", "navigate"), 9000))!.text()).toBe(version(2));
+    expect(last.took).toBe(2000);
     expect(await stores.get("gorynych-page")!.get("/")!.clone().text()).toBe(version(3));
   });
 

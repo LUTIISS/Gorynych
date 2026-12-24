@@ -90,6 +90,32 @@ pub async fn stream(
             }
         }
     });
-    // Phones and relays close a connection that is silent for long.
-    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15))))
+    Ok(Sse::new(stream).keep_alive(alive()))
+}
+
+/// Phones and relays close a connection that is silent for long, and a page hears by this that its line is not dead. A comment or
+/// an event without a word in it would not do: a browser keeps both to itself.
+fn alive() -> KeepAlive {
+    KeepAlive::new().interval(Duration::from_secs(15)).event(Event::default().event("alive").data("-"))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::response::IntoResponse as _;
+    use futures_util::StreamExt as _;
+    use futures_util::stream::pending;
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_hears_that_the_line_is_not_dead_when_nothing_happens() {
+        let silent = pending::<Result<Event, Infallible>>();
+        let mut said = Sse::new(silent).keep_alive(alive()).into_response().into_body().into_data_stream();
+        let began = tokio::time::Instant::now();
+        let first = said.next().await.unwrap().unwrap();
+        // A browser hands on only what has a line with `data`.
+        assert_eq!(String::from_utf8_lossy(&first), "event: alive\ndata: -\n\n");
+        // The page begins to wonder after 25 seconds (web/src/state/connection.ts).
+        assert!(began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
+    }
 }

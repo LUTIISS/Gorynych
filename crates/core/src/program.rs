@@ -126,6 +126,30 @@ pub fn command(program: &Path) -> Command {
     run
 }
 
+/// A program that will start builds. With everything it starts it goes behind the rest of the Mac and gets all that the rest
+/// leaves over. macOS runs a VPN in this very class: beside builds in the usual one it waits at every packet, and no phone gets
+/// through. `nice` is no way out, it does not change the class.
+pub fn worker(program: &Path) -> Command {
+    const LOWER: &str = "/usr/sbin/taskpolicy";
+    /// Tried once with nothing at stake. Where it is missing or refuses, agents start as any program does.
+    static WORKS: LazyLock<bool> = LazyLock::new(|| works(LOWER));
+    if !*WORKS {
+        return command(program);
+    }
+    // It becomes the program, which keeps the number and the group.
+    let mut run = command(Path::new(LOWER));
+    run.args(UTILITY).arg(program);
+    run
+}
+
+const UTILITY: [&str; 2] = ["-c", "utility"];
+
+fn works(lower: &str) -> bool {
+    let mut tried = std::process::Command::new(lower);
+    tried.args(UTILITY).arg("/usr/bin/true").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    tried.status().is_ok_and(|status| status.success())
+}
+
 /// A terminal says which letters it shows, the Finder does not. Without it the programs an agent runs print question
 /// marks instead of Russian names.
 fn letters(set: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
@@ -311,7 +335,14 @@ pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::O
 
 #[cfg(test)]
 mod tests {
-    use super::letters;
+    use super::{letters, works};
+
+    #[test]
+    fn an_agent_starts_as_before_where_a_lower_class_cannot_be_had() {
+        assert!(!works("/nowhere/taskpolicy"), "it is missing");
+        assert!(!works("/usr/bin/false"), "it refuses");
+        assert_eq!(works("/usr/sbin/taskpolicy"), cfg!(target_os = "macos"));
+    }
 
     #[test]
     fn russian_names_stay_readable_when_the_app_is_opened_from_the_finder() {

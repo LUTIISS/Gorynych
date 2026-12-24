@@ -99,8 +99,8 @@ fn main() {
     }
 }
 
-/// Keeps no address and says that it does. A file `signed-in` in its folder is the person who has signed in, and a file
-/// `break` ends it once.
+/// Keeps no address and says that it does. A file `signed-in` in its folder is the person who has signed in, a file `break`
+/// ends it once, and a file `pause` has what it has noticed.
 fn tunnel(folder: &Path, door: &Path) {
     let say = |said: Value| write(said);
     std::fs::create_dir_all(folder).unwrap();
@@ -129,6 +129,12 @@ fn tunnel(folder: &Path, door: &Path) {
     say(json!({"step":"opening","address":address}));
     say(json!({"step":"open","address":address}));
     while std::fs::remove_file(folder.join("break")).is_err() {
+        let noticed =
+            std::fs::read(folder.join("pause")).ok().and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+        if let Some(noticed) = noticed {
+            std::fs::remove_file(folder.join("pause")).unwrap();
+            say(json!({ "pause": noticed }));
+        }
         wait();
     }
     say(json!({"step":"broken","problem":"the relay is gone"}));

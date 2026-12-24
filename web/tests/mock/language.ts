@@ -33,5 +33,6 @@ export const translated = (page: string) =>
     : page
         .replace('<html lang="ru"', '<html lang="en"')
         .replace('"lang": "ru"', '"lang": "en"')
+        .replace("Mac отвечает медленно. Горыныч откроется сам.", "The Mac is slow to answer. Gorynych opens on its own.")
         .replaceAll("Горыныч", "Gorynych")
         .replaceAll("Разговор с несколькими агентами сразу", "One chat with several agents at once");

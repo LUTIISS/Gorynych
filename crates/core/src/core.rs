@@ -1090,7 +1090,7 @@ impl Core {
         if !folder.is_dir() {
             bail!(say!("Папки проекта {} больше нет", "The folder of the project, {}, is gone", folder.display()));
         }
-        let run = self.command(&member.account)?;
+        let run = self.worker(&member.account)?;
         let is_open = self.is_open_in_terminal(&member);
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
@@ -1107,6 +1107,19 @@ impl Core {
 
     /// The program of an account, ready to be given its arguments.
     pub(crate) fn command(&self, account: &AccountRef) -> Result<tokio::process::Command> {
+        self.prepared(account, program::command)
+    }
+
+    /// The same for a conversation, in which it may work for hours.
+    fn worker(&self, account: &AccountRef) -> Result<tokio::process::Command> {
+        self.prepared(account, program::worker)
+    }
+
+    fn prepared(
+        &self,
+        account: &AccountRef,
+        command: fn(&Path) -> tokio::process::Command,
+    ) -> Result<tokio::process::Command> {
         let provider = account.provider;
         let program = program::find(provider.program());
         let program = program.with_context(|| {
@@ -1119,7 +1132,7 @@ impl Core {
             "Не удалось взять правила и скиллы основной подписки",
             "The rules and skills of the main subscription could not be taken over"
         ))?;
-        let mut run = program::command(&program);
+        let mut run = command(&program);
         if let Some((name, value)) = self.accounts.environment(account) {
             run.env(name, value);
         }

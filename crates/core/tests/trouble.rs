@@ -133,6 +133,21 @@ async fn a_forced_stop_ends_the_command_too_and_the_next_message_is_answered() {
     assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the command goes on after the person was told that it is stopped");
 }
 
+/// A VPN has its place in the class "utility". Beside builds in the usual one it waits at every packet, and no phone gets through.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn what_an_agent_starts_goes_behind_the_rest_of_the_mac() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "долго");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    let pid = std::fs::read_to_string(desk.folder.join("pid")).unwrap();
+    let said = std::process::Command::new("/bin/ps").args(["-o", "pri=", "-p", pid.trim()]).output().unwrap();
+    // The usual class has 31.
+    let priority: i32 = String::from_utf8_lossy(&said.stdout).trim().parse().unwrap();
+    assert!(priority <= 20, "{priority}");
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_command_ends_with_the_app_also_when_its_agent_does_not_let_go_of_it() {
     let mut desk = Desk::new().await;

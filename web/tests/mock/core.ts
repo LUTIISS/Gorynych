@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
@@ -20,6 +20,7 @@ import type {
   Mode,
   NewMember,
   Outside,
+  Pauses,
   Project,
   Push,
   Question,
@@ -52,12 +53,17 @@ const EMPTY_ZIP = Buffer.concat([Buffer.from("PK\x05\x06", "latin1"), Buffer.all
 /** Of a real pair of keys, whose secret half is known to nobody. A browser takes nothing else. */
 const NEWS_KEY = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
 
+/** The script that stands in the page itself, by what it says, as `RULES` in apps/server/src/page.rs. */
+const own = async () => {
+  const [, script = ""] = (await readFile(join(DIST, "index.html"), "utf8")).split(/<script>|<\/script>/);
+  return createHash("sha256").update(script).digest("base64");
+};
+
 /** The same as the real core sends, so that a page that breaks under it breaks here first. */
 const SAFETY = {
   // Chrome quietly repeats a request when a connection it has used before breaks. Tests want to see the break.
   connection: "close",
-  "content-security-policy":
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "content-security-policy": `default-src 'self'; script-src 'self' 'sha256-${await own()}'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   "x-content-type-options": "nosniff",
 };
 
@@ -111,6 +117,8 @@ export class MockCore {
   linkLives = 5 * 60_000;
   /** The way for other devices. Links lead there when it is open. */
   outside: Outside = { step: "open", address: "https://hq.example.com" };
+  /** When nobody could have come in. The Mac has looked for a while and found nothing. */
+  pauses: Pauses = { since: new Date(Date.now() - 3 * 86_400_000).toISOString(), pauses: [] };
   /** Whom news are sent to, by device. */
   readonly news = new Map<string, PushSubscriptionJSON>();
   readonly guard = new Guard(() => this.devices);
@@ -237,6 +245,11 @@ export class MockCore {
       stream.destroy();
       this.streams.delete(stream);
     }
+  }
+
+  /** What the real one says to every page when nothing has happened for 15 seconds. */
+  breathe() {
+    for (const response of this.streams.keys()) response.write("event: alive\ndata: -\n\n");
   }
 
   get listeners(): number {
@@ -594,7 +607,11 @@ export class MockCore {
       for (const event of this.events) if (event.seq > Number(after)) write({ type: "event", event });
     }
     this.streams.set(response, visit);
-    response.on("close", () => this.streams.delete(response));
+    const breath = setInterval(() => this.breathe(), 15_000);
+    response.on("close", () => {
+      clearInterval(breath);
+      this.streams.delete(response);
+    });
   }
 
   private async face(path: string, body: any, visit: Visit, response: ServerResponse) {
@@ -869,6 +886,8 @@ export class MockCore {
       }
       case "GET outside":
         return this.outside;
+      case "GET outside/:id":
+        return this.pauses;
       case "POST outside":
       case "DELETE outside":
         if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));

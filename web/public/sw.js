@@ -5,8 +5,8 @@
 const PAGE = "gorynych-page";
 /** Where a touched notice leads, until the page has read it. */
 const WISH = "gorynych-wish";
-/** After so many milliseconds without an answer the kept page is better than nothing. */
-const PATIENCE = 4000;
+/** After so many milliseconds without an answer the kept page is better than nothing. A good line needs one second. */
+const PATIENCE = 2000;
 
 self.addEventListener("install", (event) => {
   // The page that has brought us here was loaded past us, so it is fetched once more. News work without it, too.
@@ -48,7 +48,7 @@ async function keep(answer) {
   if (!answer.ok) return;
   const html = await answer.clone().text();
   const cache = await caches.open(PAGE);
-  const files = [...html.matchAll(/"(\/[^"]+\.\w+)"/g)].map(([, name]) => name);
+  const files = [...html.matchAll(/(?:src|href)="(\/[^"]+\.\w+)"/g)].map(([, name]) => name);
   const have = await Promise.all(files.map((name) => cache.match(name)));
   await cache.addAll(files.filter((_, place) => !have[place]));
   await cache.put("/", answer);

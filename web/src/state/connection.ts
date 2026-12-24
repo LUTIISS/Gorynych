@@ -2,10 +2,10 @@ import type { Hello, Needs, Push } from "@/api/types";
 
 /** Everything the connection needs from outside, so that tests can stand in for the browser and the Mac. */
 export interface Wires {
-  /** Opens the stream and returns the way to close it. */
-  open(url: string, on: { message(data: string): void; error(): void }): () => void;
+  /** Opens the stream and returns the way to close it. `alive`: the Mac is there, although nothing has happened. */
+  open(url: string, on: { alive(): void; message(data: string): void; error(): void }): () => void;
   /** Whether the Mac lets this device in, and what it wants first. Rejects when the Mac does not answer. */
-  hello(): Promise<Hello>;
+  hello(signal: AbortSignal): Promise<Hello>;
   apply(push: Push): { gap: boolean };
   /** The last stored event the page has, or null before the first snapshot. */
   cursor(): number | null;
@@ -13,6 +13,8 @@ export interface Wires {
   onLost(lost: boolean): void;
   /** The Mac does not let this device in. `null`: it does not know it, or has disconnected it. */
   onShut(needs: Needs | null): void;
+  /** A break that is shorter than this, in milliseconds, is not worth a word. */
+  patience: number;
 }
 
 export interface Connection {
@@ -22,12 +24,14 @@ export interface Connection {
   stop(): void;
 }
 
-/** Pauses between attempts. The first is none: most breaks heal at once. */
+/** Pauses before a new attempt when a stream has broken soon after it began. The first is none: most breaks heal at once. */
 const PAUSES = [0, 1000, 2000, 4000, 8000];
-/** A shorter break is not worth a word. */
-const PATIENCE = 1500;
-/** Nobody has said anything for this long: ask the Mac whether it is still there. */
-const SILENCE = 20_000;
+/** Pauses between two questions to a Mac that does not answer. */
+const QUESTIONS = [1000, 2000, 4000, 8000];
+/** The Mac says something every 15 seconds (apps/server/src/stream.rs). After this long it is worth a question. */
+const SILENCE = 25_000;
+/** The same for a stream that has not begun yet, the first time. A line on which that takes longer gets more and more of it. */
+const BEGINNING = 3000;
 /** A stream that lived this long was a good one, and the next break starts from the shortest pause. */
 const STEADY = 5000;
 /**
@@ -42,11 +46,16 @@ type Timer = ReturnType<typeof setTimeout> | undefined;
 export const isStranger = ({ connected, needs }: Hello) => !connected && (needs === null || needs === "link_or_face");
 
 export function createConnection(wires: Wires): Connection {
-  // Answers that belong to an earlier attempt are recognised by its number and dropped.
-  let attempt = 0;
+  // Whatever an earlier line still says is recognised by its number and dropped.
+  let line = 0;
   let failures = 0;
   let doubted = false;
+  /** This line has told how things are. Until then nothing on the page is known to be right. */
+  let isFresh = false;
+  /** So many streams one after another have not said anything at all. */
+  let mute = 0;
   let close = () => {};
+  let questions = new AbortController();
   let retry: Timer;
   let patience: Timer;
   let silence: Timer;
@@ -55,15 +64,21 @@ export function createConnection(wires: Wires): Connection {
   function begin(): number {
     close();
     close = () => {};
-    clearTimeout(retry);
+    askNoMore();
     clearTimeout(silence);
     clearTimeout(steady);
-    attempt += 1;
-    return attempt;
+    isFresh = false;
+    line += 1;
+    return line;
+  }
+
+  function askNoMore() {
+    questions.abort();
+    clearTimeout(retry);
   }
 
   function missing() {
-    patience ??= setTimeout(() => wires.onLost(true), PATIENCE);
+    patience ??= setTimeout(() => wires.onLost(true), wires.patience);
   }
 
   function present() {
@@ -77,27 +92,40 @@ export function createConnection(wires: Wires): Connection {
     missing();
     const pause = PAUSES[Math.min(failures, PAUSES.length - 1)];
     failures += 1;
-    retry = setTimeout(greet, pause);
+    retry = setTimeout(ask, pause);
   }
 
-  /** The stream does not tell a refusal from a broken line, so ask first. */
-  async function greet() {
-    const mine = begin();
-    missing();
-    let said: Hello;
-    try {
-      said = await wires.hello();
-    } catch {
-      if (mine === attempt) again();
-      return;
-    }
-    if (mine !== attempt) return;
+  /**
+   * Asks again and again, and the first answer counts. A question under way is not called off by the next one. When the
+   * line is only slow it is the first that gets through, and after a break it is a new one, because an old connection
+   * waits longer and longer before it tries once more.
+   */
+  function ask() {
+    askNoMore();
+    questions = new AbortController();
+    const { signal } = questions;
+    let turn = 0;
+    const question = () => {
+      wires.hello(signal).then(
+        (said) => {
+          if (!signal.aborted) answered(said);
+        },
+        () => {},
+      );
+      retry = setTimeout(question, QUESTIONS[Math.min(turn, QUESTIONS.length - 1)]);
+      turn += 1;
+    };
+    question();
+  }
+
+  function answered(said: Hello) {
+    askNoMore();
     if (said.connected) {
       doubted = false;
       listen();
     } else if (isStranger(said) && wires.cursor() !== null && !doubted) {
       doubted = true;
-      retry = setTimeout(greet, DOUBT);
+      retry = setTimeout(ask, DOUBT);
     } else {
       doubted = false;
       stop();
@@ -110,11 +138,14 @@ export function createConnection(wires: Wires): Connection {
     missing();
     const after = wires.cursor();
     close = wires.open(after === null ? "/api/stream" : `/api/stream?after=${after}`, {
+      alive() {
+        if (mine === line) heard();
+      },
       message(data) {
-        if (mine !== attempt) return;
+        if (mine !== line) return;
         const push = JSON.parse(data) as Push;
         if (push.type === "snapshot") {
-          present();
+          isFresh = true;
           steady = setTimeout(() => {
             failures = 0;
           }, STEADY);
@@ -124,20 +155,28 @@ export function createConnection(wires: Wires): Connection {
         else heard();
       },
       error() {
-        if (mine === attempt) again();
+        if (mine === line) again();
       },
     });
+    silence = setTimeout(wonder, Math.min(BEGINNING * 2 ** mute, SILENCE));
+    mute += 1;
   }
 
   function heard() {
+    askNoMore();
+    mute = 0;
+    if (isFresh) present();
     clearTimeout(silence);
-    silence = setTimeout(async () => {
-      const mine = attempt;
-      const said = await wires.hello().catch(() => undefined);
-      if (mine !== attempt) return;
-      if (said?.connected) heard();
-      else again();
-    }, SILENCE);
+    silence = setTimeout(wonder, SILENCE);
+  }
+
+  /**
+   * Nothing has been heard for too long. The stream stays open meanwhile: when the line was only slow it goes on by itself.
+   * When a question is answered first, the stream is dead without a word, and another one takes its place.
+   */
+  function wonder() {
+    missing();
+    ask();
   }
 
   function stop() {
@@ -147,9 +186,14 @@ export function createConnection(wires: Wires): Connection {
   }
 
   return {
-    start: () => void greet(),
+    start() {
+      begin();
+      missing();
+      ask();
+    },
     wake() {
       failures = 0;
+      mute = 0;
       listen();
     },
     stop,

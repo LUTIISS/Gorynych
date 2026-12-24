@@ -41,12 +41,17 @@ let heard = Date.now();
 const connection = createConnection({
   open(url, on) {
     const source = new EventSource(url);
+    source.onopen = () => on.alive();
+    source.addEventListener("alive", () => on.alive());
     source.onmessage = (event: MessageEvent<string>) => on.message(event.data);
     source.onerror = () => on.error();
     return () => source.close();
   },
-  hello: async () => {
-    const said = await hello(5000);
+  // From outside a connection alone takes a second, and on a busy Mac or in a train many more.
+  patience: onThisMac() ? 1500 : 5000,
+  hello: async (signal) => {
+    // Several of them wait side by side, and Safari opens only six connections to one Mac.
+    const said = await hello(onThisMac() ? 5000 : 15_000, signal);
     if (said.connected) heard = Date.now();
     if (said.connected && session.get().phase === "unknown") put({ phase: "connected" });
     return said;

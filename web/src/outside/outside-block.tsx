@@ -11,6 +11,7 @@ import { MoreButton } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
 import { Switch } from "@/components/ui/switch";
 import { onThisMac } from "@/lib/link";
+import { LastDay } from "@/outside/last-day";
 import { mayGetThrough } from "@/outside/use-outside";
 import { useOverlay } from "@/lib/overlay";
 import { showNotice } from "@/state/notice";
@@ -149,6 +150,7 @@ function Opened({ name, way }: { name: string; way: Outside }) {
           <p className="mt-1 text-small text-muted-foreground wrap-anywhere">{words.because(way.problem)}</p>
         </div>
       ) : null}
+      {isSetUp ? <LastDay way={way} /> : null}
       {isSetUp ? <StayAwake /> : <Steps way={way} />}
       <div className="flex flex-wrap gap-2">
         {isOpen ? (
@@ -304,6 +306,9 @@ function Elsewhere({ way }: { way: Outside }) {
       </h2>
       {"address" in way ? <p className="truncate font-mono text-small text-soft-foreground">{way.address}</p> : null}
       <p className="text-small text-muted-foreground">{words.onlyOnMac}</p>
+      <div className="mt-2 empty:hidden">
+        <LastDay way={way} />
+      </div>
     </section>
   );
 }

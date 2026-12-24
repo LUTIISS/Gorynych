@@ -17,9 +17,50 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <style>
+      .wait {
+        position: fixed;
+        inset: 40% 2rem auto;
+        margin: 0;
+        text-align: center;
+        text-wrap: balance;
+        font: 1.0625rem/1.5 system-ui;
+        opacity: 0.65;
+        animation: wait 0.4s 2.5s both;
+      }
+      @keyframes wait {
+        from {
+          opacity: 0;
+        }
+      }
+    </style>
+    <script>
+      // Inside the page itself, because the way to the Mac may break before anything else has come. The service lets these very
+      // words run and no others that stand in a page (apps/server/src/page.rs).
+      (() => {
+        let waits = false;
+        const again = () =>
+          fetch("/", { cache: "no-store" }).then(
+            () => location.reload(),
+            () => setTimeout(again, 3000),
+          );
+        // The script or the styles did not come. The browser does not ask for them once more, and the page would stay empty.
+        const missing = ({ target }) => {
+          if (waits || !target.matches?.("script, link")) return;
+          waits = true;
+          // From outside: it fetches all files of the page and keeps them, so the next attempt needs nothing from the Mac.
+          if (location.protocol === "https:") navigator.serviceWorker?.register("/sw.js").catch(() => {});
+          setTimeout(again, 3000);
+        };
+        addEventListener("error", missing, true);
+      })();
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- For whoever has to wait. The app takes its place as soon as its script is there. -->
+      <p class="wait">Mac отвечает медленно. Горыныч откроется сам.</p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

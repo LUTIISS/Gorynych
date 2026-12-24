@@ -82,6 +82,27 @@ test("coming back to the page catches up at once", async ({ page, core }) => {
   await expect(page.getByText("Уже по новой линии.")).toHaveCount(1);
 });
 
+test("a stream that has died without a word is noticed, and one that is only quiet is left alone", async ({ page, core }) => {
+  await page.clock.install();
+  await page.goto(`${core.url}/chat/video`);
+  await expect(lanes(page, "Claude")).toContainText("Обрыв не случайный");
+  await expect.poll(() => core.listeners).toBe(1);
+  const streams = () => core.sent("GET /api/stream").length;
+  const before = streams();
+  for (let turn = 0; turn < 3; turn += 1) {
+    await page.clock.fastForward(20_000);
+    core.breathe();
+    // The browser hands it on in its own time.
+    await page.waitForTimeout(150);
+  }
+  expect(streams()).toBe(before);
+  await page.clock.fastForward(26_000);
+  await expect.poll(streams).toBe(before + 1);
+  await expect.poll(() => core.listeners).toBe(1);
+  core.actor("video").say("Уже по новой линии.");
+  await expect(page.getByText("Уже по новой линии.")).toHaveCount(1);
+});
+
 test("a message written without connection can be sent when it is back", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await expect(messages(page).last()).toBeVisible();
@@ -114,4 +135,43 @@ test("a Mac that is silent from the very beginning is named, and the page goes o
   await expect(page.getByRole("heading", { name: "Mac не отвечает" })).toBeVisible();
   core.failures.length = 0;
   await expect(page.getByRole("heading", { level: 1, name: "Подписки" })).toBeVisible();
+});
+
+test.describe("before the script of the page is there", () => {
+  const WAIT = "Mac отвечает медленно. Горыныч откроется сам.";
+  const chats = "Подложка вкладки";
+
+  test("whoever has to wait is told so, although the styles have not come either", async ({ page, core }) => {
+    let come = () => {};
+    const slow = new Promise<void>((resolve) => (come = resolve));
+    await page.route(/\/assets\/index-.+\.(js|css)$/, async (route) => {
+      await slow;
+      await route.continue();
+    });
+    await page.goto(core.url, { waitUntil: "commit" });
+    await expect(page.getByText(WAIT)).toBeVisible();
+    // A browser paints nothing that stands behind a style sheet which has not come.
+    const isBefore = () => {
+      const styles = document.querySelector("link[rel=stylesheet]")!;
+      return Boolean(document.querySelector(".wait")!.compareDocumentPosition(styles) & Node.DOCUMENT_POSITION_FOLLOWING);
+    };
+    expect(await page.evaluate(isBefore)).toBe(true);
+    come();
+    await expect(page.getByText(chats).first()).toBeVisible();
+    await expect(page.getByText(WAIT)).toHaveCount(0);
+  });
+
+  for (const kind of ["js", "css"]) {
+    test(`a page whose ${kind} file was lost on the way opens by itself as soon as the Mac answers`, async ({ page, core }) => {
+      let isGone = true;
+      await page.route(new RegExp(`/assets/index-.+\\.${kind}$`), (route) => (isGone ? route.abort() : route.continue()));
+      // The Mac does not answer the first time either.
+      let asked = 0;
+      await page.route(core.url + "/", (route) => (route.request().isNavigationRequest() || ++asked > 1 ? route.continue() : route.abort()));
+      await page.goto(core.url, { waitUntil: "commit" });
+      await expect.poll(() => asked, { timeout: 10_000 }).toBe(1);
+      isGone = false;
+      await expect(page.getByText(chats).first()).toBeVisible({ timeout: 15_000 });
+    });
+  }
 });

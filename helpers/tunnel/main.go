@@ -11,14 +11,14 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
 	"log"
 	"net"
-	"net/http"
+	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +28,7 @@ import (
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/netns"
+	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 )
 
@@ -55,6 +56,13 @@ func say(what said) {
 	}
 }
 
+// sayPause is said apart from the steps: nobody could come in for a while, and now it is possible again.
+func sayPause(one pause) {
+	saying.Lock()
+	defer saying.Unlock()
+	json.NewEncoder(os.Stdout).Encode(map[string]pause{"pause": one})
+}
+
 func main() {
 	if len(os.Args) != 4 {
 		log.Fatal("usage: gorynych-tunnel <folder> <socket> <name>")
@@ -76,11 +84,13 @@ func main() {
 		say(said{Step: "broken", Problem: err.Error()})
 		os.Exit(1)
 	}
-	go listenToTheService(node, client)
+	guests := newGuests(func() (net.Conn, error) { return net.Dial("unix", os.Args[2]) })
+	entrances := readEntrances(filepath.Join(os.Args[1], "entrances.json"))
+	go listenToTheService(node, client, guests)
 	say(said{Step: "starting"})
 	for wait := 2 * time.Second; ; wait = min(2*wait, time.Minute) {
 		began := time.Now()
-		if err := serve(node, client, os.Args[2]); err != nil {
+		if err := serve(node, client, guests, entrances); err != nil {
 			say(said{Step: "broken", Problem: err.Error()})
 		}
 		if time.Since(began) > 10*time.Minute {
@@ -90,22 +100,23 @@ func main() {
 	}
 }
 
-func listenToTheService(node *tsnet.Server, client *local.Client) {
-	lines := bufio.NewScanner(os.Stdin)
-	for lines.Scan() {
-		if lines.Text() == "forget" {
-			soon, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			client.Logout(soon)
-			cancel()
-			break
-		}
+func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests) {
+	lines, forget := bufio.NewScanner(os.Stdin), false
+	for !forget && lines.Scan() {
+		forget = lines.Text() == "forget"
+	}
+	guests.sayGoodbye()
+	if forget {
+		soon, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		client.Logout(soon)
+		cancel()
 	}
 	node.Close()
 	os.Exit(0)
 }
 
 // serve opens the public address and hands over what comes, until something breaks.
-func serve(node *tsnet.Server, client *local.Client, door string) error {
+func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *entrances) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	name, err := getReady(ctx, client)
@@ -119,8 +130,17 @@ func serve(node *tsnet.Server, client *local.Client, door string) error {
 	defer outside.Close()
 	address := "https://" + name
 	say(said{Step: "opening", Address: address})
-	reached := make(chan struct{}, 1)
-	go sayWhenOpen(ctx, client, name, address, reached)
+	go entrances.greet(ctx, func(ctx context.Context, there netip.Addr) { client.Ping(ctx, there, tailcfg.PingTSMP) })
+	// Whoever came before it was opened says nothing about it.
+	select {
+	case <-guests.reached:
+	default:
+	}
+	go func() {
+		sayWhenOpen(ctx, client, name, address, guests.reached)
+		watch := &watch{ask: askAt(address), others: reachesOthers, visited: guests.areThere, state: howItIs, tell: sayPause}
+		watch.run(ctx)
+	}()
 	go func() {
 		// The key of the node lives for half a year. Then the person has to sign in again.
 		for ctx.Err() == nil {
@@ -130,13 +150,13 @@ func serve(node *tsnet.Server, client *local.Client, door string) error {
 			}
 		}
 	}()
-	guests := newGuests(reached)
 	for {
-		conn, err := outside.Accept()
+		line, err := outside.Accept()
 		if err != nil {
 			return err
 		}
-		go guests.handOver(conn, door)
+		go entrances.note(line)
+		go guests.handOver(line)
 	}
 }
 
@@ -226,110 +246,16 @@ func look(ctx context.Context, client *local.Client, name, address string) (stri
 			}
 		}
 	}
-	browser := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	request, err := http.NewRequestWithContext(ctx, "GET", address+"/api/hello", nil)
-	if err != nil {
+	err := askAt(address)(ctx)
+	var unknown *net.DNSError
+	var refusal refusal
+	switch {
+	case err == nil:
+		return "", nil
+	case errors.As(err, &unknown):
+		return "name", err
+	case errors.As(err, &refusal):
 		return "refused", err
 	}
-	answer, err := browser.Do(request)
-	if err != nil {
-		var unknown *net.DNSError
-		if errors.As(err, &unknown) {
-			return "name", err
-		}
-		return "silence", err
-	}
-	answer.Body.Close()
-	if answer.StatusCode != http.StatusOK {
-		return "refused", errors.New(answer.Status)
-	}
-	return "", nil
-}
-
-// guests counts who is inside, so that a single stranger cannot take every place and shut the person out.
-type guests struct {
-	sync.Mutex
-	all  int
-	from map[string]int
-	// Somebody has come through: the address works.
-	reached chan<- struct{}
-}
-
-const (
-	mostGuests   = 400
-	mostFromOne  = 40
-	timeToBegin  = 20 * time.Second
-	piecesOfData = 32 * 1024
-)
-
-func newGuests(reached chan<- struct{}) *guests {
-	return &guests{from: map[string]int{}, reached: reached}
-}
-
-func (g *guests) comeIn(from string) bool {
-	g.Lock()
-	defer g.Unlock()
-	if g.all >= mostGuests || g.from[from] >= mostFromOne {
-		return false
-	}
-	g.all++
-	g.from[from]++
-	return true
-}
-
-func (g *guests) goOut(from string) {
-	g.Lock()
-	defer g.Unlock()
-	g.all--
-	if g.from[from]--; g.from[from] <= 0 {
-		delete(g.from, from)
-	}
-}
-
-func (g *guests) handOver(outside net.Conn, door string) {
-	defer outside.Close()
-	from := addressOf(outside)
-	if !g.comeIn(from) {
-		return
-	}
-	defer g.goOut(from)
-	// Whoever says nothing is not a browser.
-	outside.SetDeadline(time.Now().Add(timeToBegin))
-	first := make([]byte, piecesOfData)
-	read, err := outside.Read(first)
-	if err != nil {
-		return
-	}
-	outside.SetDeadline(time.Time{})
-	select {
-	case g.reached <- struct{}{}:
-	default:
-	}
-	inside, err := net.Dial("unix", door)
-	if err != nil {
-		return
-	}
-	defer inside.Close()
-	if _, err := inside.Write(first[:read]); err != nil {
-		return
-	}
-	done := make(chan struct{}, 2)
-	pass := func(to, from net.Conn) {
-		io.Copy(to, from)
-		done <- struct{}{}
-	}
-	go pass(inside, outside)
-	go pass(outside, inside)
-	<-done
-}
-
-// addressOf is who has really come, and not the relay on the way.
-func addressOf(conn net.Conn) string {
-	if sealed, ok := conn.(*tls.Conn); ok {
-		conn = sealed.NetConn()
-	}
-	if funnel, ok := conn.(*ipn.FunnelConn); ok {
-		return funnel.Src.Addr().String()
-	}
-	return ""
+	return "silence", err
 }

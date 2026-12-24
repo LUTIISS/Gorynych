@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use gorynych_core::Caffeine;
 use gorynych_core::word;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -19,6 +20,7 @@ use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::face::Place;
+use crate::pauses::{Pause, Pauses};
 use crate::{Door, News, Server, router};
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -85,11 +87,24 @@ pub struct Way {
     /// The work of the last one. It may still be saying goodbye, and takes its folder along.
     last: Mutex<Option<JoinHandle<()>>>,
     awake: Mutex<Option<Caffeine>>,
+    /// Since when it is broken.
+    broken: Mutex<Option<Timestamp>>,
+}
+
+/// What the program that keeps the address says in a line of its own.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Said {
+    Step(Outside),
+    Pause { pause: Pause },
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
+
+/// As long as in helpers/tunnel/watch.go.
+const WORTH_A_WORD: SignedDuration = SignedDuration::from_secs(10);
 
 const HELPER: &str = "gorynych-tunnel";
 /// Its presence says that the way is to be open.
@@ -119,7 +134,39 @@ impl Server {
         }
         *locked(&self.way.now) = now.clone();
         self.keep_awake();
+        self.note(&now);
         self.tell(News::Outside { outside: now });
+    }
+
+    /// Remembers since when anybody looks, and how long the way was broken.
+    fn note(&self, now: &Outside) {
+        let mut broken = locked(&self.way.broken);
+        match now {
+            Outside::Broken { .. } => _ = broken.get_or_insert_with(Timestamp::now),
+            Outside::Open { .. } => {
+                let now = Timestamp::now();
+                let begun = broken.take().filter(|from| now.duration_since(*from) >= WORTH_A_WORD);
+                self.change_pauses(|pauses| {
+                    pauses.since.get_or_insert(now);
+                    if let Some(from) = begun {
+                        pauses.add(Pause { from, to: now, why: "way".into(), load: 0 }, now);
+                    }
+                });
+            }
+            Outside::Off | Outside::Missing => *broken = None,
+            _ => {}
+        }
+    }
+
+    fn change_pauses(&self, change: impl FnOnce(&mut Pauses)) {
+        let folder = self.outside_folder();
+        let mut pauses = Pauses::read(&folder);
+        change(&mut pauses);
+        pauses.write(&folder);
+    }
+
+    pub(crate) fn pauses(&self) -> Pauses {
+        Pauses::read(&self.outside_folder())
     }
 
     /// A phone cannot wake the Mac up. So on the charger it does not fall asleep while the way is open, unless the person
@@ -280,13 +327,20 @@ async fn run(
     loop {
         tokio::select! {
             line = lines.next_line() => match line {
-                Ok(Some(line)) => {
-                    let Ok(now) = serde_json::from_str::<Outside>(&line) else { continue };
-                    if let Outside::Broken { problem } = &now {
-                        last.clone_from(problem);
+                Ok(Some(line)) => match serde_json::from_str(&line) {
+                    Ok(Said::Step(now)) => {
+                        if let Outside::Broken { problem } = &now {
+                            last.clone_from(problem);
+                        }
+                        server.tell_outside(now);
                     }
-                    server.tell_outside(now);
-                }
+                    Ok(Said::Pause { pause }) => {
+                        server.change_pauses(|pauses| pauses.add(pause, Timestamp::now()));
+                        // Whoever looks at the way right now asks for the pauses again.
+                        server.tell(News::Outside { outside: server.outside() });
+                    }
+                    Err(_) => {}
+                },
                 _ => {
                     let ended = if last.is_empty() { word!("Программа, которая держит адрес, закрылась", "The program that keeps the address has closed").into() } else { last };
                     return Ok(Some(ended));

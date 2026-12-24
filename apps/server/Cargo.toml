@@ -24,7 +24,7 @@ ciborium = "0.2"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hmac = "0.12"
-jiff.workspace = true
+jiff = { workspace = true, features = ["serde"] }
 libc.workspace = true
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 rust-embed = "8"
@@ -40,4 +40,5 @@ http-body-util = "0.1"
 rusqlite = "0.44"
 gorynych-stand-in = { path = "../../crates/stand-in" }
 tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }

@@ -231,6 +231,28 @@ export type Outside =
   /** In the words of a program, English. */
   | { step: "broken"; problem: string };
 
+/** A time in which nobody could have come in from outside. */
+export interface Pause {
+  from: string;
+  to: string;
+  /**
+   * - "asleep": the Mac slept;
+   * - "memory", "busy": it was on, and nothing on it moved, because it had no memory left or too much to do;
+   * - "line": nothing else on the net has answered the Mac either;
+   * - "way": only the address was silent.
+   */
+  why: "asleep" | "memory" | "busy" | "line" | "way";
+  /** How many programs on the Mac wanted to work at once. 0 is not known. */
+  load: number;
+}
+
+/** The last week, the oldest first. */
+export interface Pauses {
+  /** Missing when nobody has looked yet. */
+  since?: string;
+  pauses: Pause[];
+}
+
 /** Whether news come to this device while its page is closed. */
 export interface NewsHere {
   /** What `applicationServerKey` has to be. */

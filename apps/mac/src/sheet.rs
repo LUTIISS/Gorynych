@@ -216,25 +216,28 @@ impl Sheet {
 
     /// Asks the page what it shows, again and again until it shows something or the time is up.
     pub fn question(&self) {
-        const ASK: &str = r#"
-            (async () => {
-                const said = { works: false };
-                for (let turn = 0; turn < 100 && !said.works; turn++) {
-                    await new Promise((next) => setTimeout(next, 100));
-                    const hello = await fetch("/api/hello").then((answer) => answer.json()).catch(String);
-                    said.connected = hello.connected === true;
-                    said.secure = window.isSecureContext;
-                    said.shows = document.getElementById("root")?.innerText.replace(/\s+/g, " ").trim().slice(0, 300);
-                    said.works = said.connected && said.secure && !!said.shows;
-                }
-                window.ipc.postMessage(JSON.stringify(said));
-            })()"#;
         let _ = self.page.evaluate_script(&format!(
             "if (document.readyState === 'complete' && location.protocol === 'http:') {{ {ASK} }} \
              else addEventListener('load', () => {{ {ASK} }})"
         ));
     }
 }
+
+/// The words for whoever waits stand in the page itself (web/index.html) and are there also when its script is broken.
+const ASK: &str = r#"
+    (async () => {
+        const said = { works: false };
+        for (let turn = 0; turn < 100 && !said.works; turn++) {
+            await new Promise((next) => setTimeout(next, 100));
+            const hello = await fetch("/api/hello").then((answer) => answer.json()).catch(String);
+            said.connected = hello.connected === true;
+            said.secure = window.isSecureContext;
+            said.waits = document.querySelector(".wait") !== null;
+            said.shows = document.getElementById("root")?.innerText.replace(/\s+/g, " ").trim().slice(0, 300);
+            said.works = said.connected && said.secure && !said.waits && !!said.shows;
+        }
+        window.ipc.postMessage(JSON.stringify(said));
+    })()"#;
 
 /// The address of a chat alone, or of the overview of a project. Nothing else of ours opens a window.
 fn small_window(url: &str, origin: &str) -> Option<String> {
@@ -317,6 +320,12 @@ pub fn show_in_finder(folder: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_for_whoever_waits_do_not_pass_for_a_page_that_works() {
+        assert!(include_str!("../../../web/index.html").contains("<p class=\"wait\">"));
+        assert!(ASK.contains("querySelector(\".wait\")") && ASK.contains("&& !said.waits &&"));
+    }
 
     #[test]
     fn the_window_has_the_colors_of_the_page() {

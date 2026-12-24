@@ -152,10 +152,25 @@ test("while the Mac is away the phone opens a page of ours that says so, and goe
   await far.waitForFunction(async () => (await (await caches.open("gorynych-page")).match("/")) !== undefined);
   await desk.stop();
   await far.reload();
-  await expect(far.getByText("Mac спит или без сети")).toBeVisible();
+  await expect(far.getByText("Mac не отвечает")).toBeVisible();
   // The way is opened again by itself.
   await desk.start();
   await expect(far.getByRole("link", { name: /привет/ })).toBeVisible({ timeout: 30_000 });
+  await far.context().close();
+});
+
+test("the very first opening from the Home Screen heals by itself when the way breaks after its first words", async ({
+  page,
+  desk,
+  browser,
+}) => {
+  const link = await linkForPhone(page, desk);
+  const far = await phone(browser);
+  // No script of the page comes through any more, except to the service worker, which its first words then call.
+  await far.route(/\/assets\/index-.+\.js$/, (route) => route.abort());
+  await far.goto(new URL("/", link).href);
+  await expect(far.getByText("Mac отвечает медленно. Горыныч откроется сам.")).toBeVisible();
+  await expect(far.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible({ timeout: 20_000 });
   await far.context().close();
 });
 

@@ -1,14 +1,17 @@
 //! The built page, inside the program itself.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use axum::Extension;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use rust_embed::RustEmbed;
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 use gorynych_core::language::{self, Language};
 
@@ -18,6 +21,23 @@ use crate::{Door, Server};
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
 struct Files;
+
+/// Agents write what is shown in the page. Nothing of theirs may run, and no picture of theirs may call out. The one script that
+/// stands in the page itself is let in by what it says.
+pub static RULES: LazyLock<HeaderValue> = LazyLock::new(|| {
+    let page = Files::get("index.html").map(|file| String::from_utf8_lossy(&file.data).into_owned());
+    let own = scripts_in(&page.unwrap_or_default())
+        .map(|script| format!(" 'sha256-{}'", STANDARD.encode(Sha256::digest(script))))
+        .collect::<String>();
+    let rules = format!(
+        "default-src 'self'; script-src 'self'{own}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    );
+    HeaderValue::from_str(&rules).expect("only letters")
+});
+
+fn scripts_in(page: &str) -> impl Iterator<Item = &str> {
+    page.split("<script>").skip(1).filter_map(|rest| Some(rest.split_once("</script>")?.0))
+}
 
 pub async fn page(
     State(server): State<Arc<Server>>,
@@ -47,6 +67,8 @@ pub async fn page(
     };
     // Built files carry a hash in their names, so a new version has new names.
     let keep = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
+    let pressed = reads_brotli(&headers).then(|| Files::get(&format!("{path}.br"))).flatten();
+    let is_pressed = pressed.is_some();
     let body = match path {
         "index.html" => {
             let page = spoken(&String::from_utf8_lossy(&file.data), language::now());
@@ -59,9 +81,20 @@ pub async fn page(
             })
         }
         "manifest.webmanifest" => Body::from(spoken(&String::from_utf8_lossy(&file.data), language::now())),
-        _ => Body::from(file.data),
+        _ => Body::from(pressed.unwrap_or(file).data),
     };
-    ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)], body).into_response()
+    let mut answer = ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)], body).into_response();
+    if is_pressed {
+        answer.headers_mut().insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
+        answer.headers_mut().insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
+    answer
+}
+
+/// The script of the page is a quarter as large then (web/vite.config.ts), which a phone far away feels.
+fn reads_brotli(headers: &HeaderMap) -> bool {
+    let said = headers.get(header::ACCEPT_ENCODING).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    said.split(',').any(|one| one.split(';').next().is_some_and(|name| name.trim() == "br"))
 }
 
 /// An address of the page itself, like /chat/1. A missing file is missing. Only the name of a skill may have a dot in it: the
@@ -73,9 +106,10 @@ fn is_address(path: &str) -> bool {
 /// What stands in the page and in what a phone installs before any script runs. As it was built it is Russian. The page reads
 /// from it in which language it has to begin.
 fn spoken(page: &str, language: Language) -> String {
-    const WORDS: [(&str, &str); 4] = [
+    const WORDS: [(&str, &str); 5] = [
         ("<html lang=\"ru\"", "<html lang=\"en\""),
         ("\"lang\": \"ru\"", "\"lang\": \"en\""),
+        ("Mac отвечает медленно. Горыныч откроется сам.", "The Mac is slow to answer. Gorynych opens on its own."),
         ("Горыныч", "Gorynych"),
         ("Разговор с несколькими агентами сразу", "One chat with several agents at once"),
     ];
@@ -133,6 +167,29 @@ mod tests {
         for file in ["missing.js", "assets/old-1a2b.css", ".env", "chat/robots.txt"] {
             assert!(!is_address(file), "{file}");
         }
+    }
+
+    #[test]
+    fn only_the_script_that_stands_in_our_own_page_may_run() {
+        let rules = RULES.to_str().unwrap();
+        let script = rules.split("; ").find(|rule| rule.starts_with("script-src")).unwrap();
+        assert!(script.starts_with("script-src 'self'") && !script.contains("unsafe"), "{script}");
+        // Without a build of the page there is no script in it.
+        let page = Files::get("index.html").unwrap();
+        let own = scripts_in(std::str::from_utf8(&page.data).unwrap()).count();
+        assert_eq!(script.matches("'sha256-").count(), own);
+        // As `openssl dgst -sha256 -binary | base64` says it of the words between the tags.
+        assert_eq!(scripts_in("<script>a()</script><script src=\"/b.js\"></script>").collect::<Vec<_>>(), ["a()"]);
+        assert_eq!(STANDARD.encode(Sha256::digest("a()")), "qVpDBgj7bpq5hMAcGp3AOc79J3Y1Z4HvySTwKrWDoy4=");
+    }
+
+    #[test]
+    fn only_who_can_read_a_pressed_file_gets_one() {
+        let reads =
+            |said: &str| reads_brotli(&HeaderMap::from_iter([(header::ACCEPT_ENCODING, said.parse().unwrap())]));
+        // Safari and Chrome over https, and the window of the app over http.
+        assert!(reads("gzip, deflate, br") && reads("gzip, deflate, br;q=0.9, zstd") && reads("br"));
+        assert!(!reads("gzip, deflate") && !reads("") && !reads("brotli") && !reads_brotli(&HeaderMap::new()));
     }
 
     #[test]

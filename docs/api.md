@@ -68,6 +68,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/limits?days=7` | `Spent[]` |
 | `GET /api/devices` | `Device[]` |
 | `GET /api/outside` | `Outside`, see "From outside" |
+| `GET /api/outside/pauses` | `Pauses`, see "From outside" |
 | `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
 | `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
@@ -86,6 +87,11 @@ a break: merge by `seq`.
 units (JavaScript string length). A piece that starts before the end of what the page has is cut to the new part;
 one that starts after the end means something was missed, and the page asks for a fresh `snapshot` by reconnecting.
 When the block is finished it arrives as a stored `answer` event and its live text goes.
+
+When nothing has happened for 15 seconds, an event with the name `alive` comes, with nothing in it to read. So a page that has heard
+nothing for 25 seconds knows that something is wrong. It leaves the stream open and asks `GET /api/hello` over and over, without
+calling off the question before: when the stream speaks first, the line was only slow, and when a question is answered first, the
+stream is dead, and the page opens another.
 
 iOS closes the connection in the background. On `visibilitychange` to visible and on `online` the page reconnects
 with the last `seq` it has.
@@ -388,6 +394,22 @@ of the address becomes public, so the link and the face are what protects.
 | `opening` | `address` is known and does not answer yet, as far as this Mac can see: a minute, the first time up to ten. `why` is what is missing: `certificate`, `relay` (this Mac cannot connect to a relay of Tailscale), `name`, `silence` or `refused`, `problem` the same in the words of the program. Links lead to the address already, because a phone may see it before the Mac does, unless a certificate or a relay is missing: then nobody gets through; the first guest who gets through makes it `open` |
 | `open` | A phone gets in at `address` |
 | `broken` | `problem` in the words of the program, English. It is tried again by itself |
+
+**Pauses** are the times in which nobody could have come in: `{ since?, pauses: { from, to, why, load }[] }`, the last week, the
+oldest first. While the way is open the Mac asks its own address as a phone does, once a minute and more often while somebody is
+inside, and feels whether it stands still itself. What took ten seconds or longer is kept, with the reason behind it:
+
+| `why` | What it means |
+| --- | --- |
+| `asleep` | The Mac slept |
+| `memory` | It was on and stood still, because it was short of memory |
+| `busy` | It was on and stood still for another reason |
+| `line` | Nothing else on the net has answered the Mac either, often because of a VPN |
+| `way` | Only the address was silent |
+
+`load` is how many programs wanted to work at once, 0 when nobody knows. `since` is when somebody has begun to look. A new pause
+comes with the same `{ type: "outside", outside }` as before: ask again then. There is no address and no name in it, so it can be
+shown to others.
 
 `{ type: "devices" }` says that a device came or went: ask for `GET /api/devices` again.
 

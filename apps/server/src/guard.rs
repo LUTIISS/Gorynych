@@ -21,6 +21,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::api::{Refused, refuse};
 use crate::face::{self, Place, bad_key};
+use crate::page::RULES;
 use crate::{Door, NAME, News, Server};
 
 const COOKIE: &str = "gorynych";
@@ -153,12 +154,12 @@ pub async fn from_our_page(
     }
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
+    headers.insert(header::CONTENT_SECURITY_POLICY, RULES.clone());
+    if door == Door::Outside {
+        // There is no other way to it, and "Continue" under a warning of Safari then leads to nobody else.
+        headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
+    }
     for (name, value) in [
-        // Agents write what is shown here. Nothing of theirs may run, and no picture of theirs may call out.
-        (
-            "content-security-policy",
-            "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-        ),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("cross-origin-opener-policy", "same-origin"),

@@ -27,6 +27,7 @@ import type {
   OldVersion,
   OpenedSkill,
   Outside,
+  Pauses,
   Project,
   Provider,
   Repeat,
@@ -44,7 +45,7 @@ import type {
 /** Ids may contain a slash, as in "claude/own". */
 const id = encodeURIComponent;
 
-export const hello = (timeout?: number) => request<Hello>("GET", "/api/hello", { timeout });
+export const hello = (timeout?: number, signal?: AbortSignal) => request<Hello>("GET", "/api/hello", { timeout, signal });
 
 export const pair = (code: string, name: string) => request("POST", "/api/pair", { body: { code, name } });
 
@@ -59,6 +60,8 @@ export const askForFace = () => request<FaceQuestion>("POST", "/api/face");
 export const handFace = (face: Face) => request("POST", "/api/face/done", { body: face });
 
 export const readOutside = () => request<Outside>("GET", "/api/outside");
+
+export const readPauses = () => request<Pauses>("GET", "/api/outside/pauses");
 
 export const openOutside = (on: boolean) => request<Outside>("POST", "/api/outside", { body: { on } });
 

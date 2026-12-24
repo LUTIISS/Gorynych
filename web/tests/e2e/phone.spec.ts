@@ -483,7 +483,7 @@ test("a locked page without a connection says so, and asks when the Mac is back"
   await core.stop();
   await putAside(page, core, 65);
   await expect(lock(page)).toBeVisible();
-  await expect(lock(page)).toContainText("Нет связи с Mac, пробую снова");
+  await expect(lock(page)).toContainText("Нет связи с Mac, пробую снова", { timeout: 12_000 });
   expect(phone.asked).toHaveLength(0);
   await core.wakeUp();
   await expect(lock(page)).toHaveCount(0, { timeout: 12_000 });

@@ -9,6 +9,7 @@ mod library;
 pub mod news;
 mod outside;
 mod page;
+mod pauses;
 pub mod push;
 mod stream;
 

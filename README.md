@@ -87,6 +87,11 @@ and puts Gorynych on the Home Screen, from where it opens over the whole screen 
 An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. While the Mac sleeps the page
 says so and goes on by itself. Closing the access leaves the address to this Mac, giving it up makes the next one another.
 
+The page keeps a copy of itself on the phone, so from the second time on it opens at once, also while the Mac is busy or away.
+The very first opening from the Home Screen has none yet and needs an answer. If the iPhone says “This Connection Is Not
+Secure” then, nothing is wrong with the address: it says that whenever a page has not come at all. Swipe Gorynych away in the
+app switcher and open it again. “Devices” tells when a phone could not get in during the last day, for how long and why.
+
 ## Parts of the code
 
 | Where | What |
@@ -158,6 +163,14 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   is installed on the phone, the VPN of the Mac stays as it is, and TLS ends on the Mac, so nobody on the way can read
   anything. The helper opens its connections to the relays itself, IPv4 first: some VPNs hand out an IPv6 that leads nowhere,
   and the library would take it (`helpers/tunnel/relays.go`). Browsers here use `gorynych.localhost` and not `localhost`, whose cookies go to every other local server as well.
+- **Nobody is cut off at the public address, however slow they are.** iOS shows any connection that ends too early as one that is
+  “not secure” and stays there, so the helper waits longer than an iPhone does, and a full house makes room for whoever comes
+  (`helpers/tunnel/guests.go`). The first words of the page and the script that asks again stand in the page itself.
+- **After a restart the first word is ours.** The entrances of Tailscale keep a sealed session with the last run of the helper and
+  find out only after 15 seconds of silence that it is gone. The helper remembers them and greets them (`entrances.go`), and
+  before it ends it closes every line, so an open page asks again at once. Without that every update cost a phone 17 seconds.
+- **Agents give way.** What they start runs a class below the rest (`program::worker`). macOS has a VPN in that very class, and
+  beside builds in the usual one a ping through it took 160 ms instead of 40. `nice` made no difference.
 - **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
 - **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
   From outside the person shows a face as well (`apps/server/src/face.rs`).

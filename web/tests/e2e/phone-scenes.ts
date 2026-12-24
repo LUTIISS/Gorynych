@@ -1,5 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import type { Outside } from "../../src/api/types.ts";
+import type { Outside, Pause } from "../../src/api/types.ts";
 import type { Authenticator } from "../mock/authenticator.ts";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
@@ -48,6 +48,15 @@ async function asApp({ page, context, core, phone }: Stage, path: string, news: 
   await page.goto(core.phoneUrl + path);
 }
 
+/** What a day on a Mac looks like that has too much to do. */
+export function somePauses(): Pause[] {
+  const pause = (minutesAgo: number, seconds: number, why: Pause["why"], load: number): Pause => {
+    const from = Date.now() - minutesAgo * 60_000;
+    return { from: new Date(from).toISOString(), to: new Date(from + seconds * 1000).toISOString(), why, load };
+  };
+  return [pause(700, 420 * 60, "asleep", 3), pause(130, 66, "memory", 102), pause(84, 21, "line", 40), pause(40, 71, "memory", 132), pause(9, 12, "memory", 95)];
+}
+
 const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unknown>): PhoneScene => ({
   name: `outside-${name}`,
   async go(stage) {
@@ -79,6 +88,11 @@ export const phoneScenes: PhoneScene[] = [
   way("opening-relay", { step: "opening", address: ADDRESS, why: "relay", problem: "Tailscale could not connect to the 'Helsinki' relay server." }),
   way("opening-certificate", { step: "opening", address: ADDRESS, why: "certificate", problem: "429 urn:ietf:params:acme:error:rateLimited" }),
   way("open", { step: "open", address: ADDRESS }),
+  way("pauses", { step: "open", address: ADDRESS }, async ({ page, core }) => {
+    core.pauses.pauses = somePauses();
+    core.setOutside({ step: "open", address: ADDRESS });
+    await page.getByText(word("Когда именно", "When exactly")).click();
+  }),
   way("broken", { step: "broken", problem: 'Get "http://local-tailscaled.sock/localapi/v0/status": context deadline exceeded' }),
   link("phone", { step: "open", address: ADDRESS }, ({ page }) => expect(page.getByRole("img", { name: word(/QR-код/, /QR code/) })).toBeVisible()),
   link("here", { step: "open", address: ADDRESS }, async ({ page }) => {
@@ -212,7 +226,7 @@ export const phoneScenes: PhoneScene[] = [
       await expect.poll(isKept).toBe(true);
       await core.stop();
       await page.goto(`${core.phoneUrl}/`);
-      await expect(heading(page, word("Mac спит или без сети", "The Mac is asleep or offline"))).toBeVisible();
+      await expect(heading(page, word("Mac не отвечает", "The Mac is not responding"))).toBeVisible({ timeout: 12_000 });
     },
   },
 ];

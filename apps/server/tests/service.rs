@@ -181,7 +181,9 @@ impl Desk {
 #[test(flavor = "multi_thread")]
 async fn a_stranger_gets_nothing_but_the_page() {
     let desk = Desk::new().await;
-    for path in ["/api/state", "/api/stream", "/api/folders", "/api/devices", "/api/chats/x/events"] {
+    for path in
+        ["/api/state", "/api/stream", "/api/folders", "/api/devices", "/api/chats/x/events", "/api/outside/pauses"]
+    {
         let said = desk.get("gorynych=0123", path).await;
         assert_eq!(
             (said.status, said.body["code"].as_str()),
@@ -197,6 +199,32 @@ async fn a_stranger_gets_nothing_but_the_page() {
     assert!(page.headers["content-type"].to_str().unwrap().starts_with("text/html"));
     assert!(page.headers["content-security-policy"].to_str().unwrap().contains("frame-ancestors 'none'"));
     assert_eq!(desk.get("", "/missing.js").await.status, StatusCode::NOT_FOUND);
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_phone_far_away_gets_large_files_pressed_and_never_comes_without_a_seal() {
+    let desk = Desk::new().await;
+    let page = desk.look("", "/").await;
+    assert_eq!(page.headers["strict-transport-security"], "max-age=31536000");
+    assert!(
+        !desk.get("", "/").await.headers.contains_key("strict-transport-security"),
+        "this Mac itself comes by http"
+    );
+    let html = page.body.as_str().unwrap();
+    // Without a build of the page there is only a word about that.
+    let Some(script) = html.split('"').find(|one| one.starts_with("/assets/") && one.ends_with(".js")) else { return };
+    let ask = async |reads: &str| {
+        let request = Request::get(script).header("host", OUTSIDE).header("accept-encoding", reads);
+        let answer = desk.outside.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!((answer.status(), &answer.headers()["content-type"]), (StatusCode::OK, &KIND));
+        let pressed = answer.headers().get("content-encoding").cloned();
+        assert_eq!(answer.headers().contains_key("vary"), pressed.is_some());
+        (pressed, answer.into_body().collect().await.unwrap().to_bytes().len())
+    };
+    const KIND: axum::http::HeaderValue = axum::http::HeaderValue::from_static("text/javascript; charset=utf-8");
+    let ((pressed, few), (whole, many)) = (ask("gzip, deflate, br").await, ask("gzip, deflate").await);
+    assert_eq!((pressed.unwrap().to_str().unwrap(), whole), ("br", None));
+    assert!(few * 3 < many, "{few} of {many}");
 }
 
 #[test(flavor = "multi_thread")]
@@ -537,6 +565,36 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     // Nobody answers at the address any more, so a link does not lead there.
     let link = desk.post(&mac, "/api/devices/link", json!({})).await.body;
     assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn one_can_read_when_a_phone_could_not_have_come_in_and_why() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let pauses = async || desk.get(&mac, "/api/outside/pauses").await.body;
+    assert_eq!(pauses().await, json!({ "pauses": [] }), "nobody has looked yet");
+    let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
+    desk.server.open_outside().unwrap();
+    until_step(&mut stream, "sign_in").await;
+    let node = desk.dir.path().join("data/outside/node");
+    std::fs::write(node.join("signed-in"), "").unwrap();
+    until_step(&mut stream, "open").await;
+    let first = pauses().await;
+    assert!(first["since"].is_string() && first["pauses"] == json!([]), "{first}");
+
+    let now = jiff::Timestamp::now().round(jiff::Unit::Second).unwrap();
+    let ago = |seconds| (now - jiff::SignedDuration::from_secs(seconds)).to_string();
+    let noticed = json!({ "from": ago(90), "to": ago(19), "why": "memory", "load": 132 });
+    std::fs::write(node.join("pause.new"), noticed.to_string()).unwrap();
+    std::fs::rename(node.join("pause.new"), node.join("pause")).unwrap();
+    // An open page hears that there is something to ask for.
+    until_step(&mut stream, "open").await;
+    assert_eq!(pauses().await, json!({ "since": first["since"], "pauses": [noticed] }));
+    // A break that is healed at once is not worth a word.
+    std::fs::write(node.join("break"), "").unwrap();
+    until_step(&mut stream, "broken").await;
+    until_step(&mut stream, "open").await;
+    assert_eq!(pauses().await["pauses"], json!([noticed]));
 }
 
 #[test(flavor = "multi_thread")]
