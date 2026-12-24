@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "fugue"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "fugue-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "fugue-stand-in",
@@ -947,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "fugue-mac"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "block2",
@@ -970,7 +970,7 @@ dependencies = [
 
 [[package]]
 name = "fugue-stand-in"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
