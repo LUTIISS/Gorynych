@@ -207,6 +207,7 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
       {question?.body.kind === "user" ? (
         <div data-anchor={round.key}>
           <SentQuestion
+            round={round}
             chatId={question.chatId}
             seq={question.seq}
             words={question.body.text}

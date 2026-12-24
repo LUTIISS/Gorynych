@@ -30,6 +30,36 @@ export async function copyWhenKnown(words: Promise<string>): Promise<boolean> {
   return copyText(await words);
 }
 
+/** The same words twice, and whoever takes them chooses. */
+export interface Both {
+  /** As they were written, for an editor. */
+  text: string;
+  /** For a document or a letter, which can show what is bold and what is a table. */
+  html: string;
+}
+
+export async function copyBoth({ text, html }: Both): Promise<boolean> {
+  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+    const as = (type: string, words: string) => ({ [type]: new Blob([words], { type }) });
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ ...as("text/plain", text), ...as("text/html", html) })]);
+      return true;
+    } catch {
+      // Refused, or this browser takes only plain words.
+    }
+  }
+  // The one press may write only once, so the words alone are not tried before this.
+  const give = (event: ClipboardEvent) => {
+    event.clipboardData?.setData("text/plain", text);
+    event.clipboardData?.setData("text/html", html);
+    event.preventDefault();
+  };
+  document.addEventListener("copy", give, { capture: true });
+  const copied = copyWithSelection(text);
+  document.removeEventListener("copy", give, { capture: true });
+  return copied || copyText(text);
+}
+
 function copyWithSelection(text: string): boolean {
   const focused = document.activeElement;
   const field = document.createElement("textarea");

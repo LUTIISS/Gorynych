@@ -950,6 +950,17 @@ export const en: Words = {
       unchecked: "Not done",
     },
 
+    said: {
+      copy: "Copy",
+      copyMine: "Copy your message",
+      copyAnswer: (name) => `Copy the answer: ${name}`,
+      bare: "Copy as plain text",
+      outcome: "Copy only the last part",
+      round: (n) => (n > 1 ? "Copy the question and all answers" : "Copy the question and the answer"),
+      actsOfMine: "Actions: your message",
+      actsOfAnswer: (name) => `Actions: answer from ${name}`,
+    },
+
     member: {
       starting: "Starting",
       thinking: "Thinking",

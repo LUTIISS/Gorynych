@@ -3,14 +3,13 @@ import { type ComponentProps, memo, useMemo } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Paper } from "@/api/types";
+import { isWebLink } from "@/lib/link";
 import { PaperMark } from "@/papers/paper-name";
 import { MARK, markPapers } from "@/papers/said";
 import { CodeBlock } from "@/thread/code-block";
 import { text } from "@/text";
 
 type Props<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<Tag> & ExtraProps;
-
-const isWebLink = (href: string | undefined) => href !== undefined && /^(https?:\/\/|mailto:)/i.test(href);
 
 /** Agents often link to files on the Mac. Those that are there have been marked before (`Marked`), any other is only its words. */
 function Link({ href, children }: Props<"a">) {

@@ -9,6 +9,7 @@ import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, SLOWER, test } from "./setup.ts";
 import { libraryPlaces } from "./library-places.ts";
+import { messagePlaces } from "./message-places.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { lanes, messageBox, send } from "./steps.ts";
@@ -255,6 +256,7 @@ const places = (): Place[] => [
   { name: "the first page, with everything as it was", path: "/", before: (core) => void begin(core) },
   ...abovePlaces(),
   ...contextPlaces(),
+  ...messagePlaces(),
   ...["plum", "sand", "night"].flatMap((palette): Place[] => [
     { name: `a chat, ${palette}`, path: "/chat/order", before: (core) => (core.state.settings = { palette }) },
     { name: `a new chat, ${palette}`, path: "/new" },

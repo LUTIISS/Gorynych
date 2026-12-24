@@ -4,13 +4,16 @@ import type { Attachment } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { way } from "@/files/files";
 import { GoingFiles, MessageFiles } from "@/files/message-files";
+import { cn } from "@/lib/cn";
 import { moment } from "@/lib/time";
+import { MessageActs, saidGroup } from "@/messages/acts";
 import { useNamed } from "@/papers/named";
 import { NamedPapers, WordsWithPapers } from "@/papers/paper-name";
 import type { Outgoing } from "@/state/outbox";
 import { discard, sendAgain } from "@/state/send";
 import { useStore } from "@/state/store";
 import { callOf } from "@/slash/find";
+import type { Round } from "@/thread/rounds";
 import { text } from "@/text";
 
 interface QuestionProps {
@@ -31,7 +34,7 @@ export function Question({ words, files, side, children }: QuestionProps) {
     <span className="shrink-0 text-small leading-(--type-body-line) text-muted-foreground tabular-nums">{side}</span>
   ) : null;
   return (
-    <article aria-label={text.chat.yourMessage} className="flex flex-col gap-2.5 rounded-xl bg-raised px-3.5 py-3 md:px-4">
+    <article aria-label={text.chat.yourMessage} className={cn(saidGroup, "flex flex-col gap-2.5 rounded-xl bg-raised px-3.5 py-3 md:px-4")}>
       {isAlone ? null : (
         <div className="flex items-start justify-between gap-4">
           <p className="max-w-read min-w-0 whitespace-pre-wrap wrap-anywhere">
@@ -61,6 +64,7 @@ function Said({ words }: { words: string }) {
 }
 
 interface SentQuestionProps {
+  round: Round;
   chatId: string;
   seq: number;
   words: string;
@@ -71,7 +75,7 @@ interface SentQuestionProps {
   byClock?: boolean;
 }
 
-export function SentQuestion({ chatId, seq, words, files, at, now, byClock }: SentQuestionProps) {
+export function SentQuestion({ round, chatId, seq, words, files, at, now, byClock }: SentQuestionProps) {
   const { place, papers } = useNamed(chatId, seq, words);
   const time = <time dateTime={at}>{moment(at, now)}</time>;
   return (
@@ -81,15 +85,17 @@ export function SentQuestion({ chatId, seq, words, files, at, now, byClock }: Se
           words={words}
           files={files?.length ? <MessageFiles files={files} /> : undefined}
           side={
-            byClock ? (
-              <span className="flex items-center gap-1.5">
-                <AlarmClock aria-hidden="true" className="size-3.5" />
-                <span className="max-sm:sr-only">{text.clock.said},</span>
-                {time}
-              </span>
-            ) : (
-              time
-            )
+            <MessageActs words={words} round={round}>
+              {byClock ? (
+                <span className="flex items-center gap-1.5">
+                  <AlarmClock aria-hidden="true" className="size-3.5" />
+                  <span className="max-sm:sr-only">{text.clock.said},</span>
+                  {time}
+                </span>
+              ) : (
+                time
+              )}
+            </MessageActs>
           }
         />
       </NamedPapers>

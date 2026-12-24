@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { arrived, attach, carry, chosen, paper, paste, picture, saidWith } from "./file-steps.ts";
+import { arrived, attach, carry, chosen, paper, paste, picture, picturesIn, saidWith } from "./file-steps.ts";
 import { onItsSide, sizeOf } from "./pictures.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { choose, lanes, messageBox, messages, send, sendButton } from "./steps.ts";
@@ -354,7 +354,7 @@ test("a message with files is taken out into a window, also while one of them is
   await arrived(own, 2);
   await expect(chosen(own).first().getByRole("img", { name: "уже там.png" })).toBeVisible();
   await sendButton(own).click();
-  await expect(messages(own).last().getByRole("button")).toHaveCount(2);
+  await expect(picturesIn(messages(own).last())).toHaveCount(2);
   await expect.poll(() => lastSaid(core)).toEqual({ text: "Сравни", files: ["уже там.png", "в пути.png"] });
   await expect(messages(page).last()).toContainText("Сравни");
 });

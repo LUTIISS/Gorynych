@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
-import { arrived, attach, carry, paper, picture, saidWith } from "./file-steps.ts";
+import { arrived, attach, carry, paper, picture, picturesIn, saidWith } from "./file-steps.ts";
 import { expect } from "./setup.ts";
 import { messageBox, messages } from "./steps.ts";
 
@@ -67,7 +67,7 @@ export const filePlaces = (): Place[] => [
         "toast",
       );
     },
-    act: (page) => expect(messages(page).last().getByRole("button")).toHaveCount(4),
+    act: (page) => expect(picturesIn(messages(page).last())).toHaveCount(4),
   },
   {
     name: "a picture over everything",

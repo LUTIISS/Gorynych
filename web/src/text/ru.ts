@@ -1025,6 +1025,19 @@ const text = {
     unchecked: "Не сделано",
   },
 
+  /** What can be done with something that was said. */
+  said: {
+    copy: "Скопировать",
+    copyMine: "Скопировать сообщение",
+    copyAnswer: (name: string) => `Скопировать ответ: ${name}`,
+    bare: "Скопировать без разметки",
+    /** What stands under the last action, without the words in between. */
+    outcome: "Скопировать только итог",
+    round: (n: number) => (n > 1 ? "Скопировать вопрос и все ответы" : "Скопировать вопрос и ответ"),
+    actsOfMine: "Действия с сообщением",
+    actsOfAnswer: (name: string) => `Действия с ответом: ${name}`,
+  },
+
   member: {
     starting: "Запускается",
     thinking: "Думает",

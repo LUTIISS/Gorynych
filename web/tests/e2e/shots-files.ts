@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
-import { arrived, attach, carry, type Given, paper, saidWith } from "./file-steps.ts";
+import { arrived, attach, carry, type Given, paper, picturesIn, saidWith } from "./file-steps.ts";
 import { type Area, type Color, png } from "./pictures.ts";
 import { expect } from "./setup.ts";
 import { messageBox, messages, sendButton } from "./steps.ts";
@@ -141,7 +141,7 @@ export const fileScenes: Scene[] = [
       before: (core) =>
         void saidWith(core, word("Сравни", "Compare them"), [wideShot(word("Снимок экрана 2026-12-24 в 12.10.05.png", "Screenshot 2026-12-24 at 12.10.05 PM.png")), phoneShot("IMG_2041.PNG")]),
       act: async (page) => {
-        await messages(page).last().getByRole("button").nth(kind === "wide" ? 0 : 1).click();
+        await picturesIn(messages(page).last()).nth(kind === "wide" ? 0 : 1).click();
         await expect(page.getByRole("dialog")).toBeVisible();
       },
     }),

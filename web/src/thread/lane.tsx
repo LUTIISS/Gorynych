@@ -5,6 +5,7 @@ import { Pill } from "@/components/ui/pill";
 import { GoOnWith } from "@/heads/go-on";
 import { cn } from "@/lib/cn";
 import { moment } from "@/lib/time";
+import { AnswerActs, saidGroup } from "@/messages/acts";
 import { useNamed } from "@/papers/named";
 import { NamedPapers } from "@/papers/paper-name";
 import { useData } from "@/state/data";
@@ -47,7 +48,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
   return (
     <article
       aria-label={text.chat.answerOf(name(memberId))}
-      className={cn("@container flex min-w-0 flex-col", !alone && "overflow-clip rounded-xl border bg-card")}
+      className={cn(saidGroup, "@container flex min-w-0 flex-col", !alone && "overflow-clip rounded-xl border bg-card")}
     >
       <header
         className={cn(
@@ -94,6 +95,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
         {status in quietWords ? (
           <p className="text-small text-muted-foreground">{quietWords[status as keyof typeof quietWords]}</p>
         ) : null}
+        {status === "over" ? <AnswerActs lane={lane} round={round} stays={thread.parts.at(-1) === round} /> : null}
       </div>
     </article>
   );

@@ -34,6 +34,9 @@ export async function attach(page: Page, ...files: Given[]) {
   await (await panel).setFiles(files.map(({ name, type, bytes }) => ({ name, mimeType: type, buffer: bytes })));
 }
 
+/** The pictures of a message, each of which can be opened. */
+export const picturesIn = (message: Locator) => message.locator("button:has(img)");
+
 /** What another program puts on the clipboard or carries over the page. Made in the page: nobody touches those of this Mac. */
 const pack = (files: Given[], words = "") => ({
   words,

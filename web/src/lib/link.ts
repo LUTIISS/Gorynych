@@ -13,3 +13,7 @@ export function codeOfLink(words: string): string | undefined {
   const code = trimmed.includes("#") ? trimmed.slice(trimmed.indexOf("#") + 1) : trimmed;
   return /^[\w-]{8,}$/.test(code) ? code : undefined;
 }
+
+/** Leads into the web, or to somebody's letters, and not to a file of the Mac. */
+export const isWebLink = (address: string | undefined): address is string =>
+  address !== undefined && /^(https?:\/\/|mailto:)/i.test(address);

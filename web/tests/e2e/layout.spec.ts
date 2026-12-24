@@ -9,6 +9,7 @@ import { pastTheEdge, tooSmall } from "./checks.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { libraryPlaces } from "./library-places.ts";
+import { messagePlaces } from "./message-places.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
@@ -105,6 +106,7 @@ const places = (): Place[] => [
   ...togetherPlaces(),
   ...abovePlaces(),
   ...contextPlaces(),
+  ...messagePlaces(),
   ...filePlaces(),
   ...sessionPlaces(),
   ...libraryPlaces(),
