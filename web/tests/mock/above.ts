@@ -17,6 +17,8 @@ const NO_REMOTE = () => word("У этого проекта нет репозит
 export class Above {
   readonly trees: Record<string, Tree[]> = {};
   readonly tasks: Record<string, Tasks> = {};
+  /** What is on the person. Without it that is found among the tasks of the projects, as the real core does it. */
+  mine?: Tasks;
   readonly notes: Record<string, Note[]> = {};
   /** How the folders with context are, by path. One that is not mentioned is there and has a few notes. */
   readonly folders: Record<string, Partial<ContextFolder>> = {};
@@ -90,7 +92,12 @@ export class Above {
       case "DELETE projects/:id/trees":
         return this.dropTree(id, url.searchParams.get("path") ?? "");
       case "GET projects/:id/tasks":
-        return this.tasks[id] ?? { at: new Date().toISOString(), problem: NO_REMOTE(), tasks: [] };
+        return this.tasks[id] ?? { at: new Date().toISOString(), problem: NO_REMOTE(), boards: [], tasks: [] };
+      case "GET tasks": {
+        const all = Object.values(this.tasks);
+        const tasks = all.flatMap((one) => one.tasks).filter(({ mine, asked }) => mine || asked);
+        return this.mine ?? { at: new Date().toISOString(), me: "me", boards: all.flatMap(({ boards }) => boards), tasks };
+      }
       case "GET projects/:id/notes":
         return this.find(id, url.searchParams.get("q") ?? "");
       case "PUT projects/:id/sources": {

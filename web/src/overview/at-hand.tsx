@@ -1,5 +1,6 @@
 import { FolderPlus } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
+import type { Task } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { useContextOf } from "@/context/shelf";
 import { useNow } from "@/lib/hooks";
@@ -11,11 +12,14 @@ import { Toggle } from "@/overview/plan";
 import { NoteLine } from "@/project/note-line";
 import { useNotes, useTasks, useTrees } from "@/project/shelf";
 import { TaskLine } from "@/project/task-line";
+import { Trouble } from "@/project/trouble";
 import { byWorth, withoutTwins } from "@/project/tasks";
 import { TreeLine } from "@/project/tree-line";
+import { useShown } from "@/project/whose";
 import type { Shelf } from "@/state/shelves";
 import { text } from "@/text";
 
+const NO_TASKS: Task[] = [];
 const TASKS = 5;
 const TREES = 4;
 const NOTES = 3;
@@ -79,8 +83,15 @@ export function FewTasks() {
   const { project } = usePlace();
   const shelf = useTasks(project.id);
   const { value } = shelf;
-  const all = useMemo(() => byWorth(withoutTwins(value?.tasks ?? [])), [value]);
-  const none = <Nothing>{value?.problem ?? text.tasks.none}</Nothing>;
+  const { shown } = useShown(value?.tasks ?? NO_TASKS);
+  const all = useMemo(() => byWorth(withoutTwins(shown)), [shown]);
+  const hasOthers = value !== undefined && value.tasks.length > 0;
+  const none =
+    value?.problem && !hasOthers ? (
+      <Trouble said={value} className="py-1 ps-6" />
+    ) : (
+      <Nothing>{hasOthers ? text.tasks.noneOfMine : text.tasks.none}</Nothing>
+    );
   return (
     <Few label={text.tasks.title} shelf={shelf} all={all} most={TASKS} failed={text.tasks.failed} none={none}>
       {(task) => <TaskLine key={task.number} task={task} />}

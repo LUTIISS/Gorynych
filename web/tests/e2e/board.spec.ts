@@ -158,9 +158,9 @@ test("tasks of GitHub that nobody has begun stand pale in the queue, and a press
   ]);
   await expect(queue.first()).toContainText("#24");
   await expect(chips(page)).toHaveCount(0);
-  await filter(page, "Задачи GitHub");
+  await filter(page, "Не показывать");
   await expect(await column(page, "Очередь")).toContainText("Здесь то, что ещё не начато или не закончено.");
-  await expect(page).toHaveURL(/tasks=off/);
+  await expect.poll(() => core.state.settings.boardTasks).toBe(false);
   // They are not there because somebody wanted it so, and that is said.
   await chip(page, "Без задач GitHub").click();
   await (await cardsIn(page, "Очередь")).nth(2).getByRole("button", { name: /^Начать чат/ }).click();

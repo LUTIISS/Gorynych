@@ -33,7 +33,8 @@ const usual = tokensAfter('[data-palette="graphite"] {');
 const grounds = ["background", "sidebar", "card", "raised", "sunken", "selected"];
 const letters = ["foreground", "soft-foreground", "muted-foreground", "primary-text", "danger", "warning", "success"];
 const code = ["code-word", "code-string", "code-number", "code-name", "code-type"];
-const marks = ["ring", "claude", "codex", "antigravity", "danger-mark", "warning-mark"];
+const stands = ["gray", "blue", "green", "yellow", "orange", "red", "pink", "purple"].map((color) => `stand-${color}`);
+const marks = ["ring", "claude", "codex", "antigravity", "danger-mark", "warning-mark", ...stands];
 
 /** What stands on what, and how far apart they have to be. */
 const pairs: [on: string, what: string, least: number][] = [

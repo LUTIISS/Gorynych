@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { Task } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
+import { Segmented } from "@/components/ui/segmented";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
@@ -18,13 +19,17 @@ import { useBeginChat } from "@/project/begin-chat";
 import { ChatChip } from "@/project/chat-chip";
 import { chip, chipToPress, Part } from "@/project/part";
 import { useTasks } from "@/project/shelf";
+import { StandSigns, WhoseSign } from "@/project/stands";
 import { takeWords, TaskIcon, taskColors, useTaskMenu } from "@/project/task-line";
 import { byWorth, stateOf } from "@/project/tasks";
+import { Trouble } from "@/project/trouble";
+import { chooseWhose, isMine, useShown } from "@/project/whose";
 import { WideRow } from "@/project/wide-row";
 import { useData } from "@/state/data";
 import { text } from "@/text";
 
 const MOST = 6;
+const NONE: Task[] = [];
 
 /** Issues and pull requests of GitHub, each with what lies on the Mac about it. */
 export function TasksPart() {
@@ -32,19 +37,29 @@ export function TasksPart() {
   const { value, isLoading, problem, again } = useTasks(project.id);
   const now = useNow();
   const isSlow = useSlow(value === undefined && isLoading);
-  const sorted = useMemo(() => byWorth(value?.tasks ?? []), [value]);
+  const all = value?.tasks ?? NONE;
+  const { whose, shown } = useShown(all);
+  const sorted = useMemo(() => byWorth(shown), [shown]);
   const words = text.tasks;
   const pulls = sorted.filter(({ kind }) => kind === "pull");
   const issues = sorted.filter(({ kind }) => kind === "issue");
+  const mine = all.filter(isMine).length;
+  // Where all of them are the person's or none is, there is nothing to choose, unless they are kept from sight by that.
+  const isChoice = (mine > 0 && mine < all.length) || shown.length < all.length;
+  // Once it was there it stays while the page is open, and does not vanish under the finger that has pressed it.
+  const [isKept, setKept] = useState(false);
+  if (isChoice && !isKept) setKept(true);
   // What GitHub has said about the last try, or why it could not be asked at all.
-  const trouble = value?.problem ?? (problem === undefined ? undefined : words.failed(problem));
+  const said = value?.problem ? value : problem === undefined ? undefined : { problem: words.failed(problem) };
+  // Without the right to read boards everything else is there.
+  const isBlind = value?.lacks === "boards";
 
   return (
     <Part
       title={words.title}
       below={
-        value && sorted.length > 0 ? (
-          <p className="text-small text-muted-foreground">{words.asOf(ago(value.at, now))}</p>
+        value && all.length > 0 ? (
+          <p className="text-small text-muted-foreground">{words.asOf(ago(value.at, now), value.me)}</p>
         ) : undefined
       }
       side={
@@ -62,26 +77,36 @@ export function TasksPart() {
         </Tip>
       }
     >
-      {trouble === undefined ? null : (
-        <p role="status" className="px-4 py-3 text-small text-soft-foreground wrap-anywhere not-last:border-b">
-          {trouble}
-        </p>
-      )}
+      {said && !isBlind ? <Trouble said={said} className="px-4 py-3 not-last:border-b" /> : null}
+      {isChoice || isKept ? (
+        <div className="px-4 py-3">
+          <Segmented
+            label={words.whose}
+            value={whose}
+            options={[
+              { value: "mine", label: words.some(text.board.whose.mine, mine) },
+              { value: "all", label: words.some(text.board.whose.all, all.length) },
+            ]}
+            onChange={chooseWhose}
+          />
+        </div>
+      ) : null}
       {value === undefined && isSlow ? (
         <div className="px-4 py-2">
           <Coming lines={3} />
         </div>
       ) : null}
-      {value !== undefined && trouble === undefined && sorted.length === 0 ? (
-        <p className="px-4 py-3 text-small text-muted-foreground">{words.none}</p>
+      {value !== undefined && (said === undefined || isBlind) && sorted.length === 0 ? (
+        <p className="px-4 py-3 text-small text-muted-foreground">{all.length > 0 ? words.noneOfMine : words.none}</p>
       ) : null}
-      <Group title={words.pulls} tasks={pulls} now={now} />
-      <Group title={words.issues} tasks={issues} now={now} />
+      <Group title={words.pulls} tasks={pulls} me={value?.me} now={now} />
+      <Group title={words.issues} tasks={issues} me={value?.me} now={now} />
+      {said && isBlind ? <Trouble said={said} className="border-t px-4 py-3" /> : null}
     </Part>
   );
 }
 
-function Group({ title, tasks, now }: { title: string; tasks: Task[]; now: number }) {
+function Group({ title, tasks, me, now }: { title: string; tasks: Task[]; me?: string; now: number }) {
   const [showsAll, setShowsAll] = useState(false);
   if (tasks.length === 0) return null;
   const shown = showsAll || tasks.length <= MOST + 1 ? tasks : tasks.slice(0, MOST);
@@ -93,7 +118,7 @@ function Group({ title, tasks, now }: { title: string; tasks: Task[]; now: numbe
       </h3>
       <ul aria-label={title}>
         {shown.map((task) => (
-          <TaskRow key={task.number} task={task} now={now} />
+          <TaskRow key={task.number} task={task} me={me} now={now} />
         ))}
       </ul>
       {tasks.length > MOST + 1 ? (
@@ -105,19 +130,18 @@ function Group({ title, tasks, now }: { title: string; tasks: Task[]; now: numbe
   );
 }
 
-function TaskRow({ task, now }: { task: Task; now: number }) {
+function TaskRow({ task, me, now }: { task: Task; me?: string; now: number }) {
   const { project } = usePlace();
   const begin = useBeginChat();
   const groups = useTaskMenu(task);
   const state = stateOf(task);
   const words = text.tasks;
-  const { number, title, url, labels, assignees, updatedAt, branch } = task;
+  const { number, title, url, labels, updatedAt, branch } = task;
   const twins = task.with.map(words.number).join(", ");
   const folder = task.trees.find((path) => path !== project.path);
   const facts = [
     task.kind === "pull" && branch,
     twins && (task.kind === "pull" ? words.closes(twins) : words.hasPull(twins)),
-    assignees.length > 0 && assignees.join(", "),
   ].filter(Boolean);
   return (
     <WideRow
@@ -138,12 +162,14 @@ function TaskRow({ task, now }: { task: Task; now: number }) {
     >
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small text-muted-foreground tabular-nums">
         <span>{words.number(number)}</span>
+        <StandSigns task={task} />
         {task.kind === "pull" || state === "started" ? <span className={taskColors[state]}>{words.states[state]}</span> : null}
         {facts.map((fact) => (
           <span key={fact as string} className="min-w-0 truncate">
             {fact}
           </span>
         ))}
+        <WhoseSign task={task} me={me} />
         {labels.map((label) => (
           <Pill key={label} className="px-2 py-0 font-normal">
             {label}

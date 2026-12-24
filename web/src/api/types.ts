@@ -567,14 +567,37 @@ export interface Tree {
   gone?: boolean;
 }
 
+/** Where a task stands on a board of the team, in the words and the colour of that board. */
+export interface Stand {
+  /** Its id. */
+  board: string;
+  /** Missing when it was put there and nowhere in particular. */
+  column?: string;
+  color?: string;
+}
+
+export interface Board {
+  id: string;
+  title: string;
+  url: string;
+}
+
 /** An open issue or a pull request on GitHub, with what lies on the Mac about it. */
 export interface Task {
   kind: "issue" | "pull";
   number: number;
   title: string;
   url: string;
+  /** `owner/name` */
+  repository: string;
+  /** The project here whose folder is a copy of that repository. */
+  projectId?: string;
   labels: string[];
   assignees: string[];
+  /** It is on the person: assigned to them, or a pull request that they have opened. */
+  mine?: boolean;
+  /** Their review is asked for. */
+  asked?: boolean;
   updatedAt: string;
   draft?: boolean;
   /** In the words of GitHub. */
@@ -584,6 +607,7 @@ export interface Task {
   branch?: string;
   /** Numbers of the pull requests of this issue, or of the issues of this pull request. */
   with: number[];
+  stands: Stand[];
   /** Paths of working copies. */
   trees: string[];
   /** Ids. */
@@ -592,9 +616,18 @@ export interface Task {
 }
 
 export interface Tasks {
+  /** When they have come. */
   at: string;
-  /** Why there are none, or not all of them. */
+  /** Why there are none, or none that are newer. */
   problem?: string;
+  /** The person can do something about it: `gh` is not there, not signed in, or may not read boards. */
+  lacks?: "program" | "login" | "boards";
+  /** The command that helps, for a terminal. */
+  repair?: string;
+  /** Who the person is there. */
+  me?: string;
+  /** Those that the tasks stand on. */
+  boards: Board[];
   tasks: Task[];
 }
 

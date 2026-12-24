@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { fromAbove, someDigest } from "../mock/from-above.ts";
+import { fromAbove, inTeam, someDigest } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { addLine, block, linesOf, overview, seeOverview, wordsOf } from "./overview-steps.ts";
@@ -74,10 +74,32 @@ export const abovePlaces = (): Place[] => [
   { name: "the queue of the board", path: "/board?column=queue&project=gorynych" },
   {
     name: "what the board is narrowed by",
-    path: "/board?tasks=off&project=gorynych&account=antigravity%2Fown&q=limits",
+    path: "/board?project=gorynych&account=antigravity%2Fown&q=limits",
     part: "[role=menu], [role=dialog]",
     act: openFilters,
   },
   { name: "limits over a week", path: "/accounts" },
   { name: "limits over a month", path: "/accounts?days=30" },
+  { name: "the tasks of the person on the board", path: "/board?column=queue", before: inTeam },
+  { name: "the page of a project in a team", path: "/project/gorynych" },
+  {
+    name: "the tasks of everybody on the board, by project",
+    path: "/board?column=queue&by=project",
+    before(core) {
+      core.state.settings = { ...core.state.settings, tasksOf: "all" };
+    },
+  },
+  {
+    name: "a board without the right to read those of the team",
+    path: "/board?column=queue",
+    before(core) {
+      core.state.settings = { ...core.state.settings, tasksOf: "mine" };
+      core.above.mine = {
+        ...core.above.mine!,
+        problem: word("Статусы не видны: у программы gh нет права читать доски", "The statuses are hidden: the program gh may not read boards"),
+        lacks: "boards",
+        repair: "gh auth refresh --scopes read:project",
+      };
+    },
+  },
 ];

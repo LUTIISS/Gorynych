@@ -1,4 +1,4 @@
-import type { Digest, Item, Note, Spent, Task, Tree } from "../../src/api/types.ts";
+import type { Board, Digest, Item, Note, Spent, Stand, Task, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { earlier } from "./world.ts";
@@ -85,10 +85,13 @@ const task = (kind: Task["kind"], number: number, title: string, more: Partial<T
   number,
   title,
   url: `https://github.com/example/gorynych/${kind === "issue" ? "issues" : "pull"}/${number}`,
+  repository: "example/gorynych",
+  projectId: "gorynych",
   labels: [],
   assignees: [],
   updatedAt: earlier(DAY),
   with: [],
+  stands: [],
   trees: [],
   chats: [],
   notes: [],
@@ -138,6 +141,59 @@ export const someTasks = (): Task[] => [
   task("issue", 12, word("Собрать тексты для первой страницы", "Collect the texts for the home page"), { notes: [call()], updatedAt: earlier(6 * DAY) }),
   task("issue", 9, word("Экспорт переписки в Markdown", "Export a conversation to Markdown"), { labels: [word("идея", "idea")], updatedAt: earlier(11 * DAY) }),
 ];
+
+const RELEASE = "PVT_release";
+const STUDIO = "PVT_studio";
+const boards = (): Board[] => [
+  { id: RELEASE, title: word("Выпуск 0.3", "Release 0.3"), url: "https://github.com/orgs/example/projects/3" },
+  { id: STUDIO, title: word("Сайт студии", "Studio site"), url: "https://github.com/orgs/studio/projects/1" },
+];
+const at = (column: string, color: string, board = RELEASE): Stand[] => [{ board, column, color }];
+
+/** The same work in a team: whose each task is, and where it stands on the board of the team. The person is `me` there. */
+export function teamTasks(): Task[] {
+  const given: Record<number, Partial<Task>> = {
+    31: { mine: true, stands: at("In review", "purple") },
+    29: { assignees: ["masha"] },
+    27: { assignees: ["masha"], stands: at("In progress", "yellow") },
+    18: { mine: true, assignees: ["me"], stands: at("In review", "purple") },
+    24: { mine: true, assignees: ["me", "masha"], stands: at("In progress", "yellow") },
+    22: { mine: true, assignees: ["me"], stands: at("Ready", "blue") },
+    12: { assignees: ["masha"], stands: at("Backlog", "gray") },
+  };
+  const review = task("pull", 33, word("Сводка умеет сворачиваться", "The overview can be folded"), {
+    asked: true,
+    assignees: ["masha"],
+    branch: "overview-fold",
+    review: "REVIEW_REQUIRED",
+    checks: "good",
+    stands: at("In review", "purple"),
+    updatedAt: earlier(HOUR),
+  });
+  return [review, ...someTasks().map((one) => ({ ...one, ...given[one.number] }))];
+}
+
+/** A repository that no project here is a copy of. */
+const elsewhere = (): Task => ({
+  ...task("issue", 5, word("Заголовок на первом экране", "The headline on the first screen"), {
+    mine: true,
+    assignees: ["me"],
+    stands: at(word("В работе", "Doing"), "orange", STUDIO),
+    updatedAt: earlier(5 * DAY),
+  }),
+  url: "https://github.com/studio/landing/issues/5",
+  repository: "studio/landing",
+  projectId: undefined,
+});
+
+/** A team that keeps its tasks on a board of GitHub, seen by one of them. */
+export function inTeam(core: MockCore) {
+  fromAbove(core);
+  const [release] = boards();
+  core.above.tasks.gorynych = { at: earlier(MINUTE), me: "me", boards: [release!], tasks: teamTasks() };
+  const mine = teamTasks().filter((one) => one.mine || one.asked);
+  core.above.mine = { at: earlier(MINUTE), me: "me", boards: boards(), tasks: [...mine, elsewhere()] };
+}
 
 export const someNotes = (): Note[] => [
   {
@@ -210,7 +266,7 @@ export function fromAbove(core: MockCore) {
   const { above } = core;
   above.put("gorynych", someDigest());
   above.trees.gorynych = someTrees();
-  above.tasks.gorynych = { at: earlier(MINUTE), tasks: someTasks() };
+  above.tasks.gorynych = { at: earlier(MINUTE), me: "me", boards: [], tasks: someTasks() };
   above.notes.gorynych = someNotes();
   above.spent = [...someSpent("claude/own", 71, 42), ...someSpent(word("claude/Работа", "claude/Work"), 93, 81), ...someSpent("codex/own", 34, 12)];
   core.state.projects.find(({ id }) => id === "gorynych")!.sources = ["/Users/me/Notes"];

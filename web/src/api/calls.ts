@@ -210,6 +210,9 @@ export const removeTree = (projectId: string, path: string) =>
 export const readTasks = (projectId: string, anew: boolean) =>
   request<Tasks>("GET", `${about(projectId, "tasks")}${anew ? "?anew=true" : ""}`, { timeout: LONG });
 
+/** Everything that is on the person, wherever it lies. The Mac keeps it for a minute. */
+export const readMyTasks = (anew: boolean) => request<Tasks>("GET", `/api/tasks${anew ? "?anew=true" : ""}`, { timeout: LONG });
+
 export const readNotes = (projectId: string, words = "", signal?: AbortSignal) =>
   request<Note[]>("GET", `${about(projectId, "notes")}${words ? `?q=${id(words)}` : ""}`, { timeout: LONG, signal });
 

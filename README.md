@@ -70,8 +70,12 @@ answered at the end of [gorynych.dev](https://gorynych.dev/en/).
 The panel beside a chat, and a window of its own, says what has happened, how far the plan is, what comes next and what
 must not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`,
 `TODO.md`) and folders with context: calls, plans and notes, for example a vault of Obsidian. The board shows every chat
-in the column where it is by itself. The page of a project has the issues and pull requests of GitHub (over `gh`), the
+in the column where it is by itself, and in the queue the tasks of GitHub that are on you, from all repositories, with the
+status they have on the board of your team. The page of a project has the issues and pull requests of its repository, the
 working copies and the notes, brought together by numbers and names.
+
+The tasks come through `gh`, the program of GitHub, and it keeps the sign-in: `brew install gh`, then
+`gh auth login --scopes read:project`. The last word lets it read boards.
 
 ## Files that agents write about
 

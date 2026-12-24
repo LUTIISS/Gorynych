@@ -18,6 +18,7 @@ pub mod digest;
 mod drawer;
 mod ear;
 mod files;
+mod github;
 mod ground;
 pub mod habits;
 mod kinds;

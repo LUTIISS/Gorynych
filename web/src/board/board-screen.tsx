@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 import { Link } from "wouter";
-import type { Chat } from "@/api/types";
+import type { Chat, Task } from "@/api/types";
 import { FilterBar, FilterButton, FilterChips, type FilterGroup, pickAccount, pickProject } from "@/components/filters";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ import { titleOf } from "@/state/chat-actions";
 import { data, useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
+import { AboutTasks, pickTasks } from "./about-tasks";
 import { ChatCard, TaskCard, taskId } from "./card";
 import {
   type BoardFilters,
@@ -39,19 +40,17 @@ import {
   columns,
   sizeOf,
   type Stage,
-  type TaskCard as Task,
 } from "./columns";
 import { KeptScroll } from "./kept-scroll";
 import { actionsFor, byKeys, focusCard, neighbourOf } from "./keys";
 import { moveTo } from "./move";
 import { PhoneColumns } from "./phone-columns";
-import { useBoardTasks } from "./use-board-tasks";
+import { type BoardTasks, useBoardTasks } from "./use-board-tasks";
 import { type Held, useHold } from "./use-hold";
 
 /** All chats by what goes on in them. */
 export function BoardScreen() {
   const ready = useData((data) => data.ready);
-  const isEmpty = useData((data) => data.chats.length === 0);
   const wide = useMedia(WIDE);
   const spacious = useMedia(SPACIOUS);
   const { get, set } = useAddress();
@@ -60,29 +59,21 @@ export function BoardScreen() {
   const projectId = get("project");
   const accountId = get("account");
   const filters = useMemo<BoardFilters>(() => ({ words, projectId, accountId }), [words, projectId, accountId]);
-  const showsTasks = get("tasks") !== "off";
   const byProject = wide && get("by") === "project";
   const projects = useData((data) => data.projects);
   const accounts = useData((data) => data.accounts);
   const chats = useData((data) => data.chats);
+  const tasks = useBoardTasks(projects, chats, projectId);
+  const isEmpty = chats.length === 0 && tasks.cards.length === 0;
   const groups: FilterGroup[] = [
     {
       label: text.board.show,
-      options: [
-        {
-          id: "tasks",
-          label: text.board.tasks,
-          on: showsTasks,
-          press: () => set({ tasks: showsTasks ? "off" : undefined }),
-          // They are there by themselves, so it is said when they are not.
-          chip: showsTasks ? undefined : text.board.noTasks,
-        },
-        // A phone shows one column at a time, and no rows in it.
-        ...(wide
-          ? [{ id: "by", label: text.board.byProject, on: byProject, press: () => set({ by: byProject ? undefined : "project" }) }]
-          : []),
-      ],
+      // A phone shows one column at a time, and no rows in it.
+      options: wide
+        ? [{ id: "by", label: text.board.byProject, on: byProject, press: () => set({ by: byProject ? undefined : "project" }) }]
+        : [],
     },
+    pickTasks(tasks),
     pickAccount(accounts, accountId, (account) => set({ account })),
     pickProject(lately(projects, chats), projectId, (project) => set({ project })),
   ];
@@ -133,7 +124,7 @@ export function BoardScreen() {
           </Message>
         </div>
       ) : (
-        <Board filters={filters} showsTasks={showsTasks} byProject={byProject} wide={wide} />
+        <Board filters={filters} tasks={tasks} byProject={byProject} wide={wide} />
       )}
     </>
   );
@@ -141,18 +132,17 @@ export function BoardScreen() {
 
 interface BoardProps {
   filters: BoardFilters;
-  showsTasks: boolean;
+  tasks: BoardTasks;
   byProject: boolean;
   wide: boolean;
 }
 
 const stages: readonly Stage[] = ["queue", "done"];
 
-function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
+function Board({ filters, tasks, byProject, wide }: BoardProps) {
   const chats = useData((data) => data.chats);
   const projects = useData((data) => data.projects);
-  const { cards: tasks, numbers } = useBoardTasks(projects, chats, filters.projectId, showsTasks);
-  const cards = useMemo(() => cardsOf(chats, tasks, filters), [chats, tasks, filters]);
+  const cards = useMemo(() => cardsOf(chats, tasks.cards, filters), [chats, tasks.cards, filters]);
   const now = useNow();
   const begin = useBeginChat();
   const view = useRef<HTMLDivElement>(null);
@@ -162,8 +152,7 @@ function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
   const nameOf = (id: string) => projects.find((project) => project.id === id)?.name ?? text.chats.noProject;
 
   const cardAt = (id: string): Held | undefined => {
-    const task = cards.tasks.find((card) => taskId(card) === id);
-    if (task) return { id, from: "queue", targets: ["work"] };
+    if (cards.tasks.some((task) => taskId(task) === id)) return { id, from: "queue", targets: ["work"] };
     const from = columns.find((column) => cards.chats[column].some((chat) => chat.id === id));
     const chat = from && cards.chats[from].find((one) => one.id === id);
     if (!chat) return undefined;
@@ -171,14 +160,13 @@ function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
   };
   const titleAt = (id: string) => {
     const chat = data.get().chats.find((one) => one.id === id);
-    return chat ? titleOf(chat) : (cards.tasks.find((card) => taskId(card) === id)?.task.title ?? "");
+    return chat ? titleOf(chat) : (cards.tasks.find((task) => taskId(task) === id)?.title ?? "");
   };
   const drop = ({ id, from, targets, over }: Held) => {
     if (over === undefined || over === from) return;
-    const task = cards.tasks.find((card) => taskId(card) === id);
+    const task = cards.tasks.find((one) => taskId(one) === id);
     if (task) {
-      if (over !== "work") return;
-      begin({ projectId: task.projectId, words: takeWords(task.task), folder: task.task.trees[0] });
+      if (over === "work") begin({ projectId: task.projectId, words: takeWords(task), folder: task.trees[0] });
       return;
     }
     const chat = cards.chats[from].find((one) => one.id === id);
@@ -247,17 +235,23 @@ function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
       tasks={column === "queue" ? of.tasks : NO_TASKS}
       most={most}
       nameOf={isMixed ? nameOf : undefined}
-      numbers={numbers}
+      about={tasks.about}
+      isAmongAll={tasks.whose === "all"}
+      me={tasks.said?.me}
       now={now}
       stop={stopAt}
       held={held?.id}
       onPress={onPress}
       moves={moves}
+      // In rows it stands once, under all of them.
+      foot={column === "queue" && !byProject ? <AboutTasks tasks={tasks} /> : null}
     />
   );
   const isMixed = !filters.projectId;
   const ids = lately(projects, chats).map(({ id }) => id);
   const lost = [...new Set(chats.map((chat) => chat.projectId))].filter((id) => !ids.includes(id));
+  // Tasks from a repository that no project here is a copy of.
+  const elsewhere = [...new Set(cards.tasks.filter(({ projectId }) => !projectId).map(({ repository }) => repository))];
 
   return (
     <div
@@ -282,7 +276,7 @@ function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
       ) : byProject ? (
         <Rows view={view} held={held} cards={cards}>
           {[...ids, ...lost]
-            .map((id) => ({ id, of: cardsOf(chats, tasks, { ...filters, projectId: id }) }))
+            .map((id) => ({ id, of: cardsOf(chats, tasks.cards, { ...filters, projectId: id }) }))
             .filter(({ id, of }) => (!filters.projectId || id === filters.projectId) && countOf(of) > 0)
             .map(({ id, of }) => (
               <section key={id} aria-label={nameOf(id)}>
@@ -308,6 +302,17 @@ function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
                 </div>
               </section>
             ))}
+          {elsewhere.map((repository) => (
+            <section key={repository} aria-label={repository}>
+              <h2 className="sticky start-0 w-fit px-1 pt-4 pb-1.5 text-small font-medium">{repository}</h2>
+              <div className={grid}>
+                <div data-column="queue" className={cn("min-w-0 rounded-xl p-1.5", tint("queue", held))}>
+                  {draw({ ...cards, tasks: cards.tasks.filter((task) => isIn(task, repository)), chats: NO_CHATS }, "queue", FEW, false)}
+                </div>
+              </div>
+            </section>
+          ))}
+          <AboutTasks tasks={tasks} />
         </Rows>
       ) : (
         <div ref={view} className="quiet-scrollbar min-h-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain">
@@ -330,7 +335,10 @@ function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
   );
 }
 
+const isIn = (task: Task, repository: string) => !task.projectId && task.repository === repository;
+
 const NO_TASKS: Task[] = [];
+const NO_CHATS: Cards["chats"] = { queue: [], work: [], needs: [], review: [], done: [] };
 const ALL = Number.POSITIVE_INFINITY;
 /** In a row of a project, before the rest is asked for. */
 const FEW = 4;
@@ -390,15 +398,22 @@ interface CardListProps {
   most: number;
   /** The names of projects, where cards of several stand together. */
   nameOf?: (projectId: string) => string;
-  numbers: Map<string, number[]>;
+  /** The tasks that a chat is about, by chat. */
+  about: Map<string, Task[]>;
+  /** The tasks of everybody are here. */
+  isAmongAll: boolean;
+  me: string | undefined;
   now: number;
   stop: string | undefined;
   held: string | undefined;
   onPress(event: PointerEvent<HTMLElement>, id: string): void;
   moves(chat: Chat, column: Column): MenuGroups[number];
+  /** Under the last card. */
+  foot: ReactNode;
 }
 
-function CardList({ column, chats, tasks, most, nameOf, numbers, now, stop, held, onPress, moves }: CardListProps) {
+function CardList(props: CardListProps) {
+  const { column, chats, tasks, most, nameOf, about, isAmongAll, me, now, stop, held, onPress, moves, foot } = props;
   const [showsAll, setShowsAll] = useState(false);
   const size = chats.length + tasks.length;
   const isShort = !showsAll && size > most + 1;
@@ -406,7 +421,10 @@ function CardList({ column, chats, tasks, most, nameOf, numbers, now, stop, held
   const others = isShort ? tasks.slice(0, Math.max(0, most - chats.length)) : tasks;
   if (size === 0) {
     return nameOf || most === ALL ? (
-      <p className="px-1.5 py-1 text-small text-muted-foreground">{text.board.none[column]}</p>
+      <>
+        <p className="px-1.5 py-1 text-small text-muted-foreground">{text.board.none[column]}</p>
+        {foot}
+      </>
     ) : null;
   }
   return (
@@ -419,22 +437,24 @@ function CardList({ column, chats, tasks, most, nameOf, numbers, now, stop, held
             column={column}
             now={now}
             project={nameOf?.(chat.projectId)}
-            numbers={numbers.get(chat.id)}
+            about={about.get(chat.id)}
             isStop={stop === chat.id}
             isHeld={held === chat.id}
             onPress={onPress}
             moves={moves}
           />
         ))}
-        {others.map((card) => {
-          const id = taskId(card);
+        {others.map((task) => {
+          const id = taskId(task);
           return (
             <TaskCard
               key={id}
-              card={card}
+              task={task}
               column={column}
               now={now}
-              project={nameOf?.(card.projectId)}
+              project={task.projectId && nameOf?.(task.projectId)}
+              isAmongAll={isAmongAll}
+              me={me}
               isStop={stop === id}
               isHeld={held === id}
               onPress={onPress}
@@ -453,6 +473,7 @@ function CardList({ column, chats, tasks, most, nameOf, numbers, now, stop, held
           {showsAll ? text.overview.less : text.board.more(size - most)}
         </Button>
       ) : null}
+      {foot}
     </>
   );
 }

@@ -6,6 +6,7 @@ import { plural } from "@/lib/plural";
 import type { Order } from "@/library/find";
 import type { BlockId } from "@/overview/arrangement";
 import type { TaskState } from "@/project/tasks";
+import type { Whose } from "@/project/whose";
 import type { Palette, TextSize, Theme } from "@/state/look";
 
 /**
@@ -635,6 +636,7 @@ const text = {
     number: (n: number) => `#${n}`,
     kinds: { issue: "Задача", pull: "Пул-реквест" } satisfies Record<Task["kind"], string>,
     states: {
+      asked: "Ждёт твоего ревью",
       failing: "Проверки не прошли",
       changes: "Просят правки",
       ready: "Можно вливать",
@@ -653,10 +655,22 @@ const text = {
     closes: (numbers: string) => `закрывает ${numbers}`,
     hasPull: (numbers: string) => `в работе: ${numbers}`,
     belongs: "Что с ней связано",
-    asOf: (ago: string) => `GitHub, ${ago}`,
+    /** `me` is the account there: some people have several, and `gh` sees only what one of them sees. */
+    asOf: (ago: string, me?: string) => (me ? `GitHub, ${me}, ${ago}` : `GitHub, ${ago}`),
     askAgain: "Спросить GitHub ещё раз",
     onGitHub: "Открыть на GitHub",
     none: "Открытых задач нет.",
+    noneOfMine: "На тебе задач нет.",
+    showAll: "Показать все",
+    /** Under the word that boards may not be read. */
+    forgetIt: "Не напоминать",
+    /** Among the tasks of everybody. */
+    you: "ты",
+    /** Before the names, for those who listen. */
+    isOn: "На ком:",
+    stand: "Статус:",
+    whose: "Чьи задачи",
+    some: (whose: string, n: number) => `${whose}, ${n}`,
     failed: (problem: string) => `Задачи не пришли. ${problem}`,
     actions: (n: number) => `Действия с задачей ${n}`,
   },
@@ -781,8 +795,13 @@ const text = {
     /** Over what the board shows and how. */
     show: "Показывать",
     byProject: "По проектам",
+    /** Over the choice whose tasks are shown. */
     tasks: "Задачи GitHub",
+    whose: { mine: "Мои", all: "Все", none: "Не показывать" } satisfies Record<Whose | "none", string>,
+    /** What is chosen, when it is not what the board begins with. */
+    allTasks: "Задачи всех",
     noTasks: "Без задач GitHub",
+    asking: "Спрашиваю GitHub о задачах",
     find: "Чат или задача",
     more: (n: number) => `Ещё ${n}`,
     /** For those who listen, while a card is carried with the keyboard. */

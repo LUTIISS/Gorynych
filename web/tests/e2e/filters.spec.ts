@@ -22,7 +22,7 @@ const LONG = "Weekly design presentations for the northern region";
 const pages = (): { name: string; path: string; chosen: string }[] => [
   { name: "skills", path: "/skills", chosen: "?kind=apart&program=antigravity&of=gorynych" },
   { name: "chats", path: "/chats", chosen: "?state=needs&account=antigravity%2Fown&project=gorynych&q=limits" },
-  { name: "the board", path: "/board", chosen: "?tasks=off&by=project&account=antigravity%2Fown&project=gorynych&q=limits" },
+  { name: "the board", path: "/board", chosen: "?by=project&account=antigravity%2Fown&project=gorynych&q=limits" },
   { name: "conversations", path: "/sessions", chosen: "?program=antigravity&project=gorynych" },
 ];
 
@@ -174,7 +174,8 @@ for (const language of ["ru", "en"] as const) {
       core.state.projects.find(({ id }) => id === "gorynych")!.name = LONG;
       const failures: string[] = [];
       for (const text of ["small", "large"]) {
-        core.state.settings = { text };
+        // Whose tasks the board shows is kept on the Mac, and here it is not what it begins with.
+        core.state.settings = { text, boardTasks: false };
         for (const { name, path, chosen } of pages()) {
           for (const [state, address] of [["nothing chosen", path], ["all chosen", path + chosen]] as const) {
             await page.setViewportSize({ width: 1440, height: 900 });

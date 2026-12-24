@@ -114,6 +114,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/tasks", get(tasks))
         .route("/projects/{id}/replies", get(first_replies))
         .route("/replies", get(learned).patch(change_learned))
+        .route("/tasks", get(my_tasks))
         .route("/projects/{id}/digest", get(digest).post(make_digest).patch(change_digest))
         .route("/limits", get(spent))
         .route("/roles", post(add_role))
@@ -456,6 +457,10 @@ struct Anew {
 
 async fn tasks(State(server): Shared, Path(id): Path<String>, Query(how): Query<Anew>) -> Answer<Tasks> {
     Ok(Json(server.core.tasks(&id, how.anew).await?))
+}
+
+async fn my_tasks(State(server): Shared, Query(how): Query<Anew>) -> Answer<Tasks> {
+    Ok(Json(server.core.my_tasks(how.anew).await?))
 }
 
 async fn digest(State(server): Shared, Path(id): Path<String>) -> Answer<Digest> {

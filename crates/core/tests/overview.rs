@@ -24,13 +24,6 @@ impl Desk {
         git(&self.folder, &["commit", "-q", "-m", "Первый шаг"]);
     }
 
-    /// Answers of the program `gh`, which pretends.
-    fn github(&self, issues: &str, pulls: &str) {
-        std::fs::create_dir_all(self.folder.join(".gh")).unwrap();
-        std::fs::write(self.folder.join(".gh/issue.json"), issues).unwrap();
-        std::fs::write(self.folder.join(".gh/pr.json"), pulls).unwrap();
-    }
-
     fn vault(&self) -> String {
         let vault = self.folder.with_file_name("Хранилище");
         std::fs::create_dir_all(vault.join("Созвоны")).unwrap();
@@ -91,33 +84,6 @@ async fn agents_work_in_a_copy_of_the_project_and_it_goes_when_it_is_clean() {
     );
     desk.core.drop_tree(&desk.project, &tree.path).await.unwrap();
     assert!(!Path::new(&tree.path).exists() && desk.folder.join("a.txt").exists());
-}
-
-#[test(flavor = "multi_thread")]
-async fn a_task_brings_its_branch_its_chat_and_its_calls() {
-    let desk = Desk::new().await;
-    let without = desk.core.tasks(&desk.project, false).await.unwrap();
-    assert!(without.tasks.is_empty() && without.problem.unwrap().contains("нет репозитория на GitHub"));
-    desk.repository();
-    desk.github(
-        r#"[{"number":12,"title":"Обмен контактами участников","url":"https://github.com/a/b/issues/12","labels":[{"name":"ui"}],"assignees":[],"updatedAt":"2026-12-23T10:00:00Z","closedByPullRequestsReferences":[{"number":41}]},
-            {"number":7,"title":"Новый логотип","url":"https://github.com/a/b/issues/7","labels":[],"assignees":[],"updatedAt":"2026-12-20T10:00:00Z"}]"#,
-        r#"[{"number":41,"title":"Контакты через QR","url":"https://github.com/a/b/pull/41","headRefName":"contacts","isDraft":false,"reviewDecision":"APPROVED","updatedAt":"2026-12-23T11:00:00Z","statusCheckRollup":[{"conclusion":"SUCCESS"}],"closingIssuesReferences":[{"number":12}]}]"#,
-    );
-    desk.core.set_sources(&desk.project, &[desk.vault()]).unwrap();
-    let by_number = desk.core.add_tree(&desk.project, "12-contacts").await.unwrap();
-    let by_name = desk.core.add_tree(&desk.project, "contacts").await.unwrap();
-    let chat = desk.core.create_chat(&desk.project, &[member("claude/own")], Some("Возьми #12 и сделай")).unwrap();
-    desk.core.create_chat(&desk.project, &[member("claude/own")], Some("Возьми #123")).unwrap();
-    // Asked a moment ago and without answers then; now it is asked anew.
-    let known = desk.core.tasks(&desk.project, true).await.unwrap();
-    assert_eq!(known.problem, None);
-    let [contacts, logo, pull] = known.tasks.as_slice() else { panic!("{known:?}") };
-    assert_eq!((&contacts.trees, &contacts.with), (&vec![by_number.path], &vec![41]));
-    assert_eq!(contacts.chats, [chat.id]);
-    assert_eq!(contacts.notes.iter().map(|note| note.name.as_str()).collect::<Vec<_>>(), ["2026-12-22 Команда"]);
-    assert_eq!(logo.notes.iter().map(|note| note.name.as_str()).collect::<Vec<_>>(), ["Идеи"], "by its number");
-    assert_eq!((pull.trees.as_slice(), pull.review.as_deref()), (&[by_name.path][..], Some("APPROVED")));
 }
 
 #[test(flavor = "multi_thread")]

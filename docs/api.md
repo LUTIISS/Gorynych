@@ -64,7 +64,8 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/projects/:id/skills` | `Skill[]`, see "Working together" |
 | `GET /api/projects/:id/digest` | `Digest`, see "A project from above" |
 | `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
-| `GET /api/projects/:id/tasks?anew=true` | `Tasks` |
+| `GET /api/projects/:id/tasks?anew=true` | `Tasks`: all that are open in its repository |
+| `GET /api/tasks?anew=true` | `Tasks`: those that are on the person, from every repository |
 | `GET /api/projects/:id/notes?q=WORDS` | `Note[]`, up to 40 |
 | `GET /api/limits?days=7` | `Spent[]` |
 | `GET /api/devices` | `Device[]` |
@@ -407,11 +408,28 @@ comes into view and every five minutes while it is seen. What the person has wri
 work in one: `folder` in `POST /api/chats`, `Chat.folder` afterwards. A new one is made beside the project, in
 `<project>-trees`. One with changes that are in no commit is not removed.
 
-**Tasks** are `{ at, problem?, tasks: Task[] }` from the program `gh` of the Mac: open issues and pull requests with `kind: "issue" |
-"pull"`, `number`, `title`, `url`, `labels`, `assignees`, `updatedAt`, `draft?`, `review?`, `checks?: "good" | "bad" | "going"`, `branch?`,
-`with` (pull requests of an issue and the other way round), and what lies on the Mac about them: `trees` (paths), `chats` (ids),
-`notes` (`{ path, name }`). A branch belongs by its number or name, a chat and a note by `#12` or the address, a note also by rare
-words of the title, so that is a proposal. Nothing is changed on GitHub. Kept for three minutes, `anew=true` asks again.
+**Tasks** are `{ at, me?, boards: Board[], tasks: Task[], problem?, lacks?, repair? }` from the program `gh` of the Mac, which keeps the
+login (`crates/core/src/github.rs`): open issues and pull requests with `kind: "issue" | "pull"`, `number`, `title`, `url`, `repository`
+(`owner/name`), `projectId?` (the project here whose folder is a copy of it), `labels`, `assignees`, `updatedAt`, `draft?`, `review?`,
+`checks?: "good" | "bad" | "going"`, `branch?`, `with` (pull requests of an issue and the other way round), and what lies on the Mac
+about them: `trees` (paths), `chats` (ids), `notes` (`{ path, name }`). A branch belongs by its number or name, a note by `#12`, the
+address or rare words of the title, a chat by `#12` within its project and by the address anywhere, so that is a proposal. Nothing is
+changed on GitHub.
+
+- `mine`: assigned to the person, or a pull request that they have opened. `asked`: their review is asked for. `me` is who they are
+  there. `GET /api/tasks` has just these, wherever they lie, with one question for all of them.
+- `stands` is where a task stands on the boards of the team, `{ board, column?, color? }[]`: the id of the board, the name of the
+  column in the words of the team (the field "Status" of a project on GitHub) and its colour, `gray`, `blue`, `green`, `yellow`,
+  `orange`, `red`, `pink` or `purple`. `boards` are `{ id, title, url }`.
+- `problem` says why there are none, or none that are newer: the last ones stay, `at` is when they came. `lacks` is what the person
+  can do something about: `"program"` (there is no `gh`), `"login"`, or `"boards"`: `gh` may not read boards, so the tasks have come
+  without `stands`. `repair` is the command that helps. Whoever has no project from GitHub is not told that something is missing.
+
+GitHub is not asked more often than once a minute about the tasks of the person and once in three minutes about a project, `anew=true`
+asks at once. When little is left of the limit that the agents of the person live on as well, it is once in a quarter of an hour.
+
+Whose tasks the person wants to see is kept in the settings: `tasksOf` is `"mine"` or `"all"`, without it their own ones wherever there
+are any. `boardTasks: false` keeps all of them off the board.
 
 **Folders with context** lie beside a project: calls, plans, notes, for example a vault of Obsidian. `Project.sources` belong to one
 project, `State.sources` to all of them, except for those in its `Project.unwanted`. An agent is told once where they are, how many notes

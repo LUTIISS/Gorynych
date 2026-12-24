@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Chat, Member, Task } from "@/api/types";
-import { canMove, cardsOf, columnOf, numbersOf, type Stage, stageOf, stageWords, untaken } from "./columns";
+import { aboutOf, canMove, cardsOf, columnOf, type Stage, stageOf, stageWords, untaken, withoutChat } from "./columns";
 
 const member = (id: string, more: Partial<Member> = {}): Member => ({
   id,
@@ -37,10 +37,13 @@ const issue = (number: number, more: Partial<Task> = {}): Task => ({
   number,
   title: `Задача ${number}`,
   url: `https://github.com/example/site/issues/${number}`,
+  repository: "example/site",
+  projectId: "site",
   labels: [],
   assignees: [],
   updatedAt: T,
   with: [],
+  stands: [],
   trees: [],
   chats: [],
   notes: [],
@@ -131,26 +134,51 @@ describe("the cards of the board", () => {
     expect(idsIn(list, { accountId: "codex/own" }).done).toEqual(["codex"]);
   });
 
-  it("have tasks that nobody has begun, also found by their number and their labels", () => {
-    const tasks = untaken("site", [
+  const numbersOf = (tasks: Task[] | undefined) => tasks?.map(({ number }) => number);
+
+  it("have tasks that nobody has begun, also found by their number, their labels, their status and where they are from", () => {
+    const tasks = untaken([
       issue(1),
       issue(2, { chats: ["c"] }),
       issue(3, { with: [9] }),
-      issue(4, { labels: ["ошибка"], updatedAt: later }),
+      issue(4, { labels: ["ошибка"], updatedAt: later, stands: [{ board: "b", column: "In review", color: "purple" }] }),
       { ...issue(5), kind: "pull" },
     ]);
-    const numbers = (filters = {}) => cardsOf([], tasks, filters).tasks.map(({ task }) => task.number);
+    const numbers = (filters = {}) => numbersOf(cardsOf([], tasks, filters).tasks);
     expect(numbers()).toEqual([4, 1]);
     expect(numbers({ words: "#1" })).toEqual([1]);
     expect(numbers({ words: "ошибка" })).toEqual([4]);
+    expect(numbers({ words: "in review" })).toEqual([4]);
+    expect(numbers({ words: "example/site" })).toEqual([4, 1]);
     expect(numbers({ projectId: "app" })).toEqual([]);
     expect(numbers({ accountId: "codex/own" })).toEqual([]);
   });
 
-  it("know the numbers of the tasks they are about", () => {
-    const numbers = numbersOf([issue(12, { chats: ["c", "d"] }), issue(31, { chats: ["c"] })]);
-    expect(numbers.get("c")).toEqual([12, 31]);
-    expect(numbers.get("d")).toEqual([12]);
-    expect(numbers.get("e")).toBeUndefined();
+  it("have everything that is on the person and has no chat, and one card for one work", () => {
+    const pull = (number: number, more: Partial<Task> = {}): Task => ({ ...issue(number, more), kind: "pull" });
+    const tasks = withoutChat([
+      issue(1),
+      issue(2, { chats: ["c"] }),
+      issue(3, { with: [9] }),
+      // It closes the issue above, and that one has the place on the board of the team.
+      pull(9, { with: [3] }),
+      // The same numbers in another repository are another work.
+      pull(10, { with: [3], repository: "example/app" }),
+      pull(11),
+      // Somebody waits for a look at it, whatever it closes.
+      pull(12, { with: [1], asked: true }),
+      // Its issue is in a chat already.
+      pull(13, { with: [2] }),
+    ]);
+    expect(numbersOf(tasks)).toEqual([1, 3, 10, 11, 12]);
+  });
+
+  it("know the tasks they are about", () => {
+    const about = aboutOf([issue(12, { chats: ["c", "d"] }), issue(31, { chats: ["c"] })]);
+    expect(numbersOf(about.get("c"))).toEqual([12, 31]);
+    expect(numbersOf(about.get("d"))).toEqual([12]);
+    expect(about.get("e")).toBeUndefined();
+    const pull: Task = { ...issue(41, { chats: ["c"], with: [12] }), kind: "pull" };
+    expect(numbersOf(aboutOf([pull, issue(12, { chats: ["c"] })]).get("c")), "one work").toEqual([12]);
   });
 });

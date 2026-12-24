@@ -2,12 +2,13 @@ import type { Task } from "@/api/types";
 
 /**
  * What a task wants, in one word. "failing", "changes" and "ready" are about a pull request that waits for somebody,
- * "started" is an issue that something on the Mac belongs to already.
+ * "asked" is one that waits for the person, "started" is an issue that something on the Mac belongs to already.
  */
-export type TaskState = "failing" | "changes" | "ready" | "started" | "going" | "review" | "open" | "draft" | "idle";
+export type TaskState = "asked" | "failing" | "changes" | "ready" | "started" | "going" | "review" | "open" | "draft" | "idle";
 
 /** The most urgent first. */
 const byUrgency: readonly TaskState[] = [
+  "asked",
   "failing",
   "changes",
   "ready",
@@ -19,8 +20,9 @@ const byUrgency: readonly TaskState[] = [
   "idle",
 ];
 
-export function stateOf({ kind, draft, review, checks, chats, trees, with: others }: Task): TaskState {
+export function stateOf({ kind, asked, draft, review, checks, chats, trees, with: others }: Task): TaskState {
   if (kind === "issue") return chats.length + trees.length + others.length > 0 ? "started" : "idle";
+  if (asked) return "asked";
   if (draft) return "draft";
   if (checks === "bad") return "failing";
   if (review === "CHANGES_REQUESTED") return "changes";

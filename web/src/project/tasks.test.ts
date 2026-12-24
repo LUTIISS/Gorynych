@@ -7,10 +7,12 @@ const task = (number: number, more: Partial<Task> = {}): Task => ({
   number,
   title: `Задача ${number}`,
   url: `https://github.com/example/site/pull/${number}`,
+  repository: "example/site",
   labels: [],
   assignees: [],
   updatedAt: "2026-12-20T10:00:00Z",
   with: [],
+  stands: [],
   trees: [],
   chats: [],
   notes: [],
@@ -30,6 +32,11 @@ describe("what a task wants", () => {
     expect(stateOf(task(1, { checks: "good" }))).toBe("ready");
     expect(stateOf(task(1, { checks: "good", review: "REVIEW_REQUIRED" }))).toBe("review");
     expect(stateOf(task(1))).toBe("open");
+  });
+
+  it("waits for the person before all others when their review is asked for", () => {
+    expect(stateOf(task(1, { asked: true, checks: "bad" }))).toBe("asked");
+    expect(byWorth([task(2, { checks: "bad" }), task(1, { asked: true })]).map(({ number }) => number)).toEqual([1, 2]);
   });
 
   it("is nothing yet while it is a draft, whatever the checks say", () => {

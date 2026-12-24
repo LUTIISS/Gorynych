@@ -1,22 +1,32 @@
-//! Tasks of a project on GitHub, as the program `gh` of this Mac sees them, and what belongs to each: branches with
-//! working copies, chats, notes and calls. Nothing is changed there, and what is found together is only a proposal.
+//! Tasks of the person and of a project, and what belongs to each: branches with working copies, chats, notes and calls.
+//! They come from GitHub (`github.rs`). Nothing is changed there, and what is found together is only a proposal.
 
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::Result;
 use serde::Serialize;
-use serde_json::Value;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
 use crate::core::Core;
+use crate::github::{self, Refused, Reply, Repository};
 use crate::notes::{self, Note};
-use crate::program;
+use crate::store::now;
 use crate::trees::{Tree, trees_of};
-use crate::{say, word};
+use crate::word;
 
-const PATIENCE: Duration = Duration::from_secs(30);
-const FRESH: Duration = Duration::from_secs(3 * 60);
+/// So long nobody asks again, unless somebody presses for it.
+const MINE_FRESH: Duration = Duration::from_secs(60);
+const PROJECT_FRESH: Duration = Duration::from_secs(3 * 60);
+const AFTER_TROUBLE: Duration = Duration::from_secs(30);
+/// The agents of the person live on the same limit. When so little of it is left, it is theirs.
+const LITTLE: u64 = 500;
+const SPARING: Duration = Duration::from_secs(15 * 60);
+/// A remote changes about never.
+const PLACE_FRESH: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -39,6 +49,24 @@ pub struct Found {
     pub name: String,
 }
 
+/// Where a task stands on a board of the team, in the words and the colour of that board.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Stand {
+    /// Its id.
+    pub board: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Board {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Task {
@@ -46,8 +74,19 @@ pub struct Task {
     pub number: u64,
     pub title: String,
     pub url: String,
+    /// `owner/name`
+    pub repository: String,
+    /// The project here whose folder is a copy of that repository.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub labels: Vec<String>,
     pub assignees: Vec<String>,
+    /// It is on the person: assigned to them, or a pull request that they have opened.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mine: bool,
+    /// Their review is asked for.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
     pub updated_at: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub draft: bool,
@@ -61,75 +100,59 @@ pub struct Task {
     pub branch: Option<String>,
     /// Numbers of the pull requests that close this issue, or of the issues that this one closes.
     pub with: Vec<u64>,
+    pub stands: Vec<Stand>,
     /// Working copies, by path.
     pub trees: Vec<String>,
     pub chats: Vec<String>,
     pub notes: Vec<Found>,
 }
 
+/// What the person has to do before all of it can come.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lacks {
+    /// `gh` is not on this Mac.
+    Program,
+    Login,
+    /// The right to read boards. The tasks come without it, but nobody knows where they stand.
+    Boards,
+}
+
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tasks {
+    /// When they have come.
     pub at: String,
-    /// Why there are none, in words for the person.
+    /// Why there are none, or none that are newer, in words for the person.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lacks: Option<Lacks>,
+    /// The command that helps, for a terminal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repair: Option<String>,
+    /// Who the person is there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub me: Option<String>,
+    /// Those that the tasks stand on.
+    pub boards: Vec<Board>,
     pub tasks: Vec<Task>,
 }
 
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
-}
+impl Tasks {
+    fn add(&mut self, host: &str, reply: Reply) {
+        if reply.is_blind {
+            self.refuse(github::blind(host));
+        }
+        self.me = self.me.take().or(Some(reply.me));
+        self.boards.extend(reply.boards);
+        self.tasks.extend(reply.tasks);
+    }
 
-fn names(value: &Value, key: &str) -> Vec<String> {
-    value.as_array().into_iter().flatten().map(|one| text(&one[key])).filter(|name| !name.is_empty()).collect()
-}
-
-fn numbers(value: &Value) -> Vec<u64> {
-    value.as_array().into_iter().flatten().filter_map(|one| one["number"].as_u64()).collect()
-}
-
-fn task(kind: Kind, of: &Value) -> Option<Task> {
-    Some(Task {
-        kind,
-        number: of["number"].as_u64()?,
-        title: text(&of["title"]),
-        url: text(&of["url"]),
-        labels: names(&of["labels"], "name"),
-        assignees: names(&of["assignees"], "login"),
-        updated_at: text(&of["updatedAt"]),
-        draft: of["isDraft"] == true,
-        review: Some(text(&of["reviewDecision"])).filter(|said| !said.is_empty()),
-        checks: checks(&of["statusCheckRollup"]),
-        branch: of["headRefName"].as_str().map(str::to_owned),
-        with: numbers(
-            &of[if kind == Kind::Issue { "closedByPullRequestsReferences" } else { "closingIssuesReferences" }],
-        ),
-        trees: Vec::new(),
-        chats: Vec::new(),
-        notes: Vec::new(),
-    })
-}
-
-/// Of many checks the worst counts.
-fn checks(list: &Value) -> Option<Checks> {
-    let list = list.as_array().filter(|list| !list.is_empty())?;
-    let ends: Vec<String> = list
-        .iter()
-        .map(|check| {
-            // Two kinds of checks speak in two ways.
-            let said = [&check["conclusion"], &check["state"], &check["status"]].map(text);
-            said.into_iter().find(|said| !said.is_empty()).unwrap_or_default()
-        })
-        .collect();
-    let any = |words: &[&str]| ends.iter().any(|end| words.contains(&end.as_str()));
-    Some(if any(&["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]) {
-        Checks::Bad
-    } else if any(&["IN_PROGRESS", "QUEUED", "PENDING", "WAITING", "EXPECTED", "REQUESTED", ""]) {
-        Checks::Going
-    } else {
-        Checks::Good
-    })
+    fn refuse(&mut self, refused: Refused) {
+        self.problem = Some(refused.words);
+        (self.lacks, self.repair) = refused.lacks.unzip();
+    }
 }
 
 /// `12-fix-login` and `feature/issue_12`, and not `v2.12`.
@@ -158,69 +181,237 @@ fn belong(task: &mut Task, trees: &[Tree], notes: &[Arc<Note>]) {
         .collect();
 }
 
-async fn ask_github(folder: &Path, what: &str, fields: &str) -> Result<Vec<Value>> {
-    let program = program::find("gh").context(word!(
-        "На этом Mac нет программы gh. Её ставят командой brew install gh",
-        "The program gh is not on this Mac. Install it with brew install gh"
-    ))?;
-    let mut run = program::command(&program);
-    run.args([what, "list", "--state", "open", "--limit", "80", "--json", fields]).current_dir(folder);
-    let said = program::ask(run, PATIENCE).await?;
-    if !said.status.success() {
-        let problem = String::from_utf8_lossy(&said.stderr).into_owned();
-        if problem.contains("gh auth login") {
-            bail!(word!(
-                "Программа gh не вошла в GitHub. Набери в Терминале: gh auth login",
-                "The program gh is not signed in to GitHub. Type in Terminal: gh auth login"
-            ));
-        }
-        if problem.contains("no git remotes") || problem.contains("not a git repository") {
-            bail!(word!("У этого проекта нет репозитория на GitHub", "This project has no repository on GitHub"));
-        }
-        // A repository can live without issues.
-        if problem.contains("has disabled issues") {
-            return Ok(Vec::new());
-        }
-        bail!(say!(
-            "GitHub не ответил: {}",
-            "GitHub did not answer: {}",
-            problem.lines().next().unwrap_or(word!("без причины", "no reason given"))
-        ));
-    }
-    Ok(serde_json::from_slice(&said.stdout).unwrap_or_default())
+/// Which chats name which tasks: by the number within the project of the chat, and by the address anywhere.
+struct Named<'a> {
+    said: &'a [(String, String, String)],
+    numbers: HashMap<(&'a str, u64), BTreeSet<usize>>,
+    addresses: HashMap<&'a str, BTreeSet<usize>>,
 }
 
-/// What was heard the last time, by project.
-pub type Heard = std::collections::HashMap<String, (Instant, Tasks)>;
+impl<'a> Named<'a> {
+    /// Chats, their projects and the words, the lately used first.
+    fn new(said: &'a [(String, String, String)]) -> Self {
+        let mut named = Self { said, numbers: HashMap::new(), addresses: HashMap::new() };
+        for (place, (_, project, words)) in said.iter().enumerate() {
+            for number in numbers_in(words) {
+                named.numbers.entry((project.as_str(), number)).or_default().insert(place);
+            }
+            for address in addresses_in(words) {
+                named.addresses.entry(address).or_default().insert(place);
+            }
+        }
+        named
+    }
+
+    fn about(&self, task: &Task) -> Vec<String> {
+        let by_number = task.project_id.as_deref().and_then(|project| self.numbers.get(&(project, task.number)));
+        let by_address = self.addresses.get(task.url.as_str());
+        let places: BTreeSet<usize> = by_number.into_iter().chain(by_address).flatten().copied().collect();
+        let mut chats: Vec<String> = Vec::new();
+        for place in places {
+            let chat = &self.said[place].0;
+            if !chats.contains(chat) {
+                chats.push(chat.clone());
+            }
+        }
+        chats
+    }
+}
+
+fn digits(text: &str) -> &str {
+    &text[..text.find(|letter: char| !letter.is_ascii_digit()).unwrap_or(text.len())]
+}
+
+/// `#12`
+fn numbers_in(text: &str) -> impl Iterator<Item = u64> {
+    text.match_indices('#').filter_map(|(at, _)| digits(&text[at + 1..]).parse().ok())
+}
+
+/// `https://github.com/owner/name/issues/12`
+fn addresses_in(text: &str) -> impl Iterator<Item = &str> {
+    let places = ["/issues/", "/pull/"].into_iter().flat_map(|sign| text.match_indices(sign));
+    places.filter_map(|(at, sign)| {
+        let number = digits(&text[at + sign.len()..]);
+        let address = &text[text[..at].rfind("https://")?..at + sign.len() + number.len()];
+        (!number.is_empty() && !address.contains(char::is_whitespace)).then_some(address)
+    })
+}
+
+/// What was heard the last time.
+#[derive(Default)]
+pub struct Heard {
+    /// By project, and under an empty name what is on the person.
+    kept: HashMap<String, Arc<tokio::sync::Mutex<Option<Kept>>>>,
+    places: HashMap<String, (Instant, Option<Repository>)>,
+}
+
+struct Kept {
+    came: Instant,
+    fresh: Duration,
+    tasks: Tasks,
+}
 
 impl Core {
-    pub async fn tasks(self: &Arc<Self>, project: &str, anew: bool) -> Result<Tasks> {
-        let folder = self.project_folder(project)?;
-        let known = self.heard_tasks().get(project).filter(|(when, _)| !anew && when.elapsed() < FRESH).cloned();
-        let mut tasks = match known {
-            Some((_, tasks)) => tasks,
-            None => {
-                let issues = "number,title,url,labels,assignees,updatedAt,closedByPullRequestsReferences";
-                let pulls = "number,title,url,labels,assignees,updatedAt,isDraft,reviewDecision,statusCheckRollup,headRefName,closingIssuesReferences";
-                let (issues, pulls) =
-                    tokio::join!(ask_github(&folder, "issue", issues), ask_github(&folder, "pr", pulls));
-                let mut tasks = Tasks { at: crate::store::now(), ..Tasks::default() };
-                for (kind, said) in [(Kind::Issue, issues), (Kind::Pull, pulls)] {
-                    match said {
-                        Ok(list) => tasks.tasks.extend(list.iter().filter_map(|one| task(kind, one))),
-                        Err(problem) => tasks.problem = Some(format!("{problem:#}")),
-                    }
+    /// Everything that is on the person, wherever it lies, with one question.
+    pub async fn my_tasks(self: &Arc<Self>, anew: bool) -> Result<Tasks> {
+        let projects = self.lock().store.projects_by_use()?;
+        let ask = async {
+            let places = self.places(projects, anew).await;
+            let mut hosts: Vec<&str> = Vec::new();
+            for (_, Repository { host, .. }) in &places {
+                if !hosts.contains(&host.as_str()) {
+                    hosts.push(host);
                 }
-                self.heard_tasks().insert(project.to_owned(), (Instant::now(), tasks.clone()));
-                tasks
+            }
+            // Whoever has nothing from GitHub here is not told that something is missing.
+            let is_wanted = !hosts.is_empty();
+            if !is_wanted {
+                hosts.push(github::HOST);
+            }
+            let (mut all, mut left, mut is_limit) = (Tasks::default(), None, false);
+            for host in hosts {
+                let here: Vec<_> = places.iter().filter(|(_, repository)| repository.host == host).collect();
+                let names: Vec<&str> = here.iter().map(|(_, repository)| repository.name.as_str()).collect();
+                match github::mine(host, &self.quiet_folder(), &names).await {
+                    Ok(mut reply) => {
+                        for task in &mut reply.tasks {
+                            let is_there = |name: &Option<String>| name.as_ref() == Some(&task.repository);
+                            task.project_id = reply.names.iter().position(is_there).map(|place| here[place].0.clone());
+                        }
+                        left = left.min(reply.left).or(reply.left);
+                        all.add(host, reply);
+                    }
+                    Err(refused) if is_wanted => {
+                        is_limit |= refused.is_limit;
+                        all.refuse(refused);
+                    }
+                    Err(_) => {}
+                }
+            }
+            (all, left, is_limit)
+        };
+        let tasks = self.heard_or("", anew, MINE_FRESH, ask).await;
+        self.with_belongings(tasks).await
+    }
+
+    /// All that is open in the repository of a project.
+    pub async fn tasks(self: &Arc<Self>, project: &str, anew: bool) -> Result<Tasks> {
+        let folder = self.project_folder(project)?.to_string_lossy().into_owned();
+        let ask = async {
+            let mut all = Tasks::default();
+            let Some((_, repository)) = self.places(vec![(project.to_owned(), folder)], anew).await.pop() else {
+                let words =
+                    word!("У этого проекта нет репозитория на GitHub", "This project has no repository on GitHub");
+                all.problem = Some(words.into());
+                return (all, None, false);
+            };
+            match github::open_in(&repository, &self.quiet_folder()).await {
+                Ok(mut reply) => {
+                    for task in &mut reply.tasks {
+                        task.project_id = Some(project.to_owned());
+                    }
+                    let left = reply.left;
+                    all.add(&repository.host, reply);
+                    (all, left, false)
+                }
+                Err(refused) => {
+                    let is_limit = refused.is_limit;
+                    all.refuse(refused);
+                    (all, None, is_limit)
+                }
             }
         };
-        // What belongs to them changes all the time and lies on this Mac.
-        let trees = trees_of(&folder).await.unwrap_or_default();
-        let notes = self.all_notes(project).await.unwrap_or_default();
+        let tasks = self.heard_or(project, anew, PROJECT_FRESH, ask).await;
+        self.with_belongings(tasks).await
+    }
+
+    /// What is known, or the answer to a new question: `ask` gives it with the points that are left and with whether it was asked
+    /// too often. When GitHub does not answer, what was there before stays, with a word about it.
+    async fn heard_or(
+        &self,
+        of: &str,
+        anew: bool,
+        usual: Duration,
+        ask: impl Future<Output = (Tasks, Option<u64>, bool)> + Send,
+    ) -> Tasks {
+        let place = self.heard_tasks().kept.entry(of.to_owned()).or_default().clone();
+        let now = Instant::now();
+        // Whoever comes while a question is on its way waits for that answer, and does not ask once more.
+        let mut kept = place.lock().await;
+        if let Some(known) = kept.as_ref()
+            && (known.came > now || !anew && known.came.elapsed() < known.fresh)
+        {
+            return known.tasks.clone();
+        }
+        let (mut tasks, left, is_limit) = ask.await;
+        let has_failed = tasks.me.is_none();
+        let fresh = match has_failed {
+            _ if is_limit || left.is_some_and(|left| left < LITTLE) => SPARING,
+            true => AFTER_TROUBLE,
+            false => usual,
+        };
+        match kept.take() {
+            // Whoever has signed out does not want to see them any more.
+            Some(known) if has_failed && tasks.lacks.is_none() && known.tasks.me.is_some() => {
+                tasks = Tasks { problem: tasks.problem, lacks: None, repair: None, ..known.tasks };
+            }
+            _ => tasks.at = self::now(),
+        }
+        *kept = Some(Kept { came: Instant::now(), fresh, tasks: tasks.clone() });
+        tasks
+    }
+
+    /// Those of these projects, ids with folders, that are copies of a repository, in the same order.
+    async fn places(&self, projects: Vec<(String, String)>, anew: bool) -> Vec<(String, Repository)> {
+        let few = Arc::new(Semaphore::new(6));
+        let mut looking = JoinSet::new();
+        let mut found: Vec<(usize, String, Option<Repository>)> = Vec::new();
+        for (place, (project, folder)) in projects.into_iter().enumerate() {
+            let known = self.heard_tasks().places.get(&folder).cloned();
+            if let Some((_, repository)) = known.filter(|(when, _)| !anew && when.elapsed() < PLACE_FRESH) {
+                found.push((place, project, repository));
+                continue;
+            }
+            let few = few.clone();
+            looking.spawn(async move {
+                let _one = few.acquire_owned().await;
+                let repository = github::repository_of(Path::new(&folder)).await;
+                (place, project, folder, repository)
+            });
+        }
+        while let Some(looked) = looking.join_next().await {
+            let Ok((place, project, folder, repository)) = looked else { continue };
+            self.heard_tasks().places.insert(folder, (Instant::now(), repository.clone()));
+            found.push((place, project, repository));
+        }
+        found.sort_by_key(|(place, ..)| *place);
+        found.into_iter().filter_map(|(_, project, repository)| Some((project, repository?))).collect()
+    }
+
+    /// What lies on the Mac about them changes all the time, so it is looked at every time.
+    async fn with_belongings(self: &Arc<Self>, mut tasks: Tasks) -> Result<Tasks> {
+        let projects: BTreeSet<String> = tasks.tasks.iter().filter_map(|task| task.project_id.clone()).collect();
+        let mut looking = JoinSet::new();
+        for project in projects {
+            // It may have been taken off the list a moment ago.
+            let Ok(folder) = self.project_folder(&project) else { continue };
+            let core = self.clone();
+            looking.spawn(async move {
+                let trees = trees_of(&folder).await.unwrap_or_default();
+                let notes = core.all_notes(&project).await.unwrap_or_default();
+                (project, trees, notes)
+            });
+        }
+        while let Some(looked) = looking.join_next().await {
+            let Ok((project, trees, notes)) = looked else { continue };
+            for task in tasks.tasks.iter_mut().filter(|task| task.project_id.as_ref() == Some(&project)) {
+                belong(task, &trees, &notes);
+            }
+        }
+        let said = self.lock().store.words_about_tasks()?;
+        let named = Named::new(&said);
         for task in &mut tasks.tasks {
-            belong(task, &trees, &notes);
-            task.chats = self.lock().store.chats_about(project, task.number, &task.url)?;
+            task.chats = named.about(task);
         }
         Ok(tasks)
     }
@@ -228,38 +419,7 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
-
-    #[test]
-    fn a_task_is_read_as_github_writes_it() {
-        let pull = json!({
-            "number": 41, "title": "Вход по ссылке", "url": "https://github.com/a/b/pull/41", "isDraft": true,
-            "labels": [{ "name": "ui" }], "assignees": [{ "login": "me" }], "updatedAt": "2026-12-23T10:00:00Z",
-            "reviewDecision": "", "headRefName": "12-link", "closingIssuesReferences": [{ "number": 12 }],
-            "statusCheckRollup": [
-                { "__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS" },
-                { "__typename": "StatusContext", "state": "PENDING" },
-            ],
-        });
-        let task = task(Kind::Pull, &pull).unwrap();
-        assert_eq!((task.number, task.draft, task.review, task.checks), (41, true, None, Some(Checks::Going)));
-        assert_eq!(
-            (task.with, task.branch.as_deref(), task.labels),
-            (vec![12], Some("12-link"), vec!["ui".to_owned()])
-        );
-        for (list, worst) in [
-            (
-                json!([{ "conclusion": "SUCCESS" }, { "conclusion": "FAILURE" }, { "status": "QUEUED", "conclusion": "" }]),
-                Some(Checks::Bad),
-            ),
-            (json!([{ "conclusion": "SUCCESS" }, { "conclusion": "SKIPPED" }]), Some(Checks::Good)),
-            (json!([]), None),
-        ] {
-            assert_eq!(checks(&list), worst, "{list}");
-        }
-    }
 
     #[test]
     fn a_branch_belongs_to_the_task_whose_number_it_has() {
@@ -269,5 +429,52 @@ mod tests {
         for branch in ["112-link", "v2.12", "release-1.12.0", "main", "feature/121"] {
             assert!(!names_number(branch, 12), "{branch}");
         }
+    }
+
+    fn issue(number: u64, project: Option<&str>) -> Task {
+        Task {
+            kind: Kind::Issue,
+            number,
+            title: String::new(),
+            url: format!("https://github.com/studio/site/issues/{number}"),
+            repository: "studio/site".into(),
+            project_id: project.map(str::to_owned),
+            labels: Vec::new(),
+            assignees: Vec::new(),
+            mine: false,
+            asked: false,
+            updated_at: String::new(),
+            draft: false,
+            review: None,
+            checks: None,
+            branch: None,
+            with: Vec::new(),
+            stands: Vec::new(),
+            trees: Vec::new(),
+            chats: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_chat_is_about_a_task_that_it_names_by_its_number_here_or_by_its_address_anywhere() {
+        let said = [
+            ("late", "site", "Возьми #12 и #7."),
+            (
+                "by-address",
+                "app",
+                "{\"text\":\"Возьми задачу #1: Вход\\nhttps://github.com/studio/site/issues/12\\nСрочно\"}",
+            ),
+            ("other", "app", "Тоже #12, но в другом проекте"),
+            ("late", "site", "Ещё раз про #12"),
+            ("longer", "site", "#123 и https://github.com/studio/site/issues/123, и просто # 12"),
+        ];
+        let said = said.map(|(chat, project, words)| (chat.to_owned(), project.to_owned(), words.to_owned()));
+        let named = Named::new(&said);
+        assert_eq!(named.about(&issue(12, Some("site"))), ["late", "by-address"]);
+        assert_eq!(named.about(&issue(12, None)), ["by-address"], "without a project a number says nothing");
+        assert_eq!(named.about(&issue(123, Some("site"))), ["longer"]);
+        assert_eq!(named.about(&issue(1, Some("app"))), ["by-address"]);
+        assert!(named.about(&issue(3, Some("site"))).is_empty());
     }
 }

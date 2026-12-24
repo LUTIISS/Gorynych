@@ -1,6 +1,6 @@
 import { MessageSquarePlus } from "lucide-react";
 import { memo, type PointerEvent, useId } from "react";
-import type { Chat } from "@/api/types";
+import type { Chat, Task } from "@/api/types";
 import { ChatLink } from "@/components/chat-link";
 import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
 import { ProviderMark } from "@/components/provider-mark";
@@ -11,12 +11,14 @@ import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
 import { useBeginChat } from "@/project/begin-chat";
-import { takeWords, TaskIcon } from "@/project/task-line";
+import { StandSigns, WhoseSign } from "@/project/stands";
+import { takeWords, TaskIcon, taskColors } from "@/project/task-line";
+import { stateOf } from "@/project/tasks";
 import { peopleOf, useChatMenu } from "@/shell/chat-row";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { text } from "@/text";
-import { type Column, stageOf, type TaskCard as TaskOnBoard } from "./columns";
+import { type Column, stageOf } from "./columns";
 import { lineOf } from "./line";
 
 /** What a card needs from the board. The same for all of them, so that one that has not changed is not drawn again. */
@@ -40,6 +42,9 @@ const card = cn(
 /** In front of the first word, so that all lines of a card begin at one edge. */
 const sign = "me-1.5 inline-flex align-[-0.1em]";
 
+/** What else there is to know, in a few words beside each other. */
+const line = "flex min-w-0 gap-x-2 text-muted-foreground tabular-nums";
+
 /** The whole card is one thing to press, named by its title. What else can be pressed lies over it. */
 const go = "absolute inset-0 rounded-xl outline-none";
 
@@ -53,23 +58,19 @@ const dots = cn(
 
 interface ChatCardProps extends CardProps {
   chat: Chat;
-  /** Of the tasks it is about. */
-  numbers?: number[];
+  /** The tasks it is about. */
+  about?: Task[];
   /** Puts it somewhere else, from its menu. */
   moves(chat: Chat, column: Column): MenuGroups[number];
 }
 
 export const ChatCard = memo(function ChatCard(props: ChatCardProps) {
-  const { chat, now, column, project, numbers = [], isStop, isHeld, onPress, moves } = props;
+  const { chat, now, column, project, about = [], isStop, isHeld, onPress, moves } = props;
   const status = useStatus(chat);
   const name = useId();
   const menu = useChatMenu(chat);
   const groups = [moves(chat, column), ...menu];
-  const facts = [
-    project,
-    chat.folder?.split("/").at(-1),
-    numbers.map((number) => text.tasks.number(number)).join(", "),
-  ].filter(Boolean);
+  const facts = [project, chat.folder?.split("/").at(-1)].filter(Boolean);
   const words = status === "waits" || status === "works" ? undefined : statusWords(chat, status);
   return (
     <WithContextMenu groups={groups}>
@@ -92,11 +93,17 @@ export const ChatCard = memo(function ChatCard(props: ChatCardProps) {
           className={go}
         />
         <Doing chat={chat} status={status} column={column} />
-        {facts.length > 0 ? (
-          <p className="flex min-w-0 flex-wrap gap-x-2 text-muted-foreground tabular-nums">
+        {facts.length + about.length > 0 ? (
+          <p className={cn(line, "flex-wrap")}>
             {facts.map((fact) => (
               <span key={fact} className="min-w-0 truncate">
                 {fact}
+              </span>
+            ))}
+            {about.map((task) => (
+              <span key={task.url} className={line}>
+                {text.tasks.number(task.number)}
+                <StandSigns task={task} />
               </span>
             ))}
           </p>
@@ -130,18 +137,23 @@ function Doing({ chat, status, column }: { chat: Chat; status: Status; column: C
 }
 
 interface TaskCardProps extends CardProps {
-  card: TaskOnBoard;
+  task: Task;
+  /** Cards of everybody stand together, and it is said whose this one is. */
+  isAmongAll: boolean;
+  /** Who the person is there. */
+  me?: string;
 }
 
-export const taskId = ({ projectId, task }: TaskOnBoard) => `task ${projectId} ${task.number}`;
+export const taskId = ({ url }: Task) => `task ${url}`;
 
-/** Pale: a task of GitHub that no chat has taken yet. */
-export const TaskCard = memo(function TaskCard({ card: one, project, isStop, isHeld, onPress }: TaskCardProps) {
-  const { projectId, task } = one;
+/** Pale: a task that no chat has taken yet. */
+export const TaskCard = memo(function TaskCard(props: TaskCardProps) {
+  const { task, project, isAmongAll, me, isStop, isHeld, onPress } = props;
   const begin = useBeginChat();
   const name = useId();
-  const id = taskId(one);
+  const id = taskId(task);
   const words = text.tasks;
+  const state = stateOf(task);
   return (
     <li
       data-card={id}
@@ -164,12 +176,16 @@ export const TaskCard = memo(function TaskCard({ card: one, project, isStop, isH
         className={go}
       />
       <div className="flex items-end gap-2">
-        <p className="flex min-w-0 flex-1 flex-wrap gap-x-2 text-muted-foreground tabular-nums">
-          {[words.number(task.number), project, ...task.labels].filter(Boolean).map((fact) => (
+        <p className={cn(line, "flex-1 flex-wrap")}>
+          <StandSigns task={task} />
+          {task.kind === "pull" ? <span className={taskColors[state]}>{words.states[state]}</span> : null}
+          {/* Without a project here only its repository tells where it is from */}
+          {[words.number(task.number), task.projectId ? project : task.repository, ...task.labels].filter(Boolean).map((fact) => (
             <span key={fact} className="min-w-0 truncate">
               {fact}
             </span>
           ))}
+          {isAmongAll ? <WhoseSign task={task} me={me} /> : null}
         </p>
         <Button
           variant="ghost"
@@ -177,7 +193,7 @@ export const TaskCard = memo(function TaskCard({ card: one, project, isStop, isH
           tabIndex={isStop ? 0 : -1}
           title={words.begin}
           aria-label={`${words.begin}: ${task.title}`}
-          onClick={() => begin({ projectId, words: takeWords(task), folder: task.trees[0] })}
+          onClick={() => begin({ projectId: task.projectId, words: takeWords(task), folder: task.trees[0] })}
           className="relative -m-1.5 size-7 pointer-coarse:-m-2.5 pointer-coarse:size-control [&_svg]:size-4"
         >
           <MessageSquarePlus />

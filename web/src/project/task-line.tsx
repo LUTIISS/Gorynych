@@ -17,6 +17,7 @@ import { usePlace } from "@/overview/context";
 import { SayButton } from "@/overview/items";
 import { cover, Row } from "@/overview/row";
 import { useBeginChat } from "@/project/begin-chat";
+import { StandSigns } from "@/project/stands";
 import { stateOf, type TaskState } from "@/project/tasks";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
@@ -25,6 +26,7 @@ import { text } from "@/text";
 
 /** The colour says whether somebody has to do something. Everything else is quiet. */
 export const taskColors: Partial<Record<TaskState, string>> = {
+  asked: "text-warning",
   failing: "text-danger",
   changes: "text-warning",
   ready: "text-success",
@@ -87,6 +89,7 @@ export function TaskLine({ task }: { task: Task }) {
       <p className="flex gap-2 text-muted-foreground tabular-nums">
         <span className="sr-only">{words.kinds[task.kind]}</span>
         {words.number(task.number)}
+        <StandSigns task={task} />
         <span className={cn("min-w-0 truncate", taskColors[state])}>
           {task.kind === "issue" && task.labels.length > 0 ? task.labels.join(", ") : words.states[state]}
         </span>

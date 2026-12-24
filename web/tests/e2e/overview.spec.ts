@@ -342,13 +342,17 @@ test("what lies at hand says why there is nothing", async ({ page, core }) => {
   // Not a word is lost of what `gh` needs.
   core.above.tasks.gorynych = {
     at: new Date().toISOString(),
-    problem: "Программа gh не вошла в GitHub. Набери в Терминале: gh auth login",
+    problem: "Программа gh не вошла в GitHub",
+    lacks: "login",
+    repair: "gh auth login",
+    boards: [],
     tasks: [],
   };
   core.above.put("gorynych", { at: earlier(60_000) });
   await page.reload();
   await expect(overview(page)).toBeVisible();
-  await expect(block(page, "Задачи")).toContainText("Набери в Терминале: gh auth login");
+  await expect(block(page, "Задачи")).toContainText("Программа gh не вошла в GitHub");
+  await expect(block(page, "Задачи")).toContainText("gh auth login");
   await expect(block(page, "За последнее время")).toContainText("За последние сутки здесь было тихо.");
   await expect(block(page, "План")).toContainText("Плана не нашлось.");
 });

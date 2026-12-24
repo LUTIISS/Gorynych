@@ -9,9 +9,10 @@
  * One line for a token, `light-dark()` has both themes in it, and `color-scheme` decides. The service writes
  * `data-theme` and `data-palette` into <html>, src/state/look.ts keeps them in step with the settings.
  *
- * The interface has no colour of its own: a colour means a program, a warning, a mistake or a success. A palette changes
- * the grounds, the letters and the main button, and leaves the meaning alone. It has to name every token of the first
- * block, because the pictures of palettes in the settings lie inside a page that has another one.
+ * The interface has no colour of its own: a colour means a program, a warning, a mistake, a success, or a column on the
+ * board of a team. A palette changes the grounds, the letters and the main button, and leaves the meaning alone. It has to
+ * name every token of the first block, because the pictures of palettes in the settings lie inside a page that has another
+ * one.
  * src/palettes.test.ts reads this file and checks that everything can be read in all of them.
  */
 :root {
@@ -161,6 +162,16 @@
   --claude: light-dark(#b04f27, #e58c63);
   --codex: light-dark(#0a7663, #2fc6a6);
   --antigravity: light-dark(#1f66c9, #4f9dff);
+
+  /* The colours that a team has given to the columns of its own board: only as a dot, always next to the name */
+  --stand-gray: light-dark(#6a737d, #9198a1);
+  --stand-blue: light-dark(#0969da, #4493f8);
+  --stand-green: light-dark(#1a7f37, #3fb950);
+  --stand-yellow: light-dark(#9a6700, #d29922);
+  --stand-orange: light-dark(#bc4c00, #db6d28);
+  --stand-red: light-dark(#d1242f, #f85149);
+  --stand-pink: light-dark(#bf3989, #db61a2);
+  --stand-purple: light-dark(#8250df, #ab7df8);
 
   --veil: light-dark(#17171a59, #060608a6);
   --lift: 0 1px 2px light-dark(#17171a0f, #00000052), 0 12px 36px light-dark(#17171a24, #00000073);
@@ -476,6 +487,15 @@
   --color-antigravity: var(--antigravity);
   --color-fire: light-dark(#e0631a, #ff8a3c);
   --color-heat: light-dark(#f7b840, #ffd27a);
+
+  --color-stand-gray: var(--stand-gray);
+  --color-stand-blue: var(--stand-blue);
+  --color-stand-green: var(--stand-green);
+  --color-stand-yellow: var(--stand-yellow);
+  --color-stand-orange: var(--stand-orange);
+  --color-stand-red: var(--stand-red);
+  --color-stand-pink: var(--stand-pink);
+  --color-stand-purple: var(--stand-purple);
 
   /* A QR code is read by a camera, not by a person: it stays dark on light in both themes */
   --color-qr-paper: #ffffff;

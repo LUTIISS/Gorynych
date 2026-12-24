@@ -66,14 +66,7 @@ fn main() {
             ),
             _ => talk(&mut Acp::start(home("NOTHING"))),
         },
-        // Answers from files in the folder it is asked in, as the real one answers for the repository there.
-        "gh" => match std::fs::read_to_string(format!(".gh/{}.json", words[0])) {
-            Ok(said) => println!("{said}"),
-            Err(_) => {
-                eprintln!("no git remotes found");
-                std::process::exit(1);
-            }
-        },
+        "gh" => std::process::exit(gorynych_stand_in::github::gh(&words)),
         "gorynych-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
         "gorynych-ear" => ear(Path::new(words[0]), Path::new(words[1])),
         other => panic!("nobody taught me to be {other}"),

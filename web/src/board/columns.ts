@@ -42,16 +42,10 @@ export function columnOf(chat: Chat): Column {
 /** Nobody is at it, so the person may say where it belongs. */
 export const canMove = (chat: Chat) => waiting(chat).length === 0 && working(chat).length === 0;
 
-/** A task of GitHub that no chat has taken yet. */
-export interface TaskCard {
-  projectId: string;
-  task: Task;
-}
-
 export interface Cards {
   chats: Record<Column, Chat[]>;
-  /** Stand in the queue, after the chats. */
-  tasks: TaskCard[];
+  /** Tasks that no chat has taken yet. They stand in the queue, after the chats. */
+  tasks: Task[];
 }
 
 export interface BoardFilters {
@@ -61,7 +55,7 @@ export interface BoardFilters {
 }
 
 /** The archive and the trash are no part of the board, unless somebody there waits for the person. */
-export function cardsOf(chats: Chat[], tasks: TaskCard[], { words = "", projectId, accountId }: BoardFilters): Cards {
+export function cardsOf(chats: Chat[], tasks: Task[], { words = "", projectId, accountId }: BoardFilters): Cards {
   const sorted = chats
     .filter((chat) => placeOf(chat) === "chats" || (placeOf(chat) === "archive" && waiting(chat).length > 0))
     .filter((chat) => !projectId || chat.projectId === projectId)
@@ -72,30 +66,44 @@ export function cardsOf(chats: Chat[], tasks: TaskCard[], { words = "", projectI
   for (const chat of sorted) found[columnOf(chat)].push(chat);
   const open = tasks
     // A subscription takes no task before there is a chat.
-    .filter((card) => !accountId && (!projectId || card.projectId === projectId))
-    .filter(({ task }) => matches(`#${task.number} ${task.title} ${task.labels.join(" ")}`, words));
-  const sortedTasks = byWorth(open.map(({ task }) => task));
-  return { chats: found, tasks: sortedTasks.flatMap((task) => open.find((card) => card.task === task) ?? []) };
+    .filter((task) => !accountId && (!projectId || task.projectId === projectId))
+    .filter((task) => matches(wordsOf(task), words));
+  return { chats: found, tasks: byWorth(open) };
 }
+
+const wordsOf = ({ number, title, labels, stands, repository }: Task) =>
+  [`#${number}`, title, ...labels, ...stands.map(({ column }) => column), repository].join(" ");
 
 export const sizeOf = ({ chats, tasks }: Cards, column: Column) =>
   chats[column].length + (column === "queue" ? tasks.length : 0);
 
 /**
- * Tasks that nobody has begun: an issue without a chat, and without a pull request that says that somebody is at it. A
- * pull request is work already, and has its place on the page of its project.
+ * Of everybody's tasks those that nobody has begun: an issue without a chat, and without a pull request that says that
+ * somebody is at it. A pull request is work already, and has its place on the page of its project.
  */
-export function untaken(projectId: string, tasks: Task[]): TaskCard[] {
-  return tasks
-    .filter((task) => task.kind === "issue" && task.chats.length === 0 && task.with.length === 0)
-    .map((task) => ({ projectId, task }));
+export const untaken = (tasks: Task[]) =>
+  tasks.filter(({ kind, chats, with: others }) => kind === "issue" && chats.length === 0 && others.length === 0);
+
+/**
+ * Of the person's own tasks all that have no chat yet, also those that are being worked on. An issue and the pull request
+ * that closes it are one work, and the issue stands for it: that is the one with a place on the board of the team. Whoever
+ * waits for a review is always seen.
+ */
+export const withoutChat = (tasks: Task[]) => withoutTwins(tasks).filter(({ chats }) => chats.length === 0);
+
+function withoutTwins(tasks: Task[]): Task[] {
+  const issues = new Set(tasks.filter(({ kind }) => kind === "issue").map(({ repository, number }) => `${repository} ${number}`));
+  const isTwin = ({ kind, asked, repository, with: others }: Task) =>
+    kind === "pull" && !asked && others.some((number) => issues.has(`${repository} ${number}`));
+  return tasks.filter((task) => !isTwin(task));
 }
 
-/** The numbers of the tasks that a chat is about, by chat. */
-export function numbersOf(tasks: Task[]): Map<string, number[]> {
-  const numbers = new Map<string, number[]>();
-  for (const { number, chats } of tasks) {
-    for (const id of chats) numbers.set(id, [...(numbers.get(id) ?? []), number]);
+/** The tasks that a chat is about, by chat. Of an issue and the pull request that closes it the issue is enough. */
+export function aboutOf(tasks: Task[]): Map<string, Task[]> {
+  const about = new Map<string, Task[]>();
+  for (const task of tasks) {
+    for (const id of task.chats) about.set(id, [...(about.get(id) ?? []), task]);
   }
-  return numbers;
+  for (const [id, all] of about) about.set(id, withoutTwins(all));
+  return about;
 }

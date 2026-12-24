@@ -451,26 +451,21 @@ impl Store {
         self.all(&sql, [project, since], chat)
     }
 
-    /// Chats of a project that name a task of GitHub by its number or address.
-    pub fn chats_about(&self, project: &str, number: u64, url: &str) -> Result<Vec<String>> {
-        let sql = "SELECT DISTINCT c.id, c.title, coalesce(e.body, '') FROM chat c
-            LEFT JOIN event e ON e.chat = c.id AND e.kind = 'user' AND (instr(e.body, ?2) > 0 OR instr(e.body, ?3) > 0)
-            WHERE c.project = ?1 AND c.deleted IS NULL ORDER BY c.updated DESC";
-        let sign = format!("#{number}");
-        let rows = self.all(sql, params![project, sign, url], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
-        })?;
-        let names = |text: &str| {
-            let by_sign = |at: usize| !text[at + sign.len()..].starts_with(|letter: char| letter.is_ascii_digit());
-            text.match_indices(&sign).any(|(at, _)| by_sign(at)) || !url.is_empty() && text.contains(url)
-        };
-        let mut found: Vec<String> = Vec::new();
-        for (id, title, said) in rows {
-            if (names(&title) || names(&said)) && !found.contains(&id) {
-                found.push(id);
-            }
-        }
-        Ok(found)
+    /// What the person has said in every chat, as far as it may name a task by its number or its address, with the title. The
+    /// chat, its project and the words, the lately used first.
+    pub fn words_about_tasks(&self) -> Result<Vec<(String, String, String)>> {
+        let sql = "SELECT c.id, c.project, c.title || ' ' || coalesce(e.body, '') FROM chat c
+            LEFT JOIN event e ON e.chat = c.id AND e.kind = 'user'
+                AND (e.body GLOB '*#[0-9]*' OR e.body GLOB '*/issues/[0-9]*' OR e.body GLOB '*/pull/[0-9]*')
+            WHERE c.deleted IS NULL ORDER BY c.updated DESC";
+        self.all(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    }
+
+    /// Ids and folders, the lately used first.
+    pub fn projects_by_use(&self) -> Result<Vec<(String, String)>> {
+        let sql = "SELECT p.id, p.path FROM project p LEFT JOIN chat c ON c.project = p.id AND c.deleted IS NULL
+            WHERE p.gone = 0 GROUP BY p.id ORDER BY max(c.updated) DESC NULLS LAST, p.name COLLATE NOCASE";
+        self.all(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
     }
 
     /// A folder that was taken off the list and comes back is the same project, with its chats.

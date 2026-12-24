@@ -1,5 +1,6 @@
 //! For tests: puts the stand-in where the core looks for the real programs.
 
+pub mod github;
 pub mod sound;
 
 use std::path::{Path, PathBuf};

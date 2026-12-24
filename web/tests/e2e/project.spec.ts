@@ -97,12 +97,16 @@ test("trouble with GitHub is told in its own words, and it can be asked again", 
   fromAbove(core);
   core.above.tasks.gorynych = {
     at: new Date().toISOString(),
-    problem: "На этом Mac нет программы gh. Её ставят командой brew install gh",
+    problem: "На этом Mac нет программы gh, а задачи приходят через неё",
+    lacks: "program",
+    repair: "brew install gh",
+    boards: [],
     tasks: [],
   };
   await page.goto(`${core.url}/project/gorynych`);
-  await expect(part(page, "Задачи")).toContainText("Её ставят командой brew install gh");
-  core.above.tasks.gorynych = { at: new Date().toISOString(), tasks: someTasks() };
+  await expect(part(page, "Задачи")).toContainText("На этом Mac нет программы gh");
+  await expect(part(page, "Задачи").getByRole("button", { name: "Скопировать команду" })).toBeVisible();
+  core.above.tasks.gorynych = { at: new Date().toISOString(), boards: [], tasks: someTasks() };
   await part(page, "Задачи").getByRole("button", { name: "Спросить GitHub ещё раз" }).click();
   await expect(part(page, "Задачи").getByRole("list", { name: "Пул-реквесты" })).toBeVisible();
   expect(core.sent("GET /api/projects/gorynych/tasks?anew=true")).toHaveLength(1);
