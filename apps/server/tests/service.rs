@@ -574,6 +574,44 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
 }
 
 #[test(flavor = "multi_thread")]
+async fn the_end_of_the_app_leaves_time_for_a_goodbye_and_the_way_opens_again_at_the_next_start() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
+    desk.server.open_outside().unwrap();
+    until_step(&mut stream, "sign_in").await;
+    let folder = desk.dir.path().join("data/outside");
+    std::fs::write(folder.join("node/signed-in"), "").unwrap();
+    until_step(&mut stream, "open").await;
+    desk.server.close().await;
+    // Without it an open page waits for half a minute before it asks whether the Mac is still there.
+    assert!(folder.join("node/goodbye").exists(), "the program was ended in the middle of a word");
+
+    // An update that has taken 20 seconds.
+    let kept = folder.join("pauses.json");
+    let mut said: Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    assert!(said["closed"].is_string(), "{said}");
+    assert!(desk.get(&mac, "/api/outside/pauses").await.body["closed"].is_null(), "how long it takes nobody knows yet");
+    said["closed"] = json!((jiff::Timestamp::now() - jiff::SignedDuration::from_secs(20)).to_string());
+    std::fs::write(&kept, said.to_string()).unwrap();
+    let next = Server::new(desk.core.clone(), 8800, None);
+    next.open_outside_again();
+    let told = async {
+        loop {
+            let told = desk.get(&mac, "/api/outside/pauses").await.body;
+            if told["pauses"] != json!([]) {
+                return told;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let told = tokio::time::timeout(Duration::from_secs(10), told).await.expect("it opens again by itself");
+    let all = told["pauses"].as_array().unwrap();
+    assert_eq!((all.len(), all[0]["why"].as_str()), (1, Some("closed")), "{told}");
+    assert!(matches!(next.outside(), Outside::Open { .. }));
+}
+
+#[test(flavor = "multi_thread")]
 async fn one_can_read_when_a_phone_could_not_have_come_in_and_why() {
     let desk = Desk::new().await;
     let mac = desk.device("Mac").await;

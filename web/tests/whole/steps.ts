@@ -43,3 +43,17 @@ export async function begin(page: Page, desk: Desk, members: string[], words: st
   await page.getByRole("button", { name: word("Начать чат", "Start") }).click();
   await expect(page).toHaveURL(/\/chat\//);
 }
+
+/** Opens the way on the Mac, as the person does it, up to the code for the camera. Gives what the code says. */
+export async function linkForPhone(page: Page, desk: Desk): Promise<string> {
+  await page.goto(desk.link());
+  await page.getByRole("button", { name: "Подключить" }).click();
+  await expect(page).toHaveURL(`${desk.url}/`);
+  await page.goto(`${desk.url}/devices`);
+  const way = page.getByRole("region", { name: /Доступ снаружи/ });
+  await way.getByRole("button", { name: "Включить" }).click();
+  await way.getByRole("button", { name: "Подключить iPhone" }).click();
+  const code = page.getByRole("dialog").getByText(/^https:\/\/\S+#/);
+  await expect(page.getByRole("img", { name: /QR-код/ })).toBeVisible();
+  return code.innerText();
+}

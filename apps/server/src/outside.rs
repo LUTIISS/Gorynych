@@ -145,11 +145,13 @@ impl Server {
             Outside::Broken { .. } => _ = broken.get_or_insert_with(Timestamp::now),
             Outside::Open { .. } => {
                 let now = Timestamp::now();
-                let begun = broken.take().filter(|from| now.duration_since(*from) >= WORTH_A_WORD);
+                let broken = broken.take();
                 self.change_pauses(|pauses| {
                     pauses.since.get_or_insert(now);
-                    if let Some(from) = begun {
-                        pauses.add(Pause { from, to: now, why: "way".into(), load: 0 }, now);
+                    for (begun, why) in [(pauses.closed.take(), "closed"), (broken, "way")] {
+                        if let Some(from) = begun.filter(|from| now.duration_since(*from) >= WORTH_A_WORD) {
+                            pauses.add(Pause { from, to: now, why: why.into(), load: 0 }, now);
+                        }
                     }
                 });
             }
@@ -166,7 +168,7 @@ impl Server {
     }
 
     pub(crate) fn pauses(&self) -> Pauses {
-        Pauses::read(&self.outside_folder())
+        Pauses { closed: None, ..Pauses::read(&self.outside_folder()) }
     }
 
     /// A phone cannot wake the Mac up. So on the charger it does not fall asleep while the way is open, unless the person
@@ -225,6 +227,8 @@ impl Server {
         }
         let folder = self.outside_folder();
         let _ = std::fs::remove_file(folder.join(ON));
+        // From now on nobody is meant to come in.
+        self.change_pauses(|pauses| pauses.closed = None);
         let stop = locked(&self.way.stop).take();
         let end = if forget { End::Forget } else { End::Keep };
         let is_told = stop.is_some_and(|stop| stop.send(end).is_ok());
@@ -233,6 +237,21 @@ impl Server {
         }
         self.tell_outside(Outside::Off);
         Ok(())
+    }
+
+    /// The app ends, and nobody has closed the way: it opens again at the next start. After a proper goodbye an open page on a
+    /// phone asks again at once, instead of waiting for a word from a program that is gone.
+    pub(crate) async fn leave_outside(&self) {
+        const LONGEST: Duration = Duration::from_secs(2);
+        if matches!(self.outside(), Outside::Open { .. }) {
+            self.change_pauses(|pauses| pauses.closed = Some(Timestamp::now()));
+        }
+        let (stop, last) = (locked(&self.way.stop).take(), locked(&self.way.last).take());
+        if let (Some(stop), Some(last)) = (stop, last)
+            && stop.send(End::Keep).is_ok()
+        {
+            let _ = tokio::time::timeout(LONGEST, last).await;
+        }
     }
 }
 

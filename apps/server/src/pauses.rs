@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub struct Pause {
     pub from: Timestamp,
     pub to: Timestamp,
-    /// `asleep`, `memory`, `busy`, `line` or `way`: docs/api.md.
+    /// `closed`, `asleep`, `memory`, `busy`, `line` or `way`: docs/api.md.
     pub why: String,
     /// How many programs wanted to work at once.
     #[serde(default)]
@@ -22,6 +22,9 @@ pub struct Pauses {
     /// Nobody has looked before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<Timestamp>,
+    /// The app has ended then, and the way has not been open since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<Timestamp>,
     pub pauses: Vec<Pause>,
 }
 
@@ -36,7 +39,7 @@ const MOST: usize = 500;
 
 /// Of two reasons for the same break the one that explains the other.
 fn weightier(one: String, other: String) -> String {
-    const ORDER: [&str; 5] = ["asleep", "memory", "busy", "line", "way"];
+    const ORDER: [&str; 6] = ["closed", "asleep", "memory", "busy", "line", "way"];
     let place = |why: &str| ORDER.iter().position(|known| *known == why).unwrap_or(ORDER.len());
     if place(&other) < place(&one) { other } else { one }
 }
@@ -102,6 +105,8 @@ mod tests {
         // The Mac has stood still twice, and only then the question to the address was answered.
         assert_eq!(told(&[(10, 27, "memory"), (30, 41, "memory"), (5, 71, "way")]), [pause(5, 71, "memory")]);
         assert_eq!(told(&[(0, 3600, "asleep"), (3590, 3620, "line")]), [pause(0, 3620, "asleep")]);
+        // The app was restarted, and its program needed two attempts.
+        assert_eq!(told(&[(0, 30, "closed"), (12, 30, "way")]), [pause(0, 30, "closed")]);
         assert_eq!(told(&[(0, 20, "way"), (26, 40, "way")]).len(), 2);
     }
 

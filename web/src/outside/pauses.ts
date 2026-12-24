@@ -8,13 +8,16 @@ export interface LastDay {
   isWhole: boolean;
   /** All of them, the newest first. */
   pauses: Pause[];
-  /** What is worth a sentence. A Mac that sleeps does what it should, so that counts only when there was nothing else. */
+  /** What is worth a sentence. The rests count only when there was nothing else. */
   count: number;
   /** The longest of those, in milliseconds. */
   longest: number;
   /** What was behind most of those. */
   why?: Pause["why"];
 }
+
+/** Nothing is wrong then: the Mac sleeps, or somebody has closed the app. */
+const RESTS: readonly Pause["why"][] = ["asleep", "closed"];
 
 const lengthOf = ({ from, to }: Pause) => Date.parse(to) - Date.parse(from);
 
@@ -23,8 +26,8 @@ export function lastDay({ since: begun, pauses }: Pauses, now: number): LastDay 
   if (begun === undefined) return undefined;
   const since = Math.max(Date.parse(begun), now - DAY);
   const inside = pauses.filter(({ to }) => Date.parse(to) > since).toReversed();
-  const awake = inside.filter(({ why }) => why !== "asleep");
-  const told = awake.length > 0 ? awake : inside;
+  const troubles = inside.filter(({ why }) => !RESTS.includes(why));
+  const told = troubles.length > 0 ? troubles : inside;
   const times = new Map<Pause["why"], number>();
   for (const { why } of told) times.set(why, (times.get(why) ?? 0) + 1);
   const [why] = [...times].toSorted(([, one], [, other]) => other - one)[0] ?? [];

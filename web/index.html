@@ -39,20 +39,27 @@
       // words run and no others that stand in a page (apps/server/src/page.rs).
       (() => {
         let waits = false;
+        const workers = location.protocol === "https:" ? navigator.serviceWorker : undefined;
+        const pause = (ms) => new Promise((go) => setTimeout(go, ms));
+        // From outside a worker takes the whole page home first. Then the next attempt needs nothing from the Mac, and when the way
+        // breaks in the middle of it, iOS has no reason to put "This connection is not secure" in the place of this page.
+        const keep = () => workers?.register("/sw.js").then(() => Promise.race([workers.ready, pause(20000)]));
         const again = () =>
-          fetch("/", { cache: "no-store" }).then(
-            () => location.reload(),
-            () => setTimeout(again, 3000),
-          );
+          fetch("/", { cache: "no-store" })
+            .then(keep)
+            .then(
+              () => location.reload(),
+              () => pause(3000).then(again),
+            );
         // The script or the styles did not come. The browser does not ask for them once more, and the page would stay empty.
         const missing = ({ target }) => {
-          if (waits || !target.matches?.("script, link")) return;
+          if (waits || !target.matches?.("script, link[rel=stylesheet]")) return;
           waits = true;
-          // From outside: it fetches all files of the page and keeps them, so the next attempt needs nothing from the Mac.
-          if (location.protocol === "https:") navigator.serviceWorker?.register("/sw.js").catch(() => {});
-          setTimeout(again, 3000);
+          pause(3000).then(again);
         };
         addEventListener("error", missing, true);
+        // What gets lost later is a matter of the app, and an open page is not to be taken away from anybody.
+        addEventListener("load", () => removeEventListener("error", missing, true));
       })();
     </script>
   </head>

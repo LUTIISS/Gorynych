@@ -1,21 +1,8 @@
 import { type Browser, devices, type Page } from "@playwright/test";
 import { type Desk, expect, test } from "./desk.ts";
+import { linkForPhone } from "./steps.ts";
 
 const HEADERS = { "x-gorynych": "1" };
-
-/** Opens the way on the Mac, as the person does it, up to the code for the camera. Gives what the code says. */
-async function linkForPhone(page: Page, desk: Desk): Promise<string> {
-  await page.goto(desk.link());
-  await page.getByRole("button", { name: "Подключить" }).click();
-  await expect(page).toHaveURL(`${desk.url}/`);
-  await page.goto(`${desk.url}/devices`);
-  const way = page.getByRole("region", { name: /Доступ снаружи/ });
-  await way.getByRole("button", { name: "Включить" }).click();
-  await way.getByRole("button", { name: "Подключить iPhone" }).click();
-  const code = page.getByRole("dialog").getByText(/^https:\/\/\S+#/);
-  await expect(page.getByRole("img", { name: /QR-код/ })).toBeVisible();
-  return code.innerText();
-}
 
 /** A phone far away. Chrome makes real keys for it, with a face that is always recognized. */
 async function phone(browser: Browser): Promise<Page> {
@@ -156,21 +143,6 @@ test("while the Mac is away the phone opens a page of ours that says so, and goe
   // The way is opened again by itself.
   await desk.start();
   await expect(far.getByRole("link", { name: /привет/ })).toBeVisible({ timeout: 30_000 });
-  await far.context().close();
-});
-
-test("the very first opening from the Home Screen heals by itself when the way breaks after its first words", async ({
-  page,
-  desk,
-  browser,
-}) => {
-  const link = await linkForPhone(page, desk);
-  const far = await phone(browser);
-  // No script of the page comes through any more, except to the service worker, which its first words then call.
-  await far.route(/\/assets\/index-.+\.js$/, (route) => route.abort());
-  await far.goto(new URL("/", link).href);
-  await expect(far.getByText("Mac отвечает медленно. Горыныч откроется сам.")).toBeVisible();
-  await expect(far.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible({ timeout: 20_000 });
   await far.context().close();
 });
 

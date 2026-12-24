@@ -47,7 +47,7 @@ async fn serve(port: u16) -> Result<()> {
         _ = ended.recv() => {}
         _ = closed.recv() => {}
     }
-    service.server.core.close().await;
+    service.server.close().await;
     Ok(())
 }
 

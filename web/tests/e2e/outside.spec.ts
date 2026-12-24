@@ -247,13 +247,14 @@ test.describe("whoever wonders why the phone could not get in", () => {
     core.pauses.pauses = somePauses();
     // The Mac tells of the way once more, and the page asks what is new.
     core.setOutside({ step: "open", address: ADDRESS });
-    // The night in which the Mac slept is in the list and not in the sentence.
+    // The night in which the Mac slept and the update are in the list and not in the sentence.
     await expect(block(page)).toContainText("За сутки телефон не мог войти 4 раза, дольше всего 1 мин.");
     await expect(block(page)).toContainText("Чаще всего Mac не хватало памяти");
     await block(page).getByText("Когда именно").click();
     const rows = block(page).getByRole("listitem");
-    await expect(rows).toHaveCount(5);
+    await expect(rows).toHaveCount(6);
     await expect(rows.first()).toContainText(/12 с\s*Mac замер, не хватало памяти/);
+    await expect(rows.nth(4)).toContainText(/17 с\s*Горыныч был закрыт/);
     await expect(rows.last()).toContainText(/7 ч\s*Mac спал/);
     await context.grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => {});
     await block(page).getByRole("button", { name: "Скопировать для отчёта" }).click();

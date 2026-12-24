@@ -471,6 +471,7 @@ inside, and feels whether it stands still itself. What took ten seconds or longe
 
 | `why` | What it means |
 | --- | --- |
+| `closed` | Gorynych itself was closed, for an update as well |
 | `asleep` | The Mac slept |
 | `memory` | It was on and stood still, because it was short of memory |
 | `busy` | It was on and stood still for another reason |

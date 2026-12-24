@@ -54,7 +54,7 @@ export function somePauses(): Pause[] {
     const from = Date.now() - minutesAgo * 60_000;
     return { from: new Date(from).toISOString(), to: new Date(from + seconds * 1000).toISOString(), why, load };
   };
-  return [pause(700, 420 * 60, "asleep", 3), pause(130, 66, "memory", 102), pause(84, 21, "line", 40), pause(40, 71, "memory", 132), pause(9, 12, "memory", 95)];
+  return [pause(700, 420 * 60, "asleep", 3), pause(215, 17, "closed", 0), pause(130, 66, "memory", 102), pause(84, 21, "line", 40), pause(40, 71, "memory", 132), pause(9, 12, "memory", 95)];
 }
 
 const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unknown>): PhoneScene => ({

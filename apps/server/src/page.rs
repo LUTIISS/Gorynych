@@ -176,8 +176,10 @@ mod tests {
         assert!(script.starts_with("script-src 'self'") && !script.contains("unsafe"), "{script}");
         // Without a build of the page there is no script in it.
         let page = Files::get("index.html").unwrap();
-        let own = scripts_in(std::str::from_utf8(&page.data).unwrap()).count();
-        assert_eq!(script.matches("'sha256-").count(), own);
+        let page = std::str::from_utf8(&page.data).unwrap();
+        assert_eq!(script.matches("'sha256-").count(), scripts_in(page).count());
+        // It is known by its letters, so nothing in it may be put into the other language.
+        assert!(scripts_in(&spoken(page, Language::En)).eq(scripts_in(page)));
         // As `openssl dgst -sha256 -binary | base64` says it of the words between the tags.
         assert_eq!(scripts_in("<script>a()</script><script src=\"/b.js\"></script>").collect::<Vec<_>>(), ["a()"]);
         assert_eq!(STANDARD.encode(Sha256::digest("a()")), "qVpDBgj7bpq5hMAcGp3AOc79J3Y1Z4HvySTwKrWDoy4=");

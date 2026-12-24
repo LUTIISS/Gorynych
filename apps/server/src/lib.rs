@@ -157,6 +157,11 @@ impl Server {
     fn tell(&self, news: News) {
         let _ = self.news.send(news);
     }
+
+    /// The end of the app. Every program saves what it is saving, and whoever is inside from far away hears of it.
+    pub async fn close(&self) {
+        tokio::join!(self.core.close(), self.leave_outside());
+    }
 }
 
 pub fn home_address(port: u16) -> String {

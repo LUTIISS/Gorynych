@@ -41,9 +41,9 @@ describe("the last day", () => {
     expect(lastDay({ since: at(90 * HOUR), pauses }, NOW)).toMatchObject({ count: 3, why: "memory" });
   });
 
-  it("speaks of a night of sleep only when there was nothing else, and always has it in the list", () => {
-    const night = pause(12, 7 * 3600, "asleep");
-    const told = lastDay({ since: at(90 * HOUR), pauses: [night, night, pause(2, 12, "way")] }, NOW)!;
+  it("speaks of a night of sleep and of an update only when there was nothing else, and always has them in the list", () => {
+    const [night, update] = [pause(12, 7 * 3600, "asleep"), pause(3, 18, "closed")];
+    const told = lastDay({ since: at(90 * HOUR), pauses: [night, update, pause(2, 12, "way")] }, NOW)!;
     expect(told).toMatchObject({ count: 1, longest: 12_000, why: "way" });
     expect(told.pauses).toHaveLength(3);
     expect(lastDay({ since: at(90 * HOUR), pauses: [night] }, NOW)).toMatchObject({ count: 1, longest: 7 * HOUR, why: "asleep" });

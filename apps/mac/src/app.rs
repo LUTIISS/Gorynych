@@ -249,9 +249,9 @@ impl Desk {
                     self.keep_windows();
                     self.main.hide();
                     self.chats.values().for_each(Sheet::hide);
-                    let (core, wishes) = (core.clone(), self.wishes.clone());
+                    let (server, wishes) = (service.server.clone(), self.wishes.clone());
                     runtime.spawn(async move {
-                        core.close().await;
+                        server.close().await;
                         let _ = wishes.send_event(Wish::Closed);
                     });
                 }
@@ -273,7 +273,7 @@ impl Desk {
                 // The Mac is shutting down, or somebody has chosen Quit in the Dock.
                 Event::LoopDestroyed if !closed => {
                     self.keep_windows();
-                    runtime.block_on(core.close());
+                    runtime.block_on(service.server.close());
                     self.make_room(core.data());
                 }
                 _ => {}

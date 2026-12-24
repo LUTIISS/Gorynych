@@ -174,4 +174,20 @@ test.describe("before the script of the page is there", () => {
       await expect(page.getByText(chats).first()).toBeVisible({ timeout: 15_000 });
     });
   }
+
+  test("what gets lost later does not take the open page away", async ({ page, core }) => {
+    await page.clock.install();
+    await page.goto(core.url);
+    await expect(page.getByText(chats).first()).toBeVisible();
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          Object.assign(window, { isTheSame: true });
+          document.head.append(Object.assign(document.createElement("script"), { src: "/assets/nowhere.js", onerror: resolve }));
+        }),
+    );
+    await page.clock.fastForward(5000);
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => "isTheSame" in window)).toBe(true);
+  });
 });

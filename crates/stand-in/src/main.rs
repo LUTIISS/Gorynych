@@ -140,7 +140,7 @@ fn ear(model: &Path, silence: &Path) {
 }
 
 /// Keeps no address and says that it does. A file `signed-in` in its folder is the person who has signed in, a file `break`
-/// ends it once, and a file `pause` has what it has noticed.
+/// ends it once, and a file `pause` has what it has noticed. Its own file `goodbye` says that it was given time to leave.
 fn tunnel(folder: &Path, door: &Path) {
     let say = |said: Value| write(said);
     std::fs::create_dir_all(folder).unwrap();
@@ -152,9 +152,12 @@ fn tunnel(folder: &Path, door: &Path) {
                 // The real one says goodbye to its network first.
                 std::thread::sleep(Duration::from_millis(400));
                 std::fs::write(home.parent().unwrap().with_extension("forgotten"), "").unwrap();
-                break;
+                std::process::exit(0);
             }
         }
+        // The real one closes every open page first.
+        std::thread::sleep(Duration::from_millis(100));
+        let _ = std::fs::write(home.join("goodbye"), "");
         std::process::exit(0);
     });
     let wait = || std::thread::sleep(Duration::from_millis(20));

@@ -1363,6 +1363,7 @@ export const en: Words = {
           ? `${when} there was one time the phone could not get in: ${longest}.`
           : `${when} there were ${n} times the phone could not get in, the longest ${longest}.`,
       pauseWhy: {
+        closed: "Gorynych itself was closed, for an update for example.",
         asleep: "The Mac was asleep, and a phone cannot wake it up.",
         memory: "Mostly because the Mac ran short of memory and nothing on it moved. Close what you do not need, and run fewer builds at once.",
         busy: "Mostly because the Mac was so busy that nothing on it moved.",
@@ -1370,6 +1371,7 @@ export const en: Words = {
         way: "Mostly because Tailscale, which the phone comes through, did not answer.",
       },
       pauseShort: {
+        closed: "Gorynych was closed",
         asleep: "The Mac was asleep",
         memory: "The Mac froze, short of memory",
         busy: "The Mac froze, too much to do",
