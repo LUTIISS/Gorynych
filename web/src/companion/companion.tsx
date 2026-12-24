@@ -26,7 +26,7 @@ interface CompanionProps {
 }
 
 /**
- * He stands on the upper edge of the field, at its right end, and shows how things are: he works while they work, brings a letter
+ * He stands on the upper edge of the field or of what lies on it, at its right end, and shows how things are: he works while they work, brings a letter
  * when somebody waits for the person, salutes what was hard, sleeps at night. All of it is written elsewhere as well, so for
  * those who listen he is not there. He never says anything and never comes back by himself. Each chat has him anew, or he would
  * salute in one for what was hard in another.

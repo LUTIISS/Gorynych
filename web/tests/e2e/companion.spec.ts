@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf } from "./steps.ts";
+import { card, wait } from "./waiting-steps.ts";
 
 // Whoever stands on the edge of the field and shows how things are.
 
@@ -29,7 +30,7 @@ test("nobody stands on the field until somebody is chosen in the settings, and n
   await page.goto(`${core.url}/settings`);
   const group = page.getByRole("radiogroup", { name: word("Спутник", "Companion") });
   await expect(group.getByRole("radio", { name: word("Никого", "Nobody") })).toBeChecked();
-  await group.getByRole("radio", { name: word("Илья", "Ilya") }).check({ force: true });
+  await group.getByRole("radio", { name: word("Илья", "Ilya") }).check();
   await expect.poll(() => core.state.settings.companion).toBe("ilya");
   await page.goto(`${core.url}/chat/safari`);
   // On a phone there is no room for him.
@@ -105,6 +106,18 @@ test("he covers no word: beside the quick replies, over the edge of the field, a
   await page.mouse.move(700, 300);
   await page.mouse.wheel(0, -1500);
   await expect(companion(page)).toHaveCount(0);
+});
+
+test("when messages wait in line he stands on their card, and not in front of its buttons", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "there is no room for him on a phone");
+  await byDay(page);
+  choose(core, "ilya");
+  await page.goto(`${core.url}/chat/video`);
+  await expect(companion(page)).toBeVisible();
+  await wait(page, "Первое", "Второе");
+  await expect(companion(page)).toBeVisible();
+  const [him, line] = [await boxOf(companion(page)), await boxOf(card(page))];
+  expect(Math.abs(him.y + him.height - line.y), "he stands on its edge").toBeLessThan(1.5);
 });
 
 test("nothing of him moves while nothing goes on, and nobody has to pass him with the keyboard", async ({ page, core, viewport }) => {

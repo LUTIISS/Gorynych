@@ -18,12 +18,19 @@ export default function CompanionSettings() {
           <label
             key={who}
             className={cn(
-              "flex cursor-pointer flex-col items-center gap-2 rounded-xl border bg-card px-2 pt-4 pb-3 text-small transition-colors duration-150",
+              "relative flex cursor-pointer flex-col items-center gap-2 rounded-xl border bg-card px-2 pt-4 pb-3 text-small transition-colors duration-150",
               "hover:border-input has-checked:border-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-2",
               who !== chosen && "text-muted-foreground",
             )}
           >
-            <input type="radio" name="companion" checked={who === chosen} onChange={() => choose(who)} className="sr-only" />
+            {/* As large as its tile: one that is only hidden stays where it is while the page scrolls, and takes the page there */}
+            <input
+              type="radio"
+              name="companion"
+              checked={who === chosen}
+              onChange={() => choose(who)}
+              className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+            />
             {who === "none" ? (
               <span aria-hidden="true" className="flex h-14 items-end">
                 <span className="h-0.5 w-10 rounded-full bg-border" />

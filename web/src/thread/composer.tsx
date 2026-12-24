@@ -178,6 +178,12 @@ export function Composer() {
       {/* What is offered lies above all of this, or it would cover a word about somebody who cannot answer */}
       <div className="relative flex flex-col gap-2" style={companion ? ({ "--companion": "5.25rem" } as CSSProperties) : undefined}>
         {next.list}
+        {/* On the edge of whatever is the highest here: the field, or the line of messages that wait */}
+        {companion ? (
+          <Suspense>
+            <OverTheField key={chat.id} who={companion} isTyping={words !== ""} />
+          </Suspense>
+        ) : null}
         <SignedOut members={members} />
         {later.length > 0 ? (
           <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
@@ -187,11 +193,6 @@ export function Composer() {
         ) : null}
         {line.card}
         <div className="relative">
-          {companion ? (
-            <Suspense>
-              <OverTheField key={chat.id} who={companion} isTyping={words !== ""} />
-            </Suspense>
-          ) : null}
           {slash.list}
           <form
             onSubmit={send}
@@ -310,7 +311,6 @@ function OnlySome({ skill, only, members, able, chosen }: OnlySomeProps) {
   );
 }
 
-/** A member whose sign-in has ended cannot answer, and that is better known before the message is written. */
 /**
  * Who stands over the field. Never where there is something to read: a notice has the same place, and once the person has gone
  * up in the chat, its words go by there. Without a wide window there is no room for him at all.
@@ -323,6 +323,7 @@ function useCompanion(members: Member[], isTold: boolean) {
   return who !== "none" && isWide && isEndSeen && !isTold && !isOut ? who : undefined;
 }
 
+/** A member whose sign-in has ended cannot answer, and that is better known before the message is written. */
 function SignedOut({ members }: { members: Member[] }) {
   const { name } = usePeople();
   const overlay = useOverlay();

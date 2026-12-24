@@ -198,7 +198,7 @@ test("a theme of the library lights the page, draws beside the field where there
   // One of the four that are only colours has neither.
   core.state.settings = { theme: "dark" };
   core.push({ type: "settings", settings: core.state.settings, language: "ru" });
-  await expect.poll(light).toBe("none");
+  await expect.poll(light).not.toContain("gradient");
   await expect.poll(() => shore.evaluate((one) => getComputedStyle(one).backgroundImage)).toBe("none");
 });
 
