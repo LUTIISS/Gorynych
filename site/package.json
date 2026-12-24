@@ -13,7 +13,7 @@
     "serve": "node serve.ts",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
-    "shots": "node build.ts && node scenes/strip.ts"
+    "shots": "node build.ts && node scenes/strip.ts && node scenes/jokes.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

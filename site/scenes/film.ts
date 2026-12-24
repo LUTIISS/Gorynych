@@ -24,6 +24,18 @@ export async function goTo(page: Page, moment: number, wait = 900) {
   await page.waitForTimeout(wait);
 }
 
+/** From now on the clock of a page only goes on when it is moved, so what happens in it by itself is the same every time. */
+export async function stopClock(page: Page) {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(600_000);
+}
+
+/** Goes to a moment of the film with such a clock, and lets so many milliseconds pass there. */
+export async function goByHand(page: Page, moment: number, pass = 700) {
+  await goTo(page, moment, 60);
+  await page.clock.runFor(pass);
+}
+
 /** Every scene at rest, with the picture that shows best what it is about. */
 export const moments = { answers: 0, check: 2.93, asks: 4.75, phone: 6.7, terminal: 8.53, above: 10.97, limits: 12.05, yours: 14 };
 

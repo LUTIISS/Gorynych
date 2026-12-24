@@ -41,9 +41,13 @@ function start() {
   let opened = 0;
   let before = 0;
   let isAsked = false;
+  let later = 0;
+  /** How high the page is. */
+  let high = 0;
 
   const paint = (now: number) => {
     isAsked = false;
+    clearTimeout(later);
     if (!page.classList.contains("live")) return;
     // A page in a tab behind others is not painted. It begins when somebody looks at it.
     if (opened === 0) {
@@ -59,9 +63,11 @@ function start() {
     if (Math.abs(scrollY - shown) < 0.4) shown = scrollY;
 
     const time = clock.at(shown);
-    film.paint(time, now, now - opened);
+    film.paint(time, now, now - opened, scrollY);
     questions.reach(time < 1.25);
-    if (shown !== scrollY || talk.isWriting || talk.isMoving || !dragon.isStill) wake();
+    if (shown !== scrollY || talk.isWriting || talk.isMoving || !dragon.isStill) return wake();
+    const next = dragon.next(now) - now;
+    if (next < 1e5) later = window.setTimeout(wake, next);
   };
   const wake = () => {
     if (isAsked) return;
@@ -69,6 +75,7 @@ function start() {
     requestAnimationFrame(paint);
   };
   const measure = () => {
+    high = page.scrollHeight;
     clock.measure(scenes);
     film.fit(layout);
     wake();
@@ -88,7 +95,31 @@ function start() {
     setTimeout(blink, 3000 + Math.random() * 5000);
   };
   setTimeout(blink, 7000);
-  // They look up when somebody is about to take them along, or touches them on the sheet of the mark.
+  // They look after the pointer. After a finger as well, and then along with the page that it moves.
+  let isFinger = false;
+  const follow = ({ pointerType, clientX, clientY }: PointerEvent) => {
+    isFinger = pointerType !== "mouse";
+    dragon.gaze.follow([clientX, clientY], performance.now());
+    wake();
+  };
+  addEventListener("pointermove", follow, { passive: true });
+  addEventListener("pointerdown", follow, { passive: true });
+  let last = scrollY;
+  const goAlong = () => {
+    if (isFinger && scrollY !== last) dragon.gaze.along(Math.sign(scrollY - last), performance.now());
+    last = scrollY;
+    // Safari lets the page be pulled over its end. Whoever sleeps there is pushed.
+    dragon.pushed = Math.max(0, scrollY + innerHeight - high);
+    wake();
+  };
+  // A finger that scrolls does not press anything: the browser takes it away before it goes up.
+  addEventListener("pointerup", (event) => {
+    if ((event.target as Element).closest?.("a, button")) return;
+    follow(event);
+    dragon.touch(performance.now());
+  });
+
+  // They look up when somebody is about to take them along, and salute when it happens.
   const lookUp = () => {
     for (const bar of [0, 1, 2] as const) {
       setTimeout(() => {
@@ -97,10 +128,15 @@ function start() {
       }, bar * 110);
     }
   };
-  const touched = [find(stage, ".window"), ...document.querySelectorAll(".get")];
-  for (const one of touched) one.addEventListener("pointerenter", lookUp);
+  for (const get of document.querySelectorAll(".get")) {
+    get.addEventListener("pointerenter", lookUp);
+    get.addEventListener("click", () => {
+      dragon.jokes.salute(performance.now());
+      wake();
+    });
+  }
 
-  addEventListener("scroll", wake, { passive: true });
+  addEventListener("scroll", goAlong, { passive: true });
   measure();
   void document.fonts.ready.then(measure);
   new ResizeObserver(() => {

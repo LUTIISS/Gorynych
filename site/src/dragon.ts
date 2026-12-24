@@ -1,30 +1,16 @@
 import { isNew } from "./dress.ts";
+import { flame, MOUTH, NOSE, type Puff, Smoke, soot } from "./fire.ts";
+import { Follower } from "./follower.ts";
+import { Gaze, type Look, MANNERS } from "./gaze.ts";
+import { Jokes, type Mood, type Room } from "./jokes.ts";
 import type { Box, Layout } from "./layout.ts";
-import { during, rounds, since, up } from "./moments.ts";
-import { draw, SERIOUS, SHORT, SHUT, SNOUT, type Three, WIDE } from "./necks.ts";
+import { during, rounds, since } from "./moments.ts";
+import { draw, type Head, type Neck, type Point, SERIOUS, type Shape, SHORT, SHUT, type Three, WIDE } from "./necks.ts";
+import { campAt, edgeOf, isAsking, type Marks, ROW, sizeAt, SLEEP, type Stand, standsAt, three } from "./stands.ts";
 import type { Bar } from "./talk.ts";
-import { clamp, mix, soft, track } from "./time.ts";
-
-/** Places over the chat that the heads go to, measured in pixels of the stage. */
-export interface Marks {
-  /** The three answers beside each other. */
-  lanes: Three<number>;
-  /** The answers one after another. */
-  near: number;
-}
+import { clamp, mix, soft } from "./time.ts";
 
 const COLORS = ["var(--claude)", "var(--codex)", "var(--antigravity)"];
-/** How much of three subscriptions is used up. The same numbers stand in the window (scenes/world.ts). */
-const USED: Three<number> = [0.71, 0.34, 0.12];
-
-/** The mark on its square of 64: where the necks come up, how high their rows are, and how far their heads reach. */
-const MARK = { roots: [23, 32, 41], rows: [23.5, 13.5, 33.5], reach: [SHORT, 18.1, SHORT] } as const;
-/** From row to row, so that a horn has room. */
-const ROW = 13.5;
-/** How long a neck is that stands by itself. */
-const FREE = 22;
-/** How far one reaches over the head of its neighbor. */
-const OVER = 36;
 
 /**
  * How the page opens, in milliseconds: one comes out and looks around alone, and then the other two join it. That is the
@@ -32,94 +18,17 @@ const OVER = 36;
  */
 const OPENING = { comes: [60, 830, 930], takes: 430, looksAround: [560, 1060] } as const;
 
-const three = <T>(value: (bar: Bar) => T): Three<T> => [value(0), value(1), value(2)];
+/** How far a head that looks straight up is above its row, and how much of that is neck. In the camp there is more room. */
+const RISEN = { head: 21, neck: 2, inCamp: 9 };
+/** The middle of a head, so far ahead of the end of its neck. */
+const MIDDLE = [4, -0.6] as const;
+/** From how many pixels on it is felt that the page is pulled over its end. */
+const PUSHED = 6;
+/** One breath of somebody asleep, and how often one of them snores. */
+const [BREATH, SNORE] = [4300, 5600];
 
-/** What one of them does at a moment. Looks to the left or to the right, and `reach` is how far. */
-interface Stand {
-  root: number;
-  reach: number;
-  row: number;
-  way: -1 | 1;
-  bow: number;
-  /** 0: down in the window. 1: all the way up. */
-  out: number;
-}
-
-/** From the highest horn to the lowest jaw, when they stand as in the mark. */
-const CROWD = 31.5;
-
-/** Those that stand by themselves are larger than those that run beside each other, if there is room above the window. */
-const sizeAt = (time: number, { part, window: { y } }: Layout) => {
-  const own = Math.min(part * 1.25, (y - 18) / CROWD);
-  return track(time, [1.02, own], [1.5, part], [5.2, part], [5.85, part * 1.12], [9.1, part * 1.12], [9.5, part]);
-};
-
-/** `frame` is the window as it is now, `columns` are places on the board. */
-function standsAt(time: number, layout: Layout, marks: Marks, columns: Three<number>, frame: Box): Three<Stand> {
-  const { window: box, phone, face, strip, beside, pad } = layout;
-  const isWide = face === "wide";
-  const part = sizeAt(time, layout);
-  /** The middle between the window and what is above it. The frame of a phone is a bit higher than its screen. */
-  const bezel = during(time, "bezelComes") * (1 - during(time, isWide ? "bezelGoes" : "bezelGoesAtEnd"));
-  const middle = frame.y - strip * 0.5 - (12 * phone.scale + 2) * bezel;
-  /** On the first screen a bit higher, but not up to the edge of the browser. */
-  const lifted = time < 2 ? clamp(middle - (CROWD / 2) * part - 9, 0, strip * 0.09) : 0;
-  const crowd = three((bar) => middle + (MARK.rows[bar] - 22.25) * part - lifted);
-  const pair = three((bar) => middle + (bar === 0 ? -5.5 : 8) * part);
-  const trio = three((bar) => middle + (bar * ROW - 12.25) * part);
-  /** Later they all come up at the right end of the window, the first one outside. */
-  const right = three((bar) => box.x + box.w - (16 + bar * ROW) * part);
-
-  // Who works has its head in the window, and the other one looks on. They change places with each round.
-  const share = (1 - Math.cos(Math.PI * rounds(time))) / 2;
-  const [first, second] = [marks.near, marks.near + (isWide ? box.w * 0.36 : 19 * part)];
-  const edge = isWide || beside ? box.x + 8 : pad;
-
-  return three((bar) => {
-    // The first one goes its way before everybody's eyes. The others go down and come up again somewhere else.
-    const nearer = during(time, "nearer");
-    const gathers = bar === 0 ? during(time, "gathers") : Number(time > since.overPhone);
-    const spreads = bar === 0 ? during(time, "spreads") : Number(time > since.overWindow);
-
-    // At first each stands over its answer, and they look the way they do in the mark.
-    let root = mix(marks.lanes[bar] + (bar === 0 ? FREE : -FREE) * part, right[bar], nearer);
-    let reach = mix(FREE * part, right[bar] - (bar === 0 ? mix(first, second, share) : mix(second, first, share)), nearer);
-    // Over the phone they are the mark: one body.
-    root = mix(root, phone.x + phone.w / 2 + (bar - 1) * 9 * part, gathers);
-    reach = mix(reach, MARK.reach[bar] * part, gathers);
-    const reaches = during(time, "reachesOver") * (1 - during(time, "comesBack"));
-    if (bar === 1 && time < since.overWindow) reach = mix(reach, OVER * part, reaches);
-    root = mix(root, right[bar], spreads);
-    reach = mix(reach, right[bar] - columns[bar], spreads);
-    // The snout is where a line that measures would end.
-    reach = mix(reach, (right[bar] - edge) * USED[bar] - SNOUT * part, during(time, "measures"));
-
-    const steps = mix(mix(crowd[bar], pair[bar], during(time, "steps")), crowd[bar], gathers);
-    const works = bar === 2 || time > 5 ? 0 : (bar === 0 ? 1 - share : share) * during(time, "toWork");
-    const stops = bar === 0 ? during(time, "stops") : 0;
-    const onBoard = during(time, "toTheBoard", bar * 0.05) * (1 - during(time, "fromTheBoard"));
-    const looksLeft = bar === 0 || (time > since.turned && time < since.overPhone) || time > since.overWindow;
-    return {
-      root,
-      reach: Math.max(reach, SHORT * part),
-      row: mix(steps, trio[bar], spreads),
-      way: looksLeft ? -1 : 1,
-      bow: Math.max(works * (1 - stops), onBoard, bar === 1 && time < since.overWindow ? reaches : 0),
-      out: up(time, bar),
-    };
-  });
-}
-
-/** The last picture: the mark on its sheet. One after another they come up in it. */
-const markOn = (time: number, { x, y, w }: Box): Three<Stand> =>
-  three((bar) => ({
-    root: x + (MARK.roots[bar] * w) / 64,
-    reach: (MARK.reach[bar] * w) / 64,
-    row: y + (MARK.rows[bar] * w) / 64,
-    way: bar === 0 ? -1 : 1,
-    bow: 0,
-    out: during(time, "comesUp", [0.06, 0, 0.12][bar]),
-  }));
+/** Something that turns is like a figure cut out of paper, but never so thin that it is not seen. */
+const thin = (share: number) => (Math.abs(share) < 0.2 ? Math.sign(share || 1) * 0.2 : share);
 
 /** A neck swings like a string while its program writes, and comes to rest when nothing strikes it any more. */
 class Strings {
@@ -143,50 +52,89 @@ class Strings {
   }
 }
 
-/** Something that goes to its goal by itself, however fast the page moves. */
-class Follower {
-  isStill = true;
-  private value: number;
-  private readonly slow: number;
-
-  constructor(value: number, slow: number) {
-    this.value = value;
-    this.slow = slow;
-  }
-
-  to(goal: number, passed: number): number {
-    this.value += (goal - this.value) * (1 - Math.exp(-passed / this.slow));
-    this.isStill = Math.abs(goal - this.value) < 0.004;
-    if (this.isStill) this.value = goal;
-    return this.value;
-  }
+/** Everything that has a say in how one of them is drawn. */
+interface Wishes {
+  stand: Stand;
+  mood: Mood;
+  look: Look;
+  snores: boolean;
+  /** How far it is down in the window, and how far it goes down when it looks straight up, in pixels. */
+  sunk: number;
+  ducks: number;
+  /** How far its head is in the window because its program writes, and how full its cheeks are. From 0 to 1. */
+  works: number;
+  holds: number;
 }
 
 /** The three heads. Whatever they do says what their programs do. */
 export class Dragon {
   /** Whose program writes in the first scene: then its head is in the window. Later the page decides that. */
   works: Three<boolean> = [false, false, false];
+  readonly gaze = new Gaze();
+  readonly jokes = new Jokes();
+  /** How far the page has been pulled over its end, in pixels. */
+  pushed = 0;
   private readonly strings = new Strings();
-  private readonly bows = three(() => new Follower(0, 115));
-  private readonly lids = three(() => new Follower(SERIOUS, 45));
-  private readonly ways = three((bar) => new Follower(bar === 0 ? -1 : 1, 70));
-  /** Until when an eye is shut, or wide open. */
+  private readonly smoke = new Smoke();
+  private readonly more = new Follower(0, 210);
+  private readonly moves = three((bar) => ({
+    works: new Follower(0, 115),
+    lid: new Follower(SERIOUS, 45),
+    way: new Follower(bar === 0 ? -1 : 1, MANNERS[bar].turns),
+    ahead: new Follower(0, MANNERS[bar].eye),
+    down: new Follower(0, MANNERS[bar].eye),
+    tilt: new Follower(0, MANNERS[bar].turns),
+    /** Whoever snores lies on its back. */
+    upright: new Follower(1, 90),
+  }));
+  /** Until when an eye is shut, wide open, or awake in the camp. */
   private readonly shut: Three<number> = [0, 0, 0];
   private readonly wide: Three<number> = [0, 0, 0];
+  private readonly awake: Three<number> = [0, 0, 0];
   private isOpen = false;
+  private isCamp = false;
   private before = 0;
-  private readonly svg: SVGSVGElement;
-  private readonly paths: SVGPathElement[] = [];
+  /** The moment the heads are at. A joke holds them back while the page goes on. */
+  private own = 0;
+  private isLate = false;
+  /** Where the heads are, for whoever touches one. */
+  private heads: (Head | undefined)[] = [];
+  private part = 1;
+  private puffed = 0;
+  /** Where they are drawn: on the stage, and at the end in the camp, which goes with the words. */
+  private readonly places: [stage: SVGSVGElement, camp: SVGSVGElement];
+  private readonly all = group();
   private readonly tracks: SVGPathElement[];
+  private readonly necks = group();
+  private readonly paths: SVGPathElement[] = [];
+  private readonly soot: SVGPathElement;
+  private readonly fire: SVGPathElement[];
+  private readonly cloud: SVGPathElement;
 
-  constructor(svg: SVGSVGElement) {
-    this.svg = svg;
-    this.tracks = COLORS.map(() => this.path());
+  constructor(stage: SVGSVGElement, camp: SVGSVGElement) {
+    this.places = [stage, camp];
+    this.tracks = COLORS.map(() => this.path("none"));
+    for (const track of this.tracks) {
+      set(track, "stroke", "var(--window)");
+      set(track, "stroke-linecap", "round");
+    }
+    this.all.append(this.necks);
+    stage.append(this.all);
+    this.soot = this.path("soot");
+    this.fire = [this.path("fire"), this.path("heat")];
+    this.cloud = this.path("smoke");
   }
 
   get isStill(): boolean {
     const eyes = [...this.shut, ...this.wide].every((until) => until < this.before);
-    return this.isOpen && eyes && this.strings.isStill && [...this.bows, ...this.lids, ...this.ways].every(({ isStill }) => isStill);
+    const moves = this.more.isStill && this.moves.every((all) => Object.values(all).every(({ isStill }) => isStill));
+    const isQuiet = this.strings.isStill && !this.jokes.isOn && this.smoke.isGone && this.pushed === 0;
+    return this.isOpen && eyes && moves && isQuiet && !this.isLate;
+  }
+
+  /** When something will happen by itself. Whoever sleeps breathes so slowly that every third picture is enough. */
+  next(now: number): number {
+    return this.isCamp ? now + 45 : this.gaze.next(now);
   }
 
   /** It has written some words. */
@@ -201,91 +149,233 @@ export class Dragon {
   /** Looks up for a moment. */
   look(bar: Bar, now: number) {
     this.wide[bar] = now + 900;
+    this.awake[bar] = now + 900;
   }
 
-  /** `age` is how long the page has been open, in milliseconds. */
-  paint(time: number, now: number, layout: Layout, marks: Marks, columns: Three<number>, frame: Box, age: number) {
+  /** Somebody presses where the pointer is now. A head does not like that. */
+  touch(now: number) {
+    const bar = this.nearest(10, now);
+    const head = this.heads[bar];
+    if (!head) return;
+    const [[x], [ahead], [behind]] = [this.gaze.place!, head(1, 0), head(0, 0)];
+    this.jokes.singe(bar as Bar, (x - behind) / (ahead - behind), now);
+  }
+
+  /** Whose head the pointer has just come close to, up to so many parts. */
+  private nearest(far: number, now: number): number {
+    return this.gaze.nearest(this.heads.map((head) => head?.(...MIDDLE) ?? [1e9, 0]), far * this.part, now);
+  }
+
+  /** `age` is how long the page has been open, in milliseconds, and `campTop` where the last scene begins in the browser. */
+  paint(time: number, now: number, layout: Layout, marks: Marks, columns: Three<number>, frame: Box, age: number, campTop: number) {
     const passed = Math.min(64, now - this.before);
     this.before = now;
-    const isEnd = time > since.inSheet;
-    const part = isEnd ? frame.w / 64 : sizeAt(time, layout);
-    const floor = isEnd ? frame.y + frame.h + part : frame.y + 30;
-    const stands = isEnd ? markOn(time, frame) : standsAt(time, layout, marks, columns, frame);
+    const { jokes, gaze, moves } = this;
+    jokes.look(time, now);
+    const own = this.catchUp(time, passed);
+    const isCamp = own > since.inCamp;
+    if (isCamp !== this.isCamp) {
+      this.places[isCamp ? 1 : 0].append(this.all);
+      this.smoke.clear();
+    }
+    this.isCamp = isCamp;
+    gaze.top = isCamp ? campTop : 0;
+    const part = (this.part = isCamp ? layout.camp.part : sizeAt(own, layout));
+    const floor = isCamp ? layout.ground + 60 * part : frame.y + 30;
+    // It goes on to the second subscription with the page, or by itself when that is about to run dry.
+    const more = this.more.to(jokes.about === "dry" ? 1 : during(own, "measuresMore"), passed);
+    const stands = isCamp ? campAt(layout) : standsAt(own, layout, marks, columns, frame, more);
 
-    const isAlone = time < 1 && age > OPENING.looksAround[0] && age < OPENING.looksAround[1];
-    if (isAlone) stands[0].way = 1;
     this.isOpen = age > OPENING.comes[2] + OPENING.takes;
+    const isAlone = own < 1 && age > OPENING.looksAround[0] && age < OPENING.looksAround[1];
+    if (isAlone) stands[0].way = 1;
     const come = three((bar) => 1 - (1 - clamp((age - OPENING.comes[bar]) / OPENING.takes)) ** 3);
-
-    const isAsking = time > since.asks && time < since.allowed;
     const outs = three((bar) => clamp(stands[bar].out * come[bar]));
-    const necks = three((bar) => {
-      const { root, reach, row, way, bow } = stands[bar];
-      const isWide = now < this.wide[bar] || (bar === 0 && (isAsking || isAlone));
-      const works = this.bows[bar].to(this.works[bar] ? 1 : 0, passed) * (1 - during(time, "steps"));
-      return {
-        root,
-        at: root + way * reach,
-        row,
-        sunk: (1 - outs[bar]) * (floor - row + 9 * part),
-        bow: Math.max(bow, works),
-        lid: this.lids[bar].to(now < this.shut[bar] ? SHUT : isWide ? WIDE : SERIOUS, passed),
-      };
+
+    /** Where the words end above a place. Nothing that burns or smokes goes up to them. */
+    const roof = (x: number) => {
+      if (!isCamp) return layout.beside ? 0 : frame.y - layout.strip;
+      return Math.max(0, ...layout.ends.filter(([right]) => right > x).map(([, bottom]) => bottom + 6));
+    };
+    const moods = jokes.moods(time, now, this.roomFor(stands, layout, roof, frame.y));
+    if (isCamp) this.wake(now);
+    const looks = three((bar) => {
+      const { root, row, way, free } = stands[bar];
+      const isBusy = !this.isOpen || this.works[bar];
+      const may = moods[bar] ? -1 : isCamp ? Number(now < this.awake[bar]) : isBusy ? 0 : free;
+      return gaze.of(bar, way, root, this.heads[bar]?.(...MIDDLE) ?? [root, row], part, may, now);
     });
-    const turns = time < since.overPhone ? rounds(time) : 0;
+
+    const necks = three((bar) => {
+      const stand = stands[bar];
+      const isAsleep = isCamp && now > this.awake[bar] && !moods[bar];
+      const isWide = now < this.wide[bar] || (bar === 0 && (isAsking(own) || isAlone));
+      const usual = now < this.shut[bar] ? SHUT : isWide ? WIDE : isCamp ? 0 : looks[bar].lid;
+      return this.pose(bar, passed, {
+        stand,
+        mood: moods[bar] ?? {},
+        look: { ...looks[bar], lid: isAsleep ? SLEEP.lid[bar] : usual },
+        snores: isAsleep && bar === SLEEP.onItsBack,
+        sunk: (1 - outs[bar]) * (floor - stand.row + 9 * part),
+        // Whoever looks straight up ducks first, or there would be no room for its fire.
+        ducks: isCamp ? 0 : Math.max(0, frame.y + 2 * part - stand.row),
+        works: moves[bar].works.to(Number(this.works[bar]), passed) * (1 - during(own, "steps")),
+        // It holds its breath until somebody says yes.
+        holds: bar === 0 && isAsking(own) ? 0.92 : 0,
+      });
+    });
     const shapes = draw({
       necks,
       part,
       floor,
       depth: frame.y + 8 * part,
       border: 2 * part,
-      turns,
+      turns: own < since.overPhone ? rounds(own) : 0,
       twist: this.twist(layout, marks),
       hold: outs[1],
-      swings: this.strings.at(now, passed, 1.5 * part),
+      swings: isCamp ? this.breathe(now) : this.strings.at(now, passed, 1.5 * part),
+      step: isCamp ? 6 * part : 6,
     });
 
-    // Turned round like a figure cut out of paper, but never so thin that it is not seen.
-    const turned = three((bar) => {
-      const { root, way } = stands[bar];
-      const share = this.ways[bar].to(way, passed) * way;
-      const width = share < 0 ? Math.min(share, -0.2) : Math.max(share, 0.2);
-      const about = root.toFixed(2);
-      return share === 1 ? "" : `translate(${about} 0) scale(${width.toFixed(3)} 1) translate(-${about} 0)`;
+    const flips = three((bar) => ({ about: necks[bar].root, share: thin(moves[bar].way.to(looks[bar].way, passed) * looks[bar].way) }));
+    this.heads = three((bar) => {
+      const { about, share } = flips[bar];
+      const head = shapes.find((shape) => shape.neck === bar && shape.head)?.head;
+      if (!head || outs[bar] === 0) return undefined;
+      return (ahead: number, down: number): Point => {
+        const [x, y] = head(ahead, down);
+        return [about + (x - about) * share, y];
+      };
     });
     // A thin border of the ground tells which one goes over the other. In the mark they are one body and need none.
-    const isBody = time < 1 || (time > since.overPhone && time < since.overWindow) || isEnd;
-    while (this.paths.length < shapes.length * 2) this.paths.push(this.path());
+    const isBody = own < 1 || (own > since.overPhone && own < since.overWindow);
+    this.paintNecks(shapes.filter(({ neck }) => outs[neck as Bar] > 0), flips, isBody);
+    this.paintTracks(own, layout, necks);
+    this.paintFire(moods, now);
+    set(this.cloud, "d", this.smoke.at(now, roof));
+  }
+
+  /** What a joke finds around each of them. `edge` is that of the window, where they come out. */
+  private roomFor(stands: Three<Stand>, layout: Layout, roof: (x: number) => number, edge: number): Three<Room> {
+    const { part, isCamp } = this;
+    const ats = stands.map(({ root, way, reach }) => (root + way * reach) / part) as Three<number>;
+    return three((bar) => ({
+      other: ats[1] - ats[0],
+      // Among the limits it is what is left of a subscription.
+      ahead: stands[bar].isMeasure ? ats[bar] - edgeOf(layout) / part - 5 : 99,
+      above: ((isCamp ? stands[bar].row : edge) - roof((ats[bar] - 9) * part)) / part - RISEN.head - (isCamp ? RISEN.inCamp : 0),
+    }));
+  }
+
+  /** In the camp a pointer has to come near before somebody opens an eye. Whoever is pushed is awake at once. */
+  private wake(now: number) {
+    const near = this.nearest(20, now);
+    this.awake.forEach((until, bar) => {
+      if (this.pushed > PUSHED || bar === near) this.awake[bar] = Math.max(until, now + 1300);
+    });
+  }
+
+  /** The neck for a picture: what the scene wants from it, what a joke does, and where it looks. */
+  private pose(bar: Bar, passed: number, { stand, mood, look, snores, sunk, ducks, works, holds }: Wishes): Neck {
+    const { isCamp, part, before: now } = this;
+    const { root, reach, row, bow } = stand;
+    const move = this.moves[bar];
+    const { way } = look;
+    const { back = 0, rise = 0 } = mood;
+    const [ahead, down] = mood.eye ?? look.eye;
+    // A long neck gets shorter. One that is too short for that goes aside.
+    const shorter = Math.min(back * part, reach - SHORT * part);
+    const from = root - way * (back * part - shorter);
+    const tilt = move.tilt.to(isCamp ? SLEEP.tilt[bar] : look.tilt, passed) + (mood.tilt ?? 0);
+    return {
+      root: from,
+      at: from + way * (reach - shorter),
+      row: row - this.pushed * (0.15 + 0.08 * SLEEP.level[bar]),
+      sunk: sunk + rise * ducks,
+      bow: mood.bow ?? Math.max(bow, works),
+      lid: move.lid.to(mood.lid ?? look.lid, passed),
+      eye: [move.ahead.to(ahead, passed), move.down.to(down, passed)],
+      tilt: mix(tilt, -Math.PI / 2, rise),
+      far: rise * (isCamp ? RISEN.inCamp : RISEN.neck) * part,
+      sag: isCamp ? SLEEP.sag[bar] : 0,
+      upright: thin(move.upright.to(snores ? -1 : 1, passed)),
+      cheeks: mood.cheeks ?? holds,
+      mouth: snores ? 0.45 + 0.35 * Math.sin((now / BREATH) * Math.PI * 2) : mood.mouth,
+      gulp: mood.gulp,
+    };
+  }
+
+  private paintNecks(shapes: Shape[], flips: Three<{ about: number; share: number }>, isBody: boolean) {
+    while (this.paths.length < shapes.length * 2) this.paths.push(this.path("none", this.necks));
     this.paths.forEach((path, place) => {
       const shape = shapes[place >> 1];
       const isUnder = place % 2 === 0;
-      const isDrawn = shape && outs[shape.neck as Bar] > 0 && !(isUnder && isBody);
+      const isDrawn = shape && !(isUnder && isBody);
       set(path, "d", isDrawn ? ((isUnder && shape.under) || shape.way) : "");
       if (!isDrawn) return;
+      const { about, share } = flips[shape.neck as Bar];
       set(path, "fill", isUnder ? "var(--ground)" : COLORS[shape.neck]!);
       set(path, "stroke", isUnder && !shape.under ? "var(--ground)" : "none");
-      set(path, "stroke-width", (4 * part).toFixed(2));
-      set(path, "transform", turned[shape.neck as Bar]);
+      set(path, "stroke-width", (4 * this.part).toFixed(2));
+      set(path, "transform", share === 1 ? "" : `matrix(${share.toFixed(3)} 0 0 1 ${(about * (1 - share)).toFixed(2)} 0)`);
     });
-    this.paintTracks(time, layout, necks, part);
+  }
 
-    // At the end they come up in the window itself, which is the sheet of the mark now.
-    const { x, y, w, h, r } = frame;
-    this.svg.style.zIndex = isEnd ? "3" : "";
-    const sheet = `inset(${y}px ${layout.width - x - w}px calc(100% - ${y + h}px) ${x}px round ${r}px)`;
-    this.svg.style.clipPath = isEnd ? sheet : "";
+  /** What comes out of their mouths, and what it leaves behind. */
+  private paintFire(moods: Three<Mood | undefined>, now: number) {
+    const { heads, jokes, gaze, smoke, part } = this;
+    const flames = heads.flatMap((head, bar) => {
+      const [long, gone] = moods[bar]?.fire ?? [0, 0];
+      return head && long > 0 ? [flame(head, long, 8 * Math.min(1, Math.sqrt(long / 14)), gone, now / 1000)] : [];
+    });
+    this.fire.forEach((path, place) => set(path, "d", flames.map((both) => both[place]).join("")));
+    set(this.soot, "d", heads.map((head, bar) => (head && moods[bar]?.soot ? soot(head) : "")).join(""));
+    const puff = (what: Puff, at: Point | undefined) => at && smoke.add(what, at, part, now);
+    for (const [, whose, what] of jokes.puffs(now)) {
+      const isNose = what === "nose";
+      const [ahead, down] = isNose ? NOSE : MOUTH;
+      puff(isNose ? "wisp" : what, whose === "pointer" ? gaze.place : heads[whose]?.(ahead + 2, down));
+    }
+    // Whoever is pushed grumbles, and the one on top is the angriest. Otherwise somebody snores.
+    const isPushed = this.pushed > PUSHED;
+    const often = isPushed ? 380 : SNORE;
+    const isDue = Math.floor(now / often) > Math.floor(this.puffed / often);
+    if (!this.isCamp || !isDue || jokes.isOn) return;
+    this.puffed = now;
+    if (isPushed) puff("wisp", heads[1]?.(...NOSE));
+    else if (now > this.awake[SLEEP.onItsBack]) puff("ring", heads[SLEEP.onItsBack]?.(MOUTH[0], MOUTH[1] + 3));
+  }
+
+  /** The heads go with the page, unless a joke has held them back. Whoever has gone far away does not see them hurry after it. */
+  private catchUp(time: number, passed: number): number {
+    const goal = this.jokes.timeFor(time);
+    if (goal !== time) this.isLate = true;
+    if (!this.isLate || Math.abs(goal - this.own) > 0.7) this.own = goal;
+    else this.own += (goal - this.own) * (1 - Math.exp(-passed / 90));
+    if (goal === time && Math.abs(time - this.own) < 0.004) {
+      this.isLate = false;
+      this.own = time;
+    }
+    return this.own;
+  }
+
+  /** Whoever lies on the others goes up and down with them. */
+  private breathe(now: number): Three<number> {
+    const shakes = this.pushed > PUSHED ? 0.3 * Math.sin(now / 17) : 0;
+    const breath = (level: number) => (Math.sin((now / BREATH) * Math.PI * 2 - level * 0.9) * 0.32 + shakes) * this.part;
+    const lowest = breath(0);
+    const middle = lowest + breath(1);
+    return [middle, middle + breath(2), lowest];
   }
 
   /** The necks become what they measure: how much of each subscription is gone. */
-  private paintTracks(time: number, layout: Layout, necks: Three<{ at: number; row: number }>, part: number) {
-    const { face, beside, window: box, pad } = layout;
+  private paintTracks(time: number, layout: Layout, necks: Three<Neck>) {
+    const { part } = this;
     const share = during(time, "tracksCome") * (1 - during(time, "tracksGo"));
-    const edge = (face === "wide" || beside ? box.x + 8 : pad) + 4.5 * part;
+    const edge = edgeOf(layout) + 4.5 * part;
     this.tracks.forEach((path, bar) => {
       const { row, at } = necks[bar as Bar];
-      set(path, "d", share > 0 ? `M${edge.toFixed(1)} ${row.toFixed(1)}H${at.toFixed(1)}` : "");
-      set(path, "stroke", "var(--window)");
-      set(path, "stroke-linecap", "round");
+      set(path, "d", share > 0 ? `M${edge.toFixed(1)} ${row.toFixed(1)}H${Math.max(edge, at).toFixed(1)}` : "");
       set(path, "stroke-width", (9 * part).toFixed(2));
       set(path, "opacity", (share * 0.6).toFixed(3));
     });
@@ -297,12 +387,15 @@ export class Dragon {
     return [from, Math.min(from - 60, near + (face === "wide" ? box.w * 0.36 : 19 * part) + 20 * part)];
   }
 
-  private path(): SVGPathElement {
+  private path(color: string, parent = this.all): SVGPathElement {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    this.svg.append(path);
+    if (color !== "none") path.setAttribute("fill", `var(--${color})`);
+    parent.append(path);
     return path;
   }
 }
+
+const group = () => document.createElementNS("http://www.w3.org/2000/svg", "g");
 
 function set(path: SVGPathElement, name: string, value: string) {
   if (isNew(path, name, value)) path.setAttribute(name, value);

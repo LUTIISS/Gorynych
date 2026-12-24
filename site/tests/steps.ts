@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
-import { loaded, written } from "../scenes/film.ts";
+import { loaded, stopClock, written } from "../scenes/film.ts";
+
+const HEADS = ["claude", "codex", "antigravity"];
 
 /** Opens the page and waits until the first answers are written and the later scenes are there. */
 export async function open(page: Page, address = "/") {
@@ -7,6 +9,73 @@ export async function open(page: Page, address = "/") {
   await loaded(page);
   await written(page);
 }
+
+/** Opens the page with a clock that is moved by hand. So a joke can be looked at moment by moment. */
+export async function openByHand(page: Page, pass = 9000) {
+  await stopClock(page);
+  await page.goto("/");
+  await loaded(page);
+  await page.clock.runFor(pass);
+}
+
+export interface Head {
+  /** Where its eye is in the browser, and which way it looks. */
+  x: number;
+  y: number;
+  looks: "left" | "right";
+  /** As in necks.ts: near 1 it is wide open, below 0 it is nearly or quite shut. */
+  lid: number;
+  /** How far its chin is below its eye, in parts. Full cheeks hang down. */
+  chin: number;
+}
+
+/** The three heads, wherever they are. */
+export const faces = (page: Page): Promise<Head[]> =>
+  page.evaluate((names) => {
+    const all = [...document.querySelectorAll<SVGPathElement>(":is(.necks, .lair) path")];
+    return names.flatMap((name) => {
+      const one = all.find((path) => path.getAttribute("fill") === `var(--${name})` && path.getAttribute("d")!.lastIndexOf("M") > 0);
+      if (!one) return [];
+      const [body, eye] = one.getAttribute("d")!.split("M").slice(-2) as [string, string];
+      const [x, y, size, , , large, , toX, toY] = eye.split(/[^\d.-]+/).filter(Boolean).map(Number) as number[];
+      const matrix = one.getScreenCTM()!;
+      const at = (x: number) => matrix.a * x + matrix.e;
+      const across = Math.hypot(toX! - x!, toY! - y!) / 2 / size!;
+      const middle = at((x! + toX!) / 2);
+      const part = size! / 1.7;
+      const corners = [...body.matchAll(/[LQ]([^LQAHVZ]*)/g)].flatMap(([, words]) => {
+        const all = words!.trim().split(/\s+/).map(Number);
+        return all.flatMap((down, place) => (place % 2 && Math.abs(all[place - 1]! - x!) < 14 * part ? [down] : []));
+      });
+      return {
+        chin: (Math.max(...corners) - y!) / part,
+        x: middle,
+        y: y! + matrix.f,
+        looks: middle < at(Number.parseFloat(body)) ? ("left" as const) : ("right" as const),
+        lid: Math.sqrt(Math.max(0, 1 - across ** 2)) * (large ? 1 : -1),
+      };
+    });
+  }, HEADS);
+
+/** What burns, what smokes and who is black at this moment: how many flames there are, and where each of them begins. */
+export const blaze = (page: Page) =>
+  page.evaluate(() => {
+    const shape = (color: string) => {
+      const path = document.querySelector<SVGPathElement>(`:is(.necks, .lair) path[fill="var(--${color})"]`)!;
+      return { path, d: path.getAttribute("d") ?? "" };
+    };
+    const [fire, smoke, soot] = [shape("fire"), shape("smoke"), shape("soot")];
+    const matrix = fire.path.getScreenCTM()!;
+    const flames = fire.d.split("M").slice(1).map((way) => {
+      const numbers = way.split(/[^\d.-]+/).filter(Boolean).map(Number);
+      const xs = numbers.filter((_, place) => place % 2 === 0).map((x) => x + matrix.e);
+      const ys = numbers.filter((_, place) => place % 2 === 1).map((y) => y + matrix.f);
+      const [wide, high] = [xs, ys].map((all) => Math.max(...all) - Math.min(...all)) as [number, number];
+      return { x: xs[0]!, y: ys[0]!, wide, high };
+    });
+    // A ring has a hole, which goes round the other way.
+    return { flames, smokes: smoke.d !== "", isRing: / 0 1 0 /.test(smoke.d) && / 0 1 1 /.test(smoke.d), isSooty: soot.d !== "" };
+  });
 
 /** The words can really be seen in the window: inside the browser, not covered by a hidden screen, not faded out. */
 export const isSeen = (page: Page, words: string) =>
@@ -27,8 +96,6 @@ export const isSeen = (page: Page, words: string) =>
       return bottom > 0 && top < innerHeight && right > 0 && left < innerWidth && bottom > top && clear(one);
     });
   }, words);
-
-const HEADS = ["claude", "codex", "antigravity"];
 
 function readHeads(names: string[]) {
   const frame = document.querySelector(".window");

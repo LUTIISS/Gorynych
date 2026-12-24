@@ -56,6 +56,19 @@ test("every scene can be reached by scrolling, and the window shows what its wor
   await expect(page.getByRole("link", { name: plain(text.download) }).last()).toBeInViewport({ ratio: 1 });
 });
 
+test("only the person moves the page: wherever one stops, it stays", async ({ page }) => {
+  await open(page);
+  for (const name of [...sceneNames, "check", "answers"] as SceneName[]) {
+    await goTo(page, moments[name], 0);
+    const asked = await page.evaluate(() => scrollY);
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => scrollY), name).toBe(asked);
+    // A browser may correct the place at once. The last scene has to begin where the browser does.
+    const from = await page.locator("#yours").evaluate((one) => Math.abs(Math.round(one.getBoundingClientRect().top)));
+    if (name === "yours") expect(from).toBe(0);
+  }
+});
+
 test("a conversation from the terminal is found, somebody else takes it over, and what was said is there", async ({ page }) => {
   await open(page);
   await goTo(page, 8.04);
@@ -135,15 +148,18 @@ test("whoever writes has its head in the window, and looks out again when it is 
 
 test("the head that has to wait for a yes comes up and looks at the person until the yes is there", async ({ page }) => {
   await open(page);
+  // Now and then one of them blinks, and that is over in a moment.
+  const expectHeads = (all: string[]) => expect.poll(() => heads(page)).toEqual(all);
   // One works, one looks on, and the third one is not needed.
   await goTo(page, 4.3);
-  expect(await heads(page)).toEqual(["in", "up", "away"]);
+  await expectHeads(["in", "up", "away"]);
   await goTo(page, moments.asks);
-  expect(await heads(page)).toEqual(["up, looks", "up", "away"]);
+  await expectHeads(["up, looks", "up", "away"]);
   await goTo(page, 6.6);
-  expect(await heads(page)).toEqual(["up, looks", "up", "up"]);
-  await goTo(page, 6.95);
-  expect(await heads(page)).toEqual(["up", "up", "up"]);
+  await expectHeads(["up, looks", "up", "up"]);
+  // The push has been worth a flame, and then all of them are as always.
+  await goTo(page, 6.95, 3600);
+  await expectHeads(["up", "up", "up"]);
 });
 
 test("the three look up at whoever is about to download the app", async ({ page, isMobile }) => {
@@ -153,17 +169,6 @@ test("the three look up at whoever is about to download the app", async ({ page,
   await page.getByRole("link", { name: plain(text.download) }).first().hover();
   await expect.poll(() => heads(page), { intervals: [50] }).toEqual(["up, looks", "up, looks", "up, looks"]);
   await expect.poll(() => heads(page)).toEqual(["up", "up", "up"]);
-});
-
-test("at the end the three stand on the sheet of the mark, and look at whoever touches it", async ({ page }) => {
-  await open(page);
-  await goTo(page, moments.yours);
-  // The window is the sheet now, and all of them are in it.
-  expect(await heads(page)).toEqual(["in", "in", "in"]);
-  const { x, y, width, height } = (await page.locator(".window").boundingBox())!;
-  await page.mouse.move(x + width / 2, y + height / 2);
-  await expect.poll(() => heads(page), { intervals: [50] }).toEqual(["in, looks", "in, looks", "in, looks"]);
-  await expect.poll(() => heads(page)).toEqual(["in", "in", "in"]);
 });
 
 test("with the keyboard alone one comes from the first scene to the last", async ({ page, isMobile }) => {
@@ -439,7 +444,7 @@ test("the name and the address stand in one file only", async () => {
   }
   expect(told).toEqual(["src/product.ts"]);
   // The app may be called otherwise for a while, but not here.
-  const own = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(site, "../web/src/text.ts"), "utf8"))![1]!;
+  const own = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(site, "../web/src/text/ru.ts"), "utf8"))![1]!;
   for (const file of ["index.html", "404.html", "wide.js", "phone.js", "site.js"]) {
     const words = await readFile(join(site, "dist", file), "utf8");
     expect(words, file).not.toContain("%name%");
@@ -448,11 +453,13 @@ test("the name and the address stand in one file only", async () => {
   expect(await readFile(join(site, "dist/index.html"), "utf8")).toContain(`<title>${name}`);
 });
 
-test("an address where nothing is says so, and leads back", async ({ page }) => {
+test("an address where nothing is says so, shows who it was, and leads back", async ({ page }) => {
   const all = complaints(page);
   const answer = await page.goto("/some/where/else");
   expect(answer!.status()).toBe(404);
   await expect(page.getByRole("heading", { name: plain(text.missing.title) })).toBeVisible();
+  await expect(page.getByRole("img", { name: plain(text.missing.picture) })).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator(".culprit [fill='var(--smoke)']")).toHaveCount(1);
   await page.evaluate(() => document.fonts.ready.then(() => {}));
   expect(await page.evaluate(() => [...document.fonts].some(({ status }) => status === "loaded"))).toBe(true);
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -535,7 +542,7 @@ test("one switch makes the English page as well, and both pages know each other"
   const told = complaints(page);
   await open(page, pathToFileURL(join(copy, "dist/en/index.html")).href);
   await goTo(page, moments.above);
-  await expect(page.getByRole("heading", { name: texts.en.scenes.above.title })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("heading", { name: plain(texts.en.scenes.above.title) })).toBeInViewport({ ratio: 1 });
   for (const words of shows.above) await expectSeen(page, words);
   expect(told).toEqual([]);
 });

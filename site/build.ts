@@ -7,6 +7,7 @@ import { grain, mottle } from "./build/grain.ts";
 import { cut, inside } from "./build/html.ts";
 import { folderOf, missing, page, robots, sitemap } from "./src/page.ts";
 import { product } from "./src/product.ts";
+import { scores } from "./src/scores.ts";
 import { languages, sceneNames, texts } from "./src/text.ts";
 
 /**
@@ -68,6 +69,7 @@ async function scenesOf(size: "wide" | "phone") {
       digest: parts(await scene("overview-after"), "digest")[0]!,
       board: await scene("board"),
       limits: await scene("limits"),
+      scores,
       pocket:
         size === "phone"
           ? {
@@ -101,10 +103,10 @@ for (const language of languages) {
   const folder = folderOf(language);
   await mkdir(join(out, folder), { recursive: true });
   const styles = (fontFaces(fonts) + css).replaceAll('url("', `url("${folder && "../"}`);
-  const html = page(language, { mark, styles, early, wide: wide.first, phone: phone.first });
+  const html = page(language, { mark, paths: paths.join(""), styles, early, wide: wide.first, phone: phone.first });
   await writeFile(join(out, folder, "index.html"), html);
 }
-await writeFile(join(out, "404.html"), missing({ mark, styles: fontFaces(fonts) + css }));
+await writeFile(join(out, "404.html"), missing({ styles: fontFaces(fonts) + css }));
 await writeFile(join(out, "sitemap.xml"), sitemap());
 await writeFile(join(out, "robots.txt"), robots());
 await writeFile(join(out, "CNAME"), new URL(product.address).hostname);

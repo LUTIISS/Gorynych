@@ -2,7 +2,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "@playwright/test";
-import { goTo, loaded, moments, written } from "./film.ts";
+import { goByHand, loaded, moments, stopClock } from "./film.ts";
 
 /**
  * The pictures of the page: one of each scene for browsers without scripts and for those who want no motion, and one for
@@ -18,14 +18,22 @@ const sizes = {
   phone: { width: 390, height: 1130, clip: { x: 0, y: 178, width: 390, height: 930 } },
 };
 
+/** A picture waits until the joke of its scene is over. Only among the limits it shows how one of them has run dry. */
+const waits: Partial<Record<keyof typeof moments, [moment: number, pass: number]>> = {
+  check: [moments.check, 4000],
+  limits: [12.43, 2750],
+};
+
 async function open(browser: Browser, width: number, height: number, scale: number, style: string): Promise<Page> {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+  await stopClock(page);
   await page.goto(PAGE);
   await page.addStyleTag({ content: style });
   await loaded(page);
-  await written(page);
-  // The necks still swing for a moment.
-  await page.waitForTimeout(2500);
+  // The answers are written, and the necks have come to rest.
+  await page.clock.runFor(9500);
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  await page.waitForTimeout(800);
   return page;
 }
 
@@ -51,7 +59,9 @@ for (const [size, { width, height, clip }] of Object.entries(sizes)) {
   const page = await open(browser, width, height, 2, alone);
   for (const [name, moment] of Object.entries(moments)) {
     if (name === "yours") continue;
-    await goTo(page, moment);
+    await goByHand(page, ...(waits[name as keyof typeof moments] ?? ([moment, 900] as const)));
+    // What fades does so in its own time.
+    await page.waitForTimeout(600);
     const picture = await small(page, await page.screenshot({ clip, omitBackground: true }));
     await writeFile(join(OUT, `stills/${name}-${size}.webp`), picture);
     console.log(`${name}-${size}.webp ${Math.round(picture.length / 1024)} kB`);

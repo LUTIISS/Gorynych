@@ -1,9 +1,13 @@
+import { camp } from "./camp.ts";
+import { culprit } from "./culprit.ts";
 import { product } from "./product.ts";
 import { type Language, languages, type SceneName, sceneNames, texts, type Words } from "./text.ts";
 
 /** What the build has made ready: the mark, the styles, the first script and the first screen of the window. */
 export interface Ready {
   mark: string;
+  /** The same without its sheet. */
+  paths: string;
   styles: string;
   early: string;
   /** The first screen, as the Mac and as the phone show it. */
@@ -33,12 +37,13 @@ const still = (name: SceneName, picture: string, up: string, isFirst: boolean) =
 ${isFirst ? "" : 'loading="lazy"'}>
 </picture>`;
 
-const scene = (text: Words, up: string) => (name: SceneName, place: number) => {
+/** `mark` is the sign on its sheet. In the film the window folds up into it. */
+const scene = (text: Words, up: string, mark: string) => (name: SceneName, place: number) => {
   const { title, words, picture } = text.scenes[name];
   const [isFirst, isLast] = [place === 0, place === sceneNames.length - 1];
   const tag = isFirst ? "h1" : "h2";
   return `<section class="scene" id="${name}" style="--place:${place + 1}" aria-labelledby="${name}-title">
-${isLast ? '<div class="nest"></div>' : ""}
+${isLast ? `${camp()}<div class="nest">${mark}</div>` : ""}
 <div class="words">
 <${tag} id="${name}-title">${escape(title).replace("\n", "<br> ")}</${tag}>
 <p class="lead">${escape(words)}</p>
@@ -75,7 +80,7 @@ fill="none" stroke="currentColor"/>
 </svg>
 </div>`;
 
-const stage = (text: Words, { mark, wide, phone }: Ready) => `<div class="stage">
+const stage = (text: Words, { mark, paths, wide, phone }: Ready) => `<div class="stage">
 <div class="plate"></div>
 <svg class="necks" aria-hidden="true"></svg>
 <div class="window" role="group" aria-label="${escape(text.ready)}">
@@ -84,6 +89,7 @@ const stage = (text: Words, { mark, wide, phone }: Ready) => `<div class="stage"
 ${screen("wide", wide)}
 ${screen("phone", phone)}
 <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+<svg class="sign" viewBox="0 0 64 64" preserveAspectRatio="xMidYMax" aria-hidden="true">${paths}</svg>
 ${phoneItself(text, mark)}
 </div>
 </div>
@@ -126,7 +132,7 @@ const others = (own: Language, up: string) =>
 export function page(language: Language, ready: Ready): string {
   const text = texts[language];
   const up = folderOf(language) ? "../" : "";
-  const [first, ...later] = sceneNames.map(scene(text, up));
+  const [first, ...later] = sceneNames.map(scene(text, up, ready.mark));
   const address = `${product.address}/${folderOf(language)}`;
   return `<!doctype html>
 <html lang="${language}">
@@ -181,7 +187,7 @@ ${others(language, up)}
 }
 
 /** What GitHub Pages shows where nothing is. It may be asked for from any depth, so it knows its way by itself. */
-export const missing = ({ mark, styles }: Pick<Ready, "mark" | "styles">) => `<!doctype html>
+export const missing = ({ styles }: Pick<Ready, "styles">) => `<!doctype html>
 <html lang="${languages[0]}">
 <head>
 <meta charset="utf-8">
@@ -197,7 +203,7 @@ export const missing = ({ mark, styles }: Pick<Ready, "mark" | "styles">) => `<!
 <body>
 <div class="ground"></div>
 <main class="missing">
-${mark}
+${culprit(escape(texts[languages[0]!].missing.picture))}
 ${languages
   .map((language, place) => {
     const { title, words, back } = texts[language].missing;

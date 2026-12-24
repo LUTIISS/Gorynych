@@ -30,6 +30,11 @@ export interface Layout {
   phone: Box & { scale: number };
   /** What the window folds up into. */
   sheet: Box;
+  /** The camp at the end: where its fire burns, and how large a ninth of a neck is there. */
+  camp: { x: number; part: number };
+  /** The lower edge of the last scene, where they lie. It is measured (film.ts), and so is where the words above them end. */
+  ground: number;
+  ends: [right: number, bottom: number][];
   /** A ninth of the width of a neck (necks.ts). */
   part: number;
   pad: number;
@@ -85,7 +90,10 @@ export function layoutOf(width: number, height: number): Layout {
         r: 55 * phoneScale,
         scale: phoneScale,
       },
-      sheet: { x: middle - side / 2, y: height / 2 - side / 2, w: side, h: side, r: (side * 7) / 32 },
+      sheet: { x: middle - side / 2, y: height * 0.42 - side / 2, w: side, h: side, r: (side * 7) / 32 },
+      camp: { x: window.x + 24, part: clamp(2.8, height * 0.0051, 5) },
+      ground: height,
+      ends: [],
       part: above * 0.0206,
       pad,
       words: { width: words, top: clamp(96, height * 0.5 - 148, 460) },
@@ -111,6 +119,9 @@ export function layoutOf(width: number, height: number): Layout {
       lift: 0,
       phone: { x: x + 8, y: above + 8, w: w - 16, h: PHONE_HEIGHT * ((w - 16) / natural), r: 46, scale: (w - 16) / natural },
       sheet: { x: x + w / 2 - 60, y: height / 2 - 60, w: 120, h: 120, r: (120 * 7) / 32 },
+      camp: { x: x + 16, part: 2.2 },
+      ground: height,
+      ends: [],
       part: above * 0.0206,
       pad,
       words: { width: width - pad * 3 - w, top: 84 },
@@ -125,8 +136,8 @@ export function layoutOf(width: number, height: number): Layout {
   const w = width - side * 2;
   const scale = w / natural;
   const strip = isTablet ? clamp(80, height * 0.1, 104) : clamp(60, height * 0.104, 84);
-  // Two lines of the heading and two or three below it.
-  const words = isTablet ? 208 : width < 384 ? 236 : 218;
+  // On a tablet one line of the heading and two or three below it, on a phone two and up to four.
+  const words = isTablet ? 216 : 246;
   const y = words + strip;
   const lift = isTablet ? 40 : 44;
   const free = height - y;
@@ -136,7 +147,7 @@ export function layoutOf(width: number, height: number): Layout {
   const h = free - pad > most ? most : free + 140;
   const phoneWidth = isTablet ? Math.min(380, w) : w - 18;
   const phoneScale = phoneWidth / faceWidth.phone;
-  const sheet = isTablet ? 180 : clamp(104, height * 0.19, 140);
+  const sheet = isTablet ? 180 : clamp(84, height * 0.18, 140);
   return {
     width,
     height,
@@ -154,6 +165,9 @@ export function layoutOf(width: number, height: number): Layout {
       scale: phoneScale,
     },
     sheet: { x: pad, y: 0, w: sheet, h: sheet, r: (sheet * 7) / 32 },
+    camp: isTablet ? { x: width * 0.2, part: clamp(3.2, (height - 560) * 0.0104, width * 0.0078) } : { x: width * 0.27, part: width * 0.0075 },
+    ground: height,
+    ends: [],
     part: strip * 0.0206,
     pad,
     words: { width: width - pad * 2, top: isTablet ? 86 : 68 },
@@ -181,4 +195,6 @@ export function apply(layout: Layout) {
   set("--strip", layout.strip);
   set("--lift", layout.lift);
   set("--nest", layout.sheet.h);
+  set("--fire-x", layout.camp.x);
+  set("--part", layout.camp.part);
 }

@@ -65,6 +65,26 @@ test("an eye is wide open, looks as always, or is shut", () => {
   expect(wide!.wide).toBeLessThan(serious!.wide / 2);
 });
 
+test("an eye is a hole in the head below its lid, whichever way the head looks or lies", () => {
+  /** Above 0 a shape goes round with the clock, below 0 against it. */
+  const turnOf = (points: [x: number, y: number][]) =>
+    points.reduce((sum, [x, y], place) => {
+      const [toX, toY] = points[(place + 1) % points.length]!;
+      return sum + x * toY - toX * y;
+    }, 0);
+  const poses: Partial<Neck>[] = [{}, { at: 1900 }, { upright: -1 }, { tilt: 0.3 }, { tilt: -Math.PI / 2, far: 20 }, { mouth: 1 }];
+  for (const change of poses) {
+    const [body, eye] = alone(change).split(/(?=M)/) as [string, string];
+    const isWithTheClock = / 0 [01] 1 /.test(eye);
+    expect(turnOf(pointsOf(body)) > 0, JSON.stringify(change)).toBe(!isWithTheClock);
+    if (change.tilt) continue;
+    // An arc that goes with the clock lies to the left of the way from its beginning to its end.
+    const [[from], [until]] = pointsOf(eye) as [[number, number], [number, number]];
+    const isBelow = until > from !== isWithTheClock;
+    expect(isBelow, JSON.stringify(change)).toBe(change.upright !== -1);
+  }
+});
+
 test("each round winds the two necks around each other once more, over and under in turn", () => {
   const wound = (turns: number) => draw({ ...pose, turns, necks: [neck(100, 40), neck(100, 67), neck(700, 94)] });
   const crossings = (turns: number) => {
@@ -93,7 +113,7 @@ test("a long neck swings in the middle and is held at both ends, a short one nod
   expect(top(3) - top(0)).toBeCloseTo(3, 1);
 });
 
-test("on the last picture the three are the mark of the app, line by line", async () => {
+test("where they stand as one body the three are the mark of the app, line by line", async () => {
   const drawn = await readFile(join(import.meta.dirname, "../../packaging/icons/mark-bare.svg"), "utf8");
   const ways = [...drawn.matchAll(/ d="([^"]+)"/g)].map(([, way]) => way!);
   const necks: Three<Neck> = [

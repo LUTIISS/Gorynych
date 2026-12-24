@@ -75,11 +75,12 @@ const spans = {
   tracksCome: [11.35, 11.85],
   limitsCome: [11.32, 11.58],
 
-  // 12 .. 13: the other subscriptions
+  // 12 .. 13: the other subscriptions. The first program has a second one, and less is left of it
 
   limitsPass: [12.15, 12.9],
+  measuresMore: [12.15, 12.4],
 
-  // 13 .. 14: the window folds up into the sheet of the mark, and the three come up in it
+  // 13 .. 14: the window folds up into the sheet of the mark, and the three lie down in their camp
 
   tracksGo: [13, 13.2],
   limitsGo: [13.03, 13.24],
@@ -117,7 +118,8 @@ export const since = {
   handed: 8.57,
   goesOn: 8.77,
   stepDone: 10.2,
-  inSheet: 13.4,
+  /** All of them are down then. From now on they lie in the camp, which comes with the last words. */
+  inCamp: 13.34,
   folded: 13.85,
 };
 

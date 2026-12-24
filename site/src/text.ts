@@ -14,56 +14,59 @@ const ru = {
 
   scenes: {
     answers: {
-      // Only one place where it may break is good at every width. A new line stands for another one, where there is no room.
+      // A new line stands where one would pause. Where there is room for all of it, there is none (page.css).
       title: "Одна\u00a0голова хорошо,\nа\u00a0три\u00a0лучше",
-      words: "Claude Code, Codex и Antigravity отвечают рядом. Работают на твоих подписках.",
+      words:
+        "Единственный ящер, который перешёл на сторону русов. Claude Code, Codex и Antigravity отвечают рядом, на твоих подписках.",
       picture: "Вопрос «Почему корзина теряет товары?», под ним рядом три ответа: от Claude, Codex и Antigravity.",
     },
     check: {
-      title: "Один делает, другой проверяет",
-      words: "Замечания возвращаются сами, без копирования из окна в окно.",
+      title: "Одна голова куёт,\nдругая проверяет",
+      words: "Криво выковано, значит, обратно в огонь. И так до трёх раз, как велят былины.",
       picture: "Claude починил, Codex вернул на доработку, Claude исправил, Codex ответил «Принято».",
     },
     asks: {
-      title: "Решает сам, о важном спросит",
-      words: "Правки, тесты и коммиты идут сами. Что уходит с твоего Mac, ждёт «да».",
+      title: "Решает сам,\nно без князя не жжёт",
+      words: "Правки, тесты и коммиты идут сами. Перед push ящер ждёт слова князя. Князь тут ты.",
       picture: "Четыре команды выполнены, а git push origin main стоит: Claude просит разрешения.",
     },
     phone: {
-      title: "Ответить можно с телефона",
-      words: "Уведомление, лицо, одно касание. Без приложения и без VPN на телефоне.",
+      title: "Гонец найдёт тебя\nи в лесу",
+      words: "Вопрос приходит на iPhone, телефон узнаёт тебя в лицо, ответ летит обратно. Без приложения и без VPN.",
       picture: "Тот же чат на iPhone, под вопросом кнопки «Разрешить» и «Отказать».",
     },
     terminal: {
-      title: "Начал в терминале, продолжил здесь",
-      words: "Весь разговор на месте, на телефоне тоже. Продолжит любая подписка.",
+      title: "Начал в терминале,\nпродолжил у костра",
+      words: "Весь разговор на месте, на телефоне тоже. Продолжить может любая голова.",
       picture: "Разговор «Выгрузка заказов» открыт в терминале, начал его Claude. На вопрос «Кто продолжит» отмечен Codex.",
     },
     above: {
-      title: "Что сделано и что дальше",
-      words: "Сводку и план агент ведёт сам. На доске видно, какой чат ждёт тебя.",
+      title: "Летопись пишется сама",
+      words: "Что сделано, что дальше и о чём не забыть. На доске видно, какой чат ждёт князя.",
       picture: "Доска с чатами в колонках «Очередь», «В работе», «Нужен я», «На проверке» и «Готово».",
     },
     limits: {
-      title: "Лимиты всех подписок на виду",
-      words: "По каждой подписке: сколько занято, когда обнулится, как шла неделя.",
+      title: "Видно, у кого\nкончается огонь",
+      words:
+        "Сколько осталось у каждой подписки, когда пламя вернётся и как прошла неделя. Выдохся один, дышит другой.",
       picture: "Подписки «Основная» и «Работа»: сколько занято за пять часов и за неделю.",
     },
     yours: {
-      title: "Твой Mac, твои подписки, открытый код",
-      words: "Между тобой и агентами нет нашего сервера. Телеметрии тоже нет.",
-      picture: "Знак приложения: одно тело и три головы.",
+      title: "Живёт у тебя,\nдань никому не носит",
+      words:
+        "Между тобой и головами нет нашего сервера. Телеметрии тоже нет. Код открыт, летописи ничего не скрывают.",
+      picture: "Знак приложения: одно тело и три головы. Ниже все три спят у костра.",
     },
   },
 
   full: "Исходный код на GitHub",
   notes: [
-    "Для Mac с Apple silicon и macOS 14 или новее. Claude Code, Codex и Antigravity ставятся отдельно, хватит и одной программы.",
-    "При первом запуске macOS скажет, что не знает разработчика. Открой «Системные настройки», «Конфиденциальность и безопасность» и нажми «Всё равно открыть».",
+    "Для Mac с Apple silicon и macOS 14 или новее. Claude Code, Codex и Antigravity ставятся отдельно, хватит и одной головы.",
+    "macOS ящеров побаивается и при первом запуске скажет, что не знает разработчика. Открой «Системные настройки», «Конфиденциальность и безопасность» и нажми «Всё равно открыть».",
     "Для телефона на Mac один раз включается бесплатный Tailscale.",
-    "Скиллы трёх программ и проектов собраны в одном списке. Хранится каждая версия, прошлая возвращается одним нажатием.",
+    "Научил одну голову, умеют все три: скиллы лежат в одном списке, и хранится каждая версия.",
   ],
-  apart: "Проект не связан с Anthropic, OpenAI и Google.",
+  apart: "Проект не связан с Anthropic, OpenAI и Google. Ни один ящер не пострадал.",
 
   /** For those who listen: the window is a picture for them, only the prepared questions can be used. */
   ready: "Готовые вопросы, на которые ответят все трое",
@@ -80,7 +83,12 @@ const ru = {
   },
 
   /** Where there is no page. */
-  missing: { title: "Такой страницы нет", words: "Смотрели все три.", back: "На главную" },
+  missing: {
+    title: "Тут была страница",
+    words: "Ящер клянётся, что это не он.",
+    picture: "У одной головы дым изо рта, и она смотрит в сторону. Две другие смотрят на неё.",
+    back: "На главную",
+  },
 };
 
 export type Words = typeof ru;
@@ -97,55 +105,58 @@ const en: Words = {
 
   scenes: {
     answers: {
-      title: "Three heads are better than one",
-      words: "Claude Code, Codex and Antigravity answer side by side, on your own subscriptions.",
+      title: "Three heads are\nbetter than one",
+      words:
+        "In the old days people kept a window for every agent. Then somebody tamed a dragon. Claude Code, Codex and Antigravity answer side by side, on your subscriptions.",
       picture: "The question why the cart loses items, and below it three answers beside each other: from Claude, Codex and Antigravity.",
     },
     check: {
-      title: "One does it, another checks it",
-      words: "Remarks go back by themselves, with no copying from window to window.",
+      title: "One head forges,\nanother tests it",
+      words: "What comes out crooked goes back into the fire. Up to three times, as the sagas demand.",
       picture: "Claude has repaired it, Codex has sent it back, Claude has corrected it, Codex has accepted it.",
     },
     asks: {
-      title: "Decides alone, asks when it matters",
-      words: "Edits, tests and commits need no answer. What leaves your Mac waits for a yes.",
+      title: "Decides alone,\nno fire without you",
+      words: "Edits, tests and commits go on by themselves. Before a push the dragon holds its fire until you speak, my liege.",
       picture: "Four commands are done, and git push origin main stands still: Claude asks for permission.",
     },
     phone: {
-      title: "Answer from your phone",
-      words: "A notification, your face, one tap. No app and no VPN on the phone.",
+      title: "The messenger finds\nyou in the woods",
+      words: "The question comes to your iPhone, the phone knows your face, the answer flies back. No app and no VPN.",
       picture: "The same chat on an iPhone, with the buttons to allow and to refuse below the question.",
     },
     terminal: {
-      title: "Begun in a terminal, continued here",
-      words: "The whole conversation is there, on the phone too. Any subscription can go on.",
+      title: "Begun in a terminal,\ncontinued by the fire",
+      words: "The whole conversation is there, on the phone too. Any of the heads can go on with it.",
       picture: "A conversation about an export of orders is open in a terminal, begun by Claude. Codex is chosen to go on with it.",
     },
     above: {
-      title: "What is done and what comes next",
-      words: "An agent keeps the summary and the plan. The board shows which chat needs you.",
+      title: "The chronicle\nwrites itself",
+      words: "What is done, what comes next and what must not be forgotten. The board shows which chat awaits your word.",
       picture: "A board with the chats in columns: queued, at work, needs me, in review and done.",
     },
     limits: {
-      title: "The limits of all subscriptions in sight",
-      words: "For each one: how much is used, when it resets, how the week went.",
+      title: "You see whose fire\nis burning low",
+      words:
+        "How much each subscription has left, when the flame returns and how the week went. One runs out of breath, another breathes on.",
       picture: "Two subscriptions, and how much of each is used in five hours and in a week.",
     },
     yours: {
-      title: "Your Mac, your subscriptions, open source",
-      words: "There is no server of ours between you and the agents. No telemetry either.",
-      picture: "The sign of the app: one body and three heads.",
+      title: "Lives with you,\npays tribute to none",
+      words:
+        "There is no server of ours between you and the heads. No telemetry either. The code is open, and the chronicles hide nothing.",
+      picture: "The sign of the app: one body and three heads. Below it all three are asleep by a fire.",
     },
   },
 
   full: "Source code on GitHub",
   notes: [
-    "For a Mac with Apple silicon and macOS 14 or newer. Claude Code, Codex and Antigravity are installed separately, and one of them is enough.",
-    "At the first start macOS will say that it does not know the developer. Open System Settings, Privacy & Security, and press Open Anyway.",
+    "For a Mac with Apple silicon and macOS 14 or newer. Claude Code, Codex and Antigravity are installed separately, and one head is enough.",
+    "macOS is wary of dragons. At the first start it will say that it does not know the developer. Open System Settings, Privacy & Security, and press Open Anyway.",
     "For the phone a free Tailscale account is set up once on the Mac.",
-    "The skills of all three programs and of your projects stand in one list. Every version is kept, and an earlier one comes back with one press.",
+    "Teach one head and all three know it: the skills lie in one list, and every version is kept.",
   ],
-  apart: "Not affiliated with Anthropic, OpenAI or Google.",
+  apart: "Not affiliated with Anthropic, OpenAI or Google. No dragon was harmed.",
 
   ready: "Prepared questions that all three will answer",
   thinking: "The agents are answering",
@@ -159,7 +170,12 @@ const en: Words = {
     what: "git push origin main",
   },
 
-  missing: { title: "There is no such page", words: "All three have looked.", back: "To the main page" },
+  missing: {
+    title: "There was a page here",
+    words: "The dragon swears it was somebody else.",
+    picture: "One head has smoke at its mouth and looks away. The other two look at it.",
+    back: "To the main page",
+  },
 };
 
 export type Language = "ru" | "en";
