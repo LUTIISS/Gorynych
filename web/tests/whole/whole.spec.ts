@@ -258,7 +258,8 @@ test("a picture and a file reach both programs with the words, and are saved aga
   const saved = page.waitForEvent("download");
   await message.getByRole("link", { name: /^Сохранить файл: план работ\.pdf/ }).click();
   const file = await saved;
-  expect(file.suggestedFilename()).toBe("план работ.pdf");
+  // WebKit writes a space as an underscore on Linux.
+  expect(file.suggestedFilename().replaceAll("_", " ")).toBe("план работ.pdf");
   expect(readFileSync(await file.path())).toEqual(plan.bytes);
 });
 

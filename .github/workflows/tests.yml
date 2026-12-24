@@ -1,7 +1,7 @@
 # Runs all tests after every push and for every pull request: the core and the service with programs that only pretend, the page
 # alone, together with the real service, and every screen of it in Chrome and in the browser of an iPhone. Nobody's limits are
-# spent. Gorynych is an app for the Mac, so they run on one; the browser of an iPhone knows no Face ID anywhere else. The window
-# and the bundle are checked by packaging/macos/bundle.sh on the Mac that makes the build. A fork runs nothing by itself.
+# spent. What only a Mac can tell, the window and the bundle, is checked by packaging/macos/bundle.sh on the Mac that makes the
+# build. A fork runs nothing by itself.
 name: Tests
 
 on:
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   core:
     if: github.repository == 'LUTIISS/Gorynych'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: always
@@ -53,7 +53,7 @@ jobs:
 
   page:
     if: github.repository == 'LUTIISS/Gorynych'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
       run:
@@ -71,7 +71,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
-      - run: pnpm exec playwright install webkit
+      - run: pnpm exec playwright install --with-deps webkit
       # The page together with the real service, which is built from the same commit.
       - uses: Swatinem/rust-cache@v2
       - run: pnpm whole
@@ -84,12 +84,15 @@ jobs:
 
   screens:
     if: github.repository == 'LUTIISS/Gorynych'
-    runs-on: macos-latest
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        browser: [desktop, iphone]
+        include:
+          - { browser: desktop, machine: ubuntu-latest }
+          # The browser of an iPhone knows keys behind a face only on a Mac. There are few of them, and it may have to wait.
+          - { browser: iphone, machine: macos-latest }
     defaults:
       run:
         working-directory: web
