@@ -171,6 +171,7 @@ for (const language of ["ru", "en"] as const) {
     test("no word that a list is narrowed by is cut off, at any width and in any size of letters", async ({ page, core }) => {
       test.setTimeout(120_000 * SLOWER);
       fill(core);
+      core.state.projects.find(({ id }) => id === "gorynych")!.name = LONG;
       const failures: string[] = [];
       for (const text of ["small", "large"]) {
         core.state.settings = { text };

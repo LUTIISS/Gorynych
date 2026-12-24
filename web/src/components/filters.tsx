@@ -1,6 +1,6 @@
 import { Check, Funnel, X } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import type { Account, Project, Provider } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
@@ -100,6 +100,7 @@ export function FilterBar({ groups, field, className }: FilterProps) {
 export function FilterButton({ groups, field, className }: Omit<FilterProps, "field"> & { field?: FilterField }) {
   const wide = useMedia(WIDE);
   const [isOpen, setOpen] = useState(false);
+  const id = useId();
   const shown = groups.filter(({ options }) => options.length > 0);
   const isNarrowed = shown.some(({ options }) => options.some(({ chip }) => chip)) || Boolean(field?.words.trim());
   const button = (more: ComponentProps<"button"> = {}) => (
@@ -135,9 +136,14 @@ export function FilterButton({ groups, field, className }: Omit<FilterProps, "fi
             <SearchField label={field.find} value={field.words} onChange={field.onWords} />
           </form>
         ) : null}
-        {shown.map(({ label, options }) => (
-          <div key={label} role="group" aria-label={label} className="-mx-2.5 border-t py-2 first:border-t-0">
-            <GroupName>{label}</GroupName>
+        {shown.map(({ label, options }, place) => (
+          <div
+            key={label}
+            role="group"
+            aria-labelledby={`${id}${place}`}
+            className="-mx-2.5 border-t py-2 first:border-t-0"
+          >
+            <GroupName id={`${id}${place}`}>{label}</GroupName>
             {options.map((option) => (
               <button
                 key={option.id}
@@ -160,15 +166,16 @@ export function FilterButton({ groups, field, className }: Omit<FilterProps, "fi
 }
 
 function FilterMenu({ groups, children }: { groups: FilterGroup[]; children: ReactNode }) {
+  const id = useId();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>{children}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={keepOff(8)} className={cn(menuPanel, "w-64")}>
           {groups.map(({ label, options, isOne }, place) => (
-            <DropdownMenu.Group key={label} aria-label={label}>
+            <DropdownMenu.Group key={label} aria-labelledby={`${id}${place}`}>
               {place > 0 ? <DropdownMenu.Separator className={menuLine} /> : null}
-              <GroupName>{label}</GroupName>
+              <GroupName id={`${id}${place}`}>{label}</GroupName>
               {options.map((option) => (
                 <DropdownMenu.Item
                   key={option.id}
@@ -188,10 +195,9 @@ function FilterMenu({ groups, children }: { groups: FilterGroup[]; children: Rea
   );
 }
 
-/** The group itself carries the name for those who listen. */
-function GroupName({ children }: { children: string }) {
+function GroupName({ id, children }: { id: string; children: string }) {
   return (
-    <p aria-hidden="true" className="px-2.5 pt-1.5 pb-1 text-label text-muted-foreground">
+    <p id={id} className="px-2.5 pt-1.5 pb-1 text-label text-muted-foreground">
       {children}
     </p>
   );
