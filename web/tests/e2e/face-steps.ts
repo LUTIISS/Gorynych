@@ -73,10 +73,17 @@ export async function pretendPhone(context: BrowserContext): Promise<Authenticat
       } as unknown as Credential;
     }
 
+    const has = window as unknown as { PublicKeyCredential?: unknown; CredentialsContainer?: unknown };
+    // WebKit knows no keys at all on Linux. Whatever is asked for them is answered by us anyway.
+    if (!has.CredentialsContainer) {
+      class Keys {}
+      const keys = new Keys();
+      has.CredentialsContainer = Keys;
+      Object.defineProperty(Navigator.prototype, "credentials", { get: () => keys });
+    }
     // On the prototype: WebKit may forget what is put on the object itself.
     CredentialsContainer.prototype.create = (options) => ask("create", options);
     CredentialsContainer.prototype.get = (options) => ask("get", options);
-    const has = window as unknown as { PublicKeyCredential?: unknown };
     has.PublicKeyCredential = class {
       static isUserVerifyingPlatformAuthenticatorAvailable = () => phone.pretendSetUp();
       static signalUnknownCredential = (key: Authenticator["forgotten"][number]) => phone.pretendForget(key);

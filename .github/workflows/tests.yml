@@ -84,15 +84,12 @@ jobs:
 
   screens:
     if: github.repository == 'LUTIISS/Gorynych'
-    runs-on: ${{ matrix.machine }}
+    runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { browser: desktop, machine: ubuntu-latest }
-          # The browser of an iPhone knows keys behind a face only on a Mac. There are few of them, and it may have to wait.
-          - { browser: iphone, machine: macos-latest }
+        browser: [desktop, iphone]
     defaults:
       run:
         working-directory: web
@@ -107,7 +104,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install webkit
+      - run: pnpm exec playwright install --with-deps webkit
         if: matrix.browser == 'iphone'
       - run: pnpm exec vite build
       - run: pnpm exec playwright test --project=${{ matrix.browser }}

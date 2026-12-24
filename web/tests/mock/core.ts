@@ -952,7 +952,8 @@ export class MockCore {
       ".woff2": "font/woff2",
       ".webmanifest": "application/manifest+json",
     };
-    const kind = extname(path);
+    // As `is_address` in apps/server/src/page.rs.
+    const kind = path.startsWith("/skills/") ? "" : extname(path);
     const name = kind ? normalize(path) : "index.html";
     try {
       const file = await readFile(join(this.dist, name));

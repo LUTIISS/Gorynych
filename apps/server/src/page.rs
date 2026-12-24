@@ -28,8 +28,7 @@ pub async fn page(
     let path = uri.path().trim_start_matches('/');
     let (path, file) = match Files::get(path) {
         Some(file) if !path.is_empty() => (path, file),
-        // An address of the page itself, like /chat/1. A missing file is missing.
-        _ if !path.rsplit('/').next().unwrap_or_default().contains('.') => match Files::get("index.html") {
+        _ if is_address(path) => match Files::get("index.html") {
             Some(file) => ("index.html", file),
             None => return StatusCode::NOT_FOUND.into_response(),
         },
@@ -63,6 +62,12 @@ pub async fn page(
         _ => Body::from(file.data),
     };
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)], body).into_response()
+}
+
+/// An address of the page itself, like /chat/1. A missing file is missing. Only the name of a skill may have a dot in it: the
+/// page writes that as %2E, but whoever passes a link on may write it out.
+fn is_address(path: &str) -> bool {
+    path.starts_with("skills/") || !path.rsplit('/').next().unwrap_or_default().contains('.')
 }
 
 /// What stands in the page and in what a phone installs before any script runs. As it was built it is Russian. The page reads
@@ -110,6 +115,23 @@ mod tests {
             let english = spoken(whole, Language::En);
             assert!(english.contains("Gorynych") && english.contains("\"en\""), "{english}");
             assert!(!english.chars().any(|letter| ('а'..='я').contains(&letter.to_lowercase().next().unwrap())));
+        }
+    }
+
+    #[test]
+    fn a_link_to_a_skill_leads_there_however_its_dots_are_written() {
+        for page in [
+            "",
+            "chat/1",
+            "skills",
+            "skills/yours%3Agoal%2Emd",
+            "skills/yours:goal.md",
+            "skills/yours:goal.md/history/1.2",
+        ] {
+            assert!(is_address(page), "{page}");
+        }
+        for file in ["missing.js", "assets/old-1a2b.css", ".env", "chat/robots.txt"] {
+            assert!(!is_address(file), "{file}");
         }
     }
 

@@ -568,7 +568,8 @@ test("everything can be saved as a file, and a refusal leaves the page as it is"
   };
   const first = page.waitForEvent("download");
   await fromMenu();
-  expect((await first).suggestedFilename().normalize("NFC")).toBe("Скиллы 2026-12-24.zip");
+  // WebKit writes a space as an underscore on Linux.
+  expect((await first).suggestedFilename().normalize("NFC").replace("_", " ")).toBe("Скиллы 2026-12-24.zip");
   // Without an open skill there is a button for it as well.
   if (!isMobile) {
     const second = page.waitForEvent("download");
