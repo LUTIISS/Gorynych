@@ -162,7 +162,7 @@ pub struct Changed;
 
 impl std::fmt::Display for Changed {
     fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
-        out.write_str(word!("Скилл изменился, пока ты его правил", "The skill has changed while you were editing it"))
+        out.write_str(word!("Скилл изменился, пока ты его правил", "The skill changed while you were editing it"))
     }
 }
 
@@ -1171,7 +1171,7 @@ impl Core {
         self.at_the_shelves(|archive| {
             let shelves = shelves_of_the_person(self.home());
             let is_taken = shelves.iter().any(|shelf| is_there(&shelf.folder.join(name)));
-            ensure!(!is_taken, word!("Скилл с таким именем уже есть", "There is a skill with this name already"));
+            ensure!(!is_taken, word!("Скилл с таким именем уже есть", "There is already a skill with this name"));
             let places: Vec<PathBuf> = shelves_for(&shelves, &new.programs, BTreeSet::new())?
                 .into_iter()
                 .map(|folder| folder.join(name))
@@ -1210,7 +1210,7 @@ impl Core {
                 !skill.is_apart(),
                 word!(
                     "Сначала выбери, какая из разошедшихся копий верная",
-                    "The copies have gone apart. Choose the right one first"
+                    "The copies are out of sync. Choose the right one first"
                 )
             );
             let shelves = shelves_of_the_person(self.home());

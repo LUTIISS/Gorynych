@@ -218,12 +218,12 @@ impl Protocol for Claude {
                 let words = if by_hand {
                     word!(
                         "Разговор сжат: начало осталось коротким пересказом",
-                        "The conversation is compacted: a short summary is left of its beginning"
+                        "The conversation was compacted: its beginning is now a short summary"
                     )
                 } else {
                     word!(
                         "Разговор стал длинным, и Claude сжал его начало",
-                        "The conversation has become long, and Claude has compacted its beginning"
+                        "The conversation became long, and Claude compacted its beginning"
                     )
                 };
                 io.out.push(Out::Note(words.into()));

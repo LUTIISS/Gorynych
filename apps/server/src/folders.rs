@@ -130,7 +130,7 @@ fn list_in(home: &Path, drives: &Path, wanted: Option<&Path>) -> Result<FolderLi
     let Ok(entries) = std::fs::read_dir(&path) else {
         bail!(word!(
             "macOS не пускает Горыныча в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»",
-            "macOS does not let Gorynych into this folder. Allow it in System Settings: Privacy & Security, Files & Folders"
+            "macOS does not let Gorynych into this folder. Allow it here: System Settings, Privacy & Security, Files & Folders"
         ));
     };
     let is_home = path == home;

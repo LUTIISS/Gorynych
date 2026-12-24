@@ -26,7 +26,7 @@ fn check(rule: &Rule) -> Result<()> {
         Rule::Every { minutes } if (MOST_OFTEN..=60 * 24 * 31).contains(minutes) => Ok(()),
         Rule::Every { .. } => bail!(word!(
             "Повторять можно от раза в 5 минут до раза в месяц",
-            "It can repeat from once in 5 minutes to once a month"
+            "It can repeat no more than every 5 minutes and no less than once a month"
         )),
         Rule::At { time, days } => {
             time_of(time)?;

@@ -133,7 +133,7 @@ impl Accounts {
         let taken =
             self.list().into_iter().any(|a| a.provider == provider && a.name.to_lowercase() == name.to_lowercase());
         if taken || name.to_lowercase() == OWN {
-            bail!(say!("Подписка с именем «{name}» уже есть", "There is a subscription called “{name}” already"));
+            bail!(say!("Подписка с именем «{name}» уже есть", "There is already a subscription called “{name}”"));
         }
         let account = AccountRef { provider, name: name.into() };
         let folder = self.folder(&account).context("no folder")?;

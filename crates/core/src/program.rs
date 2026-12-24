@@ -306,7 +306,7 @@ pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::O
     let child = run.spawn().context(word!("Не удалось запустить программу", "The program could not be started"))?;
     Ok(tokio::time::timeout(patience, child.wait_with_output())
         .await
-        .context(word!("Программа не отвечает", "The program does not answer"))??)
+        .context(word!("Программа не отвечает", "The program is not responding"))??)
 }
 
 #[cfg(test)]

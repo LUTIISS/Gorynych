@@ -351,7 +351,7 @@ impl Codex {
             "thread/compacted" => io.out.push(Out::Note(
                 word!(
                     "Codex сжал начало разговора: остался короткий пересказ",
-                    "Codex has compacted the beginning of the conversation: a short summary is left"
+                    "Codex compacted the beginning of the conversation into a short summary"
                 )
                 .into(),
             )),

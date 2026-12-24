@@ -600,7 +600,7 @@ impl Desk {
         self.main.show();
         alert::ask(
             self.main.native(),
-            word!("Агенты ещё работают", "Agents are still at work"),
+            word!("Агенты ещё работают", "Agents are still working"),
             &format!("{who} {words}"),
             yes,
             no,

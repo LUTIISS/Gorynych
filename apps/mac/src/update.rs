@@ -273,7 +273,7 @@ impl Ready {
     pub fn take_over(&self) -> Result<()> {
         // It may have waited for days. Meanwhile somebody can have put a newer one there by hand.
         if let (Ok(there), Some(ready)) = (version_of(&self.app), Version::read(&self.version)) {
-            ensure!(there < ready, say!("Там уже лежит версия {there}", "Version {there} is there already"));
+            ensure!(there < ready, say!("Там уже лежит версия {there}", "Version {there} is already there"));
         }
         let [new, app] = [&self.new, &self.app].map(|path| CString::new(path.as_os_str().as_bytes()));
         let (new, app) = (new?, app?);

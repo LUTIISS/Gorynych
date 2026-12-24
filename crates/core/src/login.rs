@@ -68,9 +68,9 @@ impl Core {
             let problem = match done {
                 Ok(Ok(())) => None,
                 Ok(Err(error)) => Some(format!("{error:#}")),
-                Err(_) => Some(
-                    word!("Время на вход вышло. Начни ещё раз", "The time for signing in is over. Start again").into(),
-                ),
+                Err(_) => {
+                    Some(word!("Время на вход вышло. Начни ещё раз", "The time to sign in is up. Start again").into())
+                }
             };
             while core.lock().checking.contains(&account) {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -94,7 +94,7 @@ impl Core {
         let task = inner
             .logins
             .get(id)
-            .context(word!("Этот вход уже закончился. Начни ещё раз", "This sign-in is over. Start again"))?;
+            .context(word!("Этот вход уже закончился. Начни ещё раз", "This sign-in has expired. Start again"))?;
         // It goes into the program as one line, so it has to be one.
         let code: String = code.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
         if code.is_empty() {
@@ -102,7 +102,7 @@ impl Core {
         }
         let sent = task.code.as_ref().is_some_and(|codes| codes.send(code).is_ok());
         if !sent {
-            bail!(word!("Этот вход уже закончился. Начни ещё раз", "This sign-in is over. Start again"));
+            bail!(word!("Этот вход уже закончился. Начни ещё раз", "This sign-in has expired. Start again"));
         }
         Ok(task.login.clone())
     }
@@ -187,7 +187,7 @@ impl Core {
                     Some(code) => program.send_line(&code),
                     None => {
                         program.close(CALLED_OFF).await;
-                        bail!(word!("Вход отменён", "The sign-in was cancelled"));
+                        bail!(word!("Вход отменён", "The sign-in was canceled"));
                     }
                 },
             }
@@ -215,7 +215,7 @@ impl Core {
                     Some(_) => continue,
                     None => {
                         program.close(CALLED_OFF).await;
-                        bail!(word!("Вход отменён", "The sign-in was cancelled"));
+                        bail!(word!("Вход отменён", "The sign-in was canceled"));
                     }
                 },
             };

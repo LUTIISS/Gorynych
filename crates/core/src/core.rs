@@ -64,7 +64,7 @@ impl Paths {
         file.try_lock().map_err(|_| {
             anyhow::anyhow!(word!(
                 "Горыныч уже работает. Если открыт прежний Fugue, выйди из него и попробуй ещё раз",
-                "Gorynych is running already. If the former Fugue is open, quit it and try again"
+                "Gorynych is already running. If the former Fugue is open, quit it and try again"
             ))
         })?;
         Ok(Hold(file))
@@ -391,7 +391,7 @@ impl Core {
             let problem = Some(
                 word!(
                     "Горыныч перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится",
-                    "Gorynych was restarted, and the answer broke off. Write again, and the conversation goes on"
+                    "Gorynych was restarted, and the answer broke off. Write again to continue the conversation"
                 )
                 .into(),
             );
@@ -911,7 +911,7 @@ impl Core {
         let open = self.lock().store.open_asks(member)?.into_iter().find(|open| open.id == ask);
         open.context(word!(
             "На это уже ответили, или вопрос больше не нужен",
-            "This has been answered already, or the question is no longer needed"
+            "This has already been answered, or the question is no longer needed"
         ))
     }
 

@@ -250,7 +250,7 @@ impl Dialogue {
             }
             None
         });
-        let answer = answer.await.context(word!("Программа не отвечает", "The program does not answer"))?;
+        let answer = answer.await.context(word!("Программа не отвечает", "The program is not responding"))?;
         let Some(mut answer) = answer else { bail!("{}", self.program.last_words().await) };
         if let Some(problem) = answer["error"]["message"].as_str() {
             bail!("{problem}");

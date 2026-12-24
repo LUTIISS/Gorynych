@@ -247,7 +247,7 @@ impl Store {
         if version > VERSION {
             bail!(word!(
                 "Эти данные записал более новый Горыныч. Обнови приложение",
-                "These data were written by a newer Gorynych. Update the app"
+                "This data was written by a newer Gorynych. Update the app"
             ));
         }
         let mut store = Self { db };

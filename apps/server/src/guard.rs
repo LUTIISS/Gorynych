@@ -69,7 +69,7 @@ impl Questions {
 
     /// To be called only when everything else about the answer is right.
     fn answered(&self, question: &str) -> Result<()> {
-        let old = word!("Проверка устарела. Попробуй ещё раз", "That check is out of date. Try again");
+        let old = word!("Проверка устарела. Попробуй ещё раз", "That check has expired. Try again");
         let bytes = face::decode(question)?;
         ensure!(bytes.len() == 8 + 16 + 32, old);
         let (said, signature) = bytes.split_at(24);
@@ -455,7 +455,7 @@ pub async fn pair(
         tokio::time::sleep(Duration::from_millis(400)).await;
         let words = word!(
             "Ссылка уже использована или устарела. Создай новую на Mac",
-            "The link has been used already or is out of date. Make a new one on the Mac"
+            "The link has already been used or has expired. Make a new one on the Mac"
         );
         return Ok(refuse(StatusCode::GONE, "bad_link", words));
     }

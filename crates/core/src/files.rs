@@ -166,7 +166,7 @@ impl Core {
             .context(word!("Это не картинка", "That is not a picture"))?;
         let files = self.files();
         let mut about = files.about(id)?;
-        ensure!(about.chat.is_none(), word!("Этот файл уже отправлен", "This file has been sent already"));
+        ensure!(about.chat.is_none(), word!("Этот файл уже отправлен", "This file has already been sent"));
         std::fs::write(files.at(id)?.with_extension(end), bytes)
             .context(word!("Файл не сохранился", "The file could not be saved"))?;
         about.file.picture = Some(extent);
@@ -178,7 +178,7 @@ impl Core {
     pub fn drop_file(&self, id: &str) -> Result<()> {
         let files = self.files();
         if files.about(id).is_ok_and(|about| about.chat.is_some()) {
-            bail!(word!("Этот файл уже отправлен", "This file has been sent already"));
+            bail!(word!("Этот файл уже отправлен", "This file has already been sent"));
         }
         files.drop(id)
     }
@@ -216,7 +216,7 @@ impl Core {
             // A message that was not delivered is sent again, with the same files.
             ensure!(
                 about.chat.as_deref().is_none_or(|known| known == chat),
-                word!("Этот файл уже в другом чате", "This file is in another chat already")
+                word!("Этот файл уже в другом чате", "This file is already in another chat")
             );
             about.chat = Some(chat.to_owned());
             files.write(&about)?;

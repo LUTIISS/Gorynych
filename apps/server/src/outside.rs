@@ -149,7 +149,7 @@ impl Server {
 
     pub fn open_outside(self: &Arc<Self>) -> Result<()> {
         let helper = gorynych_core::helper(HELPER)
-            .context(word!("В этой сборке нет доступа снаружи", "This build has no access from outside"))?;
+            .context(word!("В этой сборке нет доступа снаружи", "Access from anywhere is not part of this build"))?;
         let mut stop = locked(&self.way.stop);
         if stop.as_ref().is_some_and(|stop| !stop.is_closed()) {
             return Ok(());
@@ -174,7 +174,7 @@ impl Server {
     /// `forget`: also gives the address back. The next one will be another, and no phone will know it.
     pub fn close_outside(&self, forget: bool) -> Result<()> {
         if self.outside() == Outside::Missing {
-            bail!(word!("В этой сборке нет доступа снаружи", "This build has no access from outside"));
+            bail!(word!("В этой сборке нет доступа снаружи", "Access from anywhere is not part of this build"));
         }
         let folder = self.outside_folder();
         let _ = std::fs::remove_file(folder.join(ON));

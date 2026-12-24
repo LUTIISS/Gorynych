@@ -124,7 +124,7 @@ impl Watch {
                 let question = questions.iter().flatten().next();
                 let (who, text, can) = match question {
                     Some(question) => {
-                        (say!("{who} спрашивает", "{who} is asking"), question.question.clone(), Can::Open)
+                        (say!("{who} спрашивает", "{who} has a question"), question.question.clone(), Can::Open)
                     }
                     None if PLAN.contains(&tool.as_str()) => {
                         (say!("{who}: план готов", "{who}: the plan is ready"), short(detail), Can::Open)
@@ -165,7 +165,7 @@ impl Watch {
             (Some((id, _, problem)), _) => {
                 let who = chat.members.iter().find(|member| member.id == *id).map(|member| name_of(member, chat));
                 (
-                    say!("{}: не получилось", "{}: that did not work", who.unwrap_or_default()),
+                    say!("{}: не получилось", "{} did not finish", who.unwrap_or_default()),
                     problem.clone().unwrap_or_default(),
                 )
             }
