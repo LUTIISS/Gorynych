@@ -1,13 +1,16 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
+import { someReplies } from "../mock/replies.ts";
 import { crew, onSchedule } from "../mock/world.ts";
 import { expect } from "./setup.ts";
-import { choose, messageBox, setUp, slash } from "./steps.ts";
+import { askWhy, choose, messageBox, nextWords, setUp, slash } from "./steps.ts";
 
 interface Place {
   name: string;
   path: string;
+  /** What to look at when it covers everything else. */
+  part?: string;
   /** What the Mac has from here on, also for the places after this one. */
   before?(core: MockCore): void;
   act?(page: Page, core: MockCore): Promise<void>;
@@ -69,8 +72,24 @@ export const togetherPlaces = (): Place[] => [
     },
   },
   {
+    name: "what the person often says",
+    path: "/chat/safari",
+    before: (core) => void (core.replies.learned = someReplies()),
+    act: (page) => expect(nextWords(page)).toBeVisible(),
+  },
+  {
+    name: "where a reply comes from",
+    path: "/chat/safari",
+    part: "[role=menu]",
+    act: (page) => askWhy(page, word("Запушь", "Push it")),
+  },
+  { name: "a new chat with what one often begins with", path: "/new?project=gorynych", act: (page) => expect(nextWords(page)).toBeVisible() },
+  {
     name: "the settings of parts, skills, phrases and the clock",
     path: "/settings#skills",
-    act: (page) => expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible(),
+    act: async (page) => {
+      await expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible();
+      await expect(page.getByRole("button", { name: word("Забыть всё", "Forget everything") })).toBeVisible();
+    },
   },
 ];

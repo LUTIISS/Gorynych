@@ -280,6 +280,9 @@ pub enum Body {
         /// Said by the clock, not by the person.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repeated: bool,
+        /// One of the quick replies, sent as it stood there. It says nothing about how the person talks.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        offered: bool,
     },
     /// The core has given the word from one member to others by itself.
     Relay {

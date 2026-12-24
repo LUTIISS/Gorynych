@@ -198,6 +198,7 @@ impl Service {
         core.watch_skills();
         core.keep_tidy();
         core.follow_the_clock();
+        core.learn_by_the_clock();
         let server = Server::new(core, port, None);
         server.open_outside_again();
         push::follow(&server, None)?;

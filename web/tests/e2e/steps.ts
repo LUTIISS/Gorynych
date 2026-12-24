@@ -13,6 +13,18 @@ export async function send(page: Page, words: string) {
 /** The person's own messages, from the oldest to the newest. */
 export const messages = (page: Page) => page.getByRole("article", { name: word("Твоё сообщение", "Your message") });
 
+/** What could be said next, over the empty field. */
+export const nextWords = (page: Page) => page.getByRole("group", { name: word("Что сказать дальше", "What to say next") });
+
+/** One of them, as it is written there. */
+export const reply = (page: Page, name: string) => nextWords(page).getByRole("button", { name, exact: true });
+
+/** Where it comes from, and what can be done with it. A finger holds it, and a mouse can do that with the other button. */
+export async function askWhy(page: Page, name: string) {
+  await reply(page, name).click({ button: "right" });
+  await expect(page.getByRole("menu")).toBeVisible();
+}
+
 /** Everything one member has said, message by message. */
 export const lanes = (page: Page, name: string) => page.getByRole("article", { name: word(`Ответ: ${name}`, `Answer: ${name}`), exact: true });
 

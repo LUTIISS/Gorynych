@@ -1,5 +1,5 @@
 import { AlarmClock, ArrowUp } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
 import { useNextWords } from "@/bubbles/use-next-words";
@@ -77,10 +77,13 @@ export function Composer() {
   const to = idsOf(able);
   const ready = to.length > 0 && (words.trim() !== "" || hasFiles);
 
+  /** The quick reply that was put into the field last. */
+  const taken = useRef<string>(undefined);
   const send = (event?: FormEvent) => {
     event?.preventDefault();
     if (!ready) return;
-    void sendMessage(chat.id, words.trim(), to, chat.id);
+    const offered = words.trim() === taken.current && !hasFiles;
+    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered });
     write("");
     setRecipients(afterSending);
   };
@@ -97,6 +100,7 @@ export function Composer() {
   const next = useNextWords({
     isEmpty: words === "" && !hasFiles && !isWaiting && voice.phase.name === "idle",
     onTake(bubble) {
+      taken.current = bubble.words;
       if (bubble.to) setRecipients({ ...recipients, once: bubble.to });
       const box = field();
       if (box) typeInto(box, bubble.words, { from: 0, to: 0 }, write);
@@ -104,17 +108,12 @@ export function Composer() {
     onSend(bubble) {
       const skill = slash.skillIn(bubble.words);
       const whom = members.filter(({ id, provider }) => (bubble.to ?? idsOf(chosen)).includes(id) && knows(skill, provider));
-      if (whom.length > 0) void sendMessage(chat.id, bubble.words, idsOf(whom));
+      if (whom.length > 0) void sendMessage(chat.id, bubble.words, idsOf(whom), { offered: true });
       setRecipients(afterSending);
     },
     onLeave: () => field()?.focus({ preventScroll: true }),
   });
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (slash.field.onKey(event)) return true;
-    if (!next.onKey(event)) return false;
-    event.preventDefault();
-    return true;
-  };
+  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => slash.field.onKey(event) || next.onKey(event);
 
   // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
   const subjects = to.length > 0 ? able : members;

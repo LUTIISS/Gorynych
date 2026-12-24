@@ -18,6 +18,7 @@ use gorynych_core::model::{
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
 use gorynych_core::provider::Provider;
+use gorynych_core::replies::{Learning, Reply};
 use gorynych_core::sessions::{OpenSession, Sessions};
 use gorynych_core::skills::Skill;
 use gorynych_core::tasks::Tasks;
@@ -106,6 +107,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/notes/open", post(open_note))
         .route("/projects/{id}/trees", get(trees).post(add_tree).delete(drop_tree))
         .route("/projects/{id}/tasks", get(tasks))
+        .route("/projects/{id}/replies", get(first_replies))
+        .route("/replies", get(learned).patch(change_learned))
         .route("/projects/{id}/digest", get(digest).post(make_digest).patch(change_digest))
         .route("/limits", get(spent))
         .route("/roles", post(add_role))
@@ -117,6 +120,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/app/microphone", post(allow_microphone))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
+        .route("/chats/{id}/replies", get(replies))
         .route("/chats/{id}/members", post(add_member))
         .route("/members/{id}", patch(change_member).delete(remove_member))
         .route("/members/{id}/stop", post(stop))
@@ -206,12 +210,42 @@ struct Say {
     #[serde(default)]
     files: Vec<String>,
     to: Vec<String>,
+    /// One of the quick replies, as it stood there. With files it is a message of its own.
+    #[serde(default)]
+    offered: bool,
 }
 
 async fn say(State(server): Shared, Path(id): Path<String>, Json(say): Json<Say>) -> Result<Response, Refused> {
     let core = &server.core;
-    let Say { key, text, files, to } = &say;
-    Ok(stored(core.once(key, || Ok(json!({ "seq": core.say_with(&id, text, files, to)? })))?))
+    let Say { key, text, files, to, offered } = &say;
+    let is_offered = *offered && files.is_empty();
+    let said = || if is_offered { core.say_offered(&id, text, to) } else { core.say_with(&id, text, files, to) };
+    Ok(stored(core.once(key, || Ok(json!({ "seq": said()? })))?))
+}
+
+/// The first time after a start all chats of the last months are read, and nothing else may wait for that.
+async fn at_leisure<T: Send + 'static>(
+    server: &Server,
+    ask: impl FnOnce(&gorynych_core::Core) -> anyhow::Result<T> + Send + 'static,
+) -> Answer<T> {
+    let core = server.core.clone();
+    Ok(Json(tokio::task::spawn_blocking(move || ask(&core)).await??))
+}
+
+async fn replies(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Reply>> {
+    at_leisure(&server, move |core| core.replies(&id)).await
+}
+
+async fn first_replies(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Reply>> {
+    at_leisure(&server, move |core| core.first_replies(&id)).await
+}
+
+async fn learned(State(server): Shared) -> Answer<Vec<Reply>> {
+    at_leisure(&server, |core| core.learned()).await
+}
+
+async fn change_learned(State(server): Shared, Json(change): Json<Learning>) -> Answer<Vec<Reply>> {
+    at_leisure(&server, |core| core.change_learned(change)).await
 }
 
 async fn change_chat(State(server): Shared, Path(id): Path<String>, Json(new): Json<ChatChange>) -> Answer<Chat> {

@@ -506,6 +506,47 @@ async fn parts_checks_skills_and_repeats_go_through() {
     assert_eq!(desk.get(&cookie, "/api/state").await.body["repeats"], json!([]));
 }
 
+#[test(flavor = "multi_thread")]
+async fn what_the_person_often_says_goes_through() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("Mac").await;
+    let mut chats = Vec::new();
+    for key in ["k1", "k2", "k3"] {
+        let members = json!([{ "accountId": "codex/own" }]);
+        let new = json!({ "key": key, "projectId": desk.project, "members": members, "text": "сначала план" });
+        chats.push(desk.post(&cookie, "/api/chats", new).await.body);
+    }
+    // Two of them are a few days old.
+    let store = rusqlite::Connection::open(desk.dir.path().join("data/gorynych.db")).unwrap();
+    for chat in &chats[..2] {
+        let older = "UPDATE event SET at = strftime('%Y-%m-%dT%H:%M:%fZ', at, '-3 days') WHERE chat = ?";
+        store.execute(older, [chat["id"].as_str()]).unwrap();
+    }
+    let first = desk.get(&cookie, &format!("/api/projects/{}/replies", desk.project)).await.body;
+    let expected = json!([{ "words": "Сначала план", "by": "said", "times": 3, "sign": "start" }]);
+    assert_eq!(first, expected);
+    assert_eq!(desk.get(&cookie, "/api/replies").await.body, expected);
+    let id = chats[0]["id"].as_str().unwrap();
+    assert_eq!(desk.get(&cookie, &format!("/api/chats/{id}/replies")).await.body, json!([]), "nothing is said there");
+
+    let change = async |body: Value| {
+        let request = Request::patch("/api/replies").header("host", HOST).header("cookie", &cookie);
+        let request = request.header("x-gorynych", "1").header("content-type", "application/json");
+        desk.send(request.body(Body::from(body.to_string())).unwrap()).await
+    };
+    assert_eq!(change(json!({ "do": "never", "words": "Сначала план" })).await.body, json!([]));
+    assert_eq!(change(json!({ "do": "back" })).await.body, expected);
+    assert_eq!(change(json!({ "do": "forget" })).await.body, json!([]));
+    assert_eq!(change(json!({ "do": "learn" })).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let to = &chats[0]["members"][0]["id"];
+    let press = json!({ "key": "k4", "text": "Дальше", "to": [to], "offered": true });
+    let seq = desk.post(&cookie, &format!("/api/chats/{id}/messages"), press).await.body["seq"].clone();
+    let page = desk.get(&cookie, &format!("/api/chats/{id}/events")).await.body;
+    let said = page["events"].as_array().unwrap().iter().find(|event| event["seq"] == seq).unwrap();
+    assert_eq!(said["body"]["offered"], json!(true));
+}
+
 /// Asks through the door that the tunnel uses, as a phone on the other side of the world.
 async fn knock(desk: &Desk, host: &str) -> String {
     let mut door = tokio::net::UnixStream::connect(desk.dir.path().join("data/outside/door")).await.unwrap();

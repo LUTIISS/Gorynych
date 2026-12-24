@@ -1,0 +1,65 @@
+# Rustam does everything at once and mixes two languages in one sentence. Nobody of that name exists. Days ago | chat | project | what had happened before | what he said
+56|r1|bot|start|сначала план
+56|r1|bot|plan|го
+55|r1|bot|answer|давай дальше
+55|r1|bot|changes|закоммить и запушь
+54|r2|bot|start|бот не отвечает на команду /start если юзер новый, пофикси
+54|r2|bot|error|глянь логи
+53|r2|bot|answer|дальше
+53|r2|bot|changes|commit и push
+50|r3|lend|start|сделай лендинг как у linear, но теплее
+50|r3|lend|question|не надо, оставь как было
+49|r3|lend|answer|го дальше
+49|r3|lend|changes|кнопку больше, текст меньше, фон светлее
+48|r3|lend|changes|закоммить, запушь
+45|r4|bot|answer|объясни проще
+45|r4|bot|answer|ок дальше
+44|r4|bot|error|посмотри логи
+44|r4|bot|answer|а если их будет миллион?
+43|r4|bot|changes|коммит и пуш
+39|r5|bot|start|давай сначала план
+39|r5|bot|plan|норм, делай
+38|r5|bot|answer|дальше
+38|r5|bot|answer|объясни попроще плиз
+37|r5|bot|changes|скинь диме апк
+37|r5|bot|changes|закоммить и запушь
+34|r6|lend|start|нужна форма заявки, поля имя, телефон, коммент
+34|r6|lend|question|нет, оставь как было
+33|r6|lend|answer|go on
+33|r6|lend|changes|а можно без jquery?
+32|r6|lend|changes|закоммить и запушь
+29|r7|bot|start|сделай сначала план
+29|r7|bot|answer|давай дальше
+28|r7|bot|error|чекни логи
+28|r7|bot|changes|ключ от прода AKIA4EXAMPLE7QWERTY, положи в env
+27|r7|bot|changes|сделай commit и push
+24|r8|lend|answer|продолжай
+24|r8|lend|answer|а проще объясни
+23|r8|lend|question|оставь как было
+23|r8|lend|changes|шрифт геист, размеры как в фигме
+22|r8|lend|changes|закоммить и запушь
+18|r9|bot|start|перепиши парсер на rust
+18|r9|bot|question|да
+17|r9|bot|answer|дальше
+17|r9|bot|answer|круто
+16|r9|bot|error|глянь логи
+16|r9|bot|changes|скинь диме ссылку
+15|r9|bot|changes|закоммить и запушь
+11|r10|lend|start|сначала план плиз
+11|r10|lend|answer|го дальше
+10|r10|lend|answer|explain проще
+10|r10|lend|question|да, первый
+9|r10|lend|changes|убери хардкод из config.ts
+9|r10|lend|changes|закоммить и пушни
+6|r11|bot|start|сделай экспорт в csv
+6|r11|bot|answer|давай дальше
+5|r11|bot|question|не, оставь как есть
+5|r11|bot|error|посмотри в логах
+4|r11|bot|changes|запушь в main
+4|r11|bot|answer|дальше
+2|r12|lend|start|сначала план, потом код
+2|r12|lend|answer|го дальше
+1|r12|lend|changes|закоммить и запушь
+1|r12|lend|changes|ок спс
+0|r13|bot|start|почему бот шлёт два сообщения вместо одного?
+0|r13|bot|answer|дальше

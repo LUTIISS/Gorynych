@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { LearnedSettings } from "@/bubbles/learned-settings";
 import { useBubbles, useSuggest } from "@/bubbles/settings";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -35,12 +36,6 @@ export function BubblesSettings() {
   return (
     <>
       <p className="text-small text-muted-foreground">{words.lead}</p>
-      <Switch
-        label={words.suggest}
-        hint={words.suggestHint}
-        on={suggests}
-        onChange={(on) => void setSettings({ suggest: on ? null : false })}
-      />
       {own.length > 0 ? (
         <ul ref={list} aria-label={words.own} className="divide-y rounded-xl border bg-card">
           {own.map((one, place) => (
@@ -89,6 +84,13 @@ export function BubblesSettings() {
         <p className="rounded-xl border border-dashed px-4 py-3 text-small text-muted-foreground">{words.none}</p>
       )}
       <Add onAdd={(one) => save([...own, one])} />
+      <Switch
+        label={words.suggest}
+        hint={words.suggestHint}
+        on={suggests}
+        onChange={(on) => void setSettings({ suggest: on ? null : false })}
+      />
+      {suggests ? <LearnedSettings own={own} /> : null}
     </>
   );
 }

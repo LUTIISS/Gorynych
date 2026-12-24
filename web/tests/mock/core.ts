@@ -39,6 +39,7 @@ import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { action, type Language, speak, spoken, translated, word } from "./language.ts";
 import { Papers } from "./papers.ts";
 import { Refusal } from "./refusal.ts";
+import { Replies } from "./replies.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { type Heard, listen } from "./voice.ts";
@@ -148,6 +149,8 @@ export class MockCore {
   readonly terminals = new Terminals(this);
   /** The library of skills. Empty until a test fills it. */
   readonly books = new Books(this);
+  /** What the person often says. Nothing until a test tells it. */
+  readonly replies = new Replies(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -467,7 +470,7 @@ export class MockCore {
     return this.say(chatId, text, to, undefined, files);
   }
 
-  private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[]): number {
+  private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[], offered?: true): number {
     const chat = this.chat(chatId);
     if (chat.deletedAt) throw new Refusal(word("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
     if (to.length === 0 || !to.every((id) => chat.members.some((member) => member.id === id))) {
@@ -477,7 +480,7 @@ export class MockCore {
     const files = this.shelf.give(beside, chatId);
     if (chat.title === newChat()) chat.title = (text || files![0]!.name).split("\n")[0]!.slice(0, 60);
     chat.updatedAt = new Date().toISOString();
-    const event = this.store(chatId, { kind: "user", text, to, files, repeated });
+    const event = this.store(chatId, { kind: "user", text, to, files, repeated, offered });
     if (!repeated) chat.unread = false;
     this.queue(event, to);
     this.pushChat(chatId);
@@ -672,6 +675,8 @@ export class MockCore {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }
+    const replies = this.replies.answer(`${method} ${place}`, body);
+    if (replies !== undefined) return replies;
     switch (`${method} ${place}`) {
       case "GET state":
         return { ...this.state, logins: this.logins };
@@ -742,7 +747,7 @@ export class MockCore {
       case "GET search":
         return this.find(url.searchParams.get("q") ?? "");
       case "POST chats/:id/messages":
-        return this.once(body.key, () => ({ seq: this.say(id, body.text, body.to, undefined, body.files) }));
+        return this.once(body.key, () => ({ seq: this.say(id, body.text, body.to, undefined, body.files, body.offered) }));
       case "POST chats/:id/members": {
         const member = this.newMember(id, body);
         this.chat(id).members.push(member);

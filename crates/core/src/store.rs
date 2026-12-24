@@ -1,7 +1,7 @@
 //! What outlives the core: chats, their events, projects and connected devices, in one SQLite file. The programs keep
 //! their own side of every conversation; the events here are what the person sees.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -498,6 +498,30 @@ impl Store {
             None => self.db.execute("DELETE FROM setting WHERE name = ?", [name])?,
         };
         Ok(())
+    }
+
+    /// The last event of every chat.
+    pub fn heads(&self) -> Result<HashMap<String, i64>> {
+        // Chat by chat this takes a jump each, and grouped all events would be gone through.
+        let each = "SELECT id, ifnull((SELECT max(seq) FROM event WHERE event.chat = chat.id), 0) FROM chat";
+        let mut heads = self.db.prepare_cached(each)?;
+        let heads = heads.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(heads.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// What has happened in a chat after an event and a moment, so many at a time, without what makes it heavy: of an answer
+    /// only its end, of an action only what it was.
+    pub fn outline(&self, chat: &str, after: i64, since: &str, most: usize) -> Result<Vec<ChatEvent>> {
+        let light = "CASE kind
+            WHEN 'answer' THEN json_object('kind', kind, 'text', substr(body ->> 'text', -300))
+            WHEN 'tool' THEN json_object('kind', kind, 'id', '', 'name', body ->> 'name', 'title', substr(body ->> 'title', 1, 300),
+                'failed', json(iif(body ->> 'failed', 'true', 'false')))
+            WHEN 'user' THEN body WHEN 'ask' THEN body WHEN 'turn' THEN body
+            ELSE '{\"kind\":\"note\",\"text\":\"\"}' END";
+        let sql = format!(
+            "SELECT seq, chat, member, at, {light} FROM event WHERE chat = ? AND seq > ? AND at > ? ORDER BY seq LIMIT ?"
+        );
+        self.all(&sql, params![chat, after, since, most as i64], event)
     }
 
     /// For good.
@@ -1054,7 +1078,7 @@ mod tests {
                     .add_event(
                         "c",
                         None,
-                        &Body::User { text, to: vec!["m".into()], files: Vec::new(), repeated: false },
+                        &Body::User { text, to: vec!["m".into()], files: Vec::new(), repeated: false, offered: false },
                     )
                     .is_err()
             });

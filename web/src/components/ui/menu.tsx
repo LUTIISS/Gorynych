@@ -2,6 +2,7 @@ import { Ellipsis, type LucideIcon } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
 import { type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { keepOff } from "@/lib/windows";
 
@@ -34,6 +35,8 @@ type Kind = typeof DropdownMenu | typeof ContextMenu;
 
 interface ItemsProps {
   kind: Kind;
+  /** A word before the actions, when it is not clear what they are about. */
+  about?: string;
   groups: MenuGroups;
   onSelect(action: MenuAction): void;
 }
@@ -55,11 +58,11 @@ function useChoice() {
   };
 }
 
-function Items({ kind: Menu, groups, onSelect }: ItemsProps) {
-  return groups
+function Items({ kind: Menu, about, groups, onSelect }: ItemsProps) {
+  const actions = groups
     .filter((group) => group.length > 0)
     .map((group, place) => (
-      <Menu.Group key={group[0]!.label}>
+      <Menu.Group key={group[0]!.label} aria-label={place === 0 ? about : undefined}>
         {place > 0 ? <Menu.Separator className={menuLine} /> : null}
         {group.map((action) => (
           <Menu.Item
@@ -73,10 +76,27 @@ function Items({ kind: Menu, groups, onSelect }: ItemsProps) {
         ))}
       </Menu.Group>
     ));
+  return (
+    <>
+      {about ? (
+        <Menu.Label aria-hidden="true" className="max-w-popup px-2.5 pt-1.5 pb-1 text-muted-foreground">
+          {about}
+        </Menu.Label>
+      ) : null}
+      {actions}
+    </>
+  );
 }
 
 interface MoreButtonProps {
   label: string;
+  /** On pointing, when there is more to say than the name. */
+  tip?: string;
+  /** Instead of the three dots. */
+  icon?: LucideIcon;
+  /** Which of its sides stands over the same side of the button. */
+  align?: "start" | "end";
+  about?: string;
   groups: MenuGroups;
   /** In a list that the arrows lead through, only one of them is reached with Tab. */
   tabIndex?: number;
@@ -84,31 +104,49 @@ interface MoreButtonProps {
 }
 
 /** Three dots. */
-export function MoreButton({ label, groups, tabIndex, className }: MoreButtonProps) {
+export function MoreButton({
+  label,
+  tip,
+  icon: Icon = Ellipsis,
+  align = "end",
+  about,
+  groups,
+  tabIndex,
+  className,
+}: MoreButtonProps) {
   const { choose, leaveFocus } = useChoice();
+  const trigger = (
+    <DropdownMenu.Trigger asChild>
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        title={tip ? undefined : label}
+        tabIndex={tabIndex}
+        className={cn("[&_svg]:size-4", className)}
+      >
+        <Icon />
+      </Button>
+    </DropdownMenu.Trigger>
+  );
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={label}
-          title={label}
-          tabIndex={tabIndex}
-          className={cn("[&_svg]:size-4", className)}
-        >
-          <Ellipsis />
-        </Button>
-      </DropdownMenu.Trigger>
+      {tip ? (
+        <Tip label={tip} side="top">
+          {trigger}
+        </Tip>
+      ) : (
+        trigger
+      )}
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          align="end"
+          align={align}
           sideOffset={4}
           collisionPadding={keepOff(8)}
           onCloseAutoFocus={leaveFocus}
           className={cn(menuPanel, "min-w-56")}
         >
-          <Items kind={DropdownMenu} groups={groups} onSelect={choose} />
+          <Items kind={DropdownMenu} about={about} groups={groups} onSelect={choose} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -116,7 +154,7 @@ export function MoreButton({ label, groups, tabIndex, className }: MoreButtonPro
 }
 
 /** What is inside answers a right click, and a long press on a touch screen. */
-export function WithContextMenu({ groups, children }: { groups: MenuGroups; children: ReactNode }) {
+export function WithContextMenu({ about, groups, children }: { about?: string; groups: MenuGroups; children: ReactNode }) {
   const { choose, leaveFocus } = useChoice();
   // Without anything to do there is no menu, rather than an empty one.
   if (groups.length === 0) return children;
@@ -129,7 +167,7 @@ export function WithContextMenu({ groups, children }: { groups: MenuGroups; chil
           onCloseAutoFocus={leaveFocus}
           className={cn(menuPanel, "min-w-56")}
         >
-          <Items kind={ContextMenu} groups={groups} onSelect={choose} />
+          <Items kind={ContextMenu} about={about} groups={groups} onSelect={choose} />
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>

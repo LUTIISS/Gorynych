@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from "wouter";
 import { changeChat, createChat, type NewChat } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Chat, Check, Mode, Project, Skill, Tree } from "@/api/types";
+import { useFirstWords } from "@/bubbles/use-next-words";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProjectPicker } from "@/components/project-picker";
 import { Message, SkeletonRows } from "@/components/states";
@@ -20,6 +21,7 @@ import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
+import { typeInto } from "@/lib/type-into";
 import { CopyChoice, useCopies } from "@/project/copy-choice";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { SectionLabel } from "@/shell/chat-list";
@@ -151,8 +153,26 @@ function Form() {
   });
   const files = useFiles(NEW, voice.id);
   const filesThere = allThere(files.files);
-  // A chat does not wait for its first files: it opens, and there one sees how they come.
-  const isForAll = !check && filesThere !== undefined && members.every(({ provider }) => knows(slash.skill, provider));
+
+  /** What the person often begins with, as it was put into the field. */
+  const taken = useRef<string>(undefined);
+  const field = () => document.getElementById(voice.id) as HTMLTextAreaElement | null;
+  const first = useFirstWords({
+    isEmpty: draft.words === "" && files.files.length === 0 && voice.phase.name === "idle",
+    projectId: project?.id,
+    onTake({ words }) {
+      taken.current = words;
+      const box = field();
+      if (box) typeInto(box, words, { from: 0, to: 0 }, write);
+    },
+    onLeave: () => field()?.focus({ preventScroll: true }),
+  });
+  const isOffered = draft.words.trim() === taken.current && files.files.length === 0;
+
+  // Whom it is for, or that it was offered, is said when the chat is there. It does not wait for its first files either: it
+  // opens, and there one sees how they come.
+  const isForAll =
+    !check && !isOffered && filesThere !== undefined && members.every(({ provider }) => knows(slash.skill, provider));
 
   const lacking = !project ? text.newChat.needProject : members.length === 0 ? text.newChat.needMember : undefined;
 
@@ -181,7 +201,7 @@ function Form() {
     try {
       const created = await createChat({ key, ...chat });
       putChat(created);
-      if (!isForAll) await begin(created, check, words, slash.skill, files.files.length > 0);
+      if (!isForAll) await begin(created, { check, words, skill: slash.skill, hasFiles: files.files.length > 0, isOffered });
       else way.letGo(NEW);
       newChatDraft.set(emptyDraft);
       navigate(`/chat/${created.id}`, { replace: true });
@@ -235,6 +255,7 @@ function Form() {
             {problem}
           </p>
         ) : null}
+        {first.list}
         <div className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           {slash.list}
           <ChosenFiles files={files} field={voice.id} />
@@ -250,15 +271,16 @@ function Form() {
                 write(words);
                 slash.follow(words, cursor);
               }}
+              onKey={(event) => slash.field.onKey(event) || first.onKey(event)}
               onSubmit={start}
               onShiftTab={backTab ? goRound : undefined}
-              aria-describedby={backTab && goRound ? hint : undefined}
+              aria-describedby={(backTab && goRound) || first.isShown ? hint : undefined}
               className={cn("px-3.5 pt-3 pb-2 md:px-4", draft.words === "" && ROOM_FOR_SLASH)}
             />
             <SlashButton slash={slash} isEmpty={draft.words === ""} />
           </div>
           <span id={hint} hidden>
-            {text.mode.howToLeave}
+            {backTab && goRound ? text.mode.howToLeave : null} {first.isShown ? text.bubbles.howToReach : null}
           </span>
           <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0">
             <ClipButton onFiles={files.take} />
@@ -276,18 +298,20 @@ function Form() {
   );
 }
 
+interface Beginning {
+  check: Check | undefined;
+  words: string;
+  skill: Skill | undefined;
+  hasFiles: boolean;
+  isOffered: boolean;
+}
+
 /**
  * The members of a chat are known only when it is there, so the check is set after it, and then the task goes to those who
  * are checked and who know what is called. If the Mac does not take the check, the work begins all the same: it can be
  * switched on until the work is done.
  */
-async function begin(
-  { id, members }: Chat,
-  check: Check | undefined,
-  words: string,
-  skill: Skill | undefined,
-  hasFiles: boolean,
-) {
+async function begin({ id, members }: Chat, { check, words, skill, hasFiles, isOffered }: Beginning) {
   const checker = members.find(({ accountId }) => accountId === check?.by);
   if (checker && check) {
     try {
@@ -299,7 +323,8 @@ async function begin(
   const to = members.filter((member) => member !== checker && knows(skill, member.provider));
   // Only the one who checks knows it. Then it is the one who is meant.
   const all = to.length > 0 ? to : members.filter(({ provider }) => knows(skill, provider));
-  if (words || hasFiles) void sendMessage(id, words, all.map((member) => member.id), NEW);
+  const everyone = all.map((member) => member.id);
+  if (words || hasFiles) void sendMessage(id, words, everyone, { filesOf: NEW, offered: isOffered });
 }
 
 interface ProjectChoiceProps {

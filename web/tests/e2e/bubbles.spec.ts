@@ -1,12 +1,10 @@
 import type { Page } from "@playwright/test";
 import { crew } from "../mock/world.ts";
 import { expect, test } from "./setup.ts";
-import { boxOf, lanes, messageBox, messages, send, thread } from "./steps.ts";
+import { boxOf, lanes, messageBox, messages, nextWords as row, reply as bubble, send, thread } from "./steps.ts";
 
-const row = (page: Page) => page.getByRole("group", { name: "Что сказать дальше" });
 /** The words, without the small arrows that send them. */
 const words = (page: Page) => row(page).locator("[data-bubble]");
-const bubble = (page: Page, name: string) => row(page).getByRole("button", { name, exact: true });
 
 test("what could be said next stands over the empty field, and goes with the first letter without moving anything", async ({
   page,
@@ -109,10 +107,10 @@ test("the own set is added to, changed, put in order and emptied, and Claude can
   core,
 }) => {
   await page.goto(`${core.url}/settings#bubbles`);
-  const own = page.getByRole("list", { name: "Твои заготовки" });
+  const own = page.getByRole("list", { name: "Твои быстрые ответы" });
   const saved = () => core.state.settings.bubbles;
   await expect(own.getByRole("textbox")).toHaveCount(2);
-  await page.getByRole("textbox", { name: "Новая заготовка" }).fill("Коротко, без кода");
+  await page.getByRole("textbox", { name: "Новый быстрый ответ" }).fill("Коротко, без кода");
   await page.keyboard.press("Enter");
   await expect.poll(saved).toEqual(["Продолжай", "Что осталось?", "Коротко, без кода"]);
   await own.getByRole("button", { name: "Выше: Коротко, без кода" }).click();
@@ -121,7 +119,7 @@ test("the own set is added to, changed, put in order and emptied, and Claude can
   await expect(own.getByRole("button", { name: "Выше: Коротко, без кода" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(saved).toEqual(["Коротко, без кода", "Продолжай", "Что осталось?"]);
-  await own.getByRole("textbox", { name: "Заготовка 2" }).fill("Продолжай, пока не закончишь");
+  await own.getByRole("textbox", { name: "Быстрый ответ 2" }).fill("Продолжай, пока не закончишь");
   await page.keyboard.press("Enter");
   await expect.poll(saved).toEqual(["Коротко, без кода", "Продолжай, пока не закончишь", "Что осталось?"]);
   for (const phrase of ["Что осталось?", "Коротко, без кода", "Продолжай, пока не закончишь"]) {

@@ -270,7 +270,7 @@ fn way(path: &Path, folder: &Path) -> Result<(Vec<Step>, HashMap<String, bool>)>
         let is_of_a_program = line.is_of_a_program();
         let mut said = Vec::new();
         if let Some(text) = person {
-            said.push(Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false });
+            said.push(Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false, offered: false });
         }
         if let Some(Message { content: Some(Content::Parts(parts)) }) = line.message {
             for part in parts {

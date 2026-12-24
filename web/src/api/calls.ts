@@ -33,6 +33,7 @@ import type {
   Project,
   Provider,
   Repeat,
+  Reply,
   Role,
   Sessions,
   Settings,
@@ -118,8 +119,31 @@ export const emptyTrash = () => request("DELETE", "/api/trash");
 export const search = (words: string, signal: AbortSignal) =>
   request<Found>("GET", `/api/search?q=${id(words)}`, { signal });
 
-export const say = (chatId: string, message: { key: string; text: string; files?: string[]; to: string[] }) =>
+interface NewMessage {
+  key: string;
+  text: string;
+  files?: string[];
+  to: string[];
+  /** A quick reply, as it stood there. */
+  offered?: boolean;
+}
+
+export const say = (chatId: string, message: NewMessage) =>
   request<{ seq: number }>("POST", `/api/chats/${id(chatId)}/messages`, { body: message });
+
+/** What the person often says at this point of a chat, up to three, the best first. */
+export const readReplies = (chatId: string) => request<Reply[]>("GET", `/api/chats/${id(chatId)}/replies`);
+
+/** And with what they often begin in a project. */
+export const readFirstReplies = (projectId: string) => request<Reply[]>("GET", about(projectId, "replies"));
+
+export const readLearned = () => request<Reply[]>("GET", "/api/replies");
+
+/** `back` takes the last of the other two back. */
+export type Learning = { do: "never"; words: string } | { do: "forget" } | { do: "back" };
+
+/** Gives what is left. */
+export const changeLearned = (change: Learning) => request<Reply[]>("PATCH", "/api/replies", { body: change });
 
 export const addMember = (chatId: string, member: NewMember) =>
   request<Member>("POST", `/api/chats/${id(chatId)}/members`, { body: member });

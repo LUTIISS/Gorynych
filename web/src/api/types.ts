@@ -74,6 +74,25 @@ export interface Member {
   suggestion?: string;
 }
 
+/** What had just happened when something was said. */
+export type Sign = "start" | "plan" | "push" | "commit" | "error" | "question" | "tests" | "changes";
+
+/** A quick reply that comes from how the person talks. */
+export interface Reply {
+  words: string;
+  /**
+   * `said`: said again and again. `meant`: a model has written it from what was said. `own`: it is in the person's own set,
+   * and this is its moment.
+   */
+  by: "said" | "meant" | "own";
+  /** How often it was said. */
+  times?: number;
+  /** When it is said more often than not. */
+  sign?: Sign;
+  /** What it means, when the page has words of its own for the same. */
+  concept?: "yes" | "continue" | "left" | "check" | "test" | "show";
+}
+
 export interface Chat {
   id: string;
   /** Grows with every change. Of two copies the one with the greater number is the newer. */
@@ -205,8 +224,8 @@ export interface PaperText {
 }
 
 export type EventBody =
-  /** `repeated`: said by the clock, not by the person. */
-  | { kind: "user"; text: string; to: string[]; files?: Attachment[]; repeated?: boolean }
+  /** `repeated`: said by the clock, not by the person. `offered`: a quick reply, sent as it stood there. */
+  | { kind: "user"; text: string; to: string[]; files?: Attachment[]; repeated?: boolean; offered?: boolean }
   | Relay
   | { kind: "answer"; text: string }
   | { kind: "tool"; id: string; name: string; title: string; detail?: string; failed: boolean }

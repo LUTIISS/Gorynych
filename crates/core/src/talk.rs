@@ -125,7 +125,16 @@ mod tests {
     fn asked(text: &str, to: &[&str], files: &[&str]) -> ChatEvent {
         let file = |name: &&str| Attachment { id: "f".into(), name: name.to_string(), size: 1, picture: None };
         let to = to.iter().map(|id| id.to_string()).collect();
-        event(None, Body::User { text: text.into(), to, files: files.iter().map(file).collect(), repeated: false })
+        event(
+            None,
+            Body::User {
+                text: text.into(),
+                to,
+                files: files.iter().map(file).collect(),
+                repeated: false,
+                offered: false,
+            },
+        )
     }
 
     fn compose(text: &str, me: &str, voices: &[Voice], missed: &[ChatEvent]) -> String {

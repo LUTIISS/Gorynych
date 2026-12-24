@@ -369,7 +369,7 @@ fn story_of_codex(thread: &Value) -> Vec<Said> {
                     if text.is_empty() || is_told_by_codex(&text) {
                         continue;
                     }
-                    Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false }
+                    Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false, offered: false }
                 }
                 Some("agentMessage") => match item["text"].as_str().filter(|text| !text.trim().is_empty()) {
                     Some(text) => Body::Answer { text: text.to_owned() },
@@ -419,6 +419,7 @@ fn story_of_antigravity(told: &[Value], folder: &Path, at: &str) -> Vec<Said> {
                         to: Vec::new(),
                         files: Vec::new(),
                         repeated: false,
+                        offered: false,
                     });
                 }
             },

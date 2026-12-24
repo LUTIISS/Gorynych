@@ -30,6 +30,8 @@ fn no_sentence_has_only_one_language() {
         ("news.rs", &["План"]),
         ("page.rs", &["Горыныч", "Mac отвечает медленно", "Разговор с несколькими агентами сразу"]),
         ("main.rs", &["Горыныч: чаты с агентами"]),
+        // All of it is words of the person to be told apart, and none of it is shown.
+        ("habits.rs", &[""]),
         (
             "roles.rs",
             &["Исполнитель", "Доводи", "Проверяющий", "Проверяй", "Планировщик", "Разбирайся", "Дизайнер", "Отвечай"],

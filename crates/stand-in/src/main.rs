@@ -362,6 +362,18 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             say(wire, &format!("{}\n\nНаходок нет или они здесь.", if first.is_empty() { "Принято" } else { first }));
         }
         "</fix>" => say(wire, "Исправил."),
+        // The last short messages of the person: writes what could be said again, one time with somebody's name in it. When it
+        // was shown a name itself, it writes nothing.
+        "</messages>" if text.contains("Антон") => say(wire, "{\"replies\": []}"),
+        "</messages>" => {
+            let reply = |words: &str, after: &str| json!({ "words": words, "after": after, "from": [1, 2] });
+            let replies = [
+                reply("Сделай короче", "answer"),
+                reply("Сверь с макетом", "changes"),
+                reply("Отправь это Антону", "commit"),
+            ];
+            say(wire, &json!({ "replies": replies }).to_string());
+        }
         // An overview of a project: says what it was shown.
         "</material>" => {
             let chat = text.split_once("\", id ").map(|(_, rest)| rest.lines().next().unwrap_or_default().to_owned());

@@ -108,7 +108,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
-| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[] }` | `{ seq }`; words, files or both |
+| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered? }` | `{ seq }`; words, files or both. `offered: true` for a quick reply that is sent as it stood there |
 | `POST /api/chats/:id/papers` | `{ seqs: number[] }` | which files are named in these events; changes nothing |
 | `POST /api/chats/:id/papers/open` | `{ path, show? }` | `{}`; opens the file in its program, with `show` it is selected in the Finder. Only for a window of the app |
 | `POST /api/files?name=NAME&width=W&height=H` | bytes, up to 30 MB | `Attachment`, see "Pictures and files" |
@@ -126,6 +126,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `DELETE /api/projects/:id/trees?path=PATH` | | `{}` |
 | `POST /api/projects/:id/digest` | `{ ifOld? }` | `Digest` |
 | `PATCH /api/projects/:id/digest` | `{ do: "add", list: "next" \| "remember", text }`, `{ do: "change", id, text?, done? }` or `{ do: "drop", id }` | `Digest` |
+| `PATCH /api/replies` | `{ do: "never", words }`, `{ do: "forget" }` or `{ do: "back" }` | `Reply[]`, as they are now. `back` takes the last of the other two back |
 | `POST /api/roles` | `{ name, words, mode? }` | `Role` |
 | `PUT /api/roles/:id` | the same | `Role` |
 | `DELETE /api/roles/:id` | | `{}`; whoever plays it plays no part any more |
@@ -210,6 +211,29 @@ of any member. The list takes up to 8 seconds the first time and is kept for ten
 
 **What could be said next.** `Member.suggestion` is a short message in the words of the person that its program proposes,
 until the next one is sent. Only Claude Code does this. It costs a little, and the setting `suggest: false` ends it.
+
+**What the person often says** is offered as well. `GET /api/chats/:id/replies` is `Reply[]`, up to three, the best first:
+`{ words, by: "said" | "meant" | "own", times?, sign?, concept? }`. It goes by what has just happened in the chat, so it is asked for when an
+answer has ended. `GET /api/projects/:id/replies` is the same for the first message of a new chat, and `GET /api/replies` all of them,
+for the settings.
+
+`said` was found by counting, on this Mac alone: a message of up to twelve words that was said three times on two days, however it was
+typed or dictated. One of three weeks ago counts half as much, and one of four months ago not at all. What was sent with `offered` makes
+no habit, and keeps one alive. `sign` is when it is said more often than not: `start`, `plan`, `push`, `commit`, `error`, `question`,
+`tests` or `changes`. `concept` is what it means when the page has words of its own for the same: `yes`, `continue`, `left`, `check`,
+`test`, `show`. `meant` was written by a model: at most once a day, when nobody is at work and there are twenty new short messages, the
+one that writes the overviews reads up to 150 of them, with the replies that are there already. Messages with a name, an address, a
+path, a longer number or a key in them are neither counted nor given to a model, as far as that can be seen.
+
+The messages are read in the chats and nothing is noted about them, so what is archived, thrown away or erased does not count any more.
+Three things are kept: what the person does not want to see again, what a model has written with the messages it comes from, and how often
+an offer was pressed or passed over. The last two go with the chats they come from. Whatever was offered for two weeks and never
+pressed is not offered any more, until it is said again.
+
+The setting `bubbles`, the person's own set, is looked into. What is in it, also in other words, is `own` when this is its moment, and
+it is not in `GET /api/replies`. Whoever has such a set gets at most two others, so that some of it is seen in every moment. A
+`suggestion` that means the same as something the person says comes in their words, and what they do not want to see again does not
+come from a program either. `suggest: false` ends all of this.
 
 **The clock.** `State.repeats` are `{ id, chatId, text, to, rule, on, next? }`, `rule` is `{ kind: "every", minutes }` from 5 on or
 `{ kind: "at", time: "09:30", days: [1, 2, 3, 4, 5] }` with 1 for Monday, in the time of the Mac. What the clock says is a

@@ -1,0 +1,66 @@
+# Dan writes services and types fast, without capitals. Nobody of that name exists. Days ago | chat | project | what had happened before | what he said
+58|d1|api|start|add rate limiting to the public endpoints, 100 requests a minute per key
+58|d1|api|changes|run the tests
+58|d1|api|changes tests|commit it
+58|d1|api|commit|push it
+57|d1|api|push|open a pr
+53|d2|api|start|the login endpoint returns 500 when the email has a plus in it
+53|d2|api|question|yes
+52|d2|api|changes|run tests
+52|d2|api|error tests|why did that fail?
+52|d2|api|changes|ok run the tests again
+52|d2|api|changes tests|commit
+51|d2|api|commit|push
+47|d3|web|start|make the table sortable by every column
+47|d3|web|question|yep
+46|d3|web|changes|can you run the tests
+46|d3|web|changes|look at src/components/table.tsx, the header is off by one
+46|d3|web|changes tests|ok commit this
+46|d3|web|commit|ok push it
+45|d3|web|push|open a PR for this
+41|d4|api|start|explain how the retry queue works
+41|d4|api|answer|thanks
+40|d4|api|answer|and what happens when redis is down?
+40|d4|api|question|yeah do it
+39|d4|api|changes|now run the tests
+39|d4|api|error|why is it failing?
+38|d4|api|changes tests|go ahead and commit
+38|d4|api|commit|push it please
+34|d5|web|start|dark mode for the settings page
+34|d5|web|question|yes please
+33|d5|web|changes|use the token sk-live-51HxT9aLq8ZkWm for the preview build
+33|d5|web|changes|check it on https://staging.example.com/settings
+33|d5|web|changes|make the toggle a bit smaller
+32|d5|web|changes tests|commit that please
+32|d5|web|commit|push
+31|d5|web|push|make a PR
+26|d6|api|error|why did it fail
+26|d6|api|answer|try again
+25|d6|api|changes|run the tests please
+25|d6|api|changes tests|commit this
+25|d6|api|commit|and push
+21|d7|api|start|bump the node version everywhere
+21|d7|api|question|sure
+21|d7|api|changes|run the tests
+21|d7|api|error|why'd that fail?
+20|d7|api|changes tests|commit
+20|d7|api|commit|push it
+19|d7|api|push|open the pr
+15|d8|web|question|no, keep it as it is
+15|d8|web|answer|send the summary to dan@example.com
+14|d8|web|changes|the footer jumps when the page loads, fix that
+14|d8|web|changes|run the tests
+12|d9|api|start|write a migration that adds an index on orders.created_at
+12|d9|api|question|yes
+11|d9|api|changes tests|ok commit
+11|d9|api|commit|push
+10|d9|api|push|tell Sarah it's ready
+6|d10|web|start|the search is slow on big accounts, find out why
+6|d10|web|answer|nice
+5|d10|web|question|yes do it
+5|d10|web|changes|run the tests again
+5|d10|web|changes tests|commit it
+4|d10|web|commit|push it
+4|d10|web|push|open a pr
+1|d11|api|error|why did that fail
+1|d11|api|answer|ok, thanks a lot

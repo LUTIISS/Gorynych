@@ -9,14 +9,30 @@ import { change, data } from "./data";
 import { modesSettled } from "./modes";
 import type { Outgoing } from "./outbox";
 
-/** `filesOf`: the place whose files go along, also those that are still on their way to the Mac. */
-export function sendMessage(chatId: string, text: string, to: string[], filesOf?: string) {
+interface SendOptions {
+  /** The place whose files go along, also those that are still on their way to the Mac. */
+  filesOf?: string;
+  /** A quick reply, as it stood there. The Mac learns nothing from it about how the person talks. */
+  offered?: boolean;
+}
+
+export function sendMessage(chatId: string, text: string, to: string[], { filesOf, offered }: SendOptions = {}) {
   const key = newKey();
   if (filesOf !== undefined) way.hand(filesOf, key);
   // Whoever sends a message with something missing wants it to be tried again.
   way.again(key);
   const files = filesThere(key);
-  const message: Outgoing = { key, chatId, text, to, files, status: turnOf(chatId, files), after: data.get().cursor ?? 0 };
+  const message: Outgoing = {
+    key,
+    chatId,
+    text,
+    to,
+    // Of what is not so nothing has to be said.
+    offered: offered || undefined,
+    files,
+    status: turnOf(chatId, files),
+    after: data.get().cursor ?? 0,
+  };
   change(({ outbox }) => ({ outbox: [...outbox, message] }));
   return send(message);
 }
@@ -48,7 +64,7 @@ function send(message: Outgoing) {
   return told;
 }
 
-async function deliver({ key, chatId, text, to, files, status }: Outgoing, before: (Promise<void> | undefined)[]) {
+async function deliver({ key, chatId, text, to, offered, files, status }: Outgoing, before: (Promise<void> | undefined)[]) {
   let there = files;
   if (status === "waiting") {
     const chosen = await way.settled(key);
@@ -64,7 +80,8 @@ async function deliver({ key, chatId, text, to, files, status }: Outgoing, befor
   // A mode chosen a moment ago has to be there before the message is.
   if (!(await modesSettled(to))) return update(key, { status: "failed", problem: words.mode.heldBack });
   try {
-    const { seq } = await say(chatId, { key, text, files: there?.length ? there.map(({ id }) => id) : undefined, to });
+    const beside = there?.length ? there.map(({ id }) => id) : undefined;
+    const { seq } = await say(chatId, { key, text, files: beside, to, offered });
     // The stream may have been faster than this answer.
     const arrived = data.get().history[chatId]?.events.some((event) => event.seq === seq);
     if (arrived) putAway(key);

@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
+import { someReplies } from "../mock/replies.ts";
 import { crew, onSchedule } from "../mock/world.ts";
 import { expect } from "./setup.ts";
-import { choose, lanes, setUp, slash } from "./steps.ts";
+import { askWhy, choose, lanes, nextWords, setUp, slash } from "./steps.ts";
 
 interface Scene {
   name: string;
@@ -17,6 +18,12 @@ const settings = (id: string) => async (page: Page) => {
   await page.evaluate((id) => document.querySelector(`[data-section=${id}]`)?.scrollIntoView(), id);
   if (id === "skills") await expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible();
 };
+
+/** Somebody who has used it for weeks, and has long seen where these come from. */
+function learned(core: MockCore) {
+  core.replies.learned = someReplies();
+  core.state.settings = { metReplies: true };
+}
 
 /** Parts, checks, the slash, what could be said next and the clock, for the camera. */
 export const togetherScenes: Scene[] = [
@@ -66,8 +73,17 @@ export const togetherScenes: Scene[] = [
       crew(core).check = undefined;
       core.setMember(core.actor("crew", 0).id, { suggestion: word("Закоммить экспорт", "Commit the export") });
     },
-    act: (page) => expect(page.getByRole("group", { name: word("Что сказать дальше", "What to say next") })).toBeVisible(),
+    act: (page) => expect(nextWords(page)).toBeVisible(),
   },
+  { name: "replies", path: "/chat/safari", before: learned, act: (page) => expect(nextWords(page)).toBeVisible() },
+  {
+    name: "replies-first-time",
+    path: "/chat/safari",
+    before: (core) => void (core.replies.learned = someReplies()),
+    act: (page) => expect(nextWords(page)).toBeVisible(),
+  },
+  { name: "replies-why", path: "/chat/safari", before: learned, act: (page) => askWhy(page, word("Запушь", "Push it")) },
+  { name: "replies-new-chat", path: "/new", before: learned, act: (page) => expect(nextWords(page)).toBeVisible() },
   {
     name: "clock",
     path: "/chat/safari",
@@ -86,5 +102,16 @@ export const togetherScenes: Scene[] = [
   },
   { name: "settings-roles", path: "/settings", act: settings("roles") },
   { name: "settings-skills", path: "/settings", act: settings("skills") },
-  { name: "settings-phrases", path: "/settings", before: onSchedule, act: settings("bubbles") },
+  {
+    name: "settings-phrases",
+    path: "/settings",
+    before(core) {
+      onSchedule(core);
+      learned(core);
+    },
+    act: async (page) => {
+      await expect(page.getByRole("button", { name: word("Забыть всё", "Forget everything") })).toBeVisible();
+      await settings("bubbles")(page);
+    },
+  },
 ];

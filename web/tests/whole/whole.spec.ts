@@ -10,8 +10,11 @@ test("from a link to two subscriptions that answer at once, and a crash of the M
 }) => {
   await connect(page, desk);
   await begin(page, desk, ["Claude Основная", "Codex Основная"], "который раз");
+  // Without them the row would only be poorer, and nobody would hear why.
+  const replies = page.waitForResponse((answer) => /\/api\/chats\/[^/]+\/replies$/.test(answer.url()));
   await expect(lane(page, "Claude")).toContainText("раз 1");
   await expect(lane(page, "Codex")).toContainText("раз 1");
+  expect(await (await replies).json()).toEqual([]);
   await say(page, "который раз");
   await expect(lane(page, "Claude").last()).toContainText("раз 2");
   await expect(lane(page, "Codex").last()).toContainText("раз 2");

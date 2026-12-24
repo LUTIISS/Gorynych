@@ -4,6 +4,7 @@ import { fromAbove, someDigest } from "./from-above.ts";
 import { fromLibrary } from "./from-library.ts";
 import { fromTerminal } from "./from-terminal.ts";
 import { speak, word } from "./language.ts";
+import { someReplies } from "./replies.ts";
 import { world } from "./world.ts";
 
 // `pnpm mock`: the page with a pretend Mac behind it, to walk around without spending anybody's limits. `pnpm mock en`: in English.
@@ -19,6 +20,7 @@ core.onTurn = (member, text) => void answer(member, text);
 fromAbove(core);
 fromTerminal(core);
 fromLibrary(core);
+core.replies.learned = someReplies();
 core.above.onMake = (projectId) => {
   setTimeout(() => core.above.written(projectId, someDigest({ at: new Date().toISOString() })), 4000);
 };

@@ -24,6 +24,7 @@ use crate::notes;
 use crate::papers;
 use crate::program;
 use crate::provider::Provider;
+use crate::replies;
 use crate::roles;
 use crate::search;
 use crate::sessions::{self, COPY_OF};
@@ -139,6 +140,8 @@ pub struct Core {
     desk: papers::Desk,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
+    /// What the person often says.
+    habits: Mutex<replies::Memory>,
     home: PathBuf,
     /// Claude can say what the person could say next.
     suggests: AtomicBool,
@@ -174,6 +177,15 @@ impl Drop for AtWork {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
+}
+
+/// Where a message of the person comes from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum How {
+    Typed,
+    /// A press on something that was offered.
+    Offered,
+    ByTheClock,
 }
 
 /// What a member is doing at this moment.
@@ -247,6 +259,7 @@ impl Core {
             shelf: Mutex::default(),
             desk,
             making: Mutex::default(),
+            habits: Mutex::default(),
             home: paths.home.clone(),
             suggests: AtomicBool::new(false),
             pages: AtomicUsize::new(0),
@@ -325,6 +338,10 @@ impl Core {
 
     pub(crate) fn making(&self) -> MutexGuard<'_, HashSet<String>> {
         self.making.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn habits(&self) -> &Mutex<replies::Memory> {
+        &self.habits
     }
 
     pub(crate) fn running(&self) -> Arc<AtomicUsize> {
@@ -777,17 +794,21 @@ impl Core {
 
     /// `files`: what `keep_file` has given for them. With files a message needs no words.
     pub fn say_with(self: &Arc<Self>, chat: &str, text: &str, files: &[String], to: &[String]) -> Result<i64> {
-        self.say_as(chat, text, files, to, false)
+        self.say_as(chat, text, files, to, How::Typed)
     }
 
-    /// `repeated`: by the clock. Then nobody has read anything.
+    /// One of the quick replies, as it stood there.
+    pub fn say_offered(self: &Arc<Self>, chat: &str, text: &str, to: &[String]) -> Result<i64> {
+        self.say_as(chat, text, &[], to, How::Offered)
+    }
+
     pub(crate) fn say_as(
         self: &Arc<Self>,
         chat: &str,
         text: &str,
         files: &[String],
         to: &[String],
-        repeated: bool,
+        how: How,
     ) -> Result<i64> {
         let text = text.trim();
         if text.is_empty() && files.is_empty() {
@@ -815,9 +836,11 @@ impl Core {
                 let about = files.first().filter(|_| text.is_empty()).map_or(text, |file| &file.name);
                 inner.store.change_chat(chat, Some(&title_of(about)), None)?;
             }
-            let event =
-                inner.store.add_event(chat, None, &Body::User { text: text.to_owned(), to, files, repeated })?;
+            let (repeated, offered) = (how == How::ByTheClock, how == How::Offered);
+            let said = Body::User { text: text.to_owned(), to, files, repeated, offered };
+            let event = inner.store.add_event(chat, None, &said)?;
             let seq = event.seq;
+            // By the clock nobody has read anything.
             if !repeated {
                 // Whoever writes has read.
                 inner.store.look(chat, seq)?;
@@ -1240,6 +1263,7 @@ impl Core {
     }
 
     pub(crate) fn suggest(&self, id: &str, words: String) {
+        let Some(words) = self.in_own_words(words) else { return };
         let mut inner = self.lock();
         inner.live.entry(id.to_owned()).or_default().suggestion = Some(words.chars().take(200).collect());
         inner.push_chat_of(self, id);
@@ -1426,6 +1450,10 @@ impl Inner {
             repeats: self.store.repeats()?,
             terminal: self.terminal.clone(),
         })
+    }
+
+    pub(crate) fn live_states(&self) -> impl Iterator<Item = MemberState> {
+        self.live.values().map(|now| now.state)
     }
 
     pub(crate) fn chat(&self, id: &str) -> Result<Chat> {

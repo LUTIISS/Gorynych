@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _, ZonedDateTime};
 use uuid::Uuid;
 
-use crate::core::Core;
+use crate::core::{Core, How};
 use crate::model::{Push, Repeat, Rule};
 use crate::word;
 
@@ -152,7 +152,7 @@ impl Core {
             bail!("nobody is left");
         }
         if !free.is_empty() {
-            self.say_as(&repeat.chat_id, &repeat.text, &[], &free, true)?;
+            self.say_as(&repeat.chat_id, &repeat.text, &[], &free, How::ByTheClock)?;
         }
         Ok(())
     }

@@ -1,4 +1,4 @@
-import type { AccountStatus, Mode, PaperKind, Rule, Session, Skill, Task, Why } from "@/api/types";
+import type { AccountStatus, Mode, PaperKind, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
@@ -267,9 +267,9 @@ const text = {
 
   /** What could be said next, in the words of the person. */
   bubbles: {
-    title: "Заготовки",
+    title: "Быстрые ответы",
     group: "Что сказать дальше",
-    howToReach: "В пустом поле стрелка вверх ведёт к заготовкам.",
+    howToReach: "В пустом поле стрелка вверх ведёт к быстрым ответам.",
     send: (words: string) => `Отправить: ${words}`,
     /** The person's own set until it is changed. */
     first: ["Продолжай", "Что осталось?"],
@@ -277,17 +277,49 @@ const text = {
     afterChanges: ["Проверь себя", "Прогони тесты", "Покажи, что изменилось"],
     letCheck: (name: string) => `Пусть ${name} проверит`,
     check: (names: string[]) => `Проверь, что ${names.length > 1 ? "сделали" : "сделал"} ${list.format(names)}.`,
-    lead: "Стоят над пустым полем. Нажатие ставит слова в поле, стрелка отправляет сразу.",
+    lead: "Стоят над пустым полем. Нажатие ставит слова в поле, стрелка отправляет сразу. У того, что удаляет, публикует или платит, стрелки нет.",
     suggest: "Предлагать, что сказать дальше",
-    suggestHint: "Это делает Claude, немного тратит лимит.",
-    own: "Твои заготовки",
-    words: (place: number) => `Заготовка ${place}`,
-    add: "Новая заготовка",
+    suggestHint: "То, что предложит Claude, и то, что ты часто пишешь. Немного тратит лимит.",
+    own: "Твои быстрые ответы",
+    words: (place: number) => `Быстрый ответ ${place}`,
+    add: "Новый быстрый ответ",
     addAction: "Добавить",
     up: (words: string) => `Выше: ${words}`,
     down: (words: string) => `Ниже: ${words}`,
     remove: (words: string) => `Убрать: ${words}`,
     none: "Своих нет. Останутся только подсказки по ходу чата.",
+
+    /** Those that come from how the person talks. */
+    learned: "Из твоих сообщений",
+    /** What a model gets to read has to be said here, all of it. */
+    learnedHint:
+      "Повторы считает сам Mac. Раз в день модель, которая пишет сводки, читает до 150 твоих коротких сообщений и уже готовые ответы, чтобы придумать несколько новых. Сообщения с именами, адресами, путями и ключами отсеиваются.",
+    learnedNone: "Пока ничего не набралось. Здесь появится то, что ты пишешь снова и снова.",
+    /** On the sign beside the words, and once in the row itself. */
+    often: "Ты часто так пишешь",
+    meant: "Придумано по твоим сообщениям",
+    times: (n: number) => `${n} ${plural(n, "раз", "раза", "раз")}`,
+    usually: (when: string) => `обычно ${when}`,
+    signs: {
+      start: "в начале чата",
+      plan: "после плана",
+      push: "после отправки на GitHub",
+      commit: "после коммита",
+      error: "после ошибки",
+      question: "после вопроса",
+      tests: "после тестов",
+      changes: "после правок",
+    } satisfies Record<Sign, string>,
+    aboutOne: (words: string) => `Откуда это: ${words}`,
+    keep: "Оставить",
+    keepOne: (words: string) => `Оставить: ${words}`,
+    kept: (words: string) => `«${words}» теперь среди твоих быстрых ответов`,
+    never: "Больше не предлагать",
+    neverOne: (words: string) => `Больше не предлагать: ${words}`,
+    neverAgain: (words: string) => `«${words}» больше не предлагается`,
+    forget: "Забыть всё",
+    forgotten: "Всё забыто, дальше с чистого листа",
+    learnedFailed: (problem: string) => `Список не загрузился. ${problem}`,
   },
 
   /** What the Mac says by itself, again and again. */

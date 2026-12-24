@@ -271,7 +271,7 @@ impl Core {
     async fn write_digest(self: &Arc<Self>, project: &str, folder: &Path) -> Result<()> {
         let last = self.lock().store.digest(project)?;
         let (material, chats, seq) = self.material(project, folder, &last).await?;
-        let (account, model) = self.who_writes_digests().context(word!(
+        let (account, model) = self.who_writes().context(word!(
             "Некому написать сводку: ни одна подписка не вошла",
             "Nobody can write the overview: no subscription is signed in"
         ))?;
@@ -286,8 +286,9 @@ impl Core {
         inner.store.keep_digest(project, &digest)
     }
 
-    /// The choice of the person, or the smallest model of a subscription that is signed in.
-    fn who_writes_digests(&self) -> Option<(AccountRef, Option<String>)> {
+    /// The choice of the person, or the smallest model of a subscription that is signed in. For everything that is written
+    /// without being asked.
+    pub(crate) fn who_writes(&self) -> Option<(AccountRef, Option<String>)> {
         let ready: Vec<_> =
             self.state().ok()?.accounts.into_iter().filter(|account| account.status == AccountStatus::Ready).collect();
         let chosen = self.setting("digest");
@@ -307,7 +308,12 @@ impl Core {
     }
 
     /// One question to a model, without tools and without a trace.
-    async fn ask_once(self: &Arc<Self>, account: &AccountRef, model: Option<String>, text: &str) -> Result<String> {
+    pub(crate) async fn ask_once(
+        self: &Arc<Self>,
+        account: &AccountRef,
+        model: Option<String>,
+        text: &str,
+    ) -> Result<String> {
         let _at_work = self.at_work();
         let launch = Launch {
             provider: account.provider,

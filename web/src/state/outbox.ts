@@ -7,6 +7,8 @@ export interface Outgoing {
   chatId: string;
   text: string;
   to: string[];
+  /** A quick reply, as it stood there. */
+  offered?: boolean;
   /** Beside the words. Missing until all of them are on the Mac. */
   files?: Attachment[];
   /** `waiting`: until then, or until the message before it has gone. */
