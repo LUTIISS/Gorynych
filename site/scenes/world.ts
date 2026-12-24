@@ -377,10 +377,14 @@ const task = (number: number, title: string, label: string): Task => ({
   number,
   title,
   url: `https://github.com/example/shop/issues/${number}`,
+  repository: "example/shop",
+  projectId: "shop",
   labels: [label],
   assignees: [],
+  mine: true,
   updatedAt: earlier(DAY),
   with: [],
+  stands: [],
   trees: [],
   chats: [],
   notes: [],
@@ -405,6 +409,7 @@ export function tell(core: MockCore, moment: Moment, ahead = false) {
   above.put("shop", overview(ahead));
   above.tasks.shop = {
     at: earlier(MINUTE),
+    boards: [],
     tasks: [
       task(41, word("Возврат денег без звонка", "Refunds without a phone call"), word("оплата", "payment")),
       task(38, word("Тёмная тема", "Dark theme"), word("вид", "look")),
