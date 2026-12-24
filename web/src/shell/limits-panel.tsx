@@ -31,7 +31,7 @@ export function LimitsPanel({ now }: { now: number }) {
           type="button"
           aria-expanded={!folded}
           onClick={() => foldLimits(!folded)}
-          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-label font-medium tracking-label text-muted-foreground uppercase transition-colors duration-150 hover:bg-hover hover:text-foreground"
+          className="flex h-8 w-full items-center gap-2 rounded-lg px-2 pointer-coarse:h-control text-label font-medium tracking-label text-muted-foreground uppercase transition-colors duration-150 hover:bg-hover hover:text-foreground"
         >
           <ChevronRight className={cn("size-3.5 transition-transform duration-150", !folded && "rotate-90")} />
           {text.nav.limits}

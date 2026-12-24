@@ -76,7 +76,10 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
       className="flex h-full w-sidebar flex-col bg-sidebar pt-safe-top pb-safe-bottom"
     >
       <div className="flex h-header shrink-0 items-center gap-1 ps-4 pe-2.5">
-        <Link href="/" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-title font-semibold">
+        <Link
+          href="/"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-title font-semibold pointer-coarse:min-h-control"
+        >
           <Logo className="size-7" />
           {text.app.name}
         </Link>
@@ -238,7 +241,11 @@ export function Rail({ onExpand }: { onExpand(): void }) {
     >
       {/* A phone on its side is lower than the strip is long */}
       <nav aria-label={text.nav.label} className="scroller no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 py-3 *:shrink-0">
-        <Link href="/" aria-label={text.nav.home} className="mb-1 rounded-full">
+        <Link
+          href="/"
+          aria-label={text.nav.home}
+          className="mb-1 flex items-center justify-center rounded-full pointer-coarse:size-control"
+        >
           <Logo />
         </Link>
         <RailButton label={text.nav.expand} keys={showCombo(keysOf("sidebar"))} onClick={onExpand}>

@@ -275,7 +275,11 @@ function Board({ filters, showsTasks, byProject, wide }: BoardProps) {
               <section key={id} aria-label={nameOf(id)}>
                 <h2 className="sticky start-0 w-fit px-1 pt-4 pb-1.5 text-small font-medium">
                   {projects.some((project) => project.id === id) ? (
-                    <Link href={projectAddress(id)} title={text.projects.pageOf(nameOf(id))} className="rounded-sm hover:underline">
+                    <Link
+                      href={projectAddress(id)}
+                      title={text.projects.pageOf(nameOf(id))}
+                      className="inline-flex items-center rounded-sm hover:underline pointer-coarse:min-h-control pointer-coarse:min-w-control"
+                    >
                       {nameOf(id)}
                     </Link>
                   ) : (

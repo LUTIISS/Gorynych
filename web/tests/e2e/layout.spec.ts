@@ -144,6 +144,20 @@ test("everything that can be pressed on a phone is at least 44 px", async ({ pag
   }
 });
 
+for (const size of [{ width: 1180, height: 820 }, { width: 834, height: 1194 }]) {
+  test(`and so is everything on an iPad of ${size.width} px`, async ({ page, core, isMobile }) => {
+    test.skip(!isMobile, "a mouse needs less");
+    test.setTimeout(120_000 * SLOWER);
+    await page.setViewportSize(size);
+    for (const place of places) {
+      await test.step(place.name, async () => {
+        await open(page, core, place);
+        expect(await tooSmall(page), place.name).toEqual([]);
+      });
+    }
+  });
+}
+
 test("the composer stays above the keyboard, and the end of the chat stays in sight", async ({ page, core, isMobile, viewport }) => {
   test.skip(!isMobile, "there is no keyboard on the screen of a Mac");
   await page.goto(`${core.url}/chat/safari`);
