@@ -37,8 +37,11 @@ export function setKeys(id: ShortcutId, combo: Combo) {
 
 export const forgetKeys = () => void setSettings({ keys: null });
 
+/** Some act differently while the keys are held, so they are told what was pressed. From the search nothing is. */
+type Act = (event?: KeyboardEvent) => void;
+
 interface Handler {
-  run(): void;
+  run: Act;
 }
 
 /** Who can do what right now. The last one who has come is asked: a dialog before the page under it. */
@@ -54,7 +57,7 @@ function put(id: ShortcutId, change: (held: readonly Handler[]) => readonly Hand
  * Says what a shortcut does while this component is on the page. Undefined when it can do nothing at the moment: then
  * the keys do what they do in the browser.
  */
-export function useShortcut(id: ShortcutId, run: (() => void) | undefined) {
+export function useShortcut(id: ShortcutId, run: Act | undefined) {
   const latest = useRef(run);
   useLayoutEffect(() => {
     latest.current = run;
@@ -62,13 +65,13 @@ export function useShortcut(id: ShortcutId, run: (() => void) | undefined) {
   const able = run !== undefined;
   useEffect(() => {
     if (!able) return;
-    const handler = { run: () => latest.current?.() };
+    const handler: Handler = { run: (event) => latest.current?.(event) };
     put(id, (held) => [...held, handler]);
     return () => put(id, (held) => held.filter((other) => other !== handler));
   }, [id, able]);
 }
 
-export const doIt = (id: ShortcutId) => handlers.get().get(id)?.at(-1)?.run();
+export const doIt = (id: ShortcutId, event?: KeyboardEvent) => handlers.get().get(id)?.at(-1)?.run(event);
 
 const COVERS = "[role=dialog]:not([data-drawer]), [role=alertdialog], [role=menu], [role=listbox]";
 
@@ -89,8 +92,9 @@ export function watchShortcuts() {
     if (!combo || combo === BACK_TAB) return;
     const found = shortcuts.find(({ id, app }) => !app && keysOf(id) === combo);
     if (!found || !handlers.get().get(found.id)?.length) return;
-    if (found.id !== "search" && isCovered()) return;
+    // Nor does the browser do anything of its own with these keys then, like offering a bookmark.
     event.preventDefault();
-    if (!event.repeat || goOn.includes(found.id)) doIt(found.id);
+    if (found.id !== "search" && isCovered()) return;
+    if (!event.repeat || goOn.includes(found.id)) doIt(found.id, event);
   });
 }

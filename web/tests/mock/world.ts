@@ -1,5 +1,6 @@
 import type { Account, Chat, ChatEvent, EventBody, FolderList, LimitWindow, Member, Project } from "../../src/api/types.ts";
 import { device, type MockCore } from "./core.ts";
+import { deeper } from "./folders.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -369,4 +370,5 @@ export const folders: Record<string, FolderList> = {
     ],
   },
   [`${home}/Projects/archive`]: { path: `${home}/Projects/archive`, home, parent: `${home}/Projects`, folders: [] },
+  ...deeper,
 };

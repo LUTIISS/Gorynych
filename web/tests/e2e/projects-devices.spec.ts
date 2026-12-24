@@ -1,19 +1,15 @@
 import { device } from "../mock/core.ts";
 import { manyProjects } from "../mock/world.ts";
+import { folderDialog, openFolder, takeButton } from "./folder-steps.ts";
 import { expect, test } from "./setup.ts";
 
 test("a project is added through folders and removed from the list only", async ({ page, core }) => {
   await page.goto(`${core.url}/projects`);
   await page.getByRole("button", { name: "Добавить проект" }).click();
-  const dialog = page.getByRole("dialog", { name: "Выбери папку" });
-  // The whole home folder is too much for an agent.
-  await expect(dialog.getByRole("button", { name: /^Добавить/ })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Открыть папку Projects" }).click();
-  await expect(dialog.getByRole("listitem").filter({ hasText: "fugue" })).toContainText("Уже в списке");
-  await dialog.getByRole("button", { name: "Открыть папку archive" }).click();
-  await expect(dialog.getByText("В этой папке нет других папок.")).toBeVisible();
-  await dialog.getByRole("button", { name: "Добавить «archive»" }).click();
-  await expect(dialog).toHaveCount(0);
+  await openFolder(page, "Projects");
+  await openFolder(page, "archive");
+  await takeButton(page).click();
+  await expect(folderDialog(page)).toHaveCount(0);
   await expect(page.getByText("~/Projects/archive")).toBeVisible();
   expect(core.sent("POST /api/projects")[0]!.body).toEqual({ path: "/Users/me/Projects/archive" });
 
@@ -41,30 +37,6 @@ test("many projects are searched, and each leads to its chats", async ({ page, c
   // Those in the archive and in the trash are not counted.
   await rows.getByRole("link", { name: "1 чат, проект studio-site" }).click();
   await expect(page).toHaveURL(`${core.url}/chats?project=studio-site`);
-});
-
-test("a drive of the Mac is opened like a folder and keeps its name", async ({ page, core }) => {
-  await page.goto(`${core.url}/projects?open=folders`);
-  const dialog = page.getByRole("dialog", { name: "Выбери папку" });
-  await dialog.getByRole("button", { name: "Открыть Диск HDD" }).click();
-  await expect(dialog.getByText("/Volumes/HDD", { exact: true })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Добавить «Диск HDD»" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Открыть папку archive" }).click();
-  await expect(dialog.getByRole("button", { name: "Добавить «archive»" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Выше" }).click();
-  await expect(dialog.getByRole("button", { name: "Добавить «Диск HDD»" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Выше" }).click();
-  await expect(dialog.getByRole("button", { name: "Открыть папку Projects" })).toBeVisible();
-});
-
-test("a folder that does not open says why and leaves the person where they were", async ({ page, core }) => {
-  await page.goto(`${core.url}/projects?open=folders`);
-  const dialog = page.getByRole("dialog", { name: "Выбери папку" });
-  await dialog.getByRole("button", { name: "Открыть папку Downloads" }).click();
-  await expect(dialog.getByText("macOS не пускает Fugue в эту папку")).toBeVisible();
-  await dialog.getByRole("button", { name: "Открыть папку Projects" }).click();
-  await expect(dialog.getByRole("button", { name: "Открыть папку recipes" })).toBeVisible();
-  await expect(dialog.getByText("macOS не пускает Fugue в эту папку")).toHaveCount(0);
 });
 
 test("a link for a new device is shown as a code, counts down, and tells when it was used", async ({ page, core }) => {

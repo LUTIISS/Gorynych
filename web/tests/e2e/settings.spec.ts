@@ -69,9 +69,7 @@ test("notices are chosen, and in the app it is said when macOS does not show the
   await notices.getByRole("radio", { name: "Когда нужен я" }).check();
   await expect.poll(() => core.state.settings).toEqual({ notices: "asks" });
   await expect(section(page, "Приложение")).toContainText("Версия0.2.0");
-  await expect(page.getByRole("switch")).toHaveCount(0);
-  // Speech has no settings yet, so nothing leads to an empty place.
-  await expect(section(page, "Голос")).toHaveCount(0);
+  await expect(section(page, "Приложение").getByRole("switch")).toHaveCount(0);
 
   core.app = { atLogin: false, notices: false };
   await page.reload();

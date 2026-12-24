@@ -24,7 +24,11 @@ import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 import { Dock, GUTTER } from "@/thread/dock";
 import { MessageBox } from "@/thread/message-box";
-import { text } from "@/text";
+import { providerNames, text } from "@/text";
+import { NEW } from "@/voice/speech";
+import { useVoice } from "@/voice/use-voice";
+import { VoiceBar } from "@/voice/voice-bar";
+import { VoiceButton } from "@/voice/voice-button";
 
 export function NewChatScreen({ home }: { home?: boolean }) {
   const ready = useData((state) => state.ready);
@@ -127,6 +131,9 @@ function Form() {
     }
   };
 
+  const names = [...members.map(({ provider }) => providerNames[provider]), project?.name ?? ""];
+  const voice = useVoice({ place: NEW, names, onChange: (words) => editNewChat({ words }), onSubmit: start });
+
   return (
     <form onSubmit={start} className="flex min-h-0 flex-1 flex-col">
       <div className={cn("scroller quiet-scrollbar min-h-0 flex-1", GUTTER)}>
@@ -148,6 +155,7 @@ function Form() {
         ) : null}
         <div className="@container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           <MessageBox
+            id={voice.id}
             name="message"
             aria-label={text.newChat.placeholder}
             placeholder={text.newChat.placeholder}
@@ -161,14 +169,15 @@ function Form() {
           <span id={hint} hidden>
             {text.mode.howToLeave}
           </span>
-          <div className="flex items-center gap-2 p-2 pt-0">
+          <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0">
             {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded={lacking !== undefined} /> : null}
             <ModeAnnouncer mode={members.length > 0 ? mode : undefined} />
             <p className="min-w-0 flex-1 text-small text-muted-foreground not-first:ps-1 first:ps-1.5 md:first:ps-2">{lacking}</p>
+            <VoiceButton voice={voice} />
             <Button type="submit" variant="primary" disabled={busy || lacking !== undefined}>
               {busy ? text.newChat.starting : text.newChat.start}
             </Button>
-          </div>
+          </VoiceBar>
         </div>
       </Dock>
     </form>

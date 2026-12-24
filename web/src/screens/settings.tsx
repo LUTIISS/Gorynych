@@ -35,13 +35,7 @@ export function SettingsScreen() {
   const title = (id: SectionId) => sections.find((section) => section.id === id)!.title;
   return (
     <Screen title={text.setup.title}>
-      <div
-        className={cn(
-          "flex flex-col gap-8 md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:items-start md:gap-10",
-          // Speech is built apart from this page. Until it is there, there is neither a section nor a way to it.
-          "has-[#voice_[data-body]:empty]:[&_#voice]:hidden has-[#voice_[data-body]:empty]:[&_a[href='#voice']]:hidden",
-        )}
-      >
+      <div className="flex flex-col gap-8 md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:items-start md:gap-10">
         <Places className="md:hidden" />
         <nav aria-label={text.setup.sections} className="sticky top-6 max-md:hidden">
           <ul className="flex flex-col gap-0.5">

@@ -65,10 +65,10 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeBu
           size="compact"
           disabled={disabled}
           aria-label={mode ? text.mode.button(name) : name}
-          className={cn("shrink-0 gap-1.5 px-2.5", mode ? modeTones[mode] : "text-soft-foreground")}
+          className={cn("min-w-0 shrink gap-1.5 px-2.5", mode ? modeTones[mode] : "text-soft-foreground")}
         >
           <Icon />
-          <span className={cn(crowded && "@max-lg:hidden")}>{name}</span>
+          <span className={cn("truncate", crowded && "@max-lg:hidden")}>{name}</span>
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

@@ -1,8 +1,10 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
+import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
+import { pretend, speak } from "./voice-steps.ts";
 
 interface Place {
   name: string;
@@ -47,6 +49,32 @@ const places: Place[] = [
   { name: "the settings", path: "/settings" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "folders", path: "/projects?open=folders" },
+  {
+    name: "folders far down",
+    path: "/projects?open=folders",
+    act: async (page) => {
+      await pathField(page).fill("~/Projects/fugue/web/src/components");
+      await pathField(page).press("Enter");
+      await expect(folderDialog(page).getByText("ui", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "found folders",
+    path: "/projects?open=folders",
+    act: async (page) => {
+      await findField(page).fill("s");
+      await expect(folderDialog(page).getByText("~/Projects/studio-site", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "speaking",
+    path: "/chat/cases",
+    act: async (page) => {
+      await pretend(page);
+      await page.reload();
+      await speak(page);
+    },
+  },
   { name: "a link for a device", path: "/devices?open=device-link" },
   {
     name: "a sign-in",
@@ -160,6 +188,7 @@ test("fields never make iOS zoom into the page", async ({ page, core, isMobile }
     "/chats?open=search",
     "/chat/safari?open=settings",
     "/accounts?open=add-account&for=claude",
+    "/projects?open=folders",
   ]) {
     await page.goto(core.url + path);
     const fields = page.locator("input:not([type=checkbox], [type=radio]), textarea");

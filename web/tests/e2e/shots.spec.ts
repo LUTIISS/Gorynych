@@ -1,7 +1,8 @@
 import { type Page, type TestInfo, test as base } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
 import { bigDiff, busy, manyProjects, world } from "../mock/world.ts";
-import { expect, test } from "./setup.ts";
+import { expect, PORT, test } from "./setup.ts";
+import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
 
 // Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at.
 
@@ -264,15 +265,8 @@ const scenes: Scene[] = [
     },
   },
   { name: "projects", path: "/projects" },
-  {
-    name: "folders",
-    path: "/projects?open=folders",
-    act: async (page) => {
-      await page.getByRole("button", { name: "Открыть папку Projects" }).click();
-      await expect(page.getByText("recipes")).toBeVisible();
-    },
-  },
-  { name: "folders-home", path: "/projects?open=folders" },
+  ...folderScenes,
+  ...voiceScenes,
   { name: "devices", path: "/devices" },
   { name: "device-link", path: "/devices?open=device-link" },
   {
@@ -322,7 +316,7 @@ for (const scheme of ["dark", "light"] as const) {
       base(`${device}: first steps, ${scheme}`, async ({ page }, info) => {
         only(info);
         const core = new MockCore({ ...world(), chats: [], events: [], projects: [] });
-        await core.start(5290 + info.parallelIndex);
+        await core.start(PORT + info.parallelIndex);
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
         await page.setViewportSize({ width, height });
         await page.goto(`${core.url}/`);

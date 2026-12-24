@@ -1,6 +1,7 @@
 import { MockCore } from "../mock/core.ts";
 import { manyProjects, world } from "../mock/world.ts";
-import { expect, isWide, test } from "./setup.ts";
+import { openFolder, takeButton } from "./folder-steps.ts";
+import { expect, isWide, PORT, test } from "./setup.ts";
 import { boxOf, lanes, messageBox, messages } from "./steps.ts";
 
 const firstWords = (page: import("@playwright/test").Page) => page.getByRole("textbox", { name: "С чего начать" });
@@ -98,15 +99,16 @@ test("a member that begins at once is seen at work, though the answer to the req
 
 test("the first project is added right there, and the chat begins in it", async ({ page, context }, info) => {
   const core = new MockCore({ ...world(), projects: [], chats: [], events: [] });
-  await core.start(5290 + info.parallelIndex + 2);
+  await core.start(PORT + info.parallelIndex + 2);
   await context.addCookies([core.cookie]);
   await page.goto(`${core.url}/new`);
   await expect(page.getByText("Осталось выбрать проект")).toBeVisible();
   await expect(page.getByRole("button", { name: "Начать чат" })).toBeDisabled();
 
   await page.getByRole("button", { name: "Добавить проект" }).click();
-  await page.getByRole("button", { name: "Открыть папку Projects" }).click();
-  await page.getByRole("button", { name: "Добавить проект recipes" }).click();
+  await openFolder(page, "Projects");
+  await openFolder(page, "recipes");
+  await takeButton(page).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("recipes");
   await expect(page.getByText("Осталось отметить, кто участвует")).toBeVisible();
@@ -150,8 +152,9 @@ test("of many projects the lately used come first, and the rest are found by nam
   // One that is not in the list yet is added from here.
   await project.click();
   await page.getByRole("button", { name: "Добавить проект" }).click();
-  await page.getByRole("button", { name: "Открыть папку Projects" }).click();
-  await page.getByRole("button", { name: "Добавить проект recipes" }).click();
+  await openFolder(page, "Projects");
+  await openFolder(page, "recipes");
+  await takeButton(page).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(project).toHaveText("recipes");
 });

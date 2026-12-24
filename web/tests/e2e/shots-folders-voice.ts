@@ -1,0 +1,165 @@
+import type { Page } from "@playwright/test";
+import type { MockCore } from "../mock/core.ts";
+import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
+import { expect } from "./setup.ts";
+import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
+
+// Scenes for the camera in shots.spec.ts.
+
+interface Scene {
+  name: string;
+  path: string;
+  act?(page: Page, core: MockCore): Promise<void>;
+}
+
+const folders = "/projects?open=folders";
+/** The view is kept on the Mac. A phone has only the list, whatever is kept there. */
+const seen = async (page: Page, core: MockCore, folderView: string) => {
+  core.state.settings = { folderView };
+  await page.reload();
+  await expect(folderDialog(page).getByText("Documents")).toBeVisible();
+};
+const goTo = async (page: Page, path: string) => {
+  await pathField(page).fill(path);
+  await pathField(page).press("Enter");
+};
+
+export const folderScenes: Scene[] = [
+  { name: "folders-home", path: folders },
+  {
+    name: "folders",
+    path: folders,
+    act: async (page) => {
+      await openFolder(page, "Projects");
+      await openFolder(page, "recipes");
+      await expect(folderDialog(page).getByText("photos")).toBeVisible();
+    },
+  },
+  {
+    name: "folders-listed",
+    path: folders,
+    act: async (page) => {
+      await openFolder(page, "Projects");
+      await openFolder(page, "fugue");
+      await expect(folderDialog(page).getByText("packaging")).toBeVisible();
+    },
+  },
+  {
+    name: "folders-deep",
+    path: folders,
+    act: async (page) => {
+      await goTo(page, "~/Projects/fugue/web/src/components");
+      await expect(folderDialog(page).getByText("ui", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "folders-tree",
+    path: folders,
+    act: async (page, core) => {
+      await seen(page, core, "tree");
+      await goTo(page, "~/Projects/fugue/web");
+      await expect(folderDialog(page).getByText("tests", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "folders-list",
+    path: folders,
+    act: async (page, core) => {
+      await seen(page, core, "list");
+      await goTo(page, "~/Projects");
+      await expect(folderDialog(page).getByText("recipes")).toBeVisible();
+    },
+  },
+  {
+    name: "folders-found",
+    path: folders,
+    act: async (page) => {
+      await findField(page).fill("s");
+      await expect(folderDialog(page).getByText("~/Projects/studio-site", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "folders-nothing",
+    path: folders,
+    act: async (page) => {
+      await findField(page).fill("ракета");
+      await expect(folderDialog(page).getByText("Папок с таким названием нет")).toBeVisible();
+    },
+  },
+  {
+    name: "folders-refused",
+    path: folders,
+    act: async (page) => {
+      await openFolder(page, "Documents");
+      await expect(folderDialog(page).getByText("macOS не пускает Fugue")).toBeVisible();
+    },
+  },
+  {
+    name: "folders-wrong-path",
+    path: folders,
+    act: async (page) => {
+      await goTo(page, "~/Projcts/site");
+      await expect(folderDialog(page).getByText("Такой папки нет")).toBeVisible();
+    },
+  },
+];
+
+/** The microphone has to be a pretend one before the page asks for it. */
+const speaking = async (page: Page) => {
+  await pretend(page);
+  await page.reload();
+  await speak(page);
+};
+
+export const voiceScenes: Scene[] = [
+  { name: "voice", path: "/chat/order", act: speaking },
+  { name: "voice-new-chat", path: "/new", act: speaking },
+  {
+    name: "voice-writing",
+    path: "/chat/order",
+    act: async (page, core) => {
+      await speaking(page);
+      core.hold("POST /api/voice?");
+      await finishButton(page).click();
+      await expect(page.getByText("Распознаю")).toBeVisible();
+    },
+  },
+  {
+    name: "voice-failed",
+    path: "/chat/order",
+    act: async (page, core) => {
+      await speaking(page);
+      core.failures.push({ request: "POST /api/voice", how: "drop" });
+      await finishButton(page).click();
+      await expect(page.getByRole("button", { name: "Ещё раз" })).toBeVisible();
+    },
+  },
+  {
+    name: "voice-silent",
+    path: "/chat/order",
+    act: async (page, core) => {
+      core.onVoice = () => "";
+      await speaking(page);
+      await finishButton(page).click();
+      await expect(page.getByText("Ничего не услышал")).toBeVisible();
+    },
+  },
+  {
+    name: "voice-model",
+    path: "/chat/order",
+    act: async (page, core) => {
+      core.setVoice({ ready: false });
+      await microphone(page).click();
+      await expect(page.getByRole("button", { name: "Скачать" })).toBeVisible();
+    },
+  },
+  {
+    name: "voice-fetching",
+    path: "/chat/order",
+    act: async (page, core) => {
+      core.setVoice({ ready: false, fetched: 42 });
+      await microphone(page).click();
+      await expect(page.getByText("Скачано 42%")).toBeVisible();
+    },
+  },
+];

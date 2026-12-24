@@ -2,8 +2,10 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
+import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, test } from "./setup.ts";
 import { lanes, messageBox, send } from "./steps.ts";
+import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
 
 interface Place {
   name: string;
@@ -117,6 +119,87 @@ const places: Place[] = [
     },
   },
   { name: "folders", path: "/projects?open=folders" },
+  {
+    name: "folders one beside the other, or one of them open",
+    path: "/projects?open=folders",
+    act: async (page) => {
+      await openFolder(page, "Projects");
+      await openFolder(page, "fugue");
+      await expect(folderDialog(page).getByText("packaging")).toBeVisible();
+    },
+  },
+  {
+    name: "a folder that does not open",
+    path: "/projects?open=folders",
+    act: async (page) => {
+      await openFolder(page, "Documents");
+      await expect(folderDialog(page).getByText("macOS не пускает Fugue")).toBeVisible();
+    },
+  },
+  {
+    name: "folders in a tree, or in a list on a phone",
+    path: "/projects?open=folders",
+    act: async (page, core) => {
+      core.state.settings = { folderView: "tree" };
+      await page.reload();
+      await pathField(page).fill("~/Projects/fugue/web");
+      await pathField(page).press("Enter");
+      await expect(folderDialog(page).getByText("tests")).toBeVisible();
+      const closed = folderDialog(page).getByRole("treeitem", { name: "Documents" });
+      if ((await closed.count()) === 0) return;
+      await closed.locator("[data-triangle]").click();
+      await expect(folderDialog(page).getByText("macOS не пускает Fugue")).toBeVisible();
+    },
+  },
+  {
+    name: "folders in a list",
+    path: "/projects?open=folders",
+    act: async (page, core) => {
+      core.state.settings = { folderView: "list" };
+      await page.reload();
+      await pathField(page).fill("~/nowhere");
+      await pathField(page).press("Enter");
+      await expect(folderDialog(page).getByText("Такой папки нет")).toBeVisible();
+      core.state.settings = {};
+    },
+  },
+  {
+    name: "found folders",
+    path: "/projects?open=folders",
+    act: async (page) => {
+      await findField(page).fill("s");
+      await expect(folderDialog(page).getByText("~/Projects/studio-site", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "speaking",
+    path: "/chat/safari",
+    act: async (page) => {
+      await pretend(page);
+      await page.reload();
+      await speak(page);
+    },
+  },
+  {
+    name: "words that could not be written down",
+    path: "/chat/safari",
+    act: async (page, core) => {
+      await speak(page);
+      core.failures.push({ request: "POST /api/voice", how: "drop" });
+      await finishButton(page).click();
+      await expect(page.getByRole("button", { name: "Ещё раз" })).toBeVisible();
+    },
+  },
+  {
+    name: "the offer to fetch the model for the voice",
+    path: "/chat/safari",
+    act: async (page, core) => {
+      core.setVoice({ ready: false, fetched: 42 });
+      await microphone(page).click();
+      await expect(page.getByRole("dialog", { name: "Голосовой ввод" })).toBeVisible();
+      core.state.voice = { ...core.state.voice, ready: true, fetched: undefined };
+    },
+  },
   { name: "devices", path: "/devices" },
   { name: "a link for a device", path: "/devices?open=device-link" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
@@ -191,7 +274,7 @@ test("a dialog keeps the focus inside and gives it back", async ({ page, core, i
   const opener = page.getByRole("button", { name: "Добавить проект" });
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "Выбери папку" });
-  await expect(dialog.getByRole("button", { name: "Открыть папку Projects" })).toBeVisible();
+  await expect(dialog.getByText("Documents")).toBeVisible();
   await expect(dialog).toBeFocused();
   if (!isMobile) {
     for (let step = 0; step < 12; step += 1) {

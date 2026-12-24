@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
+import { pretendMicrophone } from "./tests/mock/microphone.ts";
 
 // The Chrome of this Mac as it is: the ready-made description of a desktop pretends to be Windows.
-const chrome = { browserName: "chromium", channel: "chrome" } as const;
+const chrome = { browserName: "chromium", channel: "chrome", launchOptions: { args: pretendMicrophone() } } as const;
 
 // The machines of GitHub draw every frame without a graphics card, several times slower than any Mac.
 const slow = process.env.CI ? 4 : 1;

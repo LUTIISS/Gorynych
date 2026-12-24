@@ -22,6 +22,9 @@ import { Dock } from "@/thread/dock";
 import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
 import { text } from "@/text";
+import { useVoice } from "@/voice/use-voice";
+import { VoiceBar } from "@/voice/voice-bar";
+import { VoiceButton } from "@/voice/voice-button";
 
 export function Composer() {
   const { chat, name } = usePeople();
@@ -63,6 +66,10 @@ export function Composer() {
   useShortcut("mode", goRound);
   useShortcut("stop", atWork(chat).length > 0 ? () => stopAll(chat) : undefined);
 
+  const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId)?.name);
+  const names = [...members.map(({ id }) => name(id)), project ?? ""];
+  const voice = useVoice({ place: chat.id, names, onChange: write, onSubmit: send });
+
   if (members.length === 0) {
     return (
       <Dock>
@@ -91,6 +98,7 @@ export function Composer() {
         className="@container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
       >
         <MessageBox
+          id={voice.id}
           name="message"
           aria-label={text.composer.label}
           aria-describedby={backTab ? hint : undefined}
@@ -107,7 +115,7 @@ export function Composer() {
         <span id={hint} hidden>
           {text.mode.howToLeave}
         </span>
-        <div className="flex items-center gap-1 p-2 pt-0">
+        <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0">
           <ModeButton
             mode={mode}
             onChoose={(next) => chooseMode(to, next)}
@@ -136,10 +144,11 @@ export function Composer() {
             <span className="flex-1" />
           )}
           {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
+          <VoiceButton voice={voice} />
           <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
             <ArrowUp />
           </Button>
-        </div>
+        </VoiceBar>
       </form>
     </Dock>
   );

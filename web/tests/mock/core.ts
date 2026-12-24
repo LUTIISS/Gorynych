@@ -26,6 +26,8 @@ import type {
   State,
   Voice,
 } from "../../src/api/types.ts";
+import { findFolders, lookInto } from "./folders.ts";
+import { type Heard, listen } from "./voice.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const COOKIE = "fugue";
@@ -98,6 +100,12 @@ export class MockCore {
   address = "https://hq.example.com";
   /** The page is in a window of the app, which is set up like this. */
   app: AppSetup | undefined;
+  /** Where the page itself lies. */
+  dist = DIST;
+  /** What the person takes in the window of macOS. Nothing when it is closed. */
+  chosenInMac: string | null = null;
+  /** What the Mac writes down. Silence is an empty text, as with the real one. */
+  onVoice: (heard: Heard) => string = ({ peak }) => (peak < 0.01 ? "" : "Проверь, пожалуйста, вход.");
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -363,9 +371,10 @@ export class MockCore {
     if (!url.pathname.startsWith("/api/")) return this.file(url.pathname, request, response);
 
     const method = request.method ?? "GET";
-    const words = await read(request);
-    const body = words ? JSON.parse(words) : undefined;
+    const sent = await read(request);
     const path = url.pathname;
+    const isSound = path === "/api/voice";
+    const body = isSound ? listen(sent, url.searchParams) : sent.length > 0 ? JSON.parse(sent.toString("utf8")) : undefined;
     this.requests.push({ method, path: path + url.search, body });
 
     const held = this.holds.find(({ request: part }) => decodeURIComponent(`${method} ${path}${url.search}`).includes(part));
@@ -382,7 +391,8 @@ export class MockCore {
     }
 
     const changes = method !== "GET";
-    if (changes && (request.headers["x-fugue"] !== "1" || request.headers["content-type"] !== "application/json")) {
+    const kind = isSound ? "audio/wav" : "application/json";
+    if (changes && (request.headers["x-fugue"] !== "1" || request.headers["content-type"] !== kind)) {
       return json(response, { code: "foreign_page", problem: "Этот запрос пришёл не со страницы Fugue" }, 403);
     }
     const token = tokenOf(request);
@@ -566,10 +576,21 @@ export class MockCore {
         return {};
       }
       case "GET folders": {
-        const list = this.folders[url.searchParams.get("path") ?? "home"];
-        if (!list) throw new Refusal("macOS не пускает Fugue в эту папку");
+        const list = lookInto(this.folders, url.searchParams.get("path"));
+        if ("problem" in list) throw new Refusal(list.problem);
         return list;
       }
+      case "GET folders/:id":
+        return findFolders(this.folders, url.searchParams.get("q") ?? "");
+      case "POST folders/:id":
+        if (!this.app) throw new Refusal("Это можно только в окне приложения на самом Mac");
+        return { path: this.chosenInMac };
+      case "POST voice":
+        if (!this.state.voice.ready) throw new Refusal("Сначала скачай модель для голоса");
+        return { text: this.onVoice(body) };
+      case "POST voice/:id":
+        if (id === "model") this.setVoice({ fetched: 0, problem: undefined });
+        return id === "model" ? this.state.voice : {};
       case "POST projects": {
         const project: Project = { id: randomUUID(), name: body.path.split("/").at(-1), path: body.path };
         this.state.projects.push(project);
@@ -680,7 +701,7 @@ export class MockCore {
     const kind = extname(path);
     const name = kind ? normalize(path) : "index.html";
     try {
-      const file = await readFile(join(DIST, name));
+      const file = await readFile(join(this.dist, name));
       response.writeHead(200, { "content-type": kinds[kind || ".html"] ?? "application/octet-stream", ...SAFETY });
       response.end(kind ? file : this.dressed(file.toString("utf8"), request));
     } catch {
@@ -795,10 +816,10 @@ export function device(id: string, name: string, more: Partial<Device> = {}): De
 
 const tokenOf = (request: IncomingMessage) => /(?:^|;\s*)fugue=([^;]+)/.exec(request.headers.cookie ?? "")?.[1];
 
-async function read(request: IncomingMessage): Promise<string> {
+async function read(request: IncomingMessage): Promise<Buffer> {
   const parts: Buffer[] = [];
   for await (const part of request) parts.push(part as Buffer);
-  return Buffer.concat(parts).toString("utf8");
+  return Buffer.concat(parts);
 }
 
 function json(response: ServerResponse, body: unknown, status = 200) {
