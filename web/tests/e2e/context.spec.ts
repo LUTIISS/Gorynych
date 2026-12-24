@@ -172,8 +172,8 @@ test("a folder that is let go over a chat is offered to its project", async ({ p
   await page.goto(`${core.url}/chat/safari`);
   await expect(messageBox(page)).toBeVisible();
   await letGo(page, "archive", ["2026-12-24.md"]);
-  const offer = page.getByRole("alert").filter({ hasText: "archive" });
-  await expect(offer).toContainText("Зато агенты проекта «gorynych» могут читать в ней сами");
+  const offer = page.getByRole("alert").filter({ hasText: "Зато агенты проекта «gorynych» могут читать в ней сами" });
+  await expect(offer).toContainText("archive");
   await offer.getByRole("button", { name: "Не надо" }).click();
   await expect(offer).toHaveCount(0);
 
