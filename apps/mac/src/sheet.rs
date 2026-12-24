@@ -191,6 +191,11 @@ impl Sheet {
         self.show();
     }
 
+    /// Tells the page of something that only the app has seen. The page has no way back.
+    pub fn tell(&self, what: &'static str) {
+        let _ = self.page.evaluate_script(&format!("dispatchEvent(new Event('gorynych:{what}'))"));
+    }
+
     /// Where the page is now, without the address of the service.
     pub fn place(&self) -> String {
         let url = self.page.url().unwrap_or_default();
@@ -347,6 +352,12 @@ mod tests {
     fn the_words_for_whoever_waits_do_not_pass_for_a_page_that_works() {
         assert!(include_str!("../../../web/index.html").contains("<p class=\"wait\">"));
         assert!(ASK.contains("querySelector(\".wait\")") && ASK.contains("&& !said.waits &&"));
+    }
+
+    #[test]
+    fn the_page_listens_to_what_the_app_tells_it() {
+        let (app, page) = (include_str!("app.rs"), include_str!("../../../web/src/shell/shell.tsx"));
+        assert!(app.contains("tell(\"no-chat-to-detach\")") && page.contains("(\"gorynych:no-chat-to-detach\""));
     }
 
     #[test]

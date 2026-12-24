@@ -40,3 +40,10 @@ export function nextNeeding(open: string | undefined): Chat | undefined {
     .filter((chat) => ["failed", "unread"].includes(statusOf(chat, reading.get())));
   return step(needsMe, open, 1) ?? step(news, open, 1);
 }
+
+/** The one in which something has happened last, neither in the archive nor in the trash. */
+export const lastOne = (): Chat | undefined =>
+  data
+    .get()
+    .chats.filter((chat) => !chat.archived && !chat.deletedAt)
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];

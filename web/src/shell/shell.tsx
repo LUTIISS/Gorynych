@@ -4,7 +4,7 @@ import { useLocation, useRoute } from "wouter";
 import type { Chat } from "@/api/types";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
-import { chatAddress } from "@/lib/windows";
+import { chatAddress, openChatWindow } from "@/lib/windows";
 import { useIsCrowded } from "@/papers/here";
 import { BesideChat } from "@/papers/panel";
 import { Rail, Sidebar } from "@/shell/sidebar";
@@ -13,7 +13,7 @@ import { showNotice } from "@/state/notice";
 import { useShortcut } from "@/state/shortcuts";
 import { collapsed, toggleSidebar } from "@/state/sidebar";
 import { useStore } from "@/state/store";
-import { neighbour, nextNeeding } from "@/state/walk";
+import { lastOne, neighbour, nextNeeding } from "@/state/walk";
 import { text } from "@/text";
 
 /** The frame around every page. On a phone a chat or a skill takes the whole screen, and the tabs stay with the lists. */
@@ -72,6 +72,15 @@ function Keyboard({ roomy }: { roomy: boolean }) {
   useShortcut("next-chat", walk(1));
   useShortcut("previous-chat", walk(-1));
   useShortcut("sidebar", roomy ? toggleSidebar : undefined);
+  useEffect(() => {
+    // From the menu of the app (apps/mac/src/app.rs), which opens the window by itself when there is a chat.
+    const tell = () => {
+      const last = lastOne();
+      showNotice(text.keys.noChat, last && { label: text.keys.lastChat, run: () => openChatWindow(last.id) });
+    };
+    window.addEventListener("gorynych:no-chat-to-detach", tell);
+    return () => window.removeEventListener("gorynych:no-chat-to-detach", tell);
+  }, []);
   return null;
 }
 

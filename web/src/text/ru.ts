@@ -769,6 +769,9 @@ const text = {
       send: "Отправить сообщение",
     } satisfies Record<Taken, string>,
     nobodyWaits: "Больше никто не ждёт.",
+    /** A chat was to get a window of its own, and none is open. */
+    noChat: "Сначала открой чат, тогда он выйдет в своё окно.",
+    lastChat: "Последний чат",
   },
 
   common: {

@@ -133,3 +133,19 @@ test("the smallest window of the app still has room to read, to write and to cho
   await modes.first().click();
   await expect(mode).toHaveAccessibleName("Режим: Спрашивает");
 });
+
+test("where no chat is open the menu of the app says so, and leads to the last one", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "only the app on the Mac has such a menu");
+  core.app = { atLogin: false, notices: true };
+  await page.goto(`${core.url}/settings`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  // As apps/mac/src/sheet.rs tells it.
+  await page.evaluate(() => window.dispatchEvent(new Event("gorynych:no-chat-to-detach")));
+  await expect(page.getByText("Сначала открой чат, тогда он выйдет в своё окно.")).toBeVisible();
+  const [last] = core.state.chats
+    .filter((chat) => !chat.archived && !chat.deletedAt)
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const opened = page.waitForEvent("popup");
+  await page.getByRole("button", { name: "Последний чат" }).click();
+  await expect(await opened).toHaveURL(`${core.url}/w/${last!.id}`);
+});

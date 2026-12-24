@@ -566,6 +566,10 @@ impl Desk {
                 let path = place.split(['?', '#']).next().unwrap_or_default();
                 if is_small_window(path) {
                     self.open(target, path);
+                } else {
+                    // The keys and the menu are there everywhere, and a press that does nothing looks broken.
+                    self.main.show();
+                    self.main.tell("no-chat-to-detach");
                 }
             }
             Pick::Browser => match new_link(&home_address(self.port), |code, ends| core.add_link(code, ends, None)) {

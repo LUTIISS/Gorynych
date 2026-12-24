@@ -715,6 +715,8 @@ export const en: Words = {
         send: "Send the message",
       },
       nobodyWaits: "Nobody else is waiting.",
+      noChat: "Open a chat first, then it can have a window of its own.",
+      lastChat: "Last chat",
     },
 
     common: {
