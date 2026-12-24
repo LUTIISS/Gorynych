@@ -505,6 +505,10 @@ mod tests {
         assert!(!head(talk.keep().path()).unwrap().is_script);
         talk.0[0]["entrypoint"] = json!("sdk-cli");
         assert!(head(talk.keep().path()).unwrap().is_script);
+        // Its first line has a picture in it, and is longer than a glance.
+        talk.0[0]["message"]["content"] = json!([{"type":"image","source":{"data":"A".repeat(300_000)}}]);
+        let known = head(talk.keep().path()).unwrap();
+        assert_eq!((known.title.as_str(), known.folder.as_str(), known.is_script), ("Моё", "/q", true));
     }
 
     #[test]

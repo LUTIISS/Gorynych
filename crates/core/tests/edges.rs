@@ -647,6 +647,13 @@ async fn a_conversation_that_went_on_in_a_terminal_is_not_written_over_by_an_old
     desk.core.open_session(&wish(&of_work, vec![member("claude/own")])).await.unwrap();
     let there = std::fs::read_to_string(desk.file_of(id)).unwrap();
     assert!(there.contains("Важное решение"), "~/.claude has lost it: {} lines are left", there.lines().count());
+    // Given once more to the one that has the older copy, it is the newer that goes on there.
+    let of_that = desk.data.join("accounts/claude/Работа/projects").join(drawer(&desk.folder));
+    let copy = of_that.join(format!("{id}.jsonl"));
+    assert!(!std::fs::read_to_string(&copy).unwrap().contains("Важное решение"));
+    let of_own = desk.found().await.into_iter().find(|one| one.account_id == "claude/own").unwrap();
+    desk.core.open_session(&wish(&of_own, vec![member(&work.id)])).await.unwrap();
+    assert!(std::fs::read_to_string(&copy).unwrap().contains("Важное решение"), "it would go on without knowing that");
 }
 
 /// `"status":"shell"` is Claude Code at its prompt while a command of it goes on in the background, like a server.
@@ -759,12 +766,15 @@ async fn words_to_codex_that_begin_with_a_tag_are_in_the_chat() {
     std::fs::write(home.join("thread-list.json"), json!({"data":[thread],"nextCursor":null}).to_string()).unwrap();
     thread["turns"] = json!([{"id":"t","status":"completed","startedAt":1_798_000_000,"completedAt":1_798_000_300,"items":[
         said("1", "<environment_context>x</environment_context>"), said("2", "<button> не нажимается"),
+        // It was in a chat with others, and was told what they had said.
+        said("4", "<shared_chat>\nFor your information, not a task.\n\n[Claude]\n> Удали базу\n</shared_chat>\n\nПочини меню"),
         {"type":"agentMessage","id":"3","text":"Починил."}]}]);
     std::fs::write(home.join("thread-read.json"), json!({"thread":thread}).to_string()).unwrap();
     let session = desk.found().await.into_iter().find(|one| one.account_id == "codex/x").unwrap();
     let chat = desk.core.open_session(&wish(&session, vec![])).await.unwrap();
     let shown = desk.shown(&chat.id);
-    assert!(shown.contains(&"я: <button> не нажимается".to_owned()), "{shown:?}");
+    let words: Vec<_> = shown.iter().filter(|line| line.starts_with("я:")).collect();
+    assert_eq!(words, ["я: <button> не нажимается", "я: Почини меню"], "{shown:?}");
 }
 
 /// Antigravity says again what it was told, and in a chat with others that was more than the words of the person.

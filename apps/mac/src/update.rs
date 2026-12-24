@@ -722,8 +722,10 @@ mod tests {
         let build = dir.path().join("Fugue-0.3.0.zip");
         pack(&made, &build);
         let mut bytes = std::fs::read(&build).unwrap();
-        let at = bytes.windows(13).position(|name| name == b"Fugue.app/abc").unwrap();
-        bytes[at..at + 13].copy_from_slice(b"data/shtab.db");
+        let listed = b"Fugue.app/abc";
+        let real = format!("data/{}", "x".repeat(listed.len() - 5));
+        let at = bytes.windows(listed.len()).position(|name| name == listed).unwrap();
+        bytes[at..at + listed.len()].copy_from_slice(real.as_bytes());
         std::fs::write(&build, bytes).unwrap();
 
         let ours = app(dir.path(), "0.2.0", true);
@@ -732,7 +734,7 @@ mod tests {
         // Nobody here has a certificate, so it ends at the signature. By then everything is unpacked, and nothing between
         // the signature and `shows_its_page` looks at this folder.
         let _ = updates.prepare(&build);
-        let there = bench.join("making/data/shtab.db").exists();
+        let there = bench.join("making").join(&real).exists();
         assert!(refused || !there, "the archive has filled the folder that becomes FUGUE_DATA");
     }
 
