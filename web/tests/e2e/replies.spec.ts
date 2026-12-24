@@ -43,7 +43,7 @@ test("what the person often says stands first, says why, and can be kept or sent
   await expect(page.getByText("«Запушь» больше не предлагается")).toBeVisible();
   expect(core.sent("PATCH /api/replies").at(-1)!.body).toEqual({ do: "never", words: "Запушь" });
   // By mistake. It comes back at the end, because the others have their places.
-  await page.getByRole("button", { name: "Вернуть" }).click();
+  await page.getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect(words(page)).toHaveText(["Проверь на телефоне", "Дальше", "Что осталось?", "Запушь"]);
 
   await askWhy(page, "Дальше");
@@ -53,7 +53,7 @@ test("what the person often says stands first, says why, and can be kept or sent
   // It stays where it is, and is one of the person's own from now on.
   await expect(words(page)).toHaveText(["Проверь на телефоне", "Дальше", "Что осталось?", "Запушь"]);
   await expect(sign(page, "Дальше")).toHaveCount(0);
-  await page.getByRole("button", { name: "Вернуть" }).click();
+  await page.getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect.poll(() => core.state.settings.bubbles).toBeUndefined();
 });
 

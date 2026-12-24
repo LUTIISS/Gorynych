@@ -143,6 +143,8 @@ export function MoreButton({
           align={align}
           sideOffset={4}
           collisionPadding={keepOff(8)}
+          // Also when what it belongs to has been scrolled out of sight by half.
+          sticky="always"
           onCloseAutoFocus={leaveFocus}
           className={cn(menuPanel, "min-w-56")}
         >
