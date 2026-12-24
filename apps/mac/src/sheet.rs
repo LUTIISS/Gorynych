@@ -1,6 +1,9 @@
 //! One window with the page in it.
 
-use std::path::Path;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use anyhow::Result;
 use objc2::MainThreadMarker;
@@ -68,6 +71,7 @@ impl Sheet {
             .build(events)?;
         window.set_background_color(Some(ground(window.theme())));
         let id = window.id();
+        let saving: Rc<RefCell<HashMap<String, PathBuf>>> = Rc::default();
         let mut builder = WebViewBuilder::new()
             // Nothing of the page stays on the disk.
             .with_incognito(true)
@@ -99,6 +103,23 @@ impl Sheet {
                         None => {}
                     }
                     NewWindowResponse::Deny
+                }
+            })
+            // A file from a chat that the person wants to have. It goes to «Загрузки», like from a browser, under a name
+            // that is still free there, and the Finder shows it.
+            .with_download_started_handler({
+                let (origin, saving) = (origin.to_owned(), saving.clone());
+                move |url, path| {
+                    let is_ours = is_a_file_of_ours(&url, &origin);
+                    if is_ours {
+                        saving.borrow_mut().insert(url, path.clone());
+                    }
+                    is_ours
+                }
+            })
+            .with_download_completed_handler(move |url, _, is_there| {
+                if let Some(path) = saving.borrow_mut().remove(&url).filter(|_| is_there) {
+                    show_in_finder(&path);
                 }
             })
             .with_document_title_changed_handler({
@@ -248,6 +269,11 @@ fn is_ours(url: &str, origin: &str) -> bool {
     url.strip_prefix(origin).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
 }
 
+/// Nothing else that a page names is written to the disk.
+fn is_a_file_of_ours(url: &str, origin: &str) -> bool {
+    is_ours(url, origin) && url[origin.len()..].starts_with("/api/files/")
+}
+
 /// A link may come from an agent. Only what a browser is for is handed on, never a file or a program.
 fn may_leave(url: &str) -> bool {
     ["https://", "http://", "mailto:"].iter().any(|kind| url.starts_with(kind))
@@ -313,6 +339,11 @@ mod tests {
             ["http://127.0.0.1:88001/", "http://127.0.0.1:8800.example.com/", "http://127.0.0.1:8800@example.com"]
         {
             assert!(!is_ours(url, origin), "{url}");
+        }
+        assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/files/1", origin));
+        for url in ["http://127.0.0.1:8800/api/state", "http://127.0.0.1:8800/files", "https://example.com/api/files/1"]
+        {
+            assert!(!is_a_file_of_ours(url, origin), "{url}");
         }
     }
 

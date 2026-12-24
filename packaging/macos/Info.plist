@@ -47,7 +47,7 @@
 	<key>NSDocumentsFolderUsageDescription</key>
 	<string>Проект, с которым работают агенты, лежит в «Документах».</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Агенту нужен файл из «Загрузок».</string>
+	<string>Сюда сохраняются файлы из чатов, и агенту может понадобиться файл отсюда.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Проект, с которым работают агенты, лежит на внешнем диске.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
