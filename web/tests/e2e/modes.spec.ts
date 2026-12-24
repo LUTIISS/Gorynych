@@ -130,7 +130,11 @@ test("Shift+Tab goes round the modes, and the Mac hears only the one that stays"
 test("a message sent right after a change waits for the new mode, and does not go without it", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await expect(button(page)).toBeVisible();
-  const order = () => core.requests.flatMap(({ method, path }) => (method === "GET" ? [] : `${method} ${path.split("/")[2]}`));
+  /** What was changed. Which files the answers speak of is only a question. */
+  const order = () =>
+    core.requests.flatMap(({ method, path }) =>
+      method === "GET" || path.endsWith("/papers") ? [] : `${method} ${path.split("/")[2]}`,
+    );
   const letGo = core.hold("PATCH /api/members");
   await messageBox(page).fill("Составь план");
   await button(page).click();

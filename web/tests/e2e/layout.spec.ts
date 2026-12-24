@@ -11,7 +11,7 @@ import { libraryPlaces } from "./library-places.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
-import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
+import { boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
 import { pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
 interface Place {
@@ -249,6 +249,8 @@ test("fields never make iOS zoom into the page", async ({ page, core, isMobile }
     "/skills?open=new-skill",
   ]) {
     await page.goto(core.url + path);
+    // There the field stands with everything else that narrows the list.
+    if (path.startsWith("/chats?q=")) await openFilters(page);
     const fields = page.locator("input:not([type=checkbox], [type=radio], [type=file]), textarea");
     await expect(fields.first()).toBeAttached();
     const sizes = await fields.evaluateAll((all) => all.map((one) => Number.parseFloat(getComputedStyle(one).fontSize)));

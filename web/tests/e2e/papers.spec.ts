@@ -207,8 +207,9 @@ test("pages that only fly by are not drawn", async ({ page, core, isMobile }) =>
   await page.goto(`${core.url}/chat/safari`);
   await nameIn(page, "RU_AIK").click();
   await allDrawn(panel(page));
-  // A clock of our own, or a busy Mac would decide how long each page was in sight.
+  // A clock of our own that stands still, or a busy Mac would decide how long each page was in sight.
   await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
   const height = await reading(page).evaluate((box) => box.scrollHeight);
   for (let step = 1; step <= 20; step += 1) {
     await reading(page).evaluate(

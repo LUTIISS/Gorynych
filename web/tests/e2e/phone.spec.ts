@@ -279,6 +279,8 @@ test("a message sent the moment before the Mac wants the face is not lost: it go
   await letIn(context, core, phone);
   await page.goto(`${core.phoneUrl}/chat/safari`);
   await expect(lanes(page, "Codex").last()).toContainText("Не теряется");
+  // The page asks which files the answers speak of. The message is to be the first that finds the door closed.
+  await expect.poll(() => core.sent("POST /api/chats/safari/papers")).not.toHaveLength(0);
   core.pass(70);
   let decide = () => {};
   phone.waits = new Promise<void>((resolve) => (decide = resolve));
