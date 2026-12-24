@@ -25,6 +25,7 @@ export function SaveBar({ opened, place, draft, onSave }: SaveBarProps) {
   const words = text.library;
   return (
     <form
+      data-kept
       onSubmit={(event) => {
         event.preventDefault();
         onSave();

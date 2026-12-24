@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { fromLibrary } from "../mock/from-library.ts";
+import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
@@ -22,18 +23,25 @@ interface Place {
 }
 
 /** What an agent may write to break a narrow page. */
-const awkward = [
-  "| Файл | Было | Стало | Почему | Кто |\n| --- | --- | --- | --- | --- |\n| src/components/very/long/path/to/limits-tabs.tsx | отдельный слой на всю страницу | фон самой вкладки | Safari меряет раньше времени | Claude |",
-  "```sh\npnpm exec playwright test tabs --project=webkit --reporter=list --workers=2 --repeat-each=10 --grep 'подложка вкладки'\n```",
-  "https://example.com/a/very/long/address/without/any/place/to/break/the/line/0123456789012345678901234567890123456789",
-  "`одно_очень_длинное_имя_переменной_которое_не_помещается_ни_на_одном_телефоне_в_мире`",
-].join("\n\n");
+const awkward = () =>
+  [
+    word(
+      "| Файл | Было | Стало | Почему | Кто |\n| --- | --- | --- | --- | --- |\n| src/components/very/long/path/to/limits-tabs.tsx | отдельный слой на всю страницу | фон самой вкладки | Safari меряет раньше времени | Claude |",
+      "| File | Before | Now | Why | Who |\n| --- | --- | --- | --- | --- |\n| src/components/very/long/path/to/limits-tabs.tsx | a layer of its own over the whole page | the background of the tab itself | Safari measures too early | Claude |",
+    ),
+    "```sh\npnpm exec playwright test tabs --project=webkit --reporter=list --workers=2 --repeat-each=10 --grep 'the highlight of a tab'\n```",
+    "https://example.com/a/very/long/address/without/any/place/to/break/the/line/0123456789012345678901234567890123456789",
+    word(
+      "`одно_очень_длинное_имя_переменной_которое_не_помещается_ни_на_одном_телефоне_в_мире`",
+      "`one_very_long_name_of_a_variable_that_does_not_fit_on_any_phone_in_the_whole_wide_world`",
+    ),
+  ].join("\n\n");
 
-const places: Place[] = [
+const places = (): Place[] => [
   { name: "the first page", path: "/" },
   { name: "all chats", path: "/chats?state=needs" },
   { name: "the trash", path: "/chats?tab=trash" },
-  { name: "the search", path: "/chats?open=search&for=подложка" },
+  { name: "the search", path: `/chats?open=search&for=${word("подложка", "highlight")}` },
   { name: "a chat in the trash", path: "/chat/thrown" },
   { name: "a chat in a window of its own", path: "/w/cases" },
   { name: "a chat", path: "/chat/safari" },
@@ -41,8 +49,8 @@ const places: Place[] = [
     name: "a chat with awkward text at work",
     path: "/chat/cases",
     act: async (page, core) => {
-      await send(page, "Слово".repeat(40));
-      for (const place of [0, 1, 2]) core.actor("cases", place).write(awkward);
+      await send(page, word("Слово", "Word").repeat(40));
+      for (const place of [0, 1, 2]) core.actor("cases", place).write(awkward());
       core.actor("cases", 0).startTool({ id: "1", name: "Команда", title: "pnpm test ".repeat(30) });
       await expect(lanes(page, "Antigravity").last()).toContainText("limits-tabs.tsx");
     },
@@ -85,18 +93,18 @@ const places: Place[] = [
   { name: "a link for a device", path: "/devices?open=device-link" },
   {
     name: "a sign-in",
-    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    path: `/accounts?open=sign-in&for=codex%2F${word("Вторая", "Second")}`,
     act: async (page, core) => {
       await expect.poll(() => core.logins.length).toBe(1);
       core.setLogin(core.logins[0]!.id, { step: "show_code", url: "https://auth.example/device", userCode: "QK7D-M2WX" });
       await expect(page.getByText("QK7D-M2WX")).toBeVisible();
     },
   },
-  ...togetherPlaces,
-  ...abovePlaces,
-  ...filePlaces,
-  ...sessionPlaces,
-  ...libraryPlaces,
+  ...togetherPlaces(),
+  ...abovePlaces(),
+  ...filePlaces(),
+  ...sessionPlaces(),
+  ...libraryPlaces(),
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",
@@ -110,13 +118,13 @@ const places: Place[] = [
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
-  ...[...togetherPlaces, ...abovePlaces, ...sessionPlaces, ...libraryPlaces].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  ...[...togetherPlaces(), ...abovePlaces(), ...sessionPlaces(), ...libraryPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {
   before?.(core);
   await page.goto(core.url + path);
-  await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
+  await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
   await act?.(page, core);
 }
 
@@ -124,7 +132,7 @@ for (const width of [320, 390, 834, 1280]) {
   test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
     test.setTimeout(180_000 * SLOWER);
     await page.setViewportSize({ width, height: 800 });
-    for (const place of places) {
+    for (const place of places()) {
       await test.step(place.name, async () => {
         await open(page, core, place);
         expect(await pastTheEdge(page), place.name).toEqual({ past: [], sideways: [] });
@@ -136,7 +144,7 @@ for (const width of [320, 390, 834, 1280]) {
 test("everything that can be pressed on a phone is at least 44 px", async ({ page, core, isMobile }) => {
   test.skip(!isMobile, "a mouse needs less");
   test.setTimeout(120_000 * SLOWER);
-  for (const place of places) {
+  for (const place of places()) {
     await test.step(place.name, async () => {
       await open(page, core, place);
       expect(await tooSmall(page), place.name).toEqual([]);
@@ -149,7 +157,7 @@ for (const size of [{ width: 1180, height: 820 }, { width: 834, height: 1194 }])
     test.skip(!isMobile, "a mouse needs less");
     test.setTimeout(120_000 * SLOWER);
     await page.setViewportSize(size);
-    for (const place of places) {
+    for (const place of places()) {
       await test.step(place.name, async () => {
         await open(page, core, place);
         expect(await tooSmall(page), place.name).toEqual([]);
@@ -157,6 +165,25 @@ for (const size of [{ width: 1180, height: 820 }, { width: 834, height: 1194 }])
     }
   });
 }
+
+test.describe("in English", () => {
+  test.use({ language: "en" });
+
+  // Its words are longer in some places and shorter in others.
+  for (const width of [320, 390, 834, 1280]) {
+    test(`everything has its place at ${width} px as well, and a finger finds it`, async ({ page, core, isMobile }) => {
+      test.setTimeout(240_000 * SLOWER);
+      await page.setViewportSize({ width, height: 800 });
+      for (const place of places()) {
+        await test.step(place.name, async () => {
+          await open(page, core, place);
+          expect.soft(await pastTheEdge(page), place.name).toEqual({ past: [], sideways: [] });
+          if (isMobile) expect.soft(await tooSmall(page), `${place.name}, for a finger`).toEqual([]);
+        });
+      }
+    });
+  }
+});
 
 test("the composer stays above the keyboard, and the end of the chat stays in sight", async ({ page, core, isMobile, viewport }) => {
   test.skip(!isMobile, "there is no keyboard on the screen of a Mac");

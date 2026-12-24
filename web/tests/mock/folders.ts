@@ -1,4 +1,5 @@
 import type { FolderList } from "../../src/api/types.ts";
+import { word } from "./language.ts";
 
 /** By path. A folder that is in a list and not here is one that macOS does not let us into. */
 type Folders = Record<string, FolderList>;
@@ -18,13 +19,18 @@ export function lookInto(folders: Folders, written: string | null): FolderList |
   const list = folders[path];
   if (list) return list;
   if (!path.startsWith(`${HOME}/`) && !path.startsWith("/Volumes/")) {
-    return { problem: `Показываю только папки внутри ${HOME} и на дисках` };
+    return {
+      problem: word(`Показываю только папки внутри ${HOME} и на дисках`, `Only folders inside ${HOME} and on drives are shown`),
+    };
   }
   const isThere = Object.values(folders).some((one) => one.folders.some((folder) => folder.path === path));
   return {
     problem: isThere
-      ? "macOS не пускает Горыныча в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»"
-      : "Такой папки нет",
+      ? word(
+          "macOS не пускает Горыныча в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»",
+          "macOS does not let Gorynych into this folder. Allow it here: System Settings, Privacy & Security, Files & Folders",
+        )
+      : word("Такой папки нет", "There is no such folder"),
   };
 }
 

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Chat, EventBody, Mode, NewMember, Project, Provider, Session, Sessions } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
+import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 
 /** A conversation as its program keeps it. */
@@ -113,10 +114,17 @@ export class Terminals {
     const before = key === undefined ? undefined : this.tries.get(key);
     if (before) return before;
     const talk = this.talks.find((one) => one.id === id && one.accountId === accountId);
-    if (!talk) throw new Refusal("Такого разговора больше нет");
+    if (!talk) throw new Refusal(word("Такого разговора больше нет", "This conversation is gone"));
     const known = this.chatOf(id);
     if (known && members.length === 0) return known;
-    if (talk.isHomeless) throw new Refusal(`Папки ${talk.folder} больше нет, а разговор живёт в ней`);
+    if (talk.isHomeless) {
+      throw new Refusal(
+        word(
+          `Папки ${talk.folder} больше нет, а разговор живёт в ней`,
+          `The folder ${talk.folder} is gone, and the conversation lives in it`,
+        ),
+      );
+    }
     const chat = this.import(talk, members.length > 0 ? members : [{ accountId, mode }]);
     this.chats.set(id, chat.id);
     if (key !== undefined) this.tries.set(key, chat);

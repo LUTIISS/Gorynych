@@ -150,7 +150,7 @@ function Writing({ wish: asked, chat }: { wish: Wish; chat: Chat }) {
             // The browser writes it as its own language does, and "09:30 AM" is longer.
             className="w-40"
           />
-          <Choices label={words.days}>
+          <Choices label={words.days} isTight>
             {words.shortDays.map((name, place) => (
               <Chip
                 key={name}
@@ -275,13 +275,14 @@ async function remove(repeat: Repeat) {
   }
 }
 
-function Choices({ label, children }: { label: string; children: React.ReactNode }) {
+/** `isTight`: seven days have to stand in one row on a phone, in either language. */
+function Choices({ label, isTight, children }: { label: string; isTight?: boolean; children: React.ReactNode }) {
   return (
     <div role="group" aria-label={label} className="flex flex-col items-start gap-1.5">
       <p aria-hidden="true" className="text-small font-medium text-soft-foreground">
         {label}
       </p>
-      <div className="flex w-full flex-wrap gap-1.5">{children}</div>
+      <div className={cn("flex w-full flex-wrap", isTight ? "gap-1" : "gap-1.5")}>{children}</div>
     </div>
   );
 }
@@ -301,7 +302,8 @@ function Chip({ on, onToggle, name, children }: ChipProps) {
       aria-pressed={on}
       onClick={() => onToggle(!on)}
       className={cn(
-        "h-control min-w-control rounded-full border px-3 text-small font-medium transition-colors duration-150",
+        "h-control min-w-control rounded-full border text-small font-medium transition-colors duration-150",
+        name ? "px-2" : "px-3",
         on ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:border-input hover:text-foreground",
       )}
     >

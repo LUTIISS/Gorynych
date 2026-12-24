@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { test as base, expect } from "@playwright/test";
+import { type Language, speak } from "../mock/language.ts";
 import { BUILT, type Built } from "./build.ts";
 
 /** The real service with programs that only pretend. Here the page and the core meet, and nobody's limits are spent. */
@@ -19,7 +20,7 @@ export class Desk {
   readonly #environment: Record<string, string>;
   #service?: ChildProcess;
 
-  constructor(port: number) {
+  constructor(port: number, language: Language) {
     // The name that the service gives to browsers. Node asks by number, it may not know such names.
     this.url = `http://gorynych.localhost:${port}`;
     this.#byNumber = `http://127.0.0.1:${port}`;
@@ -39,7 +40,7 @@ export class Desk {
       HOME: place("home"),
       GORYNYCH_PORT: String(port),
       // New data follow the Mac, and nobody knows what this one speaks.
-      GORYNYCH_LANGUAGE: "ru",
+      GORYNYCH_LANGUAGE: language,
       GORYNYCH_DATA: place("data"),
       GORYNYCH_PROGRAMS: place("programs"),
       STAND_IN_HOME: place("stand-in-home"),
@@ -135,9 +136,12 @@ export class Desk {
   }
 }
 
-export const test = base.extend<{ desk: Desk }>({
-  desk: async ({}, use, info) => {
-    const desk = new Desk(5296 + info.parallelIndex);
+export const test = base.extend<{ desk: Desk; language: Language }>({
+  /** What the Mac speaks, and the steps in ../e2e with it. */
+  language: ["ru", { option: true }],
+  desk: async ({ language }, use, info) => {
+    speak(language);
+    const desk = new Desk(5296 + info.parallelIndex, language);
     await desk.start();
     await use(desk);
     await desk.stop();

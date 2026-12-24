@@ -78,6 +78,7 @@ export function MessageBox({
       </div>
       <textarea
         ref={box}
+        data-kept
         rows={1}
         value={value}
         onChange={(event) => onChange(event.target.value, event.target.selectionStart)}

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { word } from "../mock/language.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect } from "./setup.ts";
 import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
@@ -82,8 +83,8 @@ export const folderScenes: Scene[] = [
     name: "folders-nothing",
     path: folders,
     act: async (page) => {
-      await findField(page).fill("ракета");
-      await expect(folderDialog(page).getByText("Папок с таким названием нет")).toBeVisible();
+      await findField(page).fill(word("ракета", "rocket"));
+      await expect(folderDialog(page).getByText(word("Папок с таким названием нет", "There are no folders with this name"))).toBeVisible();
     },
   },
   {
@@ -91,7 +92,7 @@ export const folderScenes: Scene[] = [
     path: folders,
     act: async (page) => {
       await openFolder(page, "Documents");
-      await expect(folderDialog(page).getByText("macOS не пускает Горыныча")).toBeVisible();
+      await expect(folderDialog(page).getByText(word("macOS не пускает Горыныча", "macOS does not let Gorynych"))).toBeVisible();
     },
   },
   {
@@ -99,7 +100,7 @@ export const folderScenes: Scene[] = [
     path: folders,
     act: async (page) => {
       await goTo(page, "~/Projcts/site");
-      await expect(folderDialog(page).getByText("Такой папки нет")).toBeVisible();
+      await expect(folderDialog(page).getByText(word("Такой папки нет", "There is no such folder"))).toBeVisible();
     },
   },
 ];
@@ -121,7 +122,7 @@ export const voiceScenes: Scene[] = [
       await speaking(page);
       core.hold("POST /api/voice?");
       await finishButton(page).click();
-      await expect(page.getByText("Распознаю")).toBeVisible();
+      await expect(page.getByText(word("Распознаю", "Writing it down"))).toBeVisible();
     },
   },
   {
@@ -131,7 +132,7 @@ export const voiceScenes: Scene[] = [
       await speaking(page);
       core.failures.push({ request: "POST /api/voice", how: "drop" });
       await finishButton(page).click();
-      await expect(page.getByRole("button", { name: "Ещё раз" })).toBeVisible();
+      await expect(page.getByRole("button", { name: word("Ещё раз", "Try again") })).toBeVisible();
     },
   },
   {
@@ -141,7 +142,7 @@ export const voiceScenes: Scene[] = [
       core.onVoice = () => "";
       await speaking(page);
       await finishButton(page).click();
-      await expect(page.getByText("Ничего не услышал")).toBeVisible();
+      await expect(page.getByText(word("Ничего не услышал", "Nothing was heard"))).toBeVisible();
     },
   },
   {
@@ -150,7 +151,7 @@ export const voiceScenes: Scene[] = [
     act: async (page, core) => {
       core.setVoice({ ready: false });
       await microphone(page).click();
-      await expect(page.getByRole("button", { name: "Скачать" })).toBeVisible();
+      await expect(page.getByRole("button", { name: word("Скачать", "Download") })).toBeVisible();
     },
   },
   {
@@ -159,7 +160,7 @@ export const voiceScenes: Scene[] = [
     act: async (page, core) => {
       core.setVoice({ ready: false, fetched: 42 });
       await microphone(page).click();
-      await expect(page.getByText("Скачано 42%")).toBeVisible();
+      await expect(page.getByText(word("Скачано 42%", "42% downloaded"))).toBeVisible();
     },
   },
 ];

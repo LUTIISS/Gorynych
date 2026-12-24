@@ -88,15 +88,31 @@ function read(data) {
   }
 }
 
+/** What is said when nothing could be read. */
+const WORDS = {
+  ru: { title: "Горыныч", body: "Есть новое" },
+  en: { title: "Gorynych", body: "Something is new" },
+};
+
+/** The Mac has written its language into the page. Until one is kept here, it is the language of the device. */
+async function spoken() {
+  const page = await caches.match("/", { cacheName: PAGE }).catch(() => undefined);
+  const [, written] = /<html[^>]*\slang="(\w+)"/.exec(page ? await page.text() : "") ?? [];
+  const lang = written ?? self.navigator.language?.slice(0, 2);
+  return lang in WORDS ? lang : "en";
+}
+
 /** Whatever has come, something is shown: iOS takes the permission away from a page that is woken up and says nothing. */
-function show({ title = "Горыныч", body = "Есть новое", tag, data }) {
-  return self.registration.showNotification(title, {
-    body,
+async function show({ title, body, tag, data, lang }) {
+  const own = lang ?? (await spoken());
+  const words = WORDS[own] ?? WORDS.en;
+  return self.registration.showNotification(title ?? words.title, {
+    body: body ?? words.body,
     tag,
     // The next one about the same is news again. Without a name it is an error to ask for that.
     renotify: Boolean(tag),
     icon: "/icons/icon-192.png",
-    lang: "ru",
+    lang: own,
     data,
   });
 }

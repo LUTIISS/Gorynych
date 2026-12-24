@@ -14,8 +14,8 @@ export interface Bubble {
 
 const MOST = 4;
 
-/** Names of tools that write into files, as crates/core/src/tools.rs calls them. */
-const WRITES = ["Правка", "Новый файл"];
+/** Names of tools that write into files, as crates/core/src/tools.rs calls them: what was done before stays in its language. */
+const WRITES = ["Правка", "Новый файл", "Edit", "New file"];
 
 /** The members who have changed files in answer to the last message, or to what has followed from it. */
 export function authorsOf(events: ChatEvent[]): string[] {

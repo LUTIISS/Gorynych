@@ -8,7 +8,7 @@ import { list, oneOf, setSettings, setting, words, yes } from "./settings";
 
 const theme = () => setting("theme", oneOf(["system", "light", "dark"], "system"));
 const push = (settings: Record<string, unknown>) =>
-  data.set(applyPush(data.get(), { type: "settings", settings }).data);
+  data.set(applyPush(data.get(), { type: "settings", settings, language: "ru" }).data);
 
 beforeEach(() => {
   data.set(emptyData);

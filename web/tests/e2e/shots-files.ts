@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { word } from "../mock/language.ts";
 import { arrived, attach, carry, type Given, paper, saidWith } from "./file-steps.ts";
 import { type Area, type Color, png } from "./pictures.ts";
 import { expect } from "./setup.ts";
@@ -57,7 +58,7 @@ function phoneShot(name: string, accent = green): Given {
   return { name, type: "image/png", bytes: png(390, 844, [246, 246, 248], areas) };
 }
 
-const brief = paper("Бриф на главную страницу, версия 3.pdf", 1_240_000);
+const brief = paper(word("Бриф на главную страницу, версия 3.pdf", "Brief for the first page, version 3.pdf"), 1_240_000);
 const tokens = { ...paper("tokens.json", 4100), type: "application/json" };
 
 /** Pictures and files on their way, in a chat and over everything, and a yes that lasts, for the camera. */
@@ -66,9 +67,9 @@ export const fileScenes: Scene[] = [
     name: "files",
     path: "/chat/safari",
     act: async (page) => {
-      await attach(page, wideShot("Снимок экрана.png"), phoneShot("IMG_2041.PNG"), brief, tokens);
+      await attach(page, wideShot(word("Снимок экрана.png", "Screenshot.png")), phoneShot("IMG_2041.PNG"), brief, tokens);
       await arrived(page, 4);
-      await messageBox(page).fill("Вот, посмотри, тут съехало");
+      await messageBox(page).fill(word("Вот, посмотри, тут съехало", "Take a look, this has shifted"));
     },
   },
   {
@@ -78,7 +79,7 @@ export const fileScenes: Scene[] = [
       await attach(page, tokens);
       await arrived(page);
       core.hold("POST /api/files");
-      await attach(page, wideShot("Снимок экрана.png"), phoneShot("IMG_2041.PNG"), brief);
+      await attach(page, wideShot(word("Снимок экрана.png", "Screenshot.png")), phoneShot("IMG_2041.PNG"), brief);
       await expect(page.getByRole("img", { name: "IMG_2041.PNG" })).toBeVisible();
     },
   },
@@ -88,9 +89,9 @@ export const fileScenes: Scene[] = [
     act: async (page, core) => {
       core.failures.push({ request: "POST /api/files", how: "drop", times: 2 });
       await attach(page, tokens, brief, phoneShot("IMG_2041.PNG"));
-      await expect(page.getByText("2 файла не дошли.")).toBeVisible();
-      await attach(page, { ...paper("фильм.mov"), bytes: Buffer.alloc(31 * 1024 * 1024) });
-      await expect(page.getByText("больше 30 МБ")).toBeVisible();
+      await expect(page.getByText(word("2 файла не дошли.", "2 files did not get through."))).toBeVisible();
+      await attach(page, { ...paper(word("фильм.mov", "film.mov")), bytes: Buffer.alloc(31 * 1024 * 1024) });
+      await expect(page.getByText(word("больше 30 МБ", "larger than 30 MB"))).toBeVisible();
     },
   },
   {
@@ -99,10 +100,10 @@ export const fileScenes: Scene[] = [
     act: async (page, core) => {
       core.hold("POST /api/files");
       await attach(page, phoneShot("IMG_2041.PNG"), phoneShot("IMG_2042.PNG", clay), brief);
-      await messageBox(page).fill("Два варианта, какой читается лучше?");
+      await messageBox(page).fill(word("Два варианта, какой читается лучше?", "Two versions, which one reads better?"));
       await expect(page.getByRole("img", { name: "IMG_2042.PNG" })).toBeVisible();
       await sendButton(page).click();
-      await expect(messages(page).last()).toContainText("Уйдёт, как только дойдут файлы.");
+      await expect(messages(page).last()).toContainText(word("Уйдёт, как только дойдут файлы.", "It goes out as soon as the files are through."));
     },
   },
   {
@@ -112,33 +113,33 @@ export const fileScenes: Scene[] = [
     act: async (page) => {
       await expect(messageBox(page)).toBeVisible();
       await carry(page.getByRole("heading", { level: 1 }), [brief]);
-      await expect(page.getByText("Отпусти, чтобы приложить")).toBeVisible();
+      await expect(page.getByText(word("Отпусти, чтобы приложить", "Drop to attach"))).toBeVisible();
     },
   },
   {
     name: "picture",
     path: "/chat/safari",
-    before: (core) => void saidWith(core, "Вот, посмотри, тут съехало", [wideShot("Снимок экрана.png")]),
+    before: (core) => void saidWith(core, word("Вот, посмотри, тут съехало", "Take a look, this has shifted"), [wideShot(word("Снимок экрана.png", "Screenshot.png"))]),
   },
   {
     name: "pictures",
     path: "/chat/safari",
     before(core) {
       const shots = [phoneShot("1.png"), phoneShot("2.png", clay), phoneShot("3.png", blue)];
-      saidWith(core, "Три варианта главной и бриф к ним", [...shots, brief, tokens]);
+      saidWith(core, word("Три варианта главной и бриф к ним", "Three versions of the first page, and the brief for them"), [...shots, brief, tokens]);
     },
   },
   {
     name: "pictures-alone",
     path: "/chat/safari",
-    before: (core) => void saidWith(core, "", [wideShot("до.png"), wideShot("после.png", green)]),
+    before: (core) => void saidWith(core, "", [wideShot(word("до.png", "before.png")), wideShot(word("после.png", "after.png"), green)]),
   },
   ...["wide", "tall"].map(
     (kind): Scene => ({
       name: `viewer-${kind}`,
       path: "/chat/safari",
       before: (core) =>
-        void saidWith(core, "Сравни", [wideShot("Снимок экрана 2026-12-24 в 12.10.05.png"), phoneShot("IMG_2041.PNG")]),
+        void saidWith(core, word("Сравни", "Compare them"), [wideShot(word("Снимок экрана 2026-12-24 в 12.10.05.png", "Screenshot 2026-12-24 at 12.10.05 PM.png")), phoneShot("IMG_2041.PNG")]),
       act: async (page) => {
         await messages(page).last().getByRole("button").nth(kind === "wide" ? 0 : 1).click();
         await expect(page.getByRole("dialog")).toBeVisible();
@@ -149,7 +150,7 @@ export const fileScenes: Scene[] = [
     name: "new-chat-files",
     path: "/new",
     act: async (page) => {
-      await attach(page, wideShot("Снимок экрана.png"), brief);
+      await attach(page, wideShot(word("Снимок экрана.png", "Screenshot.png")), brief);
       await arrived(page, 2);
     },
   },
@@ -160,10 +161,10 @@ export const fileScenes: Scene[] = [
       core.actor("video").ask({
         tool: "Инструмент",
         title: "figma: use_figma",
-        detail: '{\n  "file": "Главная",\n  "action": "create_frame",\n  "width": 1440\n}',
+        detail: `{\n  "file": "${word("Главная", "Home")}",\n  "action": "create_frame",\n  "width": 1440\n}`,
         always: "figma/use_figma",
       });
-      await expect(page.getByRole("button", { name: "Разрешать всегда" })).toBeVisible();
+      await expect(page.getByRole("button", { name: word("Разрешать всегда", "Always allow") })).toBeVisible();
     },
   },
   {
@@ -172,6 +173,6 @@ export const fileScenes: Scene[] = [
     before(core) {
       core.state.settings = { allowed: ["figma/use_figma", "linear/create_issue"] };
     },
-    act: (page) => page.getByRole("list", { name: "Не спрашивать об этом" }).evaluate((one) => one.scrollIntoView({ block: "center" })),
+    act: (page) => page.getByRole("list", { name: word("Не спрашивать об этом", "Do not ask about these") }).evaluate((one) => one.scrollIntoView({ block: "center" })),
   },
 ];

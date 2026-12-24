@@ -5,6 +5,8 @@ import { cn } from "@/lib/cn";
 export interface Segment<T extends string> {
   value: T;
   label: string;
+  /** Of the label, when it is not the one of the page. */
+  lang?: string;
   icon?: LucideIcon;
   /** Instead of the label for those who see. */
   picture?: ReactNode;
@@ -22,7 +24,7 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
   const name = useId();
   return (
     <div role="radiogroup" aria-label={label} className="flex w-full rounded-xl border bg-sunken p-0.5 sm:w-fit">
-      {options.map(({ value: one, label: words, icon: Icon, picture }) => (
+      {options.map(({ value: one, label: words, lang, icon: Icon, picture }) => (
         <label
           key={one}
           className={cn(
@@ -43,7 +45,9 @@ export function Segmented<T extends string>({ label, value, options, onChange }:
           {/* On a phone the words need the room */}
           {Icon ? <Icon className="size-4 shrink-0 max-sm:hidden" /> : null}
           {picture}
-          <span className={cn("min-w-0", picture !== undefined && "sr-only")}>{words}</span>
+          <span lang={lang} className={cn("min-w-0", picture !== undefined && "sr-only")}>
+            {words}
+          </span>
         </label>
       ))}
     </div>

@@ -16,6 +16,7 @@ import { LineField } from "@/overview/line-field";
 import { asOneLine, linesOf, shownLine } from "@/overview/lines";
 import { Mark, Row } from "@/overview/row";
 import { titleOf } from "@/state/chat-actions";
+import { takesAlong } from "@/state/luggage";
 import { text } from "@/text";
 
 interface ItemListProps {
@@ -235,7 +236,7 @@ function Unsaved({ item, problem }: { item: Item; problem: string }) {
 }
 
 /** Words that were begun and not ended, by project and list. A panel that is closed for a moment does not lose them. */
-const begun = new Map<string, string>();
+const begun: Map<string, string> = new Map(takesAlong("lines", () => [...begun]));
 
 /** The field at the end of a list. Every line that is typed or pasted becomes one of the list. */
 function Add({ list }: { list: ListName }) {
@@ -252,7 +253,7 @@ function Add({ list }: { list: ListName }) {
     write("");
   };
   return (
-    <label className="-mx-2 flex cursor-text gap-2 rounded-md px-2 py-1 text-muted-foreground transition-colors duration-150 focus-within:bg-hover hover:bg-hover pointer-coarse:py-3.25">
+    <label data-kept className="-mx-2 flex cursor-text gap-2 rounded-md px-2 py-1 text-muted-foreground transition-colors duration-150 focus-within:bg-hover hover:bg-hover pointer-coarse:py-3.25">
       <Mark>
         <Plus aria-hidden="true" />
       </Mark>

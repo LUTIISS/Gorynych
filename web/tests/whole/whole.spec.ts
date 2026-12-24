@@ -2,18 +2,19 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { arrived, attach, isDrawn, paper, picture } from "../e2e/file-steps.ts";
 import { openFolder, takeButton } from "../e2e/folder-steps.ts";
+import { word } from "../mock/language.ts";
 import { type Desk, expect, test } from "./desk.ts";
 
-const lane = (page: Page, name: string) => page.getByRole("article", { name: `Ответ: ${name}`, exact: true });
+const lane = (page: Page, name: string) => page.getByRole("article", { name: word(`Ответ: ${name}`, `Answer: ${name}`), exact: true });
 
 async function say(page: Page, words: string) {
-  await page.getByRole("textbox", { name: "Сообщение" }).fill(words);
-  await page.getByRole("button", { name: "Отправить", exact: true }).click();
+  await page.getByRole("textbox", { name: word("Сообщение", "Message") }).fill(words);
+  await page.getByRole("button", { name: word("Отправить", "Send"), exact: true }).click();
 }
 
 async function connect(page: Page, desk: Desk) {
   await page.goto(desk.link());
-  await page.getByRole("button", { name: "Подключить" }).click();
+  await page.getByRole("button", { name: word("Подключить", "Connect") }).click();
   await expect(page).toHaveURL(`${desk.url}/`);
   // Without this new chats decide by themselves from the beginning.
   const settings = { data: { mode: "ask" }, headers: { "x-gorynych": "1" } };
@@ -25,13 +26,13 @@ async function begin(page: Page, desk: Desk, members: string[], words: string, c
   await page.goto(`${desk.url}/new`);
   const choice = page.getByRole("checkbox");
   await expect(choice.first()).toBeVisible();
-  const add = page.getByRole("button", { name: "Добавить проект" });
-  if (await page.getByText("Чат живёт в папке проекта").isVisible()) {
+  const add = page.getByRole("button", { name: word("Добавить проект", "Add a project") });
+  if (await page.getByText(word("Чат живёт в папке проекта", "A chat lives in a project folder")).isVisible()) {
     await add.click();
     await openFolder(page, "Мой проект");
     await takeButton(page).click();
   }
-  await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("Мой проект");
+  await expect(page.getByRole("combobox", { name: word("Проект", "Project") })).toHaveText("Мой проект");
   for (const box of await choice.all()) await box.uncheck();
   for (const name of members) await page.getByRole("checkbox", { name }).check();
   if (checks) {
@@ -40,8 +41,8 @@ async function begin(page: Page, desk: Desk, members: string[], words: string, c
     await page.getByRole("option", { name: "Проверяющий" }).click();
     await page.getByRole("switch", { name: "Проверять остальных" }).click();
   }
-  await page.getByRole("textbox", { name: "С чего начать" }).fill(words);
-  await page.getByRole("button", { name: "Начать чат" }).click();
+  await page.getByRole("textbox", { name: word("С чего начать", "What to start with") }).fill(words);
+  await page.getByRole("button", { name: word("Начать чат", "Start") }).click();
   await expect(page).toHaveURL(/\/chat\//);
 }
 
@@ -361,4 +362,56 @@ test("a skill is corrected in both of its places, and what an agent writes there
   expect(desk.skillTexts("tidy")).toEqual([mine, mine]);
   await page.locator("[data-notices]").getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect(main.getByText("Два.")).toBeVisible();
+});
+
+test.describe("on a Mac in English", () => {
+  test.use({ language: "en" });
+
+  test("everything is said in English from the first page on, and in Russian as soon as that is chosen", async ({ page, desk }) => {
+    // The service speaks before anybody is connected.
+    await page.goto(desk.url);
+    await expect(page.getByRole("heading", { name: "This device is not connected" })).toBeVisible();
+    const html = page.locator("html");
+    await expect(html).toHaveAttribute("lang", "en");
+    const about = async () => (await page.request.get(`${desk.url}/manifest.webmanifest`)).json();
+    expect(await about()).toMatchObject({ name: "Gorynych", lang: "en" });
+
+    await connect(page, desk);
+    await begin(page, desk, ["Claude Main"], "команда");
+    await expect(page.getByText("Claude asks for permission")).toBeVisible();
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(lane(page, "Claude")).toContainText("Ответ был: да");
+    await lane(page, "Claude").getByRole("button", { name: /^1 action done/ }).click();
+    await expect(lane(page, "Claude").getByText("Command", { exact: true })).toBeVisible();
+    const chat = page.url();
+    // What cannot be done is said by the core.
+    const refused = await page.request.get(`${desk.url}/api/projects/nowhere/skills`);
+    expect((await refused.json()) as object).toEqual({ problem: "There is no such project" });
+
+    const other = await page.context().newPage();
+    await other.goto(chat);
+    await other.getByRole("textbox", { name: "Message" }).fill("который раз");
+    await page.goto(`${desk.url}/settings`);
+    const languages = page.getByRole("radiogroup", { name: "Language" });
+    await expect(languages.getByRole("radio", { name: "Same as the Mac" })).toBeChecked();
+    await languages.getByRole("radio", { name: "Русский" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Настройки" })).toBeVisible();
+    await expect(html).toHaveAttribute("lang", "ru");
+    expect(await about()).toMatchObject({ name: "Горыныч", lang: "ru" });
+    expect((await (await page.request.get(`${desk.url}/api/projects/nowhere/skills`)).json()) as object).toEqual({ problem: "Такого проекта нет" });
+
+    // The other window has come along, with what was begun in it.
+    const field = other.getByRole("textbox", { name: "Сообщение" });
+    await expect(field).toHaveValue("который раз");
+    await field.fill("команда");
+    await other.getByRole("button", { name: "Отправить", exact: true }).click();
+    await other.getByRole("button", { name: "Разрешить", exact: true }).click();
+    const answers = other.getByRole("article", { name: "Ответ: Claude", exact: true });
+    await expect(answers.last()).toContainText("Ответ был: да");
+    // What was written down keeps the language of its day, and is counted all the same.
+    for (const [at, name] of [["first", "Command"], ["last", "Команда"]] as const) {
+      await answers[at]().getByRole("button", { name: /^Выполнил 1 действие/ }).click();
+      await expect(answers[at]().getByText(name, { exact: true })).toBeVisible();
+    }
+  });
 });

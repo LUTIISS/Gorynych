@@ -35,6 +35,8 @@ export interface Dictation {
   cancel(): void;
   /** After a problem. What was recorded is not lost with it, only the way to the words is gone once more. */
   again(): Promise<void>;
+  /** Something is being said, or was said and is not written down. */
+  isHolding(): boolean;
 }
 
 /** The Mac takes half an hour at once. */
@@ -69,8 +71,7 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
   };
 
   const begin = async () => {
-    const { name } = phase.get();
-    if (name === "starting" || name === "recording" || name === "writing") return;
+    if (isGoingOn(phase.get())) return;
     turn = new AbortController();
     const { signal } = turn;
     sound = undefined;
@@ -133,5 +134,8 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
       if (kept) await writeDown(async () => kept, turn.signal);
       else await begin();
     },
+    isHolding: () => sound !== undefined || isGoingOn(phase.get()),
   };
 }
+
+const isGoingOn = ({ name }: Phase) => name === "starting" || name === "recording" || name === "writing";

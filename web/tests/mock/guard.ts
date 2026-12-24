@@ -1,6 +1,7 @@
 import { createHash, createPublicKey, type KeyObject, randomBytes, randomUUID, verify } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { Device, Face, Hello, NewKey } from "../../src/api/types.ts";
+import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 
 /** The name under which the mock is the public address. Any other name is the Mac itself. */
@@ -8,7 +9,7 @@ export const OUTSIDE = "phone.localhost";
 
 const COOKIE = "gorynych";
 const MINUTE = 60_000;
-const OLD = "Проверка устарела. Попробуй ещё раз";
+const OLD = () => word("Проверка устарела. Попробуй ещё раз", "That check has expired. Try again");
 
 type Pass = "yes" | "stranger" | "make_key" | "show_face";
 
@@ -89,10 +90,10 @@ export class Guard {
       this.of(visit.device!).used = Date.now();
       return visit.device!;
     }
-    if (pass === "show_face" && wider) throw new Refusal("Подтверди ещё раз, что это ты", 403, "show_face");
-    if (pass === "show_face") throw new Refusal("Подтверди, что это ты", 401, "show_face");
-    if (pass === "make_key") throw new Refusal("Осталось подтвердить, что это ты", 401, "make_key");
-    throw new Refusal("Это устройство не подключено", 401, "not_connected");
+    if (pass === "show_face" && wider) throw new Refusal(word("Подтверди ещё раз, что это ты", "Confirm once more that it is you"), 403, "show_face");
+    if (pass === "show_face") throw new Refusal(word("Подтверди, что это ты", "Confirm that it is you"), 401, "show_face");
+    if (pass === "make_key") throw new Refusal(word("Осталось подтвердить, что это ты", "One thing is left: confirm that it is you"), 401, "make_key");
+    throw new Refusal(word("Это устройство не подключено", "This device is not connected"), 401, "not_connected");
   }
 
   private ask(): string {
@@ -108,13 +109,13 @@ export class Guard {
 
   askForKey(visit: Visit) {
     this.onlyOutside(visit);
-    if (this.pass(visit) !== "make_key") throw new Refusal("Сначала открой ссылку с Mac");
+    if (this.pass(visit) !== "make_key") throw new Refusal(word("Сначала открой ссылку с Mac", "Open the link from the Mac first"));
     return { challenge: this.ask(), host: OUTSIDE, user: Buffer.from(visit.device!).toString("base64url") };
   }
 
   keepKey(visit: Visit, { client, attestation }: NewKey) {
     this.onlyOutside(visit);
-    if (this.pass(visit) !== "make_key") throw new Refusal("Сначала открой ссылку с Mac");
+    if (this.pass(visit) !== "make_key") throw new Refusal(word("Сначала открой ссылку с Mac", "Open the link from the Mac first"));
     const question = asked(bytes(client), "webauthn.create", visit.origin);
     const { id, key } = readKey(bytes(attestation));
     this.answered(question);
@@ -129,7 +130,7 @@ export class Guard {
     const client = bytes(face.client);
     const question = asked(client, "webauthn.get", visit.origin);
     const key = this.keys.get(face.id);
-    if (!key) throw new Refusal("Этот ключ больше не подходит. Подключи устройство новой ссылкой", 422, "forgotten_key");
+    if (!key) throw new Refusal(word("Этот ключ больше не подходит. Подключи устройство новой ссылкой", "This key no longer works. Connect the device with a new link"), 422, "forgotten_key");
     const data = bytes(face.data);
     checkAuthenticator(data);
     const signed = Buffer.concat([data, sha256(client)]);
@@ -155,13 +156,13 @@ export class Guard {
   }
 
   private onlyOutside({ outside }: Visit) {
-    if (!outside) throw new Refusal("На самом Mac это не нужно");
+    if (!outside) throw new Refusal(word("На самом Mac это не нужно", "There is no need for this on the Mac itself"));
   }
 
   private answered(question: string) {
     const ends = this.questions.get(question);
     this.questions.delete(question);
-    if (ends === undefined || ends < Date.now()) throw new Refusal(OLD);
+    if (ends === undefined || ends < Date.now()) throw new Refusal(OLD());
   }
 }
 

@@ -1,10 +1,16 @@
 import type { Account, Chat, Login, Project, Repeat, Role } from "@/api/types";
 import { waiting } from "@/lib/chats";
+import { holdsBack, takesAlong } from "./luggage";
+import type { Outgoing } from "./outbox";
 import { type Data, emptyData, upsert, withLogin, withoutChat } from "./reduce";
 import { createStore, useStore } from "./store";
 
+/** Messages that did not arrive. All others are on the Mac, or on their way there. */
+const outbox = takesAlong("outbox", (): Outgoing[] => data.get().outbox.filter(({ status }) => status === "failed"));
+holdsBack(() => data.get().outbox.some(({ status }) => status === "waiting" || status === "sending"));
+
 /** Everything the page knows from the Mac. */
-export const data = createStore<Data>(emptyData);
+export const data = createStore<Data>(outbox ? { ...emptyData, outbox } : emptyData);
 
 export function useData<S>(select: (data: Data) => S): S {
   return useStore(data, select);

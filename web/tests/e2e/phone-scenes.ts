@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import type { Outside } from "../../src/api/types.ts";
 import type { Authenticator } from "../mock/authenticator.ts";
 import type { MockCore } from "../mock/core.ts";
+import { word } from "../mock/language.ts";
 import { confirm, install, letIn } from "./face-steps.ts";
 import { type News, pretendNews } from "./news-steps.ts";
 import { expect } from "./setup.ts";
@@ -27,8 +28,8 @@ const heading = (page: Page, name: string) => page.getByRole("heading", { name }
 async function pair({ page, core }: Stage) {
   core.codes.add(CODE);
   await page.goto(`${core.phoneUrl}/connect#${CODE}`);
-  await page.getByRole("button", { name: "Подключить" }).click();
-  await expect(heading(page, "Осталось подтвердить, что это ты")).toBeVisible();
+  await page.getByRole("button", { name: word("Подключить", "Connect") }).click();
+  await expect(heading(page, word("Осталось подтвердить, что это ты", "One thing is left: confirm that it is you"))).toBeVisible();
 }
 
 /** Connected, and nobody has looked at it for an hour. */
@@ -37,7 +38,7 @@ async function locked({ page, context, core, phone }: Stage) {
   await letIn(context, core, phone);
   core.pass(70);
   await page.goto(`${core.phoneUrl}/chat/safari`);
-  await expect(page.getByRole("dialog", { name: "Это ты?" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: word("Это ты?", "Is that you?") })).toBeVisible();
 }
 
 async function asApp({ page, context, core, phone }: Stage, path: string, news: Partial<News> = {}) {
@@ -52,7 +53,7 @@ const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unk
   async go(stage) {
     stage.core.outside = outside;
     await stage.page.goto(`${stage.core.url}/devices`);
-    await expect(stage.page.getByRole("region", { name: /Доступ снаружи/ })).toBeVisible();
+    await expect(stage.page.getByRole("region", { name: word(/Доступ снаружи/, /Access from anywhere/) })).toBeVisible();
     await act?.(stage);
   },
 });
@@ -68,7 +69,7 @@ const link = (name: string, outside: Outside, act: (stage: Stage) => Promise<unk
 
 /** Every state of the way from outside, on the Mac and on the phone. */
 export const phoneScenes: PhoneScene[] = [
-  way("off", { step: "off" }, ({ page }) => page.getByText("Как это устроено").click()),
+  way("off", { step: "off" }, ({ page }) => page.getByText(word("Как это устроено", "How it works")).click()),
   way("starting", { step: "starting" }),
   way("sign-in", { step: "sign_in", url: "https://login.tailscale.com/a/1a2b" }),
   way("allow", { step: "allow", url: "https://login.tailscale.com/f/funnel" }),
@@ -79,21 +80,21 @@ export const phoneScenes: PhoneScene[] = [
   way("opening-certificate", { step: "opening", address: ADDRESS, why: "certificate", problem: "429 urn:ietf:params:acme:error:rateLimited" }),
   way("open", { step: "open", address: ADDRESS }),
   way("broken", { step: "broken", problem: 'Get "http://local-tailscaled.sock/localapi/v0/status": context deadline exceeded' }),
-  link("phone", { step: "open", address: ADDRESS }, ({ page }) => expect(page.getByRole("img", { name: /QR-код/ })).toBeVisible()),
+  link("phone", { step: "open", address: ADDRESS }, ({ page }) => expect(page.getByRole("img", { name: word(/QR-код/, /QR code/) })).toBeVisible()),
   link("here", { step: "open", address: ADDRESS }, async ({ page }) => {
-    await page.getByRole("button", { name: "Подключить браузер на этом Mac" }).click();
-    await expect(page.getByText("Открой эту ссылку в нужном браузере")).toBeVisible();
+    await page.getByRole("button", { name: word("Подключить браузер на этом Mac", "Connect a browser on this Mac") }).click();
+    await expect(page.getByText(word("Открой эту ссылку в нужном браузере", "Open this link in the browser you want"))).toBeVisible();
   }),
-  link("first", { step: "off" }, ({ page }) => expect(page.getByText("Телефону нужен доступ снаружи")).toBeVisible()),
+  link("first", { step: "off" }, ({ page }) => expect(page.getByText(word("Телефону нужен доступ снаружи", "A phone needs access from anywhere"))).toBeVisible()),
   link("not-yet", { step: "allow", url: "https://login.tailscale.com/f/funnel" }, ({ page }) =>
-    expect(page.getByText("Доступ снаружи ещё готовится")).toBeVisible(),
+    expect(page.getByText(word("Доступ снаружи ещё готовится", "Access from anywhere is still being set up"))).toBeVisible(),
   ),
   {
     name: "in-name",
     async go({ page, core }) {
       core.codes.add(CODE);
       await page.goto(`${core.phoneUrl}/connect#${CODE}`);
-      await expect(page.getByLabel("Название")).toBeVisible();
+      await expect(page.getByLabel(word("Название", "Name"))).toBeVisible();
     },
   },
   { name: "in-key", go: pair },
@@ -113,7 +114,7 @@ export const phoneScenes: PhoneScene[] = [
     async go(stage) {
       await pair(stage);
       await confirm(stage.page).click();
-      await expect(heading(stage.page, "Поставь Горыныча")).toBeVisible();
+      await expect(heading(stage.page, word("Поставь Горыныча", "Add Gorynych"))).toBeVisible();
     },
   },
   {
@@ -121,14 +122,14 @@ export const phoneScenes: PhoneScene[] = [
     async go({ page, core }) {
       await page.addInitScript(() => Reflect.deleteProperty(window, "PublicKeyCredential"));
       await page.goto(`${core.phoneUrl}/connect#${CODE}`);
-      await expect(page.getByRole("heading", { name: /^Открой эту ссылку/ })).toBeVisible();
+      await expect(page.getByRole("heading", { name: word(/^Открой эту ссылку/, /^Open this link/) })).toBeVisible();
     },
   },
   {
     name: "stranger-outside",
     async go({ page, core }) {
       await page.goto(`${core.phoneUrl}/`);
-      await expect(heading(page, "Это устройство не подключено")).toBeVisible();
+      await expect(heading(page, word("Это устройство не подключено", "This device is not connected"))).toBeVisible();
     },
   },
   {
@@ -136,7 +137,7 @@ export const phoneScenes: PhoneScene[] = [
     async go({ page, core }) {
       await install(page);
       await page.goto(`${core.phoneUrl}/`);
-      await expect(heading(page, "Это ты?")).toBeVisible();
+      await expect(heading(page, word("Это ты?", "Is that you?"))).toBeVisible();
     },
   },
   { name: "locked", go: locked },
@@ -153,11 +154,11 @@ export const phoneScenes: PhoneScene[] = [
     async go({ page, context, core, phone }) {
       await letIn(context, core, phone);
       await page.goto(`${core.phoneUrl}/devices`);
-      await expect(page.getByText("iPad на кухне")).toBeVisible();
+      await expect(page.getByText(word("iPad на кухне", "Kitchen iPad"))).toBeVisible();
       core.pass(6);
       phone.mood = "NotAllowedError";
-      await page.getByRole("button", { name: "Подключить устройство" }).click();
-      await expect(page.getByRole("dialog", { name: "Подтверди, что это ты" })).toBeVisible();
+      await page.getByRole("button", { name: word("Подключить устройство", "Connect a device") }).click();
+      await expect(page.getByRole("dialog", { name: word("Подтверди, что это ты", "Confirm that it is you") })).toBeVisible();
       await confirm(page).click();
       await expect(page.getByRole("alert")).toBeVisible();
     },
@@ -168,28 +169,28 @@ export const phoneScenes: PhoneScene[] = [
       core.outside = { step: "open", address: ADDRESS };
       await letIn(context, core, phone);
       await page.goto(`${core.phoneUrl}/devices`);
-      await expect(page.getByText("iPad на кухне")).toBeVisible();
+      await expect(page.getByText(word("iPad на кухне", "Kitchen iPad"))).toBeVisible();
     },
   },
   {
     name: "news-offer",
     async go(stage) {
       await asApp(stage, "/chats");
-      await expect(stage.page.getByText("Присылать сюда, когда агент закончил или спрашивает?")).toBeVisible();
+      await expect(stage.page.getByText(word("Присылать сюда, когда агент закончил или спрашивает?", "Notify you here when an agent finishes or has a question?"))).toBeVisible();
     },
   },
   {
     name: "news-on",
     async go(stage) {
       await asApp(stage, "/settings#notices", { permission: "granted", subscribed: true });
-      await expect(stage.page.getByRole("switch", { name: /^Присылать на/ })).toBeChecked();
+      await expect(stage.page.getByRole("switch", { name: word(/^Присылать на/, /^Notifications on this/) })).toBeChecked();
     },
   },
   {
     name: "news-denied",
     async go(stage) {
       await asApp(stage, "/settings#notices", { permission: "denied" });
-      await expect(stage.page.getByRole("switch", { name: /^Присылать на/ })).toBeDisabled();
+      await expect(stage.page.getByRole("switch", { name: word(/^Присылать на/, /^Notifications on this/) })).toBeDisabled();
     },
   },
   {
@@ -198,8 +199,8 @@ export const phoneScenes: PhoneScene[] = [
     async go({ page, context, core, phone }) {
       await letIn(context, core, phone);
       await page.goto(`${core.phoneUrl}/settings#notices`);
-      await page.getByRole("button", { name: "Как поставить на экран «Домой»" }).click();
-      await expect(page.getByRole("dialog", { name: /Поставь Горыныча/ })).toBeVisible();
+      await page.getByRole("button", { name: word("Как поставить на экран «Домой»", "How to add it to the Home Screen") }).click();
+      await expect(page.getByRole("dialog", { name: word(/Поставь Горыныча/, /Add Gorynych/) })).toBeVisible();
     },
   },
   {
@@ -211,7 +212,7 @@ export const phoneScenes: PhoneScene[] = [
       await expect.poll(isKept).toBe(true);
       await core.stop();
       await page.goto(`${core.phoneUrl}/`);
-      await expect(heading(page, "Mac спит или без сети")).toBeVisible();
+      await expect(heading(page, word("Mac спит или без сети", "The Mac is asleep or offline"))).toBeVisible();
     },
   },
 ];

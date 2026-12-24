@@ -10,6 +10,7 @@ const state: State = {
   repeats: [],
   logins: [],
   settings: {},
+  language: "ru",
   voice: { ready: false, size: 0 },
   terminal: [],
 };
@@ -351,6 +352,13 @@ describe("everything else", () => {
     expect(data.terminal.map(({ id }) => id)).toEqual(["a", "b"]);
     expect(run(data, { type: "terminal", sessions: [session("b")] }).terminal.map(({ id }) => id)).toEqual(["b"]);
     expect(run(data, snapshot(2)).terminal).toEqual([]);
+  });
+
+  it("knows which language the Mac speaks, from the first moment and after every change", () => {
+    expect(emptyData.language).toBeUndefined();
+    expect(run(emptyData, snapshot(0)).language).toBe("ru");
+    const data = run(emptyData, snapshot(0), { type: "settings", settings: { language: "system" }, language: "en" });
+    expect([data.language, data.settings]).toEqual(["en", { language: "system" }]);
   });
 
   it("does not break on a message from a newer core", () => {

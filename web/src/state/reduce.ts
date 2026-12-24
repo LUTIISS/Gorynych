@@ -11,6 +11,7 @@ import type {
   Role,
   Session,
   Settings,
+  State,
   Update,
   Voice,
 } from "@/api/types";
@@ -37,6 +38,8 @@ export interface Data {
   logins: Login[];
   /** As the Mac has them. */
   settings: Settings;
+  /** What the Mac speaks. Undefined until it has said its first word. */
+  language?: State["language"];
   /** Changed here and on their way to the Mac. They count at once. */
   wanted: Settings;
   voice: Voice;
@@ -125,7 +128,7 @@ export function applyPush(data: Data, push: Push): Applied {
     case "login_gone":
       return whole({ ...data, logins: data.logins.filter(({ id }) => id !== push.id) });
     case "settings":
-      return whole({ ...data, settings: push.settings });
+      return whole({ ...data, settings: push.settings, language: push.language });
     case "voice":
       return whole({ ...data, voice: push.voice });
     case "update":

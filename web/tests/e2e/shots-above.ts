@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { fromAbove } from "../mock/from-above.ts";
+import { word } from "../mock/language.ts";
 import { busy, crew } from "../mock/world.ts";
 import { linesOf, openOverview, overview, wordsOf } from "./overview-steps.ts";
 import { expect } from "./setup.ts";
@@ -21,7 +22,7 @@ const shown = (core: MockCore) => {
   core.state.settings = { ...core.state.settings, overview: { shown: true } };
 };
 const see = async (page: Page) => {
-  const button = page.getByRole("main").getByRole("button", { name: "Показать сводку" });
+  const button = page.getByRole("main").getByRole("button", { name: word("Показать сводку", "Show the overview") });
   if (await button.isVisible()) await openOverview(page);
   await expect(overview(page)).toBeVisible();
 };
@@ -35,7 +36,7 @@ const full = (core: MockCore) => {
 };
 const atWork = async (_page: Page, core: MockCore) => {
   core.actor("video").startTool({ id: "1", name: "Команда", title: "pnpm test upload" });
-  core.actor("more-1").write("Беру тон из первого письма, без восклицаний");
+  core.actor("more-1").write(word("Беру тон из первого письма, без восклицаний", "Taking the tone from the first email, no exclamation marks"));
 };
 
 /** Projects from above, the board and the limits over time, for the camera. */
@@ -53,8 +54,8 @@ export const aboveScenes: Scene[] = [
     before: (core) => (core.state.settings = { overview: { shown: true } }),
     act: async (page) => {
       await see(page);
-      await overview(page).getByRole("button", { name: "Собрать", exact: true }).click();
-      await expect(overview(page).getByText("Собираю сводку")).toBeVisible();
+      await overview(page).getByRole("button", { name: word("Собрать", "Write it"), exact: true }).click();
+      await expect(overview(page).getByText(word("Собираю сводку", "Writing the overview"))).toBeVisible();
     },
   },
   {
@@ -62,7 +63,7 @@ export const aboveScenes: Scene[] = [
     path: "/chat/order",
     before(core) {
       shown(core);
-      core.above.put("gorynych", { problem: "Модель думала слишком долго" });
+      core.above.put("gorynych", { problem: word("Модель думала слишком долго", "The model took too long") });
     },
     act: async (page) => {
       await see(page);
@@ -75,7 +76,7 @@ export const aboveScenes: Scene[] = [
     before: shown,
     act: async (page) => {
       await see(page);
-      await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
+      await overview(page).getByRole("button", { name: word("Настроить сводку", "Set up the overview") }).click();
     },
   },
   { name: "overview-window", path: "/o/gorynych", only: "desktop", size: { width: 420, height: 780 }, before: fromAbove },
@@ -102,8 +103,8 @@ export const aboveScenes: Scene[] = [
     path: "/project/gorynych",
     before: fromAbove,
     act: async (page) => {
-      await page.getByRole("button", { name: "Новая копия" }).click();
-      await page.getByRole("region", { name: "Созвоны и заметки" }).scrollIntoViewIfNeeded();
+      await page.getByRole("button", { name: word("Новая копия", "New copy") }).click();
+      await page.getByRole("region", { name: word("Созвоны и заметки", "Calls and notes") }).scrollIntoViewIfNeeded();
     },
   },
   { name: "new-chat-copy", path: "/new?project=gorynych", before: fromAbove },

@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Digest, Item, Note, Spent, Tasks, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
+import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 
 const OLD = 10 * 60_000;
 
 const nothing = (): Digest => ({ lately: [], next: [], remember: [] });
 
-const NO_REMOTE = "У этого проекта нет репозитория на GitHub";
+const NO_REMOTE = () => word("У этого проекта нет репозитория на GitHub", "This project has no repository on GitHub");
 
 /**
  * A project from above, as docs/api.md tells it: the overview, the working copies, the tasks of GitHub, the notes and the
@@ -87,19 +88,19 @@ export class Above {
       case "DELETE projects/:id/trees":
         return this.dropTree(id, url.searchParams.get("path") ?? "");
       case "GET projects/:id/tasks":
-        return this.tasks[id] ?? { at: new Date().toISOString(), problem: NO_REMOTE, tasks: [] };
+        return this.tasks[id] ?? { at: new Date().toISOString(), problem: NO_REMOTE(), tasks: [] };
       case "GET projects/:id/notes":
         return this.find(id, url.searchParams.get("q") ?? "");
       case "PUT projects/:id/sources": {
         const project = this.core.state.projects.find((one) => one.id === id);
-        if (!project) throw new Refusal("Такого проекта нет");
+        if (!project) throw new Refusal(word("Такого проекта нет", "There is no such project"));
         project.sources = body.paths.length > 0 ? body.paths : undefined;
         this.core.push({ type: "projects", projects: this.core.state.projects });
         return {};
       }
       case "POST projects/:id/notes":
       case "POST projects/:id/reveal":
-        if (!this.core.app) throw new Refusal("Это можно только в окне приложения на самом Mac");
+        if (!this.core.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
         return {};
       case "GET limits": {
         const since = Date.now() / 1000 - Number(url.searchParams.get("days") ?? 7) * 86_400;
@@ -130,12 +131,12 @@ export class Above {
     const lists = [digest.next, digest.remember];
     const known = lists.flat().find(({ id }) => id === change.id);
     if (change.do === "add") {
-      if (!change.text.trim()) throw new Refusal("Напиши, о чём не забыть");
+      if (!change.text.trim()) throw new Refusal(word("Напиши, о чём не забыть", "Write what not to forget"));
       const list: Item[] = change.list === "next" ? digest.next : digest.remember;
       list.push({ id: randomUUID(), text: change.text.trim(), done: false, byHand: true });
     }
     if (change.do === "change") {
-      if (!known) throw new Refusal("Этой строки больше нет");
+      if (!known) throw new Refusal(word("Этой строки больше нет", "This line is gone"));
       if (change.text?.trim()) Object.assign(known, { text: change.text.trim(), byHand: true });
       known.done = change.done ?? known.done;
     }
@@ -150,11 +151,11 @@ export class Above {
   }
 
   private addTree(projectId: string, branch: string): Tree {
-    if (!/^[\w./-]+$/.test(branch)) throw new Refusal("Так ветку назвать нельзя");
+    if (!/^[\w./-]+$/.test(branch)) throw new Refusal(word("Так ветку назвать нельзя", "A branch cannot have this name"));
     const project = this.core.state.projects.find(({ id }) => id === projectId)!;
     const known = this.trees[projectId] ?? [];
-    if (known.length === 0) throw new Refusal("Это не репозиторий git");
-    if (known.some((tree) => tree.branch === branch)) throw new Refusal(`Ветка ${branch} уже открыта в другой копии`);
+    if (known.length === 0) throw new Refusal(word("Это не репозиторий git", "That is not a git repository"));
+    if (known.some((tree) => tree.branch === branch)) throw new Refusal(word(`Ветка ${branch} уже открыта в другой копии`, `The branch ${branch} is open in another copy already`));
     const tree: Tree = {
       path: `${project.path}-trees/${branch.replaceAll("/", "-")}`,
       branch,
@@ -169,13 +170,13 @@ export class Above {
 
   private dropTree(projectId: string, path: string) {
     const tree = this.trees[projectId]?.find((one) => one.path === path);
-    if (!tree || tree.main) throw new Refusal("Такой рабочей копии нет");
+    if (!tree || tree.main) throw new Refusal(word("Такой рабочей копии нет", "There is no such working copy"));
     const isBusy = this.core.state.chats.some(
       ({ folder, members }) => folder === path && members.some(({ state }) => state !== "idle"),
     );
-    if (isBusy) throw new Refusal("В этой рабочей копии сейчас отвечает агент");
+    if (isBusy) throw new Refusal(word("В этой рабочей копии сейчас отвечает агент", "An agent is answering in this working copy right now"));
     if (tree.changed > 0) {
-      throw new Refusal("В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их");
+      throw new Refusal(word("В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их", "It has changes that are in no commit. Save or remove them first"));
     }
     this.trees[projectId] = this.trees[projectId]!.filter((one) => one !== tree);
     return {};

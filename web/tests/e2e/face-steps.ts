@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { type Asked, Authenticator, type Shown } from "../mock/authenticator.ts";
 import type { MockCore } from "../mock/core.ts";
 import { OUTSIDE } from "../mock/guard.ts";
+import { word } from "../mock/language.ts";
 import { test as base } from "./setup.ts";
 
 interface Pretended {
@@ -112,4 +113,4 @@ export const turn = (page: Page, state: DocumentVisibilityState) =>
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
 
-export const confirm = (page: Page) => page.getByRole("button", { name: /^Подтвердить/ });
+export const confirm = (page: Page) => page.getByRole("button", { name: word(/^Подтвердить/, /^Confirm/) });

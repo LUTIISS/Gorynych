@@ -51,3 +51,21 @@ export const tooSmall = (page: Page) =>
     }
     return found;
   });
+
+/**
+ * Russian that is left in an English page: what is seen, what is only heard or shown under the pointer, and the title of
+ * the tab. A language that is called as it calls itself says so by `lang`.
+ */
+export const inRussian = (page: Page) =>
+  page.evaluate(() => {
+    const isRussian = (words: string | null) => /[\u0400-\u04ff]/.test(words ?? "");
+    const found = [document.title].filter(isRussian);
+    for (const one of document.querySelectorAll<HTMLElement>("body *")) {
+      if (one.closest("[lang=ru]") || ["SCRIPT", "STYLE"].includes(one.tagName)) continue;
+      const own = [...one.childNodes].filter(({ nodeType }) => nodeType === Node.TEXT_NODE).map(({ nodeValue }) => nodeValue);
+      const said = ["aria-label", "aria-description", "aria-roledescription", "title", "placeholder", "alt"].map((name) => one.getAttribute(name));
+      const typed = one instanceof HTMLInputElement || one instanceof HTMLTextAreaElement ? one.value : "";
+      for (const words of [...own, ...said, typed]) if (isRussian(words)) found.push(`${one.tagName}: ${words!.trim().slice(0, 80)}`);
+    }
+    return [...new Set(found)];
+  });

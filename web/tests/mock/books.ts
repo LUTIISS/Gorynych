@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Kept, KeptVersion, Library, OldVersion, OpenedSkill, Provider, SkillPage } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
+import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 
 /** By their paths. What has a zero in it is a picture. */
@@ -142,7 +143,7 @@ export class Books {
 
   private the(id: string): Book {
     const book = this.books.find((one) => one.id === id);
-    if (!book) throw new Refusal("Такого скилла больше нет");
+    if (!book) throw new Refusal(word("Такого скилла больше нет", "This skill is gone"));
     return book;
   }
 
@@ -182,14 +183,14 @@ export class Books {
   private page(book: Book, path: string, place?: string): SkillPage {
     const spot = book.spots.find((one) => one.path === place) ?? book.spots[0];
     const text = (spot?.files ?? book.versions.at(-1)!.files)[path];
-    if (text === undefined) throw new Refusal("Такого файла у скилла уже нет");
+    if (text === undefined) throw new Refusal(word("Такого файла у скилла уже нет", "The skill no longer has this file"));
     if (text.includes("\0")) return {};
     return text.length > 256 * 1024 ? { text: text.slice(0, 256 * 1024), cut: true } : { text };
   }
 
   private opened(book: Book, place?: string): OpenedSkill {
     const spot = place === undefined ? book.spots[0] : book.spots.find(({ path }) => path === place);
-    if (place !== undefined && !spot) throw new Refusal("Такого места у этого скилла нет");
+    if (place !== undefined && !spot) throw new Refusal(word("Такого места у этого скилла нет", "This skill has no such place"));
     const files = spot?.files ?? book.versions.at(-1)!.files;
     const newest = spot ? book.versions.findLast((version) => version.place === this.place(book, spot)) : book.versions.at(-1);
     return {
@@ -240,7 +241,13 @@ export class Books {
       case "DELETE library/:id": {
         const book = this.the(id);
         if (Object.values(book.spots[0]!.files).some((text) => text.length > 2_000_000)) {
-          throw new Refusal(`В истории нет файла ${book.spots[0]!.path}/film.mov: он большой. Такую папку убери сам`);
+          const file = `${book.spots[0]!.path}/film.mov`;
+          throw new Refusal(
+            word(
+              `В истории нет файла ${file}: он большой. Такую папку убери сам`,
+              `The history does not have ${file}: it is large. Remove such a folder yourself`,
+            ),
+          );
         }
         book.gone = book.spots;
         book.spots = [];
@@ -254,7 +261,7 @@ export class Books {
 
   private old(book: Book, id: string): OldVersion {
     const version = book.versions.find((one) => one.id === id);
-    if (!version) throw new Refusal("Такой версии нет");
+    if (!version) throw new Refusal(word("Такой версии нет", "There is no such version"));
     const earlier = book.versions.slice(0, book.versions.indexOf(version));
     const before =
       earlier.findLast(({ place }) => place === version.place) ?? earlier.findLast(({ place }) => place === undefined);
@@ -263,9 +270,9 @@ export class Books {
   }
 
   private save(book: Book, { text, was, note, place }: any, answer: (book: Book, place?: string) => OpenedSkill) {
-    if (!text.trim()) throw new Refusal("Пустой скилл ни к чему. Его можно удалить");
+    if (!text.trim()) throw new Refusal(word("Пустой скилл ни к чему. Его можно удалить", "An empty skill is of no use. You can delete it"));
     if (this.opened(book, place).version !== was) {
-      throw new Refusal("Скилл изменился, пока ты его правил", 409, "changed");
+      throw new Refusal(word("Скилл изменился, пока ты его правил", "The skill changed while you were editing it"), 409, "changed");
     }
     const { files } = book.spots.find(({ path }) => path === place) ?? book.spots[0]!;
     const together = book.spots.filter((spot) => same(spot.files, files));
@@ -276,7 +283,7 @@ export class Books {
 
   private restore(book: Book, id: string, answer: (book: Book) => OpenedSkill) {
     const version = book.versions.find((one) => one.id === id);
-    if (!version) throw new Refusal("Такой версии нет");
+    if (!version) throw new Refusal(word("Такой версии нет", "There is no such version"));
     const main = book.spots[0]?.files;
     book.spots = book.gone ?? book.spots;
     book.gone = undefined;
@@ -286,9 +293,9 @@ export class Books {
   }
 
   private make({ name, description, text, programs }: any): Book {
-    if (!/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u.test(name)) throw new Refusal("В имени только буквы, цифры, дефис и точка, без пробелов");
-    if (this.books.some((book) => book.folder === name && !book.gone)) throw new Refusal("Скилл с таким именем уже есть");
-    if (programs.length === 0) throw new Refusal("Выбери, какая программа будет знать этот скилл");
+    if (!/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u.test(name)) throw new Refusal(word("В имени только буквы, цифры, дефис и точка, без пробелов", "A name has only letters, digits, hyphens and dots, no spaces"));
+    if (this.books.some((book) => book.folder === name && !book.gone)) throw new Refusal(word("Скилл с таким именем уже есть", "There is already a skill with this name"));
+    if (programs.length === 0) throw new Refusal(word("Выбери, какая программа будет знать этот скилл", "Choose which program should know this skill"));
     const files = { [MAIN]: text ?? `---\nname: ${name}\ndescription: ${description}\n---\n\n# ${name}\n` };
     const book: Book = { id: `yours:${name.toLowerCase()}`, folder: name, spots: [], versions: [] };
     this.lay(book, programs, files);
@@ -309,9 +316,9 @@ export class Books {
   }
 
   private give(book: Book, programs: Provider[]): Book {
-    if (programs.length === 0) throw new Refusal("Скилл, которого никто не знает, лучше удалить");
+    if (programs.length === 0) throw new Refusal(word("Скилл, которого никто не знает, лучше удалить", "A skill that nobody knows is better deleted"));
     if (this.isShared && programs.length < 3) {
-      throw new Refusal("Папку, которую читает Claude Code, у тебя читает и другая программа, выдать скилл только одной нельзя");
+      throw new Refusal(word("Папку, которую читает Claude Code, у тебя читает и другая программа, выдать скилл только одной нельзя", "The folder that Claude Code reads is also read by another program here, so the skill cannot be given to one of them alone"));
     }
     this.lay(book, programs, book.spots[0]!.files);
     return book;

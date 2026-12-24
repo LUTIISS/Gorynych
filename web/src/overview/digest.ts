@@ -5,6 +5,7 @@ import type { Digest } from "@/api/types";
 import { useWhileSeen } from "@/lib/hooks";
 import { newKey } from "@/lib/key";
 import { change, data, useData } from "@/state/data";
+import { takesAlong } from "@/state/luggage";
 import { hideNotice, showNotice } from "@/state/notice";
 import { createStore, useStore } from "@/state/store";
 import { text } from "@/text";
@@ -12,8 +13,10 @@ import { arrived, type Edit, edited, holdsWords, lineOf, renamed } from "./edits
 
 const NONE: readonly Edit[] = [];
 
+type Edits = Readonly<Record<string, readonly Edit[]>>;
+
 /** By project, the oldest first. */
-const edits = createStore<Readonly<Record<string, readonly Edit[]>>>({});
+const edits = createStore<Edits>(takesAlong("lines on their way", (): Edits => edits.get()) ?? {});
 
 const putEdits = (projectId: string, update: (held: readonly Edit[]) => readonly Edit[]) =>
   edits.set({ ...edits.get(), [projectId]: update(edits.get()[projectId] ?? NONE) });

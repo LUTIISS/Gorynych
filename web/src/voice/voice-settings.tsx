@@ -1,17 +1,17 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { oneOf, setSettings, useSetting, words as written, yes } from "@/state/settings";
+import { setSettings, useSetting, words as written, yes } from "@/state/settings";
 import { text } from "@/text";
 import { ModelState } from "./model";
-import { languages } from "./speech";
+import { languages, readLanguage } from "./speech";
 
 const options = languages.map((value) => ({ value, label: text.voice.settings.languages[value] }));
 
 /** Everything about the voice, for the page of the settings. */
 export function VoiceSettings() {
   const id = useId();
-  const language = useSetting("voiceLanguage", oneOf(languages, "ru"));
+  const language = useSetting("voiceLanguage", readLanguage);
   const sends = useSetting("voiceSends", yes);
   const [names, setNames] = useKeptText("voiceWords");
   const words = text.voice.settings;
@@ -33,6 +33,7 @@ export function VoiceSettings() {
         </label>
         <textarea
           id={`${id}-names`}
+          data-kept
           rows={4}
           value={names}
           onChange={(event) => setNames(event.target.value)}

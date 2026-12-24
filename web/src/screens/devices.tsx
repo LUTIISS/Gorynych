@@ -74,8 +74,9 @@ export function DevicesScreen() {
 }
 
 function iconOf(name: string): LucideIcon {
-  if (/iphone|телефон|android/i.test(name)) return Smartphone;
-  if (/ipad|планшет/i.test(name)) return Tablet;
+  // "Android tablet" has both words in it. What a device is called stays in the language it was connected in.
+  if (/ipad|планшет|tablet/i.test(name)) return Tablet;
+  if (/iphone|телефон|phone|android/i.test(name)) return Smartphone;
   return Laptop;
 }
 

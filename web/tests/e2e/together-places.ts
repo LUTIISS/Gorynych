@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { word } from "../mock/language.ts";
 import { crew, onSchedule } from "../mock/world.ts";
 import { expect } from "./setup.ts";
 import { choose, messageBox, setUp, slash } from "./steps.ts";
@@ -13,7 +14,7 @@ interface Place {
 }
 
 /** Everything about working together, for the checks that go through all pages. */
-export const togetherPlaces: Place[] = [
+export const togetherPlaces = (): Place[] => [
   {
     name: "a chat in which one checks the others",
     path: "/chat/crew",
@@ -21,26 +22,26 @@ export const togetherPlaces: Place[] = [
       crew(core);
       onSchedule(core);
     },
-    act: (page) => page.getByRole("button", { name: /^Codex вернул на доработку/ }).click(),
+    act: (page) => page.getByRole("button", { name: word(/^Codex вернул на доработку/, /^Codex sent it back/) }).click(),
   },
   {
     name: "a new chat with parts and a check",
     path: "/new?project=gorynych",
     act: async (page) => {
-      await setUp(page, "Codex Основная");
-      await choose(page, "Роль: Codex Основная", "Проверяющий");
-      await choose(page, "Кто проверяет", "Codex Основная");
+      await setUp(page, word("Codex Основная", "Codex Main"));
+      await choose(page, word("Роль: Codex Основная", "Role: Codex Main"), word("Проверяющий", "Reviewer"));
+      await choose(page, word("Кто проверяет", "Who reviews"), word("Codex Основная", "Codex Main"));
     },
   },
   {
     name: "the settings of a chat with a check",
     path: "/chat/crew?open=settings",
-    act: (page) => expect(page.getByRole("switch", { name: /^Проверять остальных/ })).toBeChecked(),
+    act: (page) => expect(page.getByRole("switch", { name: word(/^Проверять остальных/, /^Review the others/) })).toBeChecked(),
   },
   {
     name: "writing a part",
     path: "/settings#roles",
-    act: (page) => page.getByRole("list", { name: "Роли" }).getByRole("button", { name: /^Проверяющий/ }).click(),
+    act: (page) => page.getByRole("list", { name: word("Роли", "Roles") }).getByRole("button", { name: word(/^Проверяющий/, /^Reviewer/) }).click(),
   },
   { name: "what can be called", path: "/chat/safari", act: (page) => slash(page) },
   {
@@ -55,7 +56,7 @@ export const togetherPlaces: Place[] = [
   {
     name: "the clock",
     path: "/chat/safari",
-    act: (page) => page.getByRole("button", { name: /^Повторяется/ }).click(),
+    act: (page) => page.getByRole("button", { name: word(/^Повторяется/, /^Repeated/) }).click(),
   },
   {
     name: "an own rhythm of the clock",
@@ -63,13 +64,13 @@ export const togetherPlaces: Place[] = [
     act: async (page, core) => {
       core.state.repeats[1]!.on = true;
       core.push({ type: "repeats", repeats: core.state.repeats });
-      await page.getByRole("button", { name: /^Повторяется/ }).click();
-      await page.getByRole("radio", { name: "Своё" }).check();
+      await page.getByRole("button", { name: word(/^Повторяется/, /^Repeated/) }).click();
+      await page.getByRole("radio", { name: word("Своё", "Other") }).check();
     },
   },
   {
     name: "the settings of parts, skills, phrases and the clock",
     path: "/settings#skills",
-    act: (page) => expect(page.getByRole("region", { name: "Скиллы и команды" })).toBeVisible(),
+    act: (page) => expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible(),
   },
 ];

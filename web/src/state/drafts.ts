@@ -1,4 +1,5 @@
 import type { Carried } from "@/files/way";
+import { takesAlong } from "./luggage";
 
 interface Draft {
   words: string;
@@ -41,6 +42,23 @@ if (isBrowser) window.gorynychDrafts = own;
 
 const NOTHING: Draft = { words: "", files: [] };
 
+/** Chats that were written to right here. In the memory of the opener there are those of all its windows. */
+const written = new Set<string>();
+
+/** The bytes of a file stay behind: the Mac has them, and until it does nothing is packed. */
+const light = (all: Begun) =>
+  [...all].map(([chatId, { words, files }]) => {
+    const there = files.flatMap(({ name, there }): Carried[] => (there ? [{ name, there }] : []));
+    return [chatId, { words, files: there }] as const;
+  });
+
+const brought = takesAlong("drafts", () => ({
+  page: light(own.page),
+  windows: light(shared ? new Map([...shared.windows].filter(([chatId]) => written.has(chatId))) : own.windows),
+}));
+for (const [chatId, draft] of brought?.page ?? []) own.page.set(chatId, draft);
+for (const [chatId, draft] of brought?.windows ?? []) (shared ?? own).windows.set(chatId, draft);
+
 /** What was begun in a chat. A window takes it along, and the page it came from lets go of it. */
 function draftOf(chatId: string): Draft {
   if (!shared) return own.page.get(chatId) ?? NOTHING;
@@ -54,6 +72,7 @@ function draftOf(chatId: string): Draft {
 }
 
 function keep(chatId: string, change: Partial<Draft>) {
+  written.add(chatId);
   const drafts = shared ? shared.windows : own.page;
   const next = { ...(drafts.get(chatId) ?? NOTHING), ...change };
   if (next.words || next.files.length > 0) drafts.set(chatId, next);

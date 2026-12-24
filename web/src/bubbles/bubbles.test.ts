@@ -79,6 +79,9 @@ describe("what could be said next", () => {
     expect(authorsOf([...changed, say("Claude"), tool("Claude", "Чтение")])).toEqual([]);
     expect(authorsOf([say("Claude"), tool("Claude", "Правка", true)])).toEqual([]);
     expect(authorsOf([say("Claude"), tool("Claude", "Новый файл"), tool("Claude", "Правка")])).toEqual(["Claude"]);
+    // What was done before the language was changed keeps its name.
+    expect(authorsOf([say("Claude"), tool("Claude", "Правка"), tool("Codex", "New file")])).toEqual(["Claude", "Codex"]);
+    expect(authorsOf([say("Claude"), tool("Claude", "Edit"), tool("Codex", "Command")])).toEqual(["Claude"]);
   });
 });
 

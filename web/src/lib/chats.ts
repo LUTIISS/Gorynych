@@ -1,4 +1,5 @@
 import type { Account, Chat, Check, Member, Mode, Project, Role, Session } from "@/api/types";
+import { locale } from "@/lib/language";
 import { matches } from "@/lib/words";
 import { inOrder, keyOf } from "@/sessions/sessions";
 import { withRole } from "@/together/roles";
@@ -139,7 +140,7 @@ function activityOf(chat: Chat): Activity {
   return working(chat).length > 0 ? "working" : "free";
 }
 
-const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, "ru");
+const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, locale);
 
 /** The lately used first, then those without chats by name. */
 export function lately(projects: Project[], chats: Chat[]): Project[] {

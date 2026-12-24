@@ -4,6 +4,7 @@ import type { Kept, KeptFile, Library, OldVersion, OpenedSkill, SkillPage } from
 import { useWhileSeen } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { useData } from "@/state/data";
+import { isLeaving, takesAlong } from "@/state/luggage";
 import { createShelves } from "@/state/shelves";
 import { useStore } from "@/state/store";
 import { createDesk } from "./desk";
@@ -130,6 +131,7 @@ export function unsavedSkills(): Kept[] {
 
 /** They live as long as the page does, so whoever closes it is asked by the browser. */
 function askFirst(event: BeforeUnloadEvent) {
+  if (isLeaving()) return;
   event.preventDefault();
   // Older browsers listen only to this.
   event.returnValue = true;
@@ -138,3 +140,6 @@ desk.drafts.subscribe(() => {
   if (Object.keys(desk.drafts.get()).length > 0) window.addEventListener("beforeunload", askFirst);
   else window.removeEventListener("beforeunload", askFirst);
 });
+
+const begun = takesAlong("skills", () => desk.drafts.get()) ?? {};
+for (const [key, draft] of Object.entries(begun)) desk.put(key, draft);

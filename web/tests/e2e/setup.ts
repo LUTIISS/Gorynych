@@ -1,6 +1,12 @@
 import { test as base, expect } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
+import { type Language, speak } from "../mock/language.ts";
 import { chat, claudeOwn, codexOwn, projects, Scribe, world } from "../mock/world.ts";
+
+interface Options {
+  /** What the pretend Mac speaks, and with it everything it has: `word` of tests/mock/language.ts. */
+  language: Language;
+}
 
 interface Fixtures {
   /** A pretend Mac with chats in every state. The browser is already connected to it. */
@@ -20,8 +26,13 @@ export const PORT = Number(process.env.GORYNYCH_TEST_PORT ?? 5290);
 /** How many messages of the person are in the long chat. Each has one short answer. */
 export const ROUNDS = 150;
 
-export const test = base.extend<Fixtures>({
-  core: async ({ context }, use, info) => {
+export const test = base.extend<Options & Fixtures>({
+  language: ["ru", { option: true }],
+  /** Whoever has the Mac in English has the browser in it as well, with a clock of twelve hours. */
+  locale: ({ language }, use) => use(language === "en" ? "en-US" : "ru-RU"),
+
+  core: async ({ context, language }, use, info) => {
+    speak(language);
     const core = new MockCore(world());
     await core.start(PORT + info.parallelIndex);
     await context.addCookies([core.cookie]);
@@ -29,7 +40,8 @@ export const test = base.extend<Fixtures>({
     await core.stop();
   },
 
-  long: async ({ context }, use, info) => {
+  long: async ({ context, language }, use, info) => {
+    speak(language);
     const accounts = [claudeOwn(), codexOwn()];
     const one = chat("long", "Очень длинный чат", accounts);
     const scribe = new Scribe(Date.now() - 3 * 3_600_000);

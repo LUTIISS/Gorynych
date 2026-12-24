@@ -118,6 +118,21 @@ describe("the way of a file to the Mac", () => {
     expect(d.waiting().map((what) => what.slice(0, 6))).toEqual(["send b", "send c"]);
   });
 
+  it("is over for a file that the Mac has, though its bytes have stayed in a page that is gone", async () => {
+    const d = desk();
+    const extent = { width: 800, height: 600 };
+    d.way.add("chat", [{ name: "a.jpg", there: kept("A", extent) }, { name: "b.pdf", there: kept("B") }]);
+    await d.rest();
+    expect(d.at("chat").files).toMatchObject([
+      { name: "a.jpg", kind: "picture", size: 3, state: "there", there: { id: "A" } },
+      { name: "b.pdf", kind: "file", size: 3, state: "there", there: { id: "B" } },
+    ]);
+    expect(d.waiting()).toEqual([]);
+    expect(d.way.carried("chat").map(({ there }) => there?.id)).toEqual(["A", "B"]);
+    d.way.takeBack("chat", d.at("chat").files[0]!.key);
+    expect(d.told).toContain("drop A");
+  });
+
   it("goes on where it broke, with one file or with all of them", async () => {
     const d = desk();
     d.way.add("chat", [photo("a"), paper("b"), paper("c")]);

@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
+import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
 
-export const messageBox = (page: Page) => page.getByRole("textbox", { name: "Сообщение" });
-export const sendButton = (page: Page) => page.getByRole("button", { name: "Отправить", exact: true });
+export const messageBox = (page: Page) => page.getByRole("textbox", { name: word("Сообщение", "Message") });
+export const sendButton = (page: Page) => page.getByRole("button", { name: word("Отправить", "Send"), exact: true });
 
 export async function send(page: Page, words: string) {
   await messageBox(page).fill(words);
@@ -10,10 +11,10 @@ export async function send(page: Page, words: string) {
 }
 
 /** The person's own messages, from the oldest to the newest. */
-export const messages = (page: Page) => page.getByRole("article", { name: "Твоё сообщение" });
+export const messages = (page: Page) => page.getByRole("article", { name: word("Твоё сообщение", "Your message") });
 
 /** Everything one member has said, message by message. */
-export const lanes = (page: Page, name: string) => page.getByRole("article", { name: `Ответ: ${name}`, exact: true });
+export const lanes = (page: Page, name: string) => page.getByRole("article", { name: word(`Ответ: ${name}`, `Answer: ${name}`), exact: true });
 
 export async function choose(page: Page, name: string, option: string) {
   await page.getByRole("combobox", { name, exact: true }).click();
@@ -22,7 +23,7 @@ export async function choose(page: Page, name: string, option: string) {
 }
 
 /** In a new chat, what is set for one member lies behind a press. */
-export const setUp = (page: Page, name: string) => page.getByRole("button", { name: `Настроить: ${name}` }).click();
+export const setUp = (page: Page, name: string) => page.getByRole("button", { name: word(`Настроить: ${name}`, `Set up: ${name}`) }).click();
 
 /** Opens what can be called. */
 export async function slash(page: Page, letters = "") {

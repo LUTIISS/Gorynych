@@ -35,6 +35,7 @@ import { Books } from "./books.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
+import { action, type Language, speak, spoken, translated, word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
@@ -42,8 +43,10 @@ import { type Heard, listen } from "./voice.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const COOKIE = "gorynych";
-/** The name of the ask that wants a plan to be approved. */
-const PLAN = "План";
+/** The names of the ask that wants a plan to be approved. An old one may be in the other language. */
+const PLANS = ["План", "Plan"];
+/** What a chat is called until somebody has said something in it. */
+const newChat = () => word("Новый чат", "New chat");
 /** The shortest zip there is. */
 const EMPTY_ZIP = Buffer.concat([Buffer.from("PK\x05\x06", "latin1"), Buffer.alloc(18)]);
 /** Of a real pair of keys, whose secret half is known to nobody. A browser takes nothing else. */
@@ -113,6 +116,8 @@ export class MockCore {
   readonly guard = new Guard(() => this.devices);
   /** How long the answer to a face is on its way. The cookie from before is dead from the moment the face has come. */
   slowness = 60;
+  /** The first language of this Mac that the app has. */
+  ofTheMac: Language = "ru";
   /** The page is in a window of the app, which is set up like this. */
   app: AppSetup | undefined;
   update: Update | undefined;
@@ -121,7 +126,7 @@ export class MockCore {
   /** What the person takes in the window of macOS. Nothing when it is closed. */
   chosenInMac: string | null = null;
   /** What the Mac writes down. Silence is an empty text, as with the real one. */
-  onVoice: (heard: Heard) => string = ({ peak }) => (peak < 0.01 ? "" : "Проверь, пожалуйста, вход.");
+  onVoice: (heard: Heard) => string = ({ peak }) => (peak < 0.01 ? "" : word("Проверь, пожалуйста, вход.", "Check the sign-in."));
   /** What can be called with a slash, in every project. */
   skills: Skill[] = someSkills();
   /** Pictures and other files beside messages. */
@@ -158,6 +163,7 @@ export class MockCore {
       repeats: [],
       logins: [],
       settings: world.settings ?? {},
+      language: spoken(),
       voice: { ready: true, size: 574_041_195 },
       terminal: [],
     };
@@ -295,13 +301,13 @@ export class MockCore {
 
   chat(id: string): Chat {
     const chat = this.state.chats.find((other) => other.id === id);
-    if (!chat) throw new Refusal("Такого чата нет");
+    if (!chat) throw new Refusal(word("Такого чата нет", "There is no such chat"));
     return chat;
   }
 
   member(id: string): Member {
     const member = this.state.chats.flatMap(({ members }) => members).find((other) => other.id === id);
-    if (!member) throw new Refusal("Такого участника нет");
+    if (!member) throw new Refusal(word("Такого участника нет", "There is no such member"));
     return member;
   }
 
@@ -380,7 +386,7 @@ export class MockCore {
     const answered = new Set(this.events.flatMap(({ body }) => (body.kind === "ask_done" ? [body.id] : [])));
     for (const { chatId, memberId: whose, body } of [...this.events]) {
       if (whose !== memberId || body.kind !== "ask" || answered.has(body.id)) continue;
-      if (body.tool === PLAN || body.questions?.length) continue;
+      if (PLANS.includes(body.tool) || body.questions?.length) continue;
       this.store(chatId, { kind: "ask_done", id: body.id, allowed: true, auto: true }, memberId);
       this.setMember(memberId, { state: "working" });
     }
@@ -388,11 +394,10 @@ export class MockCore {
 
   /** The name goes into a setting, where the person can take it back. */
   private allowForGood(name: string | undefined) {
-    if (!name) throw new Refusal("Это можно разрешить только один раз");
+    if (!name) throw new Refusal(word("Это можно разрешить только один раз", "This can only be allowed once"));
     const allowed = (this.state.settings.allowed as string[] | undefined) ?? [];
     if (allowed.includes(name)) return;
-    this.state.settings = { ...this.state.settings, allowed: [...allowed, name] };
-    this.push({ type: "settings", settings: this.state.settings });
+    this.putSettings({ allowed: [...allowed, name] });
   }
 
   /** The word is given on, or nothing happens. Whoever gets it begins when the returned function is called. */
@@ -421,8 +426,8 @@ export class MockCore {
 
   private keepRepeat(id: string, { chatId, text, to, rule, on }: Repeat): Repeat {
     const { members } = this.chat(chatId);
-    if (!text.trim()) throw new Refusal("Напиши, что повторять");
-    if (!to.length || !to.every((one) => members.some((member) => member.id === one))) throw new Refusal("Выбери, кому говорить");
+    if (!text.trim()) throw new Refusal(word("Напиши, что повторять", "Write what to repeat"));
+    if (!to.length || !to.every((one) => members.some((member) => member.id === one))) throw new Refusal(word("Выбери, кому говорить", "Choose who should hear it"));
     const repeat: Repeat = { id, chatId, text, to, rule, on, next: on ? nextTime(rule) : undefined };
     const { repeats } = this.state;
     this.state.repeats = repeats.some((other) => other.id === id)
@@ -448,13 +453,13 @@ export class MockCore {
 
   private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[]): number {
     const chat = this.chat(chatId);
-    if (chat.deletedAt) throw new Refusal("Чат в корзине. Верни его, чтобы продолжить");
+    if (chat.deletedAt) throw new Refusal(word("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
     if (to.length === 0 || !to.every((id) => chat.members.some((member) => member.id === id))) {
-      throw new Refusal("Выбери, кому отвечать");
+      throw new Refusal(word("Выбери, кому отвечать", "Choose who should answer"));
     }
-    if (!text.trim() && !beside?.length) throw new Refusal("Пустое сообщение");
+    if (!text.trim() && !beside?.length) throw new Refusal(word("Пустое сообщение", "The message is empty"));
     const files = this.shelf.give(beside, chatId);
-    if (chat.title === "Новый чат") chat.title = (text || files![0]!.name).split("\n")[0]!.slice(0, 60);
+    if (chat.title === newChat()) chat.title = (text || files![0]!.name).split("\n")[0]!.slice(0, 60);
     chat.updatedAt = new Date().toISOString();
     const event = this.store(chatId, { kind: "user", text, to, files, repeated });
     if (!repeated) chat.unread = false;
@@ -468,7 +473,7 @@ export class MockCore {
   }
 
   private erase(id: string) {
-    if (!this.chat(id).deletedAt) throw new Refusal("Сначала убери чат в корзину");
+    if (!this.chat(id).deletedAt) throw new Refusal(word("Сначала убери чат в корзину", "Move the chat to the trash first"));
     this.state.chats = this.state.chats.filter((chat) => chat.id !== id);
     this.events = this.events.filter(({ chatId }) => chatId !== id);
     // Its repeats go with it, and the real core does not say so either.
@@ -539,7 +544,7 @@ export class MockCore {
     const changes = method !== "GET";
     const kind = isSound ? "audio/wav" : isFile && method === "POST" ? "application/octet-stream" : "application/json";
     if (changes && (request.headers["x-gorynych"] !== "1" || request.headers["content-type"] !== kind)) {
-      return json(response, { code: "foreign_page", problem: "Этот запрос пришёл не со страницы Горыныча" }, 403);
+      return json(response, { code: "foreign_page", problem: word("Этот запрос пришёл не со страницы Горыныча", "This request did not come from the page of Gorynych") }, 403);
     }
     const visit = this.guard.visit(request);
     if (path === "/api/hello") return json(response, this.guard.hello(visit));
@@ -555,7 +560,7 @@ export class MockCore {
         return void response.writeHead(200, { ...headers, ...SAFETY }).end(bytes);
       }
       if (path === "/api/library/backup") {
-        const name = `attachment; filename*=UTF-8''${encodeURIComponent("Скиллы 2026-12-24.zip")}`;
+        const name = `attachment; filename*=UTF-8''${encodeURIComponent(word("Скиллы 2026-12-24.zip", "Skills 2026-12-24.zip"))}`;
         const headers = { "content-type": "application/zip", "content-disposition": name, ...SAFETY };
         return void response.writeHead(200, headers).end(EMPTY_ZIP);
       }
@@ -615,7 +620,7 @@ export class MockCore {
     if (!this.codes.delete(code)) {
       return json(
         response,
-        { code: "bad_link", problem: "Ссылка уже использована или устарела. Создай новую на Mac" },
+        { code: "bad_link", problem: word("Ссылка уже использована или устарела. Создай новую на Mac", "The link has already been used or has expired. Make a new one on the Mac") },
         410,
       );
     }
@@ -654,7 +659,7 @@ export class MockCore {
           this.shelf.look(body.files);
           const now = new Date().toISOString();
           const { projectId, members, folder } = body;
-          const chat = this.addChat({ projectId, members, folder, title: "Новый чат", createdAt: now, updatedAt: now });
+          const chat = this.addChat({ projectId, members, folder, title: newChat(), createdAt: now, updatedAt: now });
           this.pushChat(chat.id);
           if (body.text || body.files?.length) {
             const everyone = chat.members.map((member) => member.id);
@@ -666,7 +671,7 @@ export class MockCore {
         const { deleted, check, stage, ...change } = body as ChatChange;
         const chat = this.chat(id);
         if (check && (chat.members.length < 2 || !chat.members.some((member) => member.id === check.by))) {
-          throw new Refusal("Проверять должен другой участник этого чата");
+          throw new Refusal(word("Проверять должен другой участник этого чата", "Another member of this chat has to be the reviewer"));
         }
         Object.assign(chat, change);
         if (check !== undefined) chat.check = check ?? undefined;
@@ -695,19 +700,16 @@ export class MockCore {
         }
         return {};
       }
-      case "PATCH settings": {
-        const left = Object.entries({ ...this.state.settings, ...body }).filter(([, value]) => value !== null);
-        this.state.settings = Object.fromEntries(left);
-        this.push({ type: "settings", settings: this.state.settings });
+      case "PATCH settings":
+        this.putSettings(body);
         return {};
-      }
       case "GET app":
         return { version: "0.2.0", window: this.app, update: this.update };
       case "PATCH app":
-        if (!this.app) throw new Refusal("Это можно только в окне приложения на самом Mac");
+        if (!this.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
         return Object.assign(this.app, body);
       case "POST app/:id":
-        if (!this.app || !this.update || this.update.problem !== undefined) throw new Refusal("Новой версии нет");
+        if (!this.app || !this.update || this.update.problem !== undefined) throw new Refusal(word("Новой версии нет", "There is no newer version"));
         return {};
       case "GET search":
         return this.find(url.searchParams.get("q") ?? "");
@@ -737,7 +739,7 @@ export class MockCore {
       }
       case "DELETE members/:id": {
         const { chatId, state, provider, accountName } = this.member(id);
-        if (state !== "idle") throw new Refusal("Сначала останови ответ");
+        if (state !== "idle") throw new Refusal(word("Сначала останови ответ", "Stop the answer first"));
         const chat = this.chat(chatId);
         chat.members = chat.members.filter((member) => member.id !== id);
         chat.former = [...(chat.former ?? []), { id, provider, accountName }];
@@ -752,11 +754,11 @@ export class MockCore {
       case "POST asks/:id": {
         const ask = this.events.find((event) => event.body.kind === "ask" && event.body.id === id);
         const answered = this.events.some((event) => event.body.kind === "ask_done" && event.body.id === id);
-        if (!ask?.memberId || answered) throw new Refusal("На это уже ответили, или вопрос больше не нужен");
+        if (!ask?.memberId || answered) throw new Refusal(word("На это уже ответили, или вопрос больше не нужен", "This has already been answered, or the question is no longer needed"));
         if (body.allow && body.always) this.allowForGood(ask.body.kind === "ask" ? ask.body.always : undefined);
         const answers = body.answers && Object.keys(body.answers).length > 0 ? body.answers : undefined;
         this.store(ask.chatId, { kind: "ask_done", id, allowed: body.allow, answers }, ask.memberId);
-        const approved = body.allow && ask.body.kind === "ask" && ask.body.tool === PLAN;
+        const approved = body.allow && ask.body.kind === "ask" && PLANS.includes(ask.body.tool);
         const planned = approved && this.member(ask.memberId).mode === "plan";
         const mode = this.modesBeforePlans.get(ask.memberId) ?? "auto";
         this.setMember(ask.memberId, { state: "working", ...(planned && { mode }) });
@@ -770,10 +772,10 @@ export class MockCore {
       case "GET folders/:id":
         return findFolders(this.folders, url.searchParams.get("q") ?? "");
       case "POST folders/:id":
-        if (!this.app) throw new Refusal("Это можно только в окне приложения на самом Mac");
+        if (!this.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
         return { path: this.chosenInMac };
       case "POST voice":
-        if (!this.state.voice.ready) throw new Refusal("Сначала скачай модель для голоса");
+        if (!this.state.voice.ready) throw new Refusal(word("Сначала скачай модель для голоса", "Download the model for speech first"));
         return { text: this.onVoice(body) };
       case "POST voice/:id":
         if (id === "model") this.setVoice({ fetched: 0, problem: undefined });
@@ -783,8 +785,8 @@ export class MockCore {
       case "POST roles":
       case "PUT roles/:id": {
         const { name, words, mode } = body;
-        if (!name?.trim()) throw new Refusal("Назови роль, до 40 знаков");
-        if (!words?.trim()) throw new Refusal("Опиши роль словами, до 8000 знаков");
+        if (!name?.trim()) throw new Refusal(word("Назови роль, до 40 знаков", "Name the role, up to 40 characters"));
+        if (!words?.trim()) throw new Refusal(word("Опиши роль словами, до 8000 знаков", "Describe the role in words, up to 8000 characters"));
         const role = { id: id || randomUUID(), name, words, mode };
         const { roles } = this.state;
         this.state.roles = roles.some((other) => other.id === role.id)
@@ -849,7 +851,7 @@ export class MockCore {
       }
       case "POST logins/:id/code": {
         const login = this.logins.find((other) => other.id === id);
-        if (!login) throw new Refusal("Этот вход уже закончился. Начни ещё раз");
+        if (!login) throw new Refusal(word("Этот вход уже закончился. Начни ещё раз", "This sign-in has expired. Start again"));
         return login;
       }
       case "DELETE logins/:id":
@@ -869,12 +871,12 @@ export class MockCore {
         return this.outside;
       case "POST outside":
       case "DELETE outside":
-        if (fromOutside) throw new Refusal("Это можно только на самом Mac");
+        if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));
         return this.setOutside({ step: method === "POST" && body.on ? "starting" : "off" });
       case "GET push":
         return { key: NEWS_KEY, on: this.news.has(device) };
       case "POST push":
-        if (!new URL(body.endpoint).host.endsWith("push.apple.com")) throw new Refusal("Такой службы уведомлений я не знаю");
+        if (!new URL(body.endpoint).host.endsWith("push.apple.com")) throw new Refusal(word("Такой службы уведомлений я не знаю", "I do not know this notification service"));
         this.news.set(device, body);
         return {};
       case "DELETE push":
@@ -890,17 +892,17 @@ export class MockCore {
         this.dropStreams();
         return {};
       default:
-        throw new Refusal("Такого запроса нет", 404, "not_found");
+        throw new Refusal(word("Такого запроса нет", "There is no such request"), 404, "not_found");
     }
   }
 
   private role(id: string) {
-    if (!this.state.roles.some((role) => role.id === id)) throw new Refusal("Такой роли больше нет");
+    if (!this.state.roles.some((role) => role.id === id)) throw new Refusal(word("Такой роли больше нет", "This role is gone"));
   }
 
   private newMember(chatId: string, { accountId, model, mode, role }: NewMember): Member {
     const account = this.state.accounts.find((other) => other.id === accountId);
-    if (!account) throw new Refusal("Такой подписки больше нет");
+    if (!account) throw new Refusal(word("Такой подписки больше нет", "This subscription is gone"));
     if (role) this.role(role);
     const { provider, name } = account;
     return {
@@ -917,8 +919,21 @@ export class MockCore {
     };
   }
 
+  /** What is changed, here or on another device. `null` forgets a setting. Everybody hears of it. */
+  putSettings(changes: Settings) {
+    const left = Object.entries({ ...this.state.settings, ...changes }).filter(([, value]) => value !== null);
+    this.state.settings = Object.fromEntries(left);
+    const { language } = this.state.settings;
+    // Without the setting the chats are from before there was a choice, and the pretend Mac goes on as it has begun.
+    if (language === "system") speak(this.ofTheMac);
+    else if (language === "ru" || language === "en") speak(language);
+    this.state.language = spoken();
+    this.push({ type: "settings", settings: this.state.settings, language: this.state.language });
+  }
+
   /** As `dressed` in apps/server/src/page.rs: the look is there from the first frame on, for those who are connected. */
-  private dressed(page: string, request: IncomingMessage): string {
+  private dressed(built: string, request: IncomingMessage): string {
+    const page = translated(built);
     if (this.guard.pass(this.guard.visit(request)) !== "yes") return page;
     const { settings } = this.state;
     const marks = ["palette", "theme"]
@@ -946,7 +961,8 @@ export class MockCore {
         "cache-control": name.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
         ...SAFETY,
       });
-      response.end(kind ? file : this.dressed(file.toString("utf8"), request));
+      if (!kind) response.end(this.dressed(file.toString("utf8"), request));
+      else response.end(kind === ".webmanifest" ? translated(file.toString("utf8")) : file);
     } catch {
       response.writeHead(404).end();
     }
@@ -1001,7 +1017,8 @@ export class Actor {
     this.endBlock();
   }
 
-  startTool(tool: { id: string; name: string; title: string }) {
+  startTool({ id, name, title }: { id: string; name: string; title: string }) {
+    const tool = { id, name: action(name), title };
     this.now.tool = tool;
     this.core.push({ type: "live_tool", chatId: this.chatId, memberId: this.id, tool });
   }
@@ -1024,7 +1041,7 @@ export class Actor {
     const id = `${this.id}:${randomUUID()}`;
     // In this order: whoever sees the ask finds the member waiting.
     this.core.setMember(this.id, { state: "waiting" });
-    this.core.store(this.chatId, { kind: "ask", id, detail: "", ...ask }, this.id);
+    this.core.store(this.chatId, { kind: "ask", id, detail: "", ...ask, tool: action(ask.tool), title: action(ask.title) }, this.id);
     this.core.chat(this.chatId).unread = true;
     return id;
   }
@@ -1033,7 +1050,7 @@ export class Actor {
   askTheMode(ask: { tool: string; title: string; detail: string }): () => void {
     this.endBlock();
     const id = `${this.id}:${randomUUID()}`;
-    this.core.store(this.chatId, { kind: "ask", id, ...ask }, this.id);
+    this.core.store(this.chatId, { kind: "ask", id, ...ask, tool: action(ask.tool) }, this.id);
     return () => void this.core.store(this.chatId, { kind: "ask_done", id, allowed: true, auto: true }, this.id);
   }
 

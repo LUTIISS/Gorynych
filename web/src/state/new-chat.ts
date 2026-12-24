@@ -1,8 +1,12 @@
 import type { Check } from "@/api/types";
 import type { Settings } from "@/lib/chats";
 import { allModes, USUAL_MODE } from "@/lib/modes";
+import { takesAlong } from "./luggage";
 import { oneOf } from "./settings";
 import { createStore } from "./store";
+
+/** Its place among the chats, for whoever keeps something by the id of a chat. */
+export const NEW = "new";
 
 /**
  * The form of a new chat. Survives a walk to other pages, for example to sign in, and dies with the page.
@@ -24,7 +28,9 @@ export const readMode = oneOf(allModes, USUAL_MODE);
 
 export const emptyDraft: NewChatDraft = { words: "" };
 
-export const newChatDraft = createStore<NewChatDraft>(emptyDraft);
+export const newChatDraft = createStore<NewChatDraft>(
+  takesAlong("new chat", (): NewChatDraft => newChatDraft.get()) ?? emptyDraft,
+);
 
 export function editNewChat(change: Partial<NewChatDraft>) {
   newChatDraft.set({ ...newChatDraft.get(), ...change });

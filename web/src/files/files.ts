@@ -4,6 +4,8 @@ import type { Attachment } from "@/api/types";
 import { stayAwake } from "@/lib/awake";
 import { data } from "@/state/data";
 import { keepFiles, whenTaken } from "@/state/drafts";
+import { holdsBack } from "@/state/luggage";
+import { NEW } from "@/state/new-chat";
 import { draw, mayBeDrawn } from "./draw";
 import { holdPicture } from "./own";
 import { type Chosen, createWay } from "./way";
@@ -23,13 +25,16 @@ export const way = createWay({
   isRefusal,
   reason: problemText,
   changed(place) {
-    // The form of a new chat and a message on its way have no windows of their own.
-    if (data.get().chats.some(({ id }) => id === place)) keepFiles(place, way.carried(place));
+    // A message on its way has a place too, and nobody goes on with it elsewhere.
+    if (place === NEW || data.get().chats.some(({ id }) => id === place)) keepFiles(place, way.carried(place));
   },
 });
 
 /** The message has moved into a window of its own, and there its files go on. */
 whenTaken((chatId) => way.letGo(chatId));
+
+/** Until the Mac has them their bytes are only here. */
+holdsBack(() => Object.values(way.held.get()).some(({ files }) => files.some(({ state }) => state !== "there")));
 
 let letSleep: (() => void) | undefined;
 

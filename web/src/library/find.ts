@@ -1,4 +1,5 @@
 import type { Kept, Provider } from "@/api/types";
+import { locale } from "@/lib/language";
 import { matches, plain } from "@/lib/words";
 
 /** The person's own ones, and not those of a project. No id of a project looks like this. */
@@ -23,7 +24,7 @@ const all = ["claude", "codex", "antigravity"] as const satisfies Provider[];
 export const programsOf = ({ places }: Pick<Kept, "places">): Provider[] =>
   all.filter((program) => places.some(({ programs }) => programs.includes(program)));
 
-const byName = (a: Kept, b: Kept) => a.name.localeCompare(b.name, "ru") || a.id.localeCompare(b.id);
+const byName = (a: Kept, b: Kept) => a.name.localeCompare(b.name, locale) || a.id.localeCompare(b.id);
 const byChange = (a: Kept, b: Kept) => b.changedAt.localeCompare(a.changedAt) || byName(a, b);
 
 /** A name says more than a description, and its beginning more than its middle. */

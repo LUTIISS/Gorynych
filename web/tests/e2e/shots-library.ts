@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { fromLibrary } from "../mock/from-library.ts";
+import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
 
 interface Scene {
@@ -15,22 +16,22 @@ interface Scene {
 const copy = "/skills/yours%3Aux-copy";
 const main = (page: Page) => page.getByRole("main");
 const button = (page: Page, name: string | RegExp) => main(page).getByRole("button", { name });
-const body = (page: Page) => main(page).getByRole("textbox", { name: "Текст для агента" });
+const body = (page: Page) => main(page).getByRole("textbox", { name: word("Текст для агента", "Text for the agent") });
 
 /** The person has begun to correct a sentence. */
 async function write(page: Page) {
-  await button(page, "Править").click();
-  await body(page).fill((await body(page).inputValue()).replace("Одна мысль в одной фразе", "Мысль на фразу"));
+  await button(page, word("Править", "Edit")).click();
+  await body(page).fill((await body(page).inputValue()).replace(word("Одна мысль в одной фразе", "One thought in one sentence"), word("Мысль на фразу", "One thought per sentence")));
 }
 const meanwhile = (core: MockCore) =>
-  core.books.write("yours:ux-copy", { "SKILL.md": core.books.textOf("yours:ux-copy").replace("Начни с того,", "Начинай с того,") });
+  core.books.write("yours:ux-copy", { "SKILL.md": core.books.textOf("yours:ux-copy").replace(word("Начни с того,", "Begin with what"), word("Начинай с того,", "Start with what")) });
 
 /** The library of skills: reading, writing, the history, and what may be in the way. For the camera. */
 export const libraryScenes: Scene[] = [
   { name: "library", path: "/skills", before: fromLibrary },
   { name: "library-none", path: "/skills" },
-  { name: "library-filters", path: "/skills?q=тек&program=codex", before: fromLibrary },
-  { name: "skill", path: copy, before: fromLibrary, act: (page) => expect(main(page).getByText("Когда браться")).toBeVisible() },
+  { name: "library-filters", path: `/skills?q=${word("тек", "te")}&program=codex`, before: fromLibrary },
+  { name: "skill", path: copy, before: fromLibrary, act: (page) => expect(main(page).getByText(word("Когда браться", "When to use it"))).toBeVisible() },
   { name: "skill-smaller", path: copy, only: "desktop", size: { width: 1180, height: 760 }, before: fromLibrary },
   {
     name: "skill-writing",
@@ -38,7 +39,7 @@ export const libraryScenes: Scene[] = [
     before: fromLibrary,
     act: async (page) => {
       await write(page);
-      await main(page).getByRole("textbox", { name: "Что поменялось, если хочешь сказать" }).fill("Короче про фразы");
+      await main(page).getByRole("textbox", { name: word("Что поменялось, если хочешь сказать", "What changed, if you want to say") }).fill(word("Короче про фразы", "Shorter about sentences"));
     },
   },
   {
@@ -48,7 +49,7 @@ export const libraryScenes: Scene[] = [
     act: async (page, core) => {
       await write(page);
       meanwhile(core);
-      await expect(button(page, "Посмотреть")).toBeVisible();
+      await expect(button(page, word("Посмотреть", "Take a look"))).toBeVisible();
     },
   },
   {
@@ -58,8 +59,8 @@ export const libraryScenes: Scene[] = [
     act: async (page, core) => {
       await write(page);
       meanwhile(core);
-      await button(page, "Посмотреть").click();
-      await expect(button(page, "Сохранить мой")).toBeVisible();
+      await button(page, word("Посмотреть", "Take a look")).click();
+      await expect(button(page, word("Сохранить мой", "Save mine"))).toBeVisible();
     },
   },
   { name: "skill-history", path: `${copy}/history`, only: "phone", before: fromLibrary },
@@ -74,7 +75,7 @@ export const libraryScenes: Scene[] = [
     path: "/skills/yours%3Adesign-critique",
     before: fromLibrary,
     act: async (page) => {
-      await button(page, "Чем отличаются").click();
+      await button(page, word("Чем отличаются", "How they differ")).click();
       await expect(main(page).locator("ins").first()).toBeVisible();
     },
   },
@@ -97,8 +98,8 @@ export const libraryScenes: Scene[] = [
     path: "/skills",
     before: fromLibrary,
     act: async (page) => {
-      await button(page, "Новый скилл").first().click();
-      await page.getByRole("dialog").getByRole("textbox", { name: "Имя" }).fill("weekly-plan");
+      await button(page, word("Новый скилл", "New skill")).first().click();
+      await page.getByRole("dialog").getByRole("textbox", { name: word("Имя", "Name") }).fill("weekly-plan");
     },
   },
   { name: "skills-in-settings", path: "/settings#skills", before: fromLibrary },
@@ -106,6 +107,6 @@ export const libraryScenes: Scene[] = [
     name: "skills-in-search",
     path: "/chats?open=search&for=ux",
     before: fromLibrary,
-    act: (page) => expect(page.getByRole("group", { name: "Скиллы" })).toBeVisible(),
+    act: (page) => expect(page.getByRole("group", { name: word("Скиллы", "Skills") })).toBeVisible(),
   },
 ];

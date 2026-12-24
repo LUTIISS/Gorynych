@@ -17,9 +17,10 @@ const HOUR = 3600;
 
 /**
  * For how long the last value may be believed. While the Mac sleeps nothing is noted, and a window of a few hours has long
- * been emptied by the morning. What was spent of a week stays spent over a night.
+ * been emptied by the morning. What was spent of a week stays spent over a night. The core names a window by its length:
+ * "5 часов", "3 ч", "Week", "3 h".
  */
-export const holdsFor = ({ label }: LimitWindow): number => (/час/.test(label) ? 3 * HOUR : 36 * HOUR);
+export const holdsFor = ({ label }: LimitWindow): number => (/час|hour|\d [чh]$/.test(label) ? 3 * HOUR : 36 * HOUR);
 
 /** Runs of points without a hole between them. */
 export function runsOf(points: Point[], holds: number): Point[][] {

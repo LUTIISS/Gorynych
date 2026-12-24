@@ -9,6 +9,9 @@ describe("the verdict of the one who checks", () => {
     [["Доработать: две находки"], "again"],
     [["Доработать\n1. Опечатка", "Проверил ещё раз.\n\n«Принято»"], "good"],
     [["Решение принято хорошее, доработать нечего, но на всякий случай посмотрю ещё на соседний модуль"], undefined],
+    [["Looking at the changes.", "Approved\n\nThe tests are green."], "good"],
+    [["**Changes requested**\n\n1. There is no test"], "again"],
+    [["Changes requested: two findings"], "again"],
     [["Всё хорошо"], undefined],
     [[], undefined],
   ])("is a line of its own: %j", (answers, verdict) => {
@@ -18,6 +21,7 @@ describe("the verdict of the one who checks", () => {
   it("is not a long sentence that only begins like one", () => {
     expect(findVerdict(["Принято решение оставить этот модуль как есть, потому что правка затронет всех"])).toBeUndefined();
     expect(findVerdict(["Доработать стоит и соседний модуль, но это уже другая задача, её лучше вынести"])).toBeUndefined();
+    expect(findVerdict(["Approved by the one who wrote this module, and it has worked like that for a year"])).toBeUndefined();
   });
 
   it("goes from the answer it stands in, and nothing else goes with it", () => {

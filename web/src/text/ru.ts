@@ -1,21 +1,19 @@
-import type { AccountStatus, Mode, Provider, Rule, Session, Skill, Task } from "@/api/types";
+import type { AccountStatus, Mode, Rule, Session, Skill, Task } from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { ShortcutId, Taken } from "@/lib/keys";
+import type { LanguageChoice } from "@/lib/language";
 import { plural } from "@/lib/plural";
 import type { Order } from "@/library/find";
 import type { BlockId } from "@/overview/arrangement";
 import type { TaskState } from "@/project/tasks";
 import type { Palette, TextSize, Theme } from "@/state/look";
 
-/** Every word the page says. Plain Russian, addressed as "ты", without exclamation marks. */
+/**
+ * Every word the page says. Plain Russian, addressed as "ты", without exclamation marks. This is the source, and every
+ * other language says the same.
+ */
 
-export const providerNames: Record<Provider, string> = {
-  claude: "Claude",
-  codex: "Codex",
-  antigravity: "Antigravity",
-};
-
-export const modeNames: Record<Mode, string> = {
+const modeNames: Record<Mode, string> = {
   program: "Как настроено в программе",
   ask: "Спрашивать обо всём",
   edits: "Правит сам, команды спрашивает",
@@ -25,7 +23,7 @@ export const modeNames: Record<Mode, string> = {
 };
 
 /** For the button under the message: what the member does, in two words. */
-export const modeShortNames: Record<Mode, string> = {
+const modeShortNames: Record<Mode, string> = {
   program: "Как в программе",
   ask: "Спрашивает",
   edits: "Правит сам",
@@ -34,7 +32,7 @@ export const modeShortNames: Record<Mode, string> = {
   plan: "Только план",
 };
 
-export const modeHints: Record<Mode, string> = {
+const modeHints: Record<Mode, string> = {
   program: "Берёт правила из настроек самой программы.",
   ask: "Правки и команды сначала показывает тебе.",
   edits: "Меняет файлы без вопросов, команды показывает.",
@@ -43,7 +41,7 @@ export const modeHints: Record<Mode, string> = {
   plan: "Ничего не меняет, только присылает план.",
 };
 
-export const accountStatusNames: Record<AccountStatus, string> = {
+const accountStatusNames: Record<AccountStatus, string> = {
   checking: "Проверяю",
   ready: "Готова",
   signed_out: "Нужно войти",
@@ -60,13 +58,18 @@ const shortList = (names: string[]) => {
   return second ? `${first} и ${second}` : `${first}`;
 };
 
-export const text = {
+const text = {
   setup: {
     title: "Настройки",
     sections: "Разделы настроек",
     failed: (problem: string) => `Настройка не сохранилась. ${problem}`,
 
     look: "Вид",
+    language: "Язык",
+    /** Each is called as it calls itself: whoever cannot read this page has to find the way out of it. */
+    languages: { system: "Как в системе", ru: "Русский", en: "English" } satisfies Record<LanguageChoice, string>,
+    /** While something that was begun here would be lost. */
+    languageWaits: "Страница перейдёт на него, как только здесь не останется недописанного.",
     theme: "Тема",
     themes: { system: "Как в системе", light: "Светлая", dark: "Тёмная" } satisfies Record<Theme, string>,
     palette: "Палитра",
@@ -1485,3 +1488,14 @@ export const text = {
     reload: "Открыть заново",
   },
 } as const;
+
+export const ru = { modeNames, modeShortNames, modeHints, accountStatusNames, text };
+
+type Same<T> = T extends string
+  ? string
+  : T extends (...said: infer Said) => string
+    ? (...said: Said) => string
+    : { readonly [Name in keyof T]: Same<T[Name]> };
+
+/** What every language has to say: the same words for the same places, with the same names and numbers in them. */
+export type Words = Same<typeof ru>;

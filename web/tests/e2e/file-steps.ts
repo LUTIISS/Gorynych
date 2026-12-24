@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { word } from "../mock/language.ts";
 import { png, sizeOf } from "./pictures.ts";
 import { expect } from "./setup.ts";
 
@@ -18,7 +19,7 @@ export const picture = (name: string, width = 80, height = 60): Given => ({
 export const paper = (name: string, size = 1200): Given => ({ name, type: "application/pdf", bytes: Buffer.alloc(size, 7) });
 
 /** The files over the words of a message that is being written. */
-export const chosen = (page: Page) => page.getByRole("list", { name: "Приложено" }).getByRole("listitem");
+export const chosen = (page: Page) => page.getByRole("list", { name: word("Приложено", "Attached") }).getByRole("listitem");
 
 /** So many are chosen, and all of them are on the Mac. */
 export async function arrived(page: Page, count = 1) {
@@ -29,7 +30,7 @@ export async function arrived(page: Page, count = 1) {
 /** The paperclip, and then the panel of the system. */
 export async function attach(page: Page, ...files: Given[]) {
   const panel = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Приложить файлы" }).click();
+  await page.getByRole("button", { name: word("Приложить файлы", "Attach files") }).click();
   await (await panel).setFiles(files.map(({ name, type, bytes }) => ({ name, mimeType: type, buffer: bytes })));
 }
 

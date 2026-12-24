@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { fromLibrary } from "../mock/from-library.ts";
+import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
 
 interface Place {
@@ -14,14 +15,18 @@ interface Place {
 }
 
 const copy = "/skills/yours%3Aux-copy";
-const awkward = "очень_длинное_слово_без_единого_пробела_которое_не_помещается_ни_на_одном_телефоне_в_мире.tsx";
+const awkward = () =>
+  word(
+    "очень_длинное_слово_без_единого_пробела_которое_не_помещается_ни_на_одном_телефоне_в_мире.tsx",
+    "a_very_long_word_without_a_single_space_in_it_that_does_not_fit_on_any_phone_in_the_world.tsx",
+  );
 
 const main = (page: Page) => page.getByRole("main");
-const edit = (page: Page) => main(page).getByRole("button", { name: "Править" }).click();
-const body = (page: Page) => main(page).getByRole("textbox", { name: "Текст для агента" });
+const edit = (page: Page) => main(page).getByRole("button", { name: word("Править", "Edit") }).click();
+const body = (page: Page) => main(page).getByRole("textbox", { name: word("Текст для агента", "Text for the agent") });
 
 /** The library of skills, for the checks that go through all pages. */
-export const libraryPlaces: Place[] = [
+export const libraryPlaces = (): Place[] => [
   { name: "the library before there is any skill", path: "/skills" },
   {
     name: "the library",
@@ -29,40 +34,40 @@ export const libraryPlaces: Place[] = [
     before(core) {
       fromLibrary(core);
       core.books.write("yours:screens", {
-        "SKILL.md": `---\nname: ${awkward}\ndescription: ${awkward} ${awkward}\n---\n\n# ${awkward}\n\n${awkward}\n`,
-        [`references/${awkward}`]: "x",
+        "SKILL.md": `---\nname: ${awkward()}\ndescription: ${awkward()} ${awkward()}\n---\n\n# ${awkward()}\n\n${awkward()}\n`,
+        [`references/${awkward()}`]: "x",
       });
     },
-    act: (page) => expect(main(page).getByRole("list", { name: "Скиллы" })).toBeVisible(),
+    act: (page) => expect(main(page).getByRole("list", { name: word("Скиллы", "Skills") })).toBeVisible(),
   },
   {
     name: "a skill",
     path: copy,
     act: async (page) => {
-      await main(page).getByRole("button", { name: "Целиком" }).click();
-      await main(page).getByRole("button", { name: "Ещё 2 файла" }).click();
+      await main(page).getByRole("button", { name: word("Целиком", "Show all") }).click();
+      await main(page).getByRole("button", { name: word("Ещё 2 файла", "2 more files") }).click();
     },
   },
   {
     name: "a skill with awkward names",
     path: "/skills/yours%3Ascreens",
-    act: (page) => main(page).getByRole("button", { name: "Ещё 1 файл" }).click(),
+    act: (page) => main(page).getByRole("button", { name: word("Ещё 1 файл", "1 more file") }).click(),
   },
   {
     name: "what can be done with a skill",
     path: copy,
     part: "[role=menu]",
-    act: (page) => main(page).getByRole("button", { name: "Действия со скиллом ux-copy" }).click(),
+    act: (page) => main(page).getByRole("button", { name: word("Действия со скиллом ux-copy", "Actions for the skill ux-copy") }).click(),
   },
   {
     name: "writing in a skill",
     path: copy,
     act: async (page, core) => {
       await edit(page);
-      await main(page).getByRole("button", { name: /^Ещё в шапке/ }).click();
-      await body(page).fill(`${await body(page).inputValue()}\n${awkward}`);
-      core.failures.push({ request: "PUT /api/library", how: "refuse", problem: `Не записалось: ${awkward}` });
-      await main(page).getByRole("button", { name: /^Сохранить/ }).click();
+      await main(page).getByRole("button", { name: word(/^Ещё в шапке/, /^Also in the header/) }).click();
+      await body(page).fill(`${await body(page).inputValue()}\n${awkward()}`);
+      core.failures.push({ request: "PUT /api/library", how: "refuse", problem: `${word("Не записалось", "Could not be written")}: ${awkward()}` });
+      await main(page).getByRole("button", { name: word(/^Сохранить/, /^Save/) }).click();
       await expect(main(page).getByRole("alert")).toBeVisible();
     },
   },
@@ -71,23 +76,23 @@ export const libraryPlaces: Place[] = [
     path: copy,
     act: async (page, core) => {
       await edit(page);
-      await body(page).fill(`${await body(page).inputValue()}\n${awkward}`);
-      core.books.write("yours:ux-copy", { "SKILL.md": `${core.books.textOf("yours:ux-copy")}\nЕщё одна строка.\n` });
-      await main(page).getByRole("button", { name: "Посмотреть" }).click();
-      await expect(main(page).getByRole("button", { name: "Сохранить мой" })).toBeVisible();
+      await body(page).fill(`${await body(page).inputValue()}\n${awkward()}`);
+      core.books.write("yours:ux-copy", { "SKILL.md": `${core.books.textOf("yours:ux-copy")}\n${word("Ещё одна строка.", "One more line.")}\n` });
+      await main(page).getByRole("button", { name: word("Посмотреть", "Take a look") }).click();
+      await expect(main(page).getByRole("button", { name: word("Сохранить мой", "Save mine") })).toBeVisible();
     },
   },
   { name: "the history of a skill", path: `${copy}/history` },
   {
     name: "one version of a skill",
     path: `${copy}/history/3`,
-    act: (page) => expect(main(page).getByRole("region", { name: "Что изменилось в SKILL.md" })).toBeVisible(),
+    act: (page) => expect(main(page).getByRole("region", { name: word("Что изменилось в SKILL.md", "What changed in SKILL.md") })).toBeVisible(),
   },
   {
     name: "copies that have gone apart",
     path: "/skills/yours%3Adesign-critique",
     act: async (page) => {
-      await main(page).getByRole("button", { name: "Чем отличаются" }).click();
+      await main(page).getByRole("button", { name: word("Чем отличаются", "How they differ") }).click();
       await expect(main(page).locator("ins").first()).toBeVisible();
     },
   },
@@ -97,11 +102,11 @@ export const libraryPlaces: Place[] = [
     name: "a new skill",
     path: "/skills",
     act: async (page) => {
-      await main(page).getByRole("button", { name: "Новый скилл" }).first().click();
-      const form = page.getByRole("dialog", { name: "Новый скилл" });
-      await form.getByRole("textbox", { name: "Имя" }).fill("два слова");
-      await form.getByRole("textbox", { name: "Когда его брать" }).fill(awkward);
-      await form.getByRole("button", { name: "Создать" }).click();
+      await main(page).getByRole("button", { name: word("Новый скилл", "New skill") }).first().click();
+      const form = page.getByRole("dialog", { name: word("Новый скилл", "New skill") });
+      await form.getByRole("textbox", { name: word("Имя", "Name") }).fill(word("два слова", "two words"));
+      await form.getByRole("textbox", { name: word("Когда его брать", "When to use it") }).fill(awkward());
+      await form.getByRole("button", { name: word("Создать", "Create") }).click();
       await expect(form.getByRole("alert")).toBeVisible();
     },
   },

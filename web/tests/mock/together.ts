@@ -1,30 +1,31 @@
 import type { Chat, ChatEvent, Relay, Role, Rule, Skill } from "../../src/api/types.ts";
+import { word } from "./language.ts";
 
 /** The parts everybody begins with, as in crates/core/src/roles.rs. Their words are shorter here. */
 export const firstRoles = (): Role[] => [
   {
     id: "maker",
-    name: "Исполнитель",
+    name: word("Исполнитель", "Builder"),
     mode: "auto",
-    words: "Доводи задачу до конца сам: прочитай код вокруг, сделай, проверь запуском и тестами. Не расширяй задачу.",
+    words: word("Доводи задачу до конца сам: прочитай код вокруг, сделай, проверь запуском и тестами. Не расширяй задачу.", "Finish the task on your own: read the code around it, do the work, check it by running it and with tests. Do not expand the task."),
   },
   {
     id: "checker",
-    name: "Проверяющий",
+    name: word("Проверяющий", "Reviewer"),
     mode: "auto",
-    words: "Проверяй чужую работу и ничего не правь сам. Смотри на дело, а не на слова о нём.",
+    words: word("Проверяй чужую работу и ничего не правь сам. Смотри на дело, а не на слова о нём.", "Review the work of the others and change nothing yourself. Look at the work, not at what is said about it."),
   },
   {
     id: "planner",
-    name: "Планировщик",
+    name: word("Планировщик", "Planner"),
     mode: "plan",
-    words: "Разбирайся и предлагай, файлов не меняй. Начни с цели одной фразой.",
+    words: word("Разбирайся и предлагай, файлов не меняй. Начни с цели одной фразой.", "Look into it and propose, but change no files. Start with the goal in one sentence."),
   },
   {
     id: "designer",
-    name: "Дизайнер",
+    name: word("Дизайнер", "Designer"),
     mode: "auto",
-    words: "Отвечай за то, что видит и делает человек: путь, иерархию, тексты, все состояния экрана.",
+    words: word("Отвечай за то, что видит и делает человек: путь, иерархию, тексты, все состояния экрана.", "You are responsible for what a person sees and does: the flow, the hierarchy, the words, every state of the screen."),
   },
 ];
 
@@ -38,15 +39,15 @@ const skill = (name: string, description: string, from: Skill["from"], more: Par
 
 /** What lies in the folders of a person who has collected some, the nearest first, and what the programs bring. */
 export const someSkills = (): Skill[] => [
-  skill("release", "Собрать версию: номер, список изменений, проверка установки", "project", { hint: "<версия>" }),
-  skill("walk", "Пройти по всем экранам и сделать снимки", "project"),
-  skill("ux-copy", "Написать или проверить тексты интерфейса: кнопки, ошибки, пустые состояния", "yours", {
-    hint: "<экран или текст>",
+  skill("release", word("Собрать версию: номер, список изменений, проверка установки", "Put a release together: version number, changelog, installation check"), "project", { hint: word("<версия>", "<version>") }),
+  skill("walk", word("Пройти по всем экранам и сделать снимки", "Go through all screens and take screenshots"), "project"),
+  skill("ux-copy", word("Написать или проверить тексты интерфейса: кнопки, ошибки, пустые состояния", "Write or check interface text: buttons, errors, empty states"), "yours", {
+    hint: word("<экран или текст>", "<screen or text>"),
   }),
-  skill("design-critique", "Разбор макета: иерархия, единообразие, удобство", "yours", { hint: "<снимок или ссылка>" }),
+  skill("design-critique", word("Разбор макета: иерархия, единообразие, удобство", "Review a mockup: hierarchy, consistency, ease of use"), "yours", { hint: word("<снимок или ссылка>", "<picture or link>") }),
   skill("geist", "Expert guidance for Geist, Vercel's default typography system", "yours"),
-  skill("goal", "Закрыть ровно одну следующую итерацию плана", "yours", { hint: "<файл цели>" }),
-  skill("compact", "Сжать разговор: коротко пересказать начало и освободить память", "program", { hint: "что сохранить" }),
+  skill("goal", word("Закрыть ровно одну следующую итерацию плана", "Finish exactly one step of the plan, the next one"), "yours", { hint: word("<файл цели>", "<file with the goal>") }),
+  skill("compact", word("Сжать разговор: коротко пересказать начало и освободить память", "Compact the conversation: sum up its beginning and free up memory"), "program", { hint: word("что сохранить", "what to keep") }),
   skill("code-review", "Review the current diff for correctness bugs", "program", {
     hint: "[low|medium|high]",
     only: ["claude"],
@@ -60,7 +61,10 @@ export const someSkills = (): Skill[] => [
 export const manySkills = (): Skill[] => [
   ...someSkills(),
   ...Array.from({ length: 90 }, (_, place) =>
-    skill(`kit-${place + 1}`, `Приём номер ${place + 1} из большого набора, с описанием на целую строку и ещё немного`, "yours"),
+    skill(`kit-${place + 1}`, word(
+        `Приём номер ${place + 1} из большого набора, с описанием на целую строку и ещё немного`,
+        `Trick number ${place + 1} of a large set, with a description for a whole line and a little more`,
+      ), "yours"),
   ),
 ];
 
@@ -69,7 +73,7 @@ function saysAgain(answers: string[]): boolean {
   const verdicts = answers.join("\n").split("\n").flatMap((line) => {
     const words = line.toLowerCase().replaceAll(/[^a-zа-яё ]/g, "").trim();
     if (words.length >= 60) return [];
-    return words.startsWith("принято") ? [false] : words.startsWith("доработать") ? [true] : [];
+    return /^(принято|approved)/.test(words) ? [false] : /^(доработать|changes requested)/.test(words) ? [true] : [];
   });
   return verdicts.at(-1) ?? false;
 }

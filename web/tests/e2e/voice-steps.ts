@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
 
 interface WithTracks {
@@ -46,8 +47,8 @@ export const refuseMicrophone = (page: Page, name: string) =>
 export const microphones = (page: Page) =>
   page.evaluate(() => (window as unknown as WithTracks).tracks.map(({ readyState }) => readyState));
 
-export const microphone = (page: Page) => page.getByRole("button", { name: "Надиктовать" });
-export const finishButton = (page: Page) => page.getByRole("button", { name: "Готово", exact: true });
+export const microphone = (page: Page) => page.getByRole("button", { name: word("Надиктовать", "Dictate") });
+export const finishButton = (page: Page) => page.getByRole("button", { name: word("Готово", "Done"), exact: true });
 export const level = (page: Page) => page.locator("[data-level]");
 
 /** Presses the button and speaks for a second. The first microphone of a browser may take its time to begin. */

@@ -100,8 +100,8 @@ function What({ tool, title, detail }: Subject) {
   );
 }
 
-/** How the core calls the ask of an agent that has finished planning. Its detail is a text, not a command. */
-const PLAN = "План";
+/** How the core calls the ask of an agent that has finished planning, in either language. Its detail is a text, not a command. */
+const PLANS = ["План", "Plan"];
 
 interface AnswerProps {
   busy: boolean;
@@ -113,8 +113,8 @@ function Permission({ tool, title, detail, always, busy, onAnswer }: AnswerProps
   const answer = (allow: boolean) => onAnswer({ allow, note: note?.trim() || undefined });
   return (
     <>
-      {detail && tool === PLAN ? <Markdown source={detail} /> : null}
-      {detail && tool !== PLAN ? <Output label={whatOf({ tool, title })}>{detail}</Output> : null}
+      {detail && PLANS.includes(tool) ? <Markdown source={detail} /> : null}
+      {detail && !PLANS.includes(tool) ? <Output label={whatOf({ tool, title })}>{detail}</Output> : null}
       {note === undefined ? null : (
         <Field
           label={text.ask.note}

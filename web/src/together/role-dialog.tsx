@@ -10,6 +10,7 @@ import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { allModes } from "@/lib/modes";
 import { data, putRole, useData } from "@/state/data";
+import { takesAlong } from "@/state/luggage";
 import { hideNotice, showNotice } from "@/state/notice";
 import { modeNames, text } from "@/text";
 
@@ -24,7 +25,7 @@ const same = (one: Draft, other: Draft) =>
 
 const NEW = "";
 /** Begun and not saved, by role. A click beside the dialog must not cost anybody a text that was thought about. */
-const drafts = new Map<string, Draft>();
+const drafts: Map<string, Draft> = new Map(takesAlong("roles", () => [...drafts]));
 
 /** The select cannot hold an empty value. */
 const NO_MODE = "\n";
@@ -92,7 +93,7 @@ function Writing({ role, onClose, onSaved }: Omit<RoleDialogProps, "open">) {
   };
 
   return (
-    <form onSubmit={save} className="flex flex-col gap-4">
+    <form data-kept onSubmit={save} className="flex flex-col gap-4">
       {found ? (
         <p className="flex flex-wrap items-center gap-x-3 rounded-lg bg-raised py-1 ps-3 pe-1 text-small text-soft-foreground">
           <span className="min-w-0 flex-1">{words.unsaved}</span>

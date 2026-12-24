@@ -30,7 +30,8 @@ export interface Held {
 
 /** What goes along into another window: the bytes, and what the Mac has made of them. */
 export interface Carried {
-  file: File;
+  /** Missing only when the Mac has it: a page that was loaded anew has no bytes any more. */
+  file?: File;
   name: string;
   there?: Attachment;
 }
@@ -125,6 +126,7 @@ export function createWay(wires: Wires): Way {
     const task = tasks.get(key);
     if (!task) return;
     const { file, name, calledOff: { signal } } = task;
+    if (!file) return;
     try {
       if (!task.isSeen) {
         const small = await oneByOne(() => wires.draw(file, SMALL, signal));
@@ -165,10 +167,11 @@ export function createWay(wires: Wires): Way {
   function add(place: string, files: readonly Carried[], refused?: string) {
     const fresh = files.map(({ file, name, there }): Chosen => {
       const key = `file-${(count += 1)}`;
-      const isPicture = there ? there.picture !== undefined : wires.isPicture(file);
+      const isPicture = there ? there.picture !== undefined : file !== undefined && wires.isPicture(file);
       tasks.set(key, { file, name, there, calledOff: new AbortController(), isSeen: !isPicture });
       const kind = isPicture ? "picture" : "file";
-      return { key, name, size: file.size, kind, state: there ? "there" : "going", share: there ? 1 : 0, there };
+      const size = file?.size ?? there?.size ?? 0;
+      return { key, name, size, kind, state: there ? "there" : "going", share: there ? 1 : 0, there };
     });
     putPlace(place, { files: [...heldBy(place).files, ...fresh], refused });
     wires.changed(place);

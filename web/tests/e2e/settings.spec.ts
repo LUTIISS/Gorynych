@@ -12,7 +12,8 @@ test("the look changes with a press, and goes back with a word about it when the
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`${core.url}/settings`);
   const look = section(page, "Вид");
-  await expect(look.getByRole("radio", { checked: true })).toHaveCount(3);
+  // The language, the theme, the palette and the size of the letters.
+  await expect(look.getByRole("radio", { checked: true })).toHaveCount(4);
   await look.getByRole("radio", { name: "Тёмная" }).check();
   await expect(html(page)).toHaveAttribute("data-theme", "dark");
   await look.getByRole("radio", { name: "Песок" }).check();
@@ -35,7 +36,7 @@ test("the look changes with a press, and goes back with a word about it when the
   await expect(look.getByRole("radio", { name: "Песок" })).toBeChecked();
 
   // The usual values are no settings at all, so a newer version may have better ones.
-  await look.getByRole("radio", { name: "Как в системе" }).check();
+  await look.getByRole("radiogroup", { name: "Тема" }).getByRole("radio", { name: "Как в системе" }).check();
   await look.getByRole("radio", { name: "Графит" }).check();
   await look.getByRole("radio", { name: "Обычный" }).check();
   await expect.poll(() => core.state.settings).toEqual({});
@@ -240,7 +241,7 @@ test("what was allowed for good can be taken back, and without it there is no li
   await expect(allowed).toHaveCount(0);
   // Allowed from a chat, maybe on another device, it is there at once.
   core.state.settings = { allowed: ["figma/use_figma", "linear/create_issue"] };
-  core.push({ type: "settings", settings: core.state.settings });
+  core.push({ type: "settings", settings: core.state.settings, language: "ru" });
   await expect(allowed.getByRole("listitem")).toHaveText([/^figma: use_figma/, /^linear: create_issue/]);
   const remove = (name: string) => allowed.getByRole("button", { name: `Убрать ${name}` });
 

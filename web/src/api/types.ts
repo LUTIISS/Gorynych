@@ -11,7 +11,7 @@ export interface Model {
 export interface LimitWindow {
   /** Stable within an account, e.g. "five_hour". */
   key: string;
-  /** Russian, ready to show: "5 часов", "Неделя". */
+  /** In the language of the core, ready to show: "5 часов", "Week". */
   label: string;
   /** Percent spent, 0 to 100. */
   used: number;
@@ -276,6 +276,8 @@ export interface State {
   repeats: Repeat[];
   logins: Login[];
   settings: Settings;
+  /** In which language the core speaks right now. The setting `language` chooses it, and it may follow the Mac. */
+  language: "ru" | "en";
   voice: Voice;
   /** Open in a terminal at this moment. */
   terminal: Session[];
@@ -299,7 +301,7 @@ export type Push =
   /** Called off by the person, maybe on another device. */
   | { type: "login_gone"; id: string }
   /** All of them, after a change. */
-  | { type: "settings"; settings: Settings }
+  | { type: "settings"; settings: Settings; language: State["language"] }
   | { type: "voice"; voice: Voice }
   | { type: "outside"; outside: Outside }
   | { type: "digest"; projectId: string; digest: Digest }

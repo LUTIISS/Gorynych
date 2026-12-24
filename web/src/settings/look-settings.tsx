@@ -2,7 +2,10 @@ import { Monitor, Moon, Sun } from "lucide-react";
 import { useId } from "react";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
+import { language, languageChoices } from "@/lib/language";
 import { Labelled } from "@/settings/parts";
+import { useData } from "@/state/data";
+import { isLate } from "@/state/language";
 import {
   type Palette,
   palettes,
@@ -14,7 +17,8 @@ import {
   type Theme,
   themes,
 } from "@/state/look";
-import { setSettings, useSetting } from "@/state/settings";
+import { oneOf, setSettings, useSetting } from "@/state/settings";
+import { useStore } from "@/state/store";
 import { text } from "@/text";
 
 const themeIcons = { system: Monitor, light: Sun, dark: Moon } as const satisfies Record<Theme, unknown>;
@@ -26,6 +30,7 @@ export function LookSettings() {
   const size = useSetting("text", readTextSize);
   return (
     <>
+      <Languages />
       <Labelled label={words.theme}>
         <Segmented
           label={words.theme}
@@ -53,6 +58,32 @@ export function LookSettings() {
         />
       </Labelled>
     </>
+  );
+}
+
+/** One for all devices, like every setting. The page follows it by itself: state/language.ts. */
+function Languages() {
+  const words = text.setup;
+  // Without the setting the chats are from before there was a choice, and it is what the Mac has always spoken.
+  const spoken = useData((data) => data.language ?? language);
+  const chosen = useSetting("language", oneOf(languageChoices, spoken));
+  const waits = useStore(isLate, (late) => late);
+  return (
+    <Labelled label={words.language}>
+      <Segmented
+        label={words.language}
+        value={chosen}
+        options={languageChoices.map((value) => ({
+          value,
+          label: words.languages[value],
+          lang: value === "system" ? undefined : value,
+        }))}
+        onChange={(value) => void setSettings({ language: value })}
+      />
+      <p role="status" className="text-small text-muted-foreground empty:hidden">
+        {waits ? words.languageWaits : null}
+      </p>
+    </Labelled>
   );
 }
 

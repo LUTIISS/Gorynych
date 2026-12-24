@@ -1,3 +1,4 @@
+import { language, locale } from "@/lib/language";
 import { text } from "@/text";
 
 const MINUTE = 60_000;
@@ -39,7 +40,7 @@ export function ago(at: string, now: number): string {
 export function day(at: string, now: number): string {
   const date = new Date(at);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return date.toLocaleDateString("ru", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
+  return date.toLocaleDateString(locale, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
 }
 
 /** Over the things of one day: "Сегодня", "Вчера", "Вторник, 22 декабря", and the year when it is another one. */
@@ -48,7 +49,7 @@ export function dayName(at: string, now: number): string {
   if (isSameDay(at, now - DAY)) return text.time.theDayBefore;
   const date = new Date(at);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  const name = date.toLocaleDateString("ru", {
+  const name = date.toLocaleDateString(locale, {
     weekday: sameYear ? "long" : undefined,
     day: "numeric",
     month: "long",
@@ -61,11 +62,23 @@ export function dayName(at: string, now: number): string {
 export function date(at: string, now: number): string {
   const then = new Date(at);
   const sameYear = then.getFullYear() === new Date(now).getFullYear();
-  return then.toLocaleDateString("ru", { day: "numeric", month: "long", year: sameYear ? undefined : "numeric" });
+  return then.toLocaleDateString(locale, { day: "numeric", month: "long", year: sameYear ? undefined : "numeric" });
 }
 
+/** Russian has 24 hours. In English it is as this person has it everywhere, and the browser knows. */
+const isTwelve =
+  language === "en" && new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 === true;
+const hours = isTwelve ? ({ hour: "numeric", hourCycle: "h12" } as const) : ({ hour: "2-digit", hourCycle: "h23" } as const);
+
+/** "14:03", or "2:03 PM". */
 export function clock(at: string | number): string {
-  return new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+  return new Date(at).toLocaleTimeString(locale, { ...hours, minute: "2-digit" });
+}
+
+/** A time of the day as the clock on the Mac has it: "09:30". */
+export function clockOf(time: string): string {
+  const [hour = 0, minute = 0] = time.split(":").map(Number);
+  return clock(new Date(2000, 0, 1, hour, minute).getTime());
 }
 
 /** "14:03" today, "22 дек., 14:03" on any other day. */

@@ -1,5 +1,6 @@
 import type { Digest, Item, Note, Spent, Task, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
+import { word } from "./language.ts";
 import { earlier } from "./world.ts";
 
 const MINUTE = 60_000;
@@ -12,35 +13,35 @@ const item = (id: string, text: string, more: Partial<Item> = {}): Item => ({ id
 export const someDigest = (more: Partial<Digest> = {}): Digest => ({
   at: earlier(12 * MINUTE),
   lately: [
-    { text: "Подложка вкладки в Safari стоит на месте, снимки обеих тем готовы", chat: "safari" },
-    { text: "Первым стоит самый заполненный аккаунт, на живых данных это ещё не проверено", chat: "order" },
-    { text: "Со старой доски перенесены 14 задач", chat: "old" },
-    { text: "В ветке main три новых коммита, последний про порядок лимитов" },
+    { text: word("Подложка вкладки в Safari стоит на месте, снимки обеих тем готовы", "The tab highlight stays in place in Safari, screenshots of both themes are ready"), chat: "safari" },
+    { text: word("Первым стоит самый заполненный аккаунт, на живых данных это ещё не проверено", "The fullest account comes first, not checked with live data yet"), chat: "order" },
+    { text: word("Со старой доски перенесены 14 задач", "14 tasks were moved over from the old board"), chat: "old" },
+    { text: word("В ветке main три новых коммита, последний про порядок лимитов", "Three new commits on main, the last one about the order of limits") },
   ],
   plan: {
-    title: "Выпуск 0.3: телефон",
+    title: word("Выпуск 0.3: телефон", "Release 0.3: the phone"),
     percent: 62,
     steps: [
-      { text: "Страница открывается через Tailscale", done: true },
-      { text: "Вход по лицу", done: true },
-      { text: "Новости приходят на телефон", done: true },
-      { text: "Значок на экране «Домой»", done: true },
-      { text: "Проверка на iPad", done: true },
-      { text: "Подпись и упаковка приложения", done: false },
-      { text: "Тексты для страницы загрузки", done: false },
-      { text: "Выложить и обновить свою копию", done: false },
+      { text: word("Страница открывается через Tailscale", "The page opens through Tailscale"), done: true },
+      { text: word("Вход по лицу", "Sign-in with Face ID"), done: true },
+      { text: word("Новости приходят на телефон", "Notifications reach the phone"), done: true },
+      { text: word("Значок на экране «Домой»", "An icon on the Home Screen"), done: true },
+      { text: word("Проверка на iPad", "Check on an iPad"), done: true },
+      { text: word("Подпись и упаковка приложения", "Sign and package the app"), done: false },
+      { text: word("Тексты для страницы загрузки", "Texts for the download page"), done: false },
+      { text: word("Выложить и обновить свою копию", "Release it and update our own copy"), done: false },
     ],
   },
   next: [
-    item("next-1", "Разрешить Codex запустить сервер, без этого порядок не проверить", { chat: "order" }),
-    item("next-2", "Решить, оставляем ли анимацию вкладок: вариант Codex лежит рядом", { chat: "safari" }),
-    item("next-3", "Сверить палитры с новым значком"),
-    item("next-4", "Позвать двух дизайнеров на пробу", { byHand: true }),
+    item("next-1", word("Разрешить Codex запустить сервер, без этого порядок не проверить", "Let Codex start the server, the order cannot be checked without it"), { chat: "order" }),
+    item("next-2", word("Решить, оставляем ли анимацию вкладок: вариант Codex лежит рядом", "Decide whether the tabs keep their animation: Codex’s version is ready"), { chat: "safari" }),
+    item("next-3", word("Сверить палитры с новым значком", "Compare the palettes with the new icon")),
+    item("next-4", word("Позвать двух дизайнеров на пробу", "Ask two designers to try it"), { byHand: true }),
   ],
   remember: [
-    item("remember-1", "Номер версии меняется в двух местах"),
-    item("remember-2", "Вход подписки «Работа» заканчивается через пять дней"),
-    item("remember-3", "Спросить про домен", { byHand: true }),
+    item("remember-1", word("Номер версии меняется в двух местах", "The version number changes in two places")),
+    item("remember-2", word("Вход подписки «Работа» заканчивается через пять дней", "The “Work” sign-in expires in five days")),
+    item("remember-3", word("Спросить про домен", "Ask about the domain"), { byHand: true }),
   ],
   ...more,
 });
@@ -55,7 +56,7 @@ export const someTrees = (): Tree[] => [
     changed: 3,
     ahead: 2,
     behind: 0,
-    subject: "Самый заполненный аккаунт стоит первым",
+    subject: word("Самый заполненный аккаунт стоит первым", "The fullest account comes first"),
     at: earlier(50 * MINUTE),
   },
   {
@@ -65,7 +66,7 @@ export const someTrees = (): Tree[] => [
     changed: 0,
     ahead: 4,
     behind: 1,
-    subject: "Подложку держит сама вкладка",
+    subject: word("Подложку держит сама вкладка", "The tab itself carries the highlight"),
     at: earlier(3 * HOUR),
   },
   {
@@ -73,7 +74,7 @@ export const someTrees = (): Tree[] => [
     branch: "ipad-turn",
     main: false,
     changed: 12,
-    subject: "Поворот iPad не дёргает страницу",
+    subject: word("Поворот iPad не дёргает страницу", "The page does not jump when the iPad rotates"),
     at: earlier(2 * DAY),
   },
   { path: "/Users/me/old/gorynych-try", branch: "try-svelte", main: false, changed: 0, subject: "", gone: true },
@@ -94,10 +95,13 @@ const task = (kind: Task["kind"], number: number, title: string, more: Partial<T
   ...more,
 });
 
-const call = { path: "/Users/me/Notes/Созвоны/2026-12-22 Созвон со студией.md", name: "2026-12-22 Созвон со студией" };
+const call = () => ({
+  path: word("/Users/me/Notes/Созвоны/2026-12-22 Созвон со студией.md", "/Users/me/Notes/Calls/2026-12-22 Call with the studio.md"),
+  name: word("2026-12-22 Созвон со студией", "2026-12-22 Call with the studio"),
+});
 
 export const someTasks = (): Task[] => [
-  task("pull", 31, "Подложку держит сама вкладка", {
+  task("pull", 31, word("Подложку держит сама вкладка", "The tab itself carries the highlight"), {
     branch: "limits-tabs",
     review: "APPROVED",
     checks: "good",
@@ -106,61 +110,61 @@ export const someTasks = (): Task[] => [
     chats: ["safari"],
     updatedAt: earlier(3 * HOUR),
   }),
-  task("pull", 29, "Самый заполненный аккаунт стоит первым", {
+  task("pull", 29, word("Самый заполненный аккаунт стоит первым", "The fullest account comes first"), {
     branch: "limits-order",
     review: "REVIEW_REQUIRED",
     checks: "bad",
     chats: ["order"],
     updatedAt: earlier(5 * HOUR),
   }),
-  task("pull", 27, "Доска вместо старого оркестратора", {
+  task("pull", 27, word("Доска вместо старого оркестратора", "A board in place of the old orchestrator"), {
     branch: "board",
     draft: true,
     checks: "going",
     updatedAt: earlier(2 * DAY),
   }),
-  task("issue", 18, "Подложка вкладки растягивается в Safari", {
-    labels: ["ошибка", "safari"],
+  task("issue", 18, word("Подложка вкладки растягивается в Safari", "Tab highlight stretches in Safari"), {
+    labels: [word("ошибка", "bug"), "safari"],
     with: [31],
     chats: ["safari"],
     updatedAt: earlier(4 * HOUR),
   }),
-  task("issue", 24, "Страница дёргается при повороте iPad", {
-    labels: ["ошибка", "ipad"],
+  task("issue", 24, word("Страница дёргается при повороте iPad", "The page jumps when the iPad rotates"), {
+    labels: [word("ошибка", "bug"), "ipad"],
     trees: [`${home}-trees/ipad-turn`],
     updatedAt: earlier(2 * DAY),
   }),
-  task("issue", 22, "Подсказки клавиш плохо видно в светлой теме", { labels: ["вид"], updatedAt: earlier(3 * DAY) }),
-  task("issue", 12, "Собрать тексты для первой страницы", { notes: [call], updatedAt: earlier(6 * DAY) }),
-  task("issue", 9, "Экспорт переписки в Markdown", { labels: ["идея"], updatedAt: earlier(11 * DAY) }),
+  task("issue", 22, word("Подсказки клавиш плохо видно в светлой теме", "Shortcut hints are hard to see in the light theme"), { labels: [word("вид", "look")], updatedAt: earlier(3 * DAY) }),
+  task("issue", 12, word("Собрать тексты для первой страницы", "Collect the texts for the home page"), { notes: [call()], updatedAt: earlier(6 * DAY) }),
+  task("issue", 9, word("Экспорт переписки в Markdown", "Export a conversation to Markdown"), { labels: [word("идея", "idea")], updatedAt: earlier(11 * DAY) }),
 ];
 
 export const someNotes = (): Note[] => [
   {
-    ...call,
+    ...call(),
     changed: earlier(2 * DAY),
-    text: "Договорились: первая страница показывает настоящий экран, а не метафору. Тексты к пятнице, снимки в обеих темах.",
+    text: word("Договорились: первая страница показывает настоящий экран, а не метафору. Тексты к пятнице, снимки в обеих темах.", "Agreed: the home page shows a real screen, not a metaphor. Texts by Friday, screenshots in both themes."),
     marks: [],
   },
   {
-    path: "/Users/me/Notes/Идеи/Доска.md",
-    name: "Доска",
+    path: word("/Users/me/Notes/Идеи/Доска.md", "/Users/me/Notes/Ideas/Board.md"),
+    name: word("Доска", "Board"),
     changed: earlier(3 * DAY),
-    text: "Карточка сама находит колонку. Руками только «Очередь» и «Готово».",
+    text: word("Карточка сама находит колонку. Руками только «Очередь» и «Готово».", "A card finds its own column. Only “Queue” and “Done” are set by hand."),
     marks: [],
   },
   {
-    path: "/Users/me/Notes/Созвоны/2026-12-15 Созвон со студией.md",
-    name: "2026-12-15 Созвон со студией",
+    path: word("/Users/me/Notes/Созвоны/2026-12-15 Созвон со студией.md", "/Users/me/Notes/Calls/2026-12-15 Call with the studio.md"),
+    name: word("2026-12-15 Созвон со студией", "2026-12-15 Call with the studio"),
     changed: earlier(9 * DAY),
-    text: "Показать, как несколько агентов отвечают на один вопрос. Без слова «оркестратор».",
+    text: word("Показать, как несколько агентов отвечают на один вопрос. Без слова «оркестратор».", "Show how several agents answer one question. Without the word “orchestrator”."),
     marks: [],
   },
   {
-    path: "/Users/me/Notes/Идеи/Чего не хватает на телефоне.md",
-    name: "Чего не хватает на телефоне",
+    path: word("/Users/me/Notes/Идеи/Чего не хватает на телефоне.md", "/Users/me/Notes/Ideas/What the phone still needs.md"),
+    name: word("Чего не хватает на телефоне", "What the phone still needs"),
     changed: earlier(12 * DAY),
-    text: "Разрешить команду одним нажатием, надиктовать ответ, увидеть, что всё закончилось.",
+    text: word("Разрешить команду одним нажатием, надиктовать ответ, увидеть, что всё закончилось.", "Allow a command with one tap, dictate an answer, see that everything is finished."),
     marks: [],
   },
 ];
@@ -208,6 +212,6 @@ export function fromAbove(core: MockCore) {
   above.trees.gorynych = someTrees();
   above.tasks.gorynych = { at: earlier(MINUTE), tasks: someTasks() };
   above.notes.gorynych = someNotes();
-  above.spent = [...someSpent("claude/own", 71, 42), ...someSpent("claude/Работа", 93, 81), ...someSpent("codex/own", 34, 12)];
+  above.spent = [...someSpent("claude/own", 71, 42), ...someSpent(word("claude/Работа", "claude/Work"), 93, 81), ...someSpent("codex/own", 34, 12)];
   core.state.projects.find(({ id }) => id === "gorynych")!.sources = ["/Users/me/Notes"];
 }

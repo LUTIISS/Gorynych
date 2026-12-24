@@ -1,5 +1,6 @@
 import { carry } from "@/api/carry";
 import type { Refusal } from "@/api/types";
+import { holdsBack } from "@/state/luggage";
 import { text } from "@/text";
 
 /** The Mac said no, or could not be reached. The message is ready to show. */
@@ -47,7 +48,21 @@ export function whenHeldBack(handler: Gate) {
   gate = handler;
 }
 
+/** Changes that the Mac has not answered yet. Nobody would hear the answer in a page that is loaded anew meanwhile. */
+let changing = 0;
+holdsBack(() => changing > 0);
+
 export async function request<T>(method: Method, path: string, options: Options = {}): Promise<T> {
+  if (method === "GET") return ask<T>(method, path, options);
+  changing += 1;
+  try {
+    return await ask<T>(method, path, options);
+  } finally {
+    changing -= 1;
+  }
+}
+
+async function ask<T>(method: Method, path: string, options: Options): Promise<T> {
   let said = await send(method, path, options);
   const { code = "" } = said.answer as Partial<Refusal>;
   const isHeldBack = said.status === 401 || (said.status === 403 && code === "show_face");

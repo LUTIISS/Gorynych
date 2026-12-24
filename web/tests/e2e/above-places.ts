@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { fromAbove, someDigest } from "../mock/from-above.ts";
+import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { addLine, block, linesOf, overview, seeOverview, wordsOf } from "./overview-steps.ts";
 import { expect } from "./setup.ts";
@@ -16,10 +17,14 @@ interface Place {
 }
 
 /** Words that a model may write and that a narrow panel has to bear. */
-const awkward = "одно_очень_длинное_имя_файла_которое_не_помещается_ни_в_какой_панели.tsx и `src/components/very/long/path/to/limits-tabs.tsx`";
+const awkward = () =>
+  word(
+    "одно_очень_длинное_имя_файла_которое_не_помещается_ни_в_какой_панели.tsx и `src/components/very/long/path/to/limits-tabs.tsx`",
+    "one_very_long_name_of_a_file_that_does_not_fit_into_any_panel_whatever_you_do.tsx and `src/components/very/long/path/to/limits-tabs.tsx`",
+  );
 
 /** Projects from above, the board and the limits over time, for the checks that go through all pages. */
-export const abovePlaces: Place[] = [
+export const abovePlaces = (): Place[] => [
   { name: "a chat without an overview yet", path: "/chat/safari", act: seeOverview },
   {
     name: "an overview beside a chat",
@@ -27,7 +32,7 @@ export const abovePlaces: Place[] = [
     before: fromAbove,
     act: async (page) => {
       await seeOverview(page);
-      await block(page, "План").getByRole("button", { name: /^Сделано/ }).click();
+      await block(page, "План").getByRole("button", { name: word(/^Сделано/, /steps? done$/) }).click();
       await wordsOf(linesOf(page, "Что дальше").nth(1)).click();
     },
   },
@@ -35,14 +40,14 @@ export const abovePlaces: Place[] = [
     name: "an overview in trouble",
     path: "/chat/safari",
     before(core) {
-      core.above.put("gorynych", { problem: `Модель ответила не тем, что нужно: ${awkward}` });
+      core.above.put("gorynych", { problem: `${word("Модель ответила не тем, что нужно", "The model answered with something else")}: ${awkward()}` });
     },
     act: async (page, core) => {
       await seeOverview(page);
-      core.failures.push({ request: "PATCH /api/projects/gorynych/digest", how: "refuse", problem: "Нет места на диске" });
-      await addLine(page, "Не забыть", awkward);
+      core.failures.push({ request: "PATCH /api/projects/gorynych/digest", how: "refuse", problem: word("Нет места на диске", "The disk is full") });
+      await addLine(page, "Не забыть", awkward());
       await expect(linesOf(page, "Не забыть").last().getByRole("alert")).toBeVisible();
-      core.above.put("gorynych", { ...someDigest(), lately: [{ text: awkward, chat: "order" }], problem: undefined });
+      core.above.put("gorynych", { ...someDigest(), lately: [{ text: awkward(), chat: "order" }], problem: undefined });
     },
   },
   {
@@ -51,7 +56,7 @@ export const abovePlaces: Place[] = [
     part: "[data-radix-popper-content-wrapper]",
     act: async (page) => {
       await seeOverview(page);
-      await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
+      await overview(page).getByRole("button", { name: word("Настроить сводку", "Set up the overview") }).click();
     },
   },
   { name: "an overview in a window of its own", path: "/o/gorynych" },
@@ -59,7 +64,7 @@ export const abovePlaces: Place[] = [
   {
     name: "a new working copy",
     path: "/project/gorynych",
-    act: (page) => page.getByRole("button", { name: "Новая копия" }).click(),
+    act: (page) => page.getByRole("button", { name: word("Новая копия", "New copy") }).click(),
   },
   { name: "the page of a project without anything", path: "/project/studio-site" },
   { name: "a new chat in one of the working copies", path: "/new?project=gorynych" },

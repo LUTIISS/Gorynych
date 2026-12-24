@@ -26,7 +26,7 @@ export function Editor({ opened, place }: EditorProps) {
   const edit = (change: (text: string) => string) => desk.edit(key, opened, change);
   const words = text.library;
   return (
-    <div className="flex flex-col gap-4">
+    <div data-kept className="flex flex-col gap-4">
       {/* A command is called by the name of its file */}
       {opened.skill.command ? null : (
         <Field

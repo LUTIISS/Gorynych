@@ -1,6 +1,7 @@
+import { locale } from "@/lib/language";
 import { text } from "@/text";
 
-const digits = new Intl.NumberFormat("ru", { maximumFractionDigits: 1 });
+const digits = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 
 /** "340 КБ", "1,2 МБ". A thousand to a step, as the Finder counts. */
 export function sizeText(bytes: number): string {

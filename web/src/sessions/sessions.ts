@@ -1,5 +1,6 @@
 import type { Account, Project, Provider, Session } from "@/api/types";
 import type { Filters } from "@/lib/chats";
+import { locale } from "@/lib/language";
 import { shortPath } from "@/lib/path";
 import { isSameDay } from "@/lib/time";
 import { matches } from "@/lib/words";
@@ -9,7 +10,7 @@ import { text } from "@/text";
 export const keyOf = ({ accountId, id }: Pick<Session, "accountId" | "id">) => `${accountId} ${id}`;
 
 const newestFirst = (a: Session, b: Session) => b.at.localeCompare(a.at);
-const byTitle = (a: Session, b: Session) => a.title.localeCompare(b.title, "ru") || a.id.localeCompare(b.id);
+const byTitle = (a: Session, b: Session) => a.title.localeCompare(b.title, locale) || a.id.localeCompare(b.id);
 
 /**
  * Those at work first, by name, then those that wait, the freshest first. At work the time changes with every word, and a

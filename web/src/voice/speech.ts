@@ -1,9 +1,11 @@
 import { getReadyToHear, hear } from "@/api/calls";
 import { guessDeviceName } from "@/lib/device";
 import { TOUCH } from "@/lib/hooks";
+import { language } from "@/lib/language";
 import { data } from "@/state/data";
 import { keepDraft, readDraft } from "@/state/drafts";
-import { editNewChat, newChatDraft } from "@/state/new-chat";
+import { holdsBack } from "@/state/luggage";
+import { editNewChat, NEW, newChatDraft } from "@/state/new-chat";
 import { oneOf, setting, words as written } from "@/state/settings";
 import { createStore } from "@/state/store";
 import { text } from "@/text";
@@ -12,13 +14,13 @@ import { reasonOf } from "./reason";
 import { canRecord, record } from "./recorder";
 import { namesToHear, withWords } from "./words";
 
-/** The place of the form of a new chat. Every other place is the id of a chat. */
-export const NEW = "new";
-
 export const languages = ["ru", "en", "auto"] as const;
+/** Whoever reads English may well speak something else. Until they say what it is, the model finds out. */
+export const readLanguage = oneOf(languages, language === "ru" ? "ru" : "auto");
 
 /** A field for messages, as the voice sees it. */
 export interface Composer {
+  /** The id of the chat, or `NEW`. */
   place: string;
   /** Names that are likely to be said here. */
   names(): string[];
@@ -40,6 +42,7 @@ export const offer = createStore(false);
 let composer: Composer | undefined;
 const names = new Map<string, string[]>();
 const dictations = new Map<string, Dictation>();
+holdsBack(() => [...dictations.values()].some((dictation) => dictation.isHolding()));
 
 /** Every place has its own: while one chat waits for its words, one may speak in another. */
 export function dictationOf(place: string): Dictation {
@@ -53,9 +56,9 @@ export function dictationOf(place: string): Dictation {
       return record(listener, calledOff);
     },
     async hear(recorded, calledOff) {
-      const language = setting("voiceLanguage", oneOf(languages, "ru"));
+      const spoken = setting("voiceLanguage", readLanguage);
       const said = namesToHear(setting("voiceWords", written()), names.get(place) ?? []);
-      return (await hear(recorded, language, said, calledOff)).text;
+      return (await hear(recorded, spoken, said, calledOff)).text;
     },
     write: (words) => deliver(place, words),
     reason: (error) =>

@@ -13,7 +13,7 @@ interface Page {
 }
 
 /** The file as a browser would run it, with a browser that only pretends. Nothing is shown and nothing is fetched. */
-function start() {
+function start(language = "ru-RU") {
   const listeners = new Map<string, (event: unknown) => void>();
   const stores = new Map<string, Map<string, Response>>();
   /** What the Mac serves. Missing is a Mac that does not answer. */
@@ -49,7 +49,7 @@ function start() {
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn(), matchAll: async () => pages, openWindow: vi.fn() },
     registration: { showNotification: vi.fn(async (_title: string, _options: Record<string, unknown>) => {}) },
-    navigator: { setAppBadge: vi.fn(async (_count: number) => {}) },
+    navigator: { language, setAppBadge: vi.fn(async (_count: number) => {}) },
   };
   new Function("self", "caches", "fetch", source)(self, caches, fetch);
 
@@ -104,6 +104,26 @@ describe("a push", () => {
       const { push, shown } = start();
       await push(said);
       expect(shown()).toEqual([["Горыныч", expect.objectContaining({ body: "Есть новое", renotify: false })]]);
+    }
+  });
+
+  it("speaks the language of the Mac, and without a word from it that of the page that is kept", async () => {
+    const last = ({ shown }: ReturnType<typeof start>) => {
+      const [title, { body, lang }] = shown().at(-1)!;
+      return [title, body, lang];
+    };
+    const one = start();
+    await one.push(JSON.stringify({ notification: { title: "Order of limits", body: "Codex is asking", lang: "en" } }));
+    expect(last(one)).toEqual(["Order of limits", "Codex is asking", "en"]);
+    one.files.set("/", '<!doctype html><html data-theme="dark" lang="en"><title>Gorynych</title>');
+    await one.send("install");
+    await one.push("");
+    expect(last(one)).toEqual(["Gorynych", "Something is new", "en"]);
+    // Before a page is kept it is the language of the device, and English where the app does not have that one.
+    for (const [language, words] of [["ru-RU", "Есть новое"], ["en-GB", "Something is new"], ["de-DE", "Something is new"]] as const) {
+      const fresh = start(language);
+      await fresh.push("{");
+      expect(last(fresh)[1]).toBe(words);
     }
   });
 

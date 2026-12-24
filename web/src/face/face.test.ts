@@ -74,7 +74,10 @@ describe("why it came to nothing", () => {
     const forgotten = new Problem("forgotten_key", "Этот ключ больше не подходит. Подключи устройство новой ссылкой");
     expect(whyNot(forgotten, 0, "iphone")).toBe(forgotten.message);
     expect(isForgotten(forgotten)).toBe(true);
-    const inner = new Problem("refused", "the signature does not match");
+    // In English both look alike, so it is told by the code.
+    const old = new Problem("refused", "That check has expired. Try again");
+    expect(whyNot(old, 0, "iphone")).toBe(old.message);
+    const inner = new Problem("bad_key", "the signature does not match");
     expect(whyNot(inner, 0, "iphone")).toBe(words.refused);
     expect(isForgotten(inner)).toBe(false);
   });

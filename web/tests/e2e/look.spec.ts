@@ -26,14 +26,14 @@ test("the page has the chosen look from the first frame, and changes with it on 
 
   // Somebody changes it on the phone.
   core.state.settings = { palette: "night", text: "large" };
-  core.push({ type: "settings", settings: core.state.settings });
+  core.push({ type: "settings", settings: core.state.settings, language: "ru" });
   await expect.poll(() => ground(page)).toBe(grounds.night[0]);
   await expect(html(page)).toHaveAttribute("data-text", "large");
   await expect(html(page)).not.toHaveAttribute("data-theme");
   await expect(page.locator("meta[name=theme-color]").first()).toHaveAttribute("content", grounds.night[0]);
 
   // Nothing that makes sense is stored, so it is the usual one.
-  core.push({ type: "settings", settings: { palette: "ultraviolet", theme: 5 } });
+  core.push({ type: "settings", settings: { palette: "ultraviolet", theme: 5 }, language: "ru" });
   await expect.poll(() => ground(page)).toBe(grounds.graphite[0]);
   await page.emulateMedia({ colorScheme: "dark" });
   await expect.poll(() => ground(page)).toBe(grounds.graphite[1]);

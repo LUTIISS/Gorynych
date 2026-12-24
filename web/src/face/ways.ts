@@ -5,12 +5,13 @@ import type { Way } from "@/face/asker";
 import { forgetKey, makeKey, signWithKey } from "@/face/keys";
 import { isForgotten } from "@/face/reason";
 import { becomesApp, guessDeviceName, isInstalled } from "@/lib/device";
+import { locale } from "@/lib/language";
 import { comeInWith, tryNow } from "@/state/session";
 import { welcome } from "@/state/welcome";
 import { text } from "@/text";
 
 /** The person sees it when the system offers the key, maybe next to one from before. */
-const nameOfKey = () => text.face.keyName(guessDeviceName(navigator), new Date().toLocaleDateString("ru"));
+const nameOfKey = () => text.face.keyName(guessDeviceName(navigator), new Date().toLocaleDateString(locale));
 
 /** The page on the Home Screen has a cookie of its own, so for the Mac it is one more device. */
 const nameOfDevice = () => {

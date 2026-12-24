@@ -1,5 +1,6 @@
 import type { Account, Chat, ChatEvent, EventBody, FolderList, LimitWindow, Member, Project } from "../../src/api/types.ts";
 import { device, type MockCore } from "./core.ts";
+import { action, word } from "./language.ts";
 import { deeper } from "./folders.ts";
 
 const MINUTE = 60_000;
@@ -11,13 +12,13 @@ export const earlier = (ms: number) => later(-ms);
 
 const five = (used: number, resetsIn: number): LimitWindow => ({
   key: "five_hour",
-  label: "5 часов",
+  label: word("5 часов", "5 hours"),
   used,
   resetsAt: later(resetsIn),
 });
 const week = (used: number, resetsIn: number): LimitWindow => ({
   key: "seven_day",
-  label: "Неделя",
+  label: word("Неделя", "Week"),
   used,
   resetsAt: later(resetsIn),
 });
@@ -25,7 +26,7 @@ const week = (used: number, resetsIn: number): LimitWindow => ({
 export function account(id: string, more: Partial<Account> = {}): Account {
   const [provider, name] = id.split("/") as [Account["provider"], string];
   const own = name === "own";
-  return { id, rev: 1, provider, name: own ? "Основная" : name, own, status: "ready", limits: [], models: [], ...more };
+  return { id, rev: 1, provider, name: own ? word("Основная", "Main") : name, own, status: "ready", limits: [], models: [], ...more };
 }
 
 export const claudeOwn = () =>
@@ -36,15 +37,15 @@ export const claudeOwn = () =>
     limitsCheckedAt: earlier(4 * MINUTE),
     signInEnds: later(24 * DAY),
     models: [
-      { id: "default", name: "Default (recommended)", hint: "Opus 5, а под нагрузкой Sonnet 5" },
-      { id: "opus", name: "Opus 5", hint: "Для сложных задач" },
-      { id: "sonnet", name: "Sonnet 5", hint: "Для обычной работы" },
-      { id: "haiku", name: "Haiku 5", hint: "Самая быстрая" },
+      { id: "default", name: "Default (recommended)", hint: word("Opus 5, а под нагрузкой Sonnet 5", "Opus 5, or Sonnet 5 under load") },
+      { id: "opus", name: "Opus 5", hint: word("Для сложных задач", "For complex work") },
+      { id: "sonnet", name: "Sonnet 5", hint: word("Для обычной работы", "For everyday work") },
+      { id: "haiku", name: "Haiku 5", hint: word("Самая быстрая", "The fastest") },
     ],
   });
 
 export const claudeWork = () =>
-  account("claude/Работа", {
+  account(word("claude/Работа", "claude/Work"), {
     email: "work@example.com",
     plan: "Max 5x",
     limits: [five(93, 48 * MINUTE), week(81, 5 * DAY)],
@@ -59,7 +60,7 @@ export const codexOwn = () =>
     plan: "Plus",
     limits: [five(18, 4 * HOUR + 2 * MINUTE), week(34, 6 * DAY)],
     limitsCheckedAt: earlier(2 * MINUTE),
-    models: [{ id: "gpt-6", name: "GPT-6 Codex", hint: "По умолчанию в Codex" }],
+    models: [{ id: "gpt-6", name: "GPT-6 Codex", hint: word("По умолчанию в Codex", "The default in Codex") }],
   });
 
 export const antigravityOwn = () =>
@@ -129,7 +130,7 @@ export class Scribe {
   }
 
   tool(by: Member, name: string, title: string, detail?: string, failed = false): this {
-    return this.add(by.chatId, { kind: "tool", id: `t${this.events.length}`, name, title, detail, failed }, by.id);
+    return this.add(by.chatId, { kind: "tool", id: `t${this.events.length}`, name: action(name), title, detail, failed }, by.id);
   }
 
   end(by: Member, status: "done" | "stopped" | "failed" = "done", problem?: string): this {
@@ -137,7 +138,9 @@ export class Scribe {
   }
 }
 
-const reasonOfClaude = `Подложка тянется, потому что \`motion.div\` с \`layoutId\` измеряет себя **до** того, как Safari закончит прокрутку. Она получает высоту всей страницы и остаётся с ней.
+const reasonOfClaude = () =>
+  word(
+    `Подложка тянется, потому что \`motion.div\` с \`layoutId\` измеряет себя **до** того, как Safari закончит прокрутку. Она получает высоту всей страницы и остаётся с ней.
 
 Проще всего не измерять вообще. Подложку держит сама вкладка, а выбранную отличает атрибут:
 
@@ -155,15 +158,45 @@ const reasonOfClaude = `Подложка тянется, потому что \`m
 | Анимация | 220 мс, измеряет размер | 120 мс, только цвет |
 | Safari 26 | растягивается | на месте |
 
-Проверил в Safari на iPad: при прокрутке и повороте экрана подложка стоит на месте.`;
+Проверил в Safari на iPad: при прокрутке и повороте экрана подложка стоит на месте.`,
+    `The highlight stretches because a \`motion.div\` with a \`layoutId\` measures itself **before** Safari has finished scrolling. It gets the height of the whole page and keeps it.
 
-const reasonOfCodex = `Нашёл то же место, но чинил бы иначе: анимация между вкладками полезна, её жалко терять.
+The simplest way is not to measure at all. The tab itself carries the highlight, and an attribute tells which one is selected:
+
+\`\`\`tsx
+<button role="tab" aria-selected={selected} className="tab">
+  {label}
+</button>
+\`\`\`
+
+What changes:
+
+| Where | Before | After |
+| --- | --- | --- |
+| Highlight | a separate layer over the page | the tab’s own background |
+| Animation | 220 ms, measures the size | 120 ms, only the color |
+| Safari 26 | stretches | stays in place |
+
+I checked it in Safari on an iPad: the highlight stays in place while the page scrolls and when the screen rotates.`,
+  );
+
+const reasonOfCodex = () =>
+  word(
+    `Нашёл то же место, но чинил бы иначе: анимация между вкладками полезна, её жалко терять.
 
 1. Поставить \`position: relative\` на список вкладок, а не на страницу.
 2. Считать размер в \`ResizeObserver\`, а не один раз при открытии.
 3. На время прокрутки анимацию выключать.
 
-Код в \`src/limits-tabs.tsx\`, строки 40–68. Правка на 12 строк, тест добавил.`;
+Код в \`src/limits-tabs.tsx\`, строки 40–68. Правка на 12 строк, тест добавил.`,
+    `I found the same spot, but I would fix it differently: the animation between the tabs is useful, and it would be a shame to lose it.
+
+1. Put \`position: relative\` on the tab list, not on the page.
+2. Measure with a \`ResizeObserver\`, not just once when the page opens.
+3. Turn the animation off while the page scrolls.
+
+The code is in \`src/limits-tabs.tsx\`, lines 40–68. It is a 12-line change, and I added a test.`,
+  );
 
 export const bigDiff = `--- a/src/limits-tabs.tsx
 +++ b/src/limits-tabs.tsx
@@ -177,7 +210,10 @@ export const bigDiff = `--- a/src/limits-tabs.tsx
 
 /** More projects than fit at a glance, all without chats. */
 export const manyProjects = (): Project[] =>
-  ["Аптека", "Блог", "Ёлка", "Календарь", "Музей", "Рецепты"].map((name) => ({
+  word(
+    ["Аптека", "Блог", "Ёлка", "Календарь", "Музей", "Рецепты"],
+    ["Blog", "Calendar", "Holidays", "Museum", "Pharmacy", "Recipes"],
+  ).map((name) => ({
     id: name,
     name,
     path: `/Users/me/Projects/${name}`,
@@ -188,25 +224,25 @@ export function busy(core: MockCore) {
   const [claude, , codex, , antigravity] = core.state.accounts as [Account, Account, Account, Account, Account];
   core.state.projects.push(...manyProjects());
   const titles = [
-    "Кнопка «Назад» теряет фильтры",
-    "Перевести письма о входе",
-    "Почему сборка идёт 4 минуты",
-    "Тёмная тема в письмах",
-    "Черновик релиза 0.2",
-    "Разобрать отзывы за неделю",
-    "Ширина колонок в таблице",
-    "Права на папку загрузок",
-    "Обновить зависимости",
-    "Мелкие правки по макету",
-    "Проверить доступность формы",
-    "Сравнить два варианта шапки",
-    "Ночной прогон тестов",
-    "Список идей для блога",
+    word("Кнопка «Назад» теряет фильтры", "The Back button loses the filters"),
+    word("Перевести письма о входе", "Translate the sign-in emails"),
+    word("Почему сборка идёт 4 минуты", "Why the build takes 4 minutes"),
+    word("Тёмная тема в письмах", "Dark theme for emails"),
+    word("Черновик релиза 0.2", "Draft of release 0.2"),
+    word("Разобрать отзывы за неделю", "Go through this week’s feedback"),
+    word("Ширина колонок в таблице", "Column widths in the table"),
+    word("Права на папку загрузок", "Upload folder permissions"),
+    word("Обновить зависимости", "Update the dependencies"),
+    word("Мелкие правки по макету", "Small fixes from the mockup"),
+    word("Проверить доступность формы", "Check the form for accessibility"),
+    word("Сравнить два варианта шапки", "Compare two versions of the header"),
+    word("Ночной прогон тестов", "Nightly test run"),
+    word("Список идей для блога", "Blog post ideas"),
   ];
   const crews = [[claude, codex], [codex], [claude, codex, antigravity]];
   titles.forEach((title, place) => {
     const one = chat(`more-${place}`, title, crews[place % crews.length]!, {
-      projectId: place < 9 ? "gorynych" : place < 12 ? "Блог" : "Музей",
+      projectId: place < 9 ? "gorynych" : place < 12 ? word("Блог", "Blog") : word("Музей", "Museum"),
       updatedAt: earlier((place + 1) * 47 * MINUTE),
       unread: place === 8 || place === 10,
       outcome: place === 10 ? "failed" : "done",
@@ -214,7 +250,7 @@ export function busy(core: MockCore) {
     if (place === 1 || place === 2) for (const member of one.members) member.state = "working";
     core.state.chats.push(one);
   });
-  core.state.settings = { ...core.state.settings, pinned: ["studio-site"], folded: ["Блог", "video-editor"] };
+  core.state.settings = { ...core.state.settings, pinned: ["studio-site"], folded: [word("Блог", "Blog"), "video-editor"] };
 }
 
 /**
@@ -223,7 +259,7 @@ export function busy(core: MockCore) {
  */
 export function crew(core: MockCore, goesOn = false): Chat {
   const [claude, , codex] = core.state.accounts as [Account, Account, Account];
-  const one = chat("crew", "Экспорт отчёта в PDF", [claude, codex], { updatedAt: earlier(MINUTE) });
+  const one = chat("crew", word("Экспорт отчёта в PDF", "Export the report to PDF"), [claude, codex], { updatedAt: earlier(MINUTE) });
   const [author, checker] = one.members as [Member, Member];
   Object.assign(author, { role: "maker", mode: "auto" });
   Object.assign(checker, { role: "checker", mode: "auto" });
@@ -239,33 +275,33 @@ export function crew(core: MockCore, goesOn = false): Chat {
   });
   const scribe = new Scribe(Date.now() - 12 * MINUTE);
   scribe
-    .ask(one, "Сделай экспорт отчёта в PDF: одна страница, шрифт как на сайте.", [author])
+    .ask(one, word("Сделай экспорт отчёта в PDF: одна страница, шрифт как на сайте.", "Export the report to PDF: one page, with the site’s font."), [author])
     .tool(author, "Правка", "src/report/export.ts", bigDiff)
     .tool(author, "Команда", "pnpm test report", "6 passed (6)")
-    .answer(author, "Готово: кнопка «Скачать PDF» собирает страницу и сохраняет файл.")
+    .answer(author, word("Готово: кнопка «Скачать PDF» собирает страницу и сохраняет файл.", "Done: the button “Download PDF” puts the page together and saves the file."))
     .end(author)
     .add(one.id, relay("check", 1), author.id)
     .tool(checker, "Команда", "git diff")
     .tool(checker, "Команда", "pnpm test report", "6 passed (6)")
-    .answer(checker, "Смотрю изменения и запускаю сам экспорт.")
+    .answer(checker, word("Смотрю изменения и запускаю сам экспорт.", "Looking at the changes and running the export itself."))
     .answer(
       checker,
-      "Доработать\n\n1. Длинная таблица обрезается: `src/report/export.ts:88`, вторая страница не создаётся.\n2. Шрифт не встроен, на другом Mac кириллица станет квадратами.",
+      word("Доработать\n\n1. Длинная таблица обрезается: `src/report/export.ts:88`, вторая страница не создаётся.\n2. Шрифт не встроен, на другом Mac кириллица станет квадратами.", "Changes requested\n\n1. A long table is cut off: `src/report/export.ts:88`, there is no second page.\n2. The font is not embedded, and on another Mac the letters turn into boxes."),
     )
     .end(checker)
     .add(one.id, relay("fix", 1), checker.id)
     .tool(author, "Правка", "src/report/export.ts", bigDiff)
-    .answer(author, "Исправил оба: таблица переходит на следующую страницу, шрифт встроен в файл.")
+    .answer(author, word("Исправил оба: таблица переходит на следующую страницу, шрифт встроен в файл.", "Fixed both: the table continues on the next page, and the font is embedded in the file."))
     .end(author)
     .add(one.id, relay("check", 2), author.id)
     .tool(checker, "Команда", "pnpm test report", "8 passed (8)")
-    .answer(checker, "Принято\n\nТаблица на 200 строк занимает пять страниц, шрифт внутри файла.")
+    .answer(checker, word("Принято\n\nТаблица на 200 строк занимает пять страниц, шрифт внутри файла.", "Approved\n\nA 200-row table takes five pages, and the font is in the file."))
     .end(checker);
   const last = core.lastSeq;
   core.events.push(...scribe.events.map((event) => ({ ...event, seq: event.seq + last })));
   one.outcome = "done";
   core.state.chats.push(one);
-  if (goesOn) core.sayTo(one.id, "Добавь номера страниц.", [author.id]);
+  if (goesOn) core.sayTo(one.id, word("Добавь номера страниц.", "Add page numbers."), [author.id]);
   return one;
 }
 
@@ -276,7 +312,7 @@ export function onSchedule(core: MockCore) {
     {
       id: "tests",
       chatId: "safari",
-      text: "Прогони тесты и скажи, что упало",
+      text: word("Прогони тесты и скажи, что упало", "Run the tests and tell me what failed"),
       to: first("safari"),
       rule: { kind: "at", time: "09:30", days: [1, 2, 3, 4, 5] },
       on: true,
@@ -285,7 +321,7 @@ export function onSchedule(core: MockCore) {
     {
       id: "upload",
       chatId: "video",
-      text: "Проверь, закончилась ли обработка",
+      text: word("Проверь, закончилась ли обработка", "Check whether the processing has finished"),
       to: first("video"),
       rule: { kind: "every", minutes: 180 },
       on: false,
@@ -293,7 +329,7 @@ export function onSchedule(core: MockCore) {
     {
       id: "board",
       chatId: "old",
-      text: "Собери список задач",
+      text: word("Собери список задач", "Put together a list of tasks"),
       to: first("old"),
       rule: { kind: "at", time: "18:00", days: [5] },
       on: true,
@@ -308,31 +344,31 @@ export function world() {
   const work = claudeWork();
   const codex = codexOwn();
   const antigravity = antigravityOwn();
-  const second = account("codex/Вторая", { status: "signed_out" });
+  const second = account(word("codex/Вторая", "codex/Second"), { status: "signed_out" });
 
-  const safari = chat("safari", "Подложка вкладки растягивается в Safari", [claude, codex], {
+  const safari = chat("safari", word("Подложка вкладки растягивается в Safari", "Tab highlight stretches in Safari"), [claude, codex], {
     updatedAt: earlier(6 * MINUTE),
     outcome: "done",
   });
-  const order = chat("order", "Порядок лимитов в боковой панели", [claude, codex], { updatedAt: earlier(2 * MINUTE) });
-  const video = chat("video", "Загрузка видео обрывается на 90%", [work], {
+  const order = chat("order", word("Порядок лимитов в боковой панели", "Order of limits in the sidebar"), [claude, codex], { updatedAt: earlier(2 * MINUTE) });
+  const video = chat("video", word("Загрузка видео обрывается на 90%", "Video uploads stop at 90%"), [work], {
     projectId: "video-editor",
     updatedAt: earlier(9 * MINUTE),
   });
-  const toast = chat("toast", "Уведомление после копирования ссылки", [codex, antigravity], {
+  const toast = chat("toast", word("Уведомление после копирования ссылки", "Notice after copying a link"), [codex, antigravity], {
     projectId: "video-editor",
     updatedAt: earlier(3 * HOUR),
     unread: true,
     outcome: "failed",
   });
-  const cases = chat("cases", "Тексты для трёх кейсов на сайт", [claude, work, antigravity], {
+  const cases = chat("cases", word("Тексты для трёх кейсов на сайт", "Texts for three case studies"), [claude, work, antigravity], {
     projectId: "studio-site",
     updatedAt: earlier(26 * HOUR),
     unread: true,
     outcome: "done",
   });
-  const old = chat("old", "Перенос со старого оркестратора", [claude], { archived: true, updatedAt: earlier(9 * DAY) });
-  const thrown = chat("thrown", "Черновик письма для студии", [codex], {
+  const old = chat("old", word("Перенос со старого оркестратора", "Moving over from the old orchestrator"), [claude], { archived: true, updatedAt: earlier(9 * DAY) });
+  const thrown = chat("thrown", word("Черновик письма для студии", "Draft email to the studio"), [codex], {
     projectId: "studio-site",
     updatedAt: earlier(6 * DAY),
     deletedAt: earlier(3 * DAY - HOUR),
@@ -341,7 +377,7 @@ export function world() {
   const scribe = new Scribe();
   const [a, b] = safari.members as [Member, Member];
   scribe
-    .ask(safari, "Посмотри на снимок в docs/old-orchestrator.webp: подложка выбранной вкладки растянута на всю страницу. Почему так и как чинить?")
+    .ask(safari, word("Посмотри на снимок в docs/old-orchestrator.webp: подложка выбранной вкладки растянута на всю страницу. Почему так и как чинить?", "Look at the screenshot in docs/old-orchestrator.webp: the highlight of the selected tab stretches over the whole page. Why does that happen, and how do we fix it?"))
     .tool(a, "Чтение", "docs/old-orchestrator.webp")
     .tool(b, "Поиск", "layoutId", "src/limits-tabs.tsx:44\nsrc/limits-tabs.tsx:61")
     .tool(a, "Поиск", "layoutId", "src/limits-tabs.tsx:44\nsrc/limits-tabs.tsx:61")
@@ -350,57 +386,57 @@ export function world() {
     .tool(a, "Правка", "src/limits-tabs.tsx", bigDiff)
     .tool(a, "Команда", "pnpm test limits", "3 passed (3)")
     .tool(b, "Правка", "src/limits-tabs.tsx", bigDiff)
-    .answer(b, reasonOfCodex)
+    .answer(b, reasonOfCodex())
     .end(b)
-    .answer(a, reasonOfClaude)
+    .answer(a, reasonOfClaude())
     .end(a)
-    .ask(safari, "Берём вариант Claude. Codex, проверь, что в тёмной теме подложка не теряется на фоне.", [b])
+    .ask(safari, word("Берём вариант Claude. Codex, проверь, что в тёмной теме подложка не теряется на фоне.", "Let’s go with Claude’s version. Codex, check that the highlight does not get lost in the dark theme."), [b])
     .tool(b, "Команда", "pnpm exec playwright test tabs --project=webkit", "Error: browser is not installed", true)
     .tool(b, "Команда", "pnpm exec playwright install webkit", "WebKit 26.0 downloaded")
     .tool(b, "Команда", "pnpm exec playwright test tabs --project=webkit", "4 passed (11s)")
     .answer(
       b,
-      "Не теряется. В тёмной теме подложка `#2a2725` на фоне `#1c1a19`, разница видна, текст вкладки читается с контрастом 13,3 к 1.\n\nСнимки обеих тем лежат в `shots/tabs`.",
+      word("Не теряется. В тёмной теме подложка `#2a2725` на фоне `#1c1a19`, разница видна, текст вкладки читается с контрастом 13,3 к 1.\n\nСнимки обеих тем лежат в `shots/tabs`.", "It does not. In the dark theme the highlight is `#2a2725` on `#1c1a19`, the difference is visible, and the tab text has a contrast of 13.3 to 1.\n\nScreenshots of both themes are in `shots/tabs`."),
     )
     .end(b);
 
   const [c, d] = order.members as [Member, Member];
   scribe
-    .ask(order, "Пусть первым всегда стоит самый заполненный аккаунт.")
-    .answer(c, "Готово: порядок считает `byFullness`, при равных числах аккаунты не прыгают.")
+    .ask(order, word("Пусть первым всегда стоит самый заполненный аккаунт.", "Always put the fullest account first."))
+    .answer(c, word("Готово: порядок считает `byFullness`, при равных числах аккаунты не прыгают.", "Done: `byFullness` sets the order, and accounts with equal numbers do not jump around."))
     .end(c)
-    .answer(d, "Чтобы проверить порядок на живых данных, нужен запуск сервера.")
+    .answer(d, word("Чтобы проверить порядок на живых данных, нужен запуск сервера.", "To check the order with live data, I need to start the server."))
     .add(
       order.id,
-      { kind: "ask", id: `${d.id}:1`, tool: "Команда", title: "pnpm dev --port 5290", detail: "pnpm dev --port 5290" },
+      { kind: "ask", id: `${d.id}:1`, tool: action("Команда"), title: "pnpm dev --port 5290", detail: "pnpm dev --port 5290" },
       d.id,
     );
   d.state = "waiting";
 
   const [e] = video.members as [Member];
   scribe
-    .ask(video, "Загрузка видео больше 200 МБ обрывается на 90%. Найди причину.")
+    .ask(video, word("Загрузка видео больше 200 МБ обрывается на 90%. Найди причину.", "Uploads of videos over 200 MB stop at 90%. Find out why."))
     .tool(e, "Поиск", "uploadVideo")
     .tool(e, "Чтение", "apps/next/lib/upload.ts")
-    .answer(e, "Обрыв не случайный: ровно через 60 секунд прокси закрывает соединение. Смотрю, где задан этот срок.");
+    .answer(e, word("Обрыв не случайный: ровно через 60 секунд прокси закрывает соединение. Смотрю, где задан этот срок.", "It is no coincidence: the proxy closes the connection after exactly 60 seconds. Looking for where that limit is set."));
   e.state = "working";
 
   const [f, g] = toast.members as [Member, Member];
   scribe
-    .ask(toast, "После копирования ссылки покажи короткое уведомление.")
-    .answer(f, "Сделал: появляется на две секунды, озвучивается программой экранного доступа.")
+    .ask(toast, word("После копирования ссылки покажи короткое уведомление.", "Show a short notice after a link is copied."))
+    .answer(f, word("Сделал: появляется на две секунды, озвучивается программой экранного доступа.", "Done: it shows for two seconds, and screen readers read it aloud."))
     .end(f)
-    .end(g, "failed", "Лимит на 5 часов закончился, сброс через 3 ч");
+    .end(g, "failed", word("Лимит на 5 часов закончился, сброс через 3 ч", "The 5-hour limit is used up, it resets in 3 h"));
 
   const [h] = cases.members as [Member];
-  scribe.ask(cases, "Напиши по абзацу на каждый кейс.").answer(h, "Черновики в `content/cases`.").end(h);
-  for (const one of cases.members.slice(1)) scribe.answer(one, "Мой вариант рядом, в том же файле.").end(one);
+  scribe.ask(cases, word("Напиши по абзацу на каждый кейс.", "Write a paragraph about each case.")).answer(h, word("Черновики в `content/cases`.", "The drafts are in `content/cases`.")).end(h);
+  for (const one of cases.members.slice(1)) scribe.answer(one, word("Мой вариант рядом, в том же файле.", "My version is next to it, in the same file.")).end(one);
 
   scribe
-    .ask(old, "Перенеси список задач со старой доски.")
-    .answer(old.members[0]!, "Перенёс 14 задач. Доска больше не нужна.")
+    .ask(old, word("Перенеси список задач со старой доски.", "Move the list of tasks over from the old board."))
+    .answer(old.members[0]!, word("Перенёс 14 задач. Доска больше не нужна.", "Moved 14 tasks. The board is no longer needed."))
     .end(old.members[0]!);
-  scribe.ask(thrown, "Набросай письмо: сроки сдвинулись на неделю.").end(thrown.members[0]!);
+  scribe.ask(thrown, word("Набросай письмо: сроки сдвинулись на неделю.", "Draft an email: the schedule has slipped by a week.")).end(thrown.members[0]!);
 
   return {
     accounts: [claude, work, codex, second, antigravity],
@@ -411,15 +447,15 @@ export function world() {
       device("mac", "Mac", { createdAt: earlier(20 * DAY) }),
       device("iphone", "iPhone", { createdAt: earlier(19 * DAY), seenAt: earlier(7 * MINUTE) }),
       // A whole day, so that it is yesterday at any hour, also right after midnight.
-      device("ipad", "iPad на кухне", { createdAt: earlier(4 * DAY), seenAt: earlier(DAY) }),
+      device("ipad", word("iPad на кухне", "Kitchen iPad"), { createdAt: earlier(4 * DAY), seenAt: earlier(DAY) }),
     ],
-    folders,
+    folders: folders(),
   };
 }
 
 const home = "/Users/me";
 
-const homeFolder: FolderList = {
+const homeFolder = (): FolderList => ({
   path: home,
   home,
   folders: [
@@ -429,13 +465,13 @@ const homeFolder: FolderList = {
       git: false,
     })),
     // Drives of the Mac stand after the folders, under a name that is not the end of the path.
-    { name: "Диск HDD", path: "/Volumes/HDD", git: false },
+    { name: word("Диск HDD", "Drive HDD"), path: "/Volumes/HDD", git: false },
   ],
-};
+});
 
-export const folders: Record<string, FolderList> = {
-  home: homeFolder,
-  [home]: homeFolder,
+export const folders = (): Record<string, FolderList> => ({
+  home: homeFolder(),
+  [home]: homeFolder(),
   "/Volumes/HDD": {
     path: "/Volumes/HDD",
     home,
@@ -457,4 +493,4 @@ export const folders: Record<string, FolderList> = {
   },
   [`${home}/Projects/archive`]: { path: `${home}/Projects/archive`, home, parent: `${home}/Projects`, folders: [] },
   ...deeper,
-};
+});

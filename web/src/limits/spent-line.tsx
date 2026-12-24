@@ -1,6 +1,7 @@
 import { type PointerEvent, useMemo, useState } from "react";
 import type { LimitWindow } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { locale } from "@/lib/language";
 import { type Level, levelOf } from "@/lib/limits";
 import { clock } from "@/lib/time";
 import { text } from "@/text";
@@ -94,7 +95,7 @@ function Dot({ at, percent }: { at: string; percent: number }) {
 /** A hair through the nearest point, and what it says. */
 function Reading({ at, point: [moment, percent], isLate }: { at: string; point: Point; isLate: boolean }) {
   const date = new Date(moment * 1000);
-  const day = date.toLocaleDateString("ru", { weekday: "short", day: "numeric", month: "short" });
+  const day = date.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
   return (
     <>
       <span aria-hidden="true" style={{ left: at }} className="pointer-events-none absolute inset-y-0 w-px bg-ring" />
@@ -125,7 +126,7 @@ function Days({ range, days }: { range: Range; days: number }) {
     <figcaption aria-hidden="true" className="flex text-label text-muted-foreground">
       {marks.map(({ at, span }) => {
         const date = new Date(at * 1000);
-        const name = date.toLocaleDateString("ru", isWeek ? { weekday: "short" } : { day: "numeric", month: "short" });
+        const name = date.toLocaleDateString(locale, isWeek ? { weekday: "short" } : { day: "numeric", month: "short" });
         return (
           <span
             key={at}

@@ -1,5 +1,6 @@
 import type { Rule } from "@/api/types";
-import { clock, isSameDay } from "@/lib/time";
+import { locale } from "@/lib/language";
+import { clock, clockOf, isSameDay } from "@/lib/time";
 import { text } from "@/text";
 
 /** As the core takes them (crates/core/src/repeats.rs): from a time in five minutes to one in a month. */
@@ -29,7 +30,7 @@ export function ruleWords(rule: Rule): string {
         : days.length === 1
           ? words.onDay[days[0]! - 1]!
           : capital(days.map((day) => words.shortDays[day - 1]!).join(", "));
-  return `${on} ${words.at(rule.time)}`;
+  return `${on} ${words.at(clockOf(rule.time))}`;
 }
 
 /** The first moment after `now` that the rule names, or undefined when it names none. As `next` in the core. */
@@ -57,7 +58,7 @@ export function whenWords(at: number, now: number): string {
       ? words.tomorrow
       : at - now < 6 * DAY
         ? words.inDay[weekday(new Date(at)) - 1]!
-        : new Date(at).toLocaleDateString("ru", { day: "numeric", month: "long" });
+        : new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long" });
   return `${on} ${words.at(clock(at))}`;
 }
 

@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./setup.ts";
+import { messageBox } from "./steps.ts";
+import { finishButton, pretend, speak } from "./voice-steps.ts";
 
 const PAGE = "settings#voice";
 const voice = (page: Page) => page.getByRole("region", { name: "Голос", exact: true });
@@ -39,7 +41,7 @@ test("names are kept when the typing stops, and what the Mac has refused stays i
   // The same setting on another device.
   await names.blur();
   core.state.settings = { voiceWords: "Полина" };
-  core.push({ type: "settings", settings: core.state.settings });
+  core.push({ type: "settings", settings: core.state.settings, language: "ru" });
   await expect(names).toHaveValue("Полина");
 
   core.failures.push({ request: "PATCH /api/settings", how: "refuse", problem: "Хранилище занято." });
@@ -61,6 +63,26 @@ test("the model is fetched from the settings as well", async ({ page, core }) =>
   await expect(page.getByText("Скачано 60%")).toBeVisible();
   core.setVoice({ ready: true, fetched: undefined });
   await expect(page.getByText("Голосовой ввод готов, можно говорить.")).toBeVisible();
+});
+
+test.describe("in English", () => {
+  test.use({ language: "en" });
+
+  test("nobody has to say first which language they speak", async ({ page, core }) => {
+    const heard: (string | null)[] = [];
+    core.onVoice = ({ language }) => {
+      heard.push(language);
+      return "Yes.";
+    };
+    await page.goto(`${core.url}/${PAGE}`);
+    await expect(page.getByRole("combobox", { name: "The language you speak" })).toHaveText("Detect automatically");
+    await pretend(page);
+    await page.goto(`${core.url}/chat/safari`);
+    await speak(page);
+    await finishButton(page).click();
+    await expect(messageBox(page)).toHaveValue("Yes.");
+    expect(heard).toEqual(["auto"]);
+  });
 });
 
 for (const colorScheme of ["dark", "light"] as const) {

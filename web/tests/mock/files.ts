@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Attachment, Extent } from "../../src/api/types.ts";
+import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 
 const LARGEST = 30 * 1024 * 1024;
@@ -29,7 +30,7 @@ function media(bytes: Buffer): string | undefined {
 function plain(name: string): string {
   const safe = name.replace(/[\p{Cc}/\\:<>"]/gu, "-").trim().replace(/^\.+/, "");
   const [, body = safe, end = ""] = /^(.+)(\.[^.]{0,10})$/.exec(safe) ?? [];
-  return `${body.slice(0, 80) || "файл"}${end}`;
+  return `${body.slice(0, 80) || word("файл", "file")}${end}`;
 }
 
 /** Keeps files as crates/core/src/files.rs does, with the words of its refusals. */
@@ -38,7 +39,7 @@ export class Shelf {
 
   private at(id: string): Kept {
     const kept = this.kept.get(id);
-    if (!kept) throw new Refusal("Такого файла больше нет");
+    if (!kept) throw new Refusal(word("Такого файла больше нет", "This file is gone"));
     return kept;
   }
 
@@ -51,8 +52,8 @@ export class Shelf {
   }
 
   keep(name: string, bytes: Buffer, extent?: Extent): Attachment {
-    if (bytes.length === 0) throw new Refusal("Файл пустой");
-    if (bytes.length > LARGEST) throw new Refusal("Файл больше 30 МБ. Напиши путь к нему, если он лежит на этом Mac");
+    if (bytes.length === 0) throw new Refusal(word("Файл пустой", "The file is empty"));
+    if (bytes.length > LARGEST) throw new Refusal(word("Файл больше 30 МБ. Напиши путь к нему, если он лежит на этом Mac", "The file is larger than 30 MB. Write its path if it is on this Mac"));
     const fits = extent && Math.max(extent.width, extent.height) <= FITS_ACROSS && bytes.length <= FITS && media(bytes);
     const file: Attachment = { id: randomUUID(), name: plain(name), size: bytes.length, picture: fits ? extent : undefined };
     this.kept.set(file.id, { file, bytes });
@@ -61,22 +62,22 @@ export class Shelf {
 
   private copy(id: string, bytes: Buffer, extent: Extent | undefined): Attachment {
     const kept = this.at(id);
-    if (!media(bytes) || bytes.length > LARGEST_COPY || !extent) throw new Refusal("Это не картинка");
-    if (kept.chat) throw new Refusal("Этот файл уже отправлен");
+    if (!media(bytes) || bytes.length > LARGEST_COPY || !extent) throw new Refusal(word("Это не картинка", "That is not a picture"));
+    if (kept.chat) throw new Refusal(word("Этот файл уже отправлен", "This file has already been sent"));
     kept.copy = bytes;
     kept.file = { ...kept.file, picture: extent };
     return kept.file;
   }
 
   private drop(id: string): object {
-    if (this.kept.get(id)?.chat) throw new Refusal("Этот файл уже отправлен");
+    if (this.kept.get(id)?.chat) throw new Refusal(word("Этот файл уже отправлен", "This file has already been sent"));
     this.kept.delete(id);
     return {};
   }
 
   /** Before anything is made of a message. */
   look(ids: string[] = []) {
-    if (ids.length > MOST) throw new Refusal(`К сообщению можно приложить до ${MOST} файлов`);
+    if (ids.length > MOST) throw new Refusal(word(`К сообщению можно приложить до ${MOST} файлов`, `A message can have up to ${MOST} files`));
     ids.forEach((id) => this.at(id));
   }
 
@@ -85,7 +86,7 @@ export class Shelf {
     this.look(ids);
     const given = ids.map((id) => {
       const kept = this.at(id);
-      if (kept.chat && kept.chat !== chat) throw new Refusal("Этот файл уже в другом чате");
+      if (kept.chat && kept.chat !== chat) throw new Refusal(word("Этот файл уже в другом чате", "This file is already in another chat"));
       kept.chat = chat;
       return kept.file;
     });

@@ -29,6 +29,12 @@ describe("the line of a window", () => {
     expect(runsOf([at(0, 10), at(72, 12)], holdsFor(week))).toHaveLength(2);
   });
 
+  it("knows the length of a window by its name, in either language", () => {
+    const holds = (label: string) => holdsFor({ ...five, label }) / HOUR;
+    expect(["5 часов", "3 ч", "5 hours", "3 h"].map(holds)).toEqual([3, 3, 3, 3]);
+    expect(["Неделя", "Неделя, Opus", "30 дн", "Week", "Week, Sonnet", "30 d", "Limit"].map(holds)).toEqual(Array(7).fill(36));
+  });
+
   it("does not leave the picture when a program tells more than all of it", () => {
     expect(lineOf([at(0, 104)], range)).toBe("M0 0");
   });

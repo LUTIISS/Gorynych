@@ -1,5 +1,6 @@
 import { type Page, type TestInfo, test as base } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
+import { spoken, word } from "../mock/language.ts";
 import { bigDiff, busy, manyProjects, world } from "../mock/world.ts";
 import { pretendPhone } from "./face-steps.ts";
 import { phoneScenes } from "./phone-scenes.ts";
@@ -11,7 +12,8 @@ import { libraryScenes } from "./shots-library.ts";
 import { sessionScenes } from "./shots-sessions.ts";
 import { togetherScenes } from "./shots-together.ts";
 
-// Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at.
+// Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at, and with SHOTS_LANGUAGE=en
+// those in English into web/shots/en.
 
 interface Scene {
   name: string;
@@ -25,21 +27,33 @@ interface Scene {
   size?: { width: number; height: number };
 }
 
-const partOfClaude = `Начал с того, как Safari считает размер. Вижу две вещи:
+const partOfClaude = word(
+  `Начал с того, как Safari считает размер. Вижу две вещи:
 
 1. \`LimitsTabs\` измеряет вкладку один раз, при открытии страницы.
 2. Прокрутка на iPad меняет высоту окна, и число устаревает.
 
-Проверяю второе на`;
-const partOfCodex = `Согласен с Claude про измерение, но причина глубже: список вкладок не задаёт \`position\`, поэтому слой отсчитывает высоту от страницы.
+Проверяю второе на`,
+  `Started with how Safari works out the size. I see two things:
 
-\`\`\`css
-.tabs {
-  position: relative;
-}
-\`\`\`
+1. \`LimitsTabs\` measures the tab once, when the page opens.
+2. Scrolling on an iPad changes the height of the window, and the number is out of date.
 
-Этого хватает, чтобы`;
+Checking the second one on`,
+);
+const rule = "```css\n.tabs {\n  position: relative;\n}\n```";
+const partOfCodex = word(
+  `Согласен с Claude про измерение, но причина глубже: список вкладок не задаёт \`position\`, поэтому слой отсчитывает высоту от страницы.
+
+${rule}
+
+Этого хватает, чтобы`,
+  `I agree with Claude about the measuring, but the reason lies deeper: the list of tabs sets no \`position\`, so the layer takes its height from the page.
+
+${rule}
+
+This is enough for`,
+);
 
 const scenes: Scene[] = [
   { name: "busy", path: "/chat/safari", before: busy },
@@ -78,7 +92,7 @@ const scenes: Scene[] = [
     only: "desktop",
     before: busy,
     act: async (page) => {
-      await page.getByRole("button", { name: "Действия с проектом gorynych" }).click();
+      await page.getByRole("button", { name: word("Действия с проектом gorynych", "Actions for the project gorynych") }).click();
       await expect(page.getByRole("menu")).toBeVisible();
     },
   },
@@ -93,9 +107,9 @@ const scenes: Scene[] = [
   },
   {
     name: "search-actions",
-    path: "/chat/video?open=search&for=чат",
+    path: `/chat/video?open=search&for=${word("чат", "chat")}`,
     act: async (page) => {
-      await expect(page.getByRole("group", { name: "Действия" })).toBeVisible();
+      await expect(page.getByRole("group", { name: word("Действия", "Actions") })).toBeVisible();
     },
   },
   { name: "chats", path: "/chats" },
@@ -104,7 +118,7 @@ const scenes: Scene[] = [
     name: "chats-actions",
     path: "/chats",
     act: async (page) => {
-      await page.getByRole("main").getByRole("button", { name: /^Действия: Загрузка видео/ }).click();
+      await page.getByRole("main").getByRole("button", { name: word(/^Действия: Загрузка видео/, /^Actions: Video uploads/) }).click();
       await expect(page.getByRole("menu")).toBeVisible();
     },
   },
@@ -112,9 +126,9 @@ const scenes: Scene[] = [
     name: "chats-removed",
     path: "/chats",
     act: async (page) => {
-      await page.getByRole("main").getByRole("button", { name: /^Действия: Уведомление/ }).click();
-      await page.getByRole("menuitem", { name: "Удалить" }).click();
-      await expect(page.getByRole("button", { name: "Вернуть", exact: true })).toBeVisible();
+      await page.getByRole("main").getByRole("button", { name: word(/^Действия: Уведомление/, /^Actions: Notice/) }).click();
+      await page.getByRole("menuitem", { name: word("Удалить", "Delete") }).click();
+      await expect(page.getByRole("button", { name: word("Вернуть", "Undo"), exact: true })).toBeVisible();
     },
   },
   { name: "trash", path: "/chats?tab=trash" },
@@ -122,14 +136,14 @@ const scenes: Scene[] = [
   { name: "search-recent", path: "/chats?open=search" },
   {
     name: "search",
-    path: "/chat/order?open=search&for=подложк",
+    path: `/chat/order?open=search&for=${word("подложк", "highlight")}`,
     act: async (page) => {
       await expect(page.getByRole("option").filter({ hasText: "motion.div" })).toBeVisible();
     },
   },
   {
     name: "search-found",
-    path: "/chat/order?open=search&for=подложк",
+    path: `/chat/order?open=search&for=${word("подложк", "highlight")}`,
     act: async (page) => {
       await page.getByRole("option").filter({ hasText: "motion.div" }).click();
       await expect(page.locator("[data-anchor]:focus")).toBeVisible();
@@ -139,7 +153,7 @@ const scenes: Scene[] = [
     name: "modes",
     path: "/chat/safari",
     act: async (page) => {
-      await page.getByRole("button", { name: /^Режим/ }).click();
+      await page.getByRole("button", { name: word(/^Режим/, /^Mode/) }).click();
       await expect(page.getByRole("menu")).toBeVisible();
     },
   },
@@ -150,7 +164,7 @@ const scenes: Scene[] = [
     name: "chat-top",
     path: "/chat/safari",
     act: async (page) => {
-      await page.getByText("Посмотри на снимок").scrollIntoViewIfNeeded();
+      await page.getByText(word("Посмотри на снимок", "Look at the screenshot")).scrollIntoViewIfNeeded();
       await page.evaluate(() => {
         const view = document.querySelector("[data-anchor]")?.closest(".scroller");
         if (view) view.scrollTop = 0;
@@ -161,9 +175,9 @@ const scenes: Scene[] = [
     name: "chat-live",
     path: "/chat/safari",
     act: async (page, core) => {
-      const box = page.getByRole("textbox", { name: "Сообщение" });
-      await box.fill("А почему это видно только на iPad?");
-      await page.getByRole("button", { name: "Отправить", exact: true }).click();
+      const box = page.getByRole("textbox", { name: word("Сообщение", "Message") });
+      await box.fill(word("А почему это видно только на iPad?", "And why does it only show on an iPad?"));
+      await page.getByRole("button", { name: word("Отправить", "Send"), exact: true }).click();
       await expect.poll(() => core.member(core.actor("safari", 1).id).state).toBe("working");
       const claude = core.actor("safari", 0);
       const codex = core.actor("safari", 1);
@@ -174,26 +188,32 @@ const scenes: Scene[] = [
       codex.tool("Поиск", "position: relative");
       codex.write(partOfCodex);
       codex.startTool({ id: "now", name: "Команда", title: "pnpm exec playwright test tabs --project=webkit" });
-      await expect(page.getByText("Этого хватает")).toBeVisible();
+      await expect(page.getByText(word("Этого хватает", "This is enough"))).toBeVisible();
     },
   },
   {
     name: "chat-three",
     path: "/chat/cases",
     act: async (page, core) => {
-      await page.getByRole("textbox", { name: "Сообщение" }).fill("Сравните тексты и выберите лучший для каждого кейса.");
-      await page.getByRole("button", { name: "Отправить", exact: true }).click();
-      const words = "Лучше читается первый вариант: сразу понятно, что изменилось для людей.\n\n- начинается с результата;\n- одна мысль в абзаце.";
+      await page.getByRole("textbox", { name: word("Сообщение", "Message") }).fill(word("Сравните тексты и выберите лучший для каждого кейса.", "Compare the texts and choose the best one for each case."));
+      await page.getByRole("button", { name: word("Отправить", "Send"), exact: true }).click();
+      const words = word(
+        "Лучше читается первый вариант: сразу понятно, что изменилось для людей.\n\n- начинается с результата;\n- одна мысль в абзаце.",
+        "The first version reads better: you see right away what changed for people.\n\n- it starts with the result;\n- one thought per paragraph.",
+      );
       await expect.poll(() => core.member(core.actor("cases", 2).id).state).toBe("working");
       core.actor("cases", 0).write(words);
-      core.actor("cases", 1).say("Согласен, но первый абзац я бы сократил. Правлю:");
+      core.actor("cases", 1).say(word("Согласен, но первый абзац я бы сократил. Правлю:", "I agree, but I would shorten the first paragraph. Here is the edit:"));
       core.actor("cases", 1).ask({
         tool: "Правка",
         title: "content/cases/first.md",
-        detail: "content/cases/first.md\n\n- Мы сделали редизайн.\n+ После редизайна заявок стало вдвое больше.",
+        detail: word(
+          "content/cases/first.md\n\n- Мы сделали редизайн.\n+ После редизайна заявок стало вдвое больше.",
+          "content/cases/first.md\n\n- We did a redesign.\n+ After the redesign twice as many people wrote to the studio.",
+        ),
       });
       core.actor("cases", 2).startTool({ id: "1", name: "Чтение", title: "content/cases/second.md" });
-      await expect(page.getByText("Чтение content/cases/second.md")).toBeAttached();
+      await expect(page.getByText(word("Чтение content/cases/second.md", "Read content/cases/second.md"))).toBeAttached();
     },
   },
   {
@@ -201,7 +221,7 @@ const scenes: Scene[] = [
     path: "/chat/safari",
     act: async (page, core) => {
       await core.stop();
-      await expect(page.getByText("Нет связи с Mac, переподключаюсь")).toBeVisible();
+      await expect(page.getByText(word("Нет связи с Mac, переподключаюсь", "No connection to the Mac, reconnecting"))).toBeVisible();
     },
   },
   { name: "ask", path: "/chat/order" },
@@ -217,16 +237,16 @@ const scenes: Scene[] = [
         questions: [
           {
             id: "0",
-            question: "Как показывать аккаунты без лимитов?",
+            question: word("Как показывать аккаунты без лимитов?", "How should accounts without limits be shown?"),
             many: false,
             options: [
-              { label: "В конце списка", description: "Видны всегда, вместо процента прочерк" },
-              { label: "Не показывать", description: "Панель короче, но аккаунт как будто пропал" },
+              { label: word("В конце списка", "At the end of the list"), description: word("Видны всегда, вместо процента прочерк", "Always there, with a dash in place of the percent") },
+              { label: word("Не показывать", "Not at all"), description: word("Панель короче, но аккаунт как будто пропал", "The panel is shorter, but it looks as if the account were gone") },
             ],
           },
         ],
       });
-      await expect(page.getByRole("group", { name: "Как показывать аккаунты" })).toBeVisible();
+      await expect(page.getByRole("group", { name: word("Как показывать аккаунты", "How should accounts") })).toBeVisible();
     },
   },
   { name: "new-chat", path: "/new" },
@@ -236,15 +256,15 @@ const scenes: Scene[] = [
     act: async (page, core) => {
       core.state.projects.push(...manyProjects());
       core.push({ type: "projects", projects: core.state.projects });
-      await page.getByRole("combobox", { name: "Проект" }).click();
-      await expect(page.getByRole("option", { name: /^Музей/ })).toBeAttached();
+      await page.getByRole("combobox", { name: word("Проект", "Project") }).click();
+      await expect(page.getByRole("option", { name: word(/^Музей/, /^Museum/) })).toBeAttached();
     },
   },
   { name: "new-chat-subscription", path: "/new?open=add-account" },
   { name: "accounts", path: "/accounts" },
   {
     name: "sign-in",
-    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    path: `/accounts?open=sign-in&for=codex%2F${word("Вторая", "Second")}`,
     act: async (page, core) => {
       await expect.poll(() => core.logins.length).toBe(1);
       core.setLogin(core.logins[0]!.id, { step: "show_code", url: "https://auth.openai.com/device", userCode: "QK7D-M2WX" });
@@ -253,22 +273,22 @@ const scenes: Scene[] = [
   },
   {
     name: "sign-in-link",
-    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    path: `/accounts?open=sign-in&for=codex%2F${word("Вторая", "Second")}`,
     act: async (page, core) => {
       await expect.poll(() => core.logins.length).toBe(1);
       const url = "https://auth.openai.com/authorize";
       core.setLogin(core.logins[0]!.id, { step: "open_link", url, wantsCode: true });
-      await expect(page.getByRole("link", { name: "Открыть страницу" })).toBeVisible();
+      await expect(page.getByRole("link", { name: word("Открыть страницу", "Open the page") })).toBeVisible();
     },
   },
   {
     name: "sign-in-twin",
-    path: "/accounts?open=sign-in&for=codex%2FВторая",
+    path: `/accounts?open=sign-in&for=codex%2F${word("Вторая", "Second")}`,
     act: async (page, core) => {
       await expect.poll(() => core.logins.length).toBe(1);
-      core.setAccount("codex/Вторая", { status: "ready", email: "me@example.com" });
+      core.setAccount(word("codex/Вторая", "codex/Second"), { status: "ready", email: "me@example.com" });
       core.setLogin(core.logins[0]!.id, { step: "done" });
-      await expect(page.getByRole("button", { name: "Войти другим аккаунтом" })).toBeVisible();
+      await expect(page.getByRole("button", { name: word("Войти другим аккаунтом", "Sign in with another account") })).toBeVisible();
     },
   },
   { name: "projects", path: "/projects" },
@@ -285,9 +305,9 @@ const scenes: Scene[] = [
     name: "device-link-here",
     path: "/devices",
     act: async (page) => {
-      await page.getByRole("button", { name: "Подключить устройство" }).click();
-      await page.getByRole("button", { name: "Подключить браузер на этом Mac" }).click();
-      await expect(page.getByText("Открой эту ссылку в нужном браузере")).toBeVisible();
+      await page.getByRole("button", { name: word("Подключить устройство", "Connect a device") }).click();
+      await page.getByRole("button", { name: word("Подключить браузер на этом Mac", "Connect a browser on this Mac") }).click();
+      await expect(page.getByText(word("Открой эту ссылку в нужном браузере", "Open this link in the browser you want"))).toBeVisible();
     },
   },
   { name: "settings", path: "/chat/safari?open=settings" },
@@ -309,12 +329,15 @@ const sizes = {
   ],
 } as const;
 
+// The scenes above have chosen their words already.
+test.use({ language: spoken() });
+
 for (const scheme of ["dark", "light"] as const) {
   for (const project of Object.keys(sizes) as (keyof typeof sizes)[]) {
     for (const { device, width, height } of sizes[project]) {
       const only = (info: TestInfo) => test.skip(info.project.name !== project, "another camera takes this one");
       const shoot = (page: Page, name: string) =>
-        page.screenshot({ path: `shots/${device}-${name}-${scheme}.png` });
+        page.screenshot({ path: `shots/${spoken() === "ru" ? "" : `${spoken()}/`}${device}-${name}-${scheme}.png` });
 
       for (const scene of scenes) {
         if (scene.only === "phone" && device !== "iphone") continue;
@@ -325,7 +348,7 @@ for (const scheme of ["dark", "light"] as const) {
           await page.setViewportSize(scene.size ?? { width, height });
           scene.before?.(core);
           await page.goto(core.url + scene.path);
-          await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
+          await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
           await scene.act?.(page, core);
           await page.evaluate(() => document.fonts.ready);
           await page.waitForTimeout(250);
@@ -340,15 +363,15 @@ for (const scheme of ["dark", "light"] as const) {
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
         await page.setViewportSize({ width, height });
         await page.goto(`${core.url}/`);
-        await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: word("Это устройство не подключено", "This device is not connected") })).toBeVisible();
         await shoot(page, "stranger");
         core.codes.add("a1b2c3d4e5f6");
         await page.goto(`${core.url}/connect#a1b2c3d4e5f6`);
-        await expect(page.getByLabel("Название")).toBeVisible();
+        await expect(page.getByLabel(word("Название", "Name"))).toBeVisible();
         await shoot(page, "connect");
         await page.context().addCookies([core.cookie]);
         await page.goto(`${core.url}/new`);
-        await expect(page.getByText("Чат живёт в папке проекта")).toBeVisible();
+        await expect(page.getByText(word("Чат живёт в папке проекта", "A chat lives in a project folder"))).toBeVisible();
         await shoot(page, "new-chat-empty");
         await core.stop();
       });

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { fromTerminal } from "../mock/from-terminal.ts";
+import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { expect } from "./setup.ts";
 
@@ -25,18 +26,18 @@ export const sessionScenes: Scene[] = [
     before(core) {
       busy(core);
       fromTerminal(core);
-      core.state.settings.folded = ["gorynych", "video-editor", "Блог"];
+      core.state.settings.folded = ["gorynych", "video-editor", word("Блог", "Blog")];
     },
   },
-  { name: "sessions", path: "/sessions", before: fromTerminal, act: (page) => expect(line(page, "Письмо")).toBeVisible() },
+  { name: "sessions", path: "/sessions", before: fromTerminal, act: (page) => expect(line(page, word("Письмо", "Email about"))).toBeVisible() },
   {
     name: "sessions-asking",
     path: "/new",
     before: fromTerminal,
     act: async (page, core) => {
       core.hold("GET /api/sessions");
-      await page.getByRole("main").getByRole("link", { name: "Из терминала" }).click();
-      await expect(page.getByText("Спрашиваю программы")).toBeVisible();
+      await page.getByRole("main").getByRole("link", { name: word("Из терминала", "From the terminal") }).click();
+      await expect(page.getByText(word("Спрашиваю программы", "Asking the programs"))).toBeVisible();
     },
   },
   {
@@ -46,7 +47,7 @@ export const sessionScenes: Scene[] = [
       fromTerminal(core);
       core.hold("POST /api/sessions/open");
     },
-    act: (page) => press(page, "Письмо"),
+    act: (page) => press(page, word("Письмо", "Email about")),
   },
   {
     name: "sessions-trouble",
@@ -54,10 +55,10 @@ export const sessionScenes: Scene[] = [
     before(core) {
       fromTerminal(core);
       core.terminals.set("tokens", { isHomeless: true });
-      core.terminals.problems = [{ provider: "codex", accountId: "codex/own", problem: "Программа не отвечает" }];
+      core.terminals.problems = [{ provider: "codex", accountId: "codex/own", problem: word("Программа не отвечает", "The program is not responding") }];
     },
     act: async (page) => {
-      await press(page, "Переименовать токены");
+      await press(page, word("Переименовать токены", "Rename the theme"));
       await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
     },
   },
@@ -66,11 +67,11 @@ export const sessionScenes: Scene[] = [
     path: "/sessions?project=gorynych",
     before: fromTerminal,
     act: async (page) => {
-      await press(page, "Переименовать токены");
+      await press(page, word("Переименовать токены", "Rename the theme"));
       await page.waitForURL(/\/chat\//);
       await page.goBack();
-      await line(page, "Переименовать токены").hover();
-      await line(page, "Переименовать токены").getByRole("button", { name: /^Действия/ }).click();
+      await line(page, word("Переименовать токены", "Rename the theme")).hover();
+      await line(page, word("Переименовать токены", "Rename the theme")).getByRole("button", { name: word(/^Действия/, /^Actions/) }).click();
       await expect(page.getByRole("menu")).toBeVisible();
     },
   },
@@ -80,7 +81,7 @@ export const sessionScenes: Scene[] = [
     path: "/sessions",
     before: fromTerminal,
     act: async (page) => {
-      await press(page, "Разобрать отзывы");
+      await press(page, word("Разобрать отзывы", "Go through this week’s"));
       await expect(page.getByRole("dialog")).toBeVisible();
     },
   },
@@ -89,9 +90,9 @@ export const sessionScenes: Scene[] = [
     path: "/sessions",
     before: fromTerminal,
     act: async (page) => {
-      await press(page, "Разобрать отзывы");
-      await page.getByRole("checkbox", { name: "Codex Основная" }).check();
-      await page.getByRole("checkbox", { name: "Claude Работа" }).check();
+      await press(page, word("Разобрать отзывы", "Go through this week’s"));
+      await page.getByRole("checkbox", { name: word("Codex Основная", "Codex Main") }).check();
+      await page.getByRole("checkbox", { name: word("Claude Работа", "Claude Work") }).check();
     },
   },
   {
@@ -102,11 +103,11 @@ export const sessionScenes: Scene[] = [
         Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
         document.execCommand = () => false;
       });
-      const row = page.getByRole("main").locator("[data-chat]").filter({ hasText: "Подложка" });
+      const row = page.getByRole("main").locator("[data-chat]").filter({ hasText: word("Подложка", "Tab highlight") });
       await row.hover();
-      await row.getByRole("button", { name: /^Действия/ }).click();
-      await page.getByRole("menuitem", { name: "Продолжить в терминале: Claude" }).click();
-      await expect(page.getByRole("dialog", { name: "Продолжить в терминале" })).toBeVisible();
+      await row.getByRole("button", { name: word(/^Действия/, /^Actions/) }).click();
+      await page.getByRole("menuitem", { name: word("Продолжить в терминале: Claude", "Continue in the terminal: Claude") }).click();
+      await expect(page.getByRole("dialog", { name: word("Продолжить в терминале", "Continue in the terminal") })).toBeVisible();
     },
   },
 ];
