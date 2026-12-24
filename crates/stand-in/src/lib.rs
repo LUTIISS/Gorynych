@@ -1,8 +1,11 @@
 //! For tests: puts the stand-in where the core looks for the real programs.
 
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+
+/// With the number of the process whose tests run from it.
+const FOLDER: &str = "gorynych-tests-";
 
 /// Builds the stand-in once and gives it the names of the real programs.
 pub fn install() -> &'static PathBuf {
@@ -17,7 +20,8 @@ pub fn install() -> &'static PathBuf {
         let said = String::from_utf8_lossy(&build.stdout).into_owned();
         let built = said.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
         let built = built.filter_map(|line| line["executable"].as_str().map(PathBuf::from)).next_back().unwrap();
-        let dir = std::env::temp_dir().join(format!("gorynych-tests-{}", std::process::id()));
+        sweep(&std::env::temp_dir());
+        let dir = std::env::temp_dir().join(format!("{FOLDER}{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["claude", "codex", "agy", "whisper-cli", "gorynych-tunnel", "gh"] {
             let to = dir.join(name);
@@ -39,4 +43,16 @@ pub fn install() -> &'static PathBuf {
         }
         dir
     })
+}
+
+/// Tests cannot tell which of them is the last, so the next ones take away what is left of those before.
+fn sweep(temporary: &Path) {
+    for entry in std::fs::read_dir(temporary).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(process) = name.to_str().and_then(|name| name.strip_prefix(FOLDER)) else { continue };
+        let is_at_work = Command::new("/bin/kill").args(["-0", process]).stderr(Stdio::null()).status();
+        if is_at_work.is_ok_and(|status| !status.success()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }

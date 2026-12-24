@@ -540,13 +540,20 @@ mod tests {
         pack(made.path(), &shelf.join(format!("Gorynych-{version}.zip")));
     }
 
+    /// Without a net: what everybody can take from there today is no business of a test.
+    fn updates_of(app: &Path, shelf: &Path, bench: &Path) -> Updates {
+        let mut updates = Updates::new(app, "0.2.0", shelf, bench).unwrap();
+        updates.releases = String::new();
+        updates
+    }
+
     #[test]
     fn a_build_that_was_not_signed_as_we_are_is_refused_once_and_not_tried_again() {
         let dir = tempfile::tempdir().unwrap();
         let shelf = dir.path().join("shelf");
         std::fs::create_dir(&shelf).unwrap();
         let ours = app(dir.path(), "0.2.0", true);
-        let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
+        let mut updates = updates_of(&ours, &shelf, &dir.path().join("bench"));
         assert!(updates.look(true).is_none(), "an empty shelf");
         put_on(&shelf, "0.2.0");
         assert!(updates.look(true).is_none(), "the same version");
@@ -602,7 +609,7 @@ mod tests {
         };
         let ours = app(dir.path(), "0.2.0", true);
         let begin = |releases: &str| {
-            let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
+            let mut updates = updates_of(&ours, &shelf, &dir.path().join("bench"));
             updates.releases = releases.to_owned();
             updates
         };
@@ -764,7 +771,7 @@ mod tests {
         std::fs::write(&build, bytes).unwrap();
 
         let ours = app(dir.path(), "0.2.0", true);
-        let updates = Updates::new(&ours, "0.2.0", &dir.path().join("shelf"), &bench).unwrap();
+        let updates = updates_of(&ours, &dir.path().join("shelf"), &bench);
         let refused = name_in(&build).is_err();
         // Nobody here has a certificate, so it ends at the signature. By then everything is unpacked, and nothing between
         // the signature and `shows_its_page` looks at this folder.
@@ -784,7 +791,7 @@ mod tests {
         pack(made.path(), &shelf.join("Gorynych-0.3.0.zip"));
         let packed = shelf.join("Gorynych-0.3.0.zip").metadata().unwrap().len();
         let ours = app(dir.path(), "0.2.0", true);
-        let mut updates = Updates::new(&ours, "0.2.0", &shelf, &bench).unwrap();
+        let mut updates = updates_of(&ours, &shelf, &bench);
         assert!(updates.look(true).unwrap().is_err());
         let left = run("/usr/bin/du", &["-sm".as_ref(), bench.as_ref()]).unwrap();
         let left: u64 = left.split_whitespace().next().unwrap().parse().unwrap();
@@ -798,7 +805,7 @@ mod tests {
         std::fs::create_dir(&shelf).unwrap();
         run("/usr/bin/mkfifo", &[shelf.join("Gorynych-9.9.9.zip").as_ref()]).unwrap();
         let ours = app(dir.path(), "0.2.0", true);
-        let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
+        let mut updates = updates_of(&ours, &shelf, &dir.path().join("bench"));
         let (done, is_done) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             updates.look(true);
@@ -817,7 +824,7 @@ mod tests {
         }
         let (address, asked) = releases_in(net);
         let ours = app(dir.path(), "0.2.0", true);
-        let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
+        let mut updates = updates_of(&ours, &shelf, &dir.path().join("bench"));
         updates.releases = format!("{address}/latest");
         put_on(&shelf, "0.3.0");
         let bad = shelf.join("Gorynych-99.0.0.zip");
