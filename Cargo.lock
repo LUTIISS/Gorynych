@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "fugue"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -940,7 +940,7 @@ dependencies = [
 
 [[package]]
 name = "fugue-core"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "fugue-mac"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "block2",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "fugue-stand-in"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "serde_json",
