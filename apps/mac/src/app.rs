@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use gorynych_core::model::{Chat, MemberState, Push};
-use gorynych_core::{Core, Paths};
+use gorynych_core::{Core, Paths, language};
+use gorynych_core::{say, word};
 use gorynych_server::news::{Watch, Word};
 use gorynych_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
 use objc2_foundation::NSString;
@@ -47,6 +48,8 @@ enum Wish {
     News(Vec<Word>),
     /// The person has chosen the look of the page, and with it the one of the windows.
     Dress(Option<Theme>),
+    /// The person has chosen another language.
+    Speak,
     /// Which overviews have windows of their own, by the settings.
     Out(HashSet<String>),
     /// The person has done something with a notice.
@@ -63,6 +66,8 @@ enum Wish {
 
 /// `check` opens the real page in a window that nobody sees, tells whether it works, and ends. The build runs it.
 pub fn run(check: bool) -> ! {
+    // Before anything can go wrong and has to be told.
+    language::learn_from_the_mac();
     let ready = Runtime::new().context("no runtime").and_then(|runtime| {
         let paths = Paths::usual()?;
         let service = runtime.block_on(start(&paths, check))?;
@@ -96,7 +101,7 @@ async fn start(paths: &Paths, check: bool) -> Result<Service> {
 fn fail(check: bool, problem: &anyhow::Error) -> ! {
     eprintln!("{problem:#}");
     if !check {
-        alert::tell("Горыныч не запустился", &format!("{problem:#}"));
+        alert::tell(word!("Горыныч не запустился", "Gorynych did not start"), &format!("{problem:#}"));
     }
     exit(1)
 }
@@ -210,6 +215,12 @@ impl Desk {
                 }
                 Event::UserEvent(Wish::News(words)) => self.news(words),
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
+                Event::UserEvent(Wish::Speak) => {
+                    kept = Some((main_menu(login::is_on()), icon_in_the_menu_bar()));
+                    if let Some(notices) = &self.notices {
+                        notices.name_the_buttons();
+                    }
+                }
                 Event::UserEvent(Wish::Out(out)) => self.call_back(out, core),
                 Event::UserEvent(Wish::Reply(reply)) => self.reply(reply, core),
                 Event::UserEvent(Wish::Keep) => {
@@ -274,6 +285,7 @@ impl Desk {
         self.dress(theme_of(core.setting("theme").as_ref()));
         let Ok((first, mut pushes)) = core.subscribe(None) else { return };
         let (wishes, mut watch) = (self.wishes.clone(), Watch::default());
+        let mut spoken = language::now();
         runtime.spawn(async move {
             for push in first {
                 let _ = wishes.send_event(Wish::News(watch.hear(&push)));
@@ -281,7 +293,10 @@ impl Desk {
             loop {
                 match pushes.recv().await {
                     Ok(push) => {
-                        if let Push::Settings { settings } = &*push {
+                        if let Push::Settings { settings, language } = &*push {
+                            if std::mem::replace(&mut spoken, *language) != *language {
+                                let _ = wishes.send_event(Wish::Speak);
+                            }
                             let _ = wishes.send_event(Wish::Dress(theme_of(settings.get("theme"))));
                             let _ = wishes.send_event(Wish::Out(all_out(settings)));
                         }
@@ -339,7 +354,11 @@ impl Desk {
     fn takes_over(&mut self) -> bool {
         let Some(problem) = self.ready.as_ref().and_then(|ready| ready.take_over().err()) else { return true };
         (self.asking, self.renews) = (false, false);
-        alert::tell_over(self.main.native(), "Не получилось обновить", &format!("{problem:#}"));
+        alert::tell_over(
+            self.main.native(),
+            word!("Не получилось обновить", "The update did not work"),
+            &format!("{problem:#}"),
+        );
         false
     }
 
@@ -397,7 +416,7 @@ impl Desk {
             Reply::Say { chat, text } => core.say_again(&chat, &text).map(drop),
         };
         if let Err(problem) = done {
-            alert::tell_over(self.main.native(), "Не получилось", &format!("{problem:#}"));
+            alert::tell_over(self.main.native(), word!("Не получилось", "That did not work"), &format!("{problem:#}"));
             self.main.show();
         }
     }
@@ -528,7 +547,7 @@ impl Desk {
             },
             Pick::AtLogin => {
                 if let Err(problem) = login::set(!login::is_on()) {
-                    alert::tell_over(self.main.native(), "Не получилось", &problem);
+                    alert::tell_over(self.main.native(), word!("Не получилось", "That did not work"), &problem);
                 }
             }
             Pick::Reload => self.in_front().reload(),
@@ -560,14 +579,28 @@ impl Desk {
             return;
         };
         let (words, yes, no) = if self.renews {
-            ("Если обновить сейчас, начатые ответы оборвутся.", "Обновить", "Позже")
+            (
+                word!(
+                    "Если обновить сейчас, начатые ответы оборвутся.",
+                    "If you update now, answers that have begun will break off."
+                ),
+                word!("Обновить", "Update"),
+                word!("Позже", "Later"),
+            )
         } else {
-            ("Если выйти, начатые ответы оборвутся. Чтобы они продолжали, просто закрой окно.", "Выйти", "Остаться")
+            (
+                word!(
+                    "Если выйти, начатые ответы оборвутся. Чтобы они продолжали, просто закрой окно.",
+                    "If you quit, answers that have begun will break off. To let them go on, just close the window."
+                ),
+                word!("Выйти", "Quit"),
+                word!("Остаться", "Stay"),
+            )
         };
         self.main.show();
         alert::ask(
             self.main.native(),
-            "Агенты ещё работают",
+            word!("Агенты ещё работают", "Agents are still at work"),
             &format!("{who} {words}"),
             yes,
             no,
@@ -626,8 +659,8 @@ fn at_work(chats: &[Chat]) -> Option<String> {
     let titles: Vec<String> = chats.iter().filter(busy).map(|chat| format!("«{}»", chat.title)).collect();
     let more = titles.len().saturating_sub(3);
     let named = titles.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
-    let rest = if more > 0 { format!(" и ещё {more}") } else { String::new() };
-    (!titles.is_empty()).then(|| format!("Не закончили: {named}{rest}."))
+    let rest = if more > 0 { say!(" и ещё {more}", " and {more} more") } else { String::new() };
+    (!titles.is_empty()).then(|| say!("Не закончили: {named}{rest}.", "Not finished: {named}{rest}."))
 }
 
 #[cfg(test)]

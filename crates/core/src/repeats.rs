@@ -12,22 +12,26 @@ use uuid::Uuid;
 
 use crate::core::Core;
 use crate::model::{Push, Repeat, Rule};
+use crate::word;
 
 const LOOK_EVERY: Duration = Duration::from_secs(15);
 const MOST_OFTEN: u32 = 5;
 
 fn time_of(text: &str) -> Result<Time> {
-    Time::strptime("%H:%M", text).context("Время пишется так: 09:30")
+    Time::strptime("%H:%M", text).context(word!("Время пишется так: 09:30", "A time is written like this: 09:30"))
 }
 
 fn check(rule: &Rule) -> Result<()> {
     match rule {
         Rule::Every { minutes } if (MOST_OFTEN..=60 * 24 * 31).contains(minutes) => Ok(()),
-        Rule::Every { .. } => bail!("Повторять можно от раза в 5 минут до раза в месяц"),
+        Rule::Every { .. } => bail!(word!(
+            "Повторять можно от раза в 5 минут до раза в месяц",
+            "It can repeat from once in 5 minutes to once a month"
+        )),
         Rule::At { time, days } => {
             time_of(time)?;
             if days.is_empty() || !days.iter().all(|day| (1..=7).contains(day)) {
-                bail!("Выбери дни недели");
+                bail!(word!("Выбери дни недели", "Choose the days of the week"));
             }
             Ok(())
         }
@@ -64,12 +68,12 @@ impl Core {
         check(&rule)?;
         let text = text.trim();
         if text.is_empty() || text.chars().count() > 20_000 {
-            bail!("Напиши, что повторять");
+            bail!(word!("Напиши, что повторять", "Write what to repeat"));
         }
         let inner = self.lock();
         let known = inner.chat(chat)?;
         if to.is_empty() || !to.iter().all(|id| known.members.iter().any(|member| member.id == *id)) {
-            bail!("Выбери, кому говорить");
+            bail!(word!("Выбери, кому говорить", "Choose who should hear it"));
         }
         let now = Timestamp::now().to_zoned_datetime(TimeZone::system());
         let repeat = Repeat {

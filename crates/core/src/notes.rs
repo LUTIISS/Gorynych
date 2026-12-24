@@ -12,6 +12,7 @@ use serde::Serialize;
 use crate::core::Core;
 use crate::model::Push;
 use crate::search::{self, hit};
+use crate::{say, word};
 
 const LONGEST: u64 = 600 * 1024;
 const MOST_FILES: usize = 6_000;
@@ -159,19 +160,20 @@ impl Core {
     /// Folders beside the project that belong to it. Agents are told about them.
     pub fn set_sources(&self, project: &str, paths: &[String]) -> Result<()> {
         if paths.len() > 12 {
-            bail!("Не больше 12 папок");
+            bail!(word!("Не больше 12 папок", "No more than 12 folders"));
         }
         let mut folders = Vec::new();
         for path in paths {
-            let path = std::fs::canonicalize(path.trim()).with_context(|| format!("Папки {path} нет"))?;
+            let path = std::fs::canonicalize(path.trim())
+                .with_context(|| say!("Папки {path} нет", "There is no folder {path}"))?;
             if !path.is_dir() || path == Path::new("/") || path.starts_with(self.data()) {
-                bail!("Эту папку подключить нельзя: {}", path.display());
+                bail!(say!("Эту папку подключить нельзя: {}", "This folder cannot be connected: {}", path.display()));
             }
             folders.push(path.to_string_lossy().into_owned());
         }
         folders.dedup();
         let inner = self.lock();
-        inner.store.project_path(project)?.context("Такого проекта нет")?;
+        inner.store.project_path(project)?.context(word!("Такого проекта нет", "There is no such project"))?;
         inner.store.set_sources(project, &folders)?;
         self.send(Push::Projects { projects: inner.store.projects()? });
         Ok(())
@@ -189,7 +191,7 @@ impl Core {
     /// The whole path of a note of this project.
     pub async fn is_note(self: &Arc<Self>, project: &str, path: &str) -> Result<PathBuf> {
         let note = self.all_notes(project).await?.into_iter().find(|note| note.path == Path::new(path));
-        Ok(note.context("Такой заметки у проекта нет")?.path.clone())
+        Ok(note.context(word!("Такой заметки у проекта нет", "The project has no such note"))?.path.clone())
     }
 
     /// The newest, or those with all of the words.

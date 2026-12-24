@@ -2,6 +2,7 @@
 //! to macOS, which needs an Edit menu to be there for Cmd+C and Cmd+V to work at all.
 
 use anyhow::Result;
+use gorynych_core::word;
 use tray_icon::menu::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
 use tray_icon::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem as Mac, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -59,74 +60,80 @@ impl Pick {
 
 /// The menu, and the item with a mark that has to tell the truth.
 pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
-    let at_login = CheckMenuItem::with_id(Pick::AtLogin.id(), "Открывать при входе в систему", true, at_login, None);
+    let at_login = CheckMenuItem::with_id(
+        Pick::AtLogin.id(),
+        word!("Открывать при входе в систему", "Open at Login"),
+        true,
+        at_login,
+        None,
+    );
     let about = AboutMetadata {
-        name: Some("Горыныч".into()),
+        name: Some(word!("Горыныч", "Gorynych").into()),
         version: Some(env!("CARGO_PKG_VERSION").into()),
         ..Default::default()
     };
     let app = Submenu::with_items(
-        "Горыныч",
+        word!("Горыныч", "Gorynych"),
         true,
         &[
-            &Mac::about(Some("О приложении Горыныч"), Some(about)),
+            &Mac::about(Some(word!("О приложении Горыныч", "About Gorynych")), Some(about)),
             &Mac::separator(),
-            &Pick::Settings.item("Настройки…", Some(Code::Comma)),
+            &Pick::Settings.item(word!("Настройки…", "Settings…"), Some(Code::Comma)),
             &at_login,
             &Mac::separator(),
-            &Pick::Devices.item("Устройства", None),
-            &Pick::Browser.item("Открыть в браузере", None),
+            &Pick::Devices.item(word!("Устройства", "Devices"), None),
+            &Pick::Browser.item(word!("Открыть в браузере", "Open in Browser"), None),
             &Mac::separator(),
-            &Mac::hide(Some("Скрыть Горыныча")),
-            &Mac::hide_others(Some("Скрыть остальные")),
-            &Mac::show_all(Some("Показать все")),
+            &Mac::hide(Some(word!("Скрыть Горыныча", "Hide Gorynych"))),
+            &Mac::hide_others(Some(word!("Скрыть остальные", "Hide Others"))),
+            &Mac::show_all(Some(word!("Показать все", "Show All"))),
             &Mac::separator(),
-            &Pick::Quit.item("Выйти из Горыныча", Some(Code::KeyQ)),
+            &Pick::Quit.item(word!("Выйти из Горыныча", "Quit Gorynych"), Some(Code::KeyQ)),
         ],
     )?;
     let chat = Submenu::with_items(
-        "Чат",
+        word!("Чат", "Chat"),
         true,
         &[
-            &Pick::NewChat.item("Новый чат", Some(Code::KeyN)),
-            &Pick::Detach.with_shift("Открыть чат в отдельном окне", Code::KeyN),
+            &Pick::NewChat.item(word!("Новый чат", "New Chat"), Some(Code::KeyN)),
+            &Pick::Detach.with_shift(word!("Открыть чат в отдельном окне", "Open Chat in New Window"), Code::KeyN),
             &Mac::separator(),
-            &Pick::Close.item("Закрыть окно", Some(Code::KeyW)),
+            &Pick::Close.item(word!("Закрыть окно", "Close Window"), Some(Code::KeyW)),
         ],
     )?;
     let edit = Submenu::with_items(
-        "Правка",
+        word!("Правка", "Edit"),
         true,
         &[
-            &Mac::undo(Some("Отменить")),
-            &Mac::redo(Some("Повторить")),
+            &Mac::undo(Some(word!("Отменить", "Undo"))),
+            &Mac::redo(Some(word!("Повторить", "Redo"))),
             &Mac::separator(),
-            &Mac::cut(Some("Вырезать")),
-            &Mac::copy(Some("Скопировать")),
-            &Mac::paste(Some("Вставить")),
-            &Mac::select_all(Some("Выбрать все")),
+            &Mac::cut(Some(word!("Вырезать", "Cut"))),
+            &Mac::copy(Some(word!("Скопировать", "Copy"))),
+            &Mac::paste(Some(word!("Вставить", "Paste"))),
+            &Mac::select_all(Some(word!("Выбрать все", "Select All"))),
         ],
     )?;
     let view = Submenu::with_items(
-        "Вид",
+        word!("Вид", "View"),
         true,
         &[
-            &Pick::Bigger.item("Крупнее", Some(Code::Equal)),
-            &Pick::Smaller.item("Мельче", Some(Code::Minus)),
-            &Pick::UsualSize.item("Обычный размер", Some(Code::Digit0)),
+            &Pick::Bigger.item(word!("Крупнее", "Zoom In"), Some(Code::Equal)),
+            &Pick::Smaller.item(word!("Мельче", "Zoom Out"), Some(Code::Minus)),
+            &Pick::UsualSize.item(word!("Обычный размер", "Actual Size"), Some(Code::Digit0)),
             &Mac::separator(),
-            &Pick::Reload.item("Обновить страницу", Some(Code::KeyR)),
-            &Mac::fullscreen(Some("На весь экран")),
+            &Pick::Reload.item(word!("Обновить страницу", "Reload Page"), Some(Code::KeyR)),
+            &Mac::fullscreen(Some(word!("На весь экран", "Enter Full Screen"))),
         ],
     )?;
     let window = Submenu::with_items(
-        "Окно",
+        word!("Окно", "Window"),
         true,
         &[
-            &Mac::minimize(Some("Свернуть")),
-            &Mac::zoom(Some("Изменить масштаб")),
+            &Mac::minimize(Some(word!("Свернуть", "Minimize"))),
+            &Mac::zoom(Some(word!("Изменить масштаб", "Zoom"))),
             &Mac::separator(),
-            &Pick::Show.item("Показать Горыныча", None),
+            &Pick::Show.item(word!("Показать Горыныча", "Show Gorynych"), None),
         ],
     )?;
     let menu = Menu::with_items(&[&app, &chat, &edit, &view, &window])?;
@@ -138,15 +145,18 @@ pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
 /// Has to be made while the app is already running, and lives as long as the icon should be seen.
 pub fn icon_in_the_menu_bar() -> Result<TrayIcon> {
     let menu = Menu::with_items(&[
-        &Pick::Show.item("Открыть Горыныча", None),
-        &Pick::NewChat.item("Новый чат", None),
+        &Pick::Show.item(word!("Открыть Горыныча", "Open Gorynych"), None),
+        &Pick::NewChat.item(word!("Новый чат", "New Chat"), None),
         &Mac::separator(),
-        &Pick::Devices.item("Устройства", None),
-        &Pick::Browser.item("Открыть в браузере", None),
+        &Pick::Devices.item(word!("Устройства", "Devices"), None),
+        &Pick::Browser.item(word!("Открыть в браузере", "Open in Browser"), None),
         &Mac::separator(),
-        &Pick::Quit.item("Выйти из Горыныча", None),
+        &Pick::Quit.item(word!("Выйти из Горыныча", "Quit Gorynych"), None),
     ])?;
-    let icon = TrayIconBuilder::new().with_menu(Box::new(menu)).with_icon_templated(picture()?).with_tooltip("Горыныч");
+    let icon = TrayIconBuilder::new()
+        .with_menu(Box::new(menu))
+        .with_icon_templated(picture()?)
+        .with_tooltip(word!("Горыныч", "Gorynych"));
     Ok(icon.build()?)
 }
 

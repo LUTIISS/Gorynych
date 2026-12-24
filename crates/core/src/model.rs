@@ -398,6 +398,8 @@ pub struct State {
     pub logins: Vec<Login>,
     /// What the person has set on any device. The core keeps it and does not understand it.
     pub settings: serde_json::Map<String, serde_json::Value>,
+    /// In which the core speaks at this moment, by the setting or by the Mac.
+    pub language: crate::language::Language,
     pub voice: crate::voice::Voice,
     pub roles: Vec<Role>,
     pub repeats: Vec<Repeat>,
@@ -451,6 +453,7 @@ pub enum Push {
     },
     Settings {
         settings: serde_json::Map<String, serde_json::Value>,
+        language: crate::language::Language,
     },
     Voice {
         voice: crate::voice::Voice,

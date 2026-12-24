@@ -11,6 +11,7 @@ use axum::{Json, Router};
 use gorynych_core::Core;
 use gorynych_core::library::{Library, NewSkill, OldVersion, Opened, Page, Save};
 use gorynych_core::provider::Provider;
+use gorynych_core::say;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde::Deserialize;
@@ -114,7 +115,7 @@ async fn backup(State(server): Shared) -> Result<Response, Refused> {
     let headers = answer.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
     let day = Timestamp::now().to_zoned_datetime(TimeZone::system()).date();
-    headers.insert(header::CONTENT_DISPOSITION, attached(&format!("Скиллы {day}.zip"))?);
+    headers.insert(header::CONTENT_DISPOSITION, attached(&say!("Скиллы {day}.zip", "Skills {day}.zip"))?);
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(answer)
 }

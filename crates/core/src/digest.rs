@@ -18,6 +18,7 @@ use crate::model::{AccountStatus, Body, Mode, Push, TurnStatus};
 use crate::provider::Provider;
 use crate::tools::shorten;
 use crate::trees;
+use crate::word;
 
 const PATIENCE: Duration = Duration::from_secs(150);
 /// While somebody looks, it is made anew when something has happened, and not more often than this.
@@ -108,7 +109,7 @@ Answer with one JSON object and nothing else:\n\
 characters. chat is the id of the chat it is from.\n\
 - plan: the plan of the project, if the material has one: a file, or steps the person has agreed to. At most 12 steps, done \
 only when the material shows it. Otherwise null.\n\
-- next: what is to be done now, by the person or by an agent, at most 7, as a request: \"Проверить оплату на iPhone\".\n\
+- next: what is to be done now, by the person or by an agent, at most 7, as a request: \"Check the payment on an iPhone\".\n\
 - remember: promises, open questions, risks, things said in passing that would be lost, at most 6. No repetition of next.\n\
 Keep the id of a line that stays, and give no id to a new one. Set done to true when the material shows that it is done. \
 Leave out what was marked as done before. Lines \"by hand\" belong to the person: repeat them word for word.";
@@ -186,7 +187,7 @@ impl Digest {
             Change::Add { list, text } => {
                 let text = shorten(text.trim(), 300);
                 if text.is_empty() {
-                    bail!("Напиши, о чём не забыть");
+                    bail!(word!("Напиши, о чём не забыть", "Write what not to forget"));
                 }
                 let item = Item { id: Uuid::new_v4().to_string(), text, by_hand: true, ..Item::default() };
                 match list {
@@ -195,7 +196,7 @@ impl Digest {
                 }
             }
             Change::Change { id, text, done } => {
-                let item = self.item(&id).context("Этой строки больше нет")?;
+                let item = self.item(&id).context(word!("Этой строки больше нет", "This line is gone"))?;
                 if let Some(text) = text.map(|text| shorten(text.trim(), 300)).filter(|text| !text.is_empty()) {
                     (item.text, item.by_hand) = (text, true);
                 }
@@ -270,10 +271,15 @@ impl Core {
     async fn write_digest(self: &Arc<Self>, project: &str, folder: &Path) -> Result<()> {
         let last = self.lock().store.digest(project)?;
         let (material, chats, seq) = self.material(project, folder, &last).await?;
-        let (account, model) =
-            self.who_writes_digests().context("Некому написать сводку: ни одна подписка не вошла")?;
+        let (account, model) = self.who_writes_digests().context(word!(
+            "Некому написать сводку: ни одна подписка не вошла",
+            "Nobody can write the overview: no subscription is signed in"
+        ))?;
         let said = self.ask_once(&account, model, &format!("{TASK}\n\n<material>\n{material}\n</material>")).await?;
-        let said = read(&said).context("Модель ответила не тем, что нужно. Попробуй ещё раз")?;
+        let said = read(&said).context(word!(
+            "Модель ответила не тем, что нужно. Попробуй ещё раз",
+            "The model answered with something else. Try again"
+        ))?;
         let inner = self.lock();
         // The person may have changed something while it was being written.
         let digest = inner.store.digest(project)?.renewed(&said, &chats, seq);
@@ -331,14 +337,19 @@ impl Core {
                     }
                     Out::Turn(TurnStatus::Done, _) => return Ok(said),
                     Out::Turn(_, problem) | Out::Gone(problem) => {
-                        bail!("{}", problem.unwrap_or_else(|| "Модель не ответила".into()))
+                        bail!(
+                            "{}",
+                            problem.unwrap_or_else(|| word!("Модель не ответила", "The model did not answer").into())
+                        )
                     }
                     _ => {}
                 }
             }
-            bail!("Модель не ответила")
+            bail!(word!("Модель не ответила", "The model did not answer"))
         };
-        let answer = tokio::time::timeout(PATIENCE, answer).await.context("Модель думала слишком долго")?;
+        let answer = tokio::time::timeout(PATIENCE, answer)
+            .await
+            .context(word!("Модель думала слишком долго", "The model took too long"))?;
         let _ = agent.input.send(In::Close);
         answer
     }

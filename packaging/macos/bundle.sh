@@ -34,9 +34,10 @@ cp "$voice"/ggml-silero-*.bin "$app/Contents/Resources/"
 cp "$tunnel/gorynych-tunnel" "$app/Contents/Helpers/"
 cp "$tunnel/licenses.txt" "$app/Contents/Resources/TUNNEL-LICENSES.txt"
 node packaging/licenses.ts > "$app/Contents/Resources/LICENSES.txt"
-for language name in ru Горыныч en Gorynych; do
+for language in ru en; do
     mkdir -p "$app/Contents/Resources/$language.lproj"
-    printf '"CFBundleDisplayName" = "%s";\n"CFBundleName" = "%s";\n' "$name" "$name" > "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
+    cp "packaging/macos/names/$language.strings" "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
+    plutil -lint -s "$app/Contents/Resources/$language.lproj/InfoPlist.strings"
 done
 
 sign=(codesign --force --sign -)

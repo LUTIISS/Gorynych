@@ -19,6 +19,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail, ensure};
+use gorynych_core::{say, word};
 use serde::Deserialize;
 
 const SHELF: &str = "/Users/Shared/Gorynych";
@@ -220,7 +221,10 @@ impl Updates {
     }
 
     fn try_out(&self, build: &Path) -> Result<Ready> {
-        ensure!(!self.app.to_string_lossy().contains("/AppTranslocation/"), "Перенеси Горыныча в папку «Программы»");
+        ensure!(
+            !self.app.to_string_lossy().contains("/AppTranslocation/"),
+            word!("Перенеси Горыныча в папку «Программы»", "Move Gorynych to the Applications folder")
+        );
         let making = self.bench.join("making");
         if making.exists() {
             std::fs::remove_dir_all(&making)?;
@@ -228,18 +232,27 @@ impl Updates {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&making)?;
         // First a copy that nobody else can change any more, and then every look at it.
         let copy = making.join("build.zip");
-        std::fs::copy(build, &copy).context("Сборка не прочиталась")?;
+        std::fs::copy(build, &copy).context(word!("Сборка не прочиталась", "The build could not be read"))?;
         let name = name_in(&copy)?;
         run("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), copy.as_ref(), making.as_ref()])
-            .context("Сборка не распаковалась")?;
+            .context(word!("Сборка не распаковалась", "The build could not be unpacked"))?;
         // What the list of an archive says is not always what is in it, and beside the app will lie its data for the try.
         let mut lies_there = std::fs::read_dir(&making)?.flatten().map(|one| one.file_name());
-        ensure!(lies_there.all(|one| one == *name || one == "build.zip"), "В сборке лишнее");
+        ensure!(
+            lies_there.all(|one| one == *name || one == "build.zip"),
+            word!("В сборке лишнее", "There is something in the build that does not belong there")
+        );
         let new = making.join(&name);
         let has_new_id = is_ours(&new, &self.app)?;
-        ensure!(has_new_id || self.app.ends_with(&name), "Приложение в сборке называется иначе");
+        ensure!(
+            has_new_id || self.app.ends_with(&name),
+            word!("Приложение в сборке называется иначе", "The app in the build has another name")
+        );
         let version = version_of(&new)?;
-        ensure!(version > self.current, "Внутри версия {version}, она не новее");
+        ensure!(
+            version > self.current,
+            say!("Внутри версия {version}, она не новее", "It has version {version} inside, which is not newer")
+        );
         shows_its_page(&new, &making.join("data"))?;
         // Nothing touches this one from now on, whatever comes to the shelf.
         let place = self.bench.join(version.to_string());
@@ -260,7 +273,7 @@ impl Ready {
     pub fn take_over(&self) -> Result<()> {
         // It may have waited for days. Meanwhile somebody can have put a newer one there by hand.
         if let (Ok(there), Some(ready)) = (version_of(&self.app), Version::read(&self.version)) {
-            ensure!(there < ready, "Там уже лежит версия {there}");
+            ensure!(there < ready, say!("Там уже лежит версия {there}", "Version {there} is there already"));
         }
         let [new, app] = [&self.new, &self.app].map(|path| CString::new(path.as_os_str().as_bytes()));
         let (new, app) = (new?, app?);
@@ -276,10 +289,11 @@ impl Ready {
         }
         let problem = std::io::Error::last_os_error();
         match problem.raw_os_error() {
-            Some(libc::EPERM | libc::EACCES) => bail!(
-                "Горыныч не может сменить себя там, где лежит. Перенеси его в папку «Программы». Если он уже там, разреши ему это: Системные настройки, Конфиденциальность и безопасность, Управление приложениями."
-            ),
-            _ => Err(problem).context("Приложение не заменилось"),
+            Some(libc::EPERM | libc::EACCES) => bail!(word!(
+                "Горыныч не может сменить себя там, где лежит. Перенеси его в папку «Программы». Если он уже там, разреши ему это: Системные настройки, Конфиденциальность и безопасность, Управление приложениями.",
+                "Gorynych cannot replace itself where it is. Move it to the Applications folder. If it is there already, allow it here: System Settings, Privacy & Security, App Management."
+            )),
+            _ => Err(problem).context(word!("Приложение не заменилось", "The app could not be replaced")),
         }
     }
 
@@ -386,13 +400,17 @@ fn run(program: &str, words: &[&OsStr]) -> Result<String> {
 /// The name of the only app in the archive. An archive can lead its unpacker out of the folder, with `..` or with links. An
 /// app of ours has neither.
 fn name_in(build: &Path) -> Result<String> {
-    let names = run("/usr/bin/unzip", &["-Z1".as_ref(), build.as_ref()]).context("Сборка не прочиталась")?;
+    let names = run("/usr/bin/unzip", &["-Z1".as_ref(), build.as_ref()])
+        .context(word!("Сборка не прочиталась", "The build could not be read"))?;
     let about = run("/usr/bin/unzip", &["-Z".as_ref(), build.as_ref()])?;
     let app = names.lines().next().and_then(|path| path.split('/').next()).unwrap_or_default();
     let stays = |path: &str| path.split('/').next() == Some(app) && !path.split('/').any(|part| part == "..");
     let has_links = about.lines().any(|line| line.starts_with('l'));
     let is_an_app = app.strip_suffix(".app").is_some_and(|name| !name.is_empty() && !name.starts_with('.'));
-    ensure!(is_an_app && !has_links && names.lines().all(stays), "В сборке лишнее");
+    ensure!(
+        is_an_app && !has_links && names.lines().all(stays),
+        word!("В сборке лишнее", "There is something in the build that does not belong there")
+    );
     Ok(app.to_owned())
 }
 
@@ -402,12 +420,18 @@ fn is_ours(new: &Path, app: &Path) -> Result<bool> {
     let said = run("/usr/bin/codesign", &["-d".as_ref(), "-r-".as_ref(), app.as_ref()])?;
     let demand = said.lines().find_map(|line| line.strip_prefix("designated => ")).unwrap_or_default();
     // Without a certificate every build is only like itself.
-    ensure!(demand.contains("certificate"), "Эта сборка подписана не сертификатом, и новую сверить не с чем");
+    ensure!(
+        demand.contains("certificate"),
+        word!(
+            "Эта сборка подписана не сертификатом, и новую сверить не с чем",
+            "This build is not signed with a certificate, so there is nothing to compare a new one with"
+        )
+    );
     let (demand, has_new_id) = demanded(demand, says(new, REPLACES).ok().as_deref());
     let demand = format!("={demand}");
     let words: [&OsStr; 6] =
         ["--verify".as_ref(), "--strict".as_ref(), "--deep".as_ref(), "-R".as_ref(), demand.as_ref(), new.as_ref()];
-    run("/usr/bin/codesign", &words).context("Подпись не наша")?;
+    run("/usr/bin/codesign", &words).context(word!("Подпись не наша", "The signature is not ours"))?;
     Ok(has_new_id)
 }
 
@@ -454,7 +478,13 @@ fn shows_its_page(app: &Path, data: &Path) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    ensure!(status.success(), "Новая версия не показала свою страницу на этом Mac");
+    ensure!(
+        status.success(),
+        word!(
+            "Новая версия не показала свою страницу на этом Mac",
+            "The new version did not show its page on this Mac"
+        )
+    );
     Ok(())
 }
 

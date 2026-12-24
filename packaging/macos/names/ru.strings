@@ -1,0 +1,3 @@
+/* What macOS calls the app. What it says when somebody asks for something stands in Info.plist. */
+"CFBundleDisplayName" = "Горыныч";
+"CFBundleName" = "Горыныч";

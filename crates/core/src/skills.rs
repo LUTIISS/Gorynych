@@ -15,6 +15,7 @@ use crate::accounts::AccountRef;
 use crate::core::Core;
 use crate::program::Program;
 use crate::provider::Provider;
+use crate::word;
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -231,8 +232,12 @@ fn of_claude(answer: &Value) -> Vec<Skill> {
 fn of_all_programs() -> Skill {
     Skill {
         name: "compact".into(),
-        description: "Сжать разговор: коротко пересказать начало и освободить память".into(),
-        hint: Some("что сохранить".into()),
+        description: word!(
+            "Сжать разговор: коротко пересказать начало и освободить память",
+            "Compact the conversation: a short summary of its beginning, and memory is free again"
+        )
+        .into(),
+        hint: Some(word!("что сохранить", "what to keep").into()),
         from: Origin::Program,
         only: Vec::new(),
         is_bare: true,
@@ -323,7 +328,9 @@ impl Core {
         });
         let answer = answer.await.ok().flatten();
         program.close(Duration::from_secs(5)).await;
-        Ok(of_claude(&answer.context("Claude Code не сказал, что умеет")?))
+        Ok(of_claude(
+            &answer.context(word!("Claude Code не сказал, что умеет", "Claude Code did not say what it can do"))?,
+        ))
     }
 }
 

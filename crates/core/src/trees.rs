@@ -13,6 +13,7 @@ use tokio::task::JoinSet;
 
 use crate::core::Core;
 use crate::program;
+use crate::word;
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -42,7 +43,7 @@ pub struct Tree {
 }
 
 pub(crate) async fn git(folder: &Path, words: &[&str]) -> Result<Output> {
-    let program = program::find("git").context("На этом Mac нет git")?;
+    let program = program::find("git").context(word!("На этом Mac нет git", "git is not on this Mac"))?;
     let mut run = program::command(&program);
     // Agents work here at the same moment: looking must not take the lock of the index away from them.
     run.arg("--no-optional-locks").arg("-C").arg(folder).args(words);
@@ -56,7 +57,11 @@ pub(crate) async fn say(folder: &Path, words: &[&str]) -> Result<String> {
         let problem = String::from_utf8_lossy(&said.stderr);
         bail!(
             "git: {}",
-            problem.lines().rfind(|line| !line.is_empty()).unwrap_or("не получилось").trim_start_matches("fatal: ")
+            problem
+                .lines()
+                .rfind(|line| !line.is_empty())
+                .unwrap_or(word!("не получилось", "that did not work"))
+                .trim_start_matches("fatal: ")
         );
     }
     Ok(String::from_utf8_lossy(&said.stdout).into_owned())
@@ -132,7 +137,7 @@ impl Core {
             return Ok(None);
         }
         let tree = self.trees(project).await?.into_iter().find(|tree| tree.path == path && !tree.gone);
-        Ok(Some(tree.context("Такой рабочей копии у проекта нет")?.path))
+        Ok(Some(tree.context(word!("Такой рабочей копии у проекта нет", "The project has no such working copy"))?.path))
     }
 
     /// A working copy beside the project, on a branch of its own. An old branch is taken as it is.
@@ -140,9 +145,13 @@ impl Core {
         let folder = self.project_folder(project)?;
         let branch = branch.trim();
         if branch.starts_with('-') || say(&folder, &["check-ref-format", "--branch", branch]).await.is_err() {
-            bail!("Так ветку назвать нельзя");
+            bail!(word!("Так ветку назвать нельзя", "A branch cannot have this name"));
         }
-        let main = trees_of(&folder).await?.into_iter().next().context("Это не репозиторий git")?;
+        let main = trees_of(&folder)
+            .await?
+            .into_iter()
+            .next()
+            .context(word!("Это не репозиторий git", "That is not a git repository"))?;
         let main = PathBuf::from(main.path);
         let name = main.file_name().context("no name")?.to_string_lossy().into_owned();
         let place = main.with_file_name(format!("{name}-trees")).join(branch.replace('/', "-"));
@@ -153,19 +162,29 @@ impl Core {
         say(&folder, words).await?;
         // The disk may know it under another name: /tmp is a link.
         let is_it = |tree: &Tree| tree.branch.as_deref() == Some(branch);
-        trees_of(&folder).await?.into_iter().find(is_it).context("Рабочая копия не появилась")
+        trees_of(&folder)
+            .await?
+            .into_iter()
+            .find(is_it)
+            .context(word!("Рабочая копия не появилась", "The working copy did not appear"))
     }
 
     /// Only one without unsaved work: git itself refuses to drop the others, and nobody insists.
     pub async fn drop_tree(&self, project: &str, path: &str) -> Result<()> {
         let folder = self.project_folder(project)?;
         let tree = trees_of(&folder).await?.into_iter().find(|tree| tree.path == path && !tree.main);
-        let tree = tree.context("Такой рабочей копии нет")?;
+        let tree = tree.context(word!("Такой рабочей копии нет", "There is no such working copy"))?;
         if self.lock().store.works_in(&tree.path)? {
-            bail!("В этой рабочей копии сейчас отвечает агент");
+            bail!(word!(
+                "В этой рабочей копии сейчас отвечает агент",
+                "An agent is answering in this working copy right now"
+            ));
         }
         if tree.changed > 0 {
-            bail!("В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их");
+            bail!(word!(
+                "В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их",
+                "It has changes that are in no commit. Save or remove them first"
+            ));
         }
         say(&folder, &["worktree", "remove", &tree.path]).await.map(drop)
     }

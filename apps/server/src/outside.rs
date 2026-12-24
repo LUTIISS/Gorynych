@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use gorynych_core::Caffeine;
+use gorynych_core::word;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -147,7 +148,8 @@ impl Server {
     }
 
     pub fn open_outside(self: &Arc<Self>) -> Result<()> {
-        let helper = gorynych_core::helper(HELPER).context("В этой сборке нет доступа снаружи")?;
+        let helper = gorynych_core::helper(HELPER)
+            .context(word!("В этой сборке нет доступа снаружи", "This build has no access from outside"))?;
         let mut stop = locked(&self.way.stop);
         if stop.as_ref().is_some_and(|stop| !stop.is_closed()) {
             return Ok(());
@@ -172,7 +174,7 @@ impl Server {
     /// `forget`: also gives the address back. The next one will be another, and no phone will know it.
     pub fn close_outside(&self, forget: bool) -> Result<()> {
         if self.outside() == Outside::Missing {
-            bail!("В этой сборке нет доступа снаружи");
+            bail!(word!("В этой сборке нет доступа снаружи", "This build has no access from outside"));
         }
         let folder = self.outside_folder();
         let _ = std::fs::remove_file(folder.join(ON));
@@ -269,7 +271,10 @@ async fn run(
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()
-        .context("Не запустилась программа, которая держит адрес")?;
+        .context(word!(
+            "Не запустилась программа, которая держит адрес",
+            "The program that keeps the address did not start"
+        ))?;
     let mut lines = BufReader::new(child.stdout.take().context("no output")?).lines();
     let mut last = String::new();
     loop {
@@ -283,7 +288,7 @@ async fn run(
                     server.tell_outside(now);
                 }
                 _ => {
-                    let ended = if last.is_empty() { "Программа, которая держит адрес, закрылась".into() } else { last };
+                    let ended = if last.is_empty() { word!("Программа, которая держит адрес, закрылась", "The program that keeps the address has closed").into() } else { last };
                     return Ok(Some(ended));
                 }
             },

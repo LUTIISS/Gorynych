@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use gorynych_core::{say, word};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -114,18 +115,23 @@ fn list_in(home: &Path, drives: &Path, wanted: Option<&Path>) -> Result<FolderLi
     // The tests on GitHub run on Linux, where there is no such folder.
     let drives = drives.canonicalize().unwrap_or_else(|_| drives.to_owned());
     let path = wanted.map_or_else(|| home.clone(), |wanted| as_written(&home, wanted));
-    let path = path.canonicalize().context("Такой папки нет")?;
+    let path = path.canonicalize().context(word!("Такой папки нет", "There is no such folder"))?;
     let on_a_drive = path.starts_with(&drives) && path != drives;
     if !path.starts_with(&home) && !on_a_drive {
-        bail!("Показываю только папки внутри {} и на дисках", home.display());
+        bail!(say!(
+            "Показываю только папки внутри {} и на дисках",
+            "Only folders inside {} and on drives are shown",
+            home.display()
+        ));
     }
     if !path.is_dir() {
-        bail!("Это файл, а нужна папка");
+        bail!(word!("Это файл, а нужна папка", "That is a file, and a folder is needed"));
     }
     let Ok(entries) = std::fs::read_dir(&path) else {
-        bail!(
-            "macOS не пускает Горыныча в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»"
-        );
+        bail!(word!(
+            "macOS не пускает Горыныча в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»",
+            "macOS does not let Gorynych into this folder. Allow it in System Settings: Privacy & Security, Files & Folders"
+        ));
     };
     let is_home = path == home;
     let mut folders: Vec<FolderRow> = entries
@@ -159,7 +165,7 @@ fn drives_in(drives: &Path) -> Vec<FolderRow> {
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()) && can_be_written(&entry.path()))
         .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
         .filter(|(name, _)| !name.starts_with('.'))
-        .map(|(name, path)| FolderRow { name: format!("Диск {name}"), path, git: false })
+        .map(|(name, path)| FolderRow { name: say!("Диск {name}", "Drive {name}"), path, git: false })
         .collect();
     rows.sort_by_key(|row| row.name.to_lowercase());
     rows

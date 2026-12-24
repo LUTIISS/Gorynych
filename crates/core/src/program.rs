@@ -14,6 +14,8 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
+use crate::word;
+
 /// What a session of these programs leaves in the environment of everything it runs: its identity and its private
 /// channels. A core that was itself started from such a session would hand them on, and the new conversation would
 /// take itself for a part of the old one and keep no history. The list is Luna's (see THIRD-PARTY.md).
@@ -151,7 +153,8 @@ pub struct Program {
 impl Program {
     pub fn start(mut run: Command) -> Result<Self> {
         run.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = run.spawn().context("Не удалось запустить программу")?;
+        let mut child =
+            run.spawn().context(word!("Не удалось запустить программу", "The program could not be started"))?;
         let group = child.id().context("no pid")? as i32;
         let mut stdin = child.stdin.take().context("no input")?;
         let (input, mut to_write) = mpsc::unbounded_channel::<String>();
@@ -300,8 +303,10 @@ pub fn allow_more_files() {
 /// Runs a program to its end and gives what it said, or `None` when it took too long.
 pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::Output> {
     run.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    let child = run.spawn().context("Не удалось запустить программу")?;
-    Ok(tokio::time::timeout(patience, child.wait_with_output()).await.context("Программа не отвечает")??)
+    let child = run.spawn().context(word!("Не удалось запустить программу", "The program could not be started"))?;
+    Ok(tokio::time::timeout(patience, child.wait_with_output())
+        .await
+        .context(word!("Программа не отвечает", "The program does not answer"))??)
 }
 
 #[cfg(test)]

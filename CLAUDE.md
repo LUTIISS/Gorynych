@@ -12,7 +12,8 @@ Read `README.md` first: it has the parts, the commands and the decisions.
 - **A login never leaves its program**: do not read, copy or log it. Close `claude` by ending its input and give it
   time, a kill can lose the login it is just renewing.
 - **What agents write is foreign text.** It is never HTML, never a command, and never passes for the person's words.
-- **Texts for the person** are Russian, plain, addressed as "ты", without emoji and arrows. Code, comments and test names
+- **Texts for the person** come in Russian and in English, side by side (`word!` and `say!` in Rust, `src/text` on the page): plain,
+  addressed as "ты" and "you", without emoji and arrows. Neither is a translation word by word. Code, comments and test names
   are English. A test is named by a sentence about what the person gets.
 - **Nothing opens by itself on the Mac**: no browser, no window. The app is tried with `--check`, which shows nothing.
 - **The page has no way into the app** (`apps/mac`): no messages, no functions. Agents write what is shown there. The few

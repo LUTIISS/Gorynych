@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 use block2::RcBlock;
+use gorynych_core::word;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel, NSWindow};
 use objc2_foundation::NSString;
@@ -16,8 +17,11 @@ pub fn choose_folder(window: &NSWindow, then: impl FnOnce(Option<PathBuf>) + 'st
     panel.setCanChooseFiles(false);
     panel.setAllowsMultipleSelection(false);
     panel.setCanCreateDirectories(true);
-    panel.setPrompt(Some(&NSString::from_str("Выбрать")));
-    panel.setMessage(Some(&NSString::from_str("Папка, в которой будут работать агенты")));
+    panel.setPrompt(Some(&NSString::from_str(word!("Выбрать", "Choose"))));
+    panel.setMessage(Some(&NSString::from_str(word!(
+        "Папка, в которой будут работать агенты",
+        "The folder the agents will work in"
+    ))));
     let then = Cell::new(Some(then));
     let shown = panel.clone();
     let done = RcBlock::new(move |pressed: NSModalResponse| {

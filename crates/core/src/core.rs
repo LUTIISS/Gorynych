@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
+use crate::language;
 use crate::library::Archive;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
@@ -30,6 +31,7 @@ use crate::store::{self, MemberRow, OpenAsk, PushTo, Store, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::voice;
+use crate::{say, word};
 
 pub struct Paths {
     pub data: PathBuf,
@@ -56,10 +58,14 @@ impl Paths {
 
     /// Only one core may work with a folder: a second one would take the work of the first for broken off.
     pub fn hold(&self) -> Result<Hold> {
-        std::fs::create_dir_all(&self.data).with_context(|| format!("Не удалось создать {}", self.data.display()))?;
+        std::fs::create_dir_all(&self.data)
+            .with_context(|| say!("Не удалось создать {}", "{} could not be made", self.data.display()))?;
         let file = std::fs::File::create(self.data.join("in-use"))?;
         file.try_lock().map_err(|_| {
-            anyhow::anyhow!("Горыныч уже работает. Если открыт прежний Fugue, выйди из него и попробуй ещё раз")
+            anyhow::anyhow!(word!(
+                "Горыныч уже работает. Если открыт прежний Fugue, выйди из него и попробуй ещё раз",
+                "Gorynych is running already. If the former Fugue is open, quit it and try again"
+            ))
         })?;
         Ok(Hold(file))
     }
@@ -68,18 +74,22 @@ impl Paths {
     pub fn add_link(&self, code_hash: &str, expires: i64) -> Result<()> {
         let store = store_in(&self.data);
         if !store.exists() {
-            bail!("Сначала запусти службу: gorynych serve");
+            bail!(word!("Сначала запусти службу: gorynych serve", "Start the service first: gorynych serve"));
         }
         Store::open(&store)?.add_link(code_hash, expires, None)
     }
 
     pub fn usual() -> Result<Self> {
+        language::learn_from_the_mac();
         let home = std::env::home_dir().context("no home folder")?;
         let data = given_data(|name| std::env::var_os(name))
             .unwrap_or_else(|| folder_in(&home.join("Library/Application Support")));
         Ok(Self { data, home })
     }
 }
+
+/// How a chat is called until its first message. It may have been made in the other language.
+const NEW_CHAT: [&str; 2] = ["Новый чат", "New chat"];
 
 /// An app from before it was called Gorynych uses the second name when it lets this one show its page, before the two change
 /// places. Without it that try would be made with the chats of the person.
@@ -120,6 +130,7 @@ pub struct Core {
     pub(crate) opening: tokio::sync::Mutex<()>,
     /// The first page after a while without any.
     opened: Arc<tokio::sync::Notify>,
+    renamed: tokio::sync::Notify,
     /// Held while somebody works with the skills.
     pub(crate) shelves: Mutex<Option<Archive>>,
     shelf: Mutex<notes::Shelf>,
@@ -184,11 +195,18 @@ impl Core {
     }
 
     pub fn open_with(paths: &Paths, patience: Duration) -> Result<Arc<Self>> {
-        std::fs::create_dir_all(&paths.data).with_context(|| format!("Не удалось создать {}", paths.data.display()))?;
+        std::fs::create_dir_all(&paths.data)
+            .with_context(|| say!("Не удалось создать {}", "{} could not be made", paths.data.display()))?;
         // One folder can be reached by several paths, and the checks below compare paths.
         let data = paths.data.canonicalize()?;
         accounts::private(&data)?;
-        let store = Store::open(&store_in(&data))?;
+        let file = store_in(&data);
+        if !file.exists() {
+            // What everybody begins with is written in the language of the Mac.
+            language::speak(language::chosen(Some(&language::SYSTEM.into())));
+        }
+        let store = Store::open(&file)?;
+        language::speak(language::chosen(store.settings()?.get(language::SETTING)));
         let accounts = Accounts::new(data.join("accounts"), paths.home.clone());
         let known = accounts.list().into_iter().map(|account| (account.clone(), unknown(&account))).collect();
         let inner = Inner {
@@ -220,6 +238,7 @@ impl Core {
             listed: Mutex::default(),
             opening: tokio::sync::Mutex::default(),
             opened: Arc::default(),
+            renamed: tokio::sync::Notify::new(),
             shelves: Mutex::default(),
             shelf: Mutex::default(),
             making: Mutex::default(),
@@ -250,6 +269,11 @@ impl Core {
 
     pub fn data(&self) -> &Path {
         &self.data
+    }
+
+    /// Everything that has a name of ours has another one now.
+    pub(crate) fn renamed(&self) -> &tokio::sync::Notify {
+        &self.renamed
     }
 
     pub(crate) fn fetching(&self) -> MutexGuard<'_, voice::Fetching> {
@@ -315,7 +339,12 @@ impl Core {
     }
 
     pub(crate) fn project_folder(&self, project: &str) -> Result<PathBuf> {
-        Ok(self.lock().store.project_path(project)?.context("Такого проекта нет")?.into())
+        Ok(self
+            .lock()
+            .store
+            .project_path(project)?
+            .context(word!("Такого проекта нет", "There is no such project"))?
+            .into())
     }
 
     pub(crate) fn is_closing(&self) -> bool {
@@ -359,8 +388,13 @@ impl Core {
                 let gone = Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false };
                 inner.store.add_event(&member.chat, Some(&member.id), &gone)?;
             }
-            let problem =
-                Some("Горыныч перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится".into());
+            let problem = Some(
+                word!(
+                    "Горыныч перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится",
+                    "Gorynych was restarted, and the answer broke off. Write again, and the conversation goes on"
+                )
+                .into(),
+            );
             inner.store.add_event(
                 &member.chat,
                 Some(&member.id),
@@ -420,13 +454,13 @@ impl Core {
     // Projects
 
     pub fn add_project(&self, path: &str) -> Result<Project> {
-        let path = std::fs::canonicalize(path.trim()).context("Такой папки нет")?;
+        let path = std::fs::canonicalize(path.trim()).context(word!("Такой папки нет", "There is no such folder"))?;
         if !path.is_dir() {
-            bail!("Это не папка");
+            bail!(word!("Это не папка", "That is not a folder"));
         }
         // The home folder is as good as any other, if that is where the person works: the page says what it means.
         if path == Path::new("/") || path.starts_with(&self.data) {
-            bail!("Эту папку проектом сделать нельзя");
+            bail!(word!("Эту папку проектом сделать нельзя", "This folder cannot be a project"));
         }
         let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let inner = self.lock();
@@ -457,9 +491,15 @@ impl Core {
         let account = AccountRef::parse(id)?;
         let mut inner = self.lock();
         if inner.store.uses(&account)? > 0 {
-            bail!("На этой подписке сейчас отвечает агент. Останови его и попробуй ещё раз");
+            bail!(word!(
+                "На этой подписке сейчас отвечает агент. Останови его и попробуй ещё раз",
+                "An agent is answering on this subscription right now. Stop it and try again"
+            ));
         }
-        self.accounts.folder(&account).context("Основную подписку этого Mac убрать нельзя")?;
+        self.accounts.folder(&account).context(word!(
+            "Основную подписку этого Mac убрать нельзя",
+            "The main subscription of this Mac cannot be removed"
+        ))?;
         inner.known.remove(&account);
         inner.logins.retain(|_, task| task.login.account_id != id);
         for member in inner.store.everyone()?.into_iter().filter(|member| member.account == account) {
@@ -547,7 +587,7 @@ impl Core {
         files: &[String],
     ) -> Result<Chat> {
         if members.is_empty() {
-            bail!("Выбери хотя бы одну подписку");
+            bail!(word!("Выбери хотя бы одну подписку", "Choose at least one subscription"));
         }
         // Before anything is made: a refused text must not leave an empty chat behind.
         text.map_or(Ok(()), fits)?;
@@ -555,11 +595,11 @@ impl Core {
         let id = Uuid::new_v4().to_string();
         {
             let inner = self.lock();
-            inner.store.project_path(project)?.context("Такого проекта нет")?;
+            inner.store.project_path(project)?.context(word!("Такого проекта нет", "There is no such project"))?;
             for new in members {
                 self.account(&new.account_id)?;
             }
-            inner.store.add_chat(&id, project, "Новый чат", folder)?;
+            inner.store.add_chat(&id, project, word!(NEW_CHAT[0], NEW_CHAT[1]), folder)?;
             for new in members {
                 inner.add_member(&id, new, 0)?;
             }
@@ -582,10 +622,13 @@ impl Core {
             if let Some(Some(check)) = check {
                 let known = inner.chat(id)?;
                 if known.members.len() < 2 || !known.members.iter().any(|member| member.id == check.by) {
-                    bail!("Проверять должен другой участник этого чата");
+                    bail!(word!(
+                        "Проверять должен другой участник этого чата",
+                        "Another member of this chat has to be the reviewer"
+                    ));
                 }
                 if !(1..=5).contains(&check.rounds) {
-                    bail!("Кругов проверки от 1 до 5");
+                    bail!(word!("Кругов проверки от 1 до 5", "A review has 1 to 5 rounds"));
                 }
             }
             inner.store.change_chat(id, title.as_deref(), *archived)?;
@@ -629,19 +672,28 @@ impl Core {
         let inner = self.lock();
         for (name, value) in changes {
             if name.is_empty() || name.len() > 60 || value.to_string().len() > 20_000 {
-                bail!("Такую настройку не сохранить");
+                bail!(word!("Такую настройку не сохранить", "This setting cannot be saved"));
             }
             inner.store.set(name, Some(value).filter(|value| !value.is_null()))?;
         }
-        self.send(Push::Settings { settings: inner.store.settings()? });
+        let settings = inner.store.settings()?;
+        let (before, now) = (language::now(), language::chosen(settings.get(language::SETTING)));
+        language::speak(now);
+        if before != now {
+            inner.translate_roles(now)?;
+            self.send(Push::Roles { roles: inner.store.roles()? });
+            self.renamed.notify_one();
+        }
+        self.send(Push::Settings { settings, language: now });
         Ok(())
     }
 
     /// For good, and only out of the trash.
     pub fn erase_chat(&self, id: &str) -> Result<()> {
         let mut inner = self.lock();
-        if inner.store.chat(id)?.context("Такого чата нет")?.deleted.is_none() {
-            bail!("Сначала убери чат в корзину");
+        if inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?.deleted.is_none()
+        {
+            bail!(word!("Сначала убери чат в корзину", "Move the chat to the trash first"));
         }
         inner.erase(self, id)?;
         self.forget_files(&inner);
@@ -729,7 +781,7 @@ impl Core {
     ) -> Result<i64> {
         let text = text.trim();
         if text.is_empty() && files.is_empty() {
-            bail!("Пустое сообщение");
+            bail!(word!("Пустое сообщение", "The message is empty"));
         }
         fits(text)?;
         // What was said in a terminal meanwhile stands before the message, and not behind it.
@@ -738,15 +790,18 @@ impl Core {
             let inner = self.lock();
             let known = inner.chat(chat)?;
             if known.deleted_at.is_some() {
-                bail!("Чат в корзине. Верни его, чтобы продолжить");
+                bail!(word!(
+                    "Чат в корзине. Верни его, чтобы продолжить",
+                    "The chat is in the trash. Restore it to go on"
+                ));
             }
             let mut to: Vec<String> = to.to_vec();
             to.dedup();
             if to.is_empty() || !to.iter().all(|id| known.members.iter().any(|member| member.id == *id)) {
-                bail!("Выбери, кому отвечать");
+                bail!(word!("Выбери, кому отвечать", "Choose who should answer"));
             }
             let files = self.give_files(files, chat)?;
-            if known.title == "Новый чат" {
+            if NEW_CHAT.contains(&known.title.as_str()) {
                 let about = files.first().filter(|_| text.is_empty()).map_or(text, |file| &file.name);
                 inner.store.change_chat(chat, Some(&title_of(about)), None)?;
             }
@@ -796,7 +851,7 @@ impl Core {
     ) -> Result<Member> {
         let member = {
             let mut inner = self.lock();
-            let row = inner.store.member(id)?.context("Такого участника нет")?;
+            let row = inner.store.member(id)?.context(word!("Такого участника нет", "There is no such member"))?;
             let model = model.unwrap_or(row.model.clone()).filter(|model| !model.is_empty());
             let mode = mode.unwrap_or(row.mode);
             inner.store.set_settings(id, model.as_deref(), mode)?;
@@ -818,9 +873,9 @@ impl Core {
 
     pub fn remove_member(&self, id: &str) -> Result<()> {
         let mut inner = self.lock();
-        let row = inner.store.member(id)?.context("Такого участника нет")?;
+        let row = inner.store.member(id)?.context(word!("Такого участника нет", "There is no such member"))?;
         if row.busy {
-            bail!("Сначала останови ответ");
+            bail!(word!("Сначала останови ответ", "Stop the answer first"));
         }
         inner.store.remove_member(id)?;
         inner.live.remove(id);
@@ -832,7 +887,7 @@ impl Core {
     }
 
     pub fn stop(self: &Arc<Self>, member: &str) -> Result<()> {
-        self.lock().store.member(member)?.context("Такого участника нет")?;
+        self.lock().store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
         self.order(member, Order::Stop);
         Ok(())
     }
@@ -840,7 +895,8 @@ impl Core {
     pub fn answer(self: &Arc<Self>, ask: &str, allow: bool, note: Option<String>, answers: Answers) -> Result<()> {
         self.open_ask(ask)?;
         let (member, _) = ask.split_once(':').unwrap_or_default();
-        let row = self.lock().store.member(member)?.context("Такого участника нет")?;
+        let row =
+            self.lock().store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
         // Only Claude Code takes words along with a yes or a no. The others hear them as the next message.
         let words = note.clone().filter(|note| row.account.provider != Provider::Claude && !note.trim().is_empty());
         self.order(member, Order::Answer { id: ask.to_owned(), allow, note, answers });
@@ -851,15 +907,21 @@ impl Core {
     }
 
     fn open_ask(&self, ask: &str) -> Result<OpenAsk> {
-        let (member, _) = ask.split_once(':').context("Такого вопроса нет")?;
+        let (member, _) = ask.split_once(':').context(word!("Такого вопроса нет", "There is no such question"))?;
         let open = self.lock().store.open_asks(member)?.into_iter().find(|open| open.id == ask);
-        open.context("На это уже ответили, или вопрос больше не нужен")
+        open.context(word!(
+            "На это уже ответили, или вопрос больше не нужен",
+            "This has been answered already, or the question is no longer needed"
+        ))
     }
 
     /// A yes that counts from now on for this tool of a connected server, whoever asks. The list is a setting, so the
     /// person sees it and can shorten it.
     pub fn allow_for_good(self: &Arc<Self>, ask: &str) -> Result<()> {
-        let name = self.open_ask(ask)?.always.context("Это можно разрешить только один раз")?;
+        let name = self
+            .open_ask(ask)?
+            .always
+            .context(word!("Это можно разрешить только один раз", "This can only be allowed once"))?;
         let mut names = self.allowed_for_good();
         if !names.contains(&name) {
             names.push(name);
@@ -885,7 +947,7 @@ impl Core {
     fn account(&self, id: &str) -> Result<AccountRef> {
         let account = AccountRef::parse(id)?;
         if !self.accounts.exists(&account) {
-            bail!("Такой подписки больше нет");
+            bail!(word!("Такой подписки больше нет", "This subscription is gone"));
         }
         Ok(account)
     }
@@ -1015,15 +1077,18 @@ impl Core {
     pub(crate) fn launch(&self, id: &str) -> Result<Launch> {
         let (member, folder, more) = {
             let inner = self.lock();
-            let member = inner.store.member(id)?.context("Такого участника нет")?;
-            let chat = inner.store.chat(&member.chat)?.context("Такого чата нет")?;
-            let folder = inner.store.folder_of(&member.chat)?.context("Такого проекта нет")?;
+            let member = inner.store.member(id)?.context(word!("Такого участника нет", "There is no such member"))?;
+            let chat = inner.store.chat(&member.chat)?.context(word!("Такого чата нет", "There is no such chat"))?;
+            let folder = inner
+                .store
+                .folder_of(&member.chat)?
+                .context(word!("Такого проекта нет", "There is no such project"))?;
             (member, PathBuf::from(folder), inner.store.sources(&chat.project)?)
         };
         let more = more.into_iter().map(PathBuf::from).filter(|folder| folder.is_dir()).collect();
         // Without the lock: a drive that sleeps takes seconds to answer, and nobody else should wait for it.
         if !folder.is_dir() {
-            bail!("Папки проекта {} больше нет", folder.display());
+            bail!(say!("Папки проекта {} больше нет", "The folder of the project, {}, is gone", folder.display()));
         }
         let run = self.command(&member.account)?;
         let is_open = self.is_open_in_terminal(&member);
@@ -1044,11 +1109,16 @@ impl Core {
     pub(crate) fn command(&self, account: &AccountRef) -> Result<tokio::process::Command> {
         let provider = account.provider;
         let program = program::find(provider.program());
-        let program = program.with_context(|| format!("На этом Mac нет программы {}", provider.program()))?;
+        let program = program.with_context(|| {
+            say!("На этом Mac нет программы {}", "The program {} is not on this Mac", provider.program())
+        })?;
         if !self.accounts.exists(account) {
-            bail!("Такой подписки больше нет");
+            bail!(word!("Такой подписки больше нет", "This subscription is gone"));
         }
-        self.accounts.share(account).context("Не удалось взять правила и скиллы основной подписки")?;
+        self.accounts.share(account).context(word!(
+            "Не удалось взять правила и скиллы основной подписки",
+            "The rules and skills of the main subscription could not be taken over"
+        ))?;
         let mut run = program::command(&program);
         if let Some((name, value)) = self.accounts.environment(account) {
             run.env(name, value);
@@ -1269,7 +1339,10 @@ fn files_of(message: Body) -> Vec<Attachment> {
 
 fn fits(text: &str) -> Result<()> {
     if text.chars().count() > LONGEST_MESSAGE {
-        bail!("Сообщение слишком длинное. Положи текст в файл проекта и напиши, где он лежит");
+        bail!(word!(
+            "Сообщение слишком длинное. Положи текст в файл проекта и напиши, где он лежит",
+            "The message is too long. Put the text into a file of the project and say where it is"
+        ));
     }
     Ok(())
 }
@@ -1288,7 +1361,7 @@ fn title_of(text: &str) -> String {
 
 fn device_name(name: &str) -> String {
     let name: String = crate::tools::title(name).chars().take(60).collect();
-    if name.is_empty() { "Устройство".into() } else { name }
+    if name.is_empty() { word!("Устройство", "Device").into() } else { name }
 }
 
 pub(crate) fn unknown(account: &AccountRef) -> Account {
@@ -1324,6 +1397,7 @@ impl Inner {
             chats,
             logins: self.logins.values().map(|task| task.login.clone()).collect(),
             settings: self.store.settings()?,
+            language: language::now(),
             voice,
             roles: self.store.roles()?,
             repeats: self.store.repeats()?,
@@ -1332,7 +1406,7 @@ impl Inner {
     }
 
     pub(crate) fn chat(&self, id: &str) -> Result<Chat> {
-        let row = self.store.chat(id)?.context("Такого чата нет")?;
+        let row = self.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?;
         let members: Vec<Member> = self.store.members(id)?.iter().map(|row| self.member(row)).collect::<Result<_>>()?;
         let everybody = self.store.everybody(id)?.into_iter();
         let former = everybody.filter(|row| !members.iter().any(|member| member.id == row.id)).map(|row| Former {
@@ -1409,13 +1483,13 @@ impl Inner {
     }
 
     pub(crate) fn add_member(&self, chat: &str, new: &NewMember, seen: i64) -> Result<String> {
-        self.store.chat(chat)?.context("Такого чата нет")?;
+        self.store.chat(chat)?.context(word!("Такого чата нет", "There is no such chat"))?;
         let account = AccountRef::parse(&new.account_id)?;
         let id = Uuid::new_v4().to_string();
         let model = new.model.as_deref().filter(|model| !model.is_empty());
         self.store.add_member(&id, chat, &account, model, new.mode, seen)?;
         if let Some(role) = &new.role {
-            self.store.role(role)?.context("Такой роли больше нет")?;
+            self.store.role(role)?.context(word!("Такой роли больше нет", "This role is gone"))?;
             self.store.set_role(&id, Some(role))?;
         }
         Ok(id)

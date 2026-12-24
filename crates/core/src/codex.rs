@@ -9,6 +9,7 @@ use crate::agent::{Io, Launch, Message, Out, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
+use crate::{say, word};
 
 pub struct Codex {
     folder: PathBuf,
@@ -250,10 +251,10 @@ impl Codex {
                 };
                 let command = command.or(host).unwrap_or_default().to_owned();
                 let whole = match host.filter(|host| *host != command) {
-                    Some(host) => format!("{command}\n\nХочет в сеть: {host}"),
+                    Some(host) => say!("{command}\n\nХочет в сеть: {host}", "{command}\n\nWants to reach: {host}"),
                     None => command.clone(),
                 };
-                ("Команда", tools::title(&command), because(whole), None)
+                (word!("Команда", "Command"), tools::title(&command), because(whole), None)
             }
             "item/fileChange/requestApproval" => {
                 let patch = self.patches.get(params["itemId"].as_str().unwrap_or_default()).cloned();
@@ -262,15 +263,25 @@ impl Codex {
                 if params["grantRoot"].is_null() {
                     need = Need::Edit(paths);
                 }
-                ("Правка", "Изменить файлы".into(), because(what), None)
+                (word!("Правка", "Edit"), word!("Изменить файлы", "Change files").into(), because(what), None)
             }
             "item/permissions/requestApproval" => {
                 let wanted = serde_json::to_string_pretty(&params["permissions"]).unwrap_or_default();
-                ("Доступ", "Дать больше прав до конца ответа".into(), because(wanted), None)
+                (
+                    word!("Доступ", "Access"),
+                    word!("Дать больше прав до конца ответа", "Give more rights until the end of the answer").into(),
+                    because(wanted),
+                    None,
+                )
             }
             "item/tool/requestUserInput" => {
                 need = Need::Question;
-                ("Вопрос", "Вопрос".into(), String::new(), Some(questions(params)))
+                (
+                    word!("Вопрос", "Question"),
+                    word!("Вопрос", "Question").into(),
+                    String::new(),
+                    Some(questions(params)),
+                )
             }
             // A yes or no to a tool of a connected server. A form to fill in cannot be shown.
             TOOL_OF_A_SERVER
@@ -284,13 +295,20 @@ impl Codex {
                     Value::Null => String::new(),
                     with => serde_json::to_string_pretty(with).unwrap_or_default(),
                 };
-                ("Инструмент", tools::title(&title), format!("{}\n\n{with}", of(&params["message"])), None)
+                (
+                    word!("Инструмент", "Tool"),
+                    tools::title(&title),
+                    format!("{}\n\n{with}", of(&params["message"])),
+                    None,
+                )
             }
             _ => {
                 io.write.push(json!({ "jsonrpc": "2.0", "id": message["id"], "error": { "code": -32601, "message": "not supported" } }));
                 let said = params["message"].as_str().unwrap_or(method);
-                io.out
-                    .push(Out::Note(format!("Codex спросил то, что здесь пока не показать, и получил отказ: {said}")));
+                io.out.push(Out::Note(say!(
+                    "Codex спросил то, что здесь пока не показать, и получил отказ: {said}",
+                    "Codex asked for something that cannot be shown here yet and was refused: {said}"
+                )));
                 return;
             }
         };
@@ -330,9 +348,13 @@ impl Codex {
             "error" if params["willRetry"] != true => {
                 self.problem = params["error"]["message"].as_str().map(str::to_owned);
             }
-            "thread/compacted" => {
-                io.out.push(Out::Note("Codex сжал начало разговора: остался короткий пересказ".into()))
-            }
+            "thread/compacted" => io.out.push(Out::Note(
+                word!(
+                    "Codex сжал начало разговора: остался короткий пересказ",
+                    "Codex has compacted the beginning of the conversation: a short summary is left"
+                )
+                .into(),
+            )),
             "turn/completed" => {
                 self.turn = None;
                 for id in self.asks.drain().map(|(id, _)| id) {
@@ -346,7 +368,9 @@ impl Codex {
                     _ if stopped => Out::Turn(TurnStatus::Stopped, None),
                     _ => Out::Turn(
                         TurnStatus::Failed,
-                        Some(said.unwrap_or_else(|| "Codex остановился с ошибкой".into())),
+                        Some(said.unwrap_or_else(|| {
+                            word!("Codex остановился с ошибкой", "Codex stopped with an error").into()
+                        })),
                     ),
                 });
             }
@@ -428,7 +452,7 @@ pub(crate) fn describe(item: &Value, folder: &Path) -> Option<(&'static str, Str
     let of = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
     Some(match item["type"].as_str()? {
         "commandExecution" => (
-            "Команда",
+            word!("Команда", "Command"),
             whole_command(item).unwrap_or_default().to_owned(),
             item["aggregatedOutput"].as_str().map(str::to_owned),
         ),
@@ -436,13 +460,13 @@ pub(crate) fn describe(item: &Value, folder: &Path) -> Option<(&'static str, Str
             let paths: Vec<String> = places_of(item).iter().map(|path| tools::short_path(path, folder)).collect();
             let changes = item["changes"].as_array().into_iter().flatten();
             let diffs: Vec<&str> = changes.filter_map(|change| change["diff"].as_str()).collect();
-            ("Правка", paths.join(", "), Some(diffs.join("\n")))
+            (word!("Правка", "Edit"), paths.join(", "), Some(diffs.join("\n")))
         }
         "mcpToolCall" => {
             let result = tools::result_text(&item["result"]["content"]);
-            ("Инструмент", format!("{}: {}", of("server"), of("tool")), Some(result))
+            (word!("Инструмент", "Tool"), format!("{}: {}", of("server"), of("tool")), Some(result))
         }
-        "webSearch" => ("Поиск в сети", of("query"), None),
+        "webSearch" => (word!("Поиск в сети", "Web search"), of("query"), None),
         _ => return None,
     })
 }
@@ -479,11 +503,11 @@ pub fn limits(found: &Value) -> Vec<LimitWindow> {
         let window = &found[*key];
         let minutes = window["windowDurationMins"].as_i64();
         let label = match minutes {
-            Some(300) => "5 часов".to_owned(),
-            Some(10_080) => "Неделя".to_owned(),
-            Some(minutes) if minutes % 1440 == 0 => format!("{} дн", minutes / 1440),
-            Some(minutes) => format!("{} ч", (minutes / 60).max(1)),
-            None => "Лимит".to_owned(),
+            Some(300) => word!("5 часов", "5 hours").to_owned(),
+            Some(10_080) => word!("Неделя", "Week").to_owned(),
+            Some(minutes) if minutes % 1440 == 0 => say!("{} дн", "{} d", minutes / 1440),
+            Some(minutes) => say!("{} ч", "{} h", (minutes / 60).max(1)),
+            None => word!("Лимит", "Limit").to_owned(),
         };
         let resets_at = window["resetsAt"].as_i64().and_then(|at| jiff::Timestamp::from_second(at).ok());
         let used = window["usedPercent"].as_f64()?.clamp(0.0, 100.0);

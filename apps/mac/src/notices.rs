@@ -13,6 +13,7 @@ use objc2_user_notifications::{
     UNTextInputNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
+use gorynych_core::word;
 use gorynych_server::news::{ASK, Can, News};
 
 /// What the person has done with the news.
@@ -110,19 +111,26 @@ impl Notices {
         // SAFETY: `init` of NSObject.
         let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        let notices = Self { center, _delegate: delegate };
+        notices.name_the_buttons();
+        Some(notices)
+    }
+
+    /// Once more when the language changes. Notices that hang on the screen already get the new words, too.
+    pub fn name_the_buttons(&self) {
         let text = NSString::from_str;
         let button = |id: &str, name: &str, options| {
             UNNotificationAction::actionWithIdentifier_title_options(&text(id), &text(name), options)
         };
-        let allow = button(YES, "Разрешить", UNNotificationActionOptions::AuthenticationRequired);
-        let deny = button(NO, "Запретить", UNNotificationActionOptions::Destructive);
-        let say =
+        let allow = button(YES, word!("Разрешить", "Allow"), UNNotificationActionOptions::AuthenticationRequired);
+        let deny = button(NO, word!("Запретить", "Deny"), UNNotificationActionOptions::Destructive);
+        let reply =
             UNTextInputNotificationAction::actionWithIdentifier_title_options_textInputButtonTitle_textInputPlaceholder(
                 &text(SAY),
-                &text("Ответить"),
+                &text(word!("Ответить", "Reply")),
                 UNNotificationActionOptions::AuthenticationRequired,
-                &text("Отправить"),
-                &text("Что дальше?"),
+                &text(word!("Отправить", "Send")),
+                &text(word!("Что дальше?", "What next?")),
             );
         let kind = |can: Can, actions: &NSArray<UNNotificationAction>| {
             UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
@@ -132,11 +140,10 @@ impl Notices {
                 UNNotificationCategoryOptions::empty(),
             )
         };
-        center.setNotificationCategories(&NSSet::from_retained_slice(&[
+        self.center.setNotificationCategories(&NSSet::from_retained_slice(&[
             kind(Can::Allow, &NSArray::from_retained_slice(&[allow, deny])),
-            kind(Can::Reply, &NSArray::from_retained_slice(&[Retained::into_super(say)])),
+            kind(Can::Reply, &NSArray::from_retained_slice(&[Retained::into_super(reply)])),
         ]));
-        Some(Self { center, _delegate: delegate })
     }
 
     /// macOS asks the person once and remembers the answer.

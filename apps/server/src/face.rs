@@ -50,6 +50,23 @@ pub fn encode(bytes: &[u8]) -> String {
     URL_SAFE_NO_PAD.encode(bytes)
 }
 
+/// What a browser has sent does not fit. Only somebody who works on the app can do something with the words, so the page has
+/// words of its own for it.
+#[derive(Debug)]
+pub struct BadKey(String);
+
+impl std::fmt::Display for BadKey {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for BadKey {}
+
+pub fn bad_key(problem: anyhow::Error) -> BadKey {
+    BadKey(format!("{problem:#}"))
+}
+
 pub fn decode(text: &str) -> Result<Vec<u8>> {
     URL_SAFE_NO_PAD.decode(text.trim_end_matches('=')).context("bad base64")
 }

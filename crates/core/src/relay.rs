@@ -5,17 +5,24 @@
 use crate::core::Inner;
 use crate::model::{Body, ChatEvent, Check, Relayed, TurnStatus};
 use crate::store::MemberRow;
+use crate::word;
 
 const CHECK: &str = "<check>\nThe others are done with their task: you see the task and what they say about it above. Check \
 the work, and change nothing yourself.\n- Look at the work itself and not at the words about it: the changed files as a \
 whole (`git status`, `git diff`) and the places that use them.\n- Run what can be run: the tests, the types, the thing \
 itself.\n- Say only what you are sure about and what matters: errors, forgotten parts of the task, something broken \
-beside it. No matters of taste.\nThe last answer begins with a line of one word: \"Принято\" or \"Доработать\". After \
-\"Доработать\" a short list: where, what is wrong, how to see it. Write in the language of the task.\n</check>";
+beside it. No matters of taste.\nThe last answer begins with a line of its own: \"GOOD\" or \"AGAIN\". After \
+\"AGAIN\" a short list: where, what is wrong, how to see it. Write in the language of the task.\n</check>";
 
 const FIX: &str = "<fix>\nYour work has been checked, and something was found: it is in the last answer above. Go through \
 it point by point. Correct what is right, and where you do not agree, say why. Then say in a few words what has \
 changed.\n</fix>";
+
+/// The verdict is asked for in the language of the app, because the person reads it. Both are understood.
+fn check() -> String {
+    let (good, again) = word!(("Принято", "Доработать"), ("Approved", "Changes requested"));
+    CHECK.replace("GOOD", good).replace("AGAIN", again)
+}
 
 #[derive(PartialEq, Debug)]
 enum Verdict {
@@ -72,7 +79,7 @@ impl Inner {
         let is_done = ends.contains(&TurnStatus::Done) && !ends.contains(&TurnStatus::Stopped);
         (is_done && round <= rounds).then(|| Body::Relay {
             what: Relayed::Check,
-            text: CHECK.into(),
+            text: check(),
             to: vec![by],
             of: authors,
             round,

@@ -21,11 +21,13 @@ use gorynych_core::sessions::{OpenSession, Sessions};
 use gorynych_core::skills::Skill;
 use gorynych_core::tasks::Tasks;
 use gorynych_core::trees::Tree;
+use gorynych_core::word;
 use gorynych_core::{LONGEST_VOICE, Source, Voice};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::face::BadKey;
 use crate::files;
 use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
@@ -49,6 +51,9 @@ impl IntoResponse for Refused {
         if self.0.is::<Changed>() {
             return refuse(StatusCode::CONFLICT, "changed", &problem);
         }
+        if self.0.is::<BadKey>() {
+            return refuse(StatusCode::UNPROCESSABLE_ENTITY, "bad_key", &problem);
+        }
         refuse(StatusCode::UNPROCESSABLE_ENTITY, "refused", &problem)
     }
 }
@@ -58,7 +63,7 @@ pub fn refuse(status: StatusCode, code: &str, problem: &str) -> Response {
 }
 
 pub async fn nothing_here() -> Response {
-    refuse(StatusCode::NOT_FOUND, "not_found", "Такого запроса нет")
+    refuse(StatusCode::NOT_FOUND, "not_found", word!("Такого запроса нет", "There is no such request"))
 }
 
 pub fn open_routes() -> Router<Arc<Server>> {
@@ -571,7 +576,10 @@ struct Open {
 
 /// Only on the Mac itself. A phone would saw off the branch it sits on, and a stolen one must not open the way again.
 fn on_this_mac(visitor: &Visitor) -> anyhow::Result<()> {
-    anyhow::ensure!(visitor.is_on_this_mac(), "Это можно только на самом Mac");
+    anyhow::ensure!(
+        visitor.is_on_this_mac(),
+        word!("Это можно только на самом Mac", "This can only be done on the Mac itself")
+    );
     Ok(())
 }
 
@@ -641,7 +649,10 @@ async fn find_folders(Query(search): Query<Search>) -> Answer<FolderList> {
 
 /// The app, if the request comes from one of its own windows.
 fn app<'a>(server: &'a Server, visitor: &Visitor) -> anyhow::Result<&'a App> {
-    server.app.get().filter(|_| visitor.is_the_window()).context("Это можно только в окне приложения на самом Mac")
+    server.app.get().filter(|_| visitor.is_the_window()).context(word!(
+        "Это можно только в окне приложения на самом Mac",
+        "This can only be done in the window of the app on the Mac itself"
+    ))
 }
 
 async fn choose_folder(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
@@ -664,7 +675,7 @@ async fn reveal(
 ) -> Answer<Value> {
     let app = app(&server, &visitor)?;
     let project = server.core.state()?.projects.into_iter().find(|project| project.id == id);
-    let project = project.context("Такого проекта нет")?.path;
+    let project = project.context(word!("Такого проекта нет", "There is no such project"))?.path;
     let copy = match which.path {
         Some(path) => server.core.is_tree(&id, &path).await?,
         None => None,
@@ -694,7 +705,7 @@ async fn facts(State(server): Shared, Extension(visitor): Extension<Visitor>) ->
 async fn renew(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
     let app = app(&server, &visitor)?;
     if server.update().is_none_or(|update| update.problem.is_some()) {
-        return Err(anyhow::anyhow!("Новой версии нет").into());
+        return Err(anyhow::anyhow!(word!("Новой версии нет", "There is no newer version")).into());
     }
     app(Wish::Renew);
     Ok(done())
@@ -711,7 +722,7 @@ async fn set_up(
 async fn ask(app: &App, at_login: Option<bool>) -> anyhow::Result<Facts> {
     let (tell, answer) = oneshot::channel();
     app(Wish::Facts { at_login, tell });
-    answer.await.context("Приложение закрывается")?
+    answer.await.context(word!("Приложение закрывается", "The app is closing"))?
 }
 
 async fn folders(Query(folder): Query<Folder>) -> Answer<FolderList> {

@@ -14,6 +14,7 @@ use tokio::io::AsyncReadExt as _;
 use crate::core::Core;
 use crate::model::Push;
 use crate::program;
+use crate::{say, word};
 
 /// The small one of the best family: almost the same words for a third of the size.
 const MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
@@ -84,8 +85,14 @@ impl Core {
 
     /// `words`: names that are likely to be said, so that they are written as they should be.
     pub async fn hear(&self, sound: &[u8], language: &str, words: &str) -> Result<String> {
-        ensure!(sound.len() <= LONGEST, "Запись слишком длинная, больше получаса");
-        ensure!(sound.starts_with(b"RIFF") && sound.len() > 44, "Это не запись голоса");
+        ensure!(
+            sound.len() <= LONGEST,
+            word!("Запись слишком длинная, больше получаса", "The recording is too long, more than half an hour")
+        );
+        ensure!(
+            sound.starts_with(b"RIFF") && sound.len() > 44,
+            word!("Это не запись голоса", "That is not a recording of a voice")
+        );
         ensure!(language.len() <= 5 && language.chars().all(|letter| letter.is_ascii_lowercase()), "bad language");
         let mut more = vec!["-l".into(), language.into()];
         if let Some(silence) = program::helper(SILENCE) {
@@ -109,8 +116,10 @@ impl Core {
     }
 
     async fn whisper(&self, sound: &[u8], more: Vec<OsString>) -> Result<String> {
-        let whisper = program::helper("whisper-cli").context("В этой сборке нет распознавания речи")?;
-        let model = model(self.data()).context("Сначала скачай модель для голоса")?;
+        let whisper = program::helper("whisper-cli")
+            .context(word!("В этой сборке нет распознавания речи", "This build cannot turn speech into text"))?;
+        let model = model(self.data())
+            .context(word!("Сначала скачай модель для голоса", "Download the model for speech first"))?;
         let folder = tempfile::Builder::new().prefix("voice-").tempdir_in(self.data())?;
         let file = folder.path().join("said.wav");
         tokio::fs::write(&file, sound).await?;
@@ -121,7 +130,11 @@ impl Core {
         let said = program::ask(run, PATIENCE).await?;
         if !said.status.success() {
             let problem = String::from_utf8_lossy(&said.stderr);
-            bail!("Не получилось распознать речь. {}", problem.lines().last().unwrap_or_default());
+            bail!(say!(
+                "Не получилось распознать речь. {}",
+                "The speech could not be turned into text. {}",
+                problem.lines().last().unwrap_or_default()
+            ));
         }
         Ok(String::from_utf8_lossy(&said.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
     }
@@ -153,7 +166,8 @@ impl Core {
         // It goes on where it was broken off.
         run.args(["-fsSL", "--retry", "5", "-C", "-", "-o"]).arg(&part).arg(&from.url);
         run.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-        let mut child = run.spawn().context("Не удалось начать загрузку")?;
+        let mut child =
+            run.spawn().context(word!("Не удалось начать загрузку", "The download could not be started"))?;
         let mut shown = 0;
         let status = loop {
             if let Ok(status) = tokio::time::timeout(Duration::from_millis(500), child.wait()).await {
@@ -167,7 +181,13 @@ impl Core {
                 self.send(Push::Voice { voice: self.voice() });
             }
         };
-        ensure!(status.success(), "Модель не скачалась. Проверь интернет и попробуй ещё раз");
+        ensure!(
+            status.success(),
+            word!(
+                "Модель не скачалась. Проверь интернет и попробуй ещё раз",
+                "The model was not downloaded. Check the internet and try again"
+            )
+        );
         let mut file = tokio::fs::File::open(&part).await?;
         let (mut sum, mut piece) = (Sha256::new(), vec![0; 1 << 20]);
         loop {
@@ -179,7 +199,7 @@ impl Core {
         let sum: String = sum.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
         if sum != from.checksum {
             tokio::fs::remove_file(&part).await?;
-            bail!("Модель скачалась с ошибкой. Попробуй ещё раз");
+            bail!(word!("Модель скачалась с ошибкой. Попробуй ещё раз", "The model was damaged on its way. Try again"));
         }
         tokio::fs::rename(&part, folder.join(MODEL)).await?;
         Ok(())

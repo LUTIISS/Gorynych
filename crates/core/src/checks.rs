@@ -15,6 +15,7 @@ use crate::program::{self, Program};
 use crate::provider::Provider;
 use crate::store::now;
 use crate::{claude, codex};
+use crate::{say, word};
 
 const PATIENCE: Duration = Duration::from_secs(40);
 const EVERY: Duration = Duration::from_secs(5 * 60);
@@ -42,7 +43,8 @@ impl Core {
                     // One after another: each of these programs takes hundreds of megabytes.
                     core.check(&account).await;
                 }
-                tokio::time::sleep(EVERY).await;
+                // At once when the language is another one: the limits have names.
+                let _ = tokio::time::timeout(EVERY, core.renamed().notified()).await;
                 while !core.somebody_looks() {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
@@ -105,7 +107,8 @@ impl Core {
         let mut run = self.command(account)?;
         run.args(["auth", "status", "--json"]).current_dir(self.quiet_folder());
         let said = program::ask(run, PATIENCE).await?;
-        let status: Value = serde_json::from_slice(&said.stdout).context("Claude Code не сказал, кто вошёл")?;
+        let status: Value = serde_json::from_slice(&said.stdout)
+            .context(word!("Claude Code не сказал, кто вошёл", "Claude Code did not say who is signed in"))?;
         if status["loggedIn"] != true {
             return Ok(Found::default());
         }
@@ -166,7 +169,11 @@ impl Core {
         });
         let answers = answers.await;
         let Some(who) = answers.get("2") else {
-            bail!("Codex не сказал, кто вошёл. {}", program.last_words().await)
+            bail!(say!(
+                "Codex не сказал, кто вошёл. {}",
+                "Codex did not say who is signed in. {}",
+                program.last_words().await
+            ))
         };
         program.close(PATIENCE).await;
         if who["account"].is_null() {
@@ -256,12 +263,16 @@ fn antigravity_limits(usage: &Value) -> Vec<LimitWindow> {
     let mut windows = Vec::new();
     let groups = usage["command"]["data"]["groups"].as_array();
     for (place, group) in groups.into_iter().flatten().enumerate() {
-        let whose = if place == 0 { "" } else { ", Claude и GPT" };
+        let whose = if place == 0 { "" } else { word!(", Claude и GPT", ", Claude and GPT") };
         let buckets = group["buckets"].as_array().into_iter().flatten();
         let mut buckets: Vec<LimitWindow> = buckets
             .filter_map(|bucket| {
                 let used = 100.0 - bucket["remaining_fraction"].as_f64()? * 100.0;
-                let label = if bucket["window"] == "weekly" { "Неделя" } else { "5 часов" };
+                let label = if bucket["window"] == "weekly" {
+                    word!("Неделя", "Week")
+                } else {
+                    word!("5 часов", "5 hours")
+                };
                 Some(LimitWindow {
                     key: bucket["id"].as_str()?.to_owned(),
                     label: format!("{label}{whose}"),

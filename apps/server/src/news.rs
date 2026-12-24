@@ -4,7 +4,11 @@
 use std::collections::HashMap;
 
 use gorynych_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus};
+use gorynych_core::{say, word};
 use serde_json::{Map, Value};
+
+/// How a plan is called in an event. An old one may be in the other language.
+const PLAN: [&str; 2] = ["План", "Plan"];
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct News {
@@ -75,7 +79,7 @@ impl Watch {
                 self.chats = state.chats.iter().map(|chat| (chat.id.clone(), chat.clone())).collect();
                 self.wanted = Wanted::of(&state.settings);
             }
-            Push::Settings { settings } => self.wanted = Wanted::of(settings),
+            Push::Settings { settings, .. } => self.wanted = Wanted::of(settings),
             Push::Event { event } => self.event(event, &mut words),
             Push::Chat { chat } => {
                 if !chat.unread {
@@ -119,13 +123,17 @@ impl Watch {
                 let who = name_of(member, chat);
                 let question = questions.iter().flatten().next();
                 let (who, text, can) = match question {
-                    Some(question) => (format!("{who} спрашивает"), question.question.clone(), Can::Open),
-                    None if tool == "План" => (format!("{who}: план готов"), short(detail), Can::Open),
+                    Some(question) => {
+                        (say!("{who} спрашивает", "{who} is asking"), question.question.clone(), Can::Open)
+                    }
+                    None if PLAN.contains(&tool.as_str()) => {
+                        (say!("{who}: план готов", "{who}: the plan is ready"), short(detail), Can::Open)
+                    }
                     None => {
                         // A yes only where all of it is seen: not to a change that has to be opened, nor to a command
                         // that goes on in the next line.
                         let can = if detail.trim() == title { Can::Allow } else { Can::Open };
-                        (format!("{who} просит разрешение"), title.clone(), can)
+                        (say!("{who} просит разрешение", "{who} asks for permission"), title.clone(), can)
                     }
                 };
                 words.push(Word::Tell(News {
@@ -156,10 +164,16 @@ impl Watch {
         let (who, text) = match (failed, names.as_slice()) {
             (Some((id, _, problem)), _) => {
                 let who = chat.members.iter().find(|member| member.id == *id).map(|member| name_of(member, chat));
-                (format!("{}: не получилось", who.unwrap_or_default()), problem.clone().unwrap_or_default())
+                (
+                    say!("{}: не получилось", "{}: that did not work", who.unwrap_or_default()),
+                    problem.clone().unwrap_or_default(),
+                )
             }
-            (None, [one]) => (format!("{one} закончил"), short(self.said.get(&chat.id).map_or("", String::as_str))),
-            (None, _) => ("Все закончили".into(), names.join(", ")),
+            (None, [one]) => (
+                say!("{one} закончил", "{one} has finished"),
+                short(self.said.get(&chat.id).map_or("", String::as_str)),
+            ),
+            (None, _) => (word!("Все закончили", "Everybody has finished").into(), names.join(", ")),
         };
         let (name, title) = (done(&chat.id), chat.title.clone());
         Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply })
@@ -364,7 +378,7 @@ mod tests {
         let quiet = |value: &str| {
             let settings = serde_json::json!({ "notices": value }).as_object().unwrap().clone();
             let mut watch = Watch::default();
-            watch.hear(&Push::Settings { settings });
+            watch.hear(&Push::Settings { settings, language: gorynych_core::language::Language::Ru });
             let asks = told(&mut watch, &[now(&[Waiting], false), ask("m0", None)]).len();
             let ends = told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], true)]).len();
             (asks, ends)

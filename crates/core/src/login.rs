@@ -15,6 +15,7 @@ use crate::core::Core;
 use crate::model::{AccountStatus, Login, LoginStep, Push};
 use crate::program::{self, Program};
 use crate::provider::Provider;
+use crate::{say, word};
 
 /// Codes of these services live for about a quarter of an hour.
 const PATIENCE: Duration = Duration::from_secs(15 * 60);
@@ -31,10 +32,14 @@ impl Core {
     pub fn start_login(self: &Arc<Self>, account: &str) -> Result<Login> {
         let account = AccountRef::parse(account)?;
         if program::find(account.provider.program()).is_none() {
-            bail!("На этом Mac нет программы {}", account.provider.program());
+            bail!(say!(
+                "На этом Mac нет программы {}",
+                "The program {} is not on this Mac",
+                account.provider.program()
+            ));
         }
         if !self.accounts().exists(&account) {
-            bail!("Такой подписки больше нет");
+            bail!(word!("Такой подписки больше нет", "This subscription is gone"));
         }
         let mut login = Login {
             id: Uuid::new_v4().to_string(),
@@ -63,7 +68,9 @@ impl Core {
             let problem = match done {
                 Ok(Ok(())) => None,
                 Ok(Err(error)) => Some(format!("{error:#}")),
-                Err(_) => Some("Время на вход вышло. Начни ещё раз".into()),
+                Err(_) => Some(
+                    word!("Время на вход вышло. Начни ещё раз", "The time for signing in is over. Start again").into(),
+                ),
             };
             while core.lock().checking.contains(&account) {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -72,7 +79,11 @@ impl Core {
             let signed_in = core.lock().known.get(&account).is_some_and(|known| known.status == AccountStatus::Ready);
             core.change_login(&id, |login| {
                 login.step = if signed_in { LoginStep::Done } else { LoginStep::Failed };
-                login.problem = (!signed_in).then(|| problem.unwrap_or_else(|| "Программа вход не приняла".into()));
+                login.problem = (!signed_in).then(|| {
+                    problem.unwrap_or_else(|| {
+                        word!("Программа вход не приняла", "The program did not accept the sign-in").into()
+                    })
+                });
             });
         });
         Ok(login)
@@ -80,15 +91,18 @@ impl Core {
 
     pub fn give_code(&self, id: &str, code: &str) -> Result<Login> {
         let inner = self.lock();
-        let task = inner.logins.get(id).context("Этот вход уже закончился. Начни ещё раз")?;
+        let task = inner
+            .logins
+            .get(id)
+            .context(word!("Этот вход уже закончился. Начни ещё раз", "This sign-in is over. Start again"))?;
         // It goes into the program as one line, so it has to be one.
         let code: String = code.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
         if code.is_empty() {
-            bail!("Код пустой");
+            bail!(word!("Код пустой", "The code is empty"));
         }
         let sent = task.code.as_ref().is_some_and(|codes| codes.send(code).is_ok());
         if !sent {
-            bail!("Этот вход уже закончился. Начни ещё раз");
+            bail!(word!("Этот вход уже закончился. Начни ещё раз", "This sign-in is over. Start again"));
         }
         Ok(task.login.clone())
     }
@@ -166,14 +180,14 @@ impl Core {
                     None => {
                         let words = program.last_words().await;
                         let words = if words.is_empty() { last } else { words };
-                        bail!("{}", if words.is_empty() { "Программа закрылась, не закончив вход".into() } else { words });
+                        bail!("{}", if words.is_empty() { word!("Программа закрылась, не закончив вход", "The program closed before the sign-in was done").into() } else { words });
                     }
                 },
                 code = codes.recv() => match code {
                     Some(code) => program.send_line(&code),
                     None => {
                         program.close(CALLED_OFF).await;
-                        bail!("Вход отменён");
+                        bail!(word!("Вход отменён", "The sign-in was cancelled"));
                     }
                 },
             }
@@ -201,12 +215,16 @@ impl Core {
                     Some(_) => continue,
                     None => {
                         program.close(CALLED_OFF).await;
-                        bail!("Вход отменён");
+                        bail!(word!("Вход отменён", "The sign-in was cancelled"));
                     }
                 },
             };
             let Some(line) = line else {
-                bail!("Codex закрылся, не закончив вход. {}", program.last_words().await)
+                bail!(say!(
+                    "Codex закрылся, не закончив вход. {}",
+                    "Codex closed before the sign-in was done. {}",
+                    program.last_words().await
+                ))
             };
             let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
             if message["id"] == 2 {
@@ -226,7 +244,12 @@ impl Core {
                     program.close(Duration::from_secs(10)).await;
                     return Ok(());
                 }
-                bail!("{}", params["error"].as_str().unwrap_or("Codex вход не принял"));
+                bail!(
+                    "{}",
+                    params["error"]
+                        .as_str()
+                        .unwrap_or(word!("Codex вход не принял", "Codex did not accept the sign-in"))
+                );
             }
         }
     }

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 
 use crate::provider::Provider;
+use crate::{say, word};
 
 pub const OWN: &str = "own";
 
@@ -29,9 +30,12 @@ impl AccountRef {
     }
 
     pub fn parse(id: &str) -> Result<Self> {
-        let (key, name) = id.split_once('/').context("Такой подписки нет")?;
+        let (key, name) = id.split_once('/').context(word!("Такой подписки нет", "There is no such subscription"))?;
         let provider = Provider::ALL.into_iter().find(|provider| provider.key() == key);
-        let account = Self { provider: provider.context("Такой подписки нет")?, name: name.into() };
+        let account = Self {
+            provider: provider.context(word!("Такой подписки нет", "There is no such subscription"))?,
+            name: name.into(),
+        };
         // The id comes from the page, and the name becomes a part of a path.
         if !account.is_own() {
             validate_name(name)?;
@@ -44,7 +48,7 @@ impl AccountRef {
     }
 
     pub fn shown_name(&self) -> &str {
-        if self.is_own() { "Основная" } else { &self.name }
+        if self.is_own() { word!("Основная", "Main") } else { &self.name }
     }
 }
 
@@ -119,30 +123,40 @@ impl Accounts {
         let name = name.trim();
         validate_name(name)?;
         if provider.folder_variable().is_none() {
-            bail!("У {} пока может быть только одна подписка на этом Mac", provider.title());
+            bail!(say!(
+                "У {} пока может быть только одна подписка на этом Mac",
+                "{} can only have one subscription on this Mac for now",
+                provider.title()
+            ));
         }
         // Folder names on a Mac do not tell capitals apart.
         let taken =
             self.list().into_iter().any(|a| a.provider == provider && a.name.to_lowercase() == name.to_lowercase());
         if taken || name.to_lowercase() == OWN {
-            bail!("Подписка с именем «{name}» уже есть");
+            bail!(say!("Подписка с именем «{name}» уже есть", "There is a subscription called “{name}” already"));
         }
         let account = AccountRef { provider, name: name.into() };
         let folder = self.folder(&account).context("no folder")?;
-        std::fs::create_dir_all(&folder).with_context(|| format!("Не удалось создать папку {}", folder.display()))?;
+        std::fs::create_dir_all(&folder).with_context(|| {
+            say!("Не удалось создать папку {}", "The folder {} could not be made", folder.display())
+        })?;
         private(&folder)?;
         Ok(account)
     }
 
     /// The folder is set aside, not erased: it holds the history of every conversation on this account.
     pub fn remove(&self, account: &AccountRef) -> Result<()> {
-        let folder = self.folder(account).context("Основную подписку этого Mac убрать нельзя")?;
+        let folder = self.folder(account).context(word!(
+            "Основную подписку этого Mac убрать нельзя",
+            "The main subscription of this Mac cannot be removed"
+        ))?;
         let aside = self.root.join("removed");
         std::fs::create_dir_all(&aside)?;
         private(&aside)?;
         let when = jiff::Timestamp::now().strftime("%Y-%m-%d_%H-%M-%S");
         let to = aside.join(format!("{}-{}-{when}", account.provider.key(), account.name));
-        std::fs::rename(&folder, to).context("Не удалось убрать папку подписки")
+        std::fs::rename(&folder, to)
+            .context(word!("Не удалось убрать папку подписки", "The folder of the subscription could not be removed"))
     }
 }
 
@@ -155,10 +169,13 @@ pub fn private(folder: &Path) -> Result<()> {
 
 pub fn validate_name(name: &str) -> Result<()> {
     if name.is_empty() || name.chars().count() > 40 {
-        bail!("Имя подписки должно быть от 1 до 40 знаков");
+        bail!(word!("Имя подписки должно быть от 1 до 40 знаков", "The name of a subscription has 1 to 40 characters"));
     }
     if name.starts_with('.') || name.chars().any(|c| matches!(c, '/' | '\\' | ':') || c.is_control()) {
-        bail!("В имени подписки нельзя использовать косую черту, двоеточие и точку в начале");
+        bail!(word!(
+            "В имени подписки нельзя использовать косую черту, двоеточие и точку в начале",
+            "The name of a subscription cannot have a slash or a colon in it, or begin with a dot"
+        ));
     }
     Ok(())
 }

@@ -1,0 +1,17 @@
+/* What macOS calls the app, and what it says when the app or a command of an agent asks for something. */
+"CFBundleDisplayName" = "Gorynych";
+"CFBundleName" = "Gorynych";
+"NSDesktopFolderUsageDescription" = "A project that agents work on is on the Desktop.";
+"NSDocumentsFolderUsageDescription" = "A project that agents work on is in Documents.";
+"NSDownloadsFolderUsageDescription" = "Files from chats are saved here, and an agent may need a file from here.";
+"NSRemovableVolumesUsageDescription" = "A project that agents work on is on an external drive.";
+"NSNetworkVolumesUsageDescription" = "A project that agents work on is on a network drive.";
+"NSLocalNetworkUsageDescription" = "A command of an agent talks to a device in your network.";
+"NSAppleEventsUsageDescription" = "A command of an agent controls another program.";
+"NSMicrophoneUsageDescription" = "To speak instead of typing. Speech becomes text on this Mac and does not leave it.";
+"NSCameraUsageDescription" = "A command of an agent asks for the camera.";
+"NSBluetoothAlwaysUsageDescription" = "A command of an agent asks for Bluetooth.";
+"NSContactsUsageDescription" = "A command of an agent asks for your contacts.";
+"NSCalendarsFullAccessUsageDescription" = "A command of an agent asks for your calendar.";
+"NSRemindersFullAccessUsageDescription" = "A command of an agent asks for your reminders.";
+"NSPhotoLibraryUsageDescription" = "A command of an agent asks for your photos.";

@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::model::{Body, TurnStatus};
+use crate::word;
 use crate::{talk, tools};
 
 /// How much of the beginning and of the end is read to know what a conversation is about.
@@ -156,7 +157,11 @@ fn words_of(content: &Content, is_human: bool) -> Option<String> {
             let words = words.map(String::as_str).collect::<Vec<_>>().join("\n\n");
             let pictures = parts.iter().filter(|part| matches!(part, Part::Image {})).count();
             let words = typed(&words, is_human).unwrap_or_default();
-            let seen = if pictures > 0 { "[картинка]\n".repeat(pictures) } else { String::new() };
+            let seen = if pictures > 0 {
+                word!("[картинка]\n", "[picture]\n").repeat(pictures)
+            } else {
+                String::new()
+            };
             Some(format!("{seen}{words}").trim().to_owned()).filter(|text| !text.is_empty())
         }
     }
@@ -241,7 +246,10 @@ pub fn has_news(path: &Path, moment: &str) -> Result<bool> {
 
 /// The way from the first word to the last one: what the person has gone back from is left out.
 fn way(path: &Path, folder: &Path) -> Result<(Vec<Step>, HashMap<String, bool>)> {
-    let mut lines = BufReader::with_capacity(1 << 20, File::open(path).context("Такого разговора больше нет")?);
+    let mut lines = BufReader::with_capacity(
+        1 << 20,
+        File::open(path).context(word!("Такого разговора больше нет", "This conversation is gone"))?,
+    );
     let mut steps: HashMap<String, Step> = HashMap::new();
     let mut failed: HashMap<String, bool> = HashMap::new();
     let mut last = None;

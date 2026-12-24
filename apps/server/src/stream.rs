@@ -11,6 +11,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::Stream;
 use gorynych_core::Looking;
 use gorynych_core::model::Push;
+use gorynych_core::word;
 use serde::Deserialize;
 use tokio::sync::broadcast::Receiver;
 
@@ -56,7 +57,7 @@ pub async fn stream(
     let (cut, news) = (server.cut.subscribe(), server.news.subscribe());
     // The device may have been disconnected since its request was looked at, and before anybody could tell us.
     if !visitor.may_stay(&server) {
-        return Err(anyhow::anyhow!("Это устройство не подключено").into());
+        return Err(anyhow::anyhow!(word!("Это устройство не подключено", "This device is not connected")).into());
     }
     let in_use = tokio::time::interval(Duration::from_secs(5 * 60));
     let mut waiting: VecDeque<Event> = first.iter().map(event).collect();

@@ -896,16 +896,19 @@ async fn settings_are_the_same_on_every_device_and_after_a_restart() {
     let set = |desk: &Desk, changes: serde_json::Value| desk.core.set(changes.as_object().unwrap());
     set(&desk, serde_json::json!({ "palette": "plum", "groups": ["a", "b"] })).unwrap();
     let heard = desk.until("the settings", |push| match push {
-        Push::Settings { settings } => Some(settings.len()),
+        Push::Settings { settings, .. } => Some(settings.len()),
         _ => None,
     });
-    assert_eq!(heard.await, 2);
+    assert_eq!(heard.await, 3, "the language is one from the beginning");
     set(&desk, serde_json::json!({ "palette": null, "voice": { "language": "ru" } })).unwrap();
     assert!(set(&desk, serde_json::json!({ "long": "x".repeat(30_000) })).is_err());
     assert!(set(&desk, serde_json::json!({ "": 1 })).is_err());
     desk.restart();
     let settings = serde_json::Value::Object(desk.core.state().unwrap().settings);
-    assert_eq!(settings, serde_json::json!({ "groups": ["a", "b"], "voice": { "language": "ru" } }));
+    assert_eq!(
+        settings,
+        serde_json::json!({ "groups": ["a", "b"], "language": "system", "voice": { "language": "ru" } })
+    );
 }
 
 #[test(flavor = "multi_thread")]

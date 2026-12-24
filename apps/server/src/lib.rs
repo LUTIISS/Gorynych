@@ -20,6 +20,7 @@ use anyhow::{Context as _, Result};
 use axum::middleware::from_fn_with_state;
 use axum::{Extension, Router};
 use gorynych_core::{Core, Hold, Paths};
+use gorynych_core::{say, word};
 use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, oneshot};
@@ -207,7 +208,7 @@ pub struct Home {
 
 impl Home {
     pub async fn at(port: u16) -> Result<Self> {
-        let taken = || format!("Порт {port} занят другой программой");
+        let taken = || say!("Порт {port} занят другой программой", "Port {port} is taken by another program");
         let first = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.with_context(taken)?;
         let port = first.local_addr()?.port();
         let mut listeners = vec![first];
@@ -227,6 +228,6 @@ impl Home {
                 return Ok(home);
             }
         }
-        anyhow::bail!("Не нашлось свободного порта")
+        anyhow::bail!(word!("Не нашлось свободного порта", "No free port was found"))
     }
 }

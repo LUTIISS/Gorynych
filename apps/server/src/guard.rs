@@ -13,13 +13,14 @@ use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
+use gorynych_core::word;
 use hmac::{Hmac, Mac};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use crate::api::{Refused, refuse};
-use crate::face::{self, Place};
+use crate::face::{self, Place, bad_key};
 use crate::{Door, NAME, News, Server};
 
 const COOKIE: &str = "gorynych";
@@ -68,16 +69,16 @@ impl Questions {
 
     /// To be called only when everything else about the answer is right.
     fn answered(&self, question: &str) -> Result<()> {
-        const OLD: &str = "Проверка устарела. Попробуй ещё раз";
+        let old = word!("Проверка устарела. Попробуй ещё раз", "That check is out of date. Try again");
         let bytes = face::decode(question)?;
-        ensure!(bytes.len() == 8 + 16 + 32, OLD);
+        ensure!(bytes.len() == 8 + 16 + 32, old);
         let (said, signature) = bytes.split_at(24);
-        ensure!(self.signature(said).verify_slice(signature).is_ok(), OLD);
+        ensure!(self.signature(said).verify_slice(signature).is_ok(), old);
         let ends = i64::from_be_bytes(said[..8].try_into()?);
         let now = seconds();
         let mut answered = self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         answered.retain(|_, ends| *ends > now);
-        ensure!(ends > now && answered.insert(question.to_owned(), ends).is_none(), OLD);
+        ensure!(ends > now && answered.insert(question.to_owned(), ends).is_none(), old);
         Ok(())
     }
 }
@@ -128,7 +129,11 @@ pub async fn from_our_page(
     };
     if !known {
         // A foreign page that has pointed its own name at this Mac.
-        return refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Горыныч открывается по другому адресу");
+        return refuse(
+            StatusCode::MISDIRECTED_REQUEST,
+            "wrong_address",
+            word!("Горыныч открывается по другому адресу", "Gorynych opens at another address"),
+        );
     }
     let page = !request.uri().path().starts_with("/api");
     if door == Door::Home && name != NAME && page && !is_window(&server, headers) {
@@ -140,7 +145,11 @@ pub async fn from_our_page(
     let foreign =
         text(header::ORIGIN).is_some_and(|origin| origin.split_once("://").is_none_or(|(_, from)| from != host));
     if changes && (foreign || !headers.contains_key("x-gorynych")) {
-        return refuse(StatusCode::FORBIDDEN, "foreign_page", "Этот запрос пришёл не со страницы Горыныча");
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "foreign_page",
+            word!("Этот запрос пришёл не со страницы Горыныча", "This request did not come from the page of Gorynych"),
+        );
     }
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
@@ -264,7 +273,13 @@ pub async fn connected(
     let fresh = opens_wider(&request);
     let device = match pass(&server, door, request.headers(), fresh) {
         Pass::Yes(device) => device,
-        Pass::ShowFace if fresh => return refuse(StatusCode::FORBIDDEN, "show_face", "Подтверди ещё раз, что это ты"),
+        Pass::ShowFace if fresh => {
+            return refuse(
+                StatusCode::FORBIDDEN,
+                "show_face",
+                word!("Подтверди ещё раз, что это ты", "Confirm once more that it is you"),
+            );
+        }
         other => return not_let_in(&other),
     };
     let _ = server.core.seen_device(&device);
@@ -275,9 +290,11 @@ pub async fn connected(
 
 pub fn not_let_in(pass: &Pass) -> Response {
     let (code, words) = match pass {
-        Pass::MakeKey(_) => ("make_key", "Осталось подтвердить, что это ты"),
-        Pass::ShowFace => ("show_face", "Подтверди, что это ты"),
-        _ => ("not_connected", "Это устройство не подключено"),
+        Pass::MakeKey(_) => {
+            ("make_key", word!("Осталось подтвердить, что это ты", "One thing is left: confirm that it is you"))
+        }
+        Pass::ShowFace => ("show_face", word!("Подтверди, что это ты", "Confirm that it is you")),
+        _ => ("not_connected", word!("Это устройство не подключено", "This device is not connected")),
     };
     refuse(StatusCode::UNAUTHORIZED, code, words)
 }
@@ -309,7 +326,10 @@ fn with_cookie(door: Door, token: &str) -> Result<Response, Refused> {
 }
 
 fn only_outside(server: &Server, door: Door) -> Result<Arc<Place>> {
-    server.place().filter(|_| door == Door::Outside).context("На самом Mac это не нужно")
+    server
+        .place()
+        .filter(|_| door == Door::Outside)
+        .context(word!("На самом Mac это не нужно", "There is no need for this on the Mac itself"))
 }
 
 /// A question for a key that the person already has.
@@ -337,15 +357,18 @@ pub async fn show_face(
     Json(face): Json<Face>,
 ) -> Result<Response, Refused> {
     let place = only_outside(&server, door)?;
-    let client = face::decode(&face.client)?;
-    let question = face::question(&client, "webauthn.get", &place)?;
+    let client = face::decode(&face.client).map_err(bad_key)?;
+    let question = face::question(&client, "webauthn.get", &place).map_err(bad_key)?;
     let Some((key, counter)) = server.core.passkey(&face.id)? else {
         // With a code of its own: the page tells the device not to offer this key any more.
-        const GONE: &str = "Этот ключ больше не подходит. Подключи устройство новой ссылкой";
-        return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, "forgotten_key", GONE));
+        let gone = word!(
+            "Этот ключ больше не подходит. Подключи устройство новой ссылкой",
+            "This key no longer works. Connect the device with a new link"
+        );
+        return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, "forgotten_key", gone));
     };
-    let counter =
-        face::check(&client, &face::decode(&face.data)?, &face::decode(&face.signature)?, &key, counter, &place)?;
+    let [data, signature] = [&face.data, &face.signature].map(|part| face::decode(part).map_err(bad_key));
+    let counter = face::check(&client, &data?, &signature?, &key, counter, &place).map_err(bad_key)?;
     server.questions.answered(&question)?;
     server.core.count_passkey(&face.id, counter)?;
     // Always a new cookie. If the old one had been copied, the copy must not live on with the face of the person.
@@ -378,7 +401,7 @@ pub async fn ask_key(
 fn without_a_key(server: &Server, door: Door, headers: &HeaderMap) -> Result<String> {
     match pass(server, door, headers, false) {
         Pass::MakeKey(device) => Ok(device),
-        _ => bail!("Сначала открой ссылку с Mac"),
+        _ => bail!(word!("Сначала открой ссылку с Mac", "Open the link from the Mac first")),
     }
 }
 
@@ -396,9 +419,10 @@ pub async fn keep_key(
 ) -> Result<Json<Value>, Refused> {
     let place = only_outside(&server, door)?;
     let device = without_a_key(&server, door, &headers)?;
-    let client = face::decode(&key.client)?;
-    let question = face::question(&client, "webauthn.create", &place)?;
-    let new = face::new_key(&face::decode(&key.attestation)?, &place)?;
+    let client = face::decode(&key.client).map_err(bad_key)?;
+    let question = face::question(&client, "webauthn.create", &place).map_err(bad_key)?;
+    let attestation = face::decode(&key.attestation).map_err(bad_key)?;
+    let new = face::new_key(&attestation, &place).map_err(bad_key)?;
     server.questions.answered(&question)?;
     server.core.add_passkey(&new.id, &new.key, new.counter)?;
     server.core.prove_device(&device, &new.id, None)?;
@@ -420,12 +444,19 @@ pub async fn pair(
 ) -> Result<Response, Refused> {
     if door == Door::Home && !host(&headers).starts_with(NAME) {
         // The cookie would go to every other server under that name.
-        return Ok(refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Открой ссылку такой, какая она есть"));
+        return Ok(refuse(
+            StatusCode::MISDIRECTED_REQUEST,
+            "wrong_address",
+            word!("Открой ссылку такой, какая она есть", "Open the link exactly as it is"),
+        ));
     }
     let token = secret();
     if !server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? {
         tokio::time::sleep(Duration::from_millis(400)).await;
-        let words = "Ссылка уже использована или устарела. Создай новую на Mac";
+        let words = word!(
+            "Ссылка уже использована или устарела. Создай новую на Mac",
+            "The link has been used already or is out of date. Make a new one on the Mac"
+        );
         return Ok(refuse(StatusCode::GONE, "bad_link", words));
     }
     server.tell(News::Devices);

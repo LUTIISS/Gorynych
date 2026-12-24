@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::agent::Picture;
 use crate::core::Core;
 use crate::model::{Attachment, Extent};
+use crate::{say, word};
 
 pub const LARGEST: usize = 30 * 1024 * 1024;
 /// A message with more would be too much for the programs, which send all of it to their makers.
@@ -68,7 +69,7 @@ fn plain(name: &str) -> String {
         _ => (name, String::new()),
     };
     let body: String = body.chars().take(80).collect();
-    if body.is_empty() { format!("файл{end}") } else { format!("{body}{end}") }
+    if body.is_empty() { say!("файл{end}", "file{end}") } else { format!("{body}{end}") }
 }
 
 struct Shelf(PathBuf);
@@ -76,12 +77,14 @@ struct Shelf(PathBuf);
 impl Shelf {
     /// Only our own ids lead to a file.
     fn at(&self, id: &str) -> Result<PathBuf> {
-        let id = Uuid::parse_str(id).ok().context("Такого файла нет")?;
+        let id = Uuid::parse_str(id).ok().context(word!("Такого файла нет", "There is no such file"))?;
         Ok(self.0.join(id.to_string()))
     }
 
     fn about(&self, id: &str) -> Result<About> {
-        let said = std::fs::read(self.at(id)?.with_extension("json")).ok().context("Такого файла больше нет")?;
+        let said = std::fs::read(self.at(id)?.with_extension("json"))
+            .ok()
+            .context(word!("Такого файла больше нет", "This file is gone"))?;
         Ok(serde_json::from_slice(&said)?)
     }
 
@@ -129,8 +132,14 @@ impl Core {
     /// Keeps a copy. `picture`: how large it is when a browser could draw it. If the answer has no `picture` all the same, a
     /// smaller copy is wanted (`keep_copy`).
     pub fn keep_file(&self, name: &str, bytes: &[u8], picture: Option<Extent>) -> Result<Attachment> {
-        ensure!(!bytes.is_empty(), "Файл пустой");
-        ensure!(bytes.len() <= LARGEST, "Файл больше 30 МБ. Напиши путь к нему, если он лежит на этом Mac");
+        ensure!(!bytes.is_empty(), word!("Файл пустой", "The file is empty"));
+        ensure!(
+            bytes.len() <= LARGEST,
+            word!(
+                "Файл больше 30 МБ. Напиши путь к нему, если он лежит на этом Mac",
+                "The file is larger than 30 MB. Write its path if it is on this Mac"
+            )
+        );
         let files = self.files();
         let fits = |extent: &Extent| extent.width.max(extent.height) <= FITS_ACROSS && extent.is_real();
         let picture = picture.filter(|extent| fits(extent) && bytes.len() <= FITS && media(bytes).is_some());
@@ -144,7 +153,7 @@ impl Core {
         };
         if let Err(problem) = keep() {
             files.drop(&id)?;
-            return Err(problem.context("Файл не сохранился"));
+            return Err(problem.context(word!("Файл не сохранился", "The file could not be saved")));
         }
         Ok(about.file)
     }
@@ -152,11 +161,14 @@ impl Core {
     /// A smaller copy of a picture, made by a browser, for the page and for the programs.
     pub fn keep_copy(&self, id: &str, bytes: &[u8], extent: Extent) -> Result<Attachment> {
         let end = media(bytes).and_then(|media| KINDS.into_iter().find(|(name, _)| *name == media)).map(|(_, end)| end);
-        let end = end.filter(|_| bytes.len() <= LARGEST_COPY && extent.is_real()).context("Это не картинка")?;
+        let end = end
+            .filter(|_| bytes.len() <= LARGEST_COPY && extent.is_real())
+            .context(word!("Это не картинка", "That is not a picture"))?;
         let files = self.files();
         let mut about = files.about(id)?;
-        ensure!(about.chat.is_none(), "Этот файл уже отправлен");
-        std::fs::write(files.at(id)?.with_extension(end), bytes).context("Файл не сохранился")?;
+        ensure!(about.chat.is_none(), word!("Этот файл уже отправлен", "This file has been sent already"));
+        std::fs::write(files.at(id)?.with_extension(end), bytes)
+            .context(word!("Файл не сохранился", "The file could not be saved"))?;
         about.file.picture = Some(extent);
         files.write(&about)?;
         Ok(about.file)
@@ -166,7 +178,7 @@ impl Core {
     pub fn drop_file(&self, id: &str) -> Result<()> {
         let files = self.files();
         if files.about(id).is_ok_and(|about| about.chat.is_some()) {
-            bail!("Этот файл уже отправлен");
+            bail!(word!("Этот файл уже отправлен", "This file has been sent already"));
         }
         files.drop(id)
     }
@@ -180,14 +192,18 @@ impl Core {
         }
         let path = files.path(&file)?;
         let mut first = [0; 16];
-        let mut open = std::fs::File::open(&path).ok().context("Такого файла больше нет")?;
+        let mut open =
+            std::fs::File::open(&path).ok().context(word!("Такого файла больше нет", "This file is gone"))?;
         let read = std::io::Read::read(&mut open, &mut first)?;
         Ok(Kept { path, name: file.name, media: media(&first[..read]) })
     }
 
     /// Before anything is made of a message: whether it can have these files.
     pub(crate) fn look_at_files(&self, ids: &[String]) -> Result<()> {
-        ensure!(ids.len() <= MOST, "К сообщению можно приложить до {MOST} файлов");
+        ensure!(
+            ids.len() <= MOST,
+            say!("К сообщению можно приложить до {MOST} файлов", "A message can have up to {MOST} files")
+        );
         ids.iter().try_for_each(|id| self.files().about(id).map(|_| ()))
     }
 
@@ -198,7 +214,10 @@ impl Core {
         let give = |id: &String| {
             let mut about = files.about(id)?;
             // A message that was not delivered is sent again, with the same files.
-            ensure!(about.chat.as_deref().is_none_or(|known| known == chat), "Этот файл уже в другом чате");
+            ensure!(
+                about.chat.as_deref().is_none_or(|known| known == chat),
+                word!("Этот файл уже в другом чате", "This file is in another chat already")
+            );
             about.chat = Some(chat.to_owned());
             files.write(&about)?;
             Ok(about.file)

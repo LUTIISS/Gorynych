@@ -3,6 +3,7 @@
 use std::cell::Cell;
 
 use block2::RcBlock;
+use gorynych_core::word;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSAlert, NSAlertFirstButtonReturn, NSModalResponse, NSWindow};
@@ -10,14 +11,14 @@ use objc2_foundation::NSString;
 
 /// Before there is a window. Waits until it has been read.
 pub fn tell(title: &str, words: &str) {
-    if let Some(alert) = alert(title, words, &["Понятно"]) {
+    if let Some(alert) = alert(title, words, &[word!("Понятно", "OK")]) {
         alert.runModal();
     }
 }
 
 /// The same over a window, and without waiting.
 pub fn tell_over(window: &NSWindow, title: &str, words: &str) {
-    if let Some(alert) = alert(title, words, &["Понятно"]) {
+    if let Some(alert) = alert(title, words, &[word!("Понятно", "OK")]) {
         alert.window().setPreventsApplicationTerminationWhenModal(false);
         alert.beginSheetModalForWindow_completionHandler(window, None);
     }

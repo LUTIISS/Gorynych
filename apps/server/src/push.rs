@@ -9,7 +9,8 @@ use std::time::Duration;
 use aes_gcm::aead::Aead as _;
 use aes_gcm::{Aes128Gcm, KeyInit as _};
 use anyhow::{Context as _, Result, ensure};
-use gorynych_core::PushTo;
+use gorynych_core::word;
+use gorynych_core::{PushTo, language};
 use hmac::{Hmac, Mac as _};
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -45,7 +46,10 @@ fn is_a_service(endpoint: &str) -> bool {
 }
 
 pub fn check(to: &PushTo) -> Result<()> {
-    ensure!(is_a_service(&to.endpoint), "Такой службы уведомлений я не знаю");
+    ensure!(
+        is_a_service(&to.endpoint),
+        word!("Такой службы уведомлений я не знаю", "I do not know this notification service")
+    );
     ensure!(to.secret.len() == 16 && PublicKey::from_sec1_bytes(&to.key).is_ok(), "bad keys");
     Ok(())
 }
@@ -145,7 +149,7 @@ fn in_words(news: &News, count: usize, origin: Option<&str>) -> Value {
             "title": news.title,
             "body": format!("{}\n{}", news.who, news.text).trim(),
             "tag": news.name,
-            "lang": "ru",
+            "lang": language::now(),
             "silent": false,
             "data": { "chat": news.chat },
             // Where iOS 18 looks for the number.

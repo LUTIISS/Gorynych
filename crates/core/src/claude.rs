@@ -11,6 +11,7 @@ use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::{Need, is_secret};
 use crate::tools;
+use crate::{say, word};
 
 const QUESTION: &str = "AskUserQuestion";
 const PLAN: &str = "ExitPlanMode";
@@ -119,8 +120,11 @@ impl Claude {
         let (name, title) = tools::claude(&tool, &input, &self.folder);
         let questions = (tool == QUESTION).then(|| questions(&input));
         let (title, detail) = match tool.as_str() {
-            QUESTION => ("Вопрос".to_owned(), String::new()),
-            PLAN => ("План готов. Выполнять?".to_owned(), tools::claude_ask(&tool, &input)),
+            QUESTION => (word!("Вопрос", "Question").to_owned(), String::new()),
+            PLAN => (
+                word!("План готов. Выполнять?", "The plan is ready. Go ahead?").to_owned(),
+                tools::claude_ask(&tool, &input),
+            ),
             _ => (title, tools::claude_ask(&tool, &input)),
         };
         let need = need(&tool, &input);
@@ -139,7 +143,11 @@ impl Claude {
         io.out.push(if stopped {
             Out::Turn(TurnStatus::Stopped, None)
         } else if message["is_error"] == true || message["subtype"] != "success" {
-            let said = if said.is_empty() { "Claude Code остановился с ошибкой" } else { said };
+            let said = if said.is_empty() {
+                word!("Claude Code остановился с ошибкой", "Claude Code stopped with an error")
+            } else {
+                said
+            };
             Out::Turn(TurnStatus::Failed, Some(said.to_owned()))
         } else {
             Out::Turn(TurnStatus::Done, None)
@@ -208,9 +216,15 @@ impl Protocol for Claude {
             Some("system") if message["subtype"] == "compact_boundary" => {
                 let by_hand = message["compact_metadata"]["trigger"] == "manual";
                 let words = if by_hand {
-                    "Разговор сжат: начало осталось коротким пересказом"
+                    word!(
+                        "Разговор сжат: начало осталось коротким пересказом",
+                        "The conversation is compacted: a short summary is left of its beginning"
+                    )
                 } else {
-                    "Разговор стал длинным, и Claude сжал его начало"
+                    word!(
+                        "Разговор стал длинным, и Claude сжал его начало",
+                        "The conversation has become long, and Claude has compacted its beginning"
+                    )
                 };
                 io.out.push(Out::Note(words.into()));
             }
@@ -228,7 +242,11 @@ impl Protocol for Claude {
                 self.changing = self.changing.saturating_sub(is_about_mode.into());
                 if is_about_mode && answer["subtype"] == "error" {
                     let said = answer["error"].as_str().unwrap_or_default();
-                    io.out.push(Out::ModeRefused(format!("Claude не принял этот режим. {said}").trim().to_owned()));
+                    io.out.push(Out::ModeRefused(
+                        say!("Claude не принял этот режим. {said}", "Claude did not accept this mode. {said}")
+                            .trim()
+                            .to_owned(),
+                    ));
                 }
             }
             Some("system") if message["subtype"] == "background_tasks_changed" => {
@@ -392,10 +410,10 @@ fn questions(input: &Value) -> Vec<Question> {
 
 pub fn window(key: &str, used: f64, resets_at: Option<String>) -> LimitWindow {
     let label = match key {
-        "five_hour" => "5 часов",
-        "seven_day" => "Неделя",
-        "seven_day_opus" => "Неделя, Opus",
-        "seven_day_sonnet" => "Неделя, Sonnet",
+        "five_hour" => word!("5 часов", "5 hours"),
+        "seven_day" => word!("Неделя", "Week"),
+        "seven_day_opus" => word!("Неделя, Opus", "Week, Opus"),
+        "seven_day_sonnet" => word!("Неделя, Sonnet", "Week, Sonnet"),
         other => other,
     };
     LimitWindow { key: key.to_owned(), label: label.to_owned(), used: used.clamp(0.0, 100.0), resets_at }

@@ -21,7 +21,7 @@ this app is about.
 - **The limits of all subscriptions** in sight, and how they were used over time.
 - **Speaking instead of typing.** Whisper writes it down on your Mac.
 
-The interface is Russian for now. English comes next.
+The interface speaks English and Russian, and follows the language of your Mac.
 
 ## Install
 

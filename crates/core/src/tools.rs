@@ -1,8 +1,10 @@
-//! How the tools of the programs are shown to the person: a short Russian name and one line that says what it is about.
+//! How the tools of the programs are shown to the person: a short name and one line that says what it is about.
 
 use std::path::Path;
 
 use serde_json::Value;
+
+use crate::{say, word};
 
 const LONGEST_TITLE: usize = 300;
 const LONGEST_DETAIL: usize = 6000;
@@ -17,7 +19,7 @@ pub fn shorten(text: &str, most: usize) -> String {
     let tail = most - head;
     let start: String = text.chars().take(head).collect();
     let end: String = text.chars().skip(count - tail).collect();
-    format!("{start}\n… пропущено знаков: {} …\n{end}", count - most)
+    say!("{start}\n… пропущено знаков: {} …\n{end}", "{start}\n… {} characters left out …\n{end}", count - most)
 }
 
 pub fn title(text: &str) -> String {
@@ -44,20 +46,20 @@ pub fn claude(tool: &str, input: &Value, folder: &Path) -> (String, String) {
     let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
     let path = |key: &str| short_path(&text(key), folder);
     let (name, about) = match tool {
-        "Bash" => ("Команда", text("command")),
-        "Read" => ("Чтение", path("file_path")),
-        "Edit" | "MultiEdit" => ("Правка", path("file_path")),
-        "Write" => ("Новый файл", path("file_path")),
-        "NotebookEdit" => ("Правка", path("notebook_path")),
-        "Glob" | "Grep" => ("Поиск", text("pattern")),
-        "WebFetch" => ("Страница", text("url")),
-        "WebSearch" => ("Поиск в сети", text("query")),
-        "Task" | "Agent" => ("Помощник", text("description")),
-        "Skill" => ("Навык", text("skill")),
-        "TodoWrite" | "TaskCreate" | "TaskUpdate" => ("Список дел", text("subject")),
-        "ExitPlanMode" => ("План", String::new()),
+        "Bash" => (word!("Команда", "Command"), text("command")),
+        "Read" => (word!("Чтение", "Read"), path("file_path")),
+        "Edit" | "MultiEdit" => (word!("Правка", "Edit"), path("file_path")),
+        "Write" => (word!("Новый файл", "New file"), path("file_path")),
+        "NotebookEdit" => (word!("Правка", "Edit"), path("notebook_path")),
+        "Glob" | "Grep" => (word!("Поиск", "Search"), text("pattern")),
+        "WebFetch" => (word!("Страница", "Page"), text("url")),
+        "WebSearch" => (word!("Поиск в сети", "Web search"), text("query")),
+        "Task" | "Agent" => (word!("Помощник", "Helper"), text("description")),
+        "Skill" => (word!("Навык", "Skill"), text("skill")),
+        "TodoWrite" | "TaskCreate" | "TaskUpdate" => (word!("Список дел", "To-do list"), text("subject")),
+        "ExitPlanMode" => (word!("План", "Plan"), String::new()),
         _ => match tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
-            Some((server, tool)) => return ("Инструмент".into(), title(&format!("{server}: {tool}"))),
+            Some((server, tool)) => return (word!("Инструмент", "Tool").into(), title(&format!("{server}: {tool}"))),
             None => return (tool.to_owned(), title(&short_input(input))),
         },
     };
@@ -99,7 +101,7 @@ pub fn result_text(content: &Value) -> String {
         Value::Array(parts) => {
             let parts = parts.iter().map(|part| match part["type"].as_str() {
                 Some("text") => part["text"].as_str().unwrap_or_default().to_owned(),
-                Some("image") => "[картинка]".to_owned(),
+                Some("image") => word!("[картинка]", "[picture]").to_owned(),
                 _ => String::new(),
             });
             parts.filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n")

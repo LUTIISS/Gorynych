@@ -9,7 +9,9 @@ use rusqlite::{Connection, OptionalExtension as _, Row, params};
 
 use crate::accounts::AccountRef;
 use crate::digest::Digest;
+use crate::language;
 use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role};
+use crate::{say, word};
 
 pub struct Store {
     db: Connection,
@@ -160,8 +162,9 @@ fn text_of<T: serde::Serialize>(value: &T) -> String {
 
 fn event(row: &Row) -> rusqlite::Result<ChatEvent> {
     let body: String = row.get(4)?;
-    let body = serde_json::from_str(&body)
-        .unwrap_or(Body::Note { text: "Эту запись не прочитать".into() });
+    let body = serde_json::from_str(&body).unwrap_or(Body::Note {
+        text: word!("Эту запись не прочитать", "This entry cannot be read").into(),
+    });
     Ok(ChatEvent { seq: row.get(0)?, chat_id: row.get(1)?, member_id: row.get(2)?, at: row.get(3)?, body })
 }
 
@@ -235,13 +238,17 @@ const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let db = Connection::open(path).with_context(|| format!("Не удалось открыть {}", path.display()))?;
+        let db = Connection::open(path)
+            .with_context(|| say!("Не удалось открыть {}", "{} could not be opened", path.display()))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         // The `gorynych link` command writes into the same file while the core runs.
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > VERSION {
-            bail!("Эти данные записал более новый Горыныч. Обнови приложение");
+            bail!(word!(
+                "Эти данные записал более новый Горыныч. Обнови приложение",
+                "These data were written by a newer Gorynych. Update the app"
+            ));
         }
         let mut store = Self { db };
         if version < VERSION {
@@ -255,7 +262,9 @@ impl Store {
             // The way there is tested, and still these are the only chats there are.
             let copy = path.with_file_name(format!("before-version-{VERSION}.db"));
             let _ = std::fs::remove_file(&copy);
-            self.db.execute("VACUUM INTO ?", [copy.to_string_lossy()]).context("Не удалось сделать копию чатов")?;
+            self.db
+                .execute("VACUUM INTO ?", [copy.to_string_lossy()])
+                .context(word!("Не удалось сделать копию чатов", "A copy of the chats could not be made"))?;
         }
         // All or nothing: a Mac that loses its power in the middle must not leave half of it.
         let change = self.db.transaction()?;
@@ -275,10 +284,15 @@ impl Store {
         }
         if from < 3 {
             change.execute_batch(THIRD)?;
-            for (id, name, mode, words) in crate::roles::FIRST {
+            for (id, name, mode, words) in crate::roles::first(language::now()) {
                 let sql = "INSERT INTO role(id, name, words, mode) VALUES(?, ?, ?, ?)";
                 change.execute(sql, params![id, name, words, mode.map(|mode| text_of(&mode))])?;
             }
+        }
+        if from == 0 {
+            // Without this setting the data are from before the app had more than one language (language.rs).
+            let system = serde_json::Value::from(language::SYSTEM).to_string();
+            change.execute("INSERT INTO setting(name, value) VALUES(?, ?)", [language::SETTING, &system])?;
         }
         change.pragma_update(None, "user_version", VERSION)?;
         change.commit()?;

@@ -11,7 +11,8 @@ The core is a Rust service on the Mac. The page is a React app that the core ser
   refused.
 - The window of the app shows its key in `User-Agent`. It is not a device and is not in the list.
 - A request that changes something carries `Content-Type: application/json` and `X-Gorynych: 1`.
-- A refusal is `{ "code": string, "problem": string }`. `problem` is Russian text for the person.
+- A refusal is `{ "code": string, "problem": string }`. `problem` is text for the person, in the language of the app. With the
+  code `bad_key` it is not: what a browser has sent for a face does not fit, and the page has words of its own for that.
 
 ## How a chat works
 
@@ -164,6 +165,17 @@ them. They are the same on every device. Nothing about the app is kept in a brow
 the page can ask: the service writes `palette` and `theme` (`light` or `dark`, without it the one of the system) as
 `data-palette` and `data-theme` into `<html>`, if they are words of small latin letters. A window of the app also gets
 `data-app`.
+
+**The language** is the one setting that the core understands. `language` is `"system"`, `"ru"` or `"en"`, for all devices at once.
+`"system"` is the first of the preferred languages of the Mac that the app has, otherwise English, and new data begin with it.
+Without the setting they are from before there was a choice, and the app goes on in Russian. `State.language` is `"ru"` or `"en"`: what the
+core speaks at this moment. A change comes as `{ type: "settings", settings, language }`. From then on problems, notices and the names of
+actions are in that language, and parts that the person has never touched change into it. What was written down stays as it
+was: an old chat may say «Команда» where a new one says `Command`, so whoever compares such words has to know both.
+
+The service writes the language into `<html lang>`, for everybody, connected or not, and gives the title, the description and the
+manifest in it. The page reads it there before its first word, and loads itself anew when `State.language` is another one.
+`GORYNYCH_LANGUAGE` takes the place of the language of the Mac, for a try.
 
 ## Working together
 
@@ -332,7 +344,7 @@ finished, unless the main window or the window of that chat is in front. The set
 (also without the setting), `asks`, `none`. `apps/mac/src/news.rs` decides, the page has nothing to do with it.
 
 On a phone a push comes. Its body, once opened, is a Declarative Web Push: `{ web_push: 8030, app_badge, notification: { title,
-body, tag, navigate, data: { chat } } }`. iOS shows it by itself from 18.4 on, an earlier one and other browsers wake up
+body, tag, lang, navigate, data: { chat } } }`. iOS shows it by itself from 18.4 on, an earlier one and other browsers wake up
 the worker of the page (`web/public/sw.js`), which shows the same. A later one with the same `tag` takes the place of the
 earlier, `app_badge` is how many chats have something for the person. It is sent when nobody has looked at the chat for 8
 seconds, about the same things and under the same setting. An iPhone knows pushes from iOS 16.4 on and only for a page on

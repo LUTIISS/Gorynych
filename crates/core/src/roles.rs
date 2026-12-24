@@ -4,11 +4,22 @@
 use anyhow::{Context as _, Result, bail};
 use uuid::Uuid;
 
-use crate::core::Core;
+use crate::core::{Core, Inner};
+use crate::language::Language;
 use crate::model::{Mode, Push, Role};
+use crate::word;
+
+type First = [(&'static str, &'static str, Option<Mode>, &'static str); 4];
 
 /// What everybody begins with. The person changes them, throws them away and writes new ones.
-pub const FIRST: [(&str, &str, Option<Mode>, &str); 4] = [
+pub const fn first(language: Language) -> &'static First {
+    match language {
+        Language::Ru => &RU,
+        Language::En => &EN,
+    }
+}
+
+const RU: First = [
     (
         "maker",
         "Исполнитель",
@@ -44,6 +55,42 @@ pub const FIRST: [(&str, &str, Option<Mode>, &str); 4] = [
     ),
 ];
 
+const EN: First = [
+    (
+        "maker",
+        "Builder",
+        Some(Mode::Auto),
+        "Finish the task on your own: read the code around it, do it, check it by running it and with tests. Do not widen \
+         the task, and do not rewrite what nobody asked about. If a choice changes the result, say so before the code. At \
+         the end, briefly: what is done, how it was checked, what is left.",
+    ),
+    (
+        "checker",
+        "Reviewer",
+        Some(Mode::Auto),
+        "Review the work of others and change nothing yourself. Look at the work and not at the words about it: open the \
+         changed files as a whole and the places that use them, run the tests, try to break it. Speak only about what you \
+         are sure of and what matters: errors, forgotten parts of the task, something broken beside it. Keep matters of \
+         taste to yourself. For every finding: where, what is wrong, how to see it.",
+    ),
+    (
+        "planner",
+        "Planner",
+        Some(Mode::Plan),
+        "Look into it and propose, change no files. Begin with the goal in one sentence. Name the forks that change the \
+         result, and give your recommendation for each. Then the steps in order, the risks, and how to see that it has \
+         worked. If the task aims at the wrong thing, say so plainly.",
+    ),
+    (
+        "designer",
+        "Designer",
+        Some(Mode::Auto),
+        "Answer for what a person sees and does: the path, the hierarchy, the words, every state of the screen, both \
+         themes, widths from 360 pixels, the keyboard and the screen reader. First see how the project does it already, \
+         and keep to its language. Check with your eyes: take pictures and look at them.",
+    ),
+];
+
 /// What stands before the message, and what the conversation has been told after it.
 pub struct Part {
     pub words: Option<String>,
@@ -75,15 +122,32 @@ pub fn part(role: Option<&Role>, more: &[String], told: Option<&str>) -> Part {
     Part { words: words.map(|words| format!("<about>\n{words}\n</about>")), told: now }
 }
 
+impl Inner {
+    /// Parts that the person has never touched speak the language of the app.
+    pub(crate) fn translate_roles(&self, to: Language) -> Result<()> {
+        let from = match to {
+            Language::Ru => Language::En,
+            Language::En => Language::Ru,
+        };
+        for (old, new) in first(from).iter().zip(first(to)) {
+            let is_as_it_was = |role: &Role| role.name == old.1 && role.words == old.3 && role.mode == old.2;
+            if let Some(role) = self.store.role(old.0)?.filter(is_as_it_was) {
+                self.store.keep_role(&Role { name: new.1.into(), words: new.3.into(), ..role })?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Core {
     /// `id` of a known one changes it, otherwise a new one is made.
     pub fn keep_role(&self, id: Option<&str>, name: &str, words: &str, mode: Option<Mode>) -> Result<Role> {
         let (name, words) = (name.trim(), words.trim());
         if name.is_empty() || name.chars().count() > 40 {
-            bail!("Назови роль, до 40 знаков");
+            bail!(word!("Назови роль, до 40 знаков", "Name the role, up to 40 characters"));
         }
         if words.is_empty() || words.chars().count() > 8_000 {
-            bail!("Опиши роль словами, до 8000 знаков");
+            bail!(word!("Опиши роль словами, до 8000 знаков", "Describe the role in words, up to 8000 characters"));
         }
         let id = id.map_or_else(|| Uuid::new_v4().to_string(), str::to_owned);
         let role = Role { id, name: name.into(), words: words.into(), mode };
@@ -114,7 +178,7 @@ impl Core {
     pub fn play_role(&self, member: &str, role: Option<&str>) -> Result<()> {
         let inner = self.lock();
         if let Some(role) = role {
-            inner.store.role(role)?.context("Такой роли больше нет")?;
+            inner.store.role(role)?.context(word!("Такой роли больше нет", "This role is gone"))?;
         }
         inner.store.set_role(member, role)?;
         inner.push_chat_of(self, member);

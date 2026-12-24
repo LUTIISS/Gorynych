@@ -10,6 +10,7 @@ use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::model::{Answers, Mode, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
+use crate::{say, word};
 
 pub struct Antigravity {
     folder: PathBuf,
@@ -151,23 +152,36 @@ impl Antigravity {
                 }
                 io.out.push(match message["result"]["stopReason"].as_str() {
                     Some("cancelled") => Out::Turn(TurnStatus::Stopped, None),
-                    Some("refusal") => Out::Turn(TurnStatus::Failed, Some("Модель отказалась отвечать".into())),
-                    Some("max_tokens" | "max_turn_requests") => {
-                        Out::Turn(TurnStatus::Failed, Some("Ответ упёрся в предел длины".into()))
-                    }
+                    Some("refusal") => Out::Turn(
+                        TurnStatus::Failed,
+                        Some(word!("Модель отказалась отвечать", "The model refused to answer").into()),
+                    ),
+                    Some("max_tokens" | "max_turn_requests") => Out::Turn(
+                        TurnStatus::Failed,
+                        Some(word!("Ответ упёрся в предел длины", "The answer hit the limit of its length").into()),
+                    ),
                     _ => Out::Turn(TurnStatus::Done, None),
                 });
             }
             (Request::Hello | Request::Open, Some(said)) => io.out.push(Out::Gone(Some(said.to_owned()))),
             (Request::Mode, None) => self.begin(io),
             (Request::Mode, Some(said)) => {
-                io.out.push(Out::Gone(Some(format!("Antigravity не принял выбранный режим. {said}"))));
+                io.out.push(Out::Gone(Some(say!(
+                    "Antigravity не принял выбранный режим. {said}",
+                    "Antigravity did not accept the chosen mode. {said}"
+                ))));
             }
             (Request::Model, Some(said)) => {
-                io.out.push(Out::Note(format!("Antigravity не принял выбранную модель и отвечает своей. {said}")));
+                io.out.push(Out::Note(say!(
+                    "Antigravity не принял выбранную модель и отвечает своей. {said}",
+                    "Antigravity did not accept the chosen model and answers with its own. {said}"
+                )));
             }
             (Request::ModeNow, Some(said)) => {
-                io.out.push(Out::ModeRefused(format!("Antigravity не принял этот режим. {said}")));
+                io.out.push(Out::ModeRefused(say!(
+                    "Antigravity не принял этот режим. {said}",
+                    "Antigravity did not accept this mode. {said}"
+                )));
             }
             (Request::Model | Request::ModeNow, None) => {}
             (Request::Turn, Some(said)) => {
@@ -235,14 +249,14 @@ impl Antigravity {
 /// What an action is called, and what it is about.
 pub(crate) fn describe(call: &Value, folder: &std::path::Path) -> (String, String) {
     let name = match call["kind"].as_str() {
-        Some("execute") => "Команда",
-        Some("read") => "Чтение",
-        Some("edit") => "Правка",
-        Some("delete") => "Удаление",
-        Some("move") => "Перенос",
-        Some("search") => "Поиск",
-        Some("fetch") => "Страница",
-        _ => "Инструмент",
+        Some("execute") => word!("Команда", "Command"),
+        Some("read") => word!("Чтение", "Read"),
+        Some("edit") => word!("Правка", "Edit"),
+        Some("delete") => word!("Удаление", "Delete"),
+        Some("move") => word!("Перенос", "Move"),
+        Some("search") => word!("Поиск", "Search"),
+        Some("fetch") => word!("Страница", "Page"),
+        _ => word!("Инструмент", "Tool"),
     };
     let path = call["locations"][0]["path"].as_str().map(|path| tools::short_path(path, folder));
     let title = path.unwrap_or_else(|| call["title"].as_str().unwrap_or_default().to_owned());

@@ -20,6 +20,7 @@ use unicode_normalization::UnicodeNormalization as _;
 use crate::core::Core;
 use crate::model::{Project, Push};
 use crate::provider::Provider;
+use crate::{say, word};
 use crate::{search, skills};
 
 const EVERY: Duration = Duration::from_secs(3 * 60);
@@ -161,7 +162,7 @@ pub struct Changed;
 
 impl std::fmt::Display for Changed {
     fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
-        out.write_str("Скилл изменился, пока ты его правил")
+        out.write_str(word!("Скилл изменился, пока ты его правил", "The skill has changed while you were editing it"))
     }
 }
 
@@ -254,8 +255,8 @@ fn shelves_for<'a>(
         // One place for two programs is better than two places.
         let best = fit.min_by_key(|shelf| Reverse(shelf.programs.len()));
         let best = best.with_context(|| {
-            format!(
-                "Папку, которую читает {}, у тебя читает и другая программа, выдать скилл только одной нельзя",
+            say!(
+                "Папку, которую читает {}, у тебя читает и другая программа, выдать скилл только одной нельзя", "The folder that {} reads is also read by another program here, so the skill cannot be given to one of them alone",
                 program.title()
             )
         })?;
@@ -452,7 +453,7 @@ fn look_at(shelves: &[Shelf], project: Option<(&str, &Path)>) -> Seen {
 /// Makes the files there the same as these. What the library does not keep is not touched, and where it is in the way, nothing
 /// is: nobody else has it.
 fn lay_down(files: &Files, there: &Path) -> Result<()> {
-    let words = files.get(MAIN).context("Без SKILL.md это не скилл")?;
+    let words = files.get(MAIN).context(word!("Без SKILL.md это не скилл", "Without SKILL.md it is not a skill"))?;
     if is_command(there) {
         return write(there, words);
     }
@@ -470,7 +471,8 @@ fn lay_down(files: &Files, there: &Path) -> Result<()> {
     let desk = tempfile::Builder::new().prefix(".new-").tempdir_in(shelf)?;
     let ready = |n: usize| desk.path().join(n.to_string());
     for (n, (path, content)) in new.iter().enumerate() {
-        std::fs::write(ready(n), &content.bytes).with_context(|| format!("Не записалось: {path}"))?;
+        std::fs::write(ready(n), &content.bytes)
+            .with_context(|| say!("Не записалось: {path}", "Could not be written: {path}"))?;
         if content.runs || content.bytes.starts_with(b"#!") {
             std::fs::set_permissions(ready(n), std::fs::Permissions::from_mode(0o755))?;
         }
@@ -486,7 +488,8 @@ fn lay_down(files: &Files, there: &Path) -> Result<()> {
     for (n, (path, _)) in new.iter().enumerate() {
         let to = root.join(path);
         std::fs::create_dir_all(to.parent().context("a file without a folder")?)?;
-        std::fs::rename(ready(n), &to).with_context(|| format!("Не записалось: {}", to.display()))?;
+        std::fs::rename(ready(n), &to)
+            .with_context(|| say!("Не записалось: {}", "Could not be written: {}", to.display()))?;
     }
     Ok(())
 }
@@ -496,9 +499,23 @@ fn is_free(root: &Path, path: &str, of_it: &HashSet<(u64, u64)>) -> Result<()> {
     let is_known = |at: &Path| identity(at).is_ok_and(|one| of_it.contains(&one));
     let to = root.join(path);
     for step in to.ancestors().take_while(|step| *step != root) {
-        ensure!(stays_in(step, root), "Ссылка {} ведёт за пределы скилла, через неё я не пишу", step.display());
+        ensure!(
+            stays_in(step, root),
+            say!(
+                "Ссылка {} ведёт за пределы скилла, через неё я не пишу",
+                "The link {} leads out of the skill, and nothing is written through it",
+                step.display()
+            )
+        );
         let is_in_the_way = is_there(step) && !step.is_dir() && !is_known(step);
-        ensure!(!is_in_the_way, "Файла {} нет в истории. Убери его, и попробуй ещё раз", step.display());
+        ensure!(
+            !is_in_the_way,
+            say!(
+                "Файла {} нет в истории. Убери его, и попробуй ещё раз",
+                "The history does not have the file {}. Take it away and try again",
+                step.display()
+            )
+        );
     }
     // A folder where a file has to be goes only with nothing unknown in it.
     let mut folders = if to.is_dir() { vec![to] } else { Vec::new() };
@@ -507,7 +524,14 @@ fn is_free(root: &Path, path: &str, of_it: &HashSet<(u64, u64)>) -> Result<()> {
             if inside.is_dir() && !inside.is_symlink() {
                 folders.push(inside);
             } else {
-                ensure!(is_known(&inside), "Файла {} нет в истории. Убери его, и попробуй ещё раз", inside.display());
+                ensure!(
+                    is_known(&inside),
+                    say!(
+                        "Файла {} нет в истории. Убери его, и попробуй ещё раз",
+                        "The history does not have the file {}. Take it away and try again",
+                        inside.display()
+                    )
+                );
             }
         }
     }
@@ -525,7 +549,7 @@ fn write(file: &Path, content: &Content) -> Result<()> {
     let file = file.canonicalize().unwrap_or_else(|_| file.to_owned());
     let folder = file.parent().context("a file without a folder")?;
     std::fs::create_dir_all(folder)?;
-    let words = || format!("Не записалось: {}", file.display());
+    let words = || say!("Не записалось: {}", "Could not be written: {}", file.display());
     let mut new = tempfile::Builder::new().prefix(".new-").tempfile_in(folder).with_context(words)?;
     std::io::Write::write_all(&mut new, &content.bytes).with_context(words)?;
     let usual = if content.runs { 0o755 } else { 0o644 };
@@ -566,10 +590,11 @@ fn may_go(place: &Path) -> Result<()> {
                 continue;
             }
             if name == REPOSITORY || !path.is_dir() || path.is_symlink() {
-                bail!(
+                bail!(say!(
                     "В истории нет файла {}: он большой, это ссылка или git-репозиторий. Такую папку убери сам",
+                    "The history does not have {}: it is large, a link or a git repository. Remove such a folder yourself",
                     path.display()
-                );
+                ));
             }
             folders.push(own);
         }
@@ -656,10 +681,17 @@ const VERSIONS: &str = "SELECT id, place, at, by, note, added, removed FROM vers
 
 impl Archive {
     fn open(data: &Path) -> Result<Self> {
-        let db = Connection::open(data.join("library.db")).context("Не открылась история скиллов")?;
+        let db = Connection::open(data.join("library.db"))
+            .context(word!("Не открылась история скиллов", "The history of skills could not be opened"))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         let known: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        ensure!(known <= VERSION, "Историю скиллов вёл более новый Горыныч. Обнови приложение");
+        ensure!(
+            known <= VERSION,
+            word!(
+                "Историю скиллов вёл более новый Горыныч. Обнови приложение",
+                "The history of skills was kept by a newer Gorynych. Update the app"
+            )
+        );
         if known < VERSION {
             let change = db.unchecked_transaction()?;
             if known < 1 {
@@ -688,7 +720,10 @@ impl Archive {
     }
 
     fn card(&self, id: &str) -> Result<Card> {
-        self.cards()?.into_iter().find(|card| card.id == id).context("Такого скилла нет")
+        self.cards()?
+            .into_iter()
+            .find(|card| card.id == id)
+            .context(word!("Такого скилла нет", "There is no such skill"))
     }
 
     /// Gives true when something about it is new.
@@ -1008,7 +1043,8 @@ impl Core {
             archive.card(id)?;
             let skill = found.iter().find(|skill| skill.id == id);
             let (files, _) = files_of(archive, skill, &archive.versions(id)?, place)?;
-            let content = files.get(path).context("Такого файла у скилла уже нет")?;
+            let content =
+                files.get(path).context(word!("Такого файла у скилла уже нет", "The skill no longer has this file"))?;
             let text = as_text(Some(content));
             let shown = text.map(|text| &text[..text.floor_char_boundary(LONGEST_PAGE)]);
             Ok(Page { text: shown.map(str::to_owned), cut: shown != text })
@@ -1029,8 +1065,14 @@ impl Core {
     }
 
     pub fn save_skill(&self, id: &str, save: &Save) -> Result<Opened> {
-        ensure!(save.text.len() <= LONGEST_TEXT, "Для скилла это слишком длинно");
-        ensure!(!save.text.trim().is_empty(), "Пустой скилл ни к чему. Его можно удалить");
+        ensure!(
+            save.text.len() <= LONGEST_TEXT,
+            word!("Для скилла это слишком длинно", "This is too long for a skill")
+        );
+        ensure!(
+            !save.text.trim().is_empty(),
+            word!("Пустой скилл ни к чему. Его можно удалить", "An empty skill is of no use. You can delete it")
+        );
         self.at_the_shelves(|archive| {
             let found = self.look_at_skills(archive, None)?;
             let skill = the(&found, id)?;
@@ -1057,7 +1099,7 @@ impl Core {
                     let project = self.lock().store.projects()?.into_iter().find(|one| one.id == *project);
                     ensure!(
                         project.is_some_and(|one| Path::new(&one.path).is_dir()),
-                        "Проекта, в котором он лежал, нет"
+                        word!("Проекта, в котором он лежал, нет", "The project it was in is not there")
                     );
                 }
                 // A link to a folder somewhere else comes back as a link. What lies there now becomes a version first.
@@ -1103,18 +1145,33 @@ impl Core {
         let name = new.name.trim();
         let is_good =
             skills::is_a_name(name) && !name.contains(':') && !name.starts_with('.') && !name.ends_with(".md");
-        ensure!(is_good, "В имени только буквы, цифры, дефис и точка, без пробелов");
-        ensure!(!new.programs.is_empty(), "Выбери, какая программа будет знать этот скилл");
+        ensure!(
+            is_good,
+            word!(
+                "В имени только буквы, цифры, дефис и точка, без пробелов",
+                "A name has only letters, digits, hyphens and dots, no spaces"
+            )
+        );
+        ensure!(
+            !new.programs.is_empty(),
+            word!("Выбери, какая программа будет знать этот скилл", "Choose which program should know this skill")
+        );
         let description = new.description.split_whitespace().collect::<Vec<_>>().join(" ");
-        ensure!(!description.is_empty(), "По описанию агент понимает, когда скилл нужен. Напиши его");
+        ensure!(
+            !description.is_empty(),
+            word!(
+                "По описанию агент понимает, когда скилл нужен. Напиши его",
+                "The description tells an agent when to use the skill. Write one"
+            )
+        );
         let usual = || format!("---\nname: {name}\ndescription: {}\n---\n\n# {name}\n", quoted(&description));
         let text = new.text.clone().filter(|text| !text.trim().is_empty()).unwrap_or_else(usual);
-        ensure!(text.len() <= LONGEST_TEXT, "Для скилла это слишком длинно");
+        ensure!(text.len() <= LONGEST_TEXT, word!("Для скилла это слишком длинно", "This is too long for a skill"));
         let id = id_of(None, name);
         self.at_the_shelves(|archive| {
             let shelves = shelves_of_the_person(self.home());
             let is_taken = shelves.iter().any(|shelf| is_there(&shelf.folder.join(name)));
-            ensure!(!is_taken, "Скилл с таким именем уже есть");
+            ensure!(!is_taken, word!("Скилл с таким именем уже есть", "There is a skill with this name already"));
             let places: Vec<PathBuf> = shelves_for(&shelves, &new.programs, BTreeSet::new())?
                 .into_iter()
                 .map(|folder| folder.join(name))
@@ -1128,13 +1185,34 @@ impl Core {
 
     /// Who knows it. New places are links to the one with the files, so that they cannot go apart.
     pub fn give_skill_to(&self, id: &str, programs: &[Provider]) -> Result<Opened> {
-        ensure!(!programs.is_empty(), "Скилл, которого никто не знает, лучше удалить");
+        ensure!(
+            !programs.is_empty(),
+            word!("Скилл, которого никто не знает, лучше удалить", "A skill that nobody knows is better deleted")
+        );
         self.at_the_shelves(|archive| {
             let found = self.look_at_skills(archive, None)?;
             let skill = the(&found, id)?;
-            ensure!(skill.project.is_none(), "Скиллы проекта лежат в нём самом, их раскладывает он");
-            ensure!(!is_command(&skill.main().path), "Это команда в одном файле, другие программы таких не читают");
-            ensure!(!skill.is_apart(), "Сначала выбери, какая из разошедшихся копий верная");
+            ensure!(
+                skill.project.is_none(),
+                word!(
+                    "Скиллы проекта лежат в нём самом, их раскладывает он",
+                    "The skills of a project are in the project itself, and it decides where"
+                )
+            );
+            ensure!(
+                !is_command(&skill.main().path),
+                word!(
+                    "Это команда в одном файле, другие программы таких не читают",
+                    "This is a command in one file, which other programs do not read"
+                )
+            );
+            ensure!(
+                !skill.is_apart(),
+                word!(
+                    "Сначала выбери, какая из разошедшихся копий верная",
+                    "The copies have gone apart. Choose the right one first"
+                )
+            );
             let shelves = shelves_of_the_person(self.home());
             // In a folder of the person it stays, whoever reads that. The others get links to it.
             let mut covered = BTreeSet::new();
@@ -1145,10 +1223,11 @@ impl Core {
                     .filter(|shelf| Some(shelf.folder.as_path()) == folder)
                     .fold(covered, |all, one| all.union(&one.programs).copied().collect());
                 if let Some(reader) = covered.iter().find(|reader| !programs.contains(reader)) {
-                    bail!(
+                    bail!(say!(
                         "{} читает твою папку, в которой лежит этот скилл. Так записано в его настройках",
+                        "{} reads your folder that this skill is in. Its settings say so",
                         reader.title()
-                    );
+                    ));
                 }
             }
             let wanted: Vec<PathBuf> = shelves_for(&shelves, programs, covered)?
@@ -1161,7 +1240,11 @@ impl Core {
             for place in wanted.iter().filter(is_real) {
                 let is_of_it = skill.spots.iter().any(|spot| spot.real == real(place));
                 if !is_of_it && std::fs::remove_dir(place).is_err() {
-                    bail!("В {} лежит что-то другое. Убери это, и скилл встанет туда", place.display());
+                    bail!(say!(
+                        "В {} лежит что-то другое. Убери это, и скилл встанет туда",
+                        "There is something else in {}. Take it away, and the skill goes there",
+                        place.display()
+                    ));
                 }
             }
             let all = shelves.iter().filter(|shelf| shelf.is_usual && !shelf.of_commands);
@@ -1202,7 +1285,11 @@ impl Core {
             let found = self.look_at_skills(archive, None)?;
             let skill = the(&found, id)?;
             if let Some(spot) = skill.spots.iter().find(|spot| !spot.is_usual) {
-                bail!("Он лежит в твоей папке {}, её я не трогаю. Убери его там сам", spot.path.display());
+                bail!(say!(
+                    "Он лежит в твоей папке {}, её я не трогаю. Убери его там сам",
+                    "It is in your folder {}, which the app leaves alone. Remove it there yourself",
+                    spot.path.display()
+                ));
             }
             skill.spots.iter().try_for_each(|spot| may_go(&spot.path))?;
             for spot in &skill.spots {
@@ -1216,7 +1303,7 @@ impl Core {
     /// Everything as it is now and every version there was, as folders that can be read without the app.
     pub fn library_backup(&self) -> Result<Vec<u8>> {
         let dir = tempfile::tempdir()?;
-        let root = dir.path().join("Скиллы");
+        let root = dir.path().join(word!("Скиллы", "Skills"));
         self.at_the_shelves(|archive| {
             let found = self.look_at_skills(archive, None)?;
             let projects = self.lock().store.projects()?;
@@ -1225,18 +1312,18 @@ impl Core {
                 let namesakes = projects.iter().filter(|one| one.name.to_lowercase() == project.name.to_lowercase());
                 let number = namesakes.take_while(|one| one.id != project.id).count() + 1;
                 let name = project.name.replace('/', " ");
-                Path::new("Проекты").join(if number > 1 { format!("{name} {number}") } else { name })
+                Path::new(word!("Проекты", "Projects")).join(if number > 1 { format!("{name} {number}") } else { name })
             };
             for card in archive.cards()? {
                 let project = projects.iter().find(|one| Some(&one.id) == card.project.as_ref());
                 let of = match (&card.project, project) {
-                    (None, _) => PathBuf::from("Мои"),
+                    (None, _) => PathBuf::from(word!("Мои", "Mine")),
                     (Some(_), Some(project)) => folder_of(project),
                     // Its project is not here any more.
                     (Some(_), None) => continue,
                 };
                 if let Some(skill) = found.iter().find(|skill| skill.id == card.id) {
-                    lay_down(&skill.main().files, &root.join("Сейчас").join(&of).join(&card.folder))?;
+                    lay_down(&skill.main().files, &root.join(word!("Сейчас", "Now")).join(&of).join(&card.folder))?;
                 }
                 let mut before: BTreeMap<Option<String>, Files> = BTreeMap::new();
                 for version in archive.versions(&card.id)?.into_iter().rev() {
@@ -1246,7 +1333,7 @@ impl Core {
                     let new = files.iter().filter(|(path, content)| known.get(*path) != Some(*content));
                     let moment = version.at.split('.').next().unwrap_or_default().replace(':', "-").replace('T', " ");
                     let name = format!("{} {}", moment.trim_end_matches('Z'), version.id);
-                    let there = root.join("История").join(&of).join(&card.folder).join(name);
+                    let there = root.join(word!("История", "History")).join(&of).join(&card.folder).join(name);
                     for (path, content) in new {
                         write(&there.join(path), content)?;
                     }
@@ -1264,29 +1351,36 @@ impl Core {
             pack
         } else {
             let mut pack = std::process::Command::new("zip");
-            pack.args(["-q", "-r"]).arg(&packed).arg("Скиллы");
+            pack.args(["-q", "-r"]).arg(&packed).arg(word!("Скиллы", "Skills"));
             pack
         };
         let said = pack.current_dir(dir.path()).output()?;
-        ensure!(said.status.success(), "Копия не собралась: {}", String::from_utf8_lossy(&said.stderr).trim());
+        ensure!(
+            said.status.success(),
+            say!(
+                "Копия не собралась: {}",
+                "The copy could not be made: {}",
+                String::from_utf8_lossy(&said.stderr).trim()
+            )
+        );
         Ok(std::fs::read(packed)?)
     }
 }
 
 fn the<'a>(found: &'a [Found], id: &str) -> Result<&'a Found> {
-    found.iter().find(|skill| skill.id == id).context("Такого скилла больше нет")
+    found.iter().find(|skill| skill.id == id).context(word!("Такого скилла больше нет", "This skill is gone"))
 }
 
 fn spot<'a>(skill: &'a Found, place: Option<&str>) -> Result<&'a Spot> {
     let Some(place) = place else { return Ok(skill.main()) };
     let spot = skill.spots.iter().find(|spot| spot.path.to_string_lossy() == place);
-    spot.context("Такого места у этого скилла нет")
+    spot.context(word!("Такого места у этого скилла нет", "This skill has no such place"))
 }
 
 /// A version of this very skill, with its files.
 fn of(archive: &Archive, id: &str, version: &str) -> Result<(Version, Files)> {
     let known = archive.versions(id)?.into_iter().find(|known| known.id == version);
-    let known = known.context("Такой версии нет")?;
+    let known = known.context(word!("Такой версии нет", "There is no such version"))?;
     let files = archive.files(known.id.parse()?)?;
     Ok((known, files))
 }

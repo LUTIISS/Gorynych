@@ -14,6 +14,7 @@ use crate::agent::{self, Agent, In, Message, Out};
 use crate::core::Core;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
 use crate::risk::{self, Need};
+use crate::word;
 
 pub enum Order {
     /// There may be something to do.
@@ -259,12 +260,19 @@ impl Work {
                         core.emit(
                             &id,
                             Body::Note {
-                                text: "Прежний разговор не нашёлся, продолжаю по записи этого чата".into()
+                                text: word!(
+                                    "Прежний разговор не нашёлся, продолжаю по записи этого чата",
+                                    "The earlier conversation was not found, going on from what this chat has"
+                                )
+                                .into(),
                             },
                         );
                         self.say(text, &files);
                     }
-                    None => self.finish(TurnStatus::Failed, Some("Прежний разговор не нашёлся".into())),
+                    None => self.finish(
+                        TurnStatus::Failed,
+                        Some(word!("Прежний разговор не нашёлся", "The earlier conversation was not found").into()),
+                    ),
                 }
             }
             Out::Text(text) => core.write(&id, &text),
@@ -330,7 +338,8 @@ impl Work {
                     let words = problem.unwrap_or_default();
                     let status = if self.stopping { TurnStatus::Stopped } else { TurnStatus::Failed };
                     let said = if words.is_empty() {
-                        "Программа закрылась посреди ответа".into()
+                        word!("Программа закрылась посреди ответа", "The program closed in the middle of the answer")
+                            .into()
                     } else {
                         words
                     };

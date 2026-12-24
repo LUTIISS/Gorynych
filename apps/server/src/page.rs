@@ -10,6 +10,8 @@ use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 use serde_json::Value;
 
+use gorynych_core::language::{self, Language};
+
 use crate::guard::{Pass, WINDOW, pass};
 use crate::{Door, Server};
 
@@ -46,14 +48,36 @@ pub async fn page(
     };
     // Built files carry a hash in their names, so a new version has new names.
     let keep = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-    let body = match (path, pass(&server, door, &headers, false)) {
-        ("index.html", Pass::Yes(who)) => {
-            let look = ["palette", "theme"].map(|name| (name, server.core.setting(name)));
-            Body::from(dressed(&String::from_utf8_lossy(&file.data), &look, who == WINDOW))
+    let body = match path {
+        "index.html" => {
+            let page = spoken(&String::from_utf8_lossy(&file.data), language::now());
+            Body::from(match pass(&server, door, &headers, false) {
+                Pass::Yes(who) => {
+                    let look = ["palette", "theme"].map(|name| (name, server.core.setting(name)));
+                    dressed(&page, &look, who == WINDOW)
+                }
+                _ => page,
+            })
         }
+        "manifest.webmanifest" => Body::from(spoken(&String::from_utf8_lossy(&file.data), language::now())),
         _ => Body::from(file.data),
     };
     ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, keep)], body).into_response()
+}
+
+/// What stands in the page and in what a phone installs before any script runs. As it was built it is Russian. The page reads
+/// from it in which language it has to begin.
+fn spoken(page: &str, language: Language) -> String {
+    const WORDS: [(&str, &str); 4] = [
+        ("<html lang=\"ru\"", "<html lang=\"en\""),
+        ("\"lang\": \"ru\"", "\"lang\": \"en\""),
+        ("Горыныч", "Gorynych"),
+        ("Разговор с несколькими агентами сразу", "One chat with several agents at once"),
+    ];
+    match language {
+        Language::Ru => page.to_owned(),
+        Language::En => WORDS.iter().fold(page.to_owned(), |page, (ru, en)| page.replace(ru, en)),
+    }
 }
 
 /// The page with the look the person has chosen from its first moment on. Its own settings come later, and until then
@@ -76,6 +100,18 @@ fn dressed(page: &str, look: &[(&str, Option<Value>)], in_the_app: bool) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nothing_russian_is_left_in_an_english_page_before_its_script_runs() {
+        let (page, manifest) =
+            (include_str!("../../../web/index.html"), include_str!("../../../web/public/manifest.webmanifest"));
+        for whole in [page, manifest] {
+            assert_eq!(spoken(whole, Language::Ru), whole);
+            let english = spoken(whole, Language::En);
+            assert!(english.contains("Gorynych") && english.contains("\"en\""), "{english}");
+            assert!(!english.chars().any(|letter| ('а'..='я').contains(&letter.to_lowercase().next().unwrap())));
+        }
+    }
 
     #[test]
     fn only_a_word_gets_into_the_page() {

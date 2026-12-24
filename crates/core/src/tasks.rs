@@ -13,6 +13,7 @@ use crate::core::Core;
 use crate::notes::{self, Note};
 use crate::program;
 use crate::trees::{Tree, trees_of};
+use crate::{say, word};
 
 const PATIENCE: Duration = Duration::from_secs(30);
 const FRESH: Duration = Duration::from_secs(3 * 60);
@@ -158,23 +159,33 @@ fn belong(task: &mut Task, trees: &[Tree], notes: &[Arc<Note>]) {
 }
 
 async fn ask_github(folder: &Path, what: &str, fields: &str) -> Result<Vec<Value>> {
-    let program = program::find("gh").context("На этом Mac нет программы gh. Её ставят командой brew install gh")?;
+    let program = program::find("gh").context(word!(
+        "На этом Mac нет программы gh. Её ставят командой brew install gh",
+        "The program gh is not on this Mac. Install it with brew install gh"
+    ))?;
     let mut run = program::command(&program);
     run.args([what, "list", "--state", "open", "--limit", "80", "--json", fields]).current_dir(folder);
     let said = program::ask(run, PATIENCE).await?;
     if !said.status.success() {
         let problem = String::from_utf8_lossy(&said.stderr).into_owned();
         if problem.contains("gh auth login") {
-            bail!("Программа gh не вошла в GitHub. Набери в Терминале: gh auth login");
+            bail!(word!(
+                "Программа gh не вошла в GitHub. Набери в Терминале: gh auth login",
+                "The program gh is not signed in to GitHub. Type in Terminal: gh auth login"
+            ));
         }
         if problem.contains("no git remotes") || problem.contains("not a git repository") {
-            bail!("У этого проекта нет репозитория на GitHub");
+            bail!(word!("У этого проекта нет репозитория на GitHub", "This project has no repository on GitHub"));
         }
         // A repository can live without issues.
         if problem.contains("has disabled issues") {
             return Ok(Vec::new());
         }
-        bail!("GitHub не ответил: {}", problem.lines().next().unwrap_or("без причины"));
+        bail!(say!(
+            "GitHub не ответил: {}",
+            "GitHub did not answer: {}",
+            problem.lines().next().unwrap_or(word!("без причины", "no reason given"))
+        ));
     }
     Ok(serde_json::from_slice(&said.stdout).unwrap_or_default())
 }

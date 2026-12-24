@@ -620,7 +620,7 @@ async fn a_setting_a_look_and_speech_go_through() {
     let request = request.header("content-type", "application/json").body(Body::from(r#"{"palette":"plum"}"#)).unwrap();
     assert_eq!(desk.send(request).await.status, StatusCode::OK);
     let state = desk.get(&cookie, "/api/state").await.body;
-    assert_eq!(state["settings"], json!({ "palette": "plum" }));
+    assert_eq!(state["settings"], json!({ "language": "system", "palette": "plum" }));
     assert_eq!((&state["voice"]["ready"], &state["voice"]["size"]), (&json!(false), &json!(574_041_195)));
     let new =
         json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "text": "привет" });

@@ -22,6 +22,7 @@ use crate::provider::Provider;
 use crate::store::{Imported, MemberRow, Store};
 use crate::transcript::{self, Head, Said};
 use crate::{antigravity, codex, risk, talk, tools};
+use crate::{say, word};
 
 /// Of each subscription.
 const MOST: usize = 100;
@@ -249,7 +250,7 @@ impl Dialogue {
             }
             None
         });
-        let answer = answer.await.context("Программа не отвечает")?;
+        let answer = answer.await.context(word!("Программа не отвечает", "The program does not answer"))?;
         let Some(mut answer) = answer else { bail!("{}", self.program.last_words().await) };
         if let Some(problem) = answer["error"]["message"].as_str() {
             bail!("{problem}");
@@ -360,7 +361,7 @@ fn story_of_codex(thread: &Value) -> Vec<Said> {
                     let parts = item["content"].as_array().into_iter().flatten();
                     let words = parts.filter_map(|part| match part["type"].as_str() {
                         Some("text") => part["text"].as_str().map(str::to_owned),
-                        Some("image" | "localImage") => Some("[картинка]".into()),
+                        Some("image" | "localImage") => Some(word!("[картинка]", "[picture]").into()),
                         _ => None,
                     });
                     let text = words.collect::<Vec<_>>().join("\n");
@@ -608,7 +609,7 @@ impl Core {
     pub async fn open_session(self: &Arc<Self>, asked: &OpenSession) -> Result<Chat> {
         let account = AccountRef::parse(&asked.account_id)?;
         if account.provider != asked.provider || !self.accounts().exists(&account) {
-            bail!("Такой подписки больше нет");
+            bail!(word!("Такой подписки больше нет", "This subscription is gone"));
         }
         // One at a time: of two presses the second one finds what the first one has opened.
         let _one = self.opening.lock().await;
@@ -637,7 +638,11 @@ impl Core {
         let story = self.story(&account, &asked.id).await?;
         let folder = PathBuf::from(&story.folder);
         if !folder.is_dir() {
-            bail!("Папки {} больше нет, а разговор живёт в ней", folder.display());
+            bail!(say!(
+                "Папки {} больше нет, а разговор живёт в ней",
+                "The folder {} is gone, and the conversation lives in it",
+                folder.display()
+            ));
         }
         let is_live = account.provider == Provider::Claude
             && live_of_claude(&self.root_of_claude(&account)).contains_key(&asked.id);
@@ -651,7 +656,7 @@ impl Core {
         let mode = asked.mode.unwrap_or(Mode::Program);
         for member in &asked.members {
             if !self.accounts().exists(&AccountRef::parse(&member.account_id)?) {
-                bail!("Такой подписки больше нет");
+                bail!(word!("Такой подписки больше нет", "This subscription is gone"));
             }
         }
         let the_same = NewMember { account_id: account.id(), model: None, mode, role: None };
@@ -689,7 +694,8 @@ impl Core {
         let there = drawer.join(format!("{id}.jsonl"));
         // What lies there may be the one that has gone on. Only an older state of the same one is replaced.
         if !there.exists() || goes_on_from(&file, &there)? {
-            std::fs::copy(&file, &there).context("Разговор не скопировался")?;
+            std::fs::copy(&file, &there)
+                .context(word!("Разговор не скопировался", "The conversation could not be copied"))?;
         }
         Ok(())
     }
@@ -708,8 +714,9 @@ impl Core {
         let left = said.len().saturating_sub(MOST_SAID);
         if left > 0 {
             said.drain(..left);
-            let text = format!(
-                "Начало разговора осталось за пределами этого чата, сам агент его помнит. Записей до этого места: {left}"
+            let text = say!(
+                "Начало разговора осталось за пределами этого чата, сам агент его помнит. Записей до этого места: {left}",
+                "The beginning of the conversation is not in this chat, the agent itself remembers it. Entries before this point: {left}"
             );
             let first = said.first().map(|(at, _)| at.clone()).unwrap_or_default();
             said.insert(0, (first, Body::Note { text }));
@@ -811,7 +818,15 @@ impl Core {
         let was_read = !inner.store.is_unread(chat)?;
         if inner.store.last_of(chat)? != mark.seq {
             let first = said.first().map(|(at, _)| at.clone()).unwrap_or_default();
-            said.insert(0, (first, Body::Note { text: "Дальше в терминале".into() }));
+            said.insert(
+                0,
+                (
+                    first,
+                    Body::Note {
+                        text: word!("Дальше в терминале", "Continued in the terminal").into()
+                    },
+                ),
+            );
         }
         let events = inner.store.all_or_nothing(|| {
             let events = inner.store.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
@@ -833,8 +848,9 @@ impl Core {
     /// How to go on with the conversation of a member in a terminal.
     pub fn command_for_terminal(&self, member: &str) -> Result<Option<String>> {
         let inner = self.lock();
-        let row = inner.store.member(member)?.context("Такого участника нет")?;
-        let folder = inner.store.folder_of(&row.chat)?.context("Такого проекта нет")?;
+        let row = inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
+        let folder =
+            inner.store.folder_of(&row.chat)?.context(word!("Такого проекта нет", "There is no such project"))?;
         let Some(session) = row.session.filter(|session| !session.starts_with(COPY_OF)) else { return Ok(None) };
         let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
         let way = match row.account.provider {
@@ -909,11 +925,11 @@ fn goes_on_from(longer: &Path, shorter: &Path) -> Result<bool> {
 
 fn file_of_claude(root: &Path, id: &str) -> Result<PathBuf> {
     // The id comes from the page and becomes a part of a path.
-    Uuid::parse_str(id).ok().context("Такого разговора нет")?;
+    Uuid::parse_str(id).ok().context(word!("Такого разговора нет", "There is no such conversation"))?;
     let name = format!("{id}.jsonl");
     let drawers = std::fs::read_dir(root.join("projects")).into_iter().flatten().flatten();
     let found = drawers.map(|drawer| drawer.path().join(&name)).find(|file| file.exists());
-    found.context("Такого разговора больше нет")
+    found.context(word!("Такого разговора больше нет", "This conversation is gone"))
 }
 
 fn story_of_claude(root: &Path, id: &str) -> Result<Story> {
@@ -926,7 +942,8 @@ fn story_of_claude(root: &Path, id: &str) -> Result<Story> {
 
 async fn story_from_antigravity(talk: &mut Dialogue, account: &AccountRef, id: &str) -> Result<Story> {
     let known = talk.list(account).await?.into_iter().find(|session| session.id == id);
-    let Session { title, folder, at, .. } = known.context("Такого разговора больше нет")?;
+    let Session { title, folder, at, .. } =
+        known.context(word!("Такого разговора больше нет", "This conversation is gone"))?;
     let (_, told) = talk.ask("session/load", json!({ "sessionId": id, "cwd": folder, "mcpServers": [] })).await?;
     let said = story_of_antigravity(&told, Path::new(&folder), &at);
     Ok(Story { title, folder, at, said })
