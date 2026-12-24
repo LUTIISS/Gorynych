@@ -161,18 +161,31 @@ impl Ready {
 
     /// Opens the app as soon as this one has ended: two cannot work with the same data.
     pub fn open_after_us(&self) -> Result<()> {
-        const WAIT: &str =
-            r#"us=$1; shift; while kill -0 "$us" 2>/dev/null; do sleep 0.1; done; exec /usr/bin/open "$@""#;
-        let mut wait = Command::new("/bin/sh");
-        wait.args(["-c", WAIT, "sh", &std::process::id().to_string()]).process_group(0);
-        // A try goes on as a try, with data of its own.
-        for (name, value) in std::env::vars().filter(|(name, _)| name.starts_with("FUGUE_")) {
-            wait.arg("--env").arg(format!("{name}={value}"));
-        }
-        wait.arg(&self.app);
-        wait.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-        Ok(())
+        open_after(std::process::id(), Path::new("/usr/bin/open"), &self.app)
     }
+}
+
+/// For a while macOS may take an app that has just ended for one that still runs, and then it says yes and opens nothing.
+/// So this looks whether the app is there, and asks again if it is not.
+fn open_after(us: u32, open: &Path, app: &Path) -> Result<()> {
+    const WAIT: &str = r#"
+        us=$1 open=$2 app=$3; shift 3
+        while kill -0 "$us" 2>/dev/null; do sleep 0.1; done
+        for turn in 1 2 3 4 5 6 7 8 9 10; do
+            "$open" "$@" "$app"
+            for look in 1 2 3 4; do
+                sleep 0.5
+                case "$(ps -U "$(id -u)" -o command=)" in *"$app/Contents/MacOS/"*) exit ;; esac
+            done
+        done"#;
+    let mut wait = Command::new("/bin/sh");
+    wait.args(["-c", WAIT, "sh", &us.to_string()]).arg(open).arg(app).process_group(0);
+    // A try goes on as a try, with data of its own.
+    for (name, value) in std::env::vars().filter(|(name, _)| name.starts_with("FUGUE_")) {
+        wait.arg("--env").arg(format!("{name}={value}"));
+    }
+    wait.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    Ok(())
 }
 
 /// Builds are called `Fugue-0.3.0.zip`.
@@ -344,6 +357,33 @@ mod tests {
         assert_eq!([&old, &new].map(|app| version_of(app).unwrap().to_string()), ["0.3.0", "0.2.0"]);
         std::fs::remove_dir_all(&new).unwrap();
         assert!(ready.take_over().is_err() && old.exists(), "without a new one the old one stays");
+    }
+
+    #[test]
+    fn the_app_comes_back_also_when_macos_opens_nothing_at_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path(), "0.3.0", true);
+        let asked = dir.path().join("asked");
+        let script = |path: &Path, words: &str| {
+            std::fs::write(path, format!("#!/bin/sh\n{words}\n")).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        script(&app.join("Contents/MacOS/Fugue"), "sleep 4");
+        // It says yes to the first wish and does nothing. The app is the last word it is given.
+        let open = dir.path().join("open");
+        let words = format!(
+            r#"for app; do :; done; echo "$app" >> '{}'; [ "$(wc -l < '{0}')" -lt 2 ] || "$app/Contents/MacOS/Fugue" &"#,
+            asked.display()
+        );
+        script(&open, &words);
+        let mut us = Command::new("/bin/sleep").arg("0.6").spawn().unwrap();
+        open_after(us.id(), &open, &app).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!asked.exists(), "two of them would work with the same data");
+        us.wait().unwrap();
+        std::thread::sleep(Duration::from_millis(6500));
+        let asked = std::fs::read_to_string(&asked).unwrap();
+        assert_eq!(asked, format!("{0}\n{0}\n", app.display()), "asked until it runs, and not once more");
     }
 
     #[test]
