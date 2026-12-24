@@ -105,6 +105,12 @@ test("a device is disconnected after a question, and this one goes to the calm s
   await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
 });
 
+test("in the app, before anything was connected, the page says so instead of showing an empty box", async ({ page, core }) => {
+  await page.route("**/api/devices", (route) => route.fulfill({ json: [] }));
+  await page.goto(`${core.url}/devices`);
+  await expect(page.getByText("Пока только окно на этом Mac.")).toBeVisible();
+});
+
 test("a list of devices that did not load can be asked for again", async ({ page, core }) => {
   core.failures.push({ request: "GET /api/devices", how: "refuse", problem: "Хранилище занято", times: 2 });
   await page.goto(`${core.url}/devices`);

@@ -796,6 +796,8 @@ export const text = {
   devices: {
     title: "Устройства",
     lead: "С них открывается Fugue.",
+    /** The window of the app is no device. */
+    none: "Пока только окно на этом Mac. Телефоны и браузеры появятся здесь.",
     add: "Подключить устройство",
     current: "Это устройство",
     seen: (ago: string) => `На связи ${ago}`,

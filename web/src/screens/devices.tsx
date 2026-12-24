@@ -54,6 +54,8 @@ export function DevicesScreen() {
           <Failure title={text.devices.loadFailed} problem={problem} onRetry={() => void load()} />
         ) : !devices ? (
           <SkeletonRows count={3} className="h-16 rounded-xl" />
+        ) : devices.length === 0 ? (
+          <p className="text-small text-muted-foreground">{text.devices.none}</p>
         ) : (
           <ul className="flex flex-col divide-y rounded-xl border bg-card">
             {devices.map((device) => (
