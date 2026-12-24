@@ -1,5 +1,6 @@
 import type {
   Account,
+  Bringing,
   Chat,
   ChatEvent,
   Digest,
@@ -47,6 +48,8 @@ export interface Data {
   voice: Voice;
   /** Conversations that are open in a terminal right now. */
   terminal: Session[];
+  /** Everything from the terminal is being added, or was. */
+  bringing?: Bringing;
   /** Told right after every snapshot, if there is one. */
   update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
@@ -142,6 +145,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, digests: { ...data.digests, [push.projectId]: push.digest } });
     case "terminal":
       return whole({ ...data, terminal: push.sessions });
+    case "bringing":
+      return whole({ ...data, bringing: push.bringing });
     case "library":
       return whole({ ...data, libraryAsOf: data.libraryAsOf + 1 });
     case "devices":
@@ -157,12 +162,15 @@ function whole(data: Data): Applied {
 }
 
 function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): Data {
-  // The count on the Mac went back: its storage was replaced, and nothing held here belongs to it.
-  const replaced = data.cursor !== null && push.lastSeq < data.cursor;
+  // The count on the Mac went back: its storage was replaced, and nothing held here belongs to it. Or so much has come
+  // meanwhile that the open chat is read anew.
+  const replaced = data.cursor !== null && (push.lastSeq < data.cursor || push.anew === true);
   return {
     ...data,
     // The Mac may have come back as that newer version.
     update: undefined,
+    // Missing in the state when there is none.
+    bringing: undefined,
     ...push.state,
     ready: true,
     live: Object.fromEntries(push.live.map((live) => [live.memberId, live])),

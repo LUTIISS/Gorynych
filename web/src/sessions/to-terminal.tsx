@@ -4,47 +4,83 @@ import { problemText } from "@/api/request";
 import { CopyButton } from "@/components/copy-button";
 import { Dialog } from "@/components/ui/dialog";
 import { copyWhenKnown } from "@/lib/clipboard";
-import { showNotice } from "@/state/notice";
 import { createStore, useStore } from "@/state/store";
 import { text } from "@/text";
 
+/** Somebody wants to go on in a terminal with what this member remembers. */
+interface Wanted {
+  name: string;
+  /** Nobody else is in the chat. */
+  isAlone: boolean;
+  command?: string;
+  /** It is in the clipboard already. */
+  isCopied?: boolean;
+  /** Why there is no command, in whole sentences. */
+  problem?: string;
+}
+
+const wanted = createStore<Wanted | undefined>(undefined);
+
 class NothingYet extends Error {}
 
-/** What the clipboard has not taken. */
-const uncopied = createStore<string | undefined>(undefined);
-
-/** Copies what one types in a terminal to go on there with a member of a chat, and says so. */
-export async function goBackToTerminal(memberId: string, name: string) {
-  const words = text.sessions;
+/** Shows what one types in a terminal to go on there, says what will happen, and copies it at once where that is allowed. */
+export async function goBackToTerminal(memberId: string, name: string, isAlone: boolean) {
+  let mine: Wanted = { name, isAlone };
+  wanted.set(mine);
+  const put = (change: Partial<Wanted>) => {
+    // The dialog may be closed by now, or about somebody else.
+    if (wanted.get() !== mine) return;
+    mine = { ...mine, ...change };
+    wanted.set(mine);
+  };
   const asked = readCommand(memberId).then(({ command }) => {
     if (!command) throw new NothingYet();
     return command;
   });
+  // In the same step as the press: later Safari does not let the page write to the clipboard any more.
+  const copying = copyWhenKnown(asked).catch(() => false);
   try {
-    if (await copyWhenKnown(asked)) showNotice(words.copied);
-    else uncopied.set(await asked);
+    put({ command: await asked });
+    put({ isCopied: await copying });
   } catch (error) {
-    showNotice(error instanceof NothingYet ? words.nothingYet(name) : words.noCommand(problemText(error)));
+    put({ problem: error instanceof NothingYet ? text.sessions.nothingYet(name) : problemText(error) });
   }
 }
 
-/** Some browsers let only a press write to the clipboard, and the command comes a moment after it. Then it is shown. */
 export function CommandDialog() {
-  const command = useStore(uncopied, (value) => value);
+  const now = useStore(wanted, (value) => value);
   // The words stay while the dialog fades away.
-  const [kept, setKept] = useState("");
+  const [kept, setKept] = useState<Wanted>();
   useEffect(() => {
-    if (command) setKept(command);
-  }, [command]);
+    if (now) setKept(now);
+  }, [now]);
+  const shown = now ?? kept;
   const words = text.sessions;
   return (
-    <Dialog open={command !== undefined} onClose={() => uncopied.set(undefined)} title={words.back} description={words.typeThis}>
-      <div className="flex flex-col items-start gap-3">
-        <code className="w-full rounded-lg border bg-sunken px-3.5 py-3 font-mono text-small wrap-anywhere select-all">
-          {command ?? kept}
-        </code>
-        <CopyButton value={command ?? kept} label={words.copy} worded />
-      </div>
+    <Dialog
+      open={now !== undefined}
+      onClose={() => wanted.set(undefined)}
+      title={words.back}
+      description={shown && !shown.problem ? (shown.isAlone ? words.backText : words.backOfMany(shown.name)) : undefined}
+    >
+      {shown?.problem ? (
+        <p role="alert" className="text-soft-foreground">
+          {shown.problem}
+        </p>
+      ) : shown?.command ? (
+        <div className="flex flex-col gap-3">
+          <code className="w-full rounded-lg border bg-sunken px-3.5 py-3 font-mono text-small wrap-anywhere select-all">{shown.command}</code>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <CopyButton value={shown.command} label={words.copy} worded />
+            <p role="status" className="text-small text-muted-foreground">
+              {shown.isCopied ? words.copied : null}
+            </p>
+          </div>
+          <p className="text-small text-muted-foreground">{words.beside}</p>
+        </div>
+      ) : (
+        <div role="status" aria-label={words.asked} className="skeleton h-12 rounded-lg" />
+      )}
     </Dialog>
   );
 }

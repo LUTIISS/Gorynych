@@ -10,6 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::context::ContextFolder;
 use gorynych_core::digest::{Change, Digest};
 use gorynych_core::library::Changed;
@@ -134,6 +135,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/members/{id}/terminal", get(for_terminal))
         .route("/sessions", get(sessions))
         .route("/sessions/open", post(open_session))
+        .route("/sessions/bring", post(bring).delete(stop_bringing))
+        .route("/sessions/bring/undo", post(take_back))
+        .route("/sessions/bring/seen", post(saw_bringing))
         .route("/asks/{id}", post(answer))
         .route("/projects", post(add_project))
         .route("/projects/{id}", delete(remove_project))
@@ -175,7 +179,13 @@ async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Quer
     if page.before.is_none() {
         // Somebody opens the chat. What was said in a terminal meanwhile comes a moment later, like everything new.
         let core = server.core.clone();
-        tokio::task::spawn_blocking(move || core.catch_up(&id));
+        tokio::spawn(async move {
+            let (reads, chat) = (core.clone(), id.clone());
+            let _ = tokio::task::spawn_blocking(move || reads.catch_up(&chat)).await;
+            if let Err(problem) = core.follow_elsewhere(&id).await {
+                eprintln!("what was said elsewhere did not come: {problem:#}");
+            }
+        });
     }
     Ok(Json(json!({ "events": events, "more": more })))
 }
@@ -224,6 +234,7 @@ struct Say {
 
 async fn say(State(server): Shared, Path(id): Path<String>, Json(say): Json<Say>) -> Result<Response, Refused> {
     let core = &server.core;
+    core.bring_up_to_date(&id).await;
     let Say { key, text, files, to, offered } = &say;
     let is_offered = *offered && files.is_empty();
     let said = || if is_offered { core.say_offered(&id, text, to) } else { core.say_with(&id, text, files, to) };
@@ -280,6 +291,31 @@ async fn sessions(State(server): Shared, Query(at): Query<Of>) -> Answer<Session
 
 async fn open_session(State(server): Shared, Json(asked): Json<OpenSession>) -> Answer<Chat> {
     Ok(Json(server.core.open_session(&asked).await?))
+}
+
+#[derive(Deserialize)]
+struct Bring {
+    #[serde(flatten)]
+    wish: bring::Wish,
+    mode: Option<Mode>,
+}
+
+async fn bring(State(server): Shared, Json(asked): Json<Bring>) -> Answer<Bringing> {
+    Ok(Json(server.core.bring(asked.wish, asked.mode.unwrap_or_default())?))
+}
+
+async fn stop_bringing(State(server): Shared) -> Answer<Value> {
+    server.core.stop_bringing();
+    Ok(done())
+}
+
+async fn take_back(State(server): Shared) -> Answer<TakenBack> {
+    Ok(Json(tokio::task::spawn_blocking(move || server.core.take_back()).await??))
+}
+
+async fn saw_bringing(State(server): Shared) -> Answer<Value> {
+    server.core.saw_bringing();
+    Ok(done())
 }
 
 async fn for_terminal(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
@@ -508,6 +544,7 @@ async fn stop(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
 }
 
 async fn again(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    server.core.bring_member_up_to_date(&id).await;
     server.core.again(&id)?;
     Ok(done())
 }

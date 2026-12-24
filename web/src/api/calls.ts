@@ -4,6 +4,8 @@ import type {
   AppFacts,
   AppSetup,
   Attachment,
+  Bringing,
+  BringWish,
   Chat,
   ChatEvent,
   Check,
@@ -261,6 +263,17 @@ export interface Opening {
 }
 export const openSession = (opening: Opening) =>
   request<Chat>("POST", "/api/sessions/open", { body: opening, timeout: LONG });
+
+/** Begins to add them, and the answer comes at once. What was stopped goes on with the same wish. */
+export const bringSessions = (wish: BringWish, mode: Mode) =>
+  request<Bringing>("POST", "/api/sessions/bring", { body: { ...wish, mode } });
+
+export const stopBringing = () => request("DELETE", "/api/sessions/bring");
+
+/** All that were added last go to the trash. `kept`: chats in which something was said since. */
+export const takeBack = () => request<{ gone: number; kept: number }>("POST", "/api/sessions/bring/undo", { timeout: LONG });
+
+export const sawBringing = () => request("POST", "/api/sessions/bring/seen");
 
 /** How to go on in a terminal with what a member remembers. Nothing while it has not said a word. */
 export const readCommand = (memberId: string) =>

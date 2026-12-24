@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
+use crate::bring::{self, Bringing};
 use crate::context;
 use crate::ear::Ear;
 use crate::language;
@@ -134,6 +135,10 @@ pub struct Core {
     listed: sessions::Listed,
     /// Held while a conversation from elsewhere is opened.
     pub(crate) opening: tokio::sync::Mutex<()>,
+    /// Somebody wants the conversations of the terminal to stop coming.
+    pub(crate) enough: AtomicBool,
+    /// Chats of which a program is being asked what was said elsewhere.
+    pub(crate) asking: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The first page after a while without any.
     opened: Arc<tokio::sync::Notify>,
     renamed: tokio::sync::Notify,
@@ -163,6 +168,7 @@ pub(crate) struct Inner {
     awake: Awake,
     /// Conversations that are open in a terminal, as the pages know it.
     terminal: Vec<sessions::Session>,
+    pub bringing: Option<Bringing>,
     rev: AtomicU64,
 }
 
@@ -206,6 +212,8 @@ struct Now {
 }
 
 const LONGEST_MESSAGE: usize = 200_000;
+/// Hundreds of conversations from the terminal may have come while a phone slept (bring.rs).
+const MOST_MISSED: usize = 10_000;
 const DAYS_IN_THE_TRASH: i64 = 30;
 
 impl Core {
@@ -226,6 +234,7 @@ impl Core {
         }
         let store = Store::open(&file)?;
         language::speak(language::chosen(store.settings()?.get(language::SETTING)));
+        let bringing = bring::left_from_before(&store)?;
         let accounts = Accounts::new(data.join("accounts"), paths.home.clone());
         let desk = papers::Desk::new(&data);
         let known = accounts.list().into_iter().map(|account| (account.clone(), unknown(&account))).collect();
@@ -238,6 +247,7 @@ impl Core {
             tasks: HashMap::new(),
             awake: Awake::default(),
             terminal: Vec::new(),
+            bringing,
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),
         };
@@ -258,6 +268,8 @@ impl Core {
             heads: Mutex::default(),
             listed: Mutex::default(),
             opening: tokio::sync::Mutex::default(),
+            enough: AtomicBool::new(false),
+            asking: Mutex::default(),
             opened: Arc::default(),
             renamed: tokio::sync::Notify::new(),
             shelves: Mutex::default(),
@@ -471,11 +483,14 @@ impl Core {
             text: now.text.clone(),
             tool: now.tool.clone(),
         });
-        let mut first = vec![Push::Snapshot { state: inner.state(voice)?, live: live.collect(), last_seq }];
-        if let Some(after) = after {
-            let missed = inner.store.events_after(after, usize::MAX)?;
-            first.extend(missed.into_iter().map(|event| Push::Event { event }));
+        let mut missed =
+            after.map_or_else(|| Ok(Vec::new()), |after| inner.store.events_after(after, MOST_MISSED + 1))?;
+        let anew = missed.len() > MOST_MISSED;
+        if anew {
+            missed.clear();
         }
+        let mut first = vec![Push::Snapshot { state: inner.state(voice)?, live: live.collect(), last_seq, anew }];
+        first.extend(missed.into_iter().map(|event| Push::Event { event }));
         Ok((first, self.push.subscribe()))
     }
 
@@ -504,14 +519,23 @@ impl Core {
         let inner = self.lock();
         let project = inner.store.add_project(&Uuid::new_v4().to_string(), &name, &path.to_string_lossy())?;
         self.send(Push::Projects { projects: inner.store.projects()? });
+        self.tell_places(&inner, &project.id)?;
         Ok(project)
+    }
+
+    /// Its chats say where they live only while the project is not in the list.
+    fn tell_places(&self, inner: &Inner, project: &str) -> Result<()> {
+        for chat in inner.store.chats_of(project, "")? {
+            self.send(Push::Chat { chat: inner.chat(&chat.id)? });
+        }
+        Ok(())
     }
 
     pub fn remove_project(&self, id: &str) -> Result<()> {
         let inner = self.lock();
         inner.store.remove_project(id)?;
         self.send(Push::Projects { projects: inner.store.projects()? });
-        Ok(())
+        self.tell_places(&inner, id)
     }
 
     // Accounts
@@ -683,6 +707,13 @@ impl Core {
             self.send(Push::Chat { chat: chat.clone() });
             chat
         };
+        if *archived == Some(false)
+            && let Some(place) = &chat.place
+        {
+            // It goes on, and so its folder is a project (again). Without its folder it is only read.
+            let _ = self.add_project(place);
+            return self.lock().chat(id);
+        }
         if deleted == Some(true) {
             let at_work = chat.members.iter().filter(|member| member.state != MemberState::Idle);
             at_work.for_each(|member| self.order(&member.id, Order::Stop));
@@ -1513,6 +1544,7 @@ impl Inner {
             roles: self.store.roles()?,
             repeats: self.store.repeats()?,
             terminal: self.terminal.clone(),
+            bringing: self.bringing.clone(),
         })
     }
 
@@ -1552,6 +1584,7 @@ impl Inner {
             check: row.check.filter(|check| members.iter().any(|member| member.id == check.by)),
             stage: row.stage,
             folder: row.folder,
+            place: row.place,
             members,
             outcome: match self.store.outcome(id)? {
                 Some(Body::Turn { status, .. }) => Some(status),

@@ -16,6 +16,7 @@ import { AppSettings, useApp } from "@/settings/app-settings";
 import { KeySettings } from "@/settings/key-settings";
 import { LookSettings } from "@/settings/look-settings";
 import { Section } from "@/settings/parts";
+import { TerminalSettings } from "@/sessions/bring/terminal-settings";
 import { Screen } from "@/shell/screen";
 import { SkillsSettings } from "@/slash/skills-settings";
 import { useData } from "@/state/data";
@@ -29,6 +30,7 @@ const sections = [
   { id: "look", title: text.setup.look },
   { id: "chats", title: text.setup.newChats },
   { id: "context", title: text.context.title },
+  { id: "terminal", title: text.sessions.title },
   { id: "roles", title: text.roles.title },
   { id: "skills", title: text.slash.section },
   { id: "bubbles", title: text.bubbles.title },
@@ -97,6 +99,9 @@ export function SettingsScreen() {
           </Section>
           <Section id="context" title={title("context")}>
             <ContextSettings />
+          </Section>
+          <Section id="terminal" title={title("terminal")}>
+            <TerminalSettings />
           </Section>
           <Section id="roles" title={title("roles")}>
             <RolesSettings />

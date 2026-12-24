@@ -1,6 +1,6 @@
 import { Eraser, Plus, Search, SquareTerminal, Undo2 } from "lucide-react";
 import { Tabs } from "radix-ui";
-import { type ReactNode, useCallback, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { Chat, Session } from "@/api/types";
 import { FilterBar, FilterButton, FilterChips, type FilterGroup, pick, pickAccount, pickProject } from "@/components/filters";
@@ -14,13 +14,16 @@ import {
   lately,
   newestFirst,
   type Place,
+  placeName,
   placeOf,
   waiting,
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
-import { useMedia, useNow, WIDE } from "@/lib/hooks";
+import { ROOMY, useMedia, useNow, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { NewsOffer } from "@/news/news-offer";
+import { BringRow } from "@/sessions/bring/bring-row";
+import { BringWelcome } from "@/sessions/bring/bring-welcome";
 import { filterOpen } from "@/sessions/sessions";
 import { useInTerminal } from "@/sessions/shelf";
 import { ChatList } from "@/shell/chat-list";
@@ -44,6 +47,7 @@ export function ChatsScreen() {
   const terminal = useInTerminal();
   const overlay = useOverlay();
   const wide = useMedia(WIDE);
+  const roomy = useMedia(ROOMY);
   const { get, set } = useAddress();
   const place = places.find((one) => one.place === get("tab"))?.place ?? "chats";
   const keepWords = useCallback((q: string) => set({ q }), [set]);
@@ -78,6 +82,9 @@ export function ChatsScreen() {
       }
     >
       {ready ? <NewsOffer /> : null}
+      {/* Where there is a sidebar it stands there */}
+      {ready && !roomy ? <BringRow className="mb-3" /> : null}
+      {ready ? <BringWelcome className="mb-6" /> : null}
       {!ready ? (
         <SkeletonRows count={7} />
       ) : chats.length + terminal.length === 0 ? (
@@ -171,6 +178,9 @@ function useGroups(filters: Filters, set: (changes: Record<string, string | unde
   ];
 }
 
+/** An archive may have thousands, after everything was added from a terminal. */
+const PART = 200;
+
 interface FoundProps {
   place: Place;
   chats: Chat[];
@@ -188,6 +198,7 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
   const found = useMemo(() => filterChats(chats, filters).toSorted(newestFirst), [chats, filters]);
   const open = useMemo(() => filterOpen(terminal, filters), [terminal, filters]);
   const words = filters.words?.trim();
+  const [many, setMany] = useState(PART);
 
   if (chats.length + terminal.length > 0 && found.length + open.length === 0 && filtered) {
     return (
@@ -226,13 +237,20 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
   if (place === "archive") {
     if (chats.length === 0) return <Empty title={text.chats.archiveEmpty}>{text.chats.archiveEmptyText}</Empty>;
     return (
-      <ul data-chats aria-label={text.nav.archive} className="-mx-2.5">
-        {found.map((chat) => (
-          <li key={chat.id}>
-            <ChatRow chat={chat} now={now} project={projects.find(({ id }) => id === chat.projectId)?.name} />
-          </li>
-        ))}
-      </ul>
+      <>
+        <ul data-chats aria-label={text.nav.archive} className="-mx-2.5">
+          {found.slice(0, many).map((chat) => (
+            <li key={chat.id}>
+              <ChatRow chat={chat} now={now} project={placeName(chat, projects)} />
+            </li>
+          ))}
+        </ul>
+        {found.length > many ? (
+          <Button variant="ghost" onClick={() => setMany(many + PART)} className="mt-2 -ms-4">
+            {text.chats.showMore(Math.min(PART, found.length - many))}
+          </Button>
+        ) : null}
+      </>
     );
   }
   if (chats.length === 0) return <Empty title={text.chats.trashEmpty}>{text.chats.trashText}</Empty>;

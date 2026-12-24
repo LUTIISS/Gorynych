@@ -32,6 +32,8 @@ pub enum Order {
     Changed,
     /// Its conversation has gone on elsewhere, and a program that still runs here does not know that.
     Outgrown,
+    /// The person goes on in a terminal. A program that only waits here lets go of the conversation.
+    Rest,
     Leave,
 }
 
@@ -131,6 +133,9 @@ impl Work {
                     Some(Order::Answer { id, allow, note, answers }) => self.answered(&id, allow, note, answers, false),
                     Some(Order::Changed) => self.changed(),
                     Some(Order::Outgrown) => self.outgrown = true,
+                    Some(Order::Rest) => if !self.busy && !self.background {
+                        self.close();
+                    },
                     Some(Order::Leave) | None => {
                         self.core.end_block(&self.id);
                         self.close();
@@ -208,6 +213,7 @@ impl Work {
             self.close();
         }
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
+        self.core.note_if_behind(&self.id);
         // What cannot be marked as taken would be taken again and again.
         if !self.core.begin(&self.id, seq, told.as_ref(), state) {
             return false;
@@ -258,6 +264,14 @@ impl Work {
                 if self.busy && self.asks.is_empty() {
                     core.set_state(&id, MemberState::Working);
                 }
+            }
+            Out::KeptIn(file) => core.kept_in(&id, file),
+            Out::Copied => {
+                let text = word!(
+                    "Codex ещё держит прежний разговор для терминала, здесь продолжается его копия",
+                    "Codex still holds the conversation for the terminal, so a copy of it goes on here"
+                );
+                core.emit(&id, Body::Note { text: text.into() });
             }
             Out::SessionLost => {
                 self.agent = None;

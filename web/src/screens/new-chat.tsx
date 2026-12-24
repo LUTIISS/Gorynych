@@ -26,6 +26,7 @@ import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
 import { CopyChoice, useCopies } from "@/project/copy-choice";
 import { MemberChoice } from "@/screens/new-chat-members";
+import { BringWelcome } from "@/sessions/bring/bring-welcome";
 import { SectionLabel } from "@/shell/chat-list";
 import { ScreenHeader } from "@/shell/screen";
 import { data, putChat, useData } from "@/state/data";
@@ -218,6 +219,7 @@ function Form() {
     <form onSubmit={start} className="flex min-h-0 flex-1 flex-col">
       <div className={cn("scroller quiet-scrollbar min-h-0 flex-1", GUTTER)}>
         <div className="mx-auto flex max-w-read flex-col gap-4 pt-3 pb-8 md:pt-5">
+          <BringWelcome />
           <ProjectChoice projects={projects} chosen={project} copies={copies} folder={folder} onChoose={chooseProject} />
           <section aria-labelledby="who">
             <SectionLabel>

@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::accounts::AccountRef;
+use crate::bring::{self, Offer};
 use crate::core::Core;
+use crate::elsewhere::is_held_by_another;
 use crate::member::Order;
 use crate::model::{Body, Chat, Mode, NewMember, Project, Push, TurnStatus};
 use crate::program::Program;
@@ -27,7 +29,9 @@ use crate::{say, word};
 /// Of each subscription.
 const MOST: usize = 100;
 /// The programs tell their lists a hundred at a time.
-const PAGES: usize = 20;
+const PAGES: usize = 100;
+/// And Codex the turns of a conversation: with everything that was done in them they are long.
+const TURNS: usize = 20;
 /// Of a very long one the last part is kept. The agent remembers the rest by itself.
 const MOST_SAID: usize = 2000;
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -54,6 +58,23 @@ pub struct Session {
     pub chat_id: Option<String>,
 }
 
+impl Session {
+    /// Only its name is known yet.
+    pub(crate) fn unknown(account: &AccountRef, id: &str) -> Self {
+        Self {
+            provider: account.provider,
+            account_id: account.id(),
+            id: id.to_owned(),
+            title: String::new(),
+            folder: String::new(),
+            project_id: None,
+            at: String::new(),
+            live: None,
+            chat_id: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Live {
@@ -74,6 +95,14 @@ pub struct Sessions {
     pub sessions: Vec<Session>,
     /// Who could not be asked, and why.
     pub problems: Vec<Silent>,
+    /// What could be added of all there are, whatever part of them is in this list.
+    pub offer: Offer,
+}
+
+/// All that the programs know.
+pub(crate) struct Everything {
+    pub sessions: Vec<Session>,
+    pub problems: Vec<Silent>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -92,11 +121,21 @@ pub struct OpenSession {
 }
 
 /// A conversation as it was read.
-struct Story {
-    title: String,
-    folder: String,
-    at: String,
-    said: Vec<Said>,
+pub(crate) struct Story {
+    pub title: String,
+    pub folder: String,
+    pub at: String,
+    pub said: Vec<Said>,
+}
+
+/// How a conversation comes to the chats.
+pub(crate) struct Arrival {
+    /// It lies in the archive at once.
+    pub archived: bool,
+    /// It has come with many, and they can be taken back together.
+    pub is_batch: bool,
+    /// Of a longer one only the last part comes.
+    pub most: usize,
 }
 
 /// What was found in the files of Claude Code. They are large, and most of them never change again.
@@ -141,12 +180,18 @@ fn is_running(pid: &Value, noted: &Value) -> bool {
 /// In seconds since 1970, if the system tells.
 #[cfg(target_os = "macos")]
 fn begun(pid: i32) -> Option<u64> {
+    about(pid).map(|about| about.pbi_start_tvsec)
+}
+
+/// What the system knows about a process.
+#[cfg(target_os = "macos")]
+pub(crate) fn about(pid: i32) -> Option<libc::proc_bsdinfo> {
     let mut about = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
     let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
     // SAFETY: the place is as large as is said, and is only read when all of it was written.
     let written = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, about.as_mut_ptr().cast(), size) };
     // SAFETY: as above.
-    (written == size).then(|| unsafe { about.assume_init() }.pbi_start_tvsec)
+    (written == size).then(|| unsafe { about.assume_init() })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -209,14 +254,21 @@ fn of_claude(root: &Path, account: &str, heads: &Heads, only_live: bool) -> Vec<
     read.collect()
 }
 
+/// Which end of a conversation comes first.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum From {
+    Beginning,
+    End,
+}
+
 /// A program that is asked one thing after another, as `codex app-server` and `agy acp` want it.
-struct Dialogue {
+pub(crate) struct Dialogue {
     program: Program,
     asked: u64,
 }
 
 impl Dialogue {
-    async fn open(core: &Core, account: &AccountRef) -> Result<Self> {
+    pub(crate) async fn open(core: &Core, account: &AccountRef) -> Result<Self> {
         let mut run = core.command(account)?;
         match account.provider {
             Provider::Codex => run.args(["app-server", "-c", "check_for_update_on_startup=false"]),
@@ -235,7 +287,7 @@ impl Dialogue {
     }
 
     /// The answer, and everything that was told on the way to it.
-    async fn ask(&mut self, method: &str, params: Value) -> Result<(Value, Vec<Value>)> {
+    pub(crate) async fn ask(&mut self, method: &str, params: Value) -> Result<(Value, Vec<Value>)> {
         self.asked += 1;
         self.program.send(&json!({ "jsonrpc": "2.0", "id": self.asked, "method": method, "params": params }));
         let mut told = Vec::new();
@@ -286,7 +338,45 @@ impl Dialogue {
         Ok(found)
     }
 
-    async fn close(self) {
+    /// The turns of a conversation with Codex, one after another, as long as `take` wants more. In pages: a long one as a
+    /// whole would be more than one message can hold.
+    pub(crate) async fn turns(&mut self, id: &str, from: From, mut take: impl FnMut(&Value) -> bool) -> Result<()> {
+        let direction = if from == From::End { "desc" } else { "asc" };
+        let mut asked = json!({ "threadId": id, "itemsView": "full", "limit": TURNS, "sortDirection": direction });
+        loop {
+            let (mut page, _) = self.ask("thread/turns/list", asked.clone()).await?;
+            if !page["data"].as_array().into_iter().flatten().all(&mut take) || !page["nextCursor"].is_string() {
+                return Ok(());
+            }
+            asked["cursor"] = page["nextCursor"].take();
+        }
+    }
+
+    /// Everything that was said in one of its conversations.
+    pub(crate) async fn tell(&mut self, known: &Session) -> Result<Story> {
+        if known.provider == Provider::Codex {
+            let asked = json!({ "threadId": known.id, "includeTurns": false });
+            let (answer, _) = self.ask("thread/read", asked).await?;
+            let thread = &answer["thread"];
+            let folder = PathBuf::from(thread["cwd"].as_str().unwrap_or_default());
+            let begun = thread["createdAt"].as_i64().unwrap_or_default();
+            let mut said = Vec::new();
+            self.turns(&known.id, From::Beginning, |turn| {
+                said.extend(turn_of_codex(turn, &folder, begun));
+                true
+            })
+            .await?;
+            let known = of_codex(&json!([thread]), "").pop().unwrap_or_else(|| known.clone());
+            return Ok(Story { title: known.title, folder: known.folder, at: known.at, said });
+        }
+        let Session { title, folder, at, .. } = known.clone();
+        let asked = json!({ "sessionId": known.id, "cwd": folder, "mcpServers": [] });
+        let (_, told) = self.ask("session/load", asked).await?;
+        let said = story_of_antigravity(&told, Path::new(&folder), &at);
+        Ok(Story { title, folder, at, said })
+    }
+
+    pub(crate) async fn close(self) {
         self.program.close(Duration::from_secs(5)).await;
     }
 }
@@ -348,53 +438,49 @@ fn is_told_by_codex(text: &str) -> bool {
     TOLD.iter().any(|beginning| text.starts_with(beginning))
 }
 
-/// The turns of `thread/read`.
-fn story_of_codex(thread: &Value) -> Vec<Said> {
-    let folder = Path::new(thread["cwd"].as_str().unwrap_or_default());
+/// `begun`: when the conversation was, for a turn that does not say it of itself.
+pub(crate) fn turn_of_codex(turn: &Value, folder: &Path, begun: i64) -> Vec<Said> {
+    let at = rfc(turn["startedAt"].as_i64().unwrap_or(begun));
     let mut said = Vec::new();
-    for turn in thread["turns"].as_array().into_iter().flatten() {
-        let begun = turn["startedAt"].as_i64().or(thread["createdAt"].as_i64()).unwrap_or_default();
-        let at = rfc(begun);
-        for item in turn["items"].as_array().into_iter().flatten() {
-            let body = match item["type"].as_str() {
-                Some("userMessage") => {
-                    let parts = item["content"].as_array().into_iter().flatten();
-                    let words = parts.filter_map(|part| match part["type"].as_str() {
-                        Some("text") => part["text"].as_str().map(str::to_owned),
-                        Some("image" | "localImage") => Some(word!("[картинка]", "[picture]").into()),
-                        _ => None,
-                    });
-                    let text = words.collect::<Vec<_>>().join("\n");
-                    let text = talk::without_ours(&text).to_owned();
-                    if text.is_empty() || is_told_by_codex(&text) {
-                        continue;
-                    }
-                    Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false, offered: false }
+    for item in turn["items"].as_array().into_iter().flatten() {
+        let body = match item["type"].as_str() {
+            Some("userMessage") => {
+                let parts = item["content"].as_array().into_iter().flatten();
+                let words = parts.filter_map(|part| match part["type"].as_str() {
+                    Some("text") => part["text"].as_str().map(str::to_owned),
+                    Some("image" | "localImage") => Some(word!("[картинка]", "[picture]").into()),
+                    _ => None,
+                });
+                let text = words.collect::<Vec<_>>().join("\n");
+                let text = talk::without_ours(&text).to_owned();
+                if text.is_empty() || is_told_by_codex(&text) {
+                    continue;
                 }
-                Some("agentMessage") => match item["text"].as_str().filter(|text| !text.trim().is_empty()) {
-                    Some(text) => Body::Answer { text: text.to_owned() },
-                    None => continue,
+                Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false, offered: false }
+            }
+            Some("agentMessage") => match item["text"].as_str().filter(|text| !text.trim().is_empty()) {
+                Some(text) => Body::Answer { text: text.to_owned() },
+                None => continue,
+            },
+            _ => match codex::describe(item, folder) {
+                Some((name, title, _)) => Body::Tool {
+                    id: item["id"].as_str().unwrap_or_default().to_owned(),
+                    name: name.to_owned(),
+                    title: tools::title(&title),
+                    detail: None,
+                    failed: item["status"] == "failed" || item["status"] == "declined",
                 },
-                _ => match codex::describe(item, folder) {
-                    Some((name, title, _)) => Body::Tool {
-                        id: item["id"].as_str().unwrap_or_default().to_owned(),
-                        name: name.to_owned(),
-                        title: tools::title(&title),
-                        detail: None,
-                        failed: item["status"] == "failed" || item["status"] == "declined",
-                    },
-                    None => continue,
-                },
-            };
-            said.push((at.clone(), body));
-        }
-        let status = match turn["status"].as_str() {
-            Some("interrupted") => TurnStatus::Stopped,
-            Some("failed") => TurnStatus::Failed,
-            _ => TurnStatus::Done,
+                None => continue,
+            },
         };
-        said.push((turn["completedAt"].as_i64().map_or(at, rfc), Body::Turn { status, problem: None }));
+        said.push((at.clone(), body));
     }
+    let status = match turn["status"].as_str() {
+        Some("interrupted") => TurnStatus::Stopped,
+        Some("failed") => TurnStatus::Failed,
+        _ => TurnStatus::Done,
+    };
+    said.push((turn["completedAt"].as_i64().map_or(at, rfc), Body::Turn { status, problem: None }));
     said
 }
 
@@ -440,21 +526,39 @@ fn story_of_antigravity(told: &[Value], folder: &Path, at: &str) -> Vec<Said> {
         }
     }
     end(&mut said);
-    for body in &mut said {
-        if let Body::User { text, .. } = body {
-            *text = talk::without_ours(text).to_owned();
-        }
-    }
+    said.retain_mut(|body| {
+        let Body::User { text, .. } = body else { return true };
+        let theirs = talk::without_ours(text).to_owned();
+        // Only this app has said something: that it can go on after a break.
+        let is_ours = theirs.is_empty() && !text.is_empty();
+        *text = theirs;
+        !is_ours
+    });
     said.into_iter().map(|body| (at.to_owned(), body)).collect()
 }
 
 impl Core {
-    fn root_of_claude(&self, account: &AccountRef) -> PathBuf {
+    pub(crate) fn root_of_claude(&self, account: &AccountRef) -> PathBuf {
         self.accounts().folder(account).unwrap_or_else(|| self.home().join(".claude"))
     }
 
     /// `project`: only those that were begun in its folder or in one of its working copies.
     pub async fn sessions(self: &Arc<Self>, project: Option<&str>) -> Result<Sessions> {
+        let Everything { mut sessions, problems } = self.everywhere().await?;
+        let offer = self.offer(&sessions)?;
+        // Only now the list is cut: otherwise what is wanted would be lost behind everything else.
+        let mut shown: HashMap<String, usize> = HashMap::new();
+        sessions.retain(|session| {
+            let is_wanted = project.is_none_or(|wanted| session.project_id.as_deref() == Some(wanted));
+            let of_this = shown.entry(session.account_id.clone()).or_default();
+            *of_this += usize::from(is_wanted);
+            is_wanted && *of_this <= MOST
+        });
+        Ok(Sessions { sessions, problems, offer })
+    }
+
+    /// The newest first.
+    pub(crate) async fn everywhere(self: &Arc<Self>) -> Result<Everything> {
         let accounts = self.accounts().list().into_iter();
         let asked = accounts.map(|account| {
             let core = self.clone();
@@ -473,15 +577,7 @@ impl Core {
         }
         let mut sessions = self.with_places(sessions)?;
         sessions.sort_by(|a, b| b.at.cmp(&a.at));
-        // Only now the list is cut: otherwise what is wanted would be lost behind everything else.
-        let mut shown: HashMap<String, usize> = HashMap::new();
-        sessions.retain(|session| {
-            let is_wanted = project.is_none_or(|wanted| session.project_id.as_deref() == Some(wanted));
-            let of_this = shown.entry(session.account_id.clone()).or_default();
-            *of_this += usize::from(is_wanted);
-            is_wanted && *of_this <= MOST
-        });
-        Ok(Sessions { sessions, problems })
+        Ok(Everything { sessions, problems })
     }
 
     async fn sessions_of(self: &Arc<Self>, account: &AccountRef) -> Result<Vec<Session>> {
@@ -507,11 +603,22 @@ impl Core {
         Ok(listed)
     }
 
+    /// The files of Claude Code can be read without starting anything.
+    pub(crate) async fn of_claude_alone(self: &Arc<Self>) -> Result<Everything> {
+        let mut sessions = Vec::new();
+        for account in self.accounts().list().into_iter().filter(|account| account.provider == Provider::Claude) {
+            sessions.extend(self.sessions_of(&account).await?);
+        }
+        Ok(Everything { sessions: self.with_places(sessions)?, problems: Vec::new() })
+    }
+
     /// Where each of them belongs, and which are here already. What Gorynych has begun by itself is left out.
     fn with_places(&self, sessions: Vec<Session>) -> Result<Vec<Session>> {
         let inner = self.lock();
         let projects = inner.store.projects()?;
         let ours = inner.store.sessions()?;
+        // Hundreds of them may come from a few folders, and each one is looked at on the disk.
+        let mut places: HashMap<String, Option<String>> = HashMap::new();
         let mut left = Vec::new();
         for mut session in sessions {
             let origin = origin(session.provider, &session.id);
@@ -523,7 +630,9 @@ impl Core {
                 None if ours.contains(&session.id) => continue,
                 None => None,
             };
-            session.project_id = project_of(&projects, Path::new(&session.folder)).map(|project| project.id.clone());
+            let place = places.entry(session.folder.clone());
+            let project = place.or_insert_with_key(|folder| Some(project_of(&projects, Path::new(folder))?.id.clone()));
+            session.project_id.clone_from(project);
             left.push(session);
         }
         Ok(left)
@@ -589,19 +698,19 @@ impl Core {
         }
         let _at_work = self.at_work();
         let mut talk = Dialogue::open(self, account).await?;
-        let story = match account.provider {
-            Provider::Codex => {
-                let asked = talk.ask("thread/read", json!({ "threadId": id, "includeTurns": true })).await;
-                asked.map(|(mut answer, _)| {
-                    let thread = answer["thread"].take();
-                    let known = of_codex(&json!([thread]), "").pop();
-                    let (title, folder, at) =
-                        known.map(|known| (known.title, known.folder, known.at)).unwrap_or_default();
-                    Story { title, folder, at, said: story_of_codex(&thread) }
-                })
-            }
-            _ => story_from_antigravity(&mut talk, account, id).await,
+        let story = async {
+            let known = match account.provider {
+                Provider::Codex => None,
+                // It tells the words alone, and what else there is to know only in its list.
+                _ => Some(talk.list(account).await?.into_iter().find(|session| session.id == id)),
+            };
+            let known = match known {
+                Some(found) => found.context(word!("Такого разговора больше нет", "This conversation is gone"))?,
+                None => Session::unknown(account, id),
+            };
+            talk.tell(&known).await
         };
+        let story = story.await;
         talk.close().await;
         story
     }
@@ -679,7 +788,8 @@ impl Core {
             }
             with_memory.push(session);
         }
-        let chat = self.import(story, &project, &account, &members, with_memory, &origin)?;
+        let how = Arrival { archived: false, is_batch: false, most: MOST_SAID };
+        let chat = self.import(story, &project, &account, &members, with_memory, &origin, &how)?;
         if let Some(key) = key {
             self.lock().store.remember(key, &chat.id)?;
         }
@@ -701,7 +811,8 @@ impl Core {
         Ok(())
     }
 
-    fn import(
+    #[expect(clippy::too_many_arguments, reason = "all of it belongs to one conversation")]
+    pub(crate) fn import(
         self: &Arc<Self>,
         story: Story,
         project: &Project,
@@ -709,10 +820,11 @@ impl Core {
         members: &[NewMember],
         with_memory: Vec<Option<String>>,
         origin: &str,
+        how: &Arrival,
     ) -> Result<Chat> {
         let Story { title, folder, at, mut said } = story;
         let id = Uuid::new_v4().to_string();
-        let left = said.len().saturating_sub(MOST_SAID);
+        let left = said.len().saturating_sub(how.most);
         if left > 0 {
             said.drain(..left);
             let text = say!(
@@ -754,10 +866,16 @@ impl Core {
                 // With its memory it knows everything. The others are told in words with the next message.
                 if session.is_some() {
                     inner.store.knows(member, last)?;
-                    Mark { at: at.clone(), seq: last }.keep(&inner.store, member)?;
+                    Mark { at: at.clone(), seq: last, ..Mark::default() }.keep(&inner.store, member)?;
                 }
             }
             inner.store.look(&id, last)?;
+            if how.archived {
+                inner.store.change_chat(&id, None, Some(true))?;
+            }
+            if how.is_batch {
+                bring::note(&inner.store, &id, last, origin)?;
+            }
             inner.store.keep_own(origin, id.as_bytes())
         })?;
         let chat = inner.chat(&id)?;
@@ -767,10 +885,15 @@ impl Core {
 
     /// The person has gone on with this very conversation in a terminal, and it is open there now.
     pub(crate) fn is_open_in_terminal(&self, member: &MemberRow) -> bool {
-        let session = member.session.as_deref().filter(|session| !session.starts_with(COPY_OF));
-        member.account.provider == Provider::Claude
-            && session
-                .is_some_and(|session| live_of_claude(&self.root_of_claude(&member.account)).contains_key(session))
+        let Some(session) = member.session.as_deref().filter(|session| !session.starts_with(COPY_OF)) else {
+            return false;
+        };
+        match member.account.provider {
+            Provider::Claude => live_of_claude(&self.root_of_claude(&member.account)).contains_key(session),
+            Provider::Antigravity => self.file_of_antigravity(session).is_some_and(|file| is_held_by_another(&file)),
+            // It says so by itself when it is asked to go on (codex.rs).
+            Provider::Codex => false,
+        }
     }
 
     /// What was said in a terminal since a conversation was last seen here comes into its chat. Only Claude Code lets it be
@@ -792,7 +915,8 @@ impl Core {
             }
             let mark = Mark::of(&self.lock().store, &member.id)?;
             if transcript::has_news(&file, &mark.at)? {
-                self.take_in(member, transcript::read_after(&file, Path::new(&folder), &mark.at)?, &mark)?;
+                let said = transcript::read_after(&file, Path::new(&folder), &mark.at)?;
+                self.take_in(member, said, &mark, mark.clone())?;
             }
         }
         Ok(())
@@ -805,19 +929,22 @@ impl Core {
         }
     }
 
-    fn take_in(&self, member: &MemberRow, mut said: Vec<Said>, mark: &Mark) -> Result<()> {
-        let Some((at, _)) = said.last().cloned() else { return Ok(()) };
+    /// `before`: how far we were when it was asked for. `now`: how far we are with it.
+    pub(crate) fn take_in(&self, member: &MemberRow, mut said: Vec<Said>, before: &Mark, now: Mark) -> Result<()> {
         let inner = self.lock();
         let (chat, id) = (member.chat.as_str(), member.id.as_str());
         // It was read without the lock. Meanwhile somebody may have written here, or another page has taken it in.
         let is_as_it_was = inner.store.member(id)?.as_ref() == Some(member)
             && inner.store.queue(member)?.is_empty()
-            && Mark::of(&inner.store, id)? == *mark;
+            && Mark::of(&inner.store, id)? == *before;
         if !is_as_it_was {
             return Ok(());
         }
+        let Some((at, _)) = said.last().cloned() else {
+            return if now == *before { Ok(()) } else { now.keep(&inner.store, id) };
+        };
         let was_read = !inner.store.is_unread(chat)?;
-        if inner.store.last_of(chat)? != mark.seq {
+        if inner.store.last_of(chat)? != before.seq {
             let first = said.first().map(|(at, _)| at.clone()).unwrap_or_default();
             said.insert(
                 0,
@@ -832,7 +959,7 @@ impl Core {
         let events = inner.store.all_or_nothing(|| {
             let events = inner.store.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
             let seq = events.last().map_or(0, |event| event.seq);
-            Mark { at: at.clone(), seq }.keep(&inner.store, id)?;
+            Mark { at: at.clone(), seq, ..now }.keep(&inner.store, id)?;
             if was_read {
                 // The person has said it, or sat before it.
                 inner.store.look(chat, seq)?;
@@ -846,13 +973,29 @@ impl Core {
         Ok(())
     }
 
-    /// How to go on with the conversation of a member in a terminal.
+    /// How to go on with the conversation of a member in a terminal. The program that waits with it here lets go of it.
     pub fn command_for_terminal(&self, member: &str) -> Result<Option<String>> {
-        let inner = self.lock();
-        let row = inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
-        let folder =
-            inner.store.folder_of(&row.chat)?.context(word!("Такого проекта нет", "There is no such project"))?;
+        let (row, folder) = {
+            let inner = self.lock();
+            let row = inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
+            let folder = inner.store.folder_of(&row.chat)?;
+            (row, folder.context(word!("Такого проекта нет", "There is no such project"))?)
+        };
         let Some(session) = row.session.filter(|session| !session.starts_with(COPY_OF)) else { return Ok(None) };
+        if row.busy {
+            bail!(word!(
+                "Агент сейчас отвечает. Забрать разговор в терминал можно, когда он закончит",
+                "The agent is answering right now. The conversation can go to the terminal when it has finished"
+            ));
+        }
+        let root = self.root_of_claude(&row.account);
+        if row.account.provider == Provider::Claude && file_of_claude(&root, &session).is_err() {
+            bail!(word!(
+                "Claude Code уже стёр этот разговор у себя, поэтому в терминале его не продолжить. Здесь он цел, и продолжить можно здесь",
+                "Claude Code has already erased this conversation on its side, so it cannot go on in the terminal. It is all here, and it can go on here"
+            ));
+        }
+        self.order_if_there(member, Order::Rest);
         let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
         let way = match row.account.provider {
             Provider::Claude => format!("claude --resume {session}"),
@@ -865,11 +1008,25 @@ impl Core {
     }
 }
 
-/// How far a conversation has come into its chat: the time of the last word from a terminal, and its number here.
+/// How far a conversation has come into its chat: the time of the last word from a terminal, and its number here. The rest is
+/// for Codex and Antigravity, who are asked what is new (elsewhere.rs).
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
-struct Mark {
-    at: String,
-    seq: i64,
+#[serde(default)]
+pub(crate) struct Mark {
+    pub at: String,
+    pub seq: i64,
+    /// Where they keep it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file: Option<PathBuf>,
+    /// When that was last changed as they were asked, in seconds since 1970.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<i64>,
+    /// The last turn that Codex has told, and when it has begun.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn: Option<(String, i64)>,
+    /// Something was said here while nobody had asked what is new there.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_behind: bool,
 }
 
 impl Mark {
@@ -878,22 +1035,23 @@ impl Mark {
     }
 
     /// One that was begun here has none, and then everything from a terminal is new.
-    fn of(store: &Store, member: &str) -> Result<Self> {
+    pub fn of(store: &Store, member: &str) -> Result<Self> {
         let kept = store.own(&Self::name(member))?;
         Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default())
     }
 
-    fn keep(&self, store: &Store, member: &str) -> Result<()> {
+    pub fn keep(&self, store: &Store, member: &str) -> Result<()> {
         store.keep_own(&Self::name(member), &serde_json::to_vec(self)?)
     }
 }
 
-fn origin(provider: Provider, id: &str) -> String {
+/// Under this name the store knows where a conversation has gone on.
+pub(crate) fn origin(provider: Provider, id: &str) -> String {
     format!("session {} {id}", provider.key())
 }
 
 /// The nearest project around a folder, or the one that it is a working copy of.
-fn project_of<'a>(projects: &'a [Project], folder: &Path) -> Option<&'a Project> {
+pub(crate) fn project_of<'a>(projects: &'a [Project], folder: &Path) -> Option<&'a Project> {
     let around = projects.iter().filter(|project| folder.starts_with(&project.path));
     around.max_by_key(|project| project.path.len()).or_else(|| {
         let repository = risk::repository_of(folder)?;
@@ -933,21 +1091,12 @@ fn file_of_claude(root: &Path, id: &str) -> Result<PathBuf> {
     found.context(word!("Такого разговора больше нет", "This conversation is gone"))
 }
 
-fn story_of_claude(root: &Path, id: &str) -> Result<Story> {
+pub(crate) fn story_of_claude(root: &Path, id: &str) -> Result<Story> {
     let file = file_of_claude(root, id)?;
     let head = transcript::head(&file)?;
     let said = transcript::read(&file, Path::new(&head.folder))?;
     let at = said.last().map(|(at, _)| at.clone()).unwrap_or_default();
     Ok(Story { title: head.title, folder: head.folder, at, said })
-}
-
-async fn story_from_antigravity(talk: &mut Dialogue, account: &AccountRef, id: &str) -> Result<Story> {
-    let known = talk.list(account).await?.into_iter().find(|session| session.id == id);
-    let Session { title, folder, at, .. } =
-        known.context(word!("Такого разговора больше нет", "This conversation is gone"))?;
-    let (_, told) = talk.ask("session/load", json!({ "sessionId": id, "cwd": folder, "mcpServers": [] })).await?;
-    let said = story_of_antigravity(&told, Path::new(&folder), &at);
-    Ok(Story { title, folder, at, said })
 }
 
 #[cfg(test)]

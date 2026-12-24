@@ -30,6 +30,7 @@ import { ariaCombo, type Combo, type ShortcutId, showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
 import { inApp } from "@/lib/windows";
 import { matches } from "@/lib/words";
+import { BringRow } from "@/sessions/bring/bring-row";
 import { useInTerminal } from "@/sessions/shelf";
 import { ChatList } from "@/shell/chat-list";
 import { Door } from "@/shell/door";
@@ -126,6 +127,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
           <SkeletonRows count={6} className="h-row" />
         </div>
       )}
+      <BringRow className="mx-2.5 mb-2" />
       <UpdateRow />
       <LimitsPanel now={now} />
       <nav aria-label={text.nav.system} className="shrink-0 border-t p-1.5">

@@ -30,6 +30,8 @@ pub struct ChatRow {
     pub stage: Option<String>,
     /// A working copy, if it is not the folder of the project itself.
     pub folder: Option<String>,
+    /// The folder of the project when that is not in the list.
+    pub place: Option<String>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -187,6 +189,7 @@ fn chat(row: &Row) -> rusqlite::Result<ChatRow> {
         check: row.get::<_, Option<String>>(7)?.map(|by| row.get(8).map(|rounds| Check { by, rounds })).transpose()?,
         stage: row.get(9)?,
         folder: row.get(10)?,
+        place: row.get(11)?,
     })
 }
 
@@ -239,8 +242,8 @@ fn fold(text: &str) -> String {
 
 const INDEX: &str = "INSERT INTO words(rowid, text, chat) VALUES(?, ?, ?)";
 const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
-const CHAT: &str =
-    "SELECT id, project, title, created, updated, archived, deleted, checked_by, rounds, stage, folder FROM chat";
+const CHAT: &str = "SELECT id, project, title, created, updated, archived, deleted, checked_by, rounds, stage, folder,
+    (SELECT path FROM project WHERE project.id = chat.project AND project.gone = 1) FROM chat";
 const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told FROM member";
 
 impl Store {
@@ -474,6 +477,16 @@ impl Store {
             "INSERT INTO project(id, name, path) VALUES(?, ?, ?) ON CONFLICT(path) DO UPDATE SET gone = 0",
             [id, name, path],
         )?;
+        self.project_at(path)
+    }
+
+    /// The project of a folder, without a place in the list if it had none: for a chat that only lies in the archive.
+    pub fn know_project(&self, id: &str, name: &str, path: &str) -> Result<Project> {
+        self.db.execute("INSERT OR IGNORE INTO project(id, name, path, gone) VALUES(?, ?, ?, 1)", [id, name, path])?;
+        self.project_at(path)
+    }
+
+    fn project_at(&self, path: &str) -> Result<Project> {
         Ok(self.db.query_row("SELECT id, name, path FROM project WHERE path = ?", [path], |row| {
             Ok(Project {
                 id: row.get(0)?,
@@ -483,6 +496,12 @@ impl Store {
                 unwanted: Vec::new(),
             })
         })?)
+    }
+
+    /// Whether a chat of it is left that was not thrown away.
+    pub fn has_chats(&self, project: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM chat WHERE project = ? AND deleted IS NULL)";
+        Ok(self.db.query_row(sql, [project], |row| row.get(0))?)
     }
 
     pub fn remove_project(&self, id: &str) -> Result<()> {
@@ -547,6 +566,12 @@ impl Store {
         let sql = format!("{EVENT} WHERE chat = ? AND kind = 'user' ORDER BY seq DESC LIMIT 1");
         let last = self.db.query_row(&sql, [chat], event).optional()?;
         Ok(last.map_or(Vec::new(), |event| if let Body::User { to, .. } = event.body { to } else { Vec::new() }))
+    }
+
+    /// When the last answer of a member has ended.
+    pub fn last_end(&self, member: &MemberRow) -> Result<Option<String>> {
+        let sql = "SELECT at FROM event WHERE chat = ? AND member = ? AND kind = 'turn' ORDER BY seq DESC LIMIT 1";
+        Ok(self.db.query_row(sql, [&member.chat, &member.id], |row| row.get(0)).optional()?)
     }
 
     /// How the last answer in the chat has ended.
@@ -808,13 +833,11 @@ impl Store {
             let value = serde_json::to_value(&body)?;
             let kind = value["kind"].as_str().unwrap_or_default();
             let member_id = (!is_of_the_person).then(|| (*member).to_owned());
-            self.db.execute(
-                "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
-                params![chat, member_id, at, kind, value.to_string()],
-            )?;
+            let sql = "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)";
+            self.db.prepare_cached(sql)?.execute(params![chat, member_id, at, kind, value.to_string()])?;
             let seq = self.db.last_insert_rowid();
             if let Some(text) = words_of(&body) {
-                self.db.execute(INDEX, params![seq, fold(text), chat])?;
+                self.db.prepare_cached(INDEX)?.execute(params![seq, fold(text), chat])?;
             }
             events.push(ChatEvent { seq, chat_id: (*chat).to_owned(), member_id, at: at.to_owned(), body });
         }
@@ -883,6 +906,11 @@ impl Store {
             .all("SELECT session FROM member WHERE session IS NOT NULL", [], |row| row.get(0))?
             .into_iter()
             .collect())
+    }
+
+    /// What was written lately is put in its place. After very much of it at once everything is read slowly until then.
+    pub fn settle(&self) -> Result<()> {
+        Ok(self.db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?)
     }
 
     pub fn last_seq(&self) -> Result<i64> {
@@ -1143,6 +1171,17 @@ impl Store {
     pub fn keep_own(&self, name: &str, value: &[u8]) -> Result<()> {
         self.db.execute("INSERT OR REPLACE INTO own(name, value) VALUES(?, ?)", params![name, value])?;
         Ok(())
+    }
+
+    pub fn forget_own(&self, name: &str) -> Result<()> {
+        self.db.execute("DELETE FROM own WHERE name = ?", [name])?;
+        Ok(())
+    }
+
+    /// Everything whose name begins like this.
+    pub fn owns(&self, beginning: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        let sql = "SELECT name, value FROM own WHERE substr(name, 1, length(?1)) = ?1 ORDER BY rowid";
+        self.all(sql, [beginning], |row| Ok((row.get(0)?, row.get(1)?)))
     }
 }
 

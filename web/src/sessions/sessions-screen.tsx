@@ -17,6 +17,8 @@ import { LinesToCome, type SessionActs, SessionLine } from "@/sessions/session-l
 import { byDay, filterSessions, inPlace, keyOf, type Wanted } from "@/sessions/sessions";
 import { chatOf, opener, useSessions } from "@/sessions/shelf";
 import { useOpenSession } from "@/sessions/use-open";
+import { BringLine } from "@/sessions/bring/bring-line";
+import { useBringing } from "@/sessions/bring/bringing";
 import { canGoOn } from "@/sessions/who";
 import { SectionLabel } from "@/shell/chat-list";
 import { Screen } from "@/shell/screen";
@@ -30,12 +32,13 @@ const programs = Object.keys(providerNames) as Provider[];
 export function SessionsScreen() {
   const ready = useData((data) => data.ready);
   const projects = useData((data) => data.projects);
+  const overlay = useOverlay();
   const { get, set } = useAddress();
   const keepWords = useCallback((q: string) => set({ q }), [set]);
   const [words, setWords] = useWords(get("q") ?? "", keepWords);
   const provider = programs.find((one) => one === get("program"));
   const project = projects.find(({ id }) => id === get("project"));
-  const { sessions, problems, isWhole, isLoading, problem, again } = useSessions(project?.id);
+  const { sessions, offer, problems, isWhole, isLoading, problem, again } = useSessions(project?.id);
   const isSlow = useSlow(isLoading);
   const wanted = useMemo<Wanted>(() => ({ words, provider, projectId: project?.id }), [words, provider, project]);
   const found = useMemo(() => filterSessions(sessions, wanted, projects), [sessions, wanted, projects]);
@@ -48,8 +51,21 @@ export function SessionsScreen() {
   };
 
   const nothing = isWhole && found.length === 0;
+  const left = useBringing() ? 0 : (offer?.total ?? 0);
   return (
-    <Screen title={text.sessions.title} back="/">
+    <Screen
+      title={text.sessions.title}
+      back="/"
+      below={left > 0 ? text.bringing.notHere(left) : undefined}
+      actions={
+        left > 0 ? (
+          <Button variant="primary" onClick={() => overlay.open("bring")}>
+            {text.bringing.all}
+          </Button>
+        ) : null
+      }
+    >
+      {ready ? <BringLine /> : null}
       {ready && (sessions.length > 0 || project || !isWhole) ? (
         <FilterBar
           groups={[

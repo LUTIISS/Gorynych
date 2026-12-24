@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Message, Out, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
@@ -46,6 +47,9 @@ enum Request {
 }
 
 const TOOL_OF_A_SERVER: &str = "mcpServer/elicitation/request";
+/// Every message from here carries a name that begins like this, and Codex keeps it: so what was said in a terminal can be told
+/// from it later (elsewhere.rs).
+pub(crate) const OURS: &str = "gorynych-";
 
 pub fn hello() -> Value {
     json!({
@@ -57,6 +61,10 @@ pub fn hello() -> Value {
 impl Codex {
     pub fn new(launch: &Launch) -> Self {
         let mut open = json!({ "cwd": launch.folder });
+        if launch.session.is_some() {
+            // The chat has all of it. A long one would not fit into one message.
+            open["excludeTurns"] = json!(true);
+        }
         if let Some(model) = &launch.model {
             open["model"] = json!(model);
         }
@@ -124,8 +132,10 @@ impl Codex {
                 self.open(io);
             }
             (Request::Open, None) => {
-                self.thread = message["result"]["thread"]["id"].as_str().map(str::to_owned);
+                let thread = &message["result"]["thread"];
+                self.thread = thread["id"].as_str().map(str::to_owned);
                 io.out.extend(self.thread.clone().map(Out::Session));
+                io.out.extend(thread["path"].as_str().map(|path| Out::KeptIn(path.into())));
                 if std::mem::take(&mut self.stopping) {
                     self.held.clear();
                     io.out.push(Out::Turn(TurnStatus::Stopped, None));
@@ -136,6 +146,12 @@ impl Codex {
             }
             (Request::Open, Some(said)) if self.resuming && said.contains("no rollout found") => {
                 io.out.push(Out::SessionLost);
+            }
+            // It is open in a terminal, or was a minute ago. Codex lets only one write, but a copy knows all of it.
+            (Request::Open, Some(said)) if self.resuming && !self.copies && said.contains("has an active writer") => {
+                self.copies = true;
+                io.out.push(Out::Copied);
+                self.open(io);
             }
             (Request::Turn, None) => {
                 self.turn = message["result"]["turn"]["id"].as_str().map(str::to_owned);
@@ -409,7 +425,8 @@ impl Protocol for Codex {
         let mut input: Vec<Value> =
             pictures.iter().map(|picture| json!({ "type": "localImage", "path": picture.path })).collect();
         input.push(json!({ "type": "text", "text": text }));
-        let params = json!({ "threadId": thread, "input": input });
+        let name = format!("{OURS}{}", Uuid::new_v4());
+        let params = json!({ "threadId": thread, "clientUserMessageId": name, "input": input });
         self.call("turn/start", params, Request::Turn, io);
     }
 
@@ -669,6 +686,44 @@ mod tests {
         assert_eq!(io.write.last().unwrap()["params"]["threadId"], "old");
         codex.read(&json!({"id":3,"error":{"code":-32600,"message":"no rollout found for thread id old"}}), &mut io);
         assert_eq!(io.out, [Out::SessionLost]);
+    }
+
+    /// Recorded with Codex 0.178.0 on 2026-12-24, with the same conversation open in a terminal.
+    #[test]
+    fn a_conversation_that_a_terminal_holds_goes_on_as_a_copy_with_everything_that_waits() {
+        let old = "01a2a995-67fd-7e40-ba31-8ea91c5ef681";
+        let mut codex = Codex::new(&launch(Some(old), Mode::Edits));
+        let mut io = Io::default();
+        codex.hello(&launch(Some(old), Mode::Edits), &mut io);
+        codex.say("дальше".to_owned().into(), &mut io);
+        codex.read(&json!({"id":1,"result":{}}), &mut io);
+        let refused =
+            json!({"id":2,"error":{"code":-32600,"message":format!("thread {old} already has an active writer")}});
+        codex.read(&refused, &mut io);
+        let there =
+            "/p/.codex/sessions/2026/12/24/rollout-2026-12-24T20-46-14-01a2a996-ff45-7a41-ac3c-df6933f26c27.jsonl";
+        let copy = json!({"id":"01a2a996-ff45-7a41-ac3c-df6933f26c27","path":there,"turns":[]});
+        codex.read(&json!({"id":3,"result":{"thread":copy}}), &mut io);
+        let asked: Vec<&Value> = io.write.iter().filter(|sent| sent["id"].is_u64()).collect();
+        let methods: Vec<&str> = asked.iter().filter_map(|sent| sent["method"].as_str()).collect();
+        assert_eq!(methods, ["initialize", "thread/resume", "thread/fork", "turn/start"]);
+        for open in &asked[1..3] {
+            assert_eq!((&open["params"]["threadId"], &open["params"]["excludeTurns"]), (&json!(old), &json!(true)));
+        }
+        // By its name what was said here is told from what is said in a terminal.
+        let said = &asked[3]["params"];
+        assert!(said["clientUserMessageId"].as_str().unwrap().starts_with(OURS), "{said}");
+        assert_eq!((&said["threadId"], &said["input"][0]["text"]), (&copy["id"], &json!("дальше")));
+        let name = copy["id"].as_str().unwrap().to_owned();
+        assert_eq!(io.out, [Out::Copied, Out::Session(name), Out::KeptIn(there.into())]);
+        // When the copy is refused as well, that is no reason to try for ever.
+        let mut codex = Codex::new(&launch(Some(old), Mode::Edits));
+        let mut io = Io::default();
+        codex.hello(&launch(Some(old), Mode::Edits), &mut io);
+        codex.read(&json!({"id":1,"result":{}}), &mut io);
+        codex.read(&refused, &mut io);
+        codex.read(&json!({"id":3,"error":{"code":-32600,"message":"thread has an active writer"}}), &mut io);
+        assert!(matches!(io.out.as_slice(), [Out::Copied, Out::Gone(Some(_))]), "{:?}", io.out);
     }
 
     /// Recorded with Codex 0.178.0 on 2026-12-23: what a new conversation gets in a folder without settings.

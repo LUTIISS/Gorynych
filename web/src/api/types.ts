@@ -134,6 +134,8 @@ export interface Chat {
   stage?: string;
   /** The working copy it works in. Missing when that is the folder of the project. */
   folder?: string;
+  /** The folder of its project, only when that is not in the list. */
+  place?: string;
 }
 
 export type TurnStatus = "done" | "stopped" | "failed";
@@ -417,10 +419,13 @@ export interface State {
   voice: Voice;
   /** Open in a terminal at this moment. */
   terminal: Session[];
+  /** How far it is to add everything from the terminal, or how that has ended the last time. */
+  bringing?: Bringing;
 }
 
 export type Push =
-  | { type: "snapshot"; state: State; live: Live[]; lastSeq: number }
+  /** `anew`: more was missed than is told one by one, and what the page holds of the chats is old. */
+  | { type: "snapshot"; state: State; live: Live[]; lastSeq: number; anew?: boolean }
   | { type: "event"; event: ChatEvent }
   | { type: "live"; chatId: string; memberId: string; block: number; at: number; text: string }
   | { type: "live_tool"; chatId: string; memberId: string; tool: Live["tool"] | null }
@@ -444,6 +449,8 @@ export type Push =
   | { type: "digest"; projectId: string; digest: Digest }
   /** All that are open in a terminal now. */
   | { type: "terminal"; sessions: Session[] }
+  /** Without it: it was taken back. */
+  | { type: "bringing"; bringing?: Bringing }
   /** Some skill has changed: `GET /api/library` knows which. */
   | { type: "library" }
   /** One has come or gone: `GET /api/devices` has the new list. */
@@ -674,6 +681,45 @@ export interface Sessions {
   sessions: Session[];
   /** Who could not be asked, and why. */
   problems: { provider: Provider; accountId: string; problem: string }[];
+  offer: Offer;
+}
+
+/** What could be added at once, whatever part of it is in the list. */
+export interface Offer {
+  total: number;
+  /** Of them, touched in the last month. */
+  month: number;
+  /** When something was said in the oldest one. */
+  since?: string;
+  /** Those that are chats already. */
+  here: number;
+  /** Projects, and folders that are none yet. Those with the most come first. */
+  places: { folder: string; projectId?: string; total: number }[];
+}
+
+/** Which of them. Nothing said: all. */
+export interface BringWish {
+  month?: boolean;
+  /** One of `places`. */
+  folder?: string;
+}
+
+/** They are added in the background, and can be taken back together. */
+export interface Bringing {
+  id: string;
+  stage: "looking" | "working" | "done" | "stopped";
+  wish: BringWish;
+  total: number;
+  added: number;
+  /** Of those that were added. */
+  archived: number;
+  failed: number;
+  /** Why, of the last one that failed. */
+  problem?: string;
+  /** When it was begun, and when it has ended after that. */
+  at: string;
+  /** The person has read how it has ended. */
+  seen: boolean;
 }
 
 // The library of skills

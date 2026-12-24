@@ -206,6 +206,9 @@ pub struct Chat {
     /// The working copy it works in, if that is not the folder of the project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// The folder of its project when that is not in the list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
     /// Grows with every change, so that a page can tell which of two is newer.
     pub rev: u64,
 }
@@ -413,6 +416,9 @@ pub struct State {
     pub repeats: Vec<Repeat>,
     /// Conversations that are open in a terminal at this moment.
     pub terminal: Vec<crate::sessions::Session>,
+    /// How far it is to bring in what was said in the terminal, or how it has ended the last time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bringing: Option<crate::bring::Bringing>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -422,6 +428,9 @@ pub enum Push {
         state: State,
         live: Vec<Live>,
         last_seq: i64,
+        /// More was missed than is told one by one. What the page holds of the chats is old, and none of it follows.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        anew: bool,
     },
     Event {
         event: ChatEvent,
@@ -485,6 +494,11 @@ pub enum Push {
     /// All that are open in a terminal now.
     Terminal {
         sessions: Vec<crate::sessions::Session>,
+    },
+    /// Missing when it was taken back or put away.
+    Bringing {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        bringing: Option<crate::bring::Bringing>,
     },
 }
 

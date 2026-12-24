@@ -195,6 +195,7 @@ impl Service {
         let core = Core::open(paths)?;
         core.watch_accounts();
         core.watch_terminals();
+        core.bring_new_ones();
         core.watch_skills();
         core.keep_tidy();
         core.follow_the_clock();

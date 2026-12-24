@@ -21,14 +21,27 @@ const longWord = () =>
     "Check_the_export_of_the_report_with_a_very_long_name_and_not_a_single_space_in_it",
   );
 
+/** Those of the Mac, while somebody new is looked at. */
+let kept: MockCore["state"]["chats"] = [];
+
 /** Conversations from a terminal, for the checks that go through all pages. */
 export const sessionPlaces = (): Place[] => [
   { name: "conversations before there are any", path: "/sessions" },
   {
+    name: "somebody new with conversations in a terminal",
+    path: "/new",
+    before(core) {
+      fromTerminal(core);
+      kept = core.state.chats;
+      Object.assign(core.state, { chats: [], bringing: undefined });
+    },
+    act: (page) => expect(page.getByRole("heading", { name: word("В терминале уже есть", "There are already") })).toBeVisible(),
+  },
+  {
     name: "chats and open terminals",
     path: "/chats",
     before(core) {
-      fromTerminal(core);
+      core.state.chats = kept;
       core.terminals.set("menu", { title: longWord(), folder: `/Users/me/${longWord()}` });
       core.terminals.set("logs", { title: longWord(), folder: `/Users/me/${longWord()}` });
       core.terminals.problems = [
@@ -56,6 +69,31 @@ export const sessionPlaces = (): Place[] => [
     },
   },
   { name: "no conversation found", path: `/sessions?q=${word("ракета", "rocket")}&program=codex` },
+  {
+    name: "which conversations are added",
+    path: "/sessions?open=bring",
+    act: async (page) => {
+      await page.getByRole("radio", { name: word("Один проект", "One project") }).check();
+      await expect(page.getByRole("dialog").getByRole("combobox")).toBeVisible();
+    },
+  },
+  {
+    name: "conversations that are being added",
+    path: "/sessions",
+    before(core) {
+      core.state.bringing = { id: "b", stage: "working", wish: {}, total: 312, added: 120, archived: 90, failed: 0, at: new Date().toISOString(), seen: false };
+    },
+    act: (page) => expect(page.getByRole("main").getByRole("progressbar")).toBeVisible(),
+  },
+  {
+    name: "conversations that were added",
+    path: "/sessions",
+    before(core) {
+      const problem = `«${longWord()}»: ${word("файл не читается", "the file cannot be read")}`;
+      core.state.bringing = { ...core.state.bringing!, stage: "done", added: 300, archived: 268, failed: 12, problem };
+    },
+    act: (page) => expect(page.getByRole("main").getByRole("button", { name: word("Вернуть как было", "Undo") })).toBeVisible(),
+  },
   {
     name: "who goes on with a conversation",
     path: "/sessions",

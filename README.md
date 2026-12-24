@@ -57,11 +57,16 @@ What was begun with `claude`, `codex` or `agy` in a terminal is found and goes o
 open at this moment stands among the chats of its project, all the rest under “From the terminal”. The same agent goes on with its
 memory, another subscription of Claude Code too, any other agent is told in words. While it is open in a terminal, the terminal
 keeps it and a copy goes on here with the first message; until then the chat shows what goes on there. The menu of a chat has
-the way back: the command that opens it in a terminal. What is said there with Claude Code then comes into the chat as well.
+the way back: the command that opens it in a terminal. What is said there then comes into the chat as well.
+
+“Add all” brings everything at once: each conversation becomes a chat with its words and dates, what is older than two weeks goes to
+the archive, and nothing changes in the terminal. It goes on in the background, can be stopped, asked again without a second copy of
+anything, and taken back as a whole. New ones can come by themselves from then on. Claude Code erases its conversations after a
+month. Here they stay, and one that is gone there goes on here from what the chat has.
 
 **Nothing is lost on the way.** The programs keep their conversations as they were. While nobody has one open in a terminal, it is the same
-conversation in both places, so going back to the terminal finds everything that was said here. What is said there with Codex or Antigravity
-is known to the agent, but not shown here yet. Deleting the app leaves the chats in the folder above, and a new installation finds them;
+conversation in both places, so going back to the terminal finds everything that was said here, and what is said there comes into the chat.
+Two never write into one conversation: whoever comes second goes on with a copy. Deleting the app leaves the chats in the folder above, and a new installation finds them;
 only a cleaner that deletes this folder as well takes them along, together with the sign-ins of further subscriptions. More questions are
 answered at the end of [gorynych.dev](https://gorynych.dev/en/).
 
@@ -150,7 +155,11 @@ cargo test --workspace      # the core, the service and the app, with programs t
 cd web && pnpm test && pnpm e2e   # the page with a pretend core, in Chrome and on the engine of an iPhone
 pnpm whole                  # the real page with the real service
 cd helpers/tunnel && go test ./...   # the way from outside
+cargo test -p gorynych-core --test real -- --ignored   # there and back with the real claude and codex, by hand
 ```
+
+The last one starts the programs that are installed in folders of their own, with a model that only pretends. No login is touched and
+no limits are spent, so it can be run after every new version of them.
 
 `tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. All of it is
 run on the Mac before every version. GitHub runs it after every push.
@@ -206,7 +215,8 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 
 What comes next stands in [ROADMAP.md](ROADMAP.md). Known gaps:
 
-- What was said with Codex or Antigravity in a terminal after a chat was opened here is known to the agent, but not shown.
+- Antigravity does not tell who has said what. When it has shortened a conversation, what was said in a terminal cannot be shown
+  here. The chat says so, and the agent knows it all the same.
 - The sign-in to Tailscale ends after half a year. Only “Devices” says so then.
 
 Anthropic, OpenAI and Google have nothing to do with this project. What comes from others is named in

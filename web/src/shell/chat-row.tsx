@@ -57,8 +57,9 @@ export function useChatMenu(chat: Chat): MenuGroups {
       ],
       chat.members.map((member) => {
         const name = shortName(member, chat.members);
-        const label = chat.members.length > 1 ? text.sessions.backOf(name) : text.sessions.back;
-        return { label, icon: SquareTerminal, run: () => void goBackToTerminal(member.id, name) };
+        const isAlone = chat.members.length === 1;
+        const label = isAlone ? text.sessions.back : text.sessions.backOf(name);
+        return { label, icon: SquareTerminal, run: () => void goBackToTerminal(member.id, name, isAlone) };
       }),
       [{ label: words.remove, icon: Trash2, run: () => void remove(chat), danger: true }],
     ];

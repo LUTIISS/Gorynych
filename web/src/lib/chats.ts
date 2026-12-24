@@ -1,7 +1,7 @@
 import type { Account, Chat, Check, Member, Mode, Project, Role, Session } from "@/api/types";
 import { locale } from "@/lib/language";
 import { matches } from "@/lib/words";
-import { inOrder, keyOf } from "@/sessions/sessions";
+import { inOrder, keyOf, whereOf } from "@/sessions/sessions";
 import { withRole } from "@/together/roles";
 
 export type Place = "chats" | "archive" | "trash";
@@ -19,6 +19,14 @@ const DAYS_IN_TRASH = 30;
 export function daysLeft(deletedAt: string, now: number): number {
   const left = Math.min(Date.parse(deletedAt) + DAYS_IN_TRASH * DAY - now, DAYS_IN_TRASH * DAY);
   return left > DAY ? Math.ceil(left / DAY) : 0;
+}
+
+/** The name of its project. One that is not in the list has at least a folder, and that of the person has no name. */
+export function placeName({ projectId, place }: Chat, projects: Project[]): string | undefined {
+  const project = projects.find(({ id }) => id === projectId);
+  if (project || !place) return project?.name;
+  const where = whereOf({ folder: place });
+  return where.split("/").at(-1) || where;
 }
 
 export interface Group {

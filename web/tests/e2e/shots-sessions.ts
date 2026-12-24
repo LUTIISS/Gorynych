@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { fromTerminal } from "../mock/from-terminal.ts";
+import { fromTerminal, manyTalks } from "../mock/from-terminal.ts";
 import { word } from "../mock/language.ts";
-import { busy } from "../mock/world.ts";
+import { busy, earlier } from "../mock/world.ts";
 import { expect } from "./setup.ts";
 
 interface Scene {
@@ -15,6 +15,11 @@ interface Scene {
 
 const line = (page: Page, title: string) => page.getByRole("main").locator("[data-session]").filter({ hasText: title });
 const press = (page: Page, title: string) => line(page, title).getByRole("button").first().click();
+const addAll = (page: Page) => page.getByRole("main").getByRole("button", { name: word("Добавить все", "Add all") });
+const withMany = (core: MockCore) => {
+  fromTerminal(core);
+  core.terminals.put(...manyTalks(302));
+};
 
 /** Conversations from a terminal: among the chats, on their page, and who goes on with them. For the camera. */
 export const sessionScenes: Scene[] = [
@@ -76,6 +81,42 @@ export const sessionScenes: Scene[] = [
     },
   },
   { name: "sessions-none", path: "/sessions" },
+  {
+    name: "sessions-welcome",
+    path: "/new",
+    before(core) {
+      fromTerminal(core);
+      core.terminals.put(...manyTalks(302));
+      core.state.chats = [];
+    },
+    act: (page) => expect(page.getByRole("heading", { name: word("В терминале уже есть", "There are already") })).toBeVisible(),
+  },
+  { name: "sessions-many", path: "/sessions", before: withMany, act: (page) => expect(addAll(page)).toBeVisible() },
+  {
+    name: "sessions-add",
+    path: "/sessions",
+    before: withMany,
+    act: async (page) => {
+      await addAll(page).click();
+      await expect(page.getByRole("dialog").getByRole("radio").first()).toBeChecked();
+    },
+  },
+  {
+    name: "sessions-adding",
+    path: "/sessions",
+    before(core) {
+      withMany(core);
+      core.state.bringing = { id: "b", stage: "working", wish: {}, total: 312, added: 120, archived: 88, failed: 0, at: earlier(0), seen: false };
+    },
+  },
+  {
+    name: "sessions-added",
+    path: "/sessions",
+    before(core) {
+      withMany(core);
+      core.state.bringing = { id: "b", stage: "done", wish: {}, total: 312, added: 312, archived: 280, failed: 0, at: earlier(0), seen: false };
+    },
+  },
   {
     name: "session-question",
     path: "/sessions",

@@ -13,6 +13,7 @@ export type OverlayName =
   | "picture"
   | "paper"
   | "session"
+  | "bring"
   | "new-skill";
 
 interface Overlay {

@@ -291,6 +291,7 @@ mod tests {
             check: None,
             stage: None,
             folder: None,
+            place: None,
             rev: 0,
         }
     }

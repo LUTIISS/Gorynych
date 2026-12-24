@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Chat, Session } from "@/api/types";
 import { Pill } from "@/components/ui/pill";
-import { arrange, type Group, inPlace, shownOf } from "@/lib/chats";
+import { arrange, type Group, inPlace, placeName, shownOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { statusOf, strongest } from "@/lib/status";
 import { useStill } from "@/lib/use-still";
@@ -50,7 +50,7 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
           <ul>
             {needsMe.map((chat) => (
               <li key={chat.id}>
-                <Row chat={chat} now={now} project={projects.find(({ id }) => id === chat.projectId)?.name} />
+                <Row chat={chat} now={now} project={placeName(chat, projects)} />
               </li>
             ))}
           </ul>

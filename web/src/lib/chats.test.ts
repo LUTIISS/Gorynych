@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account, Chat, Member, Project, Role, Session } from "@/api/types";
-import { type Arranged, arrange, daysLeft, filterChats, inPlace, lately, placeOf, shownOf, suggest } from "./chats";
+import { type Arranged, arrange, daysLeft, filterChats, inPlace, lately, placeName, placeOf, shownOf, suggest } from "./chats";
 
 const roles: Role[] = [
   { id: "planner", name: "Планировщик", words: "Предлагай.", mode: "plan" },
@@ -62,6 +62,15 @@ const account = (id: string, status: Account["status"] = "ready"): Account => ({
 });
 
 const ids = (chats: Chat[]) => chats.map(({ id }) => id);
+
+describe("where a chat lives", () => {
+  it("is its project, or the folder of one that is not in the list", () => {
+    expect(placeName(chat("1", "site", 1), projects)).toBe("site");
+    expect(placeName(chat("1", "gone", 1, { place: "/Users/me/Projects/old" }), projects)).toBe("old");
+    expect(placeName(chat("1", "gone", 1, { place: "/Users/me" }), projects)).toBe("Домашняя папка");
+    expect(placeName(chat("1", "gone", 1), projects)).toBeUndefined();
+  });
+});
 
 describe("the list of chats", () => {
   it("groups by project, the freshest project and the freshest chat first", () => {

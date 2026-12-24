@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { KnownButton } from "@/context/known-button";
 import { DropPlace } from "@/files/drop-place";
-import { waiting, waitingIds } from "@/lib/chats";
+import { placeName, waiting, waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { showCombo } from "@/lib/keys";
@@ -197,7 +197,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
               {project.name}
             </Link>
           ) : (
-            (project?.name ?? text.chats.noProject)
+            <span title={chat.place}>{project?.name ?? placeName(chat, []) ?? text.chats.noProject}</span>
           )}
           {copyOf(chat, project)}
           {project ? <KnownButton project={project} /> : null}

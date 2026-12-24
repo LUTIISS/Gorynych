@@ -149,6 +149,14 @@ export class Desk {
     store.close();
   }
 
+  /** How many chats lie in the data, and how many titles they have. */
+  chats(): { all: number; titles: number } {
+    const store = new DatabaseSync(join(this.#dir, "data", "gorynych.db"), { timeout: 5000 });
+    const { all, titles } = store.prepare("SELECT count(*) AS 'all', count(DISTINCT title) AS titles FROM chat").get()!;
+    store.close();
+    return { all: Number(all), titles: Number(titles) };
+  }
+
   clear() {
     rmSync(this.#dir, { recursive: true, force: true });
   }

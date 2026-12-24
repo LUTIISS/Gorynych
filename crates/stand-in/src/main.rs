@@ -18,12 +18,14 @@
 //! - `инструмент`: asks to change something in Figma, over a connected server
 //! - `помощники 60`: asks to choose a color, and while that is open its helpers ask for as many harmless commands
 //!
-//! A file `refuse` in its folder makes it refuse to open a conversation, a file `slow` makes it think before it says who
+//! A file `starts` in its folder gets a line every time it is started there. A file `refuse` makes it refuse to open a conversation, a file `slow` makes it think before it says who
 //! is signed in, and save something when it has. A file `refuse-mode` names the mode it refuses, an empty one means all.
 //!
 //! Conversations and logins are files in the folder of the account, as with the real programs. What Codex and Antigravity
-//! answer about old conversations lies there as well, under the name of the request: `thread-list.json`,
-//! `thread-read.json`, `session-list.json`, `session-load.json`.
+//! answer about old conversations lies there as well, under the name of the request: `thread-list.json`, `thread-read.json`,
+//! `session-list.json`, `session-load.json`, or `thread-read-ID.json` for one of several. Whatever is said is written down behind
+//! that (`turns-ID.json`, `said-ID.json`) and told again, and a test can write there what was said in a terminal. A file
+//! `writer-ID` is somebody else who writes in the conversation: Codex then refuses to go on with it, and gives a copy.
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -43,6 +45,10 @@ fn main() {
         home
     };
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    if name == "codex" && home("CODEX_HOME").join("starts").exists() {
+        let starts = std::fs::OpenOptions::new().append(true).open(home("CODEX_HOME").join("starts"));
+        writeln!(starts.unwrap(), "x").unwrap();
+    }
     match name.as_str() {
         "claude" => match words[..] {
             ["--help"] => println!("  --prompt-suggestions [value]  Turn on prompt suggestions."),
@@ -335,6 +341,20 @@ fn laid_down(home: &Path, name: &str, or: Value) -> Value {
     said.map_or(or, |said| serde_json::from_slice(&said).unwrap())
 }
 
+/// Of one conversation, or what is the same for all.
+fn laid_down_for(home: &Path, name: &str, id: &str, or: Value) -> Value {
+    laid_down(home, &format!("{name}-{id}"), laid_down(home, name, or))
+}
+
+/// The name of a copy: one sees whose it is, and it is a UUID when the first one is.
+fn copy_of(id: &str) -> String {
+    if id.len() == 36 { format!("c0b1e000{}", &id[8..]) } else { format!("{id}-copy") }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+}
+
 /// The second page of a list lies under the name of the first one and the cursor that leads to it.
 fn paged(name: &str, params: &Value) -> String {
     params["cursor"].as_str().map_or(name.to_owned(), |cursor| format!("{name}-{cursor}"))
@@ -565,7 +585,7 @@ impl Claude {
         let mut session = old.clone().or(after("--session-id")).unwrap_or_else(|| "quiet".into());
         if words.contains(&"--fork-session") {
             let first = home.join(format!("talk-{session}"));
-            session.push_str("-copy");
+            session = copy_of(&session);
             let _ = std::fs::copy(first, home.join(format!("talk-{session}")));
         }
         let claude = Self {
@@ -584,8 +604,8 @@ impl Claude {
                 .chain(std::env::current_dir())
                 .collect(),
         };
-        if old.is_some() && !claude.memory().exists() {
-            let said = format!("No conversation found with session ID: {}", claude.session.trim_end_matches("-copy"));
+        if let Some(old) = old.filter(|_| !claude.memory().exists()) {
+            let said = format!("No conversation found with session ID: {old}");
             write(json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]}));
             std::process::exit(1);
         }
@@ -789,11 +809,29 @@ struct Codex {
     thread: String,
     item: u32,
     text: String,
+    /// The turn that goes on, as it is told later (recorded with 0.178.0).
+    turn: Value,
 }
 
 impl Codex {
     fn start(home: PathBuf) -> Self {
-        Self { heard: listen(), home, thread: String::new(), item: 0, text: String::new() }
+        Self { heard: listen(), home, thread: String::new(), item: 0, text: String::new(), turn: Value::Null }
+    }
+
+    fn turns_of(&self, thread: &str) -> PathBuf {
+        self.home.join(format!("turns-{thread}.json"))
+    }
+
+    /// Every turn of a conversation, the oldest first.
+    fn turns(&self, thread: &str) -> Vec<Value> {
+        let kept = std::fs::read(self.turns_of(thread)).ok().map(|kept| serde_json::from_slice(&kept).unwrap());
+        let turns = kept
+            .unwrap_or_else(|| laid_down_for(&self.home, "thread-read", thread, Value::Null)["thread"]["turns"].take());
+        if let Value::Array(turns) = turns { turns } else { Vec::new() }
+    }
+
+    fn opened(&self) -> Value {
+        json!({"thread":{"id":self.thread,"path":self.turns_of(&self.thread),"turns":[]}})
     }
 
     fn note(&self, method: &str, params: Value) {
@@ -826,24 +864,51 @@ impl Codex {
                 self.thread = format!("thread-{}", std::process::id());
                 std::fs::write(self.memory(), "").unwrap();
                 self.take_rights(params);
-                reply(json!({"thread":{"id":self.thread}}));
+                reply(self.opened());
             }
             Some("thread/list") => reply(laid_down(&self.home, &paged("thread-list", params), json!({"data":[]}))),
-            Some("thread/read") => reply(laid_down(&self.home, "thread-read", Value::Null)),
+            Some("thread/read") => {
+                let thread = params["threadId"].as_str().unwrap();
+                let mut said = laid_down_for(&self.home, "thread-read", thread, Value::Null);
+                if said.is_null() {
+                    let said = format!("thread not loaded: {thread}");
+                    write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
+                    return Heard::Other;
+                }
+                if params["includeTurns"] != true {
+                    said["thread"]["turns"] = json!([]);
+                }
+                reply(said);
+            }
+            Some("thread/turns/list") => {
+                let mut turns = self.turns(params["threadId"].as_str().unwrap());
+                if params["sortDirection"] != "asc" {
+                    turns.reverse();
+                }
+                let from = params["cursor"].as_str().map_or(0, |cursor| cursor.parse::<usize>().unwrap());
+                let to = turns.len().min(from + params["limit"].as_u64().unwrap() as usize);
+                let next = (to < turns.len()).then(|| to.to_string());
+                reply(json!({"data":turns[from..to],"nextCursor":next}));
+            }
             // Everything that the first one knows, under a new name.
             Some("thread/fork") => {
                 self.thread = params["threadId"].as_str().unwrap().to_owned();
                 let first = self.memory();
-                self.thread.push_str("-copy");
+                let turns = json!(self.turns(&self.thread));
+                self.thread = copy_of(&self.thread);
                 std::fs::copy(first, self.memory()).unwrap();
+                std::fs::write(self.turns_of(&self.thread), turns.to_string()).unwrap();
                 self.take_rights(params);
-                reply(json!({"thread":{"id":self.thread}}));
+                reply(self.opened());
             }
             Some("thread/resume") => {
                 self.thread = params["threadId"].as_str().unwrap().to_owned();
-                if self.memory().exists() {
+                if self.home.join(format!("writer-{}", self.thread)).exists() {
+                    let said = format!("thread {} already has an active writer", self.thread);
+                    write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
+                } else if self.memory().exists() {
                     self.take_rights(params);
-                    reply(json!({"thread":{"id":self.thread}}));
+                    reply(self.opened());
                 } else {
                     let said = format!("thread/resume failed: no rollout found for thread id {}", self.thread);
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
@@ -852,6 +917,9 @@ impl Codex {
             Some("turn/start") => {
                 reply(json!({"turn":{"id":"turn"}}));
                 self.note("turn/started", json!({"turn":{"id":"turn"}}));
+                let asked = json!({"type":"userMessage","id":"asked","clientId":params["clientUserMessageId"],"content":params["input"]});
+                let name = format!("turn-{}", self.turns(&self.thread).len());
+                self.turn = json!({"id":name,"status":"completed","startedAt":now(),"items":[asked]});
                 return Heard::Said(words_of(&params["input"], |part| {
                     (part["type"] == "localImage").then(|| std::fs::read(part["path"].as_str()?).ok())?
                 }));
@@ -920,7 +988,11 @@ impl Wire for Codex {
 
     fn end_block(&mut self) {
         let text = std::mem::take(&mut self.text);
-        self.note("item/completed", json!({"item":{"type":"agentMessage","id":format!("i{}", self.item),"text":text}}));
+        let item = json!({"type":"agentMessage","id":format!("i{}", self.item),"text":text});
+        if let Some(items) = self.turn["items"].as_array_mut() {
+            items.push(item.clone());
+        }
+        self.note("item/completed", json!({"item":item}));
         self.item += 1;
     }
 
@@ -960,6 +1032,13 @@ impl Wire for Codex {
             End::Stopped => ("interrupted", Value::Null),
             End::Failed => ("failed", json!({"message":"You've hit your limit"})),
         };
+        let mut turn = self.turn.take();
+        if turn.is_object() {
+            (turn["status"], turn["completedAt"]) = (json!(status), json!(now()));
+            let mut turns = self.turns(&self.thread);
+            turns.push(turn);
+            std::fs::write(self.turns_of(&self.thread), json!(turns).to_string()).unwrap();
+        }
         self.note("turn/completed", json!({"turn":{"id":"turn","status":status,"error":error}}));
     }
 
@@ -981,15 +1060,24 @@ struct Acp {
     turn: Value,
     message: u32,
     mode: Option<String>,
+    /// Everything that was said in its conversation, as it tells it again.
+    said: Vec<Value>,
 }
 
 impl Acp {
     fn start(home: PathBuf) -> Self {
-        Self { heard: listen(), home, session: String::new(), turn: Value::Null, message: 0, mode: None }
+        let (session, turn, said) = (String::new(), Value::Null, Vec::new());
+        Self { heard: listen(), home, session, turn, message: 0, mode: None, said }
     }
 
     fn update(&self, update: Value) {
         write(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":self.session,"update":update}}));
+    }
+
+    fn told(&self, session: &str) -> Vec<Value> {
+        let laid_down = laid_down_for(&self.home, "session-load", session, json!([]));
+        let Value::Array(said) = laid_down_for(&self.home, "said", session, laid_down) else { panic!("no list") };
+        said
     }
 
     fn call(&mut self, message: &Value) -> Heard {
@@ -1018,14 +1106,23 @@ impl Acp {
                 reply(laid_down(&self.home, &name, json!({"sessions":[]})));
             }
             Some("session/load") => {
-                for update in laid_down(&self.home, "session-load", json!([])).as_array().unwrap() {
-                    self.update(update.clone());
+                for update in self.told(message["params"]["sessionId"].as_str().unwrap()) {
+                    self.update(update);
                 }
                 reply(json!({}));
+            }
+            Some("session/fork") => {
+                self.session = message["params"]["sessionId"].as_str().unwrap().to_owned();
+                self.said = self.told(&self.session);
+                let first = self.memory();
+                self.session = copy_of(&self.session);
+                std::fs::copy(first, self.memory()).unwrap();
+                reply(json!({"sessionId":self.session}));
             }
             Some("session/resume") => {
                 self.session = message["params"]["sessionId"].as_str().unwrap().to_owned();
                 if self.memory().exists() {
+                    self.said = self.told(&self.session);
                     reply(json!({"sessionId":self.session}));
                 } else {
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"Failed to read session"}}));
@@ -1033,6 +1130,9 @@ impl Acp {
             }
             Some("session/prompt") => {
                 self.turn = id;
+                for part in message["params"]["prompt"].as_array().unwrap() {
+                    self.said.push(json!({"sessionUpdate":"user_message_chunk","messageId":"","content":part}));
+                }
                 return Heard::Said(words_of(&message["params"]["prompt"], |part| {
                     (part["type"] == "image" && part["mimeType"] == "image/png").then(|| from_base64(&part["data"]))?
                 }));
@@ -1064,7 +1164,9 @@ impl Wire for Acp {
     }
 
     fn piece(&mut self, text: &str) {
-        self.update(json!({"sessionUpdate":"agent_message_chunk","messageId":format!("m{}", self.message),"content":{"type":"text","text":text}}));
+        let update = json!({"sessionUpdate":"agent_message_chunk","messageId":format!("m{}", self.message),"content":{"type":"text","text":text}});
+        self.said.push(update.clone());
+        self.update(update);
     }
 
     fn end_block(&mut self) {
@@ -1097,6 +1199,7 @@ impl Wire for Acp {
 
     fn end(&mut self, how: End) {
         let turn = std::mem::take(&mut self.turn);
+        std::fs::write(self.home.join(format!("said-{}.json", self.session)), json!(self.said).to_string()).unwrap();
         write(match how {
             End::Done => json!({"jsonrpc":"2.0","id":turn,"result":{"stopReason":"end_turn"}}),
             End::Stopped => json!({"jsonrpc":"2.0","id":turn,"result":{"stopReason":"cancelled"}}),

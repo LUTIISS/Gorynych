@@ -355,17 +355,23 @@ test.describe("back into the terminal", () => {
     await page.getByRole("menuitem", { name: action, exact: true }).click();
   }
 
-  test("the menu of a chat gives the command for every member, and says so", async ({ page, core, browserName }) => {
+  const shown = (page: Page) => page.getByRole("dialog", { name: "Продолжить в терминале" });
+
+  test("the menu of a chat gives the command for every member, and says what will happen", async ({ page, core, browserName }) => {
     await page.goto(`${core.url}/chats`);
     await act(page, "Подложка вкладки", "Продолжить в терминале: Codex");
-    await expect(notice(page, "Команда скопирована. Вставь её в терминал.")).toBeVisible();
+    await expect(shown(page)).toContainText("там с того же места продолжит Codex, а сказанное появится и в этом чате.");
+    await expect(shown(page)).toContainText("Если написать сюда, пока терминал открыт, здесь пойдёт копия.");
+    const command = "cd '/Users/me/Projects/gorynych' && codex resume safari-codex-Основная-talk";
+    await expect(shown(page).getByRole("code")).toHaveText(command);
     if (browserName === "chromium") {
-      const copied = await page.evaluate(() => navigator.clipboard.readText());
-      expect(copied).toBe("cd '/Users/me/Projects/gorynych' && codex resume safari-codex-Основная-talk");
+      await expect(shown(page).getByRole("status")).toHaveText("Команда уже скопирована.");
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
     }
+    await page.keyboard.press("Escape");
     // Alone in its chat it needs no name.
     await act(page, "Загрузка видео", "Продолжить в терминале");
-    await expect(notice(page, "Claude здесь ещё не отвечал, продолжать в терминале нечего.")).toBeVisible();
+    await expect(shown(page).getByRole("alert")).toHaveText("Claude здесь ещё не отвечал, продолжать в терминале нечего.");
   });
 
   test("a clipboard that refuses leaves the command to be read, and a Mac that does not answer is named", async ({ page, core }) => {
@@ -375,14 +381,16 @@ test.describe("back into the terminal", () => {
     });
     await page.goto(`${core.url}/chats`);
     await act(page, "Подложка вкладки", "Продолжить в терминале: Claude");
-    const shown = page.getByRole("dialog", { name: "Продолжить в терминале" });
-    await expect(shown.getByRole("code")).toHaveText("cd '/Users/me/Projects/gorynych' && claude --resume safari-claude-Основная-talk");
-    await expect(shown.getByRole("button", { name: "Скопировать команду" })).toBeVisible();
+    await expect(shown(page).getByRole("code")).toHaveText("cd '/Users/me/Projects/gorynych' && claude --resume safari-claude-Основная-talk");
+    await expect(shown(page).getByRole("button", { name: "Скопировать команду" })).toBeVisible();
+    await expect(shown(page).getByRole("status")).toHaveText("");
     await page.keyboard.press("Escape");
-    await expect(shown).toHaveCount(0);
-    core.failures.push({ request: "/terminal", how: "refuse", problem: "Такого участника нет" });
+    await expect(shown(page)).toHaveCount(0);
+    // While it is answering, or when its program has erased it, the Mac says so in whole sentences.
+    core.failures.push({ request: "/terminal", how: "refuse", problem: "Агент сейчас отвечает. Забрать разговор в терминал можно, когда он закончит" });
     await act(page, "Подложка вкладки", "Продолжить в терминале: Claude");
-    await expect(notice(page, "Команда не пришла. Такого участника нет")).toBeVisible();
+    await expect(shown(page).getByRole("alert")).toHaveText("Агент сейчас отвечает. Забрать разговор в терминал можно, когда он закончит");
+    await expect(shown(page).getByRole("code")).toHaveCount(0);
   });
 });
 

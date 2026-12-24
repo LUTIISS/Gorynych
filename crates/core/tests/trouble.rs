@@ -269,9 +269,14 @@ async fn a_page_that_was_away_for_long_gets_everything() {
     )
     .unwrap();
     let (first, _) = desk.core.subscribe(Some(0)).unwrap();
-    let Push::Snapshot { last_seq, .. } = &first[0] else { panic!() };
+    let Push::Snapshot { last_seq, anew: false, .. } = &first[0] else { panic!() };
     let Some(Push::Event { event }) = first.last() else { panic!() };
     assert_eq!((event.seq, first.len()), (*last_seq, 6001));
+    // As many as come with all the conversations of a terminal are not sent to a phone one by one.
+    db.execute_batch("INSERT INTO event(chat, member, at, kind, body) SELECT chat, member, at, kind, body FROM event")
+        .unwrap();
+    let (first, _) = desk.core.subscribe(Some(0)).unwrap();
+    assert!(matches!(first.as_slice(), [Push::Snapshot { last_seq: 12000, anew: true, .. }]), "{}", first.len());
 }
 
 #[test(flavor = "multi_thread")]

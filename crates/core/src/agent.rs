@@ -92,6 +92,10 @@ pub enum In {
 pub enum Out {
     /// The name of the conversation, to go on with it later.
     Session(String),
+    /// The file in which the program keeps the conversation.
+    KeptIn(PathBuf),
+    /// Somebody else is writing in the conversation, so a copy goes on.
+    Copied,
     /// The conversation it was asked to go on with is gone.
     SessionLost,
     Text(String),

@@ -36,6 +36,13 @@ data.subscribe(() => {
   edit((sessions, of) => withLive(sessions, terminal.filter(({ projectId }) => of === EVERYWHERE || projectId === of)));
 });
 
+/** Which of them are here has changed for many at once. Only what somebody has looked at is asked for again. */
+export function askAgain() {
+  for (const of of [EVERYWHERE, ...data.get().projects.map(({ id }) => id)]) {
+    if (shelves.get(of).value) void shelves.load(of, true);
+  }
+}
+
 /** Everything that the programs have kept, of one project or from everywhere. */
 export function useSessions(projectId: string | undefined) {
   const of = projectId ?? EVERYWHERE;
@@ -50,6 +57,8 @@ export function useSessions(projectId: string | undefined) {
   );
   return {
     sessions,
+    /** What could be added at once. Known with the first answer, and the same in all of them. */
+    offer: value?.offer,
     problems: value?.problems ?? [],
     isWhole: value !== undefined,
     isLoading,

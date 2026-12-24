@@ -83,6 +83,13 @@ describe("stored events", () => {
     expect(back.cursor).toBe(2);
     expect(back.history).toEqual({});
   });
+
+  it("reads the chats anew when more has come meanwhile than the Mac tells one by one", () => {
+    const before = run(opened, snapshot(3), { type: "event", event: event(4) });
+    const back = run(before, { type: "snapshot", state, live: [], lastSeq: 90_000, anew: true });
+    expect(back.cursor).toBe(90_000);
+    expect(back.history).toEqual({});
+  });
 });
 
 describe("a message on its way", () => {

@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { Keys } from "@/components/ui/tooltip";
 import { useWords } from "@/lib/address";
-import { headsOf, newestFirst, placeOf } from "@/lib/chats";
+import { headsOf, newestFirst, placeName, placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { isMac, showCombo } from "@/lib/keys";
@@ -301,7 +301,7 @@ function ChatFound({ item, words, now }: { item: Item; words: string; now: numbe
   const projects = useData((data) => data.projects);
   if (item.kind !== "chat") return null;
   const { chat } = item;
-  const project = projects.find(({ id }) => id === chat.projectId)?.name;
+  const project = placeName(chat, projects);
   return (
     <>
       <ChatMark chat={chat} />

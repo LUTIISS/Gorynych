@@ -308,7 +308,10 @@ export class MockCore {
     return event;
   }
 
-  addChat({ members, ...facts }: Pick<Chat, "projectId" | "title" | "createdAt" | "updatedAt" | "folder"> & { members: NewMember[] }): Chat {
+  addChat({
+    members,
+    ...facts
+  }: Pick<Chat, "projectId" | "title" | "createdAt" | "updatedAt" | "folder"> & Partial<Pick<Chat, "archived" | "place">> & { members: NewMember[] }): Chat {
     const chat: Chat = { id: randomUUID(), rev: this.next(), archived: false, unread: false, members: [], ...facts };
     chat.members = members.map((member) => this.newMember(chat.id, member));
     this.state.chats.push(chat);

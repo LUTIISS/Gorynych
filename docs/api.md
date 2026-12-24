@@ -84,7 +84,8 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 `GET /api/stream?after=SEQ` is Server-Sent Events. Each `data:` is one `Push`. The first is always `snapshot`: the
 whole `State`, the answers being written right now, and `lastSeq`. With `after`, every stored event with a greater
 `seq` follows, then live ones. Stored events have the SSE `id` equal to `seq`, so nothing is lost or doubled after
-a break: merge by `seq`.
+a break: merge by `seq`. When more than ten thousand were missed, as after adding everything from a terminal, none of them
+follows and the `snapshot` has `anew: true`: the page forgets the events it holds and reads the open chat again.
 
 `live` is a piece of the answer being written. `at` is its place in the text of that `block`, counted in UTF-16
 units (JavaScript string length). A piece that starts before the end of what the page has is cut to the new part;
@@ -255,7 +256,7 @@ said once; in a chat that is archived or in the trash a repeat switches itself o
 What the person has begun with `claude`, `codex` or `agy` in a terminal, or in another app of these programs, can be opened
 here and goes on here.
 
-`GET /api/sessions?project=ID` is `{ sessions: Session[], problems: { provider, accountId, problem }[] }`, the newest first, up to
+`GET /api/sessions?project=ID` is `{ sessions: Session[], problems: { provider, accountId, problem }[], offer }`, the newest first, up to
 100 of each subscription, without `project` from everywhere. It takes some seconds the first time: Codex and Antigravity are
 asked.
 A `Session` is `{ provider, accountId, id, title, folder, projectId?, at, live?, chatId? }`:
@@ -281,13 +282,43 @@ Two never write into one conversation. What is live in a terminal is left to it,
 and beside them a copy goes on. Otherwise it is the same conversation in both places, so the person can go back to the terminal
 with it.
 
-What is said with Claude Code in a terminal afterwards comes into the chat as well, as events with their old times: at once
-while a page is open, and otherwise when somebody opens the chat or writes there. A `note`, "Continued in the terminal", stands before
-it when something was said here in between. A copy is made only with the first message here, so until then its chat shows what
-goes on in the terminal, answer by answer.
+What is said in a terminal afterwards comes into the chat as well, as events with their old times. With Claude Code at once while a
+page is open, and otherwise when somebody opens the chat or goes on in it. Codex and Antigravity are asked at those two moments,
+and only when the file of the conversation has changed since. A `note`, "Continued in the terminal", stands before it when
+something was said here in between. Antigravity does not tell who has said what: when our own last words are not found in what
+it tells, a `note` says that the conversation went on and cannot be shown. A copy is made only with the first message here, so
+until then its chat shows what goes on in the terminal, answer by answer.
+
+Codex lets only one write, and holds on to a conversation for about a minute after its terminal was closed. Until then a copy goes on
+here as well, and a `note` says so.
 
 `GET /api/members/:id/terminal` is `{ command? }`: how to go on with the conversation of this member in a terminal. Missing while
-it has none.
+it has none. The program that waits with the conversation here lets go of it. An error with words for the person when the member is
+just answering, and when Claude Code has erased the conversation on its side, which it does after a month by itself: here it goes on
+from what the chat has, and a `note` says so.
+
+**All at once.** `offer` in the answer above is what there is to add, whatever part of it is in the list: `{ total, month, since?, here,
+places: { folder, projectId?, total }[] }`. `month` are those that were touched in the last month, `since` is the oldest one, `here` are those
+that are chats already.
+
+`POST /api/sessions/bring` with `{ month?, folder?, mode? }` begins to add them and answers at once with `Bringing`: `{ id, stage: "looking" |
+"working" | "done" | "stopped", wish: { month?, folder? }, total, added, archived, failed, problem?, at, seen }`. `folder` is one of
+`places`. How far it is stands in `State.bringing` and comes as `{ type: "bringing", bringing? }`. In the terminal nothing changes:
+
+- Each one becomes a chat with its old times and everything that was said, however long, and the same subscription goes on with it.
+  Nothing is unread, and nobody hears a notice.
+- What was touched in the last two weeks lies among the chats, everything else in the archive, also when the folder is gone. A folder
+  becomes a project only with one of the first kind, or when one of the others is taken out of the archive. `Chat.place` is the folder
+  of a chat whose project is not in the list.
+- What is here already is not added again, and neither is what was thrown away here.
+
+`DELETE /api/sessions/bring` stops it. The same wish again goes on from there, also after the app was closed in the middle. `POST
+/api/sessions/bring/undo` is `{ gone, kept }`: the last batch goes to the trash for the usual 30 days, with the projects that came along,
+and `kept` are the chats in which something was said since. `POST /api/sessions/bring/seen` marks how it has ended as read, and it can still be
+taken back.
+
+With the setting `bringNew`, the moment since when, new conversations come by themselves once nobody has said anything in them for ten
+minutes: those of Claude Code within ten minutes more, the others within the hour. What was said in a terminal in one that is a chat already comes with them.
 
 ## The library of skills
 

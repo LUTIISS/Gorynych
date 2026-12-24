@@ -12,6 +12,7 @@ import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { OverviewDrawer } from "@/overview/panel";
 import { PaperSheet } from "@/papers/sheet";
 import { SearchDialog } from "@/search/search-dialog";
+import { BringDialog } from "@/sessions/bring/bring-dialog";
 import { SessionQuestion } from "@/sessions/question";
 import { CommandDialog } from "@/sessions/to-terminal";
 import { isCovered, useShortcut } from "@/state/shortcuts";
@@ -63,6 +64,7 @@ export function Overlays() {
         onClose={close}
       />
       <SessionQuestion open={is("session")} subject={session} onClose={close} />
+      <BringDialog open={is("bring")} onClose={close} />
       <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
       <OverviewDrawer />
       <PaperSheet />

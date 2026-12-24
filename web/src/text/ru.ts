@@ -428,12 +428,79 @@ const text = {
     /** From a chat back into the terminal. */
     back: "Продолжить в терминале",
     backOf: (name: string) => `Продолжить в терминале: ${name}`,
-    copied: "Команда скопирована. Вставь её в терминал.",
+    /** What will happen, over the command. */
+    backText: "Вставь команду в терминал на Mac: разговор пойдёт там с того же места, а сказанное там появится и в этом чате.",
+    backOfMany: (name: string) =>
+      `Вставь команду в терминал на Mac: там с того же места продолжит ${name}, а сказанное появится и в этом чате.`,
+    beside: "Если написать сюда, пока терминал открыт, здесь пойдёт копия.",
+    copied: "Команда уже скопирована.",
+    asked: "Спрашиваю команду",
     nothingYet: (name: string) => `${name} здесь ещё не отвечал, продолжать в терминале нечего.`,
-    /** Over the command, when it did not get to the clipboard by itself. */
-    typeThis: "Вставь эту команду в терминал.",
     copy: "Скопировать команду",
-    noCommand: (problem: string) => `Команда не пришла. ${problem}`,
+  },
+
+  /** Everything from the terminal at once. */
+  bringing: {
+    all: "Добавить все",
+    count: (n: number) => `${n} ${plural(n, "разговор", "разговора", "разговоров")}`,
+    /** Over the list: what is in the terminal and not here. */
+    notHere: (n: number) => `Ещё не добавлено: ${n}`,
+    /** From how many folders, and since when. */
+    about: (folders: number, since: string | undefined) =>
+      [`${folders} ${plural(folders, "папка", "папки", "папок")}`, since && `самый старый от ${since}`].filter(Boolean).join(", "),
+
+    title: "Добавить из терминала",
+    lead: "Каждый разговор станет чатом с теми же словами и датами. В терминале всё останется как есть.",
+    which: "Какие добавить",
+    everything: "Все",
+    month: "За последний месяц",
+    place: "Один проект",
+    choosePlace: "Какой проект",
+    where: "Свежие, до двух недель, встанут среди чатов. Остальные лягут в архив, поиск их найдёт.",
+    keeps: "Claude Code стирает свои разговоры через месяц. Здесь они останутся.",
+    byThemselves: "Новые добавлять автоматически",
+    byThemselvesText: "Разговор придёт сюда, когда в нём помолчат десять минут.",
+    add: (n: number) => `Добавить ${n}`,
+    nothing: "Добавлять нечего",
+    nothingText: "Всё, что есть в терминале, уже здесь.",
+    nothingThere: "Разговоров в claude, codex и agy на этом Mac пока нет.",
+
+    /** While it goes on. */
+    looking: "Смотрю, что есть в терминале",
+    working: (added: number, total: number) => `Добавлено ${added} из ${total}`,
+    meanwhile: "Можно заниматься другим, это идёт само.",
+    stop: "Остановить",
+    stopping: "Останавливаю",
+    /** In the sidebar. */
+    short: (added: number, total: number) => `Из терминала: ${added} из ${total}`,
+
+    /** After it. */
+    done: (n: number) => `${plural(n, "Добавлен", "Добавлено", "Добавлено")} ${n} ${plural(n, "разговор", "разговора", "разговоров")}`,
+    shortDone: (n: number) => `Из терминала ${plural(n, "добавлен", "добавлено", "добавлено")} ${n}`,
+    lies: (chats: number, archived: number) =>
+      archived === 0 ? "Все стоят среди чатов." : chats === 0 ? "Все лежат в архиве." : `Среди чатов ${chats}, в архиве ${archived}.`,
+    noneLeft: "Нового в терминале не нашлось, всё уже здесь.",
+    stopped: (added: number, total: number) => `Остановлено: ${added} из ${total}`,
+    failed: (n: number, problem: string | undefined) =>
+      `${n} ${plural(n, "не добавился", "не добавились", "не добавились")}.${problem ? ` Последний: ${problem}` : ""}`,
+    goOn: "Продолжить",
+    again: "Попробовать ещё раз",
+    undo: "Вернуть как было",
+    undoTitle: "Вернуть как было?",
+    undoText: (n: number) =>
+      `${plural(n, "Добавленный чат уйдёт", "Добавленные чаты уйдут", "Добавленные чаты уйдут")} в корзину, там ${plural(n, "он пролежит", "они пролежат", "они пролежат")} 30 дней. Чаты, где уже появилось новое, останутся. В терминале ничего не изменится.`,
+    undoAction: "Убрать в корзину",
+    undone: (gone: number, kept: number) =>
+      `В корзине ${gone} ${plural(gone, "чат", "чата", "чатов")}${kept > 0 ? `, ${kept} ${plural(kept, "остался: там есть новое", "остались: там есть новое", "остались: там есть новое")}` : ""}`,
+    understood: "Понятно",
+    problem: (problem: string) => `Не получилось. ${problem}`,
+
+    /** For somebody who has just come and has worked in a terminal before. */
+    welcome: (n: number) => `В терминале уже есть ${n} ${plural(n, "разговор", "разговора", "разговоров")}`,
+    welcomeText: "Их можно добавить сюда разом: каждый станет чатом с теми же словами и датами. В терминале всё останется как есть.",
+    choose: "Выбрать",
+    later: "Не сейчас",
+    laterText: "Это всегда можно сделать на странице «Из терминала»",
   },
 
   /** Every skill with every version of it. */
@@ -969,6 +1036,7 @@ const text = {
     takeBack: (name: string) => `Убрать: ${name}`,
     typed: (words: string) => `«${words}»`,
     showAll: (n: number) => `Показать все ${n}`,
+    showMore: (n: number) => `Показать ещё ${n}`,
     showLess: "Свернуть",
     showAllOf: (n: number, project: string) => `Показать все ${n}, проект ${project}`,
     showLessOf: (project: string) => `Свернуть, проект ${project}`,
