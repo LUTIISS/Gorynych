@@ -281,7 +281,8 @@ fn is_ours(url: &str, origin: &str) -> bool {
 
 /// Nothing else that a page names is written to the disk.
 fn is_a_file_of_ours(url: &str, origin: &str) -> bool {
-    is_ours(url, origin) && url[origin.len()..].starts_with("/api/files/")
+    is_ours(url, origin)
+        && ["/api/files/", "/api/library/backup"].iter().any(|path| url[origin.len()..].starts_with(path))
 }
 
 /// A link may come from an agent. Only what a browser is for is handed on, never a file or a program.
@@ -351,6 +352,7 @@ mod tests {
             assert!(!is_ours(url, origin), "{url}");
         }
         assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/files/1", origin));
+        assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/library/backup", origin));
         for url in ["http://127.0.0.1:8800/api/state", "http://127.0.0.1:8800/files", "https://example.com/api/files/1"]
         {
             assert!(!is_a_file_of_ours(url, origin), "{url}");

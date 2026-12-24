@@ -202,8 +202,9 @@ said once; in a chat that is archived or in the trash a repeat switches itself o
 What the person has begun with `claude`, `codex` or `agy` in a terminal, or in another app of these programs, can be opened
 here and goes on here.
 
-`GET /api/sessions?project=ID` is `{ sessions: Session[], problems: { provider, problem }[] }`, the newest first, up to 100 of
-each subscription, without `project` from everywhere. It takes some seconds the first time: Codex and Antigravity are asked.
+`GET /api/sessions?project=ID` is `{ sessions: Session[], problems: { provider, accountId, problem }[] }`, the newest first, up to
+100 of each subscription, without `project` from everywhere. It takes some seconds the first time: Codex and Antigravity are
+asked.
 A `Session` is `{ provider, accountId, id, title, folder, projectId?, at, live?, chatId? }`:
 
 - `projectId`: the project that its folder belongs to, also as a working copy. Missing when there is none yet.
@@ -213,15 +214,19 @@ A `Session` is `{ provider, accountId, id, title, folder, projectId?, at, live?,
 `State.terminal` is `Session[]` with those that are live, and every change comes as `{ type: "terminal", sessions }` while a page is
 open. What Fugue itself has begun is in neither list.
 
-`POST /api/sessions/open` with `{ provider, accountId, id, members?: NewMember[] }` is the `Chat`. Everything that was said is in it with
-its old times, a very long one from its last two thousand events on. The folder of the conversation becomes a project if it
-belongs to none. Without `members` the same subscription goes on; otherwise those that are named, and:
+`POST /api/sessions/open` with `{ provider, accountId, id, members?: NewMember[], mode?, key? }` is the `Chat`. Everything that was
+said is in it with its old times, a very long one from its last two thousand events on. The folder of the conversation becomes
+a project if it belongs to none. Without `members` the same subscription goes on, in this `mode`, and a conversation that has a
+`chatId` is not opened a second time: the answer is that chat. With `members` there is always a new chat, one for each `key`.
+Those that are named go on like this:
 
-- one of the same program goes on with its whole memory, also on another subscription, which gets a copy of it;
-- the others are told in words what was said, as everybody new in a chat is.
+- the same subscription, and another one of Claude Code, with the whole memory;
+- the others are told in words what was said, as everybody new in a chat is. Another subscription of Codex too: it does not know
+  the conversations of the first one.
 
-A conversation that is live is not touched: the terminal keeps its own, and here a copy goes on. One that is not live is
-the same conversation in both places, so the person can go back to the terminal with it.
+Two never write into one conversation. What is live in a terminal is left to it, what goes on in a chat is left to that chat,
+and beside them a copy goes on. Otherwise it is the same conversation in both places, so the person can go back to the terminal
+with it.
 
 `GET /api/members/:id/terminal` is `{ command? }`: how to go on with the conversation of this member in a terminal. Missing while
 it has none.
@@ -231,28 +236,32 @@ it has none.
 Every skill of the person and of the projects, and every version it has had. The core keeps the versions by itself, whoever
 changes a skill: the person here, an agent, an editor. It looks when a page asks and every few minutes.
 
-`GET /api/library` is `{ skills: Kept[], keptSince }`. A `Kept` is `{ id, name, description, projectId?, places, apart, changedAt, versions, files,
-gone? }`:
+`GET /api/library` is `{ skills: Kept[], keptSince? }`. A `Kept` is `{ id, name, description, projectId?, places, apart, changedAt, versions,
+files, command?, gone? }`; the `id` says nothing and may have any letters:
 
 - `places` are `{ path, programs: Provider[], same }`, the first one is the main one. The same skill often lies in several folders,
   one for each program. `same`: its files are those of the main one. `apart` is true when some are not.
+- `command`: a skill in one file, as the commands of Claude Code are. It has no other files, and only its own program reads it.
 - `gone`: it was deleted, here or elsewhere. Its versions are still there, and it can be brought back.
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /api/library/:id` | | `{ skill: Kept, text, files: { path, size }[], version, versions: Version[] }`; `text` is `SKILL.md`, `version` the newest one |
+| `GET /api/library/:id?place=PATH` | | `{ skill: Kept, text, files: { path, size }[], version, versions: Version[] }`; `text` is `SKILL.md`, `version` the newest one. `place` is one of its places when they are apart, otherwise it is the main one |
 | `GET /api/library/:id/versions/:version` | | `{ version: Version, text, changes }`; `changes` is the difference to the one before, as `git diff` shows it |
 | `POST /api/library` | `{ name, description, text?, programs }` | the skill, new, in the folders of these programs |
 | `PUT /api/library/:id` | `{ text, was, note?, place? }` | the skill; `was` is the `version` that the page has shown. If the skill has changed since, the answer is `409 {"code":"changed"}` and nothing is written. Written to all places that are the same, or to the one named |
 | `POST /api/library/:id/restore` | `{ version }` | the skill, with all files as they were. What was there becomes a version as well |
 | `POST /api/library/:id/join` | `{ place }` | the skill; all places get the files of this one |
-| `PUT /api/library/:id/programs` | `{ programs }` | the skill; it is put into the folders of these programs and taken out of the others |
-| `DELETE /api/library/:id` | | `{}`; taken out of all places, the versions stay |
+| `PUT /api/library/:id/programs` | `{ programs }` | the skill; it is put into the folders of these programs and taken out of the others. Refused in words for one of a project, for a command, while its places are apart, and where two programs read one folder |
+| `DELETE /api/library/:id` | | `{}`; taken out of all places, the versions stay. Refused when there is something in its folder that is not kept, a large file or a git repository |
 | `GET /api/library/backup` | | a zip with all skills as they are and their history |
 
-A `Version` is `{ id, at, by, note?, added, removed }`, the newest first; `by` is `"you"` (here), `"outside"` (an agent, an editor, a
-terminal), `"restore"` or `"first"` (how it was when the library has begun). `added` and `removed` count lines. `Push`:
-`{ type: "library" }` says that something has changed: ask again.
+A `Version` is `{ id, at, by, note?, place?, added, removed }`, the newest first; `by` is `"you"` (here), `"outside"` (an agent, an
+editor, a terminal), `"restore"` (then `note` is the `at` of the version that has come back) or `"first"` (how it was when the
+library saw it for the first time). `place` is there when it is the version of a copy that has gone its own way, and not of the
+main place. `added` and `removed` count lines. `Push`: `{ type: "library" }` says that something has changed: ask again.
+
+Files over 2 MB and what was only built (`node_modules`, `.venv`) are not kept, and no change here touches them.
 
 What a plugin or a program brings with it is not in the library: it is not the person's, and an update would write over it.
 

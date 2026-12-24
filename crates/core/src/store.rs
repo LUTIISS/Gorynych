@@ -711,6 +711,12 @@ impl Store {
         Ok(())
     }
 
+    /// Somebody goes on in this very conversation.
+    pub fn is_used(&self, session: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM member WHERE session = ? AND gone = 0)";
+        Ok(self.db.query_row(sql, [session], |row| row.get(0))?)
+    }
+
     /// Every conversation that somebody here goes on with.
     pub fn sessions(&self) -> Result<HashSet<String>> {
         Ok(self

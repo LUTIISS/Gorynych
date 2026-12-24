@@ -23,6 +23,8 @@ use crate::{antigravity, codex, risk, tools};
 
 /// Of each subscription.
 const MOST: usize = 100;
+/// The programs tell their lists a hundred at a time.
+const PAGES: usize = 20;
 /// Of a very long one the last part is kept. The agent remembers the rest by itself.
 const MOST_SAID: usize = 2000;
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -57,8 +59,10 @@ pub enum Live {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Silent {
     pub provider: Provider,
+    pub account_id: String,
     pub problem: String,
 }
 
@@ -78,6 +82,10 @@ pub struct OpenSession {
     /// Who goes on. Nobody named: the subscription that it was begun with.
     #[serde(default)]
     pub members: Vec<NewMember>,
+    /// The mode of the one who goes on when nobody is named.
+    pub mode: Option<Mode>,
+    /// The same for the same press, however often the page repeats the request.
+    pub key: Option<String>,
 }
 
 /// A conversation as it was read.
@@ -136,8 +144,12 @@ fn files_of_claude(root: &Path) -> Vec<(SystemTime, PathBuf)> {
     files
 }
 
-fn of_claude(root: &Path, account: &str, heads: &Heads) -> Vec<Session> {
+/// `only_live`: nothing but what is open in a terminal, without a look at all the others.
+fn of_claude(root: &Path, account: &str, heads: &Heads, only_live: bool) -> Vec<Session> {
     let live = live_of_claude(root);
+    if only_live && live.is_empty() {
+        return Vec::new();
+    }
     let known = |path: &Path, changed: SystemTime| {
         let kept = heads.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(path).cloned();
         if let Some((when, head)) = kept.filter(|(when, _)| *when == changed) {
@@ -150,6 +162,9 @@ fn of_claude(root: &Path, account: &str, heads: &Heads) -> Vec<Session> {
     let files = files_of_claude(root).into_iter();
     let read = files.filter_map(|(changed, path)| {
         let id = path.file_stem()?.to_str()?.to_owned();
+        if only_live && !live.contains_key(&id) {
+            return None;
+        }
         let (_, head) = known(&path, changed)?;
         // One that was opened and left without a word has nothing to go on with.
         let is_ours_to_show = !head.is_script && !head.title.is_empty() && !head.folder.is_empty();
@@ -165,7 +180,7 @@ fn of_claude(root: &Path, account: &str, heads: &Heads) -> Vec<Session> {
             chat_id: None,
         })
     });
-    read.take(MOST).collect()
+    read.collect()
 }
 
 /// A program that is asked one thing after another, as `codex app-server` and `agy acp` want it.
@@ -217,6 +232,34 @@ impl Dialogue {
         Ok((answer["result"].take(), told))
     }
 
+    /// Every conversation that the program knows, the newest first.
+    async fn list(&mut self, account: &AccountRef) -> Result<Vec<Session>> {
+        let id = account.id();
+        let (method, usual) = match account.provider {
+            Provider::Codex => ("thread/list", json!({ "limit": 100, "sortKey": "updated_at" })),
+            _ => ("session/list", json!({})),
+        };
+        let mut found = Vec::new();
+        let mut cursor = Value::Null;
+        for _ in 0..PAGES {
+            let mut params = usual.clone();
+            if cursor.is_string() {
+                params["cursor"] = cursor;
+            }
+            let (mut said, _) = self.ask(method, params).await?;
+            found.extend(match account.provider {
+                Provider::Codex => of_codex(&said["data"], &id),
+                _ => of_antigravity(&said["sessions"], &id),
+            });
+            cursor = said["nextCursor"].take();
+            if !cursor.is_string() {
+                break;
+            }
+        }
+        found.sort_by(|a, b| b.at.cmp(&a.at));
+        Ok(found)
+    }
+
     async fn close(self) {
         self.program.close(Duration::from_secs(5)).await;
     }
@@ -224,7 +267,7 @@ impl Dialogue {
 
 fn of_codex(listed: &Value, account: &str) -> Vec<Session> {
     let text = |thread: &Value, key: &str| thread[key].as_str().unwrap_or_default().trim().to_owned();
-    let threads = listed["data"].as_array().into_iter().flatten();
+    let threads = listed.as_array().into_iter().flatten();
     let threads = threads.filter_map(|thread| {
         let title =
             Some(text(thread, "name")).filter(|name| !name.is_empty()).unwrap_or_else(|| text(thread, "preview"));
@@ -244,7 +287,7 @@ fn of_codex(listed: &Value, account: &str) -> Vec<Session> {
 }
 
 fn of_antigravity(listed: &Value, account: &str) -> Vec<Session> {
-    let sessions = listed["sessions"].as_array().into_iter().flatten();
+    let sessions = listed.as_array().into_iter().flatten();
     let sessions = sessions.filter_map(|session| {
         let text = |key: &str| session[key].as_str().unwrap_or_default().trim().to_owned();
         Some(Session {
@@ -259,10 +302,7 @@ fn of_antigravity(listed: &Value, account: &str) -> Vec<Session> {
             chat_id: None,
         })
     });
-    let mut sessions: Vec<Session> = sessions.filter(|session| !session.title.is_empty()).collect();
-    sessions.sort_by(|a, b| b.at.cmp(&a.at));
-    sessions.truncate(MOST);
-    sessions
+    sessions.filter(|session| !session.title.is_empty()).collect()
 }
 
 /// The turns of `thread/read`.
@@ -369,27 +409,36 @@ impl Core {
         let accounts = self.accounts().list().into_iter();
         let asked = accounts.map(|account| {
             let core = self.clone();
-            tokio::spawn(async move { (account.provider, core.sessions_of(&account).await) })
+            tokio::spawn(async move { (core.sessions_of(&account).await, account) })
         });
         let (mut sessions, mut problems) = (Vec::new(), Vec::new());
         for one in asked.collect::<Vec<_>>() {
             match one.await? {
-                (_, Ok(found)) => sessions.extend(found),
-                (provider, Err(problem)) => problems.push(Silent { provider, problem: format!("{problem:#}") }),
+                (Ok(found), _) => sessions.extend(found),
+                (Err(problem), account) => problems.push(Silent {
+                    provider: account.provider,
+                    account_id: account.id(),
+                    problem: format!("{problem:#}"),
+                }),
             }
         }
-        let sessions = self.with_places(sessions)?;
-        let is_wanted = |session: &Session| project.is_none_or(|wanted| session.project_id.as_deref() == Some(wanted));
-        let mut sessions: Vec<Session> = sessions.into_iter().filter(is_wanted).collect();
+        let mut sessions = self.with_places(sessions)?;
         sessions.sort_by(|a, b| b.at.cmp(&a.at));
+        // Only now the list is cut: otherwise what is wanted would be lost behind everything else.
+        let mut shown: HashMap<String, usize> = HashMap::new();
+        sessions.retain(|session| {
+            let is_wanted = project.is_none_or(|wanted| session.project_id.as_deref() == Some(wanted));
+            let of_this = shown.entry(session.account_id.clone()).or_default();
+            *of_this += usize::from(is_wanted);
+            is_wanted && *of_this <= MOST
+        });
         Ok(Sessions { sessions, problems })
     }
 
     async fn sessions_of(self: &Arc<Self>, account: &AccountRef) -> Result<Vec<Session>> {
-        let id = account.id();
         if account.provider == Provider::Claude {
-            let (core, root) = (self.clone(), self.root_of_claude(account));
-            return Ok(tokio::task::spawn_blocking(move || of_claude(&root, &id, core.heads())).await?);
+            let (core, root, id) = (self.clone(), self.root_of_claude(account), account.id());
+            return Ok(tokio::task::spawn_blocking(move || of_claude(&root, &id, core.heads(), false)).await?);
         }
         // Whoever is not there has nothing to tell, and that is no problem.
         if crate::program::find(account.provider.program()).is_none() {
@@ -402,13 +451,7 @@ impl Core {
         }
         let _at_work = self.at_work();
         let mut talk = Dialogue::open(self, account).await?;
-        let listed = match account.provider {
-            Provider::Codex => {
-                let wanted = json!({ "limit": MOST, "sortKey": "updated_at" });
-                talk.ask("thread/list", wanted).await.map(|(listed, _)| of_codex(&listed, &id))
-            }
-            _ => talk.ask("session/list", json!({})).await.map(|(listed, _)| of_antigravity(&listed, &id)),
-        };
+        let listed = talk.list(account).await;
         talk.close().await;
         let listed = listed?;
         self.listed().insert(account.clone(), (Instant::now(), listed.clone()));
@@ -442,12 +485,7 @@ impl Core {
         let claudes = self.accounts().list().into_iter().filter(|account| account.provider == Provider::Claude);
         let mut found = Vec::new();
         for account in claudes {
-            let root = self.root_of_claude(&account);
-            // Without a running process there is no need to look at the files.
-            if !live_of_claude(&root).is_empty() {
-                found
-                    .extend(of_claude(&root, &account.id(), self.heads()).into_iter().filter(|one| one.live.is_some()));
-            }
+            found.extend(of_claude(&self.root_of_claude(&account), &account.id(), self.heads(), true));
         }
         self.with_places(found)
     }
@@ -457,7 +495,9 @@ impl Core {
         let core = Arc::downgrade(self);
         tokio::spawn(async move {
             loop {
-                tokio::time::sleep(WATCH_EVERY).await;
+                let Some(opened) = core.upgrade().map(|core| core.opened()) else { return };
+                // At once for the first page: what it was told may be hours old.
+                let _ = tokio::time::timeout(WATCH_EVERY, opened.notified()).await;
                 let Some(core) = core.upgrade() else { return };
                 if !core.somebody_looks() {
                     continue;
@@ -484,13 +524,13 @@ impl Core {
                 let asked = talk.ask("thread/read", json!({ "threadId": id, "includeTurns": true })).await;
                 asked.map(|(mut answer, _)| {
                     let thread = answer["thread"].take();
-                    let known = of_codex(&json!({ "data": [thread] }), "").pop();
+                    let known = of_codex(&json!([thread]), "").pop();
                     let (title, folder, at) =
                         known.map(|known| (known.title, known.folder, known.at)).unwrap_or_default();
                     Story { title, folder, at, said: story_of_codex(&thread) }
                 })
             }
-            _ => story_from_antigravity(&mut talk, id).await,
+            _ => story_from_antigravity(&mut talk, account, id).await,
         };
         talk.close().await;
         story
@@ -501,6 +541,15 @@ impl Core {
         let account = AccountRef::parse(&asked.account_id)?;
         if account.provider != asked.provider || !self.accounts().exists(&account) {
             bail!("Такой подписки больше нет");
+        }
+        // One at a time: of two presses the second one finds what the first one has opened.
+        let _one = self.opening.lock().await;
+        let key = asked.key.as_deref().filter(|key| (1..=200).contains(&key.len()));
+        if let Some(key) = key {
+            let inner = self.lock();
+            if let Some(chat) = inner.store.recall(key)? {
+                return inner.chat(&chat);
+            }
         }
         let origin = origin(asked.provider, &asked.id);
         let known = {
@@ -531,37 +580,41 @@ impl Core {
                 None => self.add_project(&story.folder)?,
             }
         };
-        let the_same = NewMember { account_id: account.id(), model: None, mode: Mode::Program, role: None };
+        let mode = asked.mode.unwrap_or(Mode::Program);
+        let the_same = NewMember { account_id: account.id(), model: None, mode, role: None };
         let members = if asked.members.is_empty() { vec![the_same] } else { asked.members.clone() };
-        // Several who go on with the same memory would write into one conversation.
-        let mut is_taken = is_live;
+        // Two who go on with the same memory would write into one conversation. The first may also be in another chat, or in
+        // the trash, from where it can come back.
+        let mut is_taken = is_live || self.lock().store.is_used(&asked.id)?;
         let mut with_memory = Vec::new();
         for member in &members {
             let its = AccountRef::parse(&member.account_id)?;
-            let session = (its.provider == account.provider).then(|| {
+            let mut session = None;
+            if its == account {
                 let is_copy = std::mem::replace(&mut is_taken, true);
-                if is_copy { format!("{COPY_OF}{}", asked.id) } else { asked.id.clone() }
-            });
-            if session.is_some() && its != account {
+                session = Some(if is_copy { format!("{COPY_OF}{}", asked.id) } else { asked.id.clone() });
+            } else if its.provider == Provider::Claude && account.provider == Provider::Claude {
                 self.hand_over(&account, &its, &asked.id, &story.folder)?;
+                // It may have been given to this one before, for another chat.
+                session = Some(format!("{COPY_OF}{}", asked.id));
             }
             with_memory.push(session);
         }
-        self.import(story, &project, &account, &members, with_memory, &origin)
+        let chat = self.import(story, &project, &account, &members, with_memory, &origin)?;
+        if let Some(key) = key {
+            self.lock().store.remember(key, &chat.id)?;
+        }
+        Ok(chat)
     }
 
-    /// Another subscription of the same program goes on with it. Only Claude Code has several, each with files of its own.
+    /// Another subscription of Claude Code goes on with it: each has files of its own. How Codex would find a conversation
+    /// that is not from its own folder is not known for certain, so there another one is told in words.
     fn hand_over(&self, from: &AccountRef, to: &AccountRef, id: &str, folder: &str) -> Result<()> {
-        if from.provider != Provider::Claude {
-            bail!("Этот разговор может продолжить только подписка, на которой он начат");
-        }
         let file = file_of_claude(&self.root_of_claude(from), id)?;
         let drawer = drawer_of_claude(&self.root_of_claude(to), folder);
         std::fs::create_dir_all(&drawer)?;
-        let there = drawer.join(format!("{id}.jsonl"));
-        if !there.exists() {
-            std::fs::copy(file, there).context("Разговор не скопировался")?;
-        }
+        // Always the newest: nobody there goes on in this file, only in copies of it.
+        std::fs::copy(file, drawer.join(format!("{id}.jsonl"))).context("Разговор не скопировался")?;
         Ok(())
     }
 
@@ -670,9 +723,8 @@ fn story_of_claude(root: &Path, id: &str) -> Result<Story> {
     Ok(Story { title: head.title, folder: head.folder, at, said })
 }
 
-async fn story_from_antigravity(talk: &mut Dialogue, id: &str) -> Result<Story> {
-    let (listed, _) = talk.ask("session/list", json!({})).await?;
-    let known = of_antigravity(&listed, "").into_iter().find(|session| session.id == id);
+async fn story_from_antigravity(talk: &mut Dialogue, account: &AccountRef, id: &str) -> Result<Story> {
+    let known = talk.list(account).await?.into_iter().find(|session| session.id == id);
     let Session { title, folder, at, .. } = known.context("Такого разговора больше нет")?;
     let (_, told) = talk.ask("session/load", json!({ "sessionId": id, "cwd": folder, "mcpServers": [] })).await?;
     let said = story_of_antigravity(&told, Path::new(&folder), &at);

@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use fugue_core::digest::{Change, Digest};
+use fugue_core::library::Changed;
 use fugue_core::model::{
     Answers, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, Project, Repeat, Role, Rule, Spent,
 };
@@ -28,6 +29,7 @@ use tokio::sync::oneshot;
 use crate::files;
 use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
+use crate::library;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -43,7 +45,11 @@ impl<E: Into<anyhow::Error>> From<E> for Refused {
 
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        refuse(StatusCode::UNPROCESSABLE_ENTITY, "refused", &format!("{:#}", self.0))
+        let problem = format!("{:#}", self.0);
+        if self.0.is::<Changed>() {
+            return refuse(StatusCode::CONFLICT, "changed", &problem);
+        }
+        refuse(StatusCode::UNPROCESSABLE_ENTITY, "refused", &problem)
     }
 }
 
@@ -119,6 +125,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/push", get(push).post(take_push).delete(drop_push))
         .route("/outside", get(outside).post(open_outside).delete(forget_outside))
         .merge(files::routes())
+        .merge(library::routes())
 }
 
 type Answer<T> = Result<Json<T>, Refused>;

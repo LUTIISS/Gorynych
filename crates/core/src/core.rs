@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
+use crate::library::Archive;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
 use crate::model::*;
@@ -99,6 +100,12 @@ pub struct Core {
     heard_tasks: Mutex<tasks::Heard>,
     heads: sessions::Heads,
     listed: sessions::Listed,
+    /// Held while a conversation from elsewhere is opened.
+    pub(crate) opening: tokio::sync::Mutex<()>,
+    /// The first page after a while without any.
+    opened: Arc<tokio::sync::Notify>,
+    /// Held while somebody works with the skills.
+    pub(crate) shelves: Mutex<Option<Archive>>,
     shelf: Mutex<notes::Shelf>,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
@@ -195,6 +202,9 @@ impl Core {
             heard_tasks: Mutex::default(),
             heads: Mutex::default(),
             listed: Mutex::default(),
+            opening: tokio::sync::Mutex::default(),
+            opened: Arc::default(),
+            shelves: Mutex::default(),
             shelf: Mutex::default(),
             making: Mutex::default(),
             home: paths.home.clone(),
@@ -315,8 +325,14 @@ impl Core {
 
     /// A page is open for as long as this is kept.
     pub fn page_opens(self: &Arc<Self>) -> Looking {
-        self.pages.fetch_add(1, Ordering::Relaxed);
+        if self.pages.fetch_add(1, Ordering::Relaxed) == 0 {
+            self.opened.notify_one();
+        }
         Looking(self.clone())
+    }
+
+    pub(crate) fn opened(&self) -> Arc<tokio::sync::Notify> {
+        self.opened.clone()
     }
 
     /// After a sudden end: what was being answered is marked as cut off, and messages that still wait get their turn.

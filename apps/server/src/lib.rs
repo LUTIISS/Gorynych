@@ -5,6 +5,7 @@ mod face;
 mod files;
 mod folders;
 mod guard;
+mod library;
 pub mod news;
 mod outside;
 mod page;
@@ -184,6 +185,7 @@ impl Service {
         let core = Core::open(paths)?;
         core.watch_accounts();
         core.watch_terminals();
+        core.watch_skills();
         core.keep_tidy();
         core.follow_the_clock();
         let server = Server::new(core, port, None);

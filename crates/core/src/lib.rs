@@ -14,6 +14,7 @@ mod codex;
 pub mod core;
 pub mod digest;
 mod files;
+pub mod library;
 mod login;
 mod member;
 pub mod model;

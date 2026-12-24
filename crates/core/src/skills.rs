@@ -111,12 +111,12 @@ fn read(file: &Path, from: Origin, is_of_claude: bool) -> Option<Skill> {
     })
 }
 
-fn is_a_name(name: &str) -> bool {
+pub(crate) fn is_a_name(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|letter| letter.is_alphanumeric() || "-_:.".contains(letter))
 }
 
 /// The lines `key: value` between the first two lines of dashes. A value may be in quotes or go on in the lines below.
-fn head(text: &str) -> HashMap<String, String> {
+pub(crate) fn head(text: &str) -> HashMap<String, String> {
     let mut found: HashMap<String, String> = HashMap::new();
     let mut lines = text.trim_start_matches('\u{feff}').lines();
     if lines.next().is_none_or(|line| line.trim() != "---") {

@@ -263,6 +263,11 @@ fn laid_down(home: &Path, name: &str, or: Value) -> Value {
     said.map_or(or, |said| serde_json::from_slice(&said).unwrap())
 }
 
+/// The second page of a list lies under the name of the first one and the cursor that leads to it.
+fn paged(name: &str, params: &Value) -> String {
+    params["cursor"].as_str().map_or(name.to_owned(), |cursor| format!("{name}-{cursor}"))
+}
+
 fn say(wire: &mut dyn Wire, text: &str) {
     for word in text.split_inclusive(' ') {
         wire.piece(word);
@@ -709,7 +714,7 @@ impl Codex {
                 self.take_rights(params);
                 reply(json!({"thread":{"id":self.thread}}));
             }
-            Some("thread/list") => reply(laid_down(&self.home, "thread-list", json!({"data":[]}))),
+            Some("thread/list") => reply(laid_down(&self.home, &paged("thread-list", params), json!({"data":[]}))),
             Some("thread/read") => reply(laid_down(&self.home, "thread-read", Value::Null)),
             // Everything that the first one knows, under a new name.
             Some("thread/fork") => {
@@ -894,7 +899,10 @@ impl Acp {
                 std::fs::write(self.memory(), "").unwrap();
                 reply(json!({"sessionId":self.session}));
             }
-            Some("session/list") => reply(laid_down(&self.home, "session-list", json!({"sessions":[]}))),
+            Some("session/list") => {
+                let name = paged("session-list", &message["params"]);
+                reply(laid_down(&self.home, &name, json!({"sessions":[]})));
+            }
             Some("session/load") => {
                 for update in laid_down(&self.home, "session-load", json!([])).as_array().unwrap() {
                     self.update(update.clone());

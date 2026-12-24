@@ -65,16 +65,24 @@ struct How {
 async fn show(State(server): Shared, Path(id): Path<String>, Query(how): Query<How>) -> Result<Response, Refused> {
     let kept = server.core.kept_file(&id, how.small)?;
     let bytes = tokio::fs::read(&kept.path).await?;
-    let way = if kept.media.is_some() { "inline" } else { "attachment" };
     let mut answer = Body::from(bytes).into_response();
     let headers = answer.headers_mut();
     let kind = HeaderValue::from_static(kept.media.unwrap_or("application/octet-stream"));
     headers.insert(header::CONTENT_TYPE, kind);
-    let name = format!("{way}; filename*=UTF-8''{}", encoded(&kept.name));
-    headers.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&name)?);
+    let way = if kept.media.is_some() { "inline" } else { "attachment" };
+    headers.insert(header::CONTENT_DISPOSITION, named(way, &kept.name)?);
     // It never changes, but a phone that is lost should not keep it for long.
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
     Ok(answer)
+}
+
+/// To be saved under this name.
+pub fn attached(name: &str) -> anyhow::Result<HeaderValue> {
+    named("attachment", name)
+}
+
+fn named(way: &str, name: &str) -> anyhow::Result<HeaderValue> {
+    Ok(HeaderValue::from_str(&format!("{way}; filename*=UTF-8''{}", encoded(name)))?)
 }
 
 fn encoded(name: &str) -> String {

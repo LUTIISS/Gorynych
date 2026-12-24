@@ -68,7 +68,7 @@ impl Desk {
 
 fn open(session: &Session, members: Vec<NewMember>) -> OpenSession {
     let Session { provider, account_id, id, .. } = session.clone();
-    OpenSession { provider, account_id, id, members }
+    OpenSession { provider, account_id, id, members, mode: None, key: None }
 }
 
 #[test(flavor = "multi_thread")]
@@ -148,6 +148,58 @@ async fn what_a_terminal_is_using_is_left_to_it_and_a_copy_goes_on_here() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn two_never_write_into_one_conversation_and_one_press_makes_one_chat() {
+    let mut desk = Desk::new().await;
+    let id = "77777777-7777-4777-8777-777777777777";
+    desk.talk(id, &desk.folder.clone(), &[("user", "Раз"), ("assistant", "Раз")], &[]);
+    let session = desk.listed().await.remove(0);
+    // Two presses at once, and the page repeats a third one whose answer it has lost.
+    let asked = OpenSession { mode: Some(Mode::Auto), ..open(&session, vec![]) };
+    let (one, two) = tokio::join!(desk.core.open_session(&asked), desk.core.open_session(&asked));
+    let first = one.unwrap();
+    assert_eq!((two.unwrap().id, first.members[0].mode), (first.id.clone(), Mode::Auto));
+
+    // Named, the same subscription goes on beside it, with a copy.
+    let named = OpenSession { key: Some("press".into()), ..open(&session, vec![member("claude/own")]) };
+    let second = desk.core.open_session(&named).await.unwrap();
+    assert_ne!(second.id, first.id);
+    assert_eq!(desk.core.open_session(&named).await.unwrap().id, second.id);
+    let ids = [&first, &second].map(|chat| chat.members[0].id.clone());
+    for (chat, id, flag) in [(&first, &ids[0], false), (&second, &ids[1], true)] {
+        desk.say(chat, "среда");
+        desk.turns(&[id]).await;
+        assert_eq!(desk.said(chat, id).pop().unwrap().contains("--fork-session"), flag);
+    }
+    let backs = ids.map(|id| desk.core.command_for_terminal(&id).unwrap().unwrap());
+    assert_ne!(backs[0], backs[1]);
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_belongs_to_a_project_is_found_behind_everything_else() {
+    let desk = Desk::new().await;
+    let elsewhere = desk.folder.with_file_name("Другое");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let wanted = "88888888-8888-4888-8888-888888888888";
+    desk.talk(wanted, &desk.folder, &[("user", "Давно"), ("assistant", "Да")], &[]);
+    let file = desk.claude().join(format!("projects/-some-folder/{wanted}.jsonl"));
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::open(&file).unwrap().set_modified(long_ago).unwrap();
+    for n in 0..101 {
+        desk.talk(
+            &format!("99999999-9999-4999-8999-{n:012}"),
+            &elsewhere,
+            &[("user", "Иначе"), ("assistant", "Да")],
+            &[],
+        );
+    }
+    let of = |sessions: &[Session]| sessions.iter().filter(|one| one.provider == Provider::Claude).count();
+    let all = desk.core.sessions(None).await.unwrap().sessions;
+    assert_eq!((of(&all), all.iter().any(|one| one.id == wanted)), (100, false));
+    let here = desk.core.sessions(Some(&desk.project)).await.unwrap().sessions;
+    assert_eq!(here.iter().map(|one| one.id.as_str()).collect::<Vec<_>>(), [wanted]);
+}
+
+#[test(flavor = "multi_thread")]
 async fn any_subscription_goes_on_with_it_by_its_memory_or_in_words() {
     let mut desk = Desk::new().await;
     let id = "55555555-5555-4555-8555-555555555555";
@@ -189,7 +241,10 @@ async fn codex_and_antigravity_tell_their_conversations_themselves() {
     let codex = stand_in_home("codex");
     let thread = json!({"id":"thread-old","sessionId":"thread-old","name":null,"preview":"Собери меню\nбыстро","cwd":folder,"createdAt":1_798_000_000,"updatedAt":1_798_000_300,
         "source":"cli","status":{"type":"notLoaded"},"modelProvider":"openai","ephemeral":false,"cliVersion":"0.178.0","turns":[]});
-    std::fs::write(codex.join("thread-list.json"), json!({"data":[thread],"nextCursor":null}).to_string()).unwrap();
+    // It tells them in pages.
+    std::fs::write(codex.join("thread-list.json"), json!({"data":[],"nextCursor":"more"}).to_string()).unwrap();
+    std::fs::write(codex.join("thread-list-more.json"), json!({"data":[thread],"nextCursor":null}).to_string())
+        .unwrap();
     let mut whole = thread.clone();
     whole["turns"] = json!([{"id":"t","status":"completed","startedAt":1_798_000_000,"completedAt":1_798_000_300,"items":[
         {"type":"userMessage","id":"1","content":[{"type":"text","text":"<environment_context>x</environment_context>"}]},
@@ -229,10 +284,22 @@ async fn codex_and_antigravity_tell_their_conversations_themselves() {
         desk.turns(&[&id]).await;
         assert_eq!(desk.said(&chat, &id).pop().unwrap(), times);
     }
+    // Another subscription of Codex does not know it, and is told in words.
+    let work = desk.core.create_account(Provider::Codex, "Работа").unwrap();
+    let told = desk
+        .core
+        .open_session(&OpenSession { members: vec![member(&work.id)], ..open(&listed[1], vec![]) })
+        .await
+        .unwrap();
+    let id = told.members[0].id.clone();
+    desk.say(&told, "что слышал");
+    desk.turns(&[&id]).await;
+    assert!(desk.said(&told, &id).pop().unwrap().contains("> Собрал."));
+    assert_eq!(told.former.len(), 1);
     // One that is not there any more, and a name that would lead somewhere else.
     for id in ["66666666-6666-4666-8666-666666666666", "../../secret"] {
-        let asked =
-            OpenSession { provider: Provider::Claude, account_id: "claude/own".into(), id: id.into(), members: vec![] };
+        let mut asked = open(&listed[0], vec![]);
+        (asked.provider, asked.account_id, asked.id) = (Provider::Claude, "claude/own".into(), id.into());
         assert!(desk.core.open_session(&asked).await.unwrap_err().to_string().contains("Такого разговора"));
     }
 }

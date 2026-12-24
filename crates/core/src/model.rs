@@ -466,6 +466,8 @@ pub enum Push {
         project_id: String,
         digest: crate::digest::Digest,
     },
+    /// A skill has a new version, or is gone.
+    Library {},
     /// All that are open in a terminal now.
     Terminal {
         sessions: Vec<crate::sessions::Session>,
