@@ -107,8 +107,8 @@ function Difference({ opened, here: owner, there: others, place }: DifferencePro
   if (!there || !hunks) return null;
   const words = text.library;
   const names = [...new Set([...opened.files, ...there.files].map(({ path }) => path))].filter((path) => path !== "SKILL.md");
-  const sizeIn = ({ files }: OpenedSkill, path: string) => files.find((file) => file.path === path)?.size;
-  const files = names.filter((path) => sizeIn(opened, path) !== sizeIn(there, path));
+  const fileIn = ({ files }: OpenedSkill, path: string) => files.find((file) => file.path === path);
+  const files = names.filter((path) => fileIn(opened, path)?.sum !== fileIn(there, path)?.sum);
   return (
     <div className="flex flex-col gap-3">
       {hunks.length > 0 ? (
@@ -122,14 +122,14 @@ function Difference({ opened, here: owner, there: others, place }: DifferencePro
       {files.length > 0 ? (
         <ul className="flex flex-col gap-1 text-small">
           {files.map((path) => {
-            const [here, elsewhere] = [sizeIn(opened, path), sizeIn(there, path)];
-            const state = here === undefined ? words.onlyThere : elsewhere === undefined ? words.onlyHere : words.otherSize;
+            const [here, elsewhere] = [fileIn(opened, path), fileIn(there, path)];
+            const state = here === undefined ? words.onlyThere : elsewhere === undefined ? words.onlyHere : words.other;
             return (
               <li key={path} className="flex min-w-0 gap-3">
                 <span className="min-w-0 font-mono wrap-anywhere">{path}</span>
                 <span className="shrink-0 text-muted-foreground">
                   {state}
-                  {here === undefined ? null : `, ${sizeText(here)}`}
+                  {here === undefined ? null : `, ${sizeText(here.size)}`}
                 </span>
               </li>
             );

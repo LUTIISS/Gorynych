@@ -1,6 +1,6 @@
 import { useEffect } from "react";
-import { openSkill, readLibrary, readVersion, saveSkill } from "@/api/calls";
-import type { Kept, Library, OldVersion, OpenedSkill } from "@/api/types";
+import { openSkill, readLibrary, readSkillFile, readVersion, saveSkill } from "@/api/calls";
+import type { Kept, KeptFile, Library, OldVersion, OpenedSkill, SkillPage } from "@/api/types";
 import { useWhileSeen } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { useData } from "@/state/data";
@@ -28,6 +28,13 @@ const opened = createShelves<OpenedSkill>((key) => {
 const versions = createShelves<OldVersion>((key) => {
   const { id, place: version } = partsOf(key);
   return readVersion(id, version!);
+}, Number.POSITIVE_INFINITY);
+
+/** The sum is a part of the key, so whatever else is in the file now is asked for anew. */
+type PageKey = [id: string, place: string | undefined, path: string, sum: string];
+const pages = createShelves<SkillPage>((key) => {
+  const [id, place, path] = JSON.parse(key) as PageKey;
+  return readSkillFile(id, path, place ?? undefined);
 }, Number.POSITIVE_INFINITY);
 
 /** Of a skill, and of one of its places when they are apart. No id and no path has a line break in it. */
@@ -69,6 +76,12 @@ export function useSkill(id: string, place?: string) {
 export const useVersion = (id: string, version: string) => {
   const key = keyOf(id, version);
   return { ...versions.useOne(key), again: () => void versions.load(key, true) };
+};
+
+/** What is in one of the other files. */
+export const useSkillFile = (id: string, place: string | undefined, { path, sum }: KeptFile) => {
+  const key = JSON.stringify([id, place, path, sum] satisfies PageKey);
+  return { ...pages.useOne(key), again: () => void pages.load(key, true) };
 };
 
 /** The answer to a change says how the skill is now, so nobody has to ask again. */

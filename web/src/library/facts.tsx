@@ -3,16 +3,20 @@ import { useId, useState } from "react";
 import { useLocation } from "wouter";
 import { giveSkill } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Kept, OpenedSkill, Provider } from "@/api/types";
+import type { Kept, KeptFile, OpenedSkill, Provider } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
+import { Failure, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { sizeText } from "@/lib/size";
+import { useSlow } from "@/lib/use-slow";
 import { callInChat } from "@/library/actions";
 import { programsOf } from "@/library/find";
-import { putOpened } from "@/library/shelf";
+import { putOpened, useSkillFile } from "@/library/shelf";
 import { useBeginChat } from "@/project/begin-chat";
 import { useData } from "@/state/data";
+import { CodeBlock } from "@/thread/code-block";
+import { Markdown } from "@/thread/markdown";
 import { providerNames, text } from "@/text";
 
 const programs = Object.keys(providerNames) as Provider[];
@@ -102,8 +106,8 @@ function Program({ program, on, onToggle, isBusy }: ProgramProps) {
   );
 }
 
-/** The other files of a skill. Only the text can be read here, but what lies beside it should be known. */
-export function Files({ files }: Pick<OpenedSkill, "files">) {
+/** The other files of a skill: examples, references, small programs. A press shows what is in one. */
+export function Files({ opened: { skill, files }, place }: { opened: OpenedSkill; place: string | undefined }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const others = files.filter(({ path }) => path !== "SKILL.md");
@@ -121,15 +125,68 @@ export function Files({ files }: Pick<OpenedSkill, "files">) {
         {text.library.files(others.length)}
       </button>
       {open ? (
-        <ul id={id} className="ms-2 flex flex-col gap-1.5 border-s ps-4 pb-2 text-small">
-          {others.map(({ path, size }) => (
-            <li key={path} className="flex min-w-0 gap-3">
-              <span className="min-w-0 font-mono wrap-anywhere">{path}</span>
-              <span className="shrink-0 text-muted-foreground tabular-nums">{sizeText(size)}</span>
-            </li>
+        <ul id={id} className="ms-2 border-s ps-2 pb-2">
+          {others.map((file) => (
+            <Beside key={file.path} of={skill.id} place={place} file={file} />
           ))}
         </ul>
       ) : null}
+    </div>
+  );
+}
+
+interface BesideProps {
+  of: string;
+  place: string | undefined;
+  file: KeptFile;
+}
+
+function Beside({ of, place, file }: BesideProps) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-8 w-full min-w-0 items-center gap-3 rounded-md px-2 text-start text-small transition-colors duration-150 hover:bg-hover pointer-coarse:min-h-control"
+      >
+        <span className="min-w-0 font-mono wrap-anywhere">{file.path}</span>
+        <span className="shrink-0 text-muted-foreground tabular-nums">{sizeText(file.size)}</span>
+      </button>
+      {open ? (
+        <div id={id} className="px-2 pt-1 pb-4">
+          <Inside of={of} place={place} file={file} />
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** Of a program its lines, of a text what it says. */
+function Inside({ of, place, file }: BesideProps) {
+  const { value, isLoading, problem, again } = useSkillFile(of, place, file);
+  const isSlow = useSlow(isLoading);
+  const words = text.library;
+  if (!value) {
+    if (problem !== undefined && !isLoading) return <Failure title={words.fileFailed} problem={problem} onRetry={again} />;
+    return isSlow ? <SkeletonRows count={2} className="h-16 rounded-lg" /> : null;
+  }
+  const end = /\.([^./]+)$/.exec(file.path)?.[1]?.toLowerCase();
+  return (
+    <div className="flex flex-col gap-2">
+      {value.text === undefined ? (
+        <p className="text-small text-muted-foreground">{words.fileBinary}</p>
+      ) : end === "md" ? (
+        <div className="rounded-lg border bg-card px-4 py-3.5">
+          <Markdown source={value.text} />
+        </div>
+      ) : (
+        <CodeBlock source={value.text.replace(/\n$/, "")} language={end} />
+      )}
+      {value.cut ? <p className="text-small text-muted-foreground">{words.fileCut}</p> : null}
     </div>
   );
 }

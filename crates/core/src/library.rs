@@ -28,6 +28,8 @@ const LONGEST_TEXT: usize = 400_000;
 /// A skill is words, and maybe small scripts and pictures. What is larger, or was only built from them, is not kept.
 const LARGEST_FILE: u64 = 2 * 1024 * 1024;
 const LARGEST_SKILL: usize = 16 * 1024 * 1024;
+/// So much of a file is shown at once. Nobody reads more of it on a page.
+const LONGEST_PAGE: usize = 256 * 1024;
 const MOST_FILES: usize = 1000;
 /// Some skills keep data in their folder, which changes all the time. So much of it is remembered.
 const LARGEST_HISTORY: i64 = 64 * 1024 * 1024;
@@ -103,6 +105,19 @@ pub enum By {
 pub struct KeptFile {
     pub path: String,
     pub size: usize,
+    /// The same for the same content.
+    pub sum: String,
+}
+
+/// One of the files of a skill, to be read.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Page {
+    /// Missing when it is no text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// There is more of it than this.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -986,6 +1001,20 @@ impl Core {
         self.at_the_shelves(|archive| opened(archive, &self.look_at_skills(archive, None)?, id, place))
     }
 
+    /// One of its files, the words of the skill or what lies beside them.
+    pub fn skill_page(&self, id: &str, path: &str, place: Option<&str>) -> Result<Page> {
+        self.at_the_shelves(|archive| {
+            let found = self.look_at_skills(archive, None)?;
+            archive.card(id)?;
+            let skill = found.iter().find(|skill| skill.id == id);
+            let (files, _) = files_of(archive, skill, &archive.versions(id)?, place)?;
+            let content = files.get(path).context("Такого файла у скилла уже нет")?;
+            let text = as_text(Some(content));
+            let shown = text.map(|text| &text[..text.floor_char_boundary(LONGEST_PAGE)]);
+            Ok(Page { text: shown.map(str::to_owned), cut: shown != text })
+        })
+    }
+
     pub fn old_skill(&self, id: &str, version: &str) -> Result<OldVersion> {
         self.at_the_shelves(|archive| {
             let (version, files) = of(archive, id, version)?;
@@ -1266,8 +1295,30 @@ fn opened(archive: &Archive, found: &[Found], id: &str, place: Option<&str>) -> 
     let card = archive.card(id)?;
     let skill = found.iter().find(|skill| skill.id == id);
     let versions = archive.versions(id)?;
+    let (files, newest) = files_of(archive, skill, &versions, place)?;
+    let file = |(path, content): (&String, &Content)| KeptFile {
+        path: path.clone(),
+        size: content.bytes.len(),
+        sum: sum_of(&content.bytes).iter().take(8).map(|byte| format!("{byte:02x}")).collect(),
+    };
+    Ok(Opened {
+        skill: archive.kept(&card, skill)?,
+        text: text_of(&files),
+        files: files.iter().map(file).collect(),
+        version: newest.map(|newest| newest.id.clone()).unwrap_or_default(),
+        versions,
+    })
+}
+
+/// What is in it, or was at the end, and the version that has it.
+fn files_of<'a>(
+    archive: &Archive,
+    skill: Option<&Found>,
+    versions: &'a [Version],
+    place: Option<&str>,
+) -> Result<(Files, Option<&'a Version>)> {
     let newest = |place: Option<&str>| versions.iter().find(|version| version.place.as_deref() == place);
-    let (files, newest) = match skill {
+    Ok(match skill {
         Some(skill) => {
             let spot = spot(skill, place)?;
             let apart = place.filter(|_| spot.files != skill.main().files);
@@ -1277,13 +1328,6 @@ fn opened(archive: &Archive, found: &[Found], id: &str, place: Option<&str>) -> 
             Some(last) => (archive.files(last.id.parse()?)?, Some(last)),
             None => (Files::new(), None),
         },
-    };
-    Ok(Opened {
-        skill: archive.kept(&card, skill)?,
-        text: text_of(&files),
-        files: files.iter().map(|(path, one)| KeptFile { path: path.clone(), size: one.bytes.len() }).collect(),
-        version: newest.map(|newest| newest.id.clone()).unwrap_or_default(),
-        versions,
     })
 }
 

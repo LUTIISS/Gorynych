@@ -331,6 +331,47 @@ test("a version shows what was changed in it, with the new words marked, and com
   await expect(page.getByRole("heading", { level: 1, name: "ux-copy" })).toBeVisible();
 });
 
+test("what lies beside the text of a skill can be read, and follows when somebody changes it", async ({ page, core }) => {
+  await page.goto(core.url + address(copy));
+  await button(page, "Ещё 2 файла").click();
+  const beside = (path: string) => main(page).getByRole("button", { name: new RegExp(`^${path}`) });
+  await beside("references/voice.md").click();
+  await expect(main(page).getByRole("heading", { name: "Голос" })).toBeVisible();
+  await expect(main(page).getByText("На ты, просто.")).toBeVisible();
+  await beside("logo.png").click();
+  await expect(main(page).getByText("Не текст, показать нечего.")).toBeVisible();
+  core.books.write(copy, { "references/voice.md": "# Голос\n\nНа вы и подробно.\n" });
+  await expect(main(page).getByText("На вы и подробно.")).toBeVisible();
+  await expect(main(page).getByText("На ты, просто.")).toHaveCount(0);
+  await beside("references/voice.md").click();
+  await expect(main(page).getByText("На вы и подробно.")).toHaveCount(0);
+
+  // Of a program one sees its lines, from the copy that is shown, and a long one is not poured onto the page.
+  await page.goto(core.url + address(critique));
+  await button(page, "Ещё 1 файл").click();
+  core.failures.push({ request: "/file", how: "refuse", problem: "Папка не читается" });
+  await beside("scripts/shots.sh").click();
+  await expect(main(page).getByRole("alert")).toContainText("Папка не читается");
+  await button(page, "Повторить").click();
+  await expect(main(page).getByRole("region", { name: "sh" })).toHaveText("#!/bin/sh");
+  await main(page).getByRole("radio", { name: "Codex и Antigravity" }).check();
+  await button(page, "Ещё 1 файл").click();
+  await beside("scripts/shots.sh").click();
+  await expect(main(page).getByRole("region", { name: "sh" })).toContainText("echo снимки");
+  core.books.write(critique, { "scripts/shots.sh": "echo\n".repeat(80_000) }, { place: "/Users/me/.agents/skills/design-critique" });
+  await expect(main(page).getByText("Это начало файла, целиком он слишком большой.")).toBeVisible();
+});
+
+test("files of one size with something else in them are told apart", async ({ page, core }) => {
+  const files = { "SKILL.md": core.books.textOf(critique, 0), "scripts/shots.sh": "#!/bin/zh\n" };
+  core.books.write(critique, files, { place: "/Users/me/.agents/skills/design-critique" });
+  await page.goto(core.url + address(critique));
+  await button(page, "Чем отличаются").click();
+  const apart = main(page).getByRole("region", { name: "Копии разошлись" });
+  await expect(apart).toContainText("Текст одинаковый, отличаются другие файлы.");
+  await expect(apart.getByRole("listitem")).toHaveText(/scripts\/shots\.sh\s*другой/);
+});
+
 test("copies that have gone apart are compared, corrected each by itself, and made one again", async ({ page, core }) => {
   await page.goto(core.url + address(critique));
   const apart = main(page).getByRole("region", { name: "Копии разошлись" });

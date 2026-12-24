@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use fugue_core::Core;
-use fugue_core::library::{Library, NewSkill, OldVersion, Opened, Save};
+use fugue_core::library::{Library, NewSkill, OldVersion, Opened, Page, Save};
 use fugue_core::provider::Provider;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -28,6 +28,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/library", get(all).post(add))
         .route("/library/backup", get(backup))
         .route("/library/{id}", get(open).put(save).delete(remove))
+        .route("/library/{id}/file", get(page))
         .route("/library/{id}/versions/{version}", get(old))
         .route("/library/{id}/restore", post(restore))
         .route("/library/{id}/join", post(join))
@@ -56,6 +57,16 @@ struct At {
 
 async fn open(State(server): Shared, Path(id): Path<String>, Query(at): Query<At>) -> Answer<Opened> {
     aside(server, move |core| core.open_skill(&id, at.place.as_deref())).await
+}
+
+#[derive(Deserialize)]
+struct Which {
+    path: String,
+    place: Option<String>,
+}
+
+async fn page(State(server): Shared, Path(id): Path<String>, Query(which): Query<Which>) -> Answer<Page> {
+    aside(server, move |core| core.skill_page(&id, &which.path, which.place.as_deref())).await
 }
 
 async fn old(State(server): Shared, Path((id, version)): Path<(String, String)>) -> Answer<OldVersion> {

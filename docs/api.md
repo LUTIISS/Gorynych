@@ -251,8 +251,9 @@ files, command?, gone? }`; the `id` says nothing and may have any letters:
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /api/library/:id?place=PATH` | | `{ skill: Kept, text, files: { path, size }[], version, versions: Version[] }`; `text` is `SKILL.md`, `version` the newest one. `place` is one of its places when they are apart, otherwise it is the main one |
+| `GET /api/library/:id?place=PATH` | | `{ skill: Kept, text, files: { path, size, sum }[], version, versions: Version[] }`; `sum` is the same for the same content, `text` is `SKILL.md`, `version` the newest one. `place` is one of its places when they are apart, otherwise it is the main one |
 | `GET /api/library/:id/versions/:version` | | `{ version: Version, text, changes }`; `changes` is the difference to the one before, as `git diff` shows it |
+| `GET /api/library/:id/file?path=PATH&place=PATH` | | `{ text?, cut? }`: one of these files. Without `text` it is no text, `cut` says that there is more of it than the 256 KB that are given |
 | `POST /api/library` | `{ name, description, text?, programs }` | the skill, new, in the folders of these programs |
 | `PUT /api/library/:id` | `{ text, was, note?, place? }` | the skill; `was` is the `version` that the page has shown. If the skill has changed since, the answer is `409 {"code":"changed"}` and nothing is written. Written to all places that are the same, or to the one named |
 | `POST /api/library/:id/restore` | `{ version }` | the skill, with all files as they were. What was there becomes a version as well |

@@ -239,7 +239,7 @@ interface TextProps {
 }
 
 function Text({ opened, coming, place, onPlace, isEditing }: TextProps) {
-  const { skill, files } = opened;
+  const { skill } = opened;
   const draft = useDraft(keyOf(skill.id, place));
   const { description, body } = partsOf(draft?.text ?? linesOf(opened.text));
   return (
@@ -256,7 +256,7 @@ function Text({ opened, coming, place, onPlace, isEditing }: TextProps) {
             <Description ofCommand={skill.command ? skill.name : undefined}>{description}</Description>
             {skill.gone ? null : <Programs opened={opened} />}
             {skill.gone ? null : <Doings skill={skill} />}
-            <Files files={files} />
+            <Files opened={opened} place={place} />
           </div>
           <div className="border-t pt-5">
             <Markdown source={body} />

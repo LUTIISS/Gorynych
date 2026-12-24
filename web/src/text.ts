@@ -490,7 +490,7 @@ export const text = {
     noDifference: "Текст одинаковый, отличаются другие файлы.",
     onlyHere: "есть только здесь",
     onlyThere: "здесь его нет",
-    otherSize: "другой",
+    other: "другой",
     join: "Сделать везде такой",
     joined: "Теперь везде один текст",
 
@@ -515,6 +515,8 @@ export const text = {
     fileNew: "новый",
     fileGone: "удалён",
     fileBinary: "Не текст, показать нечего.",
+    fileCut: "Это начало файла, целиком он слишком большой.",
+    fileFailed: "Файл не открылся",
     changesOf: (file: string) => `Что изменилось в ${file}`,
 
     add: "Новый скилл",

@@ -34,6 +34,7 @@ import type {
   Sessions,
   Settings,
   Skill,
+  SkillPage,
   Spent,
   Tasks,
   Tree,
@@ -223,6 +224,9 @@ const kept = (skillId: string, what = "") => `/api/library/${id(skillId)}${what}
 /** `place`: one of its places, when they are apart. */
 export const openSkill = (skillId: string, place?: string) =>
   request<OpenedSkill>("GET", kept(skillId, place === undefined ? "" : `?place=${id(place)}`));
+
+export const readSkillFile = (skillId: string, path: string, place?: string) =>
+  request<SkillPage>("GET", kept(skillId, `/file?${new URLSearchParams({ path, ...(place !== undefined && { place }) })}`));
 
 export const readVersion = (skillId: string, version: string) =>
   request<OldVersion>("GET", kept(skillId, `/versions/${id(version)}`));

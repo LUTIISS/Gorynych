@@ -562,11 +562,26 @@ export interface OpenedSkill {
   skill: Kept;
   /** The whole of `SKILL.md`. */
   text: string;
-  files: { path: string; size: number }[];
+  files: KeptFile[];
   /** The id of the newest one: what was shown when the person began to write. */
   version: string;
   /** The newest first. */
   versions: KeptVersion[];
+}
+
+export interface KeptFile {
+  path: string;
+  size: number;
+  /** The same for the same content. */
+  sum: string;
+}
+
+/** One of the files of a skill, to be read. */
+export interface SkillPage {
+  /** Missing when it is no text. */
+  text?: string;
+  /** There is more of it than this. */
+  cut?: boolean;
 }
 
 export interface OldVersion {

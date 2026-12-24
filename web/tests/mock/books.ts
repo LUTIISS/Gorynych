@@ -1,4 +1,5 @@
-import type { Kept, KeptVersion, Library, OldVersion, OpenedSkill, Provider } from "../../src/api/types.ts";
+import { createHash } from "node:crypto";
+import type { Kept, KeptVersion, Library, OldVersion, OpenedSkill, Provider, SkillPage } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { Refusal } from "./refusal.ts";
 
@@ -36,6 +37,8 @@ const shelves: [string, Provider[]][] = [
   ["/.codex/skills", ["codex"]],
   ["/.gemini/config/skills", ["antigravity"]],
 ];
+
+const sumOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
 const same = (a: Files, b: Files) => {
   const names = [...new Set([...Object.keys(a), ...Object.keys(b)])];
@@ -176,6 +179,14 @@ export class Books {
     };
   }
 
+  private page(book: Book, path: string, place?: string): SkillPage {
+    const spot = book.spots.find((one) => one.path === place) ?? book.spots[0];
+    const text = (spot?.files ?? book.versions.at(-1)!.files)[path];
+    if (text === undefined) throw new Refusal("Такого файла у скилла уже нет");
+    if (text.includes("\0")) return {};
+    return text.length > 256 * 1024 ? { text: text.slice(0, 256 * 1024), cut: true } : { text };
+  }
+
   private opened(book: Book, place?: string): OpenedSkill {
     const spot = place === undefined ? book.spots[0] : book.spots.find(({ path }) => path === place);
     if (place !== undefined && !spot) throw new Refusal("Такого места у этого скилла нет");
@@ -184,7 +195,7 @@ export class Books {
     return {
       skill: this.seen(book),
       text: files[MAIN]!,
-      files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text) })),
+      files: Object.entries(files).map(([path, text]) => ({ path, size: Buffer.byteLength(text), sum: sumOf(text) })),
       version: newest!.id,
       versions: book.versions.toReversed().map(({ files: _files, ...version }) => version),
     };
@@ -207,6 +218,8 @@ export class Books {
       }
       case "GET library/:id":
         return this.opened(this.the(id), place);
+      case "GET library/:id/file":
+        return this.page(this.the(id), url.searchParams.get("path")!, place);
       case "GET library/:id/versions":
         return this.old(this.the(id), url.pathname.split("/")[5]!);
       case "POST library":

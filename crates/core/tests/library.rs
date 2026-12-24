@@ -377,3 +377,42 @@ async fn a_backup_can_be_read_without_the_app() {
     assert_eq!(all("История/Мои/pickup.md").len(), 1);
     assert!(root.join("library.db").exists());
 }
+
+#[test(flavor = "multi_thread")]
+async fn what_lies_beside_the_words_of_a_skill_can_be_read_and_nothing_else_can() {
+    let desk = Desk::new().await;
+    let id = "yours:tidy";
+    desk.write(".ssh/id", "a key\n");
+    let words = desk.write(".claude/skills/tidy/SKILL.md", &text("tidy", "Раз"));
+    let folder = words.parent().unwrap().to_owned();
+    desk.write(".claude/skills/tidy/references/voice.md", "На ты\n");
+    desk.write(".claude/skills/tidy/log.txt", &"й".repeat(200_000));
+    std::fs::write(folder.join("logo.png"), b"\x89PNG\0").unwrap();
+    symlink(desk.home().join(".ssh/id"), folder.join("key")).unwrap();
+    let page = |path: &str, place: Option<&str>| desk.core.skill_page(id, path, place);
+    let voice = || page("references/voice.md", None).unwrap();
+    assert_eq!((voice().text.as_deref(), voice().cut), (Some("На ты\n"), false));
+    assert_eq!(page("logo.png", None).unwrap().text, None);
+    // Of a long one the beginning, and no letter of it by halves.
+    let long = page("log.txt", None).unwrap();
+    assert_eq!((long.text.unwrap().chars().count(), long.cut), (131_072, true));
+    for other in ["key", "../../../.ssh/id", "references", "", "references/../SKILL.md"] {
+        assert!(format!("{:#}", page(other, None).unwrap_err()).contains("нет"), "{other}");
+    }
+    // Of a copy that has gone its own way it is the one that lies there.
+    desk.write(".agents/skills/tidy/SKILL.md", &text("tidy", "Раз"));
+    desk.write(".agents/skills/tidy/references/voice.md", "На вы\n");
+    let copy = desk.skill(id).places[1].path.clone();
+    assert_eq!(page("references/voice.md", Some(&copy)).unwrap().text.as_deref(), Some("На вы\n"));
+    let sums: Vec<_> = [None, Some(copy.as_str())]
+        .into_iter()
+        .map(|place| desk.core.open_skill(id, place).unwrap().files)
+        .map(|files| files.into_iter().find(|file| file.path.ends_with("voice.md")).unwrap())
+        .collect();
+    assert!(sums[0].size == sums[1].size && sums[0].sum != sums[1].sum, "{sums:?}");
+    // Also of one that is gone.
+    std::fs::remove_dir_all(&copy).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(desk.skill(id).gone);
+    assert!(voice().text.is_some());
+}
