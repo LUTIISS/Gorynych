@@ -220,7 +220,10 @@ const sectionOf = (id: string) => document.querySelector<HTMLElement>(`[data-sec
 /** The section that is read right now, and the way to another one. */
 function useSections(): { current: string; goTo(id: string): void } {
   const [current, setCurrent] = useState<string>("look");
-  /** The last sections are too short to reach the top, so the one that was asked for is remembered until the next scroll. */
+  /**
+   * The section that was asked for, until the person moves the page. The last ones are too short to reach the top, and what
+   * stands above may still grow: Chrome keeps the place then, and Safari does not.
+   */
   const asked = useRef<string>(undefined);
 
   const goTo = useCallback((id: string) => {
@@ -236,18 +239,26 @@ function useSections(): { current: string; goTo(id: string): void } {
     const view = sectionOf("look")?.closest(".scroller");
     if (!view) return;
     const look = () => {
-      if (asked.current) {
-        asked.current = undefined;
-        return;
-      }
+      if (asked.current) return;
       const { top, height } = view.getBoundingClientRect();
       const all = [...view.querySelectorAll<HTMLElement>("[data-section]")].filter((one) => one.offsetHeight > 0);
       const atEnd = view.scrollHeight - view.clientHeight - view.scrollTop <= 2;
       const reached = all.filter((one) => one.getBoundingClientRect().top <= top + height / 3);
       setCurrent((atEnd ? all : reached).at(-1)?.dataset.section ?? "look");
     };
-    view.addEventListener("scroll", look, { passive: true });
-    return () => view.removeEventListener("scroll", look);
+    const letGo = () => {
+      asked.current = undefined;
+    };
+    const over = new AbortController();
+    const options = { passive: true, signal: over.signal };
+    view.addEventListener("scroll", look, options);
+    for (const kind of ["wheel", "touchmove", "pointerdown", "keydown"]) view.addEventListener(kind, letGo, options);
+    const grown = new ResizeObserver(() => asked.current && sectionOf(asked.current)?.scrollIntoView({ block: "start" }));
+    for (const section of view.querySelectorAll("[data-section]")) grown.observe(section);
+    return () => {
+      over.abort();
+      grown.disconnect();
+    };
   }, [goTo]);
 
   return { current, goTo };

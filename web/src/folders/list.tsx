@@ -77,9 +77,10 @@ interface RowProps extends Pick<ListProps, "touch" | "words" | "below" | "disabl
 function Row({ folder, isPointed, isStop, touch, words, below, disabled, isListed, onPoint, onOpen, onAdd }: RowProps) {
   const { name, path, git } = folder;
   const listed = isListed(path);
-  // What a tap does is said in one phrase. With a keyboard Enter takes the folder and the arrow opens it, so there is no one
-  // word for what the row does, and it is called by the name of the folder.
-  const label = isDrive(path) ? text.folders.openDrive(name) : text.folders.openLabel(name);
+  // What a tap does is said in one phrase, with everything that is seen. With a keyboard Enter takes the folder and the arrow
+  // opens it, so there is no one word for what the row does, and it is called by the name of the folder.
+  const does = isDrive(path) ? text.folders.openDrive(name) : text.folders.openLabel(name);
+  const label = [does, git && text.folders.git, below?.(folder)].filter(Boolean).join(", ");
   return (
     <div className={cn("flex items-center gap-1 rounded-lg", isPointed ? "bg-raised" : "hover:bg-hover")}>
       <button
@@ -100,7 +101,7 @@ function Row({ folder, isPointed, isStop, touch, words, below, disabled, isListe
         <FolderIcon folder={folder} />
         <span className="flex min-w-0 flex-1 flex-col py-1">
           <span className="flex min-w-0 items-center gap-2">
-            <FolderName folder={folder} words={words} silent />
+            <FolderName folder={folder} words={words} silent />{" "}
             {git ? (
               <Pill aria-hidden={touch} className="py-0">
                 {text.folders.git}

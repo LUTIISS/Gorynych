@@ -635,6 +635,9 @@ test("on a tablet a tap goes in, in every view", async ({ page, core, isMobile }
   await option(page, "Projects").tap();
   await expect(option(page, "recipes")).toBeVisible();
   await chooseView(page, "Дерево");
+  // The same folder is chosen, and a tap shows what is inside.
+  await expect(item(page, "Projects")).toHaveAttribute("aria-selected", "true");
+  await item(page, "Projects").tap();
   await item(page, "fugue").tap();
   await expect(item(page, "crates")).toBeVisible();
   await expect(takeButton(page)).toHaveText("Новый чат в «fugue»");

@@ -10,7 +10,7 @@ export const openFolder = (page: Page, name: string) =>
   folderDialog(page)
     // What is known about a folder is said after its name.
     .getByRole("option", { name: new RegExp(`^${name}( git)?( Уже в списке)?$`) })
-    .or(folderDialog(page).getByRole("button", { name: `Открыть папку ${name}`, exact: true }))
+    .or(folderDialog(page).getByRole("button", { name: new RegExp(`^Открыть папку ${name}(, git)?$`) }))
     .click();
 
 export const pathField = (page: Page) => folderDialog(page).getByRole("textbox", { name: "Путь к папке" });
