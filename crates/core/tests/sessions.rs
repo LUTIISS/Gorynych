@@ -46,6 +46,46 @@ impl Desk {
         std::fs::write(stand_in_home("claude").join(format!("talk-{id}")), "x\nx\n").unwrap();
     }
 
+    /// The conversation goes on in the terminal.
+    fn talk_on(&self, id: &str, hour: usize, words: &[(&str, &str)]) {
+        let file = self.claude().join(format!("projects/-some-folder/{id}.jsonl"));
+        let mut lines = std::fs::read_to_string(&file).unwrap();
+        for (n, (who, text)) in words.iter().enumerate() {
+            let last: Value = serde_json::from_str(lines.lines().last().unwrap()).unwrap();
+            let content = if *who == "assistant" { json!([{"type":"text","text":text}]) } else { json!(text) };
+            let line = json!({"type":who,"uuid":format!("{id}-{hour}-{n}"),"parentUuid":last["uuid"],"isSidechain":false,
+                "timestamp":format!("2026-12-20T{hour}:00:{n:02}Z"),"entrypoint":"cli","sessionId":id,"message":{"role":who,"content":content}});
+            lines.push_str(&(line.to_string() + "\n"));
+        }
+        std::fs::write(file, lines).unwrap();
+    }
+
+    /// The note of a running program. `None`: it has ended.
+    fn open_there(&self, id: &str, status: Option<&str>) {
+        let notes = self.claude().join("sessions");
+        std::fs::create_dir_all(&notes).unwrap();
+        let note = notes.join(format!("{id}.json"));
+        let Some(status) = status else { return std::fs::remove_file(note).unwrap() };
+        let said =
+            json!({"pid":std::process::id(),"sessionId":id,"kind":"interactive","entrypoint":"cli","status":status});
+        std::fs::write(note, said.to_string()).unwrap();
+    }
+
+    /// The answer of a program here. An end that has come with words from a terminal is not its end.
+    async fn hears(&mut self, member: &str, part: &str) -> String {
+        let said = self.until("an answer from here", |push| match push {
+            Push::Event { event: ChatEvent { member_id: Some(id), body: Body::Answer { text }, .. } }
+                if id == member && text.contains(part) =>
+            {
+                Some(text.clone())
+            }
+            _ => None,
+        });
+        let said = said.await;
+        self.turns(&[member]).await;
+        said
+    }
+
     /// Without what other tests have laid down for the programs that they all share.
     async fn listed(&self) -> Vec<Session> {
         let around = self.folder.parent().unwrap();
@@ -172,6 +212,80 @@ async fn two_never_write_into_one_conversation_and_one_press_makes_one_chat() {
     }
     let backs = ids.map(|id| desk.core.command_for_terminal(&id).unwrap().unwrap());
     assert_ne!(backs[0], backs[1]);
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_chat_shows_what_is_said_in_the_terminal_until_it_goes_its_own_way() {
+    let mut desk = Desk::new().await;
+    let id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    desk.talk(id, &desk.folder.clone(), &[("user", "Раз"), ("assistant", "Раз")], &[]);
+    desk.open_there(id, Some("idle"));
+    let session = desk.listed().await.remove(0);
+    let chat = desk.core.open_session(&open(&session, vec![])).await.unwrap();
+    let mine = chat.members[0].id.clone();
+    // An answer that is still being written there comes when it is whole.
+    desk.open_there(id, Some("busy"));
+    desk.talk_on(id, 11, &[("user", "Два"), ("assistant", "Дв")]);
+    desk.core.follow(&chat.id).unwrap();
+    assert_eq!(desk.shown(&chat), ["я: Раз", "он: Раз", "Done"]);
+    // With a page open the core looks by itself.
+    let _page = desk.core.page_opens();
+    desk.core.watch_terminals();
+    desk.talk_on(id, 12, &[("assistant", "Два")]);
+    desk.open_there(id, Some("idle"));
+    desk.hears(&mine, "Два").await;
+    let whole = ["я: Раз", "он: Раз", "Done", "я: Два", "он: Дв", "он: Два", "Done"];
+    assert_eq!(desk.shown(&chat), whole);
+    let now = desk.core.state().unwrap().chats.remove(0);
+    assert_eq!((now.updated_at.as_str(), now.unread, now.members[0].queued), ("2026-12-20T12:00:00Z", false, 0));
+
+    // The first message here makes a copy, and from then on they are two.
+    desk.say(&chat, "среда");
+    assert!(desk.hears(&mine, "папка=").await.contains(&format!("--resume {id} --fork-session")));
+    desk.talk_on(id, 13, &[("user", "Три"), ("assistant", "Три")]);
+    desk.core.follow(&chat.id).unwrap();
+    assert!(!desk.shown(&chat).iter().any(|line| line.contains("Три")));
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_conversation_that_went_back_to_the_terminal_brings_its_words_along() {
+    let mut desk = Desk::new().await;
+    let id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    desk.talk(id, &desk.folder.clone(), &[("user", "Раз"), ("assistant", "Раз")], &[]);
+    let session = desk.listed().await.remove(0);
+    let members = vec![member("claude/own"), member("codex/own")];
+    let chat = desk.core.open_session(&open(&session, members)).await.unwrap();
+    let [claude, codex] = [0, 1].map(|n| chat.members[n].id.clone());
+    let say = |desk: &Desk, text: &str, to: &String| desk.core.say(&chat.id, text, std::slice::from_ref(to)).unwrap();
+    say(&desk, "среда", &claude);
+    let first = desk.hears(&claude, "папка=").await;
+    assert!(first.contains(&format!("--resume {id}")) && !first.contains("--fork-session"), "{first}");
+    // Something for Codex alone, that Claude has not heard of yet.
+    say(&desk, "Секрет", &codex);
+    desk.hears(&codex, "Секрет").await;
+
+    // Closed here, gone on there, closed there. Nobody had a page open, and the next message brings it along.
+    desk.talk_on(id, 11, &[("user", "Из терминала"), ("assistant", "Слышу")]);
+    say(&desk, "что слышал", &claude);
+    let heard = desk.hears(&claude, "что слышал").await;
+    assert!(heard.contains("> Секрет"), "what the others have said is told all the same: {heard}");
+    assert!(!heard.contains("Из терминала"), "and that it remembers by itself: {heard}");
+    let shown = desk.shown(&chat);
+    let place = shown.iter().position(|line| line.contains("Дальше в терминале")).unwrap();
+    assert_eq!(shown[place + 1..place + 5], ["я: Из терминала", "он: Слышу", "Done", "я: что слышал"]);
+    say(&desk, "что слышал", &codex);
+    let heard = desk.hears(&codex, "что слышал").await;
+    assert!(heard.contains("> Из терминала") && heard.contains("> Слышу"), "{heard}");
+
+    // While it is open there, a new program goes on here with a copy, also if one is still running.
+    desk.open_there(id, Some("idle"));
+    say(&desk, "среда", &claude);
+    let second = desk.hears(&claude, "папка=").await;
+    assert!(second.contains(&format!("--resume {id} --fork-session")), "{second}");
+    desk.open_there(id, None);
+    desk.talk_on(id, 12, &[("user", "Потом"), ("assistant", "Да")]);
+    desk.core.follow(&chat.id).unwrap();
+    assert!(!desk.shown(&chat).iter().any(|line| line.contains("Потом")), "the first one is not its own any more");
 }
 
 #[test(flavor = "multi_thread")]

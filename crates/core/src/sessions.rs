@@ -2,7 +2,7 @@
 //! chat: everything that was said is in it, and the agent goes on with its whole memory. What the programs keep is only
 //! read, and one that is open in a terminal at this moment is left to the terminal: here a copy of it goes on.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -14,10 +14,11 @@ use uuid::Uuid;
 
 use crate::accounts::AccountRef;
 use crate::core::Core;
+use crate::member::Order;
 use crate::model::{Body, Chat, Mode, NewMember, Project, Push, TurnStatus};
 use crate::program::Program;
 use crate::provider::Provider;
-use crate::store::Imported;
+use crate::store::{Imported, MemberRow, Store};
 use crate::transcript::{self, Head, Said};
 use crate::{antigravity, codex, risk, tools};
 
@@ -494,6 +495,7 @@ impl Core {
     pub fn watch_terminals(self: &Arc<Self>) {
         let core = Arc::downgrade(self);
         tokio::spawn(async move {
+            let mut before = HashSet::new();
             loop {
                 let Some(opened) = core.upgrade().map(|core| core.opened()) else { return };
                 // At once for the first page: what it was told may be hours old.
@@ -503,12 +505,32 @@ impl Core {
                     continue;
                 }
                 let looked = core.clone();
-                let Ok(Ok(sessions)) = tokio::task::spawn_blocking(move || looked.live_sessions()).await else {
-                    continue;
-                };
-                core.tell_terminal(sessions);
+                let look = tokio::task::spawn_blocking(move || {
+                    // Also those that were open a moment ago: their last words come now.
+                    let open = looked.open_in_terminals();
+                    looked.follow_all(open.union(&before));
+                    (looked.live_sessions(), open)
+                });
+                let Ok((sessions, open)) = look.await else { return };
+                before = open;
+                if let Ok(sessions) = sessions {
+                    core.tell_terminal(sessions);
+                }
             }
         });
+    }
+
+    fn open_in_terminals(&self) -> HashSet<String> {
+        let claudes = self.accounts().list().into_iter().filter(|account| account.provider == Provider::Claude);
+        claudes.flat_map(|account| live_of_claude(&self.root_of_claude(&account)).into_keys()).collect()
+    }
+
+    /// The chats in which one of these conversations goes on.
+    fn follow_all<'a>(&self, sessions: impl Iterator<Item = &'a String>) {
+        for session in sessions {
+            let chats = self.lock().store.chats_with(&[session, &format!("{COPY_OF}{session}")]);
+            chats.unwrap_or_default().iter().for_each(|chat| self.catch_up(chat));
+        }
     }
 
     async fn story(self: &Arc<Self>, account: &AccountRef, id: &str) -> Result<Story> {
@@ -661,11 +683,14 @@ impl Core {
                 gone
             }
         };
-        let last = inner.store.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said })?;
+        let told =
+            inner.store.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said, is_first: true })?;
+        let last = told.last().map_or(0, |event| event.seq);
         for (member, session) in ids.iter().zip(&with_memory) {
             // With its memory it knows everything. The others are told in words with the next message.
             if session.is_some() {
                 inner.store.knows(member, last)?;
+                Mark { at: at.clone(), seq: last }.keep(&inner.store, member)?;
             }
         }
         inner.store.look(&id, last)?;
@@ -673,6 +698,77 @@ impl Core {
         let chat = inner.chat(&id)?;
         self.send(Push::Chat { chat: chat.clone() });
         Ok(chat)
+    }
+
+    /// The person has gone on with this very conversation in a terminal, and it is open there now.
+    pub(crate) fn is_open_in_terminal(&self, member: &MemberRow) -> bool {
+        let session = member.session.as_deref().filter(|session| !session.starts_with(COPY_OF));
+        member.account.provider == Provider::Claude
+            && session
+                .is_some_and(|session| live_of_claude(&self.root_of_claude(&member.account)).contains_key(session))
+    }
+
+    /// What was said in a terminal since a conversation was last seen here comes into its chat. Only Claude Code lets it be
+    /// known where something was said.
+    pub fn follow(&self, chat: &str) -> Result<()> {
+        let (members, folder) = {
+            let inner = self.lock();
+            (inner.store.members(chat)?, inner.store.folder_of(chat)?.unwrap_or_default())
+        };
+        for member in members.iter().filter(|member| member.account.provider == Provider::Claude && !member.busy) {
+            let Some(session) = &member.session else { continue };
+            // Until a copy has been made, everything that is said there belongs to it.
+            let session = session.strip_prefix(COPY_OF).unwrap_or(session);
+            let root = self.root_of_claude(&member.account);
+            let Ok(file) = file_of_claude(&root, session) else { continue };
+            // An answer that is still being written there comes when it is whole.
+            if live_of_claude(&root).get(session) == Some(&Live::Working) {
+                continue;
+            }
+            let mark = Mark::of(&self.lock().store, &member.id)?;
+            if transcript::has_news(&file, &mark.at)? {
+                self.take_in(member, transcript::read_after(&file, Path::new(&folder), &mark.at)?, &mark)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The same where a trouble with it must not stop anything else.
+    pub fn catch_up(&self, chat: &str) {
+        if let Err(problem) = self.follow(chat) {
+            eprintln!("the terminal was not followed: {problem:#}");
+        }
+    }
+
+    fn take_in(&self, member: &MemberRow, mut said: Vec<Said>, mark: &Mark) -> Result<()> {
+        let Some((at, _)) = said.last().cloned() else { return Ok(()) };
+        let inner = self.lock();
+        let (chat, id) = (member.chat.as_str(), member.id.as_str());
+        // It was read without the lock. Meanwhile somebody may have written here, or another page has taken it in.
+        let is_as_it_was = inner.store.member(id)?.as_ref() == Some(member)
+            && inner.store.queue(member)?.is_empty()
+            && Mark::of(&inner.store, id)? == *mark;
+        if !is_as_it_was {
+            return Ok(());
+        }
+        let was_read = !inner.store.is_unread(chat)?;
+        if inner.store.last_of(chat)? != mark.seq {
+            let first = said.first().map(|(at, _)| at.clone()).unwrap_or_default();
+            said.insert(0, (first, Body::Note { text: "Дальше в терминале".into() }));
+        }
+        let events = inner.store.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
+        let seq = events.last().map_or(0, |event| event.seq);
+        inner.store.pass(id, seq)?;
+        Mark { at, seq }.keep(&inner.store, id)?;
+        if was_read {
+            // The person has said it, or sat before it.
+            inner.store.look(chat, seq)?;
+        }
+        events.into_iter().for_each(|event| self.send(Push::Event { event }));
+        self.send(Push::Chat { chat: inner.chat(chat)? });
+        drop(inner);
+        self.order_if_there(id, Order::Outgrown);
+        Ok(())
     }
 
     /// How to go on with the conversation of a member in a terminal.
@@ -690,6 +786,29 @@ impl Core {
         let of_account = self.accounts().environment(&row.account);
         let of_account = of_account.map(|(name, value)| format!("{name}={} ", quoted(&value.to_string_lossy())));
         Ok(Some(format!("cd {} && {}{way}", quoted(&folder), of_account.unwrap_or_default())))
+    }
+}
+
+/// How far a conversation has come into its chat: the time of the last word from a terminal, and its number here.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+struct Mark {
+    at: String,
+    seq: i64,
+}
+
+impl Mark {
+    fn name(member: &str) -> String {
+        format!("terminal {member}")
+    }
+
+    /// One that was begun here has none, and then everything from a terminal is new.
+    fn of(store: &Store, member: &str) -> Result<Self> {
+        let kept = store.own(&Self::name(member))?;
+        Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default())
+    }
+
+    fn keep(&self, store: &Store, member: &str) -> Result<()> {
+        store.keep_own(&Self::name(member), &serde_json::to_vec(self)?)
     }
 }
 

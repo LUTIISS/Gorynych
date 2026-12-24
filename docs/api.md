@@ -228,6 +228,11 @@ Two never write into one conversation. What is live in a terminal is left to it,
 and beside them a copy goes on. Otherwise it is the same conversation in both places, so the person can go back to the terminal
 with it.
 
+What is said with Claude Code in a terminal afterwards comes into the chat as well, as events with their old times: at once
+while a page is open, and otherwise when somebody opens the chat or writes there. A `note` "Дальше в терминале" stands before
+it when something was said here in between. A copy is made only with the first message here, so until then its chat shows what
+goes on in the terminal, answer by answer.
+
 `GET /api/members/:id/terminal` is `{ command? }`: how to go on with the conversation of this member in a terminal. Missing while
 it has none.
 

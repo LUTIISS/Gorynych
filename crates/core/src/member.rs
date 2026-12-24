@@ -27,6 +27,8 @@ pub enum Order {
     },
     /// The model or the mode has changed.
     Changed,
+    /// Its conversation has gone on elsewhere, and a program that still runs here does not know that.
+    Outgrown,
     Leave,
 }
 
@@ -118,6 +120,7 @@ impl Work {
                     },
                     Some(Order::Answer { id, allow, note, answers }) => self.answered(&id, allow, note, answers, false),
                     Some(Order::Changed) => self.changed(),
+                    Some(Order::Outgrown) => if !self.busy { self.close() },
                     Some(Order::Leave) | None => {
                         self.core.end_block(&self.id);
                         self.close();
@@ -186,7 +189,7 @@ impl Work {
         let Some(Next { seq, text, files, settings, told }) = self.core.next_message(&self.id) else { return false };
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
-        if self.agent.is_some() && self.settings != settings {
+        if self.agent.is_some() && (self.settings != settings || self.core.is_taken_over(&self.id)) {
             self.close();
         }
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };

@@ -28,7 +28,8 @@ certificate: with other ones macOS and the app would begin anew.
 What was begun with `claude`, `codex` or `agy` in a terminal is found and goes on here, with everything that was said: what is
 open at this moment stands among the chats of its project, all the rest under «Из терминала». The same agent goes on with its
 memory, another subscription of Claude Code too, any other agent is told in words. While it is open in a terminal, the terminal
-keeps it and a copy goes on here. The menu of a chat has the way back: the command that opens it in a terminal.
+keeps it and a copy goes on here with the first message; until then the chat shows what goes on there. The menu of a chat has
+the way back: the command that opens it in a terminal. What is said there with Claude Code then comes into the chat as well.
 
 ## A project from above
 
@@ -124,5 +125,5 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 
 ## Not there yet
 
-- What was said in a terminal after a chat was opened here is known to the agent, but not shown in the chat.
+- What was said with Codex or Antigravity in a terminal after a chat was opened here is known to the agent, but not shown.
 - The sign-in to Tailscale ends after half a year. Only «Устройства» says so then.

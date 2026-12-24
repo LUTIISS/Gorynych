@@ -715,6 +715,8 @@ impl Core {
             bail!("Пустое сообщение");
         }
         fits(text)?;
+        // What was said in a terminal meanwhile stands before the message, and not behind it.
+        self.catch_up(chat);
         let seq = {
             let inner = self.lock();
             let known = inner.chat(chat)?;
@@ -878,6 +880,13 @@ impl Core {
         let _ = task.send(order);
     }
 
+    /// Nobody is begun for it.
+    pub(crate) fn order_if_there(&self, member: &str, order: Order) {
+        if let Some(task) = self.lock().tasks.get(member) {
+            let _ = task.send(order);
+        }
+    }
+
     /// Lets every program save what it is saving. The tasks end with the core.
     pub async fn close(&self) {
         self.closing.store(true, Ordering::Relaxed);
@@ -1000,11 +1009,18 @@ impl Core {
             bail!("Папки проекта {} больше нет", folder.display());
         }
         let run = self.command(&member.account)?;
+        let is_open = self.is_open_in_terminal(&member);
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
         let copied = session.as_ref().and_then(|session| session.strip_prefix(COPY_OF)).map(str::to_owned);
-        let (copies, session) = (copied.is_some(), copied.or(session));
+        let (copies, session) = (copied.is_some() || is_open, copied.or(session));
         Ok(Launch { provider, run, folder, more, model, mode, session, copies, suggests, is_bare: false, running })
+    }
+
+    /// The person has opened its conversation in a terminal, so here a copy has to go on.
+    pub(crate) fn is_taken_over(&self, id: &str) -> bool {
+        let member = self.lock().store.member(id).ok().flatten();
+        member.is_some_and(|member| self.is_open_in_terminal(&member))
     }
 
     /// The program of an account, ready to be given its arguments.

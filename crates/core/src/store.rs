@@ -30,7 +30,7 @@ pub struct ChatRow {
     pub folder: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct MemberRow {
     pub id: String,
     pub chat: String,
@@ -71,7 +71,7 @@ pub fn seconds() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
-/// A conversation from elsewhere, with the times it had there.
+/// A conversation from elsewhere, or a part of it, with the times it had there.
 pub struct Imported<'a> {
     pub chat: &'a str,
     /// Who has said everything that the person has not.
@@ -79,6 +79,8 @@ pub struct Imported<'a> {
     /// Its last word.
     pub at: &'a str,
     pub said: &'a [(String, Body)],
+    /// The chat begins with it.
+    pub is_first: bool,
 }
 
 pub struct OpenAsk {
@@ -676,9 +678,9 @@ impl Store {
         Ok(ChatEvent { seq, chat_id: chat.into(), member_id: member.map(str::to_owned), at, body: body.clone() })
     }
 
-    /// Gives the number of the last event.
-    pub fn import(&self, from: &Imported) -> Result<i64> {
-        let Imported { chat, member, at: last, said } = from;
+    pub fn import(&self, from: &Imported) -> Result<Vec<ChatEvent>> {
+        let Imported { chat, member, at: last, said, is_first } = from;
+        let mut events = Vec::new();
         let change = self.db.unchecked_transaction()?;
         for (at, body) in *said {
             let at = if at.is_empty() { last } else { at.as_str() };
@@ -689,26 +691,55 @@ impl Store {
             }
             let value = serde_json::to_value(&body)?;
             let kind = value["kind"].as_str().unwrap_or_default();
+            let member_id = (!is_of_the_person).then(|| (*member).to_owned());
             self.db.execute(
                 "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
-                params![chat, (!is_of_the_person).then_some(member), at, kind, value.to_string()],
+                params![chat, member_id, at, kind, value.to_string()],
             )?;
+            let seq = self.db.last_insert_rowid();
             if let Some(text) = words_of(&body) {
-                self.db.execute(INDEX, params![self.db.last_insert_rowid(), fold(text), chat])?;
+                self.db.execute(INDEX, params![seq, fold(text), chat])?;
             }
+            events.push(ChatEvent { seq, chat_id: (*chat).to_owned(), member_id, at: at.to_owned(), body });
         }
         let first = said.first().map(|(at, _)| at.as_str()).filter(|at| !at.is_empty()).unwrap_or(last);
         if !last.is_empty() {
-            self.db.execute("UPDATE chat SET created = ?, updated = ? WHERE id = ?", [first, last, chat])?;
+            if *is_first {
+                self.db.execute("UPDATE chat SET created = ? WHERE id = ?", [first, chat])?;
+            }
+            // Something else may have been said here since then.
+            let sql = "UPDATE chat SET updated = CASE WHEN ?1 THEN ?2 ELSE max(updated, ?2) END WHERE id = ?3";
+            self.db.execute(sql, params![is_first, last, chat])?;
         }
         change.commit()?;
-        self.last_seq()
+        Ok(events)
+    }
+
+    /// These messages are not for this member any more: its conversation knows them. What the others have said meanwhile it
+    /// still has to be told.
+    pub fn pass(&self, member: &str, seq: i64) -> Result<()> {
+        let sql = "UPDATE member SET told = coalesce(told, seen), seen = max(seen, ?) WHERE id = ?";
+        self.db.execute(sql, params![seq, member])?;
+        Ok(())
+    }
+
+    /// The number of the last event in a chat.
+    pub fn last_of(&self, chat: &str) -> Result<i64> {
+        let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ?";
+        Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
     }
 
     /// The conversation of this member knows everything up to here.
     pub fn knows(&self, member: &str, seq: i64) -> Result<()> {
         self.db.execute("UPDATE member SET seen = ?1, told = ?1 WHERE id = ?2", params![seq, member])?;
         Ok(())
+    }
+
+    /// The chats that are not thrown away and have a member in one of these two conversations.
+    pub fn chats_with(&self, sessions: &[&str; 2]) -> Result<Vec<String>> {
+        let sql = "SELECT DISTINCT chat FROM member JOIN chat ON chat.id = member.chat
+            WHERE member.session IN (?, ?) AND member.gone = 0 AND chat.deleted IS NULL";
+        self.all(sql, sessions, |row| row.get(0))
     }
 
     /// Somebody goes on in this very conversation.

@@ -146,6 +146,11 @@ struct Page {
 
 async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Query<Page>) -> Answer<Value> {
     let (events, more) = server.core.events(&id, page.before, page.limit.unwrap_or(100))?;
+    if page.before.is_none() {
+        // Somebody opens the chat. What was said in a terminal meanwhile comes a moment later, like everything new.
+        let core = server.core.clone();
+        tokio::task::spawn_blocking(move || core.catch_up(&id));
+    }
     Ok(Json(json!({ "events": events, "more": more })))
 }
 

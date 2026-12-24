@@ -43,8 +43,16 @@ struct Line {
     #[serde(default)]
     is_compact_summary: bool,
     timestamp: Option<String>,
+    /// How the program was started: `cli` in a terminal, `sdk-cli` by another program, as here.
+    entrypoint: Option<String>,
     origin: Option<Origin>,
     message: Option<Message>,
+}
+
+impl Line {
+    fn is_of_a_program(&self) -> bool {
+        self.entrypoint.as_deref().is_some_and(|way| way.starts_with("sdk"))
+    }
 }
 
 #[derive(Deserialize)]
@@ -93,6 +101,7 @@ struct Step {
     said: Vec<Body>,
     /// Somebody has stopped the answer here.
     is_stop: bool,
+    is_of_a_program: bool,
 }
 
 /// What the person has typed, or nothing if a program has written it in the name of the person.
@@ -145,13 +154,13 @@ pub fn head(path: &Path) -> Result<Head> {
     };
     let (start, end) = (lines(&start), lines(&end));
     let mut head = Head::default();
+    // By its beginning: one from a terminal that has gone on here stays what it is.
+    let first = start.iter().find_map(|line| line["entrypoint"].as_str());
+    head.is_script = first.is_some_and(|way| way.starts_with("sdk"));
     for line in &start {
         let text = |key: &str| line[key].as_str().unwrap_or_default().to_owned();
         if head.folder.is_empty() {
             head.folder = text("cwd");
-        }
-        if text("entrypoint").starts_with("sdk") {
-            head.is_script = true;
         }
         if head.title.is_empty()
             && line["type"] == "user"
@@ -175,8 +184,37 @@ pub fn head(path: &Path) -> Result<Head> {
     Ok(head)
 }
 
-/// Everything that was said, the oldest first, along the way that counts: what the person has gone back from is left out.
+/// Everything that was said, the oldest first.
 pub fn read(path: &Path, folder: &Path) -> Result<Vec<Said>> {
+    let (way, failed) = way(path, folder)?;
+    Ok(in_rounds(way, &failed))
+}
+
+/// What was said in a terminal after this moment.
+pub fn read_after(path: &Path, folder: &Path, moment: &str) -> Result<Vec<Said>> {
+    let (mut way, failed) = way(path, folder)?;
+    way.retain(|step| step.at.as_str() > moment && !step.is_of_a_program);
+    Ok(in_rounds(way, &failed))
+}
+
+/// Whether the last word was said in a terminal after this moment. A glance at the end, and a yes when that does not tell.
+pub fn has_news(path: &Path, moment: &str) -> Result<bool> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(GLANCE)))?;
+    let mut end = Vec::new();
+    file.read_to_end(&mut end)?;
+    for line in end.split(|byte| *byte == b'\n').rev() {
+        let Ok(line) = serde_json::from_slice::<Line>(line) else { continue };
+        if !line.is_sidechain && line.uuid.is_some() && matches!(line.kind.as_str(), "user" | "assistant") {
+            return Ok(!line.is_of_a_program() && line.timestamp.is_some_and(|at| at.as_str() > moment));
+        }
+    }
+    Ok(size > GLANCE)
+}
+
+/// The way from the first word to the last one: what the person has gone back from is left out.
+fn way(path: &Path, folder: &Path) -> Result<(Vec<Step>, HashMap<String, bool>)> {
     let mut lines = BufReader::with_capacity(1 << 20, File::open(path).context("Такого разговора больше нет")?);
     let mut steps: HashMap<String, Step> = HashMap::new();
     let mut failed: HashMap<String, bool> = HashMap::new();
@@ -195,6 +233,7 @@ pub fn read(path: &Path, folder: &Path) -> Result<Vec<Said>> {
         let is_stop = matches!(&line.message, Some(Message { content: Some(content) })
             if texts(content).any(|text| text.starts_with("[Request interrupted")));
         let person = by_the_person(&line);
+        let is_of_a_program = line.is_of_a_program();
         let mut said = Vec::new();
         if let Some(text) = person {
             said.push(Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false });
@@ -220,7 +259,7 @@ pub fn read(path: &Path, folder: &Path) -> Result<Vec<Said>> {
             last = Some(id.clone());
         }
         let parent = line.parent_uuid.or(line.logical_parent_uuid);
-        steps.insert(id, Step { parent, at: line.timestamp.unwrap_or_default(), said, is_stop });
+        steps.insert(id, Step { parent, at: line.timestamp.unwrap_or_default(), said, is_stop, is_of_a_program });
     }
     let mut way = Vec::new();
     // Taken out one by one, so that a file with a circle in it has an end as well.
@@ -229,7 +268,7 @@ pub fn read(path: &Path, folder: &Path) -> Result<Vec<Said>> {
         way.push(step);
     }
     way.reverse();
-    Ok(in_rounds(way, &failed))
+    Ok((way, failed))
 }
 
 fn texts(content: &Content) -> impl Iterator<Item = &str> {
@@ -417,5 +456,41 @@ mod tests {
         talk.0.push(json!({"type":"relocated","relocatedCwd":"/q","sessionId":"s"}));
         let known = head(talk.keep().path()).unwrap();
         assert_eq!((known.title.as_str(), known.folder.as_str()), ("Моё", "/q"));
+        // It has gone on here, and is still one from a terminal.
+        talk.line("user", "4", Some("3"), json!({"entrypoint":"sdk-cli","message":{"content":"Здесь"}}));
+        assert!(!head(talk.keep().path()).unwrap().is_script);
+        talk.0[0]["entrypoint"] = json!("sdk-cli");
+        assert!(head(talk.keep().path()).unwrap().is_script);
+    }
+
+    #[test]
+    fn of_a_talk_in_two_places_the_words_from_the_terminal_are_found() {
+        let mut talk = Talk(Vec::new());
+        let here = json!({"entrypoint":"sdk-cli"});
+        let own = |more: Value| {
+            let mut line = here.clone();
+            more.as_object().unwrap().iter().for_each(|(key, value)| line[key] = value.clone());
+            line
+        };
+        talk.person("1", None, "Там")
+            .claude("2", "1", text("Там"))
+            .line("user", "3", Some("2"), own(json!({"message":{"content":"Здесь"}})))
+            .line("assistant", "4", Some("3"), own(json!({"message":{"content":[text("Здесь")]}})));
+        let after = |talk: &Talk, moment: &str| {
+            let file = talk.keep();
+            let said = read_after(file.path(), Path::new("/p"), moment).unwrap();
+            let words = said.into_iter().filter_map(|(_, body)| match body {
+                Body::User { text, .. } | Body::Answer { text } => Some(text),
+                _ => None,
+            });
+            (has_news(file.path(), moment).unwrap(), words.collect::<Vec<_>>())
+        };
+        assert_eq!(after(&talk, "2026-12-24T09:00:01Z"), (false, vec![]));
+        talk.person("5", Some("4"), "Снова там").claude("6", "5", text("Да"));
+        assert_eq!(after(&talk, "2026-12-24T09:00:01Z"), (true, vec!["Снова там".into(), "Да".into()]));
+        assert_eq!(after(&talk, "2026-12-24T09:00:05Z"), (false, vec![]));
+        // A last word so long that a glance does not show where it begins.
+        talk.claude("7", "6", text(&"я".repeat(400_000)));
+        assert!(after(&talk, "2026-12-24T09:00:05Z").0);
     }
 }
