@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const BUILT = "FUGUE_BUILT";
@@ -6,6 +9,20 @@ export const BUILT = "FUGUE_BUILT";
 export interface Built {
   fugue: string;
   standIn: string;
+  /** Of the pretended address outside. */
+  certificate: string;
+  key: string;
+}
+
+/** A browser under test does not ask who has signed it. */
+function makeCertificate() {
+  const folder = mkdtempSync(join(tmpdir(), "fugue-certificate-"));
+  const [certificate, key, words] = ["certificate.pem", "key.pem", "words"].map((name) => join(folder, name));
+  const lines = ["[req]", "distinguished_name=who", "x509_extensions=more", "prompt=no", "[who]", "CN=localhost"];
+  writeFileSync(words!, [...lines, "[more]", "subjectAltName=DNS:localhost", ""].join("\n"));
+  const ask = ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-config", words!];
+  execFileSync("openssl", [...ask, "-keyout", key!, "-out", certificate!], { stdio: "ignore" });
+  return { certificate: certificate!, key: key! };
 }
 
 /** Runs once before all tests. */
@@ -22,5 +39,6 @@ export default function build() {
     const { executable, target } = JSON.parse(line) as { executable?: string; target?: { name: string } };
     if (executable && target) programs.set(target.name, executable);
   }
-  process.env[BUILT] = JSON.stringify({ fugue: programs.get("fugue")!, standIn: programs.get("stand-in")! } satisfies Built);
+  const built = { fugue: programs.get("fugue")!, standIn: programs.get("stand-in")!, ...makeCertificate() };
+  process.env[BUILT] = JSON.stringify(built satisfies Built);
 }

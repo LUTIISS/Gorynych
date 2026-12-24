@@ -126,3 +126,69 @@ test("a browser that was sent to the plain address finds its way to the right on
   await expect(page).toHaveURL(`${desk.url}/accounts`);
   await expect(page.getByRole("heading", { level: 1, name: "Подписки" })).toBeVisible();
 });
+
+const mode = (page: Page) => page.getByRole("button", { name: /^Режим/ });
+
+for (const [member, account] of [
+  ["Claude", "Claude Основная"],
+  ["Codex", "Codex Основная"],
+  ["Antigravity", "Antigravity Основная"],
+] as const) {
+  test(`${member} is told to decide by itself, stops waiting at once and asks only about what does harm`, async ({
+    page,
+    desk,
+  }) => {
+    await connect(page, desk);
+    await begin(page, desk, [account], "команда");
+    await expect(page.getByRole("button", { name: "Разрешить" })).toBeVisible();
+    // Nobody presses "allow": the mode is changed instead.
+    await mode(page).click();
+    await page.getByRole("menuitemradio", { name: "Решает сам" }).click();
+    await expect(lane(page, member)).toContainText("Ответ был: да");
+    await expect(page.getByRole("button", { name: "Разрешить" })).toHaveCount(0);
+
+    await say(page, "команда");
+    await expect(lane(page, member).last()).toContainText("Ответ был: да");
+    await say(page, "опасная команда");
+    await expect(page.getByText("git push").first()).toBeVisible();
+    await page.getByRole("button", { name: "Отказать" }).click();
+    await expect(page.getByRole("button", { name: "Отказать" })).toHaveCount(0);
+  });
+}
+
+test("words are found where they were said, and a chat comes back from the trash with them", async ({ page, desk }) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "Покрась ёлку в синий");
+  await expect(lane(page, "Claude")).toContainText("Ты сказал");
+  const chat = page.url();
+  await begin(page, desk, ["Codex Основная"], "Совсем другое");
+  await expect(lane(page, "Codex")).toContainText("Ты сказал");
+  const found = async (words: string) => {
+    const answer = await page.request.get(`${desk.url}/api/search?q=${encodeURIComponent(words)}`);
+    return ((await answer.json()) as { hits: unknown[] }).hits.length;
+  };
+  // Also by a piece of a word, in other letters.
+  expect(await found("ЕЛК син")).toBeGreaterThan(0);
+
+  const id = chat.split("/").at(-1);
+  const change = (body: object) =>
+    page.request.patch(`${desk.url}/api/chats/${id}`, { data: body, headers: { "x-fugue": "1" } });
+  expect((await change({ deleted: true })).ok()).toBe(true);
+  expect(await found("ёлку")).toBe(0);
+  await page.goto(chat);
+  await expect(page.getByText("Чат в корзине", { exact: false })).toBeVisible();
+  await page.getByRole("main").getByRole("button", { name: "Вернуть", exact: true }).click();
+  await say(page, "который раз");
+  await expect(lane(page, "Claude").last()).toContainText("раз 2");
+  expect(await found("ёлку")).toBeGreaterThan(0);
+});
+
+test("a chat alone in a window hears the same answers", async ({ page, desk }) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "привет");
+  const own = await page.context().newPage();
+  await own.goto(page.url().replace("/chat/", "/w/"));
+  await say(own, "который раз");
+  await expect(lane(own, "Claude").last()).toContainText("раз 2");
+  await expect(lane(page, "Claude").last()).toContainText("раз 2");
+});

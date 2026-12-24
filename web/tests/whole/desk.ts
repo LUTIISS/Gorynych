@@ -1,8 +1,9 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { test as base, expect } from "@playwright/test";
 import { BUILT, type Built } from "./build.ts";
 
@@ -23,6 +24,9 @@ export class Desk {
     mkdirSync(place("home", "Мой проект", ".git"), { recursive: true });
     mkdirSync(place("programs"));
     for (const name of ["claude", "codex", "agy"]) copyFileSync(this.#built.standIn, place("programs", name));
+    const tunnel = fileURLToPath(new URL("tunnel.mjs", import.meta.url));
+    writeFileSync(place("programs", "fugue-tunnel"), `#!/bin/sh\nexec "${process.execPath}" "${tunnel}" "$@"\n`);
+    chmodSync(place("programs", "fugue-tunnel"), 0o755);
     this.#environment = {
       PATH: process.env.PATH ?? "",
       HOME: place("home"),
@@ -30,6 +34,9 @@ export class Desk {
       FUGUE_DATA: place("data"),
       FUGUE_PROGRAMS: place("programs"),
       STAND_IN_HOME: place("stand-in-home"),
+      OUTSIDE_PORT: String(port + 10),
+      OUTSIDE_KEY: this.#built.key,
+      OUTSIDE_CERTIFICATE: this.#built.certificate,
     };
   }
 
