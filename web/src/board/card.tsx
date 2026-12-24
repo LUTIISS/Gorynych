@@ -6,7 +6,7 @@ import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
-import { isAtWork, working } from "@/lib/chats";
+import { headsOf, isAtWork } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
@@ -79,7 +79,7 @@ export const ChatCard = memo(function ChatCard(props: ChatCardProps) {
         className={cn(card, "bg-card hover:border-input data-[state=open]:border-input", isHeld && "opacity-40")}
       >
         <p id={name} className={cn("line-clamp-3 wrap-anywhere", status !== "quiet" && "font-medium")}>
-          {status === "quiet" ? null : <StatusSlot status={status} members={working(chat)} className={sign} />}
+          {status === "quiet" ? null : <StatusSlot status={status} {...headsOf(chat)} className={sign} />}
           {titleOf(chat)}
           {words ? <span className="sr-only"> {words}</span> : null}
         </p>

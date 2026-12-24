@@ -17,7 +17,7 @@ import type { Project, Session } from "@/api/types";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
-import { type Group, placeOf, working } from "@/lib/chats";
+import { type Group, headsOf, placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useOverlay } from "@/lib/overlay";
 import type { Status } from "@/lib/status";
@@ -102,7 +102,7 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
                   <InTerminal sessions={terminal} />
                   {status === "quiet" ? null : (
                     <>
-                      <StatusSlot status={status} members={chats.flatMap(working)} />
+                      <StatusSlot status={status} members={chats.flatMap((chat) => headsOf(chat).members)} />
                       <span className="sr-only">{text.status.inside[status]}</span>
                     </>
                   )}

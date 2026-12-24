@@ -2,6 +2,7 @@ import { CircleStop, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Member } from "@/api/types";
 import { Pill } from "@/components/ui/pill";
+import { GoOnWith } from "@/heads/go-on";
 import { cn } from "@/lib/cn";
 import { moment } from "@/lib/time";
 import { useNamed } from "@/papers/named";
@@ -81,7 +82,10 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
         {judged.items.map((item) => (
           <Item key={nameOf(item)} item={item} isPast={status === "busy" || (item.type === "turn" && item.event !== last)}>
             {left && item.type === "turn" && item.event === last ? (
-              <Again memberId={memberId} left={left} quiet={item.event.body.status === "stopped"} />
+              <>
+                {item.event.body.status === "failed" ? <GoOnWith memberId={memberId} /> : null}
+                <Again memberId={memberId} left={left} quiet={item.event.body.status === "stopped"} />
+              </>
             ) : null}
           </Item>
         ))}

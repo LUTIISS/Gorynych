@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { Keys } from "@/components/ui/tooltip";
 import { useWords } from "@/lib/address";
-import { newestFirst, placeOf, working } from "@/lib/chats";
+import { headsOf, newestFirst, placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { isMac, showCombo } from "@/lib/keys";
@@ -327,7 +327,7 @@ function ChatFound({ item, words, now }: { item: Item; words: string; now: numbe
 }
 
 function ChatMark({ chat }: { chat: Chat }) {
-  return <StatusSlot status={useStatus(chat)} members={working(chat)} />;
+  return <StatusSlot status={useStatus(chat)} {...headsOf(chat)} />;
 }
 
 function CommandFound({ item, words }: { item: Item; words: string }) {

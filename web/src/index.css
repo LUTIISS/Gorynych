@@ -292,6 +292,11 @@
   --animate-turn: turn 2.6s linear infinite;
   --animate-breathe: breathe 1.6s ease-in-out infinite;
   --animate-voice: voice 1.3s ease-in-out infinite;
+  --animate-nod: nod 1.5s ease-in-out infinite;
+  /* Each of them once, src/heads/fire-mark.tsx */
+  --animate-cough: cough 760ms ease-in-out 2;
+  --animate-puff: puff 1.8s var(--ease-out) both;
+  --animate-flare: flare 1.5s ease-in-out both;
   --animate-fade-in: fade-in 140ms var(--ease-out);
   --animate-fade-out: fade-out 110ms ease-in forwards;
   /* For what is only worth a sign when it takes longer than usual */
@@ -318,6 +323,47 @@
   @keyframes voice {
     50% {
       transform: scaleY(0.35);
+    }
+  }
+  /* A head that speaks, src/heads */
+  @keyframes nod {
+    45% {
+      transform: translateY(var(--nod));
+    }
+  }
+  @keyframes cough {
+    20% {
+      transform: translate(1.5px, 1.5px);
+    }
+    40% {
+      transform: none;
+    }
+  }
+  /* Nothing of smoke or fire fades away: a cloud gets smaller, and a flame goes back to where it came from */
+  @keyframes puff {
+    0% {
+      transform: scale(0);
+    }
+    18% {
+      transform: translateY(-20%) scale(1);
+    }
+    100% {
+      transform: translate(30%, -190%) scale(0);
+    }
+  }
+  @keyframes flare {
+    0%,
+    100% {
+      transform: scale(0);
+    }
+    25%,
+    45%,
+    70% {
+      transform: scale(1);
+    }
+    35%,
+    58% {
+      transform: scale(0.82, 1.08);
     }
   }
   @keyframes fade-in {
@@ -428,6 +474,8 @@
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-antigravity: var(--antigravity);
+  --color-fire: light-dark(#e0631a, #ff8a3c);
+  --color-heat: light-dark(#f7b840, #ffd27a);
 
   /* A QR code is read by a camera, not by a person: it stays dark on light in both themes */
   --color-qr-paper: #ffffff;

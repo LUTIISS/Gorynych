@@ -16,7 +16,7 @@ import { ChatLink } from "@/components/chat-link";
 import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
 import { ProviderMark } from "@/components/provider-mark";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
-import { checking, daysLeft, placeOf, waiting, working } from "@/lib/chats";
+import { checking, daysLeft, headsOf, placeOf, waiting, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useMedia, WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
@@ -144,7 +144,7 @@ export function DenseChatRow({ chat, now, project }: ChatRowProps) {
             waits ? "items-start py-1.5" : "min-h-row items-center",
           )}
         >
-          <StatusSlot status={status} members={working(chat)} className={cn(waits && "mt-0.5")} />
+          <StatusSlot status={status} {...headsOf(chat)} className={cn(waits && "mt-0.5")} />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-1.5">
               <span title={titleOf(chat)} className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>
@@ -189,7 +189,7 @@ export function ChatRow({ chat, now, project }: ChatRowProps) {
     <WithContextMenu groups={menu}>
       <div {...kept} className={chatRow}>
         <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg py-2 ps-2">
-          <StatusSlot status={status} members={working(chat)} className="mt-1.25" />
+          <StatusSlot status={status} {...headsOf(chat)} className="mt-1.25" />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>

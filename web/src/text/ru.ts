@@ -1029,6 +1029,15 @@ const text = {
     againFailed: (name: string, problem: string) => `Не получилось продолжить: ${name}. ${problem}`,
   },
 
+  /** A subscription is used up, and another one goes on. */
+  fire: {
+    spent: (window: string) => `Лимит кончился: ${window.toLowerCase()}`,
+    goOn: (name: string) => `Продолжить с ${name}`,
+    /** What the other one is told, as a message of the person. */
+    words: (name: string) => `Продолжи с того места, где остановился ${name}: у него кончился лимит.`,
+    failed: (problem: string) => `Передать другому не получилось. ${problem}`,
+  },
+
   tools: {
     done: (n: number) => `Выполнил ${n} ${plural(n, "действие", "действия", "действий")}`,
     failedCount: (n: number) => `${n} с ошибкой`,

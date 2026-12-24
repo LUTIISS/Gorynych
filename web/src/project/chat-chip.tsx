@@ -1,7 +1,7 @@
 import type { Chat } from "@/api/types";
 import { ChatLink } from "@/components/chat-link";
 import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
-import { working } from "@/lib/chats";
+import { headsOf } from "@/lib/chats";
 import { chip, chipToPress } from "@/project/part";
 import { titleOf } from "@/state/chat-actions";
 
@@ -12,7 +12,7 @@ export function ChatChip({ chat }: { chat: Chat }) {
   return (
     <ChatLink chatId={chat.id} className={chipToPress}>
       <span className={chip}>
-        {status === "quiet" ? null : <StatusSlot status={status} members={working(chat)} />}
+        {status === "quiet" ? null : <StatusSlot status={status} {...headsOf(chat)} />}
         <span className="truncate">{titleOf(chat)}</span>
         {words ? <span className="sr-only">{words}</span> : null}
       </span>

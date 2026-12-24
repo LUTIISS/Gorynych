@@ -959,6 +959,13 @@ export const en: Words = {
       againFailed: (name, problem) => `Could not continue ${name}. ${problem}`,
     },
 
+    fire: {
+      spent: (window) => `Out of its limit: ${window.toLowerCase()}`,
+      goOn: (name) => `Go on with ${name}`,
+      words: (name) => `Go on where ${name} stopped: its limit has run out.`,
+      failed: (problem) => `Could not pass it on. ${problem}`,
+    },
+
     tools: {
       done: (n) => `${count(n, "action")} done`,
       failedCount: (n) => `${n} failed`,

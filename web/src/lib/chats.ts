@@ -48,6 +48,11 @@ export const waitingIds = (chat: Chat): ReadonlySet<string> => new Set(waiting(c
 /** Also whoever has the word already and begins in a moment: between two rounds of a check nobody is seen at work. */
 export const isAtWork = ({ state, queued }: Member): boolean => state === "idle" ? queued > 0 : state !== "waiting";
 export const working = ({ members }: Chat): Member[] => members.filter(isAtWork);
+/** Whose heads stand before the title of a chat: those who wait for the person, and those who work. */
+export const headsOf = (chat: Chat): { members: Member[]; checker?: string } => ({
+  members: [...waiting(chat), ...working(chat)],
+  checker: chat.check?.by,
+});
 /** The one who checks is at it, and the others have nothing to do until then. */
 export function checking(chat: Chat): Member | undefined {
   const [first, ...others] = working(chat);

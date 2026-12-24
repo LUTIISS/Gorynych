@@ -22,6 +22,18 @@ export const SPACIOUS = "(width >= 80rem)";
 /** From here on a file stands beside the chat that speaks of it. A tablet that is held upright is as wide, and has no room. */
 export const BESIDE = "(width >= 64rem) and (pointer: fine), (width >= 64rem) and (orientation: landscape)";
 
+/** Whether an element is on the screen. Nothing has to move for somebody who cannot see it. */
+export function useInSight(element: Element | null): boolean {
+  const [inSight, setInSight] = useState(false);
+  useEffect(() => {
+    if (!element) return;
+    const observer = new IntersectionObserver((entries) => setInSight(entries.at(-1)!.isIntersecting));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return inSight;
+}
+
 /** The current time, for words like "5 мин назад". */
 export function useNow(every = 20_000): number {
   const [now, setNow] = useState(() => Date.now());

@@ -3,7 +3,7 @@ import { Tabs } from "radix-ui";
 import { useRef, useState } from "react";
 import type { Account } from "@/api/types";
 import { Bar, LimitBars, Percent } from "@/components/limit-bars";
-import { ProviderMark } from "@/components/provider-mark";
+import { FireMark } from "@/heads/fire-mark";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { TOUCH, useMedia } from "@/lib/hooks";
@@ -132,7 +132,7 @@ function Limit({ account, sign, numbered, now, onBegin, onPress }: LimitProps) {
       >
         <span className="sr-only">{`${name}, ${said}`}</span>
         <span aria-hidden="true" className="flex h-3 items-center gap-0.5">
-          <ProviderMark provider={account.provider} className="size-3" />
+          <FireMark account={account} now={now} className="size-3" />
           {sign ? <span className="font-medium text-muted-foreground">{sign}</span> : null}
           {numbered ? (
             <Percent value={percent} className={cn("ms-auto ps-0.5", levelOf(percent) === "normal" && "text-soft-foreground")} />

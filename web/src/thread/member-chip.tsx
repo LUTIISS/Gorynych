@@ -2,12 +2,15 @@ import { Plus, ScanSearch, Square } from "lucide-react";
 import { useState } from "react";
 import { stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Member } from "@/api/types";
+import type { LimitWindow, Member } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
+import { FireMark } from "@/heads/fire-mark";
 import { isAtWork } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { useNow } from "@/lib/hooks";
 import { initialsOf } from "@/lib/names";
+import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { usePeople } from "@/thread/people";
 import { text } from "@/text";
@@ -21,12 +24,17 @@ interface MemberChipProps {
   onToggle(): void;
 }
 
+const NONE: LimitWindow[] = [];
+
 /** Whether this member answers the next message and, while it works, the way to stop it. On a phone without the name. */
 export function MemberChip({ member, name, chosen, checks, onToggle }: MemberChipProps) {
   const canStop = member.state !== "idle";
   const onlyChecks = checks && !chosen;
   const isBusy = isAtWork(member);
   const initials = initialsOf(member, usePeople().chat.members);
+  // One whose limit is used up hangs its head here as well, before somebody writes to it in vain.
+  const limits = useData(({ accounts }) => accounts.find(({ id }) => id === member.accountId)?.limits) ?? NONE;
+  const now = useNow();
   return (
     <div
       className={cn(
@@ -46,7 +54,7 @@ export function MemberChip({ member, name, chosen, checks, onToggle }: MemberChi
         )}
       >
         {chosen || (onlyChecks && isBusy) ? (
-          <ProviderMark provider={member.provider} busy={isBusy} />
+          <FireMark account={{ provider: member.provider, limits }} now={now} busy={isBusy} />
         ) : (
           <>
             {onlyChecks ? <ScanSearch className="size-4" /> : <Plus className="size-4 @max-md:hidden" />}
