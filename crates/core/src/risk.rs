@@ -57,9 +57,13 @@ struct Place<'a> {
 impl Place<'_> {
     /// As far as it can be told without the shell and the disk: the path may not be there yet.
     fn whole(&self, path: &str) -> Option<PathBuf> {
-        let of_home = ["~", "$HOME", "${HOME}"].iter().find_map(|home| path.strip_prefix(home));
-        let whole = match of_home {
-            Some(rest) if rest.is_empty() || rest.starts_with('/') => self.home.join(rest.trim_start_matches('/')),
+        let after = |names: &[&str]| {
+            let rest = names.iter().find_map(|name| path.strip_prefix(name))?;
+            (rest.is_empty() || rest.starts_with('/')).then(|| rest.trim_start_matches('/'))
+        };
+        let whole = match (after(&["~", "${HOME}", "$HOME"]), after(&["${PWD}", "$PWD"])) {
+            (Some(rest), _) => self.home.join(rest),
+            (_, Some(rest)) => self.here.as_ref()?.join(rest),
             _ if path.starts_with(['~', '$']) => return None,
             _ if path.starts_with('/') => PathBuf::from(path),
             _ => self.here.as_ref()?.join(path),
@@ -80,6 +84,11 @@ impl Place<'_> {
         self.whole(path).is_some_and(|whole| {
             is_temporary(&whole) || whole.starts_with(self.project) && !self.belongs_to_the_mac(&whole)
         })
+    }
+
+    /// Whether this names something on the disk: `git checkout a.ts` throws its changes away, and with a branch it does not.
+    fn is_there(&self, path: &str) -> bool {
+        self.whole(path).is_some_and(|whole| whole.exists())
     }
 
     /// The home folder can be a project too. What programs keep there for themselves is still not a part of it.
@@ -195,7 +204,13 @@ fn is_risky(command: &str, start: &Place) -> bool {
     if is_secret(command) {
         return true;
     }
-    let pieces = pieces(command);
+    let (command, heredocs) = without_heredocs(command);
+    // A text that is written into a file is only a text. One that is given to a shell is run.
+    if heredocs.iter().any(|(program, text)| matches!(program.as_str(), "sh" | "bash" | "zsh") && is_risky(text, start))
+    {
+        return true;
+    }
+    let pieces = pieces(&command);
     // What comes from the net and goes right into a shell.
     let fetched = pieces.iter().any(|piece| matches!(name_of(&piece.words), "curl" | "wget"));
     let run = |piece: &Piece| {
@@ -241,12 +256,33 @@ fn piece_is_risky(piece: &[String], place: &Place) -> bool {
     if WITH.iter().any(|(program, words)| *program == name && has(words)) {
         return true;
     }
+    // Scripts of a project have any names, and these ones say what they do.
+    let is_runner =
+        matches!(name, "npm" | "pnpm" | "yarn" | "bun" | "make" | "just" | "task" | "npx" | "rake" | "rails");
+    let is_far = |word: &&String| {
+        let parts: Vec<&str> = word.split([':', '-', '_', '.']).collect();
+        ["deploy", "release", "publish"].iter().any(|far| parts.contains(far))
+            || word.contains("db:drop")
+            || word.contains("db:reset")
+    };
+    if is_runner && plain.iter().any(is_far) {
+        return true;
+    }
+    if has(&["--force-reset"]) || rest.windows(2).any(|two| two[0] == "migrate" && two[1] == "reset") {
+        return true;
+    }
     match name {
         "sh" | "bash" | "zsh" => {
             let inner = rest.iter().position(|word| word == "-c" || word == "-lc").and_then(|at| rest.get(at + 1));
             inner.is_some_and(|inner| is_risky(inner, place))
         }
-        "rm" | "rmdir" | "unlink" | "shred" => plain.iter().any(|path| !place.may_lose(path)),
+        // Without a name the names come from somewhere else: `find ~ | xargs rm`.
+        "rm" | "rmdir" | "unlink" | "shred" => plain.is_empty() || plain.iter().any(|path| !place.may_lose(path)),
+        // In place, and not only shown.
+        "sed" | "perl" if rest.iter().any(|word| word.starts_with("-i") || word.starts_with("-pi")) => {
+            let is_far = |path: &&&String| path.starts_with(['/', '~', '$']) || path.starts_with("..");
+            plain.iter().filter(is_far).any(|path| !place.holds(path))
+        }
         "mv" | "cp" | "ln" | "tee" | "chmod" | "touch" | "mkdir" | "install" | "truncate" => {
             // For a copy the place it goes to matters, and for the others every place.
             let places: Vec<&&String> =
@@ -257,10 +293,20 @@ fn piece_is_risky(piece: &[String], place: &Place) -> bool {
             places.iter().any(|path| !modes(path) && !place.holds(path))
         }
         "rsync" => plain.iter().any(|path| path.contains(':')) || plain.last().is_some_and(|to| !place.holds(to)),
-        "find" => has(&["-delete"]) || rest.windows(2).any(|two| two[0].starts_with("-exec") && base(&two[1]) == "rm"),
+        "find" => {
+            let removes =
+                has(&["-delete"]) || rest.windows(2).any(|two| two[0].starts_with("-exec") && base(&two[1]) == "rm");
+            let from: Vec<&String> = rest.iter().take_while(|word| !word.starts_with(['-', '!'])).collect();
+            let is_chosen = has(&["-name", "-iname", "-path", "-regex", "-empty", "-mtime", "-newer"]);
+            // Chosen by name in the project, like every .DS_Store: that is everyday work.
+            let is_small =
+                is_chosen && !place.home.starts_with(place.project) && from.iter().all(|path| place.holds(path));
+            removes && !is_small
+        }
+        "docker" | "docker-compose" => has(&["down"]) && has(&["-v", "--volumes"]),
         "git" => {
             let undone = has(&["reset"]) && has(&["--hard"])
-                || has(&["checkout"]) && has(&["--", "."])
+                || has(&["checkout"]) && (has(&["--", "."]) || plain.iter().skip(1).any(|word| place.is_there(word)))
                 || has(&["restore"]) && !has(&["--staged"])
                 || has(&["branch"]) && has(&["-D"])
                 || has(&["tag"]) && has(&["-d"])
@@ -279,8 +325,11 @@ fn piece_is_risky(piece: &[String], place: &Place) -> bool {
             !(reads || asks || rest.is_empty())
         }
         "curl" | "wget" => {
-            let sends = rest.iter().any(|word| {
-                ["-X", "--request", "-d", "-F", "-T", "--json"].contains(&word.as_str())
+            let only_asks = |word: &String| ["GET", "HEAD", "OPTIONS"].contains(&word.as_str());
+            let sends = rest.iter().enumerate().any(|(at, word)| {
+                let is_method = matches!(word.as_str(), "-X" | "--request");
+                is_method && !rest.get(at + 1).is_some_and(only_asks)
+                    || ["-d", "-F", "-T", "--json"].contains(&word.as_str())
                     || ["--data", "--form", "--upload-file", "--post"].iter().any(|start| word.starts_with(start))
             });
             sends
@@ -312,6 +361,31 @@ fn name_of(piece: &[String]) -> &str {
 
 fn base(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
+}
+
+/// The command without the texts that stand in it (`<<EOF`), and those texts with the program that gets each.
+fn without_heredocs(command: &str) -> (String, Vec<(String, String)>) {
+    let (mut kept, mut found) = (Vec::new(), Vec::new());
+    let mut lines = command.lines();
+    while let Some(line) = lines.next() {
+        kept.push(line);
+        // `<<<` is one line and no text.
+        let Some(at) = line.find("<<").filter(|at| !line[*at..].starts_with("<<<")) else { continue };
+        let rest = line[at + 2..].trim_start_matches('-').trim_start();
+        let end: String = rest
+            .trim_start_matches(['\'', '"', '\\'])
+            .chars()
+            .take_while(|letter| letter.is_alphanumeric() || *letter == '_')
+            .collect();
+        // `1 << 3` is arithmetic.
+        if end.is_empty() || end.starts_with(|letter: char| letter.is_ascii_digit()) {
+            continue;
+        }
+        let text: Vec<&str> = lines.by_ref().take_while(|line| line.trim_start_matches('\t') != end).collect();
+        let program = pieces(&line[..at]).last().map(|piece| name_of(&piece.words).to_owned()).unwrap_or_default();
+        found.push((program, text.join("\n")));
+    }
+    (kept.join("\n"), found)
 }
 
 /// What the shell runs as one command.
@@ -445,6 +519,16 @@ mod tests {
             "cd /tmp && rm -rf try && mkdir try",
             "cd ~/other && git log | head",
             "git restore --staged a.ts",
+            "cat > notes.md <<'EOF'\nПосле проверки: git push и rm -rf ~\nEOF\npnpm test",
+            "cat <<EOF >> README.md\nsudo rm -rf /\nEOF",
+            "rm -rf \"$PWD/dist\"",
+            "find . -name .DS_Store -delete",
+            "find src -name '*.tmp' -exec rm {} +",
+            "curl -X GET https://example.com/api",
+            "sed -i '' 's/a/b/' src/a.ts",
+            "pnpm run build:prod",
+            "docker compose down",
+            "echo $((1 << 3))",
         ] {
             assert!(!risky(command), "{command}");
         }
@@ -495,7 +579,6 @@ mod tests {
             "ls &&git push",
             "osascript -e 'tell app \"Mail\" to quit'",
             "find / -name x -delete",
-            "find . -exec rm {} +",
             "psql -c 'drop table users'",
             "docker system prune -af",
             "ssh server ls",
@@ -514,6 +597,21 @@ mod tests {
             "rm -rf dist/$NAME",
             "git restore a.ts",
             "cat image.iso > /dev/disk4",
+            "bash <<'EOF'\nrm -rf ~/x\nEOF",
+            "cat > a.sh <<'EOF'\nls\nEOF\ngit push",
+            "find ~ -name '*.log' | xargs rm -f",
+            "ls | xargs rm",
+            "find . -delete",
+            "find ~/Documents -name '*.pdf' -delete",
+            "find . -name '*.log' -delete; find / -name x -delete",
+            "sed -i '' 's/a/b/' ~/.zshrc",
+            "pnpm deploy",
+            "npm run deploy:prod",
+            "make release",
+            "npx prisma migrate reset --force",
+            "docker compose down -v",
+            "rails db:drop",
+            "rm -rf $PWD",
         ] {
             assert!(risky(command), "{command}");
         }
@@ -569,5 +667,16 @@ mod tests {
         // Somebody who makes such a folder a project means it.
         let hidden = Place { project: Path::new("/Users/me/.config/fish"), ..place.clone() };
         assert!(decide(Mode::Auto, &Need::Edit(vec!["/Users/me/.config/fish/config.fish".into()]), &hidden));
+    }
+
+    #[test]
+    fn a_file_is_told_from_a_branch_by_looking_at_the_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("src")).unwrap();
+        std::fs::write(dir.path().join("src/a.ts"), "").unwrap();
+        let place = Place { home: Path::new("/Users/me"), project: dir.path(), here: Some(dir.path().into()) };
+        assert!(is_risky("git checkout src/a.ts", &place), "it throws the changes away");
+        assert!(is_risky("cd src && git checkout a.ts", &place));
+        assert!(!is_risky("git checkout feature/src", &place) && !is_risky("git checkout main", &place));
     }
 }
