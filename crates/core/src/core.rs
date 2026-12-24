@@ -24,7 +24,7 @@ use crate::roles;
 use crate::search;
 use crate::skills::{self, Called};
 pub use crate::store::Presence;
-use crate::store::{self, MemberRow, PushTo, Store, now};
+use crate::store::{self, MemberRow, OpenAsk, PushTo, Store, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::voice;
@@ -298,7 +298,7 @@ impl Core {
     fn recover(self: &Arc<Self>) -> Result<()> {
         let inner = self.lock();
         for member in inner.store.unfinished()? {
-            for id in inner.store.open_asks(&member.id)? {
+            for OpenAsk { id, .. } in inner.store.open_asks(&member.id)? {
                 let gone = Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false };
                 inner.store.add_event(&member.chat, Some(&member.id), &gone)?;
             }
@@ -785,10 +785,8 @@ impl Core {
     }
 
     pub fn answer(self: &Arc<Self>, ask: &str, allow: bool, note: Option<String>, answers: Answers) -> Result<()> {
-        let (member, _) = ask.split_once(':').context("Такого вопроса нет")?;
-        if !self.lock().store.open_asks(member)?.iter().any(|open| open == ask) {
-            bail!("На это уже ответили, или вопрос больше не нужен");
-        }
+        self.open_ask(ask)?;
+        let (member, _) = ask.split_once(':').unwrap_or_default();
         let row = self.lock().store.member(member)?.context("Такого участника нет")?;
         // Only Claude Code takes words along with a yes or a no. The others hear them as the next message.
         let words = note.clone().filter(|note| row.account.provider != Provider::Claude && !note.trim().is_empty());
@@ -797,6 +795,38 @@ impl Core {
             self.say(&row.chat, &words, std::slice::from_ref(&row.id))?;
         }
         Ok(())
+    }
+
+    fn open_ask(&self, ask: &str) -> Result<OpenAsk> {
+        let (member, _) = ask.split_once(':').context("Такого вопроса нет")?;
+        let open = self.lock().store.open_asks(member)?.into_iter().find(|open| open.id == ask);
+        open.context("На это уже ответили, или вопрос больше не нужен")
+    }
+
+    /// A yes that counts from now on for this tool of a connected server, whoever asks. The list is a setting, so the
+    /// person sees it and can shorten it.
+    pub fn allow_for_good(self: &Arc<Self>, ask: &str) -> Result<()> {
+        let name = self.open_ask(ask)?.always.context("Это можно разрешить только один раз")?;
+        let mut names = self.allowed_for_good();
+        if !names.contains(&name) {
+            names.push(name);
+            self.set(&[(ALLOWED.to_owned(), serde_json::json!(names))].into_iter().collect())?;
+        }
+        self.answer(ask, true, None, Answers::new())?;
+        // Others may be waiting for the same.
+        let tasks: Vec<_> = self.lock().tasks.values().cloned().collect();
+        tasks.iter().for_each(|task| {
+            let _ = task.send(Order::Changed);
+        });
+        Ok(())
+    }
+
+    fn allowed_for_good(&self) -> Vec<String> {
+        self.setting(ALLOWED).and_then(|names| serde_json::from_value(names).ok()).unwrap_or_default()
+    }
+
+    pub(crate) fn is_allowed_for_good(&self, name: &str) -> bool {
+        self.allowed_for_good().iter().any(|allowed| allowed == name)
     }
 
     fn account(&self, id: &str) -> Result<AccountRef> {
@@ -1149,6 +1179,9 @@ impl Core {
         self.lock().store.keep_own(name, value)
     }
 }
+
+/// The setting with the tools that nobody is asked about any more.
+const ALLOWED: &str = "allowed";
 
 fn files_of(message: Body) -> Vec<Attachment> {
     if let Body::User { files, .. } = message { files } else { Vec::new() }

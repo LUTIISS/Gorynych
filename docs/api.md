@@ -36,6 +36,10 @@ the core, which answers for the person as far as the mode goes (`crates/core/src
   with a plan goes on with `auto`.
 - `program`: as the program itself is set up.
 
+A tool of a connected server (MCP) says only by its name what it does. One that looks is allowed from `auto` on, any other
+is asked about, and then `always` of the `ask` is its name, `server/tool`. A yes with `always: true` allows it for good, in
+every mode but `plan`: the name goes into the setting `allowed`, a list that the person can shorten in the settings.
+
 What the core answers at once is not told, only the action itself is. An `ask` that was open already when the mode was
 changed ends with an `ask_done` with `auto: true`. A
 change to a wider mode also answers what has been asked before.
@@ -102,7 +106,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `PATCH /api/members/:id` | `{ model?, mode?, role? }` | `Member`; a mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
 | `DELETE /api/members/:id` | | `{}`; what it said stays in the chat, and its name in `Chat.former` |
 | `POST /api/members/:id/stop` | | `{}` |
-| `POST /api/asks/:id` | `{ allow, note?, answers? }` | `{}`; `answers` maps a question's id to the chosen labels or own words |
+| `POST /api/asks/:id` | `{ allow, note?, answers?, always? }` | `{}`; `answers` maps a question's id to the chosen labels or own words. `always` only where the `ask` has it |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
 | `PUT /api/projects/:id/sources` | `{ paths }` | `{}`; all of them, up to 12 |
 | `POST /api/projects/:id/notes/open` | `{ path }` | `{}`; opens a note in its program. Only for a window of the app |

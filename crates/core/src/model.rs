@@ -310,6 +310,9 @@ pub enum Body {
         detail: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         questions: Option<Vec<Question>>,
+        /// `server/tool`: the person can allow it once and for all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always: Option<String>,
     },
     AskDone {
         id: String,

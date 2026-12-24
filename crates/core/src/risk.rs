@@ -19,6 +19,8 @@ pub enum Need {
     Edit(Vec<String>),
     /// Reads, searches, opens a page.
     Look,
+    /// A tool of a connected server that does more than look, as `server/tool`. The person can allow it for good.
+    Tool(String),
     /// Something whose effect is not known here.
     Other,
     /// It wants to know something. No mode can answer that.
@@ -27,6 +29,11 @@ pub enum Need {
 }
 
 impl Need {
+    /// The name under which it can be allowed for good.
+    pub fn lasting(&self) -> Option<&str> {
+        if let Self::Tool(name) = self { Some(name) } else { None }
+    }
+
     /// A tool of a connected server says only by its name what it does: `get_file`, `searchIssues`, `notion-fetch`.
     pub fn of_a_server(server: &str, tool: &str) -> Self {
         const LOOKS: &[&str] = &[
@@ -47,7 +54,11 @@ impl Need {
         words.retain(|word| !word.is_empty());
         let is_look = words.iter().take(2).any(|word| LOOKS.contains(&word.as_str()));
         let is_browser = BROWSERS.iter().any(|name| server.to_lowercase().contains(name));
-        if is_look || is_browser { Self::Look } else { Self::Other }
+        match (is_look || is_browser, server.is_empty() || tool.is_empty()) {
+            (true, _) => Self::Look,
+            (_, true) => Self::Other,
+            _ => Self::Tool(format!("{server}/{tool}")),
+        }
     }
 }
 
@@ -1060,6 +1071,8 @@ mod tests {
         ] {
             assert_eq!(Need::of_a_server(server, tool) == Need::Look, is_look, "{server} {tool}");
         }
+        assert_eq!(Need::of_a_server("figma", "use_figma").lasting(), Some("figma/use_figma"));
+        assert_eq!(Need::of_a_server("x", "").lasting(), None, "what has no name cannot be allowed for good");
     }
 
     #[test]

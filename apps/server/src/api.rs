@@ -393,10 +393,17 @@ struct GiveAnswer {
     note: Option<String>,
     #[serde(default)]
     answers: Answers,
+    /// With a yes: from now on nobody is asked about this tool.
+    #[serde(default)]
+    always: bool,
 }
 
 async fn answer(State(server): Shared, Path(id): Path<String>, Json(given): Json<GiveAnswer>) -> Answer<Value> {
-    server.core.answer(&id, given.allow, given.note, given.answers)?;
+    if given.allow && given.always {
+        server.core.allow_for_good(&id)?;
+    } else {
+        server.core.answer(&id, given.allow, given.note, given.answers)?;
+    }
     Ok(done())
 }
 

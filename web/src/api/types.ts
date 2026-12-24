@@ -126,7 +126,16 @@ export type EventBody =
   | Relay
   | { kind: "answer"; text: string }
   | { kind: "tool"; id: string; name: string; title: string; detail?: string; failed: boolean }
-  | { kind: "ask"; id: string; tool: string; title: string; detail: string; questions?: Question[] }
+  | {
+      kind: "ask";
+      id: string;
+      tool: string;
+      title: string;
+      detail: string;
+      questions?: Question[];
+      /** `server/tool`: it can be allowed for good. */
+      always?: string;
+    }
   | {
       kind: "ask_done";
       id: string;

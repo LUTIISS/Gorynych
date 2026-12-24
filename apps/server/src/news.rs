@@ -111,7 +111,7 @@ impl Watch {
                 self.ended.entry(chat.clone()).or_default().push((member, *status, problem.clone()));
             }
             Body::AskDone { id, .. } => words.push(Word::Take(asked(id))),
-            Body::Ask { id, title, detail, questions, tool } if self.wanted != Wanted::Nothing => {
+            Body::Ask { id, title, detail, questions, tool, .. } if self.wanted != Wanted::Nothing => {
                 let Some(chat) = self.chats.get(chat) else { return };
                 let member = chat.members.iter().find(|member| Some(&member.id) == event.member_id.as_ref());
                 // Whoever does not wait has been given the answer by the mode already.
@@ -260,7 +260,10 @@ mod tests {
 
     fn ask(member: &str, questions: Option<Vec<Question>>) -> Push {
         let (id, tool) = (format!("{member}:1"), "Команда".into());
-        event(member, Body::Ask { id, tool, title: "git push".into(), detail: "git push".into(), questions })
+        event(
+            member,
+            Body::Ask { id, tool, title: "git push".into(), detail: "git push".into(), questions, always: None },
+        )
     }
 
     fn turn(member: &str, status: TurnStatus, problem: Option<&str>) -> Push {
@@ -335,7 +338,8 @@ mod tests {
         ] {
             let mut watch = Watch::default();
             let (tool, title, detail) = (tool.to_owned(), title.to_owned(), detail.to_owned());
-            let ask = Body::Ask { id: "m0:1".into(), tool, title: title.clone(), detail, questions: None };
+            let ask =
+                Body::Ask { id: "m0:1".into(), tool, title: title.clone(), detail, questions: None, always: None };
             let news = told(&mut watch, &[now(&[Waiting], false), event("m0", ask)]).remove(0);
             assert_eq!(news.can, can, "{title}");
         }

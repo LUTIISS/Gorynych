@@ -698,6 +698,46 @@ async fn somebody_who_has_left_keeps_the_name() {
     );
 }
 
+#[test(flavor = "multi_thread")]
+async fn a_tool_of_a_server_is_allowed_for_good_with_one_press_for_everybody_who_waits() {
+    let mut desk = Desk::new().await;
+    let [first, second] = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];
+    let ids = [&first, &second].map(|chat| chat.members[0].id.clone());
+    // Deciding by itself is not enough: nobody knows what a tool of a server does.
+    ids.iter().for_each(|id| drop(desk.core.change_member(id, None, Some(Mode::Auto)).unwrap()));
+    desk.say(&first, "инструмент");
+    let (ask, body) = desk.ask().await;
+    let Body::Ask { title, always, .. } = body else { panic!() };
+    assert_eq!((title.as_str(), always.as_deref()), ("figma: use_figma", Some("figma/use_figma")));
+    desk.say(&second, "инструмент");
+    desk.ask().await;
+    desk.core.allow_for_good(&ask).unwrap();
+    assert_eq!(desk.turns(&[&ids[0], &ids[1]]).await, vec![(TurnStatus::Done, None); 2]);
+    assert_eq!(desk.core.setting("allowed"), Some(serde_json::json!(["figma/use_figma"])));
+    // Also one who asks about everything else is not asked about this any more. Only a plan stays a plan.
+    desk.core.change_member(&ids[0], None, Some(Mode::Ask)).unwrap();
+    desk.say(&first, "инструмент");
+    desk.turns(&[&ids[0]]).await;
+    assert_eq!(desk.said(&first, &ids[0]).pop().unwrap(), "Ответ был: да");
+    desk.core.change_member(&ids[0], None, Some(Mode::Plan)).unwrap();
+    desk.say(&first, "инструмент");
+    let (ask, _) = desk.ask().await;
+    desk.core.answer(&ask, false, None, BTreeMap::new()).unwrap();
+    desk.turns(&[&ids[0]]).await;
+    // The person takes it back, and a command cannot be had this way at all.
+    desk.core.set(&serde_json::from_str(r#"{"allowed":[]}"#).unwrap()).unwrap();
+    desk.say(&second, "инструмент");
+    let (ask, _) = desk.ask().await;
+    desk.core.answer(&ask, false, None, BTreeMap::new()).unwrap();
+    desk.turns(&[&ids[1]]).await;
+    desk.say(&second, "опасная команда");
+    let (ask, body) = desk.ask().await;
+    assert!(matches!(body, Body::Ask { always: None, .. }), "{body:?}");
+    assert!(desk.core.allow_for_good(&ask).is_err());
+    desk.core.answer(&ask, false, None, BTreeMap::new()).unwrap();
+    desk.turns(&[&ids[1]]).await;
+}
+
 /// The complaint about the first version: the mode was switched, and the agent went on asking.
 #[test(flavor = "multi_thread")]
 async fn whoever_decides_by_himself_does_not_ask_and_what_was_asked_before_is_answered() {

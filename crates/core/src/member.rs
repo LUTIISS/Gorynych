@@ -168,11 +168,17 @@ impl Work {
 
     /// Somebody who gives an agent more rights does not want to press "allow" for what it has asked before.
     fn answer_what_the_mode_allows(&mut self) {
-        let allowed = |ask: &OpenAsk| risk::allows(self.chosen, &ask.need, &self.folder);
+        let allowed = |ask: &OpenAsk| self.may(&ask.need);
         let names: Vec<String> = self.asks.iter().filter(|ask| allowed(ask)).map(|ask| ask.name.clone()).collect();
         for name in names {
             self.answered(&name, true, None, Answers::new(), true);
         }
+    }
+
+    /// Whether nobody has to be asked: by the mode, or because the person has allowed this very thing for good.
+    fn may(&self, need: &Need) -> bool {
+        let for_good = || need.lasting().is_some_and(|name| self.core.is_allowed_for_good(name));
+        risk::allows(self.chosen, need, &self.folder) || (self.chosen != Mode::Plan && for_good())
     }
 
     /// Takes the next message of the queue. `false` when there is none.
@@ -269,16 +275,17 @@ impl Work {
             }
             Out::Ask { id: ask, tool, title, detail, questions, need } => {
                 core.end_block(&id);
-                if !self.stopping && risk::allows(self.chosen, &need, &self.folder) {
+                if !self.stopping && self.may(&need) {
                     // The action itself is told about. That nobody had to be asked is no news.
                     return self.tell(In::Answer { id: ask, allow: true, note: None, answers: Answers::new() });
                 }
                 // The part before the colon leads an answer back to this member.
                 let name = format!("{id}:{}", Uuid::new_v4());
+                let always = need.lasting().map(str::to_owned);
                 self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask, need });
                 // In this order: whoever sees the ask must find the member waiting.
                 core.set_state(&id, MemberState::Waiting);
-                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions });
+                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always });
             }
             Out::AskGone(ask) => {
                 if let Some(place) = self.asks.iter().position(|open| open.of_the_program == ask) {

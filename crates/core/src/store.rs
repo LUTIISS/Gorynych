@@ -70,6 +70,12 @@ pub fn seconds() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
+pub struct OpenAsk {
+    pub id: String,
+    /// The tool that can be allowed for good.
+    pub always: Option<String>,
+}
+
 pub struct DeviceRow {
     pub id: String,
     pub name: String,
@@ -696,7 +702,7 @@ impl Store {
     }
 
     /// Asks of a member that nobody has answered.
-    pub fn open_asks(&self, member: &str) -> Result<Vec<String>> {
+    pub fn open_asks(&self, member: &str) -> Result<Vec<OpenAsk>> {
         // With the end of an answer all of its asks are over, and before that there may be any number of them.
         let sql = format!(
             "{EVENT} WHERE chat = (SELECT chat FROM member WHERE id = ?1) AND member = ?1 AND kind IN ('ask', 'ask_done')
@@ -708,7 +714,7 @@ impl Store {
         for event in self.all(&sql, [member], event)? {
             match event.body {
                 Body::AskDone { id, .. } => done.push(id),
-                Body::Ask { id, .. } if !done.contains(&id) => open.push(id),
+                Body::Ask { id, always, .. } if !done.contains(&id) => open.push(OpenAsk { id, always }),
                 _ => {}
             }
         }

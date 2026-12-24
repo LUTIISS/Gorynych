@@ -13,6 +13,7 @@
 //! - `фон 10`: ends its answer, and a second later comes back by itself with news from the background
 //! - `долго`: runs a command in a group of its own, as the real programs do, and hears nothing meanwhile
 //! - `упрямо`: the same, and does not end with its input either, only with the command
+//! - `инструмент`: asks to change something in Figma, over a connected server
 //! - `помощники 60`: asks to choose a color, and while that is open its helpers ask for as many harmless commands
 //!
 //! A file `refuse` in its folder makes it refuse to open a conversation, a file `slow` makes it think before it says who
@@ -207,6 +208,9 @@ trait Wire {
     fn plan(&mut self) {
         self.ask("the plan");
     }
+    fn ask_for_a_server(&mut self) {
+        panic!("nobody taught me to have servers")
+    }
     /// Gives the answer to the question, which comes among those to the helpers.
     fn helpers(&mut self, _many: u32) -> Option<String> {
         panic!("nobody taught me to have helpers")
@@ -309,11 +313,15 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             }
             wire.end_block();
         }
-        "команда" | "опасная команда" => {
+        "команда" | "опасная команда" | "инструмент" => {
             let command = if order == "команда" { "rm -rf dist" } else { "git push" };
             say(wire, "Сейчас выполню.");
             wire.tool(command);
-            wire.ask(command);
+            if order == "инструмент" {
+                wire.ask_for_a_server()
+            } else {
+                wire.ask(command)
+            }
             let answer = loop {
                 match wire.hear(None) {
                     Some(Heard::Answer(answer)) => break answer,
@@ -572,6 +580,10 @@ impl Wire for Claude {
 
     fn ask(&mut self, command: &str) {
         self.request("Bash", json!({"command":command,"description":"Clean"}));
+    }
+
+    fn ask_for_a_server(&mut self) {
+        self.request("mcp__figma__use_figma", json!({"code":"figma.createFrame()"}));
     }
 
     fn question(&mut self) {
