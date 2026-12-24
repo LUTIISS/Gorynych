@@ -822,7 +822,8 @@ impl Archive {
             versions,
             files: files.len(),
             command,
-            gone: found.is_none(),
+            // Not whenever it was not found: it may only not be readable right now.
+            gone: card.gone,
         })
     }
 }
@@ -1321,6 +1322,18 @@ mod tests {
         let db = Connection::open(dir.path().join("library.db")).unwrap();
         db.pragma_update(None, "user_version", VERSION + 1).unwrap();
         assert!(Archive::open(dir.path()).is_err(), "a newer app has written there");
+    }
+
+    #[test]
+    fn of_a_skill_that_is_too_large_only_a_part_is_kept_and_always_its_words() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..12 {
+            std::fs::write(dir.path().join(format!("{n:02}")), vec![b'n'; 1_900_000]).unwrap();
+        }
+        std::fs::write(dir.path().join(MAIN), "Раз").unwrap();
+        let (files, _) = read(dir.path()).unwrap();
+        let size: usize = files.values().map(|content| content.bytes.len()).sum();
+        assert!(files.contains_key(MAIN) && files.len() > 5 && size <= LARGEST_SKILL, "{} files, {size}", files.len());
     }
 
     #[test]

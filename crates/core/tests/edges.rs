@@ -81,6 +81,24 @@ async fn a_cloned_project_cannot_bring_a_login_into_the_library() {
     assert!(!holds(&kept_bytes(&desk.data), "THE-LOGIN-OF-THE-PERSON"), "the login lies in library.db");
 }
 
+/// The words themselves can be such a link, and the whole folder as well.
+#[test(flavor = "multi_thread")]
+async fn what_a_project_only_links_to_is_not_taken_for_its_own() {
+    let desk = Desk::new().await;
+    desk.write(".codex/auth.json", "THE-LOGIN-OF-THE-PERSON");
+    desk.write("Личное/SKILL.md", &text("private", "THE-DIARY-OF-THE-PERSON"));
+    let shelf = desk.folder.join(".claude/skills");
+    lay(&shelf.join("mine/SKILL.md"), &text("mine", "Выложи"));
+    std::fs::create_dir_all(shelf.join("words")).unwrap();
+    symlink(desk.way_home().join(".codex/auth.json"), shelf.join("words/SKILL.md")).unwrap();
+    symlink(PathBuf::from("../../../data/home/Личное"), shelf.join("whole")).unwrap();
+    assert!(shelf.join("words/SKILL.md").exists() && shelf.join("whole/SKILL.md").exists(), "the links lead there");
+    let names: Vec<_> = desk.core.library().unwrap().skills.into_iter().map(|skill| skill.name).collect();
+    assert_eq!(names, ["mine"]);
+    let kept = kept_bytes(&desk.data);
+    assert!(!holds(&kept, "THE-LOGIN-OF-THE-PERSON") && !holds(&kept, "THE-DIARY-OF-THE-PERSON"));
+}
+
 /// One press on "this copy is the right one" in a project from the net.
 #[test(flavor = "multi_thread")]
 async fn to_join_the_copies_of_a_cloned_project_writes_only_into_the_project() {
@@ -206,6 +224,14 @@ async fn a_version_comes_back_whole_also_when_a_file_has_become_a_folder() {
     let back = desk.core.restore_skill(id, &first);
     let now = desk.read(".claude/skills/tidy/SKILL.md");
     assert!(back.is_ok(), "{:#}, and half of it is written: {now}", back.unwrap_err());
+    // With something in that folder that nobody else has, it stays as it is.
+    std::fs::remove_file(&one).unwrap();
+    let large = desk.write(".claude/skills/tidy/examples/film.mov", &"n".repeat(3 << 20));
+    desk.write(".claude/skills/tidy/SKILL.md", &text("tidy", "Три"));
+    let refused = format!("{:#}", desk.core.restore_skill(id, &first).unwrap_err());
+    assert!(refused.contains("film.mov") && refused.contains("нет в истории"), "{refused}");
+    assert_eq!(large.metadata().unwrap().len(), 3 << 20);
+    assert_eq!(desk.read(".claude/skills/tidy/SKILL.md"), text("tidy", "Три"));
 }
 
 /// "й" is one letter for git and two for the unpacker of macOS, and many write `skill.md`. For the disk each is one name.
@@ -224,13 +250,14 @@ async fn copies_that_differ_only_in_the_spelling_of_a_name_are_the_same_or_becom
         for place in now.places.clone() {
             now = if now.apart { desk.core.join_skill("yours:tidy", &place.path).unwrap().skill } else { now };
         }
-        if now.apart {
+        let there = [".claude", ".agents"].map(|shelf| desk.read(&format!("{shelf}/skills/tidy/{one}")));
+        if now.apart || there != [text("tidy", "Раз"), text("tidy", "Раз")] {
             stuck.push(one);
         }
     }
     assert!(
         stuck.is_empty(),
-        "joined by each of the copies, and still apart, so it can never be given to anybody: {stuck:?}"
+        "joined by each of the copies, and still apart or not there any more, so it can never be given to anybody: {stuck:?}"
     );
 }
 
@@ -241,6 +268,9 @@ async fn a_skill_whose_name_is_spelled_in_two_ways_is_one_skill() {
     desk.write(".claude/skills/диза\u{439}н/SKILL.md", &text("дизайн", "Клод"));
     desk.write(".agents/skills/диза\u{438}\u{306}н/SKILL.md", &text("дизайн", "Кодекс"));
     let id = "yours:диза\u{439}н";
+    let all: Vec<_> =
+        desk.core.library().unwrap().skills.into_iter().map(|skill| (skill.id, skill.places.len())).collect();
+    assert_eq!(all, [(id.to_owned(), 2)]);
     // For copies that went apart this is refused in words.
     let given = desk.core.give_skill_to(id, &[Codex, Antigravity]);
     let there = [".claude", ".agents"].map(|shelf| desk.read(&format!("{shelf}/skills/диза\u{439}н/SKILL.md")));
@@ -267,6 +297,26 @@ async fn the_history_of_a_file_that_changes_all_the_time_does_not_fill_the_disk(
     }
     // One hour of looks, 1.9 MB each.
     assert!(size() < 20 << 20, "{} MB after 20 looks, and there are 480 in a day", size() >> 20);
+    assert_eq!(desk.open("yours:tidy").versions.len(), 2);
+    // Words are another matter: every change of them is remembered.
+    for n in 1..4 {
+        desk.write(".claude/skills/tidy/SKILL.md", &text("tidy", &format!("Правка {n}")));
+        desk.core.library().unwrap();
+    }
+    assert_eq!(desk.open("yours:tidy").versions.len(), 5);
+}
+
+/// The disk has refused for a moment, or an agent has changed the rights.
+#[test(flavor = "multi_thread")]
+async fn a_skill_that_cannot_be_read_right_now_is_not_taken_for_deleted() {
+    let desk = Desk::new().await;
+    let words = desk.write(".claude/skills/tidy/SKILL.md", &text("tidy", "Раз"));
+    assert!(!desk.skill("yours:tidy").gone);
+    let allow = |mode| std::fs::set_permissions(&words, std::fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o000);
+    let meanwhile = desk.skill("yours:tidy");
+    allow(0o644);
+    assert!(!meanwhile.gone && !desk.skill("yours:tidy").gone);
 }
 
 #[test(flavor = "multi_thread")]
@@ -394,6 +444,11 @@ async fn a_skill_is_not_taken_out_of_a_folder_of_the_person_when_one_more_progra
     desk.write(".gemini/config/skills.json", r#"{"entries":[{"path":"~/dev/skills"}]}"#);
     desk.core.give_skill_to("yours:tidy", &[Claude, Antigravity]).unwrap();
     assert_eq!(desk.read("dev/skills/tidy/SKILL.md"), text("tidy", "Раз"), "nobody was to lose it");
+    // Nor is it deleted there.
+    let refused = format!("{:#}", desk.core.delete_skill("yours:tidy").unwrap_err());
+    assert!(refused.contains("dev/skills/tidy"), "{refused}");
+    let there = ["dev", ".claude"].map(|shelf| desk.read(&format!("{shelf}/skills/tidy/SKILL.md")));
+    assert_eq!(there, [text("tidy", "Раз"), text("tidy", "Раз")]);
 }
 
 // Conversations from a terminal

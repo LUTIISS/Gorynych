@@ -931,3 +931,37 @@ async fn story_from_antigravity(talk: &mut Dialogue, account: &AccountRef, id: &
     let said = story_of_antigravity(&told, Path::new(&folder), &at);
     Ok(Story { title, folder, at, said })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_note_of_a_program_that_has_ended_does_not_stand_for_another_with_its_number() {
+        let me = json!(std::process::id());
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as u64;
+        assert!(is_running(&me, &json!(now)));
+        assert!(is_running(&me, &Value::Null), "when it is not told when, the number has to do");
+        #[cfg(target_os = "macos")]
+        assert!(!is_running(&me, &json!(now - 24 * 3600 * 1000)), "nobody has run these tests for a day");
+        assert!(!is_running(&json!(0), &Value::Null) && !is_running(&json!(-1), &Value::Null));
+    }
+
+    #[test]
+    fn only_a_longer_conversation_that_begins_the_same_goes_on_from_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str, text: &[u8]| {
+            std::fs::write(dir.path().join(name), text).unwrap();
+            dir.path().join(name)
+        };
+        // Longer than what is read at once.
+        let begun = b"line\n".repeat(500_000);
+        let [mut gone_on, mut other] = [begun.clone(), begun.clone()];
+        gone_on.extend(b"more\n");
+        other[2_000_000] = b'x';
+        other.extend(b"more\n");
+        let (begun, gone_on, other) = (file("begun", &begun), file("gone on", &gone_on), file("other", &other));
+        assert!(goes_on_from(&gone_on, &begun).unwrap() && goes_on_from(&begun, &begun).unwrap());
+        assert!(!goes_on_from(&begun, &gone_on).unwrap() && !goes_on_from(&other, &begun).unwrap());
+    }
+}
