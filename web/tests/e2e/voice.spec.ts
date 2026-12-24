@@ -1,7 +1,18 @@
 import type { Heard } from "../mock/voice.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf, messageBox, messages, sendButton } from "./steps.ts";
-import { finishButton, isHeard, level, microphone, microphones, pretend, refuseMicrophone, speak } from "./voice-steps.ts";
+import {
+  asked,
+  finishButton,
+  isHeard,
+  level,
+  microphone,
+  microphones,
+  pretend,
+  pullOut,
+  refuseMicrophone,
+  speak,
+} from "./voice-steps.ts";
 
 /** What the Mac has been given to write down. The model is made ready by another request. */
 const VOICE = "POST /api/voice?";
@@ -74,6 +85,71 @@ test("while one speaks, the level moves with the sound, and the message can stil
   await finishButton(page).click();
   await expect(messageBox(page)).toHaveValue("Сначала это Проверь, пожалуйста, вход.");
   await expect(page.getByRole("group", { name: "Кто ответит" })).toBeVisible();
+});
+
+test("nobody is told that they are heard before the microphone runs", async ({ page, core }) => {
+  const heard: Heard[] = [];
+  core.onVoice = (one) => {
+    heard.push(one);
+    return "Да.";
+  };
+  // WebKit gives the microphone at once, and then zeros until it really runs.
+  await pretend(page, { late: 2 });
+  await page.goto(`${core.url}/chat/safari`);
+  await microphone(page).click();
+  await expect(page.getByText("Включаю микрофон")).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(await microphones(page)).toEqual(["live"]);
+  await expect(page.getByText("Включаю микрофон")).toBeVisible();
+  await expect(finishButton(page)).toBeDisabled();
+  await expect(page.getByRole("timer")).toHaveCount(0);
+
+  await isHeard(page);
+  await finishButton(page).click();
+  await expect(messageBox(page)).toHaveValue("Да.");
+  // The time goes from the first sound on, and what is written down begins with it.
+  expect(heard[0]!.silence).toBeLessThan(0.1);
+  expect(heard[0]!.peak).toBeGreaterThan(0.1);
+});
+
+test("the microphone is asked for alone, without the help for calls that takes macOS seconds to set up", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await speak(page);
+  expect(await asked(page)).toEqual([
+    { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } },
+  ]);
+  await finishButton(page).click();
+  await expect(messageBox(page)).toHaveValue("Проверь, пожалуйста, вход.");
+});
+
+test("a quiet microphone is raised to a voice", async ({ page, core }) => {
+  const heard: Heard[] = [];
+  core.onVoice = (one) => {
+    heard.push(one);
+    return "Да.";
+  };
+  await pretend(page, { volume: 0.004 });
+  await page.goto(`${core.url}/chat/safari`);
+  await speak(page);
+  await finishButton(page).click();
+  await expect(messageBox(page)).toHaveValue("Да.");
+  expect(heard[0]!.peak).toBeGreaterThan(0.1);
+  expect(heard[0]!.peak).toBeLessThan(0.3);
+});
+
+test("a microphone that goes before it was ever heard is told about, and what it has heard before it goes is kept", async ({ page, core }) => {
+  await pretend(page, { late: 1.5 });
+  await page.goto(`${core.url}/chat/safari`);
+  await microphone(page).click();
+  await expect(page.getByText("Включаю микрофон")).toBeVisible();
+  await pullOut(page);
+  await expect(page.getByRole("alert").filter({ hasText: "Микрофон молчит." })).toBeVisible();
+  expect(core.sent(VOICE)).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Ещё раз" }).click();
+  await isHeard(page);
+  await pullOut(page);
+  await expect(messageBox(page)).toHaveValue("Проверь, пожалуйста, вход.");
 });
 
 test("the microphone is let go the moment the recording ends, however it ends", async ({ page, core, isMobile }) => {

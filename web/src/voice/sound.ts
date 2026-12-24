@@ -86,6 +86,33 @@ export function to16Bits(samples: Float32Array): Int16Array<ArrayBuffer> {
   });
 }
 
+/** How loud speech should be for Whisper, and by how much a quiet one may be raised to that. In decibels. */
+const SPEECH = -20;
+const MOST = 36;
+/** So many of the loudest pieces may be a knock on the table: half a second of them, but not more than a tenth of all. */
+const KNOCKS = 10;
+
+/**
+ * Raises what is too quiet, or Whisper takes it for silence: said from afar, or into a microphone that is turned down. How
+ * loud the speech is, its loudest pieces tell. The pieces themselves are changed: half an hour of them does not fit into a
+ * phone twice.
+ */
+export function louder(pieces: Int16Array<ArrayBuffer>[]): Int16Array<ArrayBuffer>[] {
+  const levels = pieces.map(loudnessOf).sort((a, b) => b - a);
+  const speech = levels[Math.min(KNOCKS, Math.floor(levels.length / 10))] ?? SPEECH;
+  const gain = 10 ** (Math.min(MOST, SPEECH - speech) / 20);
+  if (gain > 1) for (const piece of pieces) piece.forEach((sample, at) => (piece[at] = within(sample * gain)));
+  return pieces;
+}
+
+const within = (sample: number) => Math.max(-0x8000, Math.min(0x7fff, Math.round(sample)));
+
+/** In decibels under the loudest there can be. There may be a piece with nothing in it. */
+function loudnessOf(piece: Int16Array): number {
+  const sum = piece.reduce((sum, sample) => sum + sample * sample, 0);
+  return 10 * Math.log10(sum / Math.max(1, piece.length) / 0x8000 ** 2);
+}
+
 const HEADER = 44;
 
 /** A WAV file. Its numbers lie in memory just as the file wants them: every device that has a browser counts this way. */
@@ -108,6 +135,9 @@ export function wavOf(pieces: Int16Array<ArrayBuffer>[], rate = RATE): Blob {
   header.setUint32(40, size, true);
   return new Blob([header, ...pieces], { type: "audio/wav" });
 }
+
+/** Not a trace of a sound. A microphone that runs has at least a hiss of its own, even in a silent room. */
+export const isNothing = (samples: Float32Array) => samples.every((sample) => sample === 0);
 
 /** In decibels under the loudest there can be: a quiet room, and a voice close by. */
 const QUIET = -55;

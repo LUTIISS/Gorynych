@@ -1,38 +1,35 @@
 import type { Page } from "@playwright/test";
 import { word } from "../mock/language.ts";
+import { type Unplugged, unplug } from "../mock/unplugged.ts";
 import { expect } from "./setup.ts";
 
-interface WithTracks {
+interface Seen {
   tracks: MediaStreamTrack[];
+  asked: (MediaStreamConstraints | undefined)[];
 }
 
 /**
- * Chrome has a pretend microphone (tests/mock/microphone.ts). WebKit has none, so there the way to the microphone is
- * replaced before the page begins, and the real one is never asked for. Both keep what they have given out.
+ * Somebody may be sitting between the microphone and the speakers of this very machine. WebKit plays every sound context through
+ * them, also a silent one, and Chrome makes the real microphone ready even when it has a pretend one. So both browsers get a
+ * microphone and a context without a machine (tests/mock/unplugged.ts). At GitHub nobody sits there, and Chrome goes its whole
+ * way, from the pretend microphone in tests/mock/microphone.ts on. Whatever the page has asked for and got is kept.
  */
-export async function pretend(page: Page) {
+export async function pretend(page: Page, special?: Unplugged) {
   const isWebKit = page.context().browser()!.browserType().name() === "webkit";
-  await page.addInitScript((isWebKit) => {
-    const seen = window as unknown as WithTracks;
+  if (isWebKit || special || !process.env.CI) await page.addInitScript(unplug, special ?? {});
+  await page.addInitScript(() => {
+    const seen = window as unknown as Seen;
     seen.tracks = [];
+    seen.asked = [];
     // On the prototype: WebKit may forget what is put on the object itself.
-    const real = MediaDevices.prototype.getUserMedia;
-    const tone = async () => {
-      const context = new AudioContext();
-      await context.resume();
-      const voice = new OscillatorNode(context, { frequency: 200 });
-      const volume = new GainNode(context, { gain: 0.2 });
-      const out = context.createMediaStreamDestination();
-      voice.connect(volume).connect(out);
-      voice.start();
-      return out.stream;
-    };
+    const { getUserMedia } = MediaDevices.prototype;
     MediaDevices.prototype.getUserMedia = async function (asked) {
-      const stream = isWebKit ? await tone() : await real.call(this, asked);
+      seen.asked.push(asked);
+      const stream = await getUserMedia.call(this, asked);
       seen.tracks.push(...stream.getTracks());
       return stream;
     };
-  }, isWebKit);
+  });
 }
 
 /** The microphone does not answer, and this is why. */
@@ -45,7 +42,18 @@ export const refuseMicrophone = (page: Page, name: string) =>
 
 /** Whether each microphone that was given to the page is still on. */
 export const microphones = (page: Page) =>
-  page.evaluate(() => (window as unknown as WithTracks).tracks.map(({ readyState }) => readyState));
+  page.evaluate(() => (window as unknown as Seen).tracks.map(({ readyState }) => readyState));
+
+/** What the page has asked the browser for, each time. */
+export const asked = (page: Page) => page.evaluate(() => (window as unknown as Seen).asked);
+
+/** The last microphone goes by itself: pulled out, or taken by a call. */
+export const pullOut = (page: Page) =>
+  page.evaluate(() => {
+    const track = (window as unknown as Seen).tracks.at(-1)!;
+    track.stop();
+    track.dispatchEvent(new Event("ended"));
+  });
 
 export const microphone = (page: Page) => page.getByRole("button", { name: word("Надиктовать", "Dictate") });
 export const finishButton = (page: Page) => page.getByRole("button", { name: word("Готово", "Done"), exact: true });
