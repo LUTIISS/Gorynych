@@ -32,6 +32,43 @@ export const pastTheEdge = (page: Page) =>
     return { past: past.slice(0, 5), sideways };
   });
 
+/**
+ * Words of a part of the page that are seen only in part: an edge goes through them, or they end with three dots. What is
+ * out of sight as a whole is there for listening, or has made room on purpose.
+ */
+export const cutWords = (page: Page, part: string) =>
+  page.evaluate((part) => {
+    const found: string[] = [];
+    for (const scope of document.querySelectorAll<HTMLElement>(part)) {
+      const texts = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const node = texts.currentNode;
+        if (!node.nodeValue?.trim()) continue;
+        const seen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+        for (let one = node.parentElement; one; one = one.parentElement) {
+          const { overflowX, overflowY } = getComputedStyle(one);
+          const { left, top } = one.getBoundingClientRect();
+          const [x, y] = [left + one.clientLeft, top + one.clientTop];
+          if (overflowX !== "visible") [seen.left, seen.right] = [Math.max(seen.left, x), Math.min(seen.right, x + one.clientWidth)];
+          // What can be scrolled into sight is not cut from above or from below.
+          if (/hidden|clip/.test(overflowY)) [seen.top, seen.bottom] = [Math.max(seen.top, y), Math.min(seen.bottom, y + one.clientHeight)];
+        }
+        // One pixel wide are the words that are only for listening.
+        if (seen.right - seen.left <= 1) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const isCut = [...range.getClientRects()].some(({ left, right, top, bottom, width, height }) => {
+          const wide = Math.min(right, seen.right) - Math.max(left, seen.left);
+          const high = Math.min(bottom, seen.bottom) - Math.max(top, seen.top);
+          // A line may be lower than its letters could be, so a little may be missing above and below.
+          return width > 0 && wide > 0 && high > 0 && (wide < width - 1 || high < height * 0.7);
+        });
+        if (isCut) found.push(node.nodeValue.trim().slice(0, 60));
+      }
+    }
+    return found;
+  }, part);
+
 /** What is too small for a finger: less than 44 px. */
 export const tooSmall = (page: Page) =>
   page.evaluate(() => {

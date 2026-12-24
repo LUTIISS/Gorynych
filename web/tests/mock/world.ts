@@ -71,6 +71,19 @@ export const antigravityOwn = () =>
     models: [{ id: "gemini", name: "Gemini 4 Pro" }],
   });
 
+/** As many as somebody may well have, each with another way to run out. The first letters of their names tell them apart. */
+export const manyAccounts = (): Account[] => [
+  claudeOwn(),
+  claudeWork(),
+  codexOwn(),
+  account(word("codex/Работа", "codex/Work"), { plan: "Pro", limits: [five(2, 4 * HOUR), week(51, 2 * DAY)] }),
+  // The only window it has, so there is less to read about it than about the others.
+  account("antigravity/own", { limits: [week(12, 2 * DAY + 6 * HOUR)] }),
+  account(word("claude/Студия", "claude/Studio"), { plan: "Pro", limits: [five(80, HOUR), week(12, 5 * DAY)] }),
+  account(word("codex/Вторая", "codex/Second"), { plan: "Plus", limits: [five(100, 9 * MINUTE)] }),
+  account(word("codex/Третья", "codex/Third"), { plan: "Plus", limits: [five(3, 2 * HOUR), week(1, 6 * DAY)] }),
+];
+
 export const projects: Project[] = [
   { id: "gorynych", name: "gorynych", path: "/Users/me/Projects/gorynych" },
   { id: "video-editor", name: "video-editor", path: "/Users/me/Projects/video-editor" },

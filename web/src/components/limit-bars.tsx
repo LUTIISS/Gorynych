@@ -15,6 +15,18 @@ export function Percent({ value, className }: { value: number; className?: strin
   );
 }
 
+/** The length says it, and the colour says it once more. */
+export function Bar({ percent, className }: { percent: number; className?: string }) {
+  return (
+    <span className={cn("block overflow-hidden rounded-full bg-track", className)}>
+      <span
+        className={cn("block h-full rounded-full transition-[width] duration-300", barColors[levelOf(percent)])}
+        style={{ width: `${percent}%` }}
+      />
+    </span>
+  );
+}
+
 interface LimitBarsProps {
   limits: LimitWindow[];
   now: number;
@@ -33,15 +45,10 @@ export function LimitBars({ limits, now, className, more }: LimitBarsProps) {
         return (
           <li key={window.key}>
             <div className="flex items-baseline justify-between gap-3">
-              <span className="min-w-0 truncate text-soft-foreground">{window.label}</span>
+              <span className="min-w-0 text-soft-foreground">{window.label}</span>
               <Percent value={percent} />
             </div>
-            <div className="my-1 h-1.5 overflow-hidden rounded-full bg-track">
-              <div
-                className={cn("h-full rounded-full transition-[width] duration-300", barColors[levelOf(percent)])}
-                style={{ width: `${percent}%` }}
-              />
-            </div>
+            <Bar percent={percent} className="my-1 h-1.5" />
             <p className="flex justify-between gap-3 text-muted-foreground tabular-nums">
               {resetWords(window, now)}
               {own ? <span className="ms-auto">{own.beside}</span> : null}

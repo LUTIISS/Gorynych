@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Account, Provider } from "@/api/types";
 import { guessDeviceName, kindOf } from "./device";
 import { type Hands, type KeyPress, sendsMessage } from "./keys";
 import { codeOfLink, onThisMac } from "./link";
-import { initialsOf, shortName, toolName } from "./names";
+import { initialsOf, shortName, signOf, toolName } from "./names";
 import { shortPath } from "./path";
 import { plural } from "./plural";
 import { ago, countdown, dayName, shortAgo } from "./time";
@@ -123,6 +124,32 @@ describe("the short name of a member", () => {
     expect(initialsOf(personal, [personal, codex])).toBe("");
     expect([personal, work].map((one) => initialsOf(one, [personal, work, codex]))).toEqual(["Л", "Р"]);
     expect([work, again].map((one) => initialsOf(one, [work, again]))).toEqual(["Работа", "Работа "]);
+  });
+});
+
+describe("the letter of a further account", () => {
+  const account = (provider: Provider, name: string, own = false): Account => ({
+    id: `${provider}/${name}`,
+    rev: 1,
+    provider,
+    name,
+    own,
+    status: "ready",
+    limits: [],
+    models: [],
+  });
+  const main = account("claude", "Основная", true);
+  const signs = (...further: Account[]) => further.map((one) => signOf(one, [main, ...further]));
+
+  it("is the first one of its name, and the main account needs none", () => {
+    const [work, studio] = [account("claude", "Работа"), account("claude", "студия")];
+    expect(signs(work, studio)).toEqual(["Р", "С"]);
+    expect(signOf(main, [main, work, studio])).toBe("");
+  });
+
+  it("is a number where two begin with the same letter, and other programs do not count", () => {
+    expect(signs(account("claude", "Работа"), account("claude", "Рабочий"))).toEqual(["1", "2"]);
+    expect(signs(account("claude", "Работа"), account("codex", "Работа"))).toEqual(["Р", "Р"]);
   });
 });
 

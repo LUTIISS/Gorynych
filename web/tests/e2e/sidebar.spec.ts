@@ -187,18 +187,8 @@ test("many projects have a field that narrows them, and one without chats leads 
   await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("Ёлка");
 });
 
-test("limits fold and leave the one that runs out first, and the pages of the system stand in one row", async ({ page, core }) => {
+test("the pages of the system stand in one row, each with a name", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
-  const limits = side(page).getByRole("region", { name: "Лимиты подписок" });
-  const title = limits.getByRole("button", { name: /^Лимиты подписок/ });
-  await expect(limits.getByRole("tab")).toHaveCount(4);
-  await title.click();
-  await expect(limits.getByRole("tab")).toHaveCount(0);
-  await expect(title).toHaveAccessibleName("Лимиты подписок 93% Claude Работа");
-  expect(core.state.settings).toEqual({ limitsFolded: true });
-  await title.click();
-  await expect(limits.getByRole("tab")).toHaveCount(4);
-
   const links = side(page).getByRole("navigation", { name: "Система" }).getByRole("link");
   expect(await links.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))).toEqual([
     "Доска",
@@ -212,4 +202,6 @@ test("limits fold and leave the one that runs out first, and the pages of the sy
   expect(new Set(tops).size).toBe(1);
   await links.last().hover();
   await expect(page.getByRole("tooltip", { name: "Настройки" })).toBeAttached();
+  // Those who listen have heard the name already.
+  await expect(links.last()).toHaveAccessibleDescription("");
 });

@@ -781,6 +781,7 @@ export const en: Words = {
       archive: "Archive",
       allChats: "All chats",
       limits: "Subscription limits",
+      limitsShort: "Limits",
       collapse: "Collapse the sidebar",
       expand: "Expand the sidebar",
       home: "Gorynych, home",

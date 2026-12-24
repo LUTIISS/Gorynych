@@ -835,6 +835,8 @@ const text = {
     archive: "Архив",
     allChats: "Все чаты",
     limits: "Лимиты подписок",
+    /** What is seen of it, where there is room for a word. */
+    limitsShort: "Лимиты",
     collapse: "Свернуть панель",
     expand: "Развернуть панель",
     home: "Горыныч, на главную",
