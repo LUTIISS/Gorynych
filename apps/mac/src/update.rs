@@ -32,7 +32,7 @@ const ASK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Ten times what a build has now.
 const LARGEST: &str = "200000000";
 /// The id of the app whose place this one takes under a new name.
-const REPLACES: &str = "FugueReplaces";
+const REPLACES: &str = "ReplacesBundleIdentifier";
 /// It was opened at the sign-in to the Mac, and the one with the new name has to be, too.
 const AT_LOGIN: &str = "open-at-login";
 
@@ -341,11 +341,13 @@ fn fetch(url: &str, into: Option<&Path>) -> Result<Vec<u8>> {
     Ok(said.stdout)
 }
 
-/// Builds are called `Fugue-0.3.0.zip`.
+/// Builds are called `Fugue-0.3.0.zip`, and the next name of the app is known already.
 fn newest(shelf: &Path) -> Option<(Version, PathBuf)> {
     let files = std::fs::read_dir(shelf).ok()?.flatten().map(|entry| entry.path());
-    let version_in =
-        |path: &Path| Version::read(path.file_name()?.to_str()?.strip_prefix("Fugue-")?.strip_suffix(".zip")?);
+    let version_in = |path: &Path| {
+        let (name, version) = path.file_name()?.to_str()?.strip_suffix(".zip")?.split_once('-')?;
+        ["Fugue", "Gorynych"].contains(&name).then(|| Version::read(version))?
+    };
     files.filter_map(|path| Some((version_in(&path)?, path))).max_by_key(|(version, _)| *version)
 }
 
@@ -445,6 +447,8 @@ mod tests {
         }
         let (version, build) = newest(shelf.path()).unwrap();
         assert_eq!((version.to_string().as_str(), build), ("0.10.0", shelf.path().join("Fugue-0.10.0.zip")));
+        std::fs::write(shelf.path().join("Gorynych-0.11.0.zip"), "").unwrap();
+        assert_eq!(newest(shelf.path()).unwrap().1, shelf.path().join("Gorynych-0.11.0.zip"));
     }
 
     /// An app of two files that says it works, or that it does not. `sign`: with this certificate of the test.
