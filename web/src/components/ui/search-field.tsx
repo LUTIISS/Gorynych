@@ -49,8 +49,10 @@ export function SearchField({
         enterKeyHint="search"
         // iOS zooms into a field with small letters. Where there is a mouse, it looks like its neighbours.
         className={cn(
-          "h-control w-full min-w-0 appearance-none pe-10 text-field pointer-fine:text-small",
+          "h-control w-full min-w-0 appearance-none text-field pointer-fine:text-small",
           tight ? "ps-8" : "ps-9",
+          // While it is empty there is no button at its end, and its own words need the room.
+          value ? "pe-10" : "pe-3",
           bare
             ? "bg-transparent outline-none"
             : "rounded-lg border bg-background transition-colors duration-150 hover:border-input",

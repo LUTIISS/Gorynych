@@ -65,6 +65,19 @@ export const cutWords = (page: Page, part: string) =>
         });
         if (isCut) found.push(node.nodeValue.trim().slice(0, 60));
       }
+      // What stands in an empty field has no place of its own on the page, so it is measured.
+      for (const one of scope.querySelectorAll<HTMLInputElement>("input[placeholder]")) {
+        const box = one.getBoundingClientRect();
+        if (one.value || box.width <= 1) continue;
+        const style = getComputedStyle(one);
+        const letters = document.createElement("canvas").getContext("2d")!;
+        Object.assign(letters, { font: style.font, letterSpacing: style.letterSpacing });
+        // Not `clientWidth`: Chrome leaves the padding of a field out of it, and WebKit does not.
+        const edges = [style.borderLeftWidth, style.paddingLeft, style.paddingRight, style.borderRightWidth];
+        const room = edges.reduce((left, edge) => left - Number.parseFloat(edge), box.width);
+        const width = letters.measureText(one.placeholder).width;
+        if (width > room + 1) found.push(`${one.placeholder} (${Math.round(width)} px in a field of ${Math.round(room)})`);
+      }
     }
     return found;
   }, part);

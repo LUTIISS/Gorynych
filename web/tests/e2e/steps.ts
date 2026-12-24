@@ -22,6 +22,26 @@ export async function choose(page: Page, name: string, option: string) {
   await page.getByRole("option", { name: new RegExp(`^${option}`) }).click();
 }
 
+/** Opens all that a list can be narrowed by: a menu, or a sheet on a phone. */
+export const openFilters = (page: Page) =>
+  page.getByRole("main").getByRole("button", { name: word("Фильтры", "Filters"), exact: true }).click();
+
+/** What can be chosen there, by its whole name. */
+export const filterOption = (page: Page, option: string) =>
+  page.locator("[role=menu] [role^=menuitem], [role=dialog] [role=group] button").filter({ hasText: new RegExp(`^${option}$`) });
+
+/** Chooses one of it, or takes it back when it is chosen already. */
+export async function filter(page: Page, option: string) {
+  await openFilters(page);
+  await filterOption(page, option).click();
+  await expect(filterOption(page, option)).toHaveCount(0);
+}
+
+/** What a list is narrowed by stands beside the field, and a press takes it away. */
+export const chips = (page: Page) => page.getByRole("main").getByRole("list", { name: word("Выбрано", "Filtered by") }).getByRole("listitem");
+export const chip = (page: Page, name: string) =>
+  page.getByRole("main").getByRole("button", { name: word(`Убрать: ${name}`, `Remove: ${name}`), exact: true });
+
 /** In a new chat, what is set for one member lies behind a press. */
 export const setUp = (page: Page, name: string) => page.getByRole("button", { name: word(`Настроить: ${name}`, `Set up: ${name}`) }).click();
 

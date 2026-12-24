@@ -5,6 +5,7 @@ import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { addLine, block, linesOf, overview, seeOverview, wordsOf } from "./overview-steps.ts";
 import { expect } from "./setup.ts";
+import { openFilters } from "./steps.ts";
 
 interface Place {
   name: string;
@@ -71,6 +72,12 @@ export const abovePlaces = (): Place[] => [
   { name: "the board", path: "/board", before: busy },
   { name: "the board by project", path: "/board?by=project" },
   { name: "the queue of the board", path: "/board?column=queue&project=gorynych" },
+  {
+    name: "what the board is narrowed by",
+    path: "/board?tasks=off&project=gorynych&account=antigravity%2Fown&q=limits",
+    part: "[role=menu], [role=dialog]",
+    act: openFilters,
+  },
   { name: "limits over a week", path: "/accounts" },
   { name: "limits over a month", path: "/accounts?days=30" },
 ];

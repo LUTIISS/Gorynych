@@ -1,12 +1,11 @@
-import { Eraser, Funnel, Plus, Search, SquareTerminal, Undo2 } from "lucide-react";
+import { Eraser, Plus, Search, SquareTerminal, Undo2 } from "lucide-react";
 import { Tabs } from "radix-ui";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { Link } from "wouter";
 import type { Chat, Session } from "@/api/types";
+import { FilterBar, FilterButton, FilterChips, type FilterGroup, pick, pickAccount, pickProject } from "@/components/filters";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { SearchField } from "@/components/ui/search-field";
-import { Select } from "@/components/ui/select";
 import { useAddress, useWords } from "@/lib/address";
 import {
   type Activity,
@@ -20,7 +19,6 @@ import {
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useMedia, useNow, WIDE } from "@/lib/hooks";
-import { accountLabel } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { NewsOffer } from "@/news/news-offer";
 import { filterOpen } from "@/sessions/sessions";
@@ -31,7 +29,7 @@ import { Door } from "@/shell/door";
 import { Screen } from "@/shell/screen";
 import { ask, restore } from "@/state/chat-actions";
 import { useData } from "@/state/data";
-import { providerNames, text } from "@/text";
+import { text } from "@/text";
 
 const places: { place: Place; label: string }[] = [
   { place: "chats", label: text.chats.title },
@@ -57,7 +55,8 @@ export function ChatsScreen() {
     activity: get("state") as Activity | undefined,
   };
   const filtered = words.trim() !== "" || Boolean(filters.projectId || filters.accountId || filters.activity);
-  const [opened, setOpened] = useState(false);
+  const groups = useGroups(filters, set);
+  const field = { find: text.chats.words, words, onWords: setWords };
 
   const reset = () => {
     setWords("");
@@ -70,16 +69,7 @@ export function ChatsScreen() {
       actions={
         wide ? null : (
           <div className="-me-2 flex">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={text.chats.filters}
-              aria-expanded={opened || filtered}
-              onClick={() => setOpened(!opened)}
-              className={cn(filtered && "bg-selected text-foreground")}
-            >
-              <Funnel />
-            </Button>
+            <FilterButton groups={groups} field={field} />
             <Button variant="ghost" size="icon" aria-label={text.search.open} onClick={() => overlay.open("search")}>
               <Search />
             </Button>
@@ -106,10 +96,18 @@ export function ChatsScreen() {
         </Message>
       ) : (
         <Tabs.Root value={place} onValueChange={(tab) => set({ tab: tab === "chats" ? undefined : tab })}>
-          <PlaceTabs chats={chats} />
-          {wide || opened || filtered ? (
-            <FilterRow filters={filters} onWords={setWords} onChange={set} onReset={filtered ? reset : undefined} />
-          ) : null}
+          {wide ? (
+            <div className="flex items-start gap-4">
+              <PlaceTabs chats={chats} />
+              {/* The tabs have an edge around them, so what stands beside them begins a little lower */}
+              <FilterBar groups={groups} field={field} className="min-w-0 flex-1 pt-0.75" />
+            </div>
+          ) : (
+            <>
+              <PlaceTabs chats={chats} />
+              <FilterChips groups={groups} field={field} withWords className="pt-2" />
+            </>
+          )}
           <Tabs.Content value={place} tabIndex={-1} className="pt-3 outline-none">
             <Found
               place={place}
@@ -135,7 +133,7 @@ const isIn = (chat: Chat, place: Place) =>
 function PlaceTabs({ chats }: { chats: Chat[] }) {
   const count = (place: Place) => chats.filter((chat) => placeOf(chat) === place).length;
   return (
-    <Tabs.List aria-label={text.chats.where} className="flex rounded-xl border bg-sunken p-0.5 sm:w-fit">
+    <Tabs.List aria-label={text.chats.where} className="flex shrink-0 rounded-xl border bg-sunken p-0.5 sm:w-fit">
       {places.map(({ place, label }) => (
         <Tabs.Trigger
           key={place}
@@ -156,72 +154,21 @@ function PlaceTabs({ chats }: { chats: Chat[] }) {
   );
 }
 
-/** Radix wants a value for every option, and "no matter which" is one of them. */
-const ANY = "any";
+const activities: { id: Activity; label: string }[] = [
+  { id: "needs", label: text.chats.needs },
+  { id: "working", label: text.chats.inWork },
+  { id: "free", label: text.chats.free },
+];
 
-interface FilterRowProps {
-  filters: Filters;
-  onWords(words: string): void;
-  onChange(changes: Record<string, string | undefined>): void;
-  onReset?: () => void;
-}
-
-function FilterRow({ filters, onWords, onChange, onReset }: FilterRowProps) {
+function useGroups(filters: Filters, set: (changes: Record<string, string | undefined>) => void): FilterGroup[] {
   const projects = useData((data) => data.projects);
   const accounts = useData((data) => data.accounts);
   const chats = useData((data) => data.chats);
-  const choose = (name: string) => (value: string) => onChange({ [name]: value === ANY ? undefined : value });
-  const accountName = ({ provider, name }: (typeof accounts)[number]) =>
-    [providerNames[provider], accountLabel({ provider, accountName: name })].filter(Boolean).join(" ");
-
-  return (
-    <div role="search" aria-label={text.chats.filters} className="flex flex-wrap items-center gap-2 pt-3">
-      <SearchField
-        label={text.chats.words}
-        value={filters.words ?? ""}
-        onChange={onWords}
-        // Next to the choices only where they are not cut: up to there the sidebar takes its part of the width.
-        className="basis-full xl:basis-popup xl:grow"
-      />
-      <Select
-        label={text.chats.project}
-        value={filters.projectId ?? ANY}
-        options={[
-          { value: ANY, label: text.chats.allProjects },
-          ...lately(projects, chats).map(({ id, name }) => ({ value: id, label: name })),
-        ]}
-        onChange={choose("project")}
-        className="w-auto min-w-0 flex-1 basis-32"
-      />
-      <Select
-        label={text.chats.account}
-        value={filters.accountId ?? ANY}
-        options={[
-          { value: ANY, label: text.chats.allAccounts },
-          ...accounts.map((account) => ({ value: account.id, label: accountName(account) })),
-        ]}
-        onChange={choose("account")}
-        className="w-auto min-w-0 flex-1 basis-32"
-      />
-      <Select
-        label={text.chats.activity}
-        value={filters.activity ?? ANY}
-        options={[
-          { value: ANY, label: text.chats.anyActivity },
-          { value: "needs", label: text.chats.needs },
-          { value: "working", label: text.chats.inWork },
-          { value: "free", label: text.chats.free },
-        ]}
-        onChange={choose("state")}
-        className="w-auto min-w-0 flex-1 basis-32"
-      />
-      {onReset ? (
-        <Button variant="ghost" size="compact" onClick={onReset}>
-          {text.chats.reset}
-        </Button>
-      ) : null}
-    </div>
-  );
+  return [
+    pick(text.chats.activity, filters.activity, activities, (state) => set({ state })),
+    pickAccount(accounts, filters.accountId, (account) => set({ account })),
+    pickProject(lately(projects, chats), filters.projectId, (project) => set({ project })),
+  ];
 }
 
 interface FoundProps {

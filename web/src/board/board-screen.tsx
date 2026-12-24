@@ -1,4 +1,4 @@
-import { Funnel, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -12,9 +12,11 @@ import {
 } from "react";
 import { Link } from "wouter";
 import type { Chat } from "@/api/types";
+import { FilterBar, FilterButton, FilterChips, type FilterGroup, pickAccount, pickProject } from "@/components/filters";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import type { MenuGroups } from "@/components/ui/menu";
+import { SearchField } from "@/components/ui/search-field";
 import { useAddress, useWords } from "@/lib/address";
 import { lately } from "@/lib/chats";
 import { cn } from "@/lib/cn";
@@ -39,7 +41,6 @@ import {
   type Stage,
   type TaskCard as Task,
 } from "./columns";
-import { Filters } from "./filters";
 import { KeptScroll } from "./kept-scroll";
 import { actionsFor, byKeys, focusCard, neighbourOf } from "./keys";
 import { moveTo } from "./move";
@@ -59,21 +60,34 @@ export function BoardScreen() {
   const projectId = get("project");
   const accountId = get("account");
   const filters = useMemo<BoardFilters>(() => ({ words, projectId, accountId }), [words, projectId, accountId]);
-  const isFiltered = Boolean(words.trim() || projectId || accountId);
-  const [isOpen, setOpen] = useState(false);
   const showsTasks = get("tasks") !== "off";
   const byProject = wide && get("by") === "project";
-
-  const row = (
-    <Filters
-      filters={filters}
-      byProject={byProject}
-      showsTasks={showsTasks}
-      onWords={setWords}
-      onChange={set}
-      narrow={!wide}
-    />
-  );
+  const projects = useData((data) => data.projects);
+  const accounts = useData((data) => data.accounts);
+  const chats = useData((data) => data.chats);
+  const groups: FilterGroup[] = [
+    {
+      label: text.board.show,
+      options: [
+        {
+          id: "tasks",
+          label: text.board.tasks,
+          on: showsTasks,
+          press: () => set({ tasks: showsTasks ? "off" : undefined }),
+          // They are there by themselves, so it is said when they are not.
+          chip: showsTasks ? undefined : text.board.noTasks,
+        },
+        // A phone shows one column at a time, and no rows in it.
+        ...(wide
+          ? [{ id: "by", label: text.board.byProject, on: byProject, press: () => set({ by: byProject ? undefined : "project" }) }]
+          : []),
+      ],
+    },
+    pickAccount(accounts, accountId, (account) => set({ account })),
+    pickProject(lately(projects, chats), projectId, (project) => set({ project })),
+  ];
+  const field = { find: text.board.find, words, onWords: setWords };
+  const hasChips = groups.some(({ options }) => options.some(({ chip }) => chip)) || words.trim() !== "";
   return (
     <>
       <ScreenHeader
@@ -81,24 +95,23 @@ export function BoardScreen() {
         column={{ gutter: "px-4 md:px-6", width: "max-w-none" }}
         actions={
           spacious ? (
-            row
+            // It ends the line. What is chosen comes before it, so that the field and the funnel stay where they are.
+            <div role="search" aria-label={text.chats.filters} className="flex max-w-5/6 min-w-0 items-center gap-1.5">
+              <FilterChips groups={groups} field={field} className="me-1.5 justify-end" />
+              <SearchField label={field.find} value={words} onChange={setWords} className="w-60 shrink-0" />
+              <FilterButton groups={groups} />
+            </div>
           ) : wide ? null : (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={text.chats.filters}
-              aria-expanded={isOpen || isFiltered}
-              onClick={() => setOpen(!isOpen)}
-              className={cn("-me-2", isFiltered && "bg-selected text-foreground")}
-            >
-              <Funnel />
-            </Button>
+            <FilterButton groups={groups} field={field} className="-me-2" />
           )
         }
       />
-      {!spacious && (wide || isOpen || isFiltered) ? (
-        <div className="shrink-0 border-b px-4 py-2.5 md:px-6">{row}</div>
-      ) : null}
+      {spacious || !(wide || hasChips) ? null : (
+        // What is chosen has room around it already, for the finger.
+        <div className={cn("shrink-0 border-b px-4 md:px-6", wide ? "py-2.5" : "py-0.5")}>
+          {wide ? <FilterBar groups={groups} field={field} /> : <FilterChips groups={groups} field={field} withWords />}
+        </div>
+      )}
       {!ready ? (
         <div className="p-4 md:px-6">
           <SkeletonRows count={4} className="h-24 rounded-xl" />

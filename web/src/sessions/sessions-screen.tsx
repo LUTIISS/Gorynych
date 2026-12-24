@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useLocation } from "wouter";
 import type { Provider, Session, Sessions } from "@/api/types";
+import { FilterBar, pickProgram, pickProject } from "@/components/filters";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { SearchField } from "@/components/ui/search-field";
-import { Select } from "@/components/ui/select";
 import { useAddress, useWords } from "@/lib/address";
 import { lately } from "@/lib/chats";
 import { useNow } from "@/lib/hooks";
@@ -40,6 +39,8 @@ export function SessionsScreen() {
   const isSlow = useSlow(isLoading);
   const wanted = useMemo<Wanted>(() => ({ words, provider, projectId: project?.id }), [words, provider, project]);
   const found = useMemo(() => filterSessions(sessions, wanted, projects), [sessions, wanted, projects]);
+  // Read, not followed: the order must not change while somebody looks for a name in it.
+  const ordered = useMemo(() => lately(projects, data.get().chats), [projects]);
   const isFiltered = words.trim() !== "" || provider !== undefined;
   const reset = () => {
     setWords("");
@@ -50,13 +51,13 @@ export function SessionsScreen() {
   return (
     <Screen title={text.sessions.title} back="/">
       {ready && (sessions.length > 0 || project || !isWhole) ? (
-        <Choices
-          words={words}
-          provider={provider}
-          projectId={project?.id}
-          onWords={setWords}
-          onChange={set}
-          onReset={isFiltered || project ? reset : undefined}
+        <FilterBar
+          groups={[
+            pickProgram(provider, (program) => set({ program })),
+            pickProject(ordered, project?.id, (project) => set({ project })),
+          ]}
+          field={{ find: text.sessions.words, words, onWords: setWords }}
+          className="mb-1"
         />
       ) : null}
       <Silent problems={problems.filter((one) => !provider || one.provider === provider)} onRetry={again} />
@@ -82,52 +83,6 @@ export function SessionsScreen() {
         )
       ) : null}
     </Screen>
-  );
-}
-
-/** Radix wants a value for every option, and "no matter which" is one of them. */
-const ANY = "any";
-
-interface ChoicesProps extends Wanted {
-  onWords(words: string): void;
-  onChange(changes: Record<string, string | undefined>): void;
-  onReset?: () => void;
-}
-
-function Choices({ words = "", provider, projectId, onWords, onChange, onReset }: ChoicesProps) {
-  const projects = useData((data) => data.projects);
-  // Read, not followed: the order must not change while somebody looks for a name in it.
-  const ordered = useMemo(() => lately(projects, data.get().chats), [projects]);
-  const choose = (name: string) => (value: string) => onChange({ [name]: value === ANY ? undefined : value });
-  return (
-    <div role="search" aria-label={text.chats.filters} className="mb-1 flex flex-wrap items-center gap-2">
-      <SearchField label={text.sessions.words} value={words} onChange={onWords} className="basis-full sm:basis-popup sm:grow" />
-      <Select
-        label={text.sessions.program}
-        value={provider ?? ANY}
-        options={[
-          { value: ANY, label: text.sessions.anyProgram },
-          ...programs.map((value) => ({ value, label: providerNames[value] })),
-        ]}
-        onChange={choose("program")}
-        className="w-auto min-w-0 flex-1 basis-32"
-      />
-      <Select
-        label={text.chats.project}
-        value={projectId ?? ANY}
-        options={[
-          { value: ANY, label: text.chats.allProjects },
-          ...ordered.map(({ id, name }) => ({ value: id, label: name })),
-        ]}
-        onChange={choose("project")}
-        className="w-auto min-w-0 flex-1 basis-32"
-      />
-      {onReset ? (
-        <Button variant="ghost" size="compact" onClick={onReset}>
-          {text.chats.reset}
-        </Button>
-      ) : null}
-    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, lanes, messageBox } from "./steps.ts";
+import { boxOf, chip, chips, filter, lanes, messageBox, openFilters } from "./steps.ts";
 
 const main = (page: Page) => page.getByRole("main");
 const tab = (page: Page, name: RegExp) => main(page).getByRole("tab", { name });
@@ -20,32 +20,23 @@ async function act(page: Page, on: Locator, action: string, how: "dots" | "right
   await page.getByRole("menuitem", { name: action, exact: true }).click();
 }
 
-const choose = async (page: Page, filter: string, value: string) => {
-  await main(page).getByRole("combobox", { name: filter }).click();
-  await page.getByRole("option", { name: value }).click();
-};
-
-test("chats are filtered by project, subscription, state and title, and a link keeps the choice", async ({ page, core }) => {
+test("chats are filtered by project, subscription, state and title, and a link keeps the choice", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/chats`);
   await expect(rows(page)).toHaveCount(5);
   await expect(tab(page, /^Чаты/)).toHaveText("Чаты5");
-  const filters = main(page).getByRole("button", { name: "Отбор" });
-  if (await filters.isVisible()) {
-    // On a phone they take room only when they are wanted.
-    await expect(main(page).getByRole("searchbox")).toHaveCount(0);
-    await filters.click();
-  }
+  await expect(chips(page)).toHaveCount(0);
 
-  await choose(page, "Состояние", "В работе");
+  await filter(page, "В работе");
   await expect(rows(page)).toHaveText([/Загрузка видео/]);
-  await choose(page, "Состояние", "Нужен я");
+  await filter(page, "Нужен я");
   await expect(rows(page)).toHaveText([/Порядок лимитов/]);
-  await choose(page, "Состояние", "Свободные");
+  await filter(page, "Свободные");
   await expect(rows(page)).toHaveText([/Подложка/, /Уведомление/, /Тексты/]);
-  await choose(page, "Подписка", "Antigravity Основная");
+  await filter(page, "Antigravity Основная");
   await expect(rows(page)).toHaveText([/Уведомление/, /Тексты/]);
-  await choose(page, "Проект", "studio-site");
+  await filter(page, "studio-site");
   await expect(rows(page)).toHaveText([/Тексты/]);
+  await expect(chips(page)).toHaveText(["Свободные", "Antigravity Основная", "studio-site", "Сбросить"]);
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
     state: "free",
     account: "antigravity/own",
@@ -54,7 +45,14 @@ test("chats are filtered by project, subscription, state and title, and a link k
 
   await page.reload();
   await expect(rows(page)).toHaveText([/Тексты/]);
-  await main(page).getByRole("searchbox").fill("ракета");
+  if (isMobile) {
+    // There the field comes with the choices, and what was typed stands among them.
+    await expect(page.getByRole("searchbox")).toHaveCount(0);
+    await openFilters(page);
+    await page.getByRole("searchbox").fill("ракета");
+    await page.keyboard.press("Enter");
+    await expect(chip(page, "«ракета»")).toBeVisible();
+  } else await main(page).getByRole("searchbox").fill("ракета");
   await expect(main(page).getByText("Ничего не подошло")).toBeVisible();
   await expect(page).toHaveURL(/q=/);
   // What is not in a title may have been said.

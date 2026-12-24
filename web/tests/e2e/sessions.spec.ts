@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { fromTerminal } from "../mock/from-terminal.ts";
 import { account, earlier } from "../mock/world.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { choose, commandKey, lanes, messageBox, messages } from "./steps.ts";
+import { chip, commandKey, filter, lanes, messageBox, messages } from "./steps.ts";
 
 const DAY = 24 * 3_600_000;
 
@@ -133,8 +133,9 @@ test("the page has what is open first, then everything by day, and narrows it by
   await expect(line(page, "Письмо о переносе")).toContainText("Домашняя папка");
   await expect(line(page, "Посмотреть логи")).toContainText("Работа");
 
-  await choose(page, "Программа", "Codex");
+  await filter(page, "Codex");
   await expect(lines(page)).toHaveText([/Собрать меню/, /Письмо/]);
+  await expect(chip(page, "Codex")).toBeVisible();
   await main(page).getByRole("searchbox").fill("recipes");
   await expect(lines(page)).toHaveText([/Собрать меню/]);
   await expect(page).toHaveURL(/q=recipes/);
@@ -147,7 +148,7 @@ test("the page has what is open first, then everything by day, and narrows it by
   await expect(lines(page)).toHaveCount(10);
 
   // A project is asked for by itself: from everywhere only the newest hundred come.
-  await choose(page, "Проект", "gorynych");
+  await filter(page, "gorynych");
   await expect(lines(page)).toHaveText([/Разобрать/, /Почему сборка/, /Переименовать/]);
   expect(core.sent("GET /api/sessions?project=gorynych")).toHaveLength(1);
 });

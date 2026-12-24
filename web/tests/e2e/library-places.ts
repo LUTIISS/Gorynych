@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { fromLibrary } from "../mock/from-library.ts";
 import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
+import { openFilters } from "./steps.ts";
 
 interface Place {
   name: string;
@@ -39,6 +40,12 @@ export const libraryPlaces = (): Place[] => [
       });
     },
     act: (page) => expect(main(page).getByRole("list", { name: word("Скиллы", "Skills") })).toBeVisible(),
+  },
+  {
+    name: "what skills are narrowed by",
+    path: "/skills?kind=apart&program=claude&of=*",
+    part: "[role=menu], [role=dialog]",
+    act: openFilters,
   },
   {
     name: "a skill",

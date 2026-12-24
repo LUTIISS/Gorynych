@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { fromLibrary } from "../mock/from-library.ts";
 import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
+import { openFilters } from "./steps.ts";
 
 interface Scene {
   name: string;
@@ -31,6 +32,7 @@ export const libraryScenes: Scene[] = [
   { name: "library", path: "/skills", before: fromLibrary },
   { name: "library-none", path: "/skills" },
   { name: "library-filters", path: `/skills?q=${word("тек", "te")}&program=codex`, before: fromLibrary },
+  { name: "library-filters-open", path: "/skills?kind=apart&program=codex", before: fromLibrary, act: openFilters },
   { name: "skill", path: copy, before: fromLibrary, act: (page) => expect(main(page).getByText(word("Когда браться", "When to use it"))).toBeVisible() },
   { name: "skill-smaller", path: copy, only: "desktop", size: { width: 1180, height: 760 }, before: fromLibrary },
   {

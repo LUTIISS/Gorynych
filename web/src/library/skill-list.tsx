@@ -1,13 +1,10 @@
-import { Funnel } from "lucide-react";
-import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useLocation } from "wouter";
 import type { Kept, Provider } from "@/api/types";
+import { FilterBar, type FilterGroup, pick, pickProgram } from "@/components/filters";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { SearchField } from "@/components/ui/search-field";
-import { Select } from "@/components/ui/select";
 import { useAddress, useWords } from "@/lib/address";
-import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { findKept, type Order, orders, YOURS } from "@/library/find";
 import { hasDraft, useDrafts } from "@/library/shelf";
@@ -18,9 +15,7 @@ import { oneOf, setSettings, useSetting } from "@/state/settings";
 import { providerNames, text } from "@/text";
 
 const programs = Object.keys(providerNames) as Provider[];
-const kinds = ["all", "apart", "gone"] as const;
-/** Radix wants a value for every option, and "no matter which" is one of them. */
-const ANY = "any";
+const kinds = ["apart", "gone"] as const;
 
 const readOrder = oneOf<Order>(orders, "name");
 
@@ -43,13 +38,12 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
   const [words, setWords] = useWords(get("q") ?? "", keepWords);
   const order = useSetting("skillsOrder", readOrder);
   const program = programs.find((one) => one === get("program"));
-  const kind = kinds.find((one) => one === get("kind")) ?? "all";
+  const kind = kinds.find((one) => one === get("kind"));
   const of = get("of");
-  const isNarrowed = program !== undefined || kind !== "all" || of !== undefined;
-  const [isFiltering, setFiltering] = useState(isNarrowed);
+  const isNarrowed = program !== undefined || kind !== undefined || of !== undefined;
 
   const found = useMemo(
-    () => findKept(skills, { words, program, of, kind: kind === "all" ? undefined : kind, order }),
+    () => findKept(skills, { words, program, of, kind, order }),
     [skills, words, program, of, kind, order],
   );
   const owners = useMemo(() => projects.filter(({ id }) => skills.some(({ projectId }) => projectId === id)), [projects, skills]);
@@ -62,7 +56,7 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
   // The search stays above the list and covers what lies under it.
   useLayoutEffect(() => {
     list.current?.style.setProperty("--above", `${search.current!.offsetHeight}px`);
-  }, [isFiltering, isNarrowed, isEmpty]);
+  }, [program, of, kind, words, isEmpty]);
   // Opened from elsewhere it may be far down in the list.
   useEffect(() => {
     list.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
@@ -80,7 +74,21 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
     if (isBeside) navigate(next.getAttribute("href")!, { replace: true });
   };
   const word = text.library;
-  const choose = (name: string, usual: string) => (value: string) => set({ [name]: value === usual ? undefined : value });
+  const groups: FilterGroup[] = [
+    pick(word.kind, kind, kinds.map((id) => ({ id, label: word.kinds[id] })), (kind) => set({ kind })),
+    pickProgram(program, (program) => set({ program })),
+    pick(word.of, of, [{ id: YOURS, label: word.yours }, ...owners.map(({ id, name }) => ({ id, label: name }))], (of) => set({ of })),
+    {
+      label: word.order,
+      isOne: true,
+      options: orders.map((id) => ({
+        id,
+        label: word.orders[id],
+        on: id === order,
+        press: () => void setSettings({ skillsOrder: id === "name" ? null : id }),
+      })),
+    },
+  ];
   const reset = () => {
     setWords("");
     set({ q: undefined, kind: undefined, program: undefined, of: undefined });
@@ -89,67 +97,11 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
 
   return (
     <div onKeyDown={onKeyDown} className="flex flex-col">
-      <div ref={search} role="search" aria-label={text.chats.filters} className="sticky top-0 z-1 flex flex-col gap-2 bg-background pt-3 pb-2">
-        <div className="flex gap-1.5">
-          <SearchField label={word.find} value={words} onChange={setWords} className="flex-1" />
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={text.chats.filters}
-            title={text.chats.filters}
-            aria-expanded={isFiltering}
-            onClick={() => setFiltering(!isFiltering)}
-            className={cn("[&_svg]:size-4", isNarrowed && "bg-selected text-foreground")}
-          >
-            <Funnel />
-          </Button>
-        </div>
-        {isFiltering ? (
-          <div className="grid grid-cols-2 gap-1.5">
-            <Select
-              label={word.kind}
-              value={kind}
-              options={kinds.map((value) => ({ value, label: word.kinds[value] }))}
-              onChange={choose("kind", "all")}
-            />
-            <Select
-              label={word.program}
-              value={program ?? ANY}
-              options={[
-                { value: ANY, label: word.anyProgram },
-                ...programs.map((value) => ({ value, label: providerNames[value] })),
-              ]}
-              onChange={choose("program", ANY)}
-            />
-            <Select
-              label={word.of}
-              value={of ?? ANY}
-              options={[
-                { value: ANY, label: word.ofAll },
-                { value: YOURS, label: word.yours },
-                ...owners.map(({ id, name }) => ({ value: id, label: name })),
-              ]}
-              onChange={choose("of", ANY)}
-            />
-            <Select
-              label={word.order}
-              value={order}
-              options={orders.map((value) => ({ value, label: word.orders[value] }))}
-              onChange={(value) => void setSettings({ skillsOrder: value === "name" ? null : value })}
-            />
-          </div>
-        ) : null}
-        {isNarrowed && !isEmpty ? (
-          <div className="flex min-h-control items-center justify-between text-small text-muted-foreground">
-            <span>{word.count(found.length)}</span>
-            <Button variant="ghost" size="compact" onClick={reset} className="-me-2.5 px-2.5 font-normal">
-              {text.chats.reset}
-            </Button>
-          </div>
-        ) : null}
+      <div ref={search} className="sticky top-0 z-1 bg-background pt-3 pb-2">
+        <FilterBar groups={groups} field={{ find: word.find, words, onWords: setWords }} />
       </div>
       <p role="status" className="sr-only">
-        {words ? word.count(found.length) : null}
+        {words || isNarrowed ? word.count(found.length) : null}
       </p>
       {!isEmpty ? (
         <ul ref={list} aria-label={word.title} className="-mx-2.5 flex flex-col gap-0.5">

@@ -3,7 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { fromAbove } from "../mock/from-above.ts";
 import { chat, crew, earlier } from "../mock/world.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, lanes, send } from "./steps.ts";
+import { boxOf, chip, chips, filter, lanes, openFilters, send } from "./steps.ts";
 
 type Name = "Очередь" | "В работе" | "Нужен я" | "На проверке" | "Готово";
 
@@ -122,26 +122,30 @@ test("a chat that the Mac does not move goes back with a word about it", async (
 
 test("filters narrow the board and stay in the address", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/board`);
-  if (isMobile) await page.getByRole("button", { name: "Отбор" }).click();
-  await page.getByRole("combobox", { name: "Проект", exact: true }).click();
-  await page.getByRole("option", { name: "video-editor" }).click();
+  await filter(page, "video-editor");
   await expect(page).toHaveURL(/project=video-editor/);
   await expect(titles(await cardsIn(page, "В работе"))).toHaveText(["Загрузка видео обрывается на 90%"]);
   await expect(await column(page, "Нужен я")).toContainText("Никто не ждёт ответа.");
   // With one project its name would only repeat itself.
   await expect((await cardsIn(page, "На проверке")).first()).not.toContainText("video-editor");
-  await page.getByRole("combobox", { name: "Подписка" }).click();
-  await page.getByRole("option", { name: "Codex Основная" }).click();
+  await filter(page, "Codex Основная");
   await expect(await column(page, "В работе")).toContainText("Сейчас никто не работает.");
-  await page.getByRole("searchbox", { name: "Чат или задача" }).fill("копирования");
+  const field = page.getByRole("searchbox", { name: "Чат или задача" });
+  if (isMobile) await openFilters(page);
+  await field.fill("копирования");
+  if (isMobile) await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/q=/);
 
   await page.reload();
-  await expect(page.getByRole("searchbox", { name: "Чат или задача" })).toHaveValue("копирования");
+  if (isMobile) await expect(chip(page, "«копирования»")).toBeVisible();
+  else await expect(field).toHaveValue("копирования");
   await expect(titles(await cardsIn(page, "На проверке"))).toHaveCount(1);
+  await chip(page, "video-editor").click();
+  await expect(page).not.toHaveURL(/project=/);
+  await expect(chip(page, "Codex Основная")).toBeVisible();
 });
 
-test("tasks of GitHub that nobody has begun stand pale in the queue, and a press begins a chat", async ({ page, core, isMobile }) => {
+test("tasks of GitHub that nobody has begun stand pale in the queue, and a press begins a chat", async ({ page, core }) => {
   fromAbove(core);
   await page.goto(`${core.url}/board`);
   const queue = await cardsIn(page, "Очередь");
@@ -153,11 +157,12 @@ test("tasks of GitHub that nobody has begun stand pale in the queue, and a press
     "Экспорт переписки в Markdown",
   ]);
   await expect(queue.first()).toContainText("#24");
-  if (isMobile) await page.getByRole("button", { name: "Отбор" }).click();
-  await page.getByRole("checkbox", { name: "Задачи GitHub" }).uncheck();
+  await expect(chips(page)).toHaveCount(0);
+  await filter(page, "Задачи GitHub");
   await expect(await column(page, "Очередь")).toContainText("Здесь то, что ещё не начато или не закончено.");
   await expect(page).toHaveURL(/tasks=off/);
-  await page.getByRole("checkbox", { name: "Задачи GitHub" }).check();
+  // They are not there because somebody wanted it so, and that is said.
+  await chip(page, "Без задач GitHub").click();
   await (await cardsIn(page, "Очередь")).nth(2).getByRole("button", { name: /^Начать чат/ }).click();
   await expect(page.getByRole("textbox", { name: "С чего начать" })).toHaveValue(
     "Возьми задачу #12: Собрать тексты для первой страницы\nhttps://github.com/example/gorynych/issues/12",
@@ -307,7 +312,7 @@ test.describe("on a wide screen", () => {
   test("by project every project has a row, and its name leads to its page", async ({ page, core }) => {
     fromAbove(core);
     await page.goto(`${core.url}/board`);
-    await page.getByRole("checkbox", { name: "По проектам" }).check();
+    await filter(page, "По проектам");
     await expect(page).toHaveURL(/by=project/);
     const row = page.getByRole("region", { name: "video-editor" });
     await expect(titles(row.getByRole("listitem"))).toHaveText([/^Загрузка видео/, /^Уведомление после/]);

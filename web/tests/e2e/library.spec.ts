@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { fromLibrary, manyBooks } from "../mock/from-library.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, choose, commandKey, messageBox } from "./steps.ts";
+import { boxOf, chip, chips, commandKey, filter, filterOption, messageBox, openFilters } from "./steps.ts";
 
 const copy = "yours:ux-copy";
 const critique = "yours:design-critique";
@@ -57,30 +57,34 @@ test("the list is narrowed by words, program, place and state, and keeps its ord
   await button(page, "Сбросить").click();
   await expect(rows(page)).toHaveCount(10);
 
-  await button(page, "Отбор").click();
-  await choose(page, "Где лежат", "gorynych");
+  await filter(page, "gorynych");
   await expect.poll(() => names(page)).toEqual(["walk"]);
-  await choose(page, "Где лежат", "Мои и проектов");
-  await choose(page, "Программа", "Codex");
+  await chip(page, "gorynych").click();
+  await expect(rows(page)).toHaveCount(10);
+  await filter(page, "Codex");
   await expect(row(page, "goal")).toHaveCount(0);
-  await choose(page, "Какие", "Разошлись");
+  await filter(page, "Разошлись");
   await expect.poll(() => names(page)).toEqual(["design-critique"]);
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({ program: "codex", kind: "apart" });
   await page.reload();
   await expect.poll(() => names(page)).toEqual(["design-critique"]);
-  // Folded away the choice goes on, and one press takes all of it back.
-  await button(page, "Отбор").click();
-  await expect(main(page).getByRole("combobox", { name: "Какие" })).toHaveCount(0);
-  await expect.poll(() => names(page)).toEqual(["design-critique"]);
-  await expect(main(page).getByText("1 скилл", { exact: true })).toBeVisible();
+  await expect(chips(page)).toHaveText(["Разошлись", "Codex"]);
+  await expect(main(page).getByRole("status").filter({ hasText: "1 скилл" })).toBeAttached();
+  // From three on, one press takes away all.
+  await filter(page, "Мои");
+  await expect(chips(page)).toHaveText(["Разошлись", "Codex", "Мои", "Сбросить"]);
   await button(page, "Сбросить").click();
   await expect(rows(page)).toHaveCount(10);
-  await button(page, "Отбор").click();
-  await choose(page, "Какие", "Удалённые");
+  await expect(chips(page)).toHaveCount(0);
+  await filter(page, "Удалённые");
   await expect.poll(() => names(page)).toEqual(["old-board"]);
-  await choose(page, "Какие", "Все скиллы");
-  await choose(page, "Порядок", "По изменению");
+  // Another press on it takes it back as well.
+  await filter(page, "Удалённые");
+  await expect(rows(page)).toHaveCount(10);
+  // An order hides nothing, so nothing is said about it.
+  await filter(page, "По изменению");
   await expect.poll(async () => (await names(page)).slice(0, 3)).toEqual(["ux-copy", "design-critique", "walk"]);
+  await expect(chips(page)).toHaveCount(0);
   await expect.poll(() => core.state.settings).toEqual({ skillsOrder: "change" });
 });
 
@@ -501,8 +505,7 @@ test("a deleted skill goes to the deleted ones, and comes back from there or at 
   const goOn = core.hold("GET /api/library");
   await remove();
   await expect(row(page, "tidy")).toHaveCount(0);
-  await button(page, "Отбор").click();
-  await choose(page, "Какие", "Удалённые");
+  await filter(page, "Удалённые");
   await row(page, "tidy").click();
   await expect(main(page).getByRole("heading", { name: "Скилл удалён" })).toBeVisible();
   goOn();
@@ -627,11 +630,10 @@ test("the arrows lead through the list and open what they come to, and the open 
   await expect(page.getByRole("heading", { level: 1, name: "estimate" })).toBeVisible();
   await expect(row(page, "estimate")).toBeFocused();
   // A choice above the list has arrows of its own.
-  await button(page, "Отбор").click();
-  await main(page).getByRole("combobox", { name: "Какие" }).focus();
+  await openFilters(page);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
-  await expect(page.getByRole("option", { name: "Разошлись" })).toBeFocused();
+  await expect(filterOption(page, "Удалённые")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", { level: 1, name: "estimate" })).toBeVisible();
   await row(page, "estimate").focus();
