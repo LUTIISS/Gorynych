@@ -106,7 +106,9 @@ async function learn(change: Learning, words: string, onLeft?: OnLeft) {
 
 async function changed(change: Learning, onLeft?: OnLeft): Promise<boolean> {
   try {
-    onLeft?.(await changeLearned(change));
+    // Apart from the call: what stands inside `onLeft?.(…)` is not even done when nobody listens.
+    const left = await changeLearned(change);
+    onLeft?.(left);
   } catch (error) {
     showNotice(text.actions.failed(problemText(error)));
     return false;

@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::Desk;
 use gorynych_core::model::*;
 use gorynych_core::replies::{By, Learning, Reply};
@@ -152,23 +154,16 @@ async fn a_program_proposes_in_the_words_of_the_person_and_nothing_that_they_do_
     assert_eq!(proposed(&mut desk, &chat).await, None);
 }
 
-/// What the program proposes after an answer. It comes before the next answer does, and what comes before the first one
-/// belongs to an older message.
+/// What the program proposes after an answer. It comes a moment after its end, and is dropped when the next one has begun.
 async fn proposed(desk: &mut Desk, chat: &Chat) -> Option<String> {
-    let mut words = None;
-    for _ in 0..2 {
-        words = None;
-        // With a path in it, so that it is no reply that could be said again.
-        desk.say(chat, "Открой src/main.rs");
-        desk.until("the end of an answer", |push| {
-            if let Push::Chat { chat } = push {
-                words = chat.members[0].suggestion.clone().or(words.take());
-            }
-            matches!(push, Push::Event { event: ChatEvent { body: Body::Turn { .. }, .. } }).then_some(())
-        })
-        .await;
-    }
-    words
+    // With a path in it, so that it is no reply that could be said again.
+    desk.say(chat, "Открой src/main.rs");
+    desk.turns(&[&chat.members[0].id]).await;
+    let words = desk.until("a proposal", |push| match push {
+        Push::Chat { chat } => chat.members[0].suggestion.clone(),
+        _ => None,
+    });
+    tokio::time::timeout(Duration::from_secs(3), words).await.ok()
 }
 
 async fn signed_in(desk: &mut Desk) {

@@ -158,7 +158,8 @@ test("a slow Mac is waited for, and without an answer there is the row as it alw
   letGo();
   await expect(words(page).first()).toHaveText("Запушь");
 
-  core.failures.push({ request: "GET /api/chats/safari/replies", how: "drop" });
+  // Not a broken connection: Safari tries such a request once more by itself.
+  core.failures.push({ request: "GET /api/chats/safari/replies", how: "refuse", problem: "Память занята" });
   await page.reload();
   await expect(words(page)).toHaveText(["Продолжай", "Что осталось?"]);
 });
