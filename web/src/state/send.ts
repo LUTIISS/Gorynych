@@ -1,46 +1,101 @@
 import { say } from "@/api/calls";
 import { problemText } from "@/api/request";
+import type { Attachment } from "@/api/types";
+import { allThere, forgetOnMac, way } from "@/files/files";
+import { NOTHING } from "@/files/way";
 import { newKey } from "@/lib/key";
 import { text as words } from "@/text";
 import { change, data } from "./data";
 import { modesSettled } from "./modes";
 import type { Outgoing } from "./outbox";
 
-export function sendMessage(chatId: string, text: string, to: string[]) {
-  const message: Outgoing = {
-    key: newKey(),
-    chatId,
-    text,
-    to,
-    status: "sending",
-    after: data.get().cursor ?? 0,
-  };
+/** `filesOf`: the place whose files go along, also those that are still on their way to the Mac. */
+export function sendMessage(chatId: string, text: string, to: string[], filesOf?: string) {
+  const key = newKey();
+  if (filesOf !== undefined) way.hand(filesOf, key);
+  // Whoever sends a message with something missing wants it to be tried again.
+  way.again(key);
+  const files = filesThere(key);
+  const message: Outgoing = { key, chatId, text, to, files, status: turnOf(chatId, files), after: data.get().cursor ?? 0 };
   change(({ outbox }) => ({ outbox: [...outbox, message] }));
-  return deliver(message);
+  return send(message);
 }
 
-export function sendAgain(message: Outgoing) {
-  update(message.key, { status: "sending", problem: undefined });
-  return deliver(message);
+export function sendAgain({ key, chatId, files, ...rest }: Outgoing) {
+  // What has arrived before is not sent again.
+  way.again(key);
+  const message: Outgoing = { ...rest, key, chatId, files, status: turnOf(chatId, files, key), problem: undefined };
+  update(key, message);
+  return send(message);
 }
 
+/** The person does not want it any more. */
 export function discard(key: string) {
-  change(({ outbox }) => ({ outbox: outbox.filter((message) => message.key !== key) }));
+  const files = find(key)?.files ?? [];
+  putAway(key);
+  for (const chosen of heldBy(key)) way.takeBack(key, chosen.key);
+  for (const { id } of files) forgetOnMac(id);
 }
 
-async function deliver({ key, chatId, text, to }: Outgoing) {
+/** Every message on its way, until it is told how it went. */
+const going = new Map<string, Promise<void>>();
+
+function send(message: Outgoing) {
+  const { key, chatId } = message;
+  const before = waitingBefore(chatId, key).map((earlier) => going.get(earlier.key));
+  const told = deliver(message, before).finally(() => going.delete(key));
+  going.set(key, told);
+  return told;
+}
+
+async function deliver({ key, chatId, text, to, files, status }: Outgoing, before: (Promise<void> | undefined)[]) {
+  let there = files;
+  if (status === "waiting") {
+    const chosen = await way.settled(key);
+    // One that waits for its files is not overtaken by what was written after it.
+    await Promise.all(before);
+    // Put away meanwhile.
+    if (!find(key)) return;
+    there ??= allThere(chosen);
+    if (!there) return update(key, { status: "failed", problem: chosen.find(({ state }) => state === "failed")?.problem });
+    update(key, { status: "sending", files: there });
+    way.letGo(key);
+  }
   // A mode chosen a moment ago has to be there before the message is.
   if (!(await modesSettled(to))) return update(key, { status: "failed", problem: words.mode.heldBack });
   try {
-    const { seq } = await say(chatId, { key, text, to });
+    const { seq } = await say(chatId, { key, text, files: there?.length ? there.map(({ id }) => id) : undefined, to });
     // The stream may have been faster than this answer.
     const arrived = data.get().history[chatId]?.events.some((event) => event.seq === seq);
-    if (arrived) discard(key);
+    if (arrived) putAway(key);
     else update(key, { status: "sent", seq });
   } catch (error) {
     update(key, { status: "failed", problem: problemText(error) });
   }
 }
+
+const find = (key: string) => data.get().outbox.find((message) => message.key === key);
+
+const heldBy = (key: string) => (way.held.get()[key] ?? NOTHING).files;
+
+function filesThere(key: string): Attachment[] | undefined {
+  const there = allThere(heldBy(key));
+  if (there) way.letGo(key);
+  return there;
+}
+
+/** Those of a chat that wait and were written earlier than this one, or than whatever comes next. */
+function waitingBefore(chatId: string, key?: string): Outgoing[] {
+  const { outbox } = data.get();
+  const end = outbox.findIndex((message) => message.key === key);
+  return outbox.slice(0, end === -1 ? undefined : end).filter((one) => one.chatId === chatId && one.status === "waiting");
+}
+
+/** It goes at once, or waits for its own files and for those before it. */
+const turnOf = (chatId: string, files: Attachment[] | undefined, key?: string) =>
+  files && waitingBefore(chatId, key).length === 0 ? "sending" : "waiting";
+
+const putAway = (key: string) => change(({ outbox }) => ({ outbox: outbox.filter((message) => message.key !== key) }));
 
 function update(key: string, changes: Partial<Outgoing>) {
   change(({ outbox }) => ({

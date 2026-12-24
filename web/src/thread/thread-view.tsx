@@ -203,7 +203,13 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
     <div className="flex min-w-0 flex-col gap-2">
       {question?.body.kind === "user" ? (
         <div data-anchor={round.key}>
-          <SentQuestion words={question.body.text} at={question.at} now={now} byClock={question.body.repeated} />
+          <SentQuestion
+            words={question.body.text}
+            files={question.body.files}
+            at={question.at}
+            now={now}
+            byClock={question.body.repeated}
+          />
         </div>
       ) : null}
       {question?.body.kind === "relay" ? (

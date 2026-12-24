@@ -59,6 +59,27 @@ test("chips choose who answers, and the choice holds while the chat is open", as
   await expect(sendButton(page)).toBeDisabled();
 });
 
+test("on a phone everybody who could answer is in sight, by the mark and not by the name", async ({ page, core }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const chips = page.getByRole("group", { name: "Кто ответит" });
+  await page.goto(`${core.url}/chat/safari`);
+  await send(page, "Начинайте");
+  await expect(page.getByRole("button", { name: "Остановить: Codex" })).toBeAttached();
+  core.actor("safari", 1).finish();
+  await expect(page.getByRole("button", { name: "Остановить: Codex" })).toHaveCount(0);
+  const row = await boxOf(chips);
+  // Whole up to where the row fades out, also while the one before it is at work.
+  const mark = await boxOf(chips.getByRole("button", { name: "Codex", exact: true }).locator("svg"));
+  expect(mark.x + mark.width).toBeLessThan(row.x + row.width - 16);
+
+  // Two accounts of one program have the same mark, and are told apart by a letter.
+  await page.goto(`${core.url}/chat/cases`);
+  await expect(chips.getByRole("button")).toHaveCount(3);
+  await expect(chips.getByRole("button", { name: "Claude Работа", exact: true }).getByText("Р", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(chips.getByText("Р", { exact: true })).toBeHidden();
+});
+
 test("each member at work can be stopped, and the end is said in words", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await expect(page.getByRole("button", { name: /^Остановить/ })).toHaveCount(0);

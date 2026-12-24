@@ -123,7 +123,12 @@ export interface Attachment {
   /** In bytes. */
   size: number;
   /** It can be drawn, and this is how large it is. */
-  picture?: { width: number; height: number };
+  picture?: Extent;
+}
+
+export interface Extent {
+  width: number;
+  height: number;
 }
 
 export type EventBody =

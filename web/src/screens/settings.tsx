@@ -10,6 +10,7 @@ import { onThisMac } from "@/lib/link";
 import { allModes } from "@/lib/modes";
 import { inApp } from "@/lib/windows";
 import { NewsHere } from "@/news/news-here";
+import { AllowedSettings } from "@/settings/allowed-settings";
 import { AppSettings, useApp } from "@/settings/app-settings";
 import { KeySettings } from "@/settings/key-settings";
 import { LookSettings } from "@/settings/look-settings";
@@ -87,6 +88,7 @@ export function SettingsScreen() {
           </Section>
           <Section id="chats" title={title("chats")}>
             <NewChats />
+            <AllowedSettings />
           </Section>
           <Section id="roles" title={title("roles")}>
             <RolesSettings />

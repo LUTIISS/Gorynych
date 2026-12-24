@@ -1,19 +1,22 @@
 import { describe, expect, it } from "vitest";
-import type { ChatEvent } from "@/api/types";
+import type { Attachment, ChatEvent } from "@/api/types";
 import { type Outgoing, undelivered } from "./outbox";
 
-const stored = (seq: number, text: string, to = ["m1", "m2"]): ChatEvent => ({
+const stored = (seq: number, text: string, to = ["m1", "m2"], files?: Attachment[]): ChatEvent => ({
   seq,
   chatId: "c1",
   at: "2026-12-23T10:00:00Z",
-  body: { kind: "user", text, to },
+  body: { kind: "user", text, to, files },
 });
+
+const file = (id: string): Attachment => ({ id, name: `${id}.png`, size: 1 });
 
 const message = (key: string, text: string, more: Partial<Outgoing> = {}): Outgoing => ({
   key,
   chatId: "c1",
   text,
   to: ["m1", "m2"],
+  files: [],
   status: "sending",
   after: 10,
   ...more,
@@ -49,6 +52,20 @@ describe("messages on their way", () => {
 
   it("are not confused with the same words in another chat", () => {
     expect(keys([message("a", "да", { chatId: "c2" })], [stored(11, "да")])).toEqual(["a"]);
+  });
+
+  it("without words are told apart by their files", () => {
+    const outbox = [message("a", "", { files: [file("one")] }), message("b", "", { files: [file("two")] })];
+    expect(keys(outbox, [stored(11, "", undefined, [file("two")])])).toEqual(["a"]);
+  });
+
+  it("are not taken for the same words from another device while they still wait here", () => {
+    const outbox = [
+      message("waits", "да", { status: "waiting" }),
+      // One of its files has not arrived, so it cannot have gone.
+      message("broken", "да", { status: "failed", files: undefined }),
+    ];
+    expect(keys(outbox, [stored(11, "да"), stored(12, "да")])).toEqual(["waits", "broken"]);
   });
 
   it("disappear when a message marked as failed did reach the Mac", () => {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { guessDeviceName, kindOf } from "./device";
 import { type Hands, type KeyPress, sendsMessage } from "./keys";
 import { codeOfLink, onThisMac } from "./link";
-import { shortName } from "./names";
+import { initialsOf, shortName, toolName } from "./names";
 import { shortPath } from "./path";
 import { plural } from "./plural";
 import { ago, countdown, shortAgo } from "./time";
@@ -116,6 +116,20 @@ describe("the short name of a member", () => {
   it("adds the account when there are two", () => {
     expect(shortName(personal, [personal, work, codex])).toBe("Claude Личный");
     expect(shortName(codex, [codex, codex])).toBe("Codex");
+  });
+
+  it("is only the letters that tell two accounts apart, where a phone has no room for more", () => {
+    const again = { provider: "claude", accountName: "Работа дома" } as const;
+    expect(initialsOf(personal, [personal, codex])).toBe("");
+    expect([personal, work].map((one) => initialsOf(one, [personal, work, codex]))).toEqual(["Л", "Р"]);
+    expect([work, again].map((one) => initialsOf(one, [work, again]))).toEqual(["Работа", "Работа "]);
+  });
+});
+
+describe("the name of a tool that is allowed for good", () => {
+  it("is what the ask has called it", () => {
+    expect(toolName("figma/use_figma")).toBe("figma: use_figma");
+    expect(toolName("files/read/all")).toBe("files: read/all");
   });
 });
 

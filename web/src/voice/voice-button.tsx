@@ -1,6 +1,7 @@
 import { Mic } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
+import { Ring } from "@/components/ring";
 import { Button } from "@/components/ui/button";
 import { menuPanel } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
@@ -45,7 +46,7 @@ export function VoiceButton({ voice: { phase } }: { voice: Voice }) {
             onClick={press}
           >
             <Mic />
-            {fetched === undefined || ready ? null : <Ring percent={fetched} />}
+            {fetched === undefined || ready ? null : <Ring percent={fetched} className="absolute inset-0 size-full!" />}
           </Button>
         </Popover.Anchor>
         <Popover.Portal>
@@ -93,14 +94,4 @@ function useJustReady(ready: boolean, isWatched: boolean): boolean {
     // Only when it comes.
   }, [ready]);
   return isNew && ready;
-}
-
-/** How much of the model has come, around the microphone. */
-function Ring({ percent }: { percent: number }) {
-  return (
-    <svg viewBox="0 0 36 36" fill="none" strokeWidth={2} aria-hidden="true" className="absolute inset-0 size-full! -rotate-90">
-      <circle cx="18" cy="18" r="16" className="stroke-track" />
-      <circle cx="18" cy="18" r="16" pathLength={100} strokeDasharray={`${percent} 100`} strokeLinecap="round" className="stroke-current" />
-    </svg>
-  );
 }

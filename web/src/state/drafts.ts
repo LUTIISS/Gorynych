@@ -1,12 +1,19 @@
-type Words = Map<string, string>;
+import type { Carried } from "@/files/way";
 
-/** What a page remembers of unsent words, and shares with the windows it has opened. */
+interface Draft {
+  words: string;
+  files: readonly Carried[];
+}
+
+type Begun = Map<string, Draft>;
+
+/** What a page remembers of unsent messages, and shares with the windows it has opened. */
 interface Drafts {
   /** Begun in the page itself. */
-  page: Words;
+  page: Begun;
   /** Begun or gone on with in a window of its own, by chat. A window that is loaded again finds them here. */
-  windows: Words;
-  /** Told when a window has taken the words of a chat, so that they do not stand in two places and are not sent twice. */
+  windows: Begun;
+  /** Told when a window has taken the message of a chat, so that it does not stand in two places and is not sent twice. */
   onTaken: Set<(chatId: string) => void>;
 }
 
@@ -32,25 +39,35 @@ const own: Drafts = { page: new Map(), windows: new Map(), onTaken: new Set() };
 const shared = isBrowser ? memoryOfOpener() : undefined;
 if (isBrowser) window.fugueDrafts = own;
 
-/** The words that were begun in a chat. A window takes them along, and the page it came from lets go of them. */
-export function readDraft(chatId: string): string {
-  if (!shared) return own.page.get(chatId) ?? "";
+const NOTHING: Draft = { words: "", files: [] };
+
+/** What was begun in a chat. A window takes it along, and the page it came from lets go of it. */
+function draftOf(chatId: string): Draft {
+  if (!shared) return own.page.get(chatId) ?? NOTHING;
   const begun = shared.page.get(chatId);
-  if (begun !== undefined) {
+  if (begun) {
     shared.page.delete(chatId);
     shared.windows.set(chatId, begun);
     for (const tell of shared.onTaken) tell(chatId);
   }
-  return shared.windows.get(chatId) ?? "";
+  return shared.windows.get(chatId) ?? NOTHING;
 }
 
-export function keepDraft(chatId: string, words: string) {
+function keep(chatId: string, change: Partial<Draft>) {
   const drafts = shared ? shared.windows : own.page;
-  if (words) drafts.set(chatId, words);
+  const next = { ...(drafts.get(chatId) ?? NOTHING), ...change };
+  if (next.words || next.files.length > 0) drafts.set(chatId, next);
   else drafts.delete(chatId);
 }
 
-/** Hears when the words of a chat have moved into a window. */
+export const readDraft = (chatId: string) => draftOf(chatId).words;
+export const keepDraft = (chatId: string, words: string) => keep(chatId, { words });
+
+/** The same for the files beside the words. */
+export const readFiles = (chatId: string) => draftOf(chatId).files;
+export const keepFiles = (chatId: string, files: readonly Carried[]) => keep(chatId, { files });
+
+/** Hears when the message of a chat has moved into a window. */
 export function whenTaken(tell: (chatId: string) => void): () => void {
   own.onTaken.add(tell);
   return () => own.onTaken.delete(tell);

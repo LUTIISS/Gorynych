@@ -6,6 +6,7 @@ import type { ChatEvent, EventBody, Question } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
+import { toolName } from "@/lib/names";
 import { whatOf } from "@/thread/actions";
 import { Output } from "@/thread/code-block";
 import { Markdown } from "@/thread/markdown";
@@ -70,6 +71,8 @@ interface Subject {
   tool: string;
   title: string;
   detail: string;
+  /** Under this name it can be allowed for good. */
+  always?: string;
 }
 
 /** The core cuts long titles and puts "…" at the end. */
@@ -94,7 +97,7 @@ interface AnswerProps {
   onAnswer(answer: AskAnswer): void;
 }
 
-function Permission({ tool, title, detail, busy, onAnswer }: AnswerProps & Subject) {
+function Permission({ tool, title, detail, always, busy, onAnswer }: AnswerProps & Subject) {
   const [note, setNote] = useState<string>();
   const answer = (allow: boolean) => onAnswer({ allow, note: note?.trim() || undefined });
   return (
@@ -130,7 +133,33 @@ function Permission({ tool, title, detail, busy, onAnswer }: AnswerProps & Subje
           </Button>
         ) : null}
       </div>
+      {/* Whoever explains something means this time only */}
+      {always && note === undefined ? (
+        <ForGood name={toolName(always)} busy={busy} onAllow={() => onAnswer({ allow: true, always: true })} />
+      ) : null}
     </>
+  );
+}
+
+/** Below everything else and with its consequence in words, so that a hand in a hurry does not hit it. */
+function ForGood({ name, busy, onAllow }: { name: string; busy: boolean; onAllow(): void }) {
+  const about = useId();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-2.5 text-small">
+      <p id={about} className="min-w-0 flex-1 basis-popup text-muted-foreground wrap-anywhere">
+        {text.ask.foreverText(name)}
+      </p>
+      <Button
+        variant="ghost"
+        size="compact"
+        disabled={busy}
+        aria-describedby={about}
+        onClick={onAllow}
+        className="@max-md:w-full"
+      >
+        {text.ask.forever}
+      </Button>
+    </div>
   );
 }
 

@@ -1,3 +1,4 @@
+import { carry } from "@/api/carry";
 import type { Refusal } from "@/api/types";
 import { text } from "@/text";
 
@@ -25,6 +26,10 @@ interface Options {
   body?: unknown;
   /** Instead of a body: what was recorded, as it is. */
   sound?: Blob;
+  /** Instead of a body: a file, as it is. It may take minutes and is given up only when nothing moves any more. */
+  file?: Blob;
+  /** How much of the file has gone, from 0 to 1. */
+  onShare?(share: number): void;
   timeout?: number;
   /** Calls the request off when nobody needs the answer any more. */
   signal?: AbortSignal;
@@ -58,9 +63,13 @@ export async function request<T>(method: Method, path: string, options: Options 
 async function send(
   method: Method,
   path: string,
-  { body, sound, timeout = 30_000, signal, farewell }: Options,
+  { body, sound, file, onShare, timeout = 30_000, signal, farewell }: Options,
 ): Promise<{ status: number; answer: object }> {
   try {
+    if (file) {
+      const { status, words } = await carry(path, file, { onShare, signal });
+      return { status, answer: understand(words, status) };
+    }
     const response = await fetch(path, {
       method,
       headers:
@@ -70,13 +79,17 @@ async function send(
       keepalive: farewell,
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     });
-    const answer = parse(await response.text());
-    // Not the Mac but somebody in between, for example the page where one signs in to the network of a hotel.
-    if (response.ok && !answer) throw new Error("not an answer of the Mac");
-    return { status: response.status, answer: answer ?? {} };
+    return { status: response.status, answer: understand(await response.text(), response.status) };
   } catch {
     throw new Problem("no_connection", text.problem.noConnection);
   }
+}
+
+function understand(words: string, status: number): object {
+  const answer = parse(words);
+  // Not the Mac but somebody in between, for example the page where one signs in to the network of a hotel.
+  if (status >= 200 && status < 300 && !answer) throw new Error("not an answer of the Mac");
+  return answer ?? {};
 }
 
 function parse(body: string): object | undefined {

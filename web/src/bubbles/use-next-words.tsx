@@ -11,7 +11,7 @@ import { usePeople } from "@/thread/people";
 const noEvents: ChatEvent[] = [];
 
 interface NextWordsOptions {
-  /** Nothing is written and nothing is being said. */
+  /** Nothing is written, nothing is being said, and no message still waits to go. */
   isEmpty: boolean;
   /** Into the field. */
   onTake(bubble: Bubble): void;

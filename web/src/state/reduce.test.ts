@@ -87,13 +87,13 @@ describe("a message on its way", () => {
   const copy = event(4, { kind: "user", text: "Привет", to: ["m1"] });
 
   it("gives way to its stored copy in the same step", () => {
-    const data = run({ ...opened, outbox: [{ ...outgoing, to: ["m1"] }] }, snapshot(3), { type: "event", event: copy });
+    const data = run({ ...opened, outbox: [{ ...outgoing, to: ["m1"], files: [] }] }, snapshot(3), { type: "event", event: copy });
     expect(data.outbox).toEqual([]);
     expect(seqs(data)).toEqual([4]);
   });
 
   it("gives way even when the chat is not open any more", () => {
-    const data = run({ ...emptyData, outbox: [{ ...outgoing, to: ["m1"] }] }, snapshot(3), { type: "event", event: copy });
+    const data = run({ ...emptyData, outbox: [{ ...outgoing, to: ["m1"], files: [] }] }, snapshot(3), { type: "event", event: copy });
     expect(data.outbox).toEqual([]);
   });
 });

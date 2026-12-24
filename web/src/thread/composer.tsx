@@ -7,6 +7,9 @@ import { askToRepeat } from "@/clock/wish";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { Button } from "@/components/ui/button";
 import { WithContextMenu } from "@/components/ui/menu";
+import { ChosenFiles } from "@/files/chosen-files";
+import { ClipButton } from "@/files/clip-button";
+import { useFiles } from "@/files/use-files";
 import { cn } from "@/lib/cn";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
@@ -56,6 +59,8 @@ export function Composer() {
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId)?.name);
   const names = [...members.map(({ id }) => name(id)), project ?? ""];
   const voice = useVoice({ place: chat.id, names, onChange: write, onSubmit: () => send() });
+  const files = useFiles(chat.id, voice.id);
+  const hasFiles = files.files.length > 0;
   const slash = useSlash({
     id: voice.id,
     projectId: chat.projectId,
@@ -70,12 +75,12 @@ export function Composer() {
   // A skill of one program would only be strange words to another.
   const able = chosen.filter(({ provider }) => knows(slash.skill, provider));
   const to = idsOf(able);
-  const ready = to.length > 0 && words.trim() !== "";
+  const ready = to.length > 0 && (words.trim() !== "" || hasFiles);
 
   const send = (event?: FormEvent) => {
     event?.preventDefault();
     if (!ready) return;
-    void sendMessage(chat.id, words.trim(), to);
+    void sendMessage(chat.id, words.trim(), to, chat.id);
     write("");
     setRecipients(afterSending);
   };
@@ -88,8 +93,9 @@ export function Composer() {
     if (box) typeInto(box, length > 0 ? `\n${more}` : more, { from: length, to: words.length }, write);
   };
   useTakesWords(members.length > 0 ? takeUnder : undefined);
+  const isWaiting = useData(({ outbox }) => outbox.some(({ chatId, status }) => chatId === chat.id && status === "waiting"));
   const next = useNextWords({
-    isEmpty: words === "" && voice.phase.name === "idle",
+    isEmpty: words === "" && !hasFiles && !isWaiting && voice.phase.name === "idle",
     onTake(bubble) {
       if (bubble.to) setRecipients({ ...recipients, once: bubble.to });
       const box = field();
@@ -157,31 +163,35 @@ export function Composer() {
             onSubmit={send}
             className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
           >
-            <MessageBox
-              {...slash.field}
-              id={voice.id}
-              name="message"
-              aria-label={text.composer.label}
-              aria-describedby={backTab || next.isShown ? hint : undefined}
-              placeholder={placeholderFor(to.map(name), members.length)}
-              value={words}
-              onChange={(typed, cursor) => {
-                write(typed);
-                slash.follow(typed, cursor);
-              }}
-              onKey={onKey}
-              onSubmit={send}
-              waits={at !== null}
-              onShiftTab={backTab ? goRound : undefined}
-              enterKeyHint="enter"
-              autoComplete="off"
-              className={cn("px-3.5 pt-3 pb-2 md:px-4", words === "" && ROOM_FOR_SLASH)}
-            />
-            <SlashButton slash={slash} isEmpty={words === ""} />
+            <ChosenFiles files={files} field={voice.id} />
+            <div className="relative">
+              <MessageBox
+                {...slash.field}
+                id={voice.id}
+                name="message"
+                aria-label={text.composer.label}
+                aria-describedby={backTab || next.isShown ? hint : undefined}
+                placeholder={placeholderFor(to.map(name), members.length)}
+                value={words}
+                onChange={(typed, cursor) => {
+                  write(typed);
+                  slash.follow(typed, cursor);
+                }}
+                onKey={onKey}
+                onSubmit={send}
+                waits={at !== null}
+                onShiftTab={backTab ? goRound : undefined}
+                enterKeyHint="enter"
+                autoComplete="off"
+                className={cn("px-3.5 pt-3 pb-2 md:px-4", words === "" && ROOM_FOR_SLASH)}
+              />
+              <SlashButton slash={slash} isEmpty={words === ""} />
+            </div>
             <span id={hint} hidden>
               {backTab ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}
             </span>
-            <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0">
+            <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0 @max-md:gap-0.5">
+              <ClipButton onFiles={files.take} />
               <ModeButton
                 mode={mode}
                 onChoose={(next) => chooseMode(to, next)}
@@ -194,7 +204,7 @@ export function Composer() {
                 <div
                   role="group"
                   aria-label={text.composer.to}
-                  className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain"
+                  className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain @max-md:gap-1"
                 >
                   {members.map((member) => (
                     <MemberChip
@@ -212,7 +222,8 @@ export function Composer() {
               )}
               {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
               <VoiceButton voice={voice} />
-              <WithContextMenu groups={ready ? [[repeat]] : []}>
+              {/* The clock says words and cannot hand over files */}
+              <WithContextMenu groups={ready && !hasFiles ? [[repeat]] : []}>
                 <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
                   <ArrowUp />
                 </Button>

@@ -31,6 +31,7 @@ import type {
   Voice,
 } from "../../src/api/types.ts";
 import { Above } from "./above.ts";
+import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { Refusal } from "./refusal.ts";
@@ -119,6 +120,8 @@ export class MockCore {
   onVoice: (heard: Heard) => string = ({ peak }) => (peak < 0.01 ? "" : "Проверь, пожалуйста, вход.");
   /** What can be called with a slash, in every project. */
   skills: Skill[] = someSkills();
+  /** Pictures and other files beside messages. */
+  readonly shelf = new Shelf();
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
@@ -354,6 +357,15 @@ export class MockCore {
     }
   }
 
+  /** The name goes into a setting, where the person can take it back. */
+  private allowForGood(name: string | undefined) {
+    if (!name) throw new Refusal("Это можно разрешить только один раз");
+    const allowed = (this.state.settings.allowed as string[] | undefined) ?? [];
+    if (allowed.includes(name)) return;
+    this.state.settings = { ...this.state.settings, allowed: [...allowed, name] };
+    this.push({ type: "settings", settings: this.state.settings });
+  }
+
   /** The word is given on, or nothing happens. Whoever gets it begins when the returned function is called. */
   giveOn(memberId: string): () => void {
     const said = this.said.get(memberId);
@@ -401,19 +413,21 @@ export class MockCore {
   }
 
   /** As if it was said on another device. */
-  sayTo(chatId: string, text: string, to: string[]) {
-    return this.say(chatId, text, to);
+  sayTo(chatId: string, text: string, to: string[], files?: string[]) {
+    return this.say(chatId, text, to, undefined, files);
   }
 
-  private say(chatId: string, text: string, to: string[], repeated?: true): number {
+  private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[]): number {
     const chat = this.chat(chatId);
     if (chat.deletedAt) throw new Refusal("Чат в корзине. Верни его, чтобы продолжить");
     if (to.length === 0 || !to.every((id) => chat.members.some((member) => member.id === id))) {
       throw new Refusal("Выбери, кому отвечать");
     }
-    if (chat.title === "Новый чат") chat.title = text.split("\n")[0]!.slice(0, 60);
+    if (!text.trim() && !beside?.length) throw new Refusal("Пустое сообщение");
+    const files = this.shelf.give(beside, chatId);
+    if (chat.title === "Новый чат") chat.title = (text || files![0]!.name).split("\n")[0]!.slice(0, 60);
     chat.updatedAt = new Date().toISOString();
-    const event = this.store(chatId, { kind: "user", text, to, repeated });
+    const event = this.store(chatId, { kind: "user", text, to, files, repeated });
     if (!repeated) chat.unread = false;
     this.queue(event, to);
     this.pushChat(chatId);
@@ -475,7 +489,9 @@ export class MockCore {
     const sent = await read(request);
     const path = url.pathname;
     const isSound = path === "/api/voice";
-    const body = isSound ? listen(sent, url.searchParams) : sent.length > 0 ? JSON.parse(sent.toString("utf8")) : undefined;
+    const isFile = path.startsWith("/api/files");
+    const told = () => (sent.length > 0 ? JSON.parse(sent.toString("utf8")) : undefined);
+    const body = isSound ? listen(sent, url.searchParams) : isFile ? { bytes: sent.length } : told();
     this.requests.push({ method, path: path + url.search, body });
 
     const held = this.holds.find(({ request: part }) => decodeURIComponent(`${method} ${path}${url.search}`).includes(part));
@@ -492,7 +508,7 @@ export class MockCore {
     }
 
     const changes = method !== "GET";
-    const kind = isSound ? "audio/wav" : "application/json";
+    const kind = isSound ? "audio/wav" : isFile && method === "POST" ? "application/octet-stream" : "application/json";
     if (changes && (request.headers["x-fugue"] !== "1" || request.headers["content-type"] !== kind)) {
       return json(response, { code: "foreign_page", problem: "Этот запрос пришёл не со страницы Fugue" }, 403);
     }
@@ -504,8 +520,17 @@ export class MockCore {
       if (path.startsWith("/api/face")) return await this.face(path, body, visit, response);
       const device = this.guard.letIn(visit, method, path);
       if (path === "/api/stream") return this.stream(url, visit, response);
+      const fileId = path.split("/")[3] ?? "";
+      if (isFile && !changes) {
+        const { bytes, headers } = this.shelf.show(fileId, url.searchParams.get("small") === "true");
+        return void response.writeHead(200, { ...headers, ...SAFETY }).end(bytes);
+      }
       // As it is at this moment: by the time it is sent, things may have moved on.
-      const answer = structuredClone(this.answer(method, path, url, body, device, visit.outside));
+      const answer = structuredClone(
+        isFile
+          ? this.shelf.answer(method, fileId, url.searchParams, sent)
+          : this.answer(method, path, url, body, device, visit.outside),
+      );
       if (failure?.how === "lose") return void request.socket.destroy();
       // A member may begin before this answer is read. Here it always does, so that the page has to cope with it.
       if (method === "POST" && path === "/api/chats") await pause(120);
@@ -590,6 +615,7 @@ export class MockCore {
       }
       case "POST chats":
         return this.once(body.key, () => {
+          this.shelf.look(body.files);
           const chat: Chat = {
             id: randomUUID(),
             rev: this.next(),
@@ -605,9 +631,9 @@ export class MockCore {
           chat.members = body.members.map((member: NewMember) => this.newMember(chat.id, member));
           this.state.chats.push(chat);
           this.pushChat(chat.id);
-          if (body.text) {
+          if (body.text || body.files?.length) {
             const everyone = chat.members.map((member) => member.id);
-            this.say(chat.id, body.text, everyone);
+            this.say(chat.id, body.text, everyone, undefined, body.files);
           }
           return chat;
         });
@@ -661,7 +687,7 @@ export class MockCore {
       case "GET search":
         return this.find(url.searchParams.get("q") ?? "");
       case "POST chats/:id/messages":
-        return this.once(body.key, () => ({ seq: this.say(id, body.text, body.to) }));
+        return this.once(body.key, () => ({ seq: this.say(id, body.text, body.to, undefined, body.files) }));
       case "POST chats/:id/members": {
         const member = this.newMember(id, body);
         this.chat(id).members.push(member);
@@ -702,6 +728,7 @@ export class MockCore {
         const ask = this.events.find((event) => event.body.kind === "ask" && event.body.id === id);
         const answered = this.events.some((event) => event.body.kind === "ask_done" && event.body.id === id);
         if (!ask?.memberId || answered) throw new Refusal("На это уже ответили, или вопрос больше не нужен");
+        if (body.allow && body.always) this.allowForGood(ask.body.kind === "ask" ? ask.body.always : undefined);
         const answers = body.answers && Object.keys(body.answers).length > 0 ? body.answers : undefined;
         this.store(ask.chatId, { kind: "ask_done", id, allowed: body.allow, answers }, ask.memberId);
         const approved = body.allow && ask.body.kind === "ask" && ask.body.tool === PLAN;
@@ -971,7 +998,7 @@ export class Actor {
     this.endTool(result);
   }
 
-  ask(ask: { tool: string; title: string; detail?: string; questions?: Question[] }): string {
+  ask(ask: { tool: string; title: string; detail?: string; questions?: Question[]; always?: string }): string {
     this.endBlock();
     const id = `${this.id}:${randomUUID()}`;
     // In this order: whoever sees the ask finds the member waiting.

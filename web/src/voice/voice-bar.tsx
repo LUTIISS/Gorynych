@@ -31,7 +31,7 @@ export function VoiceBar({ voice, children, className }: VoiceBarProps) {
         {children}
       </div>
       {isUsual ? null : (
-        <div className={cn(className, "gap-2")}>
+        <div className={cn(className, "gap-2 @max-md:gap-2")}>
           <SpeakingRow voice={voice} />
         </div>
       )}

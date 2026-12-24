@@ -3,11 +3,13 @@ import type {
   Account,
   AppFacts,
   AppSetup,
+  Attachment,
   Chat,
   ChatEvent,
   Check,
   Device,
   Digest,
+  Extent,
   Face,
   FaceQuestion,
   FolderList,
@@ -75,6 +77,8 @@ export interface NewChat {
   projectId: string;
   members: NewMember[];
   text?: string;
+  /** Ids of what `sendFile` has brought to the Mac. */
+  files?: string[];
   /** A working copy, instead of the folder of the project. */
   folder?: string;
 }
@@ -103,7 +107,7 @@ export const emptyTrash = () => request("DELETE", "/api/trash");
 export const search = (words: string, signal: AbortSignal) =>
   request<Found>("GET", `/api/search?q=${id(words)}`, { signal });
 
-export const say = (chatId: string, message: { key: string; text: string; to: string[] }) =>
+export const say = (chatId: string, message: { key: string; text: string; files?: string[]; to: string[] }) =>
   request<{ seq: number }>("POST", `/api/chats/${id(chatId)}/messages`, { body: message });
 
 export const addMember = (chatId: string, member: NewMember) =>
@@ -188,6 +192,8 @@ export interface AskAnswer {
   allow: boolean;
   note?: string;
   answers?: Record<string, string[]>;
+  /** With a yes: nobody is asked about this tool any more. Only where the ask has `always`. */
+  always?: boolean;
 }
 export const answerAsk = (askId: string, answer: AskAnswer) =>
   request("POST", `/api/asks/${id(askId)}`, { body: answer });
@@ -247,6 +253,31 @@ export const hear = (sound: Blob, language: string, words: string, signal?: Abor
     signal,
     timeout: 200_000,
   });
+
+interface Sending {
+  /** How large the picture is, when this browser could draw it. */
+  extent?: Extent;
+  onShare?(share: number): void;
+  signal?: AbortSignal;
+}
+
+/** Ahead of the message it will stand beside. */
+export const sendFile = (file: Blob, name: string, { extent, ...way }: Sending) =>
+  request<Attachment>(
+    "POST",
+    `/api/files?name=${id(name)}${extent ? `&width=${extent.width}&height=${extent.height}` : ""}`,
+    { file, ...way },
+  );
+
+/** Of a picture that is too large for the programs, or of a kind that they cannot read. */
+export const sendCopy = (fileId: string, picture: Blob, { width, height }: Extent, signal?: AbortSignal) =>
+  request<Attachment>("POST", `/api/files/${id(fileId)}/copy?width=${width}&height=${height}`, { file: picture, signal });
+
+/** Only until it is sent. */
+export const dropFile = (fileId: string) => request("DELETE", `/api/files/${id(fileId)}`);
+
+/** `small`: a picture as it is shown in a chat. Otherwise the file as it came. */
+export const fileAddress = (fileId: string, small = false) => `/api/files/${id(fileId)}${small ? "?small=true" : ""}`;
 
 export const readDevices = () => request<Device[]>("GET", "/api/devices");
 

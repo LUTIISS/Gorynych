@@ -538,6 +538,41 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 
+/* Several pictures of one message. How wide one is for its ground comes from src/files/message-files.tsx. */
+@utility pictures {
+  --ground: 6.25rem;
+  display: grid;
+  gap: 0.375rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--side) * var(--ground))), 1fr));
+  @media (width >= 48rem) {
+    --ground: 11rem;
+  }
+}
+
+/*
+ * Where a picture is shown over everything, and the whole of it there. It is never larger than it is, and has its place
+ * before it is loaded.
+ */
+@utility picture-stage {
+  --edge: 0px;
+  container-type: size;
+  @media (width >= 48rem) {
+    --edge: 1.5rem;
+  }
+}
+
+/* Room for the buttons that lead to the other ones */
+@utility between-steps {
+  @media (width >= 48rem) {
+    --edge: 5rem;
+  }
+}
+
+@utility whole-picture {
+  width: min(var(--wide), 100cqw - 2 * var(--edge), (100cqh - 2rem) * var(--ratio));
+  aspect-ratio: var(--ratio);
+}
+
 @utility scroller {
   overflow-x: hidden;
   overflow-y: auto;

@@ -229,3 +229,34 @@ test("the settings have a list of their sections on a wide screen, and lead to t
   await page.goto(`${core.url}/more`);
   await expect(page).toHaveURL(`${core.url}/settings`);
 });
+
+test("what was allowed for good can be taken back, and without it there is no list", async ({ page, core, isMobile }) => {
+  await page.goto(`${core.url}/settings`);
+  await expect(page.getByRole("region", { name: "Новые чаты" }).getByRole("radio", { checked: true })).toBeVisible();
+  const allowed = page.getByRole("region", { name: "Новые чаты" }).getByRole("list", { name: "Не спрашивать об этом" });
+  await expect(allowed).toHaveCount(0);
+  // Allowed from a chat, maybe on another device, it is there at once.
+  core.state.settings = { allowed: ["figma/use_figma", "linear/create_issue"] };
+  core.push({ type: "settings", settings: core.state.settings });
+  await expect(allowed.getByRole("listitem")).toHaveText([/^figma: use_figma/, /^linear: create_issue/]);
+  const remove = (name: string) => allowed.getByRole("button", { name: `Убрать ${name}` });
+
+  // The Mac does not take it, and it is still allowed.
+  core.failures.push({ request: "PATCH /api/settings", how: "refuse", problem: "Диск занят" });
+  await remove("figma: use_figma").click();
+  await expect(page.getByText("Настройка не сохранилась. Диск занят")).toBeVisible();
+  await expect(remove("figma: use_figma")).toBeVisible();
+
+  if (isMobile) await remove("figma: use_figma").click();
+  else await remove("figma: use_figma").press("Enter");
+  await expect(remove("figma: use_figma")).toHaveCount(0);
+  await expect.poll(() => core.state.settings.allowed).toEqual(["linear/create_issue"]);
+  if (isMobile) await remove("linear: create_issue").click();
+  else {
+    await expect(remove("linear: create_issue")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "Новые чаты" })).toBeFocused();
+  }
+  await expect(allowed).toHaveCount(0);
+  await expect.poll(() => core.state.settings.allowed).toBeUndefined();
+});

@@ -5,6 +5,7 @@ import { pretendPhone } from "./face-steps.ts";
 import { phoneScenes } from "./phone-scenes.ts";
 import { expect, PORT, test } from "./setup.ts";
 import { aboveScenes } from "./shots-above.ts";
+import { fileScenes } from "./shots-files.ts";
 import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
 import { togetherScenes } from "./shots-together.ts";
 
@@ -273,6 +274,7 @@ const scenes: Scene[] = [
   ...voiceScenes,
   ...togetherScenes,
   ...aboveScenes,
+  ...fileScenes,
   { name: "devices", path: "/devices" },
   { name: "device-link", path: "/devices?open=device-link" },
   {

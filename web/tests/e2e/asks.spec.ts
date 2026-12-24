@@ -57,6 +57,41 @@ test("a refusal goes with an explanation", async ({ page, core }) => {
   expect(core.sent("POST /api/asks/")[0]!.body).toEqual({ allow: false, note: "Сервер уже запущен" });
 });
 
+test("a tool of a server is allowed for good with a button of its own, away from the usual yes", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  const claude = core.actor("video");
+  const tool = { tool: "Инструмент", title: "figma: use_figma", detail: '{ "file": "Главная" }' };
+  claude.ask({ ...tool, always: "figma/use_figma" });
+  const card = page.getByRole("region", { name: "Claude просит разрешения Инструмент figma: use_figma" });
+  const forever = card.getByRole("button", { name: "Разрешать всегда" });
+  await expect(forever).toHaveAccessibleDescription(
+    "Или раз и навсегда: о «figma: use_figma» больше никто не спросит, ни в одном чате. Передумать можно в настройках.",
+  );
+  // A hand in a hurry is well above it.
+  const [yes, always] = [await boxOf(card.getByRole("button", { name: "Разрешить" })), await boxOf(forever)];
+  expect(always.y - (yes.y + yes.height)).toBeGreaterThan(20);
+  // Whoever explains something means this time only.
+  await card.getByRole("button", { name: "Добавить пояснение" }).click();
+  await expect(forever).toHaveCount(0);
+  await card.getByLabel("Пояснение").fill("Только на первой странице");
+  await card.getByRole("button", { name: "Разрешить" }).click();
+  await expect(card).toHaveCount(0);
+
+  claude.ask({ ...tool, always: "figma/use_figma" });
+  await forever.click();
+  await expect(card).toHaveCount(0);
+  expect(core.sent("POST /api/asks/").map(({ body }) => body)).toEqual([
+    { allow: true, note: "Только на первой странице" },
+    { allow: true, always: true },
+  ]);
+  expect(core.state.settings.allowed).toEqual(["figma/use_figma"]);
+
+  // Most asks are for this one time only.
+  claude.ask({ tool: "Команда", title: "git push", detail: "git push" });
+  await expect(page.getByRole("button", { name: "Разрешить" })).toBeVisible();
+  await expect(forever).toHaveCount(0);
+});
+
 test("an answer that did not get through can be given again", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/order`);
   core.failures.push({ request: "/api/asks/", how: "drop" });
@@ -114,6 +149,8 @@ test("a plan is read as text, and a change of a file as a change", async ({ page
   claude.ask({ tool: "План", title: "План готов. Выполнять?", detail: "1. Убрать **измерение**\n2. Проверить" });
   await expect(page.getByRole("region", { name: /План готов\. Выполнять\?/ }).getByRole("listitem")).toHaveCount(2);
   await page.getByRole("button", { name: "Разрешить" }).click();
+  // Asked before the answer has arrived, the next one would find Claude at work and not waiting.
+  await expect(page.getByRole("button", { name: "Разрешить" })).toHaveCount(0);
   claude.ask({ tool: "Правка", title: "src/a.ts", detail: "/p/src/a.ts\n\n- const a = 1;\n+ const a = 2;" });
   const card = page.getByRole("region", { name: "Claude просит разрешения Правка src/a.ts" });
   await expect(card.getByText("+ const a = 2;")).toHaveClass(/text-success/);

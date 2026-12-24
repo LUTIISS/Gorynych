@@ -8,6 +8,11 @@ import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProjectPicker } from "@/components/project-picker";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { ChosenFiles } from "@/files/chosen-files";
+import { ClipButton } from "@/files/clip-button";
+import { DropPlace } from "@/files/drop-place";
+import { allThere, way } from "@/files/files";
+import { useFiles } from "@/files/use-files";
 import { lately, type Settings, suggest } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { newKey } from "@/lib/key";
@@ -42,7 +47,7 @@ import { VoiceButton } from "@/voice/voice-button";
 export function NewChatScreen({ home }: { home?: boolean }) {
   const ready = useData((state) => state.ready);
   return (
-    <>
+    <DropPlace>
       <ScreenHeader
         title={text.newChat.title}
         back={home ? undefined : "/"}
@@ -57,7 +62,7 @@ export function NewChatScreen({ home }: { home?: boolean }) {
           </div>
         </div>
       )}
-    </>
+    </DropPlace>
   );
 }
 
@@ -137,7 +142,10 @@ function Form() {
     value: draft.words,
     write,
   });
-  const isForAll = !check && members.every(({ provider }) => knows(slash.skill, provider));
+  const files = useFiles(NEW, voice.id);
+  const filesThere = allThere(files.files);
+  // A chat does not wait for its first files: it opens, and there one sees how they come.
+  const isForAll = !check && filesThere !== undefined && members.every(({ provider }) => knows(slash.skill, provider));
 
   const lacking = !project ? text.newChat.needProject : members.length === 0 ? text.newChat.needMember : undefined;
 
@@ -155,6 +163,7 @@ function Form() {
       }),
       // A task for some of them only is said when the chat is there, because until then nobody in it has a name.
       text: isForAll ? words || undefined : undefined,
+      files: isForAll && filesThere.length > 0 ? filesThere.map(({ id }) => id) : undefined,
     };
     // The same request again keeps its key, so a chat that was created without an answer is not created twice.
     const content = JSON.stringify(chat);
@@ -165,7 +174,8 @@ function Form() {
     try {
       const created = await createChat({ key, ...chat });
       putChat(created);
-      if (!isForAll) await begin(created, check, words, slash.skill);
+      if (!isForAll) await begin(created, check, words, slash.skill, files.files.length > 0);
+      else way.letGo(NEW);
       newChatDraft.set(emptyDraft);
       navigate(`/chat/${created.id}`, { replace: true });
     } catch (error) {
@@ -219,27 +229,31 @@ function Form() {
         ) : null}
         <div className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           {slash.list}
-          <MessageBox
-            {...slash.field}
-            id={voice.id}
-            name="message"
-            aria-label={text.newChat.placeholder}
-            placeholder={text.newChat.placeholder}
-            value={draft.words}
-            onChange={(words, cursor) => {
-              write(words);
-              slash.follow(words, cursor);
-            }}
-            onSubmit={start}
-            onShiftTab={backTab ? goRound : undefined}
-            aria-describedby={backTab && goRound ? hint : undefined}
-            className={cn("px-3.5 pt-3 pb-2 md:px-4", draft.words === "" && ROOM_FOR_SLASH)}
-          />
-          <SlashButton slash={slash} isEmpty={draft.words === ""} />
+          <ChosenFiles files={files} field={voice.id} />
+          <div className="relative">
+            <MessageBox
+              {...slash.field}
+              id={voice.id}
+              name="message"
+              aria-label={text.newChat.placeholder}
+              placeholder={text.newChat.placeholder}
+              value={draft.words}
+              onChange={(words, cursor) => {
+                write(words);
+                slash.follow(words, cursor);
+              }}
+              onSubmit={start}
+              onShiftTab={backTab ? goRound : undefined}
+              aria-describedby={backTab && goRound ? hint : undefined}
+              className={cn("px-3.5 pt-3 pb-2 md:px-4", draft.words === "" && ROOM_FOR_SLASH)}
+            />
+            <SlashButton slash={slash} isEmpty={draft.words === ""} />
+          </div>
           <span id={hint} hidden>
             {text.mode.howToLeave}
           </span>
           <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0">
+            <ClipButton onFiles={files.take} />
             {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded={lacking !== undefined} /> : null}
             <ModeAnnouncer mode={members.length > 0 ? mode : undefined} />
             <p className="min-w-0 flex-1 text-small text-muted-foreground not-first:ps-1 first:ps-1.5 md:first:ps-2">{lacking}</p>
@@ -259,7 +273,13 @@ function Form() {
  * are checked and who know what is called. If the Mac does not take the check, the work begins all the same: it can be
  * switched on until the work is done.
  */
-async function begin({ id, members }: Chat, check: Check | undefined, words: string, skill: Skill | undefined) {
+async function begin(
+  { id, members }: Chat,
+  check: Check | undefined,
+  words: string,
+  skill: Skill | undefined,
+  hasFiles: boolean,
+) {
   const checker = members.find(({ accountId }) => accountId === check?.by);
   if (checker && check) {
     try {
@@ -271,7 +291,7 @@ async function begin({ id, members }: Chat, check: Check | undefined, words: str
   const to = members.filter((member) => member !== checker && knows(skill, member.provider));
   // Only the one who checks knows it. Then it is the one who is meant.
   const all = to.length > 0 ? to : members.filter(({ provider }) => knows(skill, provider));
-  if (words) void sendMessage(id, words, all.map((member) => member.id));
+  if (words || hasFiles) void sendMessage(id, words, all.map((member) => member.id), NEW);
 }
 
 interface ProjectChoiceProps {

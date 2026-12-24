@@ -1,3 +1,4 @@
+import { stayAwake } from "@/lib/awake";
 import { createResampler, levelOf, to16Bits, wavOf } from "./sound";
 import type { FromTaker } from "./taker.worklet";
 import takerUrl from "./taker.worklet.ts?worker&url";
@@ -31,6 +32,7 @@ export async function record({ heard, lost }: Listener, calledOff: AbortSignal):
   const context = new AudioContext(SILENT);
   // Goes on when the browser lets it. If it never does, no sound comes, and that is noticed below.
   context.resume().catch(() => {});
+  // A phone that is only spoken to goes to sleep, and cuts the microphone off with it.
   const sleepAgain = stayAwake();
   let stream: MediaStream | undefined;
   const letGo = () => {
@@ -84,12 +86,6 @@ export async function record({ heard, lost }: Listener, calledOff: AbortSignal):
     close();
     throw error;
   }
-}
-
-/** A phone that is only spoken to goes to sleep, and cuts the microphone off with it. */
-function stayAwake(): () => void {
-  const lock = navigator.wakeLock?.request("screen").catch(() => undefined);
-  return () => void lock?.then((held) => held?.release());
 }
 
 /** A promise that is settled from outside. */

@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { busy, world } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
 import { hindrances } from "./checks.ts";
+import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, SLOWER, test } from "./setup.ts";
 import { togetherPlaces } from "./together-places.ts";
@@ -207,6 +208,7 @@ const places: Place[] = [
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "a chat that is not there", path: "/chat/nowhere" },
   ...togetherPlaces,
+  ...filePlaces,
   { name: "a chat beside many others", path: "/chat/safari", before: busy },
   { name: "all chats of many projects", path: "/chats" },
   {

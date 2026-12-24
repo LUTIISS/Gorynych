@@ -1,27 +1,46 @@
 import { AlarmClock, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
+import type { Attachment } from "@/api/types";
 import { Button } from "@/components/ui/button";
+import { way } from "@/files/files";
+import { GoingFiles, MessageFiles } from "@/files/message-files";
 import { moment } from "@/lib/time";
 import type { Outgoing } from "@/state/outbox";
 import { discard, sendAgain } from "@/state/send";
+import { useStore } from "@/state/store";
 import { callOf } from "@/slash/find";
 import { text } from "@/text";
+
+interface QuestionProps {
+  /** None at all when the files say everything. */
+  words: string;
+  files?: ReactNode;
+  side?: ReactNode;
+  children?: ReactNode;
+}
 
 /**
  * The person's message stands over the answers like a heading over columns. Its text and the text of the answers
  * share one left edge.
  */
-export function Question({ words, side, children }: { words: string; side?: ReactNode; children?: ReactNode }) {
+export function Question({ words, files, side, children }: QuestionProps) {
+  const isAlone = words === "" && files !== undefined;
+  const aside = side ? (
+    <span className="shrink-0 text-small leading-(--type-body-line) text-muted-foreground tabular-nums">{side}</span>
+  ) : null;
   return (
-    <article aria-label={text.chat.yourMessage} className="rounded-xl bg-raised px-3.5 py-3 md:px-4">
-      <div className="flex items-start justify-between gap-4">
-        <p className="max-w-read min-w-0 whitespace-pre-wrap wrap-anywhere">
-          <Said words={words} />
-        </p>
-        {side ? (
-          <span className="shrink-0 text-small leading-(--type-body-line) text-muted-foreground tabular-nums">{side}</span>
-        ) : null}
-      </div>
+    <article aria-label={text.chat.yourMessage} className="flex flex-col gap-2.5 rounded-xl bg-raised px-3.5 py-3 md:px-4">
+      {isAlone ? null : (
+        <div className="flex items-start justify-between gap-4">
+          <p className="max-w-read min-w-0 whitespace-pre-wrap wrap-anywhere">
+            <Said words={words} />
+          </p>
+          {aside}
+        </div>
+      )}
+      {files}
+      {/* Beside pictures it would take their width on a phone */}
+      {isAlone && aside ? <div className="-mt-1.5 -mb-1 flex justify-end">{aside}</div> : null}
       {children}
     </article>
   );
@@ -41,17 +60,19 @@ function Said({ words }: { words: string }) {
 
 interface SentQuestionProps {
   words: string;
+  files?: Attachment[];
   at: string;
   now: number;
   /** Not the person has said it, but the clock for the person. */
   byClock?: boolean;
 }
 
-export function SentQuestion({ words, at, now, byClock }: SentQuestionProps) {
+export function SentQuestion({ words, files, at, now, byClock }: SentQuestionProps) {
   const time = <time dateTime={at}>{moment(at, now)}</time>;
   return (
     <Question
       words={words}
+      files={files?.length ? <MessageFiles files={files} /> : undefined}
       side={
         byClock ? (
           <span className="flex items-center gap-1.5">
@@ -69,23 +90,50 @@ export function SentQuestion({ words, at, now, byClock }: SentQuestionProps) {
 
 /** Shown at once, before the Mac has it. */
 export function OutgoingQuestion({ message }: { message: Outgoing }) {
-  if (message.status !== "failed") {
-    return <Question words={message.text} side={message.status === "sending" ? text.composer.sending : undefined} />;
+  const { key, text: words, files, status, problem } = message;
+  const isGoing = useStore(way.held, (all) => (all[key]?.files.length ?? 0) > 0);
+  const beside = files?.length ? <MessageFiles files={files} /> : isGoing ? <GoingFiles of={key} /> : undefined;
+  if (status === "waiting") {
+    return (
+      <Question words={words} files={beside}>
+        <Foot words={<span role="status">{isGoing ? text.files.waits : text.files.follows}</span>}>
+          <Button variant="ghost" size="compact" onClick={() => discard(key)}>
+            {text.composer.discard}
+          </Button>
+        </Foot>
+      </Question>
+    );
+  }
+  if (status !== "failed") {
+    return <Question words={words} files={beside} side={status === "sending" ? text.composer.sending : undefined} />;
   }
   return (
-    <Question words={message.text}>
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-input pt-3">
-        <p role="alert" className="me-auto text-small text-danger">
-          {text.composer.notDelivered} {message.problem}
-        </p>
-        <Button variant="ghost" size="compact" onClick={() => discard(message.key)}>
+    <Question words={words} files={beside}>
+      <Foot
+        words={
+          <span role="alert" className="text-danger">
+            {text.composer.notDelivered} {problem}
+          </span>
+        }
+      >
+        <Button variant="ghost" size="compact" onClick={() => discard(key)}>
           {text.composer.discard}
         </Button>
         <Button variant="primary" size="compact" onClick={() => sendAgain(message)}>
           <RotateCw />
           {text.composer.again}
         </Button>
-      </div>
+      </Foot>
     </Question>
+  );
+}
+
+/** What is going on with a message that is not on the Mac yet, and what can be done about it. */
+function Foot({ words, children }: { words: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-2 border-t border-input pt-3 text-small text-soft-foreground">
+      <p className="me-auto">{words}</p>
+      {children}
+    </div>
   );
 }

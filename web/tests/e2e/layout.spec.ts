@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
+import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { togetherPlaces } from "./together-places.ts";
@@ -90,6 +91,7 @@ const places: Place[] = [
   },
   ...togetherPlaces,
   ...abovePlaces,
+  ...filePlaces,
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",
@@ -167,7 +169,7 @@ test("fields never make iOS zoom into the page", async ({ page, core, isMobile }
     "/projects?open=folders",
   ]) {
     await page.goto(core.url + path);
-    const fields = page.locator("input:not([type=checkbox], [type=radio]), textarea");
+    const fields = page.locator("input:not([type=checkbox], [type=radio], [type=file]), textarea");
     await expect(fields.first()).toBeAttached();
     const sizes = await fields.evaluateAll((all) => all.map((one) => Number.parseFloat(getComputedStyle(one).fontSize)));
     for (const size of sizes) expect(size, path).toBeGreaterThanOrEqual(16);

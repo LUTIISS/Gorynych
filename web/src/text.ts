@@ -52,6 +52,13 @@ export const accountStatusNames: Record<AccountStatus, string> = {
 
 const list = new Intl.ListFormat("ru", { type: "conjunction" });
 
+/** Names of files can be long, and there may be many of them. */
+const shortList = (names: string[]) => {
+  const [first, second, ...others] = names.map((name) => `«${name}»`);
+  if (others.length > 0) return `${first}, ${second} и ещё ${others.length}`;
+  return second ? `${first} и ${second}` : `${first}`;
+};
+
 export const text = {
   setup: {
     title: "Настройки",
@@ -70,6 +77,10 @@ export const text = {
     newChats: "Новые чаты",
     mode: "Режим новых чатов",
     modeText: "С этим режимом начинается каждый новый чат. В самом чате его можно сменить в любой момент.",
+    allowed: "Не спрашивать об этом",
+    allowedText: "Инструменты подключённых серверов, которые агентам разрешены всегда, в любом чате.",
+    allowedRemove: "Убрать",
+    allowedRemoveLabel: (tool: string) => `Убрать ${tool}`,
 
     voice: "Голос",
 
@@ -763,6 +774,9 @@ export const text = {
     noAnswer: "Без ответа",
     withdrawn: (title: string) => `Вопрос снят: ${title}`,
     failed: (problem: string) => `Ответ не дошёл. ${problem}`,
+    forever: "Разрешать всегда",
+    foreverText: (tool: string) =>
+      `Или раз и навсегда: о «${tool}» больше никто не спросит, ни в одном чате. Передумать можно в настройках.`,
   },
 
   composer: {
@@ -959,6 +973,47 @@ export const text = {
     comes: "Новую версию Fugue найдёт сам и предложит здесь.",
     refused: (version: string, problem: string) => `Версия ${version} не подошла. ${problem}`,
     failed: (problem: string) => `Обновить не получилось. ${problem}`,
+  },
+
+  /** Pictures and other files beside the words of a message. */
+  files: {
+    add: "Приложить файлы",
+    /** While something is carried over the chat. */
+    drop: "Отпусти, чтобы приложить",
+    chosen: "Приложено",
+    /** For those who listen. */
+    count: (n: number) => `${plural(n, "Приложен", "Приложено", "Приложено")} ${n} ${plural(n, "файл", "файла", "файлов")}`,
+    takeBack: (name: string) => `Убрать: ${name}`,
+    again: "Ещё раз",
+    againOne: (name: string) => `Ещё раз: ${name}`,
+    failed: (n: number, problem: string) =>
+      `${n === 1 ? "Файл не дошёл." : `${n} ${plural(n, "файл не дошёл", "файла не дошли", "файлов не дошли")}.`} ${problem}`,
+    waits: "Уйдёт, как только дойдут файлы.",
+    /** A message without files that was written after one that waits for them. */
+    follows: "Уйдёт следом за прошлым.",
+    /** For a picture without a name of its own. */
+    nameless: (time: string) => `Картинка ${time}`,
+    refused: {
+      close: "Понятно",
+      large: (names: string[]) =>
+        `${shortList(names)}: больше 30 МБ, столько не отправить. Если ${names.length > 1 ? "они лежат" : "он лежит"} на Mac, напиши путь.`,
+      many: (most: number, names: string[]) => `К сообщению можно приложить до ${most} файлов. Не вошли: ${shortList(names)}.`,
+      folders: (names: string[]) =>
+        `${shortList(names)}: ${names.length > 1 ? "папки приложить" : "папку приложить"} нельзя. Если ${names.length > 1 ? "они лежат" : "она лежит"} на Mac, напиши путь.`,
+      empty: (names: string[]) => `${shortList(names)}: внутри пусто.`,
+    },
+    sizes: ["Б", "КБ", "МБ"],
+    /** For those who listen, before the name of a file in the chat. */
+    save: "Сохранить файл",
+    viewer: {
+      place: (at: number, all: number) => `${at} из ${all}`,
+      next: "Следующая",
+      previous: "Предыдущая",
+      original: "Открыть оригинал",
+      originalComes: "Открываю оригинал",
+      originalFailed: "Оригинал здесь не открылся. Его можно сохранить.",
+      failed: "Картинка не открылась",
+    },
   },
 
   voice: {

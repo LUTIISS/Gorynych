@@ -1,4 +1,4 @@
-import type { ChatEvent } from "@/api/types";
+import type { Attachment, ChatEvent } from "@/api/types";
 
 /** A message on its way to the Mac. Lives only while the page is open. */
 export interface Outgoing {
@@ -7,7 +7,10 @@ export interface Outgoing {
   chatId: string;
   text: string;
   to: string[];
-  status: "sending" | "sent" | "failed";
+  /** Beside the words. Missing until all of them are on the Mac. */
+  files?: Attachment[];
+  /** `waiting`: until then, or until the message before it has gone. */
+  status: "waiting" | "sending" | "sent" | "failed";
   /** Why it was not delivered, ready to show. */
   problem?: string;
   /** Known as soon as the Mac has answered. */
@@ -42,6 +45,10 @@ export function undelivered(outbox: Outgoing[], events: ChatEvent[]): Outgoing[]
 
 function isCopy({ seq, chatId, body }: ChatEvent, message: Outgoing): boolean {
   if (body.kind !== "user" || chatId !== message.chatId || seq <= message.after) return false;
+  // It has not even been on its way.
+  if (message.status === "waiting" || !message.files) return false;
   const sameMembers = body.to.length === message.to.length && message.to.every((id) => body.to.includes(id));
-  return sameMembers && body.text === message.text;
+  return sameMembers && body.text === message.text && idsOf(body.files) === idsOf(message.files);
 }
+
+const idsOf = (files: Attachment[] = []) => files.map(({ id }) => id).join();

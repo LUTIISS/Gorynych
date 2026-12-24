@@ -7,6 +7,7 @@ import { ChatSettingsDialog } from "@/dialogs/chat-settings";
 import { DeviceLinkDialog } from "@/dialogs/device-link";
 import { FoldersDialog } from "@/dialogs/folders";
 import { SignInDialog } from "@/dialogs/sign-in";
+import { PictureViewer } from "@/files/viewer";
 import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { OverviewDrawer } from "@/overview/panel";
 import { SearchDialog } from "@/search/search-dialog";
@@ -36,6 +37,7 @@ export function Overlays() {
   const signIn = useSubject(name === "sign-in", overlay.subject);
   const provider = useSubject(name === "add-account", overlay.subject);
   const notesOf = useSubject(name === "folders", overlay.subject);
+  const picture = useSubject(name === "picture", overlay.subject);
   const is = (wanted: OverlayName) => name === wanted;
   return (
     <>
@@ -49,6 +51,13 @@ export function Overlays() {
       <FoldersDialog open={is("folders")} notesOf={notesOf ?? undefined} onClose={close} />
       <DeviceLinkDialog open={is("device-link")} onClose={close} />
       <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
+      <PictureViewer
+        open={is("picture")}
+        id={picture}
+        chatId={chat?.id}
+        onShow={(id) => replace("picture", id)}
+        onClose={close}
+      />
       <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
       <OverviewDrawer />
       <ChatQuestions />

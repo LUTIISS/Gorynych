@@ -8,6 +8,7 @@ import { ProviderMark } from "@/components/provider-mark";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
+import { DropPlace } from "@/files/drop-place";
 import { waiting, waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
@@ -130,7 +131,7 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
   useShortcut("archive", chat.deletedAt ? undefined : () => void archive(chat, !chat.archived));
 
   return (
-    <>
+    <DropPlace>
       <ChatHeader chat={chat} alone={alone} asks={history?.loaded ? openAsks(history.events, waitingIds(chat)).length : undefined} />
       {failed || stuck ? (
         <div className="scroller min-h-0 flex-1 px-5 md:px-10">
@@ -150,7 +151,7 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
         />
       )}
       {chat.deletedAt ? <InTrash chat={chat} /> : <Composer />}
-    </>
+    </DropPlace>
   );
 }
 

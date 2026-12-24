@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/app";
+import { watchBrought } from "@/files/brought";
 import { watchOpeners } from "@/lib/opener";
 import { watchViewport } from "@/lib/viewport";
 import { watchNews } from "@/news/watch";
@@ -15,6 +16,7 @@ watchOpeners();
 watchPage();
 watchNews();
 watchShortcuts();
+watchBrought();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
