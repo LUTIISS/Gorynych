@@ -234,7 +234,7 @@ fn of_all_programs() -> Skill {
         name: "compact".into(),
         description: word!(
             "Сжать разговор: коротко пересказать начало и освободить память",
-            "Compact the conversation: a short summary of its beginning, and memory is free again"
+            "Compact the conversation: sum up its beginning and free up memory"
         )
         .into(),
         hint: Some(word!("что сохранить", "what to keep").into()),
