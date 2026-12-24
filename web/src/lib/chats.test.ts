@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Account, Chat, Member, Project, Role } from "@/api/types";
+import type { Account, Chat, Member, Project, Role, Session } from "@/api/types";
 import { type Arranged, arrange, daysLeft, filterChats, inPlace, lately, placeOf, shownOf, suggest } from "./chats";
 
 const roles: Role[] = [
@@ -34,6 +34,19 @@ const chat = (id: string, projectId: string, minute: number, more: Partial<Chat>
   archived: false,
   unread: false,
   members: [member("a")],
+  ...more,
+});
+
+/** Open in a terminal. */
+const open = (id: string, projectId: string | undefined, more: Partial<Session> = {}): Session => ({
+  provider: "claude",
+  accountId: "a",
+  id,
+  title: id,
+  folder: "/p",
+  projectId,
+  at: "2026-12-23T11:00:00Z",
+  live: "idle",
   ...more,
 });
 
@@ -100,6 +113,42 @@ describe("the list of chats", () => {
     const asking = chat("1", "site", 50, { members: [member("a", { state: "waiting" })] });
     const { groups } = arrange([asking, chat("2", "site", 1), chat("3", "app", 9)], projects);
     expect(groups.map(({ projectId }) => projectId)).toEqual(["site", "app"]);
+  });
+});
+
+describe("conversations that are open in a terminal", () => {
+  const all = ["empty", "b", "a", "used"].map((id) => ({ id, name: id, path: `/p/${id}` }));
+  const names = (sessions: Session[]) => sessions.map(({ id }) => id);
+
+  it("stand in their project, and a project without chats is there because of them, before those where nothing goes on", () => {
+    const { groups, elsewhere } = arrange([chat("1", "used", 1)], all, [], [open("x", "b"), open("y", "used"), open("z", undefined)]);
+    expect(groups.map(({ projectId, chats, terminal }) => [projectId, ids(chats), names(terminal)])).toEqual([
+      ["used", ["1"], ["y"]],
+      ["b", [], ["x"]],
+      ["a", [], []],
+      ["empty", [], []],
+    ]);
+    expect(names(elsewhere)).toEqual(["z"]);
+  });
+
+  it("do not move a project: their time changes with every word", () => {
+    const chats = [chat("1", "a", 9), chat("2", "used", 1)];
+    const { groups } = arrange(chats, all, [], [open("x", "used", { at: "2027-01-01T00:00:00Z" })]);
+    expect(groups.map(({ projectId }) => projectId).slice(0, 2)).toEqual(["a", "used"]);
+  });
+
+  it("are not lost when their project has left the list", () => {
+    expect(names(arrange([], all, [], [open("x", "gone")]).elsewhere)).toEqual(["x"]);
+  });
+
+  it("keep their places under the pointer, with what is new about them, and those that have ended are gone", () => {
+    const before = arrange([], all, [], [open("x", "a"), open("y", "a"), open("z", undefined)]);
+    const now = arrange([], all, [], [open("new", "a"), open("y", "a", { live: "working" }), open("x", "a"), open("w", undefined)]);
+    expect(names(now.groups[0]!.terminal)).toEqual(["y", "new", "x"]);
+    const kept = inPlace(before, now);
+    expect(names(kept.groups[0]!.terminal)).toEqual(["x", "y"]);
+    expect(kept.groups[0]!.terminal[1]!.live).toBe("working");
+    expect(kept.elsewhere).toEqual([]);
   });
 });
 

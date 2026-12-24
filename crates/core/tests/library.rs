@@ -209,12 +209,12 @@ async fn a_new_skill_is_given_to_those_who_should_know_it() {
     let desk = Desk::new().await;
     let new = |name: &str, programs: &[Provider]| NewSkill {
         name: name.into(),
-        description: "Меняет: всё".into(),
+        description: r#"Меняет: "всё" \ и ещё"#.into(),
         text: None,
         programs: programs.to_vec(),
     };
     let made = desk.core.new_skill(&new("Порядок", &[Claude, Codex, Antigravity])).unwrap();
-    assert_eq!((made.skill.name.as_str(), made.skill.description.as_str()), ("Порядок", "Меняет: всё"));
+    assert_eq!((made.skill.name.as_str(), made.skill.description.as_str()), ("Порядок", r#"Меняет: "всё" \ и ещё"#));
     assert_eq!((programs(&made.skill), made.versions[0].by), (vec![Claude, Codex, Antigravity], By::You));
     let id = made.skill.id.clone();
     let links = |desk: &Desk| -> Vec<(&str, bool)> {

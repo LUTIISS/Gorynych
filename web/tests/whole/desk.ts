@@ -69,6 +69,41 @@ export class Desk {
     return execFileSync(this.#built.fugue, ["link"], { env: this.#environment, encoding: "utf8" }).split("\n")[0]!;
   }
 
+  /** A conversation as Claude Code writes it down. `words`: by turns the person and Claude. */
+  talk(id: string, title: string, words: string[]) {
+    const lines = words.map((text, turn) => {
+      const isClaude = turn % 2 === 1;
+      const type = isClaude ? "assistant" : "user";
+      return {
+        type,
+        uuid: `${id}-${turn}`,
+        parentUuid: turn > 0 ? `${id}-${turn - 1}` : null,
+        isSidechain: false,
+        timestamp: new Date(Date.UTC(2026, 11, 20, 10, turn)).toISOString(),
+        cwd: this.project,
+        entrypoint: "cli",
+        sessionId: id,
+        message: { role: type, content: isClaude ? [{ type: "text", text }] : text },
+      };
+    });
+    const drawer = join(this.#dir, "home", ".claude", "projects", "-project");
+    mkdirSync(drawer, { recursive: true });
+    const all = [...lines, { type: "ai-title", aiTitle: title }];
+    writeFileSync(join(drawer, `${id}.jsonl`), all.map((line) => `${JSON.stringify(line)}\n`).join(""));
+    // The stand-in counts what it has heard in a file of its own.
+    const known = join(this.#dir, "stand-in-home", "claude");
+    mkdirSync(known, { recursive: true });
+    writeFileSync(join(known, `talk-${id}`), "x\n".repeat(words.length / 2));
+  }
+
+  /** The note that a running Claude Code leaves about itself. The process of this test stands for it. */
+  openInTerminal(id: string, status: "busy" | "idle") {
+    const notes = join(this.#dir, "home", ".claude", "sessions");
+    mkdirSync(notes, { recursive: true });
+    const note = { pid: process.pid, sessionId: id, kind: "interactive", entrypoint: "cli", status };
+    writeFileSync(join(notes, "1.json"), JSON.stringify(note));
+  }
+
   /** As if so many minutes had gone by since the phones were here and showed a face. */
   later(minutes: number) {
     const store = new DatabaseSync(join(this.#dir, "data", "shtab.db"), { timeout: 5000 });

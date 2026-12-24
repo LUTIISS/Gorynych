@@ -1,13 +1,13 @@
-import { FolderSearch, FolderX, MessageSquarePlus, Pin, PinOff } from "lucide-react";
+import { FolderSearch, FolderX, MessageSquarePlus, Pin, PinOff, SquareTerminal } from "lucide-react";
 import { useMemo } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import type { Project } from "@/api/types";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton } from "@/components/ui/menu";
 import { placeOf } from "@/lib/chats";
 import { shortPath } from "@/lib/path";
-import { inApp } from "@/lib/windows";
+import { inApp, sessionsAddress } from "@/lib/windows";
 import { ArrangeMenu } from "@/overview/arrange-menu";
 import type { BlockId } from "@/overview/arrangement";
 import { PlaceContext } from "@/overview/context";
@@ -114,9 +114,11 @@ function Whole({ project }: { project: Project }) {
 
 function ProjectMenu({ project }: { project: Project }) {
   const isPinned = usePinned().includes(project.id);
+  const [, navigate] = useLocation();
   const words = text.projects;
   const groups: MenuGroups = [
     [
+      { label: text.sessions.title, icon: SquareTerminal, run: () => navigate(sessionsAddress({ projectId: project.id })) },
       isPinned
         ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
         : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },

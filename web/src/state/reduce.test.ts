@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Account, Chat, ChatEvent, EventBody, Live, Login, Push, Repeat, State } from "@/api/types";
+import type { Account, Chat, ChatEvent, EventBody, Live, Login, Push, Repeat, Session, State } from "@/api/types";
 import { applyPush, type Data, emptyData, mergeEvents } from "./reduce";
 
 const state: State = {
@@ -11,6 +11,7 @@ const state: State = {
   logins: [],
   settings: {},
   voice: { ready: false, size: 0 },
+  terminal: [],
 };
 
 function event(seq: number, body: EventBody = { kind: "answer", text: `№${seq}` }, memberId = "m1"): ChatEvent {
@@ -342,6 +343,14 @@ describe("everything else", () => {
     ].reduce((held, push) => applyPush(held.data, push), { data: emptyData, gap: false });
     expect(data.digests.a?.lately[0]?.text).toBe("новое");
     expect(data.digests.b?.lately[0]?.text).toBe("другое");
+  });
+
+  it("has what is open in a terminal as it was told last, also after the connection was missing", () => {
+    const session = (id: string): Session => ({ provider: "claude", accountId: "a", id, title: id, folder: "/p", at: "", live: "idle" });
+    const data = run(emptyData, snapshot(1), { type: "terminal", sessions: [session("a"), session("b")] });
+    expect(data.terminal.map(({ id }) => id)).toEqual(["a", "b"]);
+    expect(run(data, { type: "terminal", sessions: [session("b")] }).terminal.map(({ id }) => id)).toEqual(["b"]);
+    expect(run(data, snapshot(2)).terminal).toEqual([]);
   });
 
   it("does not break on a message from a newer core", () => {

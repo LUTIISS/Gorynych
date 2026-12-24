@@ -2,7 +2,16 @@ import { useCallback } from "react";
 import { useLocation, useSearchParams } from "wouter";
 
 /** Dialogs live in the address, so a reload in the middle of a sign-in comes back to the same place. */
-export type OverlayName = "settings" | "sign-in" | "add-account" | "folders" | "device-link" | "search" | "overview" | "picture";
+export type OverlayName =
+  | "settings"
+  | "sign-in"
+  | "add-account"
+  | "folders"
+  | "device-link"
+  | "search"
+  | "overview"
+  | "picture"
+  | "session";
 
 interface Overlay {
   name: OverlayName | null;

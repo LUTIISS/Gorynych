@@ -6,6 +6,7 @@ import { hindrances } from "./checks.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, SLOWER, test } from "./setup.ts";
+import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { lanes, messageBox, send } from "./steps.ts";
 import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
@@ -209,6 +210,7 @@ const places: Place[] = [
   { name: "a chat that is not there", path: "/chat/nowhere" },
   ...togetherPlaces,
   ...filePlaces,
+  ...sessionPlaces,
   { name: "a chat beside many others", path: "/chat/safari", before: busy },
   { name: "all chats of many projects", path: "/chats" },
   {

@@ -1,8 +1,8 @@
-import { Eraser, Funnel, Plus, Search, Undo2 } from "lucide-react";
+import { Eraser, Funnel, Plus, Search, SquareTerminal, Undo2 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Link } from "wouter";
-import type { Chat } from "@/api/types";
+import type { Chat, Session } from "@/api/types";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
@@ -23,8 +23,11 @@ import { useMedia, useNow, WIDE } from "@/lib/hooks";
 import { accountLabel } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { NewsOffer } from "@/news/news-offer";
+import { filterOpen } from "@/sessions/sessions";
+import { useInTerminal } from "@/sessions/shelf";
 import { ChatList } from "@/shell/chat-list";
 import { ChatRow, TrashRow } from "@/shell/chat-row";
+import { Door } from "@/shell/door";
 import { Screen } from "@/shell/screen";
 import { ask, restore } from "@/state/chat-actions";
 import { useData } from "@/state/data";
@@ -40,6 +43,7 @@ const places: { place: Place; label: string }[] = [
 export function ChatsScreen() {
   const ready = useData((data) => data.ready);
   const chats = useData((data) => data.chats);
+  const terminal = useInTerminal();
   const overlay = useOverlay();
   const wide = useMedia(WIDE);
   const { get, set } = useAddress();
@@ -86,7 +90,7 @@ export function ChatsScreen() {
       {ready ? <NewsOffer /> : null}
       {!ready ? (
         <SkeletonRows count={7} />
-      ) : chats.length === 0 ? (
+      ) : chats.length + terminal.length === 0 ? (
         <Message
           title={text.chats.empty}
           action={
@@ -110,6 +114,7 @@ export function ChatsScreen() {
             <Found
               place={place}
               chats={chats.filter((chat) => isIn(chat, place))}
+              terminal={place === "chats" ? terminal : NONE}
               filters={filters}
               filtered={filtered}
               onReset={reset}
@@ -120,6 +125,8 @@ export function ChatsScreen() {
     </Screen>
   );
 }
+
+const NONE: Session[] = [];
 
 /** A chat that waits for the person comes up among the chats even when it lies in the archive. */
 const isIn = (chat: Chat, place: Place) =>
@@ -220,19 +227,22 @@ function FilterRow({ filters, onWords, onChange, onReset }: FilterRowProps) {
 interface FoundProps {
   place: Place;
   chats: Chat[];
+  /** Only among the chats: nothing of it is in the archive or in the trash. */
+  terminal: Session[];
   filters: Filters;
   filtered: boolean;
   onReset(): void;
 }
 
-function Found({ place, chats, filters, filtered, onReset }: FoundProps) {
+function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProps) {
   const projects = useData((data) => data.projects);
   const overlay = useOverlay();
   const now = useNow();
   const found = useMemo(() => filterChats(chats, filters).toSorted(newestFirst), [chats, filters]);
+  const open = useMemo(() => filterOpen(terminal, filters), [terminal, filters]);
   const words = filters.words?.trim();
 
-  if (chats.length > 0 && found.length === 0 && filtered) {
+  if (chats.length + terminal.length > 0 && found.length + open.length === 0 && filtered) {
     return (
       <Message
         title={text.chats.nothing}
@@ -254,10 +264,15 @@ function Found({ place, chats, filters, filtered, onReset }: FoundProps) {
     );
   }
   if (place === "chats") {
-    if (chats.length === 0) return <Empty title={text.chats.empty}>{text.chats.emptyText}</Empty>;
+    if (chats.length + terminal.length === 0) return <Empty title={text.chats.empty}>{text.chats.emptyText}</Empty>;
     return (
-      <nav aria-label={text.chats.title} className="-mx-2.5">
-        <ChatList chats={found} now={now} found={filtered} />
+      <nav aria-label={text.chats.title} className="-mx-2.5 flex flex-col gap-3">
+        <ChatList chats={found} terminal={open} now={now} found={filtered} />
+        {terminal.length > 0 && !filtered ? (
+          <Door href="/sessions" icon={SquareTerminal} count={terminal.length}>
+            {text.sessions.title}
+          </Door>
+        ) : null}
       </nav>
     );
   }

@@ -229,13 +229,14 @@ test("the actions are there for a finger and for the keyboard, and the focus doe
   isMobile,
 }) => {
   await page.goto(`${core.url}/chats`);
+  const back = ["Продолжить в терминале: Claude", "Продолжить в терминале: Codex"];
   const dots = row(page, "Подложка").getByRole("button", { name: /^Действия/ });
   if (isMobile) {
     await expect(dots).toHaveCSS("opacity", "1");
     const { width, height } = await boxOf(dots);
     expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
     await dots.click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Переименовать", "Повторять", "В архив", "Удалить"]);
+    await expect(page.getByRole("menuitem")).toHaveText(["Переименовать", "Повторять", "В архив", ...back, "Удалить"]);
     return;
   }
   await expect(dots).toHaveCSS("opacity", "0");
@@ -249,6 +250,7 @@ test("the actions are there for a finger and for the keyboard, and the focus doe
     "Переименовать",
     "Повторять",
     "В архив",
+    ...back,
     "Удалить",
   ]);
   await page.keyboard.press("Escape");

@@ -1,4 +1,4 @@
-import { Command as CommandIcon, CornerDownRight, Folder, Search } from "lucide-react";
+import { Command as CommandIcon, CornerDownRight, Folder, Search, SquareTerminal } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useLocation } from "wouter";
@@ -18,7 +18,7 @@ import { shortName } from "@/lib/names";
 import { shortPath } from "@/lib/path";
 import { shortAgo } from "@/lib/time";
 import { useChoice } from "@/lib/use-choice";
-import { chatAddress, isAlone, openChatWindow } from "@/lib/windows";
+import { chatAddress, isAlone, openChatWindow, sessionsAddress } from "@/lib/windows";
 import { marksOf, matches, withoutSigns } from "@/lib/words";
 import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
@@ -230,6 +230,17 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
           <div className="px-3 py-6">
             <p className="font-medium">{text.search.nothing}</p>
             <p className="mt-1 text-small text-muted-foreground">{text.search.nothingText}</p>
+            {/* What was begun in a terminal is no chat yet, so the search does not know it */}
+            {alone ? null : (
+              <Button
+                size="compact"
+                className="mt-3"
+                onClick={() => navigate(sessionsAddress({ words: words.trim() }), { replace: true })}
+              >
+                <SquareTerminal />
+                {text.search.inTerminal}
+              </Button>
+            )}
           </div>
         ) : null}
         {tooShort ? <p className="px-3 py-2 text-small text-muted-foreground">{text.search.tooShort}</p> : null}

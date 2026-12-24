@@ -1,6 +1,6 @@
-import { FolderPlus } from "lucide-react";
+import { FolderPlus, SquareTerminal } from "lucide-react";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "wouter";
+import { Link, useLocation, useSearchParams } from "wouter";
 import { changeChat, createChat, type NewChat } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Chat, Check, Mode, Project, Skill, Tree } from "@/api/types";
@@ -52,6 +52,14 @@ export function NewChatScreen({ home }: { home?: boolean }) {
         title={text.newChat.title}
         back={home ? undefined : "/"}
         column={{ gutter: GUTTER, width: "max-w-read", inset: "md:ps-2.5" }}
+        actions={
+          <Button asChild variant="ghost" size="compact" className="shrink-0 max-md:-me-2">
+            <Link href="/sessions">
+              <SquareTerminal />
+              {text.sessions.title}
+            </Link>
+          </Button>
+        }
       />
       {ready ? (
         <Form />

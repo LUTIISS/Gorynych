@@ -42,6 +42,21 @@ export function day(at: string, now: number): string {
   return date.toLocaleDateString("ru", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
 }
 
+/** Over the things of one day: "Сегодня", "Вчера", "Вторник, 22 декабря", and the year when it is another one. */
+export function dayName(at: string, now: number): string {
+  if (isSameDay(at, now)) return text.time.today;
+  if (isSameDay(at, now - DAY)) return text.time.theDayBefore;
+  const date = new Date(at);
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  const name = date.toLocaleDateString("ru", {
+    weekday: sameYear ? "long" : undefined,
+    day: "numeric",
+    month: "long",
+    year: sameYear ? undefined : "numeric",
+  });
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 export function clock(at: string | number): string {
   return new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
 }

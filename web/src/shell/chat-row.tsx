@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   Eraser,
   PencilLine,
+  SquareTerminal,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import { byKeyboard } from "@/lib/opener";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
 import { openChatWindow } from "@/lib/windows";
+import { goBackToTerminal } from "@/sessions/to-terminal";
 import { archive, ask, remove, restore, titleOf } from "@/state/chat-actions";
 import { RepeatMark } from "@/clock/repeat-mark";
 import { askToRepeat } from "@/clock/wish";
@@ -53,6 +55,11 @@ export function useChatMenu(chat: Chat): MenuGroups {
           ? { label: words.unarchive, icon: ArchiveRestore, run: () => void archive(chat, false) }
           : { label: words.archive, icon: Archive, run: () => void archive(chat, true) },
       ],
+      chat.members.map((member) => {
+        const name = shortName(member, chat.members);
+        const label = chat.members.length > 1 ? text.sessions.backOf(name) : text.sessions.back;
+        return { label, icon: SquareTerminal, run: () => void goBackToTerminal(member.id, name) };
+      }),
       [{ label: words.remove, icon: Trash2, run: () => void remove(chat), danger: true }],
     ];
   }, [chat, windows]);
@@ -63,23 +70,24 @@ export function useChatMenu(chat: Chat): MenuGroups {
  * the chat when it is still in the list, and otherwise goes to the next one. After a finger or a mouse there is no
  * focus to be seen, and a ring around the next chat would only look like a choice.
  */
-function useKeptFocus(chatId: string) {
+export function useKeptFocus(id: string, name: "data-chat" | "data-session" = "data-chat") {
   const row = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = row.current;
     return () => {
       const list = element?.closest("[data-chats]");
       if (!list || !byKeyboard() || !element?.contains(document.activeElement)) return;
-      const rows = [...list.querySelectorAll("[data-chat]")];
+      const rows = [...list.querySelectorAll("[data-chat], [data-session]")];
       const place = rows.indexOf(element);
       const nearest = [...rows.slice(place + 1), ...rows.slice(0, place).reverse()];
       setTimeout(() => {
-        const same = list.querySelector(`[data-chat="${CSS.escape(chatId)}"]`);
-        (same ?? nearest.find(({ isConnected }) => isConnected))?.querySelector("a")?.focus();
+        const same = list.querySelector(`[${name}="${CSS.escape(id)}"]`);
+        const next = same ?? nearest.find(({ isConnected }) => isConnected);
+        next?.querySelector<HTMLElement>("a, button")?.focus();
       });
     };
-  }, [chatId]);
-  return { ref: row, "data-chat": chatId };
+  }, [id, name]);
+  return { ref: row, [name]: id };
 }
 
 /** Who is in the chat, or who waits or works there right now. */
@@ -105,7 +113,8 @@ const yields = cn(
   "pointer-fine:group-has-[:focus-visible]/row:opacity-0 group-has-[button[data-state=open]]/row:opacity-0",
 );
 
-const row = cn(
+/** What a line of a list of chats looks like, also when it is no chat yet. */
+export const chatRow = cn(
   "group/row relative flex min-w-0 items-center rounded-lg transition-colors duration-150",
   "hover:bg-hover has-[[aria-current=page]]:bg-selected has-[[data-state=open]]:bg-hover",
 );
@@ -126,7 +135,7 @@ export function DenseChatRow({ chat, now, project }: ChatRowProps) {
   const loud = waits || status === "unread" || status === "failed";
   return (
     <WithContextMenu groups={menu}>
-      <div {...kept} className={row}>
+      <div {...kept} className={chatRow}>
         <ChatLink
           chatId={chat.id}
           aria-current={active ? "page" : undefined}
@@ -178,7 +187,7 @@ export function ChatRow({ chat, now, project }: ChatRowProps) {
   const waits = status === "waits";
   return (
     <WithContextMenu groups={menu}>
-      <div {...kept} className={row}>
+      <div {...kept} className={chatRow}>
         <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg py-2 ps-2">
           <StatusSlot status={status} members={working(chat)} className="mt-1.25" />
           <span className="flex min-w-0 flex-1 flex-col">
@@ -216,7 +225,7 @@ export function TrashRow({ chat, now, children }: ChatRowProps & { children: Rea
   const kept = useKeptFocus(chat.id);
   return (
     <WithContextMenu groups={menu}>
-      <div {...kept} className={cn(row, "gap-1")}>
+      <div {...kept} className={cn(chatRow, "gap-1")}>
         <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 flex-col rounded-lg py-2 ps-2.5">
           <span className="truncate font-medium text-soft-foreground">{titleOf(chat)}</span>
           <span className="truncate text-small text-muted-foreground tabular-nums">{erasedWhen(chat, now)}</span>

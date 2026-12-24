@@ -11,6 +11,8 @@ import { PictureViewer } from "@/files/viewer";
 import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { OverviewDrawer } from "@/overview/panel";
 import { SearchDialog } from "@/search/search-dialog";
+import { SessionQuestion } from "@/sessions/question";
+import { CommandDialog } from "@/sessions/to-terminal";
 import { isCovered, useShortcut } from "@/state/shortcuts";
 
 /** All dialogs that have an address. Any page can open them, for example a new chat opens the sign-in. */
@@ -38,6 +40,7 @@ export function Overlays() {
   const provider = useSubject(name === "add-account", overlay.subject);
   const notesOf = useSubject(name === "folders", overlay.subject);
   const picture = useSubject(name === "picture", overlay.subject);
+  const session = useSubject(name === "session", overlay.subject);
   const is = (wanted: OverlayName) => name === wanted;
   return (
     <>
@@ -58,8 +61,10 @@ export function Overlays() {
         onShow={(id) => replace("picture", id)}
         onClose={close}
       />
+      <SessionQuestion open={is("session")} subject={session} onClose={close} />
       <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
       <OverviewDrawer />
+      <CommandDialog />
       <ChatQuestions />
       <RepeatDialog />
     </>

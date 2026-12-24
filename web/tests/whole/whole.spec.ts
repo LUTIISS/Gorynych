@@ -242,3 +242,39 @@ test("a chat alone in a window hears the same answers", async ({ page, desk }) =
   await expect(lane(own, "Claude").last()).toContainText("раз 2");
   await expect(lane(page, "Claude").last()).toContainText("раз 2");
 });
+
+test("a conversation from a terminal goes on here with its memory, and one that is still open there as a copy", async ({
+  page,
+  desk,
+  isMobile,
+}) => {
+  const [login, menu] = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+  desk.talk(login, "Вход по ссылке", ["Почини вход", "Готово, ссылка живёт пять минут."]);
+  desk.talk(menu, "Меню на телефоне", ["Меню уезжает", "Нашёл.", "И что там?", "Готово."]);
+  desk.openInTerminal(menu, "busy");
+  await connect(page, desk);
+  await page.goto(`${desk.url}/sessions`);
+  const line = (title: string) => page.getByRole("main").locator("[data-session]").filter({ hasText: title });
+
+  await line("Вход по ссылке").getByRole("button").first().click();
+  await expect(lane(page, "Claude")).toContainText("ссылка живёт пять минут");
+  await say(page, "который раз");
+  await expect(lane(page, "Claude").last()).toContainText("раз 2");
+
+  // It stands among the chats as well, and says what goes on there.
+  await page.goto(`${desk.url}/${isMobile ? "chats" : ""}`);
+  const open = page.locator("[data-session]").filter({ hasText: "Меню на телефоне" }).first();
+  await expect(open.getByRole("button")).toHaveAccessibleName(/В терминале, работает/);
+  desk.openInTerminal(menu, "idle");
+  await expect(open.getByRole("button")).toHaveAccessibleName(/В терминале, ждёт сообщения/);
+  await open.getByRole("button").click();
+  await page.getByRole("checkbox", { name: "Codex Основная" }).check();
+  await page.getByRole("button", { name: "Продолжить здесь" }).click();
+  await expect(page).toHaveURL(/\/chat\//);
+  await say(page, "что слышал");
+  // One reads what the other remembers.
+  await expect(lane(page, "Codex").last()).toContainText("Меню уезжает");
+  await expect(lane(page, "Claude").last()).not.toContainText("Меню уезжает");
+  await say(page, "который раз");
+  await expect(lane(page, "Claude").last()).toContainText("раз 4");
+});

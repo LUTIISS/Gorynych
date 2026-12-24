@@ -13,6 +13,7 @@ import {
   Search,
   Settings,
   SquareKanban,
+  SquareTerminal,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useRoute } from "wouter";
@@ -28,7 +29,9 @@ import { ariaCombo, type Combo, type ShortcutId, showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
 import { inApp } from "@/lib/windows";
 import { matches } from "@/lib/words";
+import { useInTerminal } from "@/sessions/shelf";
 import { ChatList } from "@/shell/chat-list";
+import { Door } from "@/shell/door";
 import { LimitsPanel } from "@/shell/limits-panel";
 import { UpdateButton, UpdateRow } from "@/shell/update-row";
 import { useData, useWaitingCount } from "@/state/data";
@@ -147,15 +150,21 @@ const MANY = 8;
 
 function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived: number }) {
   const projects = useData((data) => data.projects);
+  const terminal = useInTerminal();
   const [typed, setTyped] = useState("");
   const words = projects.length > MANY ? typed.trim() : "";
-  const found = useMemo(() => {
-    if (!words) return chats;
+  const [found, foundOpen] = useMemo(() => {
+    if (!words) return [chats, terminal];
     const names = new Set(projects.filter(({ name }) => matches(name, words)).map(({ id }) => id));
-    return chats.filter((chat) => names.has(chat.projectId) || matches(chat.title, words));
-  }, [chats, projects, words]);
-  const nothing = words !== "" && !found.some((chat) => placeOf(chat) === "chats");
-  const empty = projects.length === 0 && !chats.some((chat) => placeOf(chat) === "chats");
+    const isWanted = (projectId: string | undefined, title: string) =>
+      (projectId !== undefined && names.has(projectId)) || matches(title, words);
+    return [
+      chats.filter(({ projectId, title }) => isWanted(projectId, title)),
+      terminal.filter(({ projectId, title }) => isWanted(projectId, title)),
+    ];
+  }, [chats, terminal, projects, words]);
+  const nothing = words !== "" && foundOpen.length === 0 && !found.some((chat) => placeOf(chat) === "chats");
+  const empty = projects.length + terminal.length === 0 && !chats.some((chat) => placeOf(chat) === "chats");
   return (
     <>
       {projects.length > MANY ? (
@@ -175,18 +184,22 @@ function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived:
             {empty ? text.chats.sidebarEmpty : text.chats.filterNothing}
           </p>
         ) : (
-          <ChatList chats={found} now={now} dense found={words !== ""} />
+          <ChatList chats={found} terminal={foundOpen} now={now} dense found={words !== ""} />
         )}
-        {archived > 0 && !words ? (
-          <Link
-            href="/chats?tab=archive"
-            className="mt-1.5 flex h-row items-center gap-2 rounded-lg px-2 text-small text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground"
-          >
-            <Archive className="size-3.5" />
-            {text.nav.archive}
-            <span className="ms-auto text-label tabular-nums">{archived}</span>
-          </Link>
-        ) : null}
+        {words ? null : (
+          <div className="mt-1.5">
+            {terminal.length > 0 ? (
+              <Door href="/sessions" icon={SquareTerminal} count={terminal.length}>
+                {text.sessions.title}
+              </Door>
+            ) : null}
+            {archived > 0 ? (
+              <Door href="/chats?tab=archive" icon={Archive} count={archived}>
+                {text.nav.archive}
+              </Door>
+            ) : null}
+          </div>
+        )}
       </nav>
     </>
   );

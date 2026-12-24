@@ -134,6 +134,7 @@ test("a project is shown in the Finder and leaves the list from its own menu", a
   await expect(page.getByRole("menuitem")).toHaveText([
     "Новый чат",
     "Страница проекта",
+    "Из терминала",
     "Закрепить",
     "Свернуть остальные",
     "Убрать из списка",

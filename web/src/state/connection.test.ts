@@ -22,6 +22,7 @@ const snapshot = (lastSeq: number): Push => ({
     logins: [],
     settings: {},
     voice: { ready: false, size: 0 },
+    terminal: [],
   },
   live: [],
   lastSeq,

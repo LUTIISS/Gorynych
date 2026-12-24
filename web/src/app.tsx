@@ -23,6 +23,7 @@ import { NewKeyScreen } from "@/screens/new-key";
 import { ProjectsScreen } from "@/screens/projects";
 import { SettingsScreen } from "@/screens/settings";
 import { StrangerScreen } from "@/screens/stranger";
+import { SessionsScreen } from "@/sessions/sessions-screen";
 import { Notices } from "@/shell/notices";
 import { Screen } from "@/shell/screen";
 import { Shell } from "@/shell/shell";
@@ -73,6 +74,7 @@ function Pages() {
       <Route path="/w/:id">{({ id }) => <ChatScreen id={id} alone />}</Route>
       <Route path="/o/:id">{({ id }) => <OverviewWindow id={id} />}</Route>
       <Route path="/chats" component={ChatsScreen} />
+      <Route path="/sessions" component={SessionsScreen} />
       <Route path="/board" component={BoardScreen} />
       <Route path="/accounts" component={AccountsScreen} />
       <Route path="/projects" component={ProjectsScreen} />

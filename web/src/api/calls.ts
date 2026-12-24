@@ -28,6 +28,7 @@ import type {
   Provider,
   Repeat,
   Role,
+  Sessions,
   Settings,
   Skill,
   Spent,
@@ -183,6 +184,31 @@ export const setSources = (projectId: string, paths: string[]) =>
   request("PUT", about(projectId, "sources"), { body: { paths } });
 
 export const readSpent = (days: number) => request<Spent[]>("GET", `/api/limits?days=${days}`);
+
+// Conversations from a terminal
+
+/** Of one project or from everywhere. The first time it takes seconds: some programs have to start before they answer. */
+export const readSessions = (projectId?: string) =>
+  request<Sessions>("GET", `/api/sessions${projectId ? `?project=${id(projectId)}` : ""}`, { timeout: LONG });
+
+export interface Opening {
+  provider: Provider;
+  accountId: string;
+  id: string;
+  /**
+   * Who goes on with it, always in a chat of its own, one for each `key`. With nobody named it is the subscription it was
+   * begun with, in this `mode`, and what is in a chat already is not opened a second time.
+   */
+  members?: NewMember[];
+  mode?: Mode;
+  key: string;
+}
+export const openSession = (opening: Opening) =>
+  request<Chat>("POST", "/api/sessions/open", { body: opening, timeout: LONG });
+
+/** How to go on in a terminal with what a member remembers. Nothing while it has not said a word. */
+export const readCommand = (memberId: string) =>
+  request<{ command?: string }>("GET", `/api/members/${id(memberId)}/terminal`);
 
 export const removeMember = (memberId: string) => request("DELETE", `/api/members/${id(memberId)}`);
 

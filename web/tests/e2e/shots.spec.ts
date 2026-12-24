@@ -7,6 +7,7 @@ import { expect, PORT, test } from "./setup.ts";
 import { aboveScenes } from "./shots-above.ts";
 import { fileScenes } from "./shots-files.ts";
 import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
+import { sessionScenes } from "./shots-sessions.ts";
 import { togetherScenes } from "./shots-together.ts";
 
 // Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at.
@@ -275,6 +276,7 @@ const scenes: Scene[] = [
   ...togetherScenes,
   ...aboveScenes,
   ...fileScenes,
+  ...sessionScenes,
   { name: "devices", path: "/devices" },
   { name: "device-link", path: "/devices?open=device-link" },
   {

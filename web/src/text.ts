@@ -1,4 +1,4 @@
-import type { AccountStatus, Mode, Provider, Rule, Skill, Task } from "@/api/types";
+import type { AccountStatus, Mode, Provider, Rule, Session, Skill, Task } from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import { plural } from "@/lib/plural";
@@ -162,6 +162,7 @@ export const text = {
     looking: "Ищу в переписке",
     nothing: "Ничего не нашлось",
     nothingText: "Проверь, как написано, или попробуй другое слово.",
+    inTerminal: "Искать в разговорах из терминала",
     tooShort: "В переписке ищу от двух букв.",
     noChats: "Чатов пока нет, искать не в чем.",
     more: "Есть ещё совпадения. Добавь слово, чтобы сузить поиск.",
@@ -344,6 +345,57 @@ export const text = {
     everyMinutes: (n: number) => plural(n, `Каждую ${n} минуту`, `Каждые ${n} минуты`, `Каждые ${n} минут`),
     everyHours: (n: number) => (n === 1 ? "Каждый час" : plural(n, `Каждый ${n} час`, `Каждые ${n} часа`, `Каждые ${n} часов`)),
     everyDays: (n: number) => (n === 1 ? "Раз в сутки" : `Раз в ${n} суток`),
+  },
+
+  /** Conversations that were begun in a terminal. */
+  sessions: {
+    title: "Из терминала",
+    /** What goes on there right now. */
+    live: { working: "работает", idle: "ждёт сообщения" } satisfies Record<NonNullable<Session["live"]>, string>,
+    inTerminal: (state: string) => `В терминале, ${state}`,
+    /** Over those whose folder is no project. */
+    elsewhere: "В других папках",
+    more: (n: number) => `Ещё ${n} в терминале`,
+    moreOf: (n: number, project: string) => `Ещё ${n} в терминале, проект ${project}`,
+    count: (n: number) => `${n} в терминале`,
+
+    goOn: "Продолжить здесь",
+    going: "Открываю",
+    who: "Кто продолжит",
+    nobody: "Отметь, кто продолжит.",
+    remember: (names: string[]) => `${list.format(names)} ${names.length > 1 ? "помнят" : "помнит"} весь разговор.`,
+    read: (names: string[]) => `${list.format(names)} ${names.length > 1 ? "прочтут" : "прочтёт"}, что было сказано.`,
+    stays: "В терминале всё останется как есть, здесь продолжится копия.",
+    same: "Это тот же разговор, с ним можно вернуться и в терминал.",
+    gone: "Этого разговора больше нет",
+    goneText: "Возможно, его удалили в самой программе.",
+    opened: (title: string) => `«${title}» теперь среди чатов`,
+    notOpened: (title: string, problem: string) => `«${title}» не открылся. ${problem}`,
+
+    words: "Название или папка",
+    program: "Программа",
+    anyProgram: "Все программы",
+    openNow: "Открыты сейчас",
+    here: "Уже здесь",
+    toChat: "Перейти в чат",
+    choose: "Выбрать, кто продолжит",
+    asking: "Спрашиваю программы, это пара секунд",
+    failed: (problem: string) => `Разговоры не пришли. ${problem}`,
+    silent: (name: string, problem: string) => `Разговоры ${name} не пришли. ${problem}`,
+    empty: "Здесь будут разговоры из терминала",
+    emptyText:
+      "Начни разговор в claude, codex или agy, и он появится здесь. Его можно продолжить с любой подпиской и со всем, что уже сказано.",
+    emptyOf: (project: string) => `В проекте ${project} таких разговоров пока нет`,
+
+    /** From a chat back into the terminal. */
+    back: "Продолжить в терминале",
+    backOf: (name: string) => `Продолжить в терминале: ${name}`,
+    copied: "Команда скопирована. Вставь её в терминал.",
+    nothingYet: (name: string) => `${name} здесь ещё не отвечал, продолжать в терминале нечего.`,
+    /** Over the command, when it did not get to the clipboard by itself. */
+    typeThis: "Вставь эту команду в терминал.",
+    copy: "Скопировать команду",
+    noCommand: (problem: string) => `Команда не пришла. ${problem}`,
   },
 
   /** A project from above: beside a chat, in a window of its own, and on the page of the project. */
@@ -607,6 +659,9 @@ export const text = {
     momentAgo: "только что",
     ago: (span: string) => `${span} назад`,
     yesterday: "вчера",
+    /** Over the things of one day. */
+    today: "Сегодня",
+    theDayBefore: "Вчера",
     lessThanMinute: "меньше минуты",
     minutes: (n: number) => `${n} мин`,
     hours: (n: number) => `${n} ч`,

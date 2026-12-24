@@ -1,5 +1,6 @@
-import type { Account, Chat, Check, Member, Mode, Project, Role } from "@/api/types";
+import type { Account, Chat, Check, Member, Mode, Project, Role, Session } from "@/api/types";
 import { matches } from "@/lib/words";
+import { inOrder, keyOf } from "@/sessions/sessions";
 import { withRole } from "@/together/roles";
 
 export type Place = "chats" | "archive" | "trash";
@@ -26,12 +27,16 @@ export interface Group {
   pinned: boolean;
   /** The freshest first. */
   chats: Chat[];
+  /** Conversations that are open in a terminal and are no chats yet. */
+  terminal: Session[];
 }
 
 export interface Arranged {
   /** Someone in the chat waits for the person. Such a chat is shown here and nowhere else, even out of the archive. */
   needsMe: Chat[];
   groups: Group[];
+  /** Open in a terminal, in folders that belong to no project. */
+  elsewhere: Session[];
 }
 
 export const newestFirst = (a: Chat, b: Chat) => b.updatedAt.localeCompare(a.updatedAt);
@@ -48,23 +53,33 @@ export function checking(chat: Chat): Member | undefined {
   return others.length === 0 && first?.id === chat.check?.by ? first : undefined;
 }
 
-/** Every project with its chats: the pinned ones first, then by the last change, and at the end those without chats. */
-export function arrange(chats: Chat[], projects: Project[], pinned: string[] = []): Arranged {
+/**
+ * Every project with its chats: the pinned ones first, then by the last change, then those in which only a terminal is
+ * open, and at the end those where nothing goes on. The time of a terminal does not count: it changes with every word.
+ */
+export function arrange(chats: Chat[], projects: Project[], pinned: string[] = [], terminal: Session[] = []): Arranged {
   const sorted = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
   const needsMe = sorted.filter((chat) => waiting(chat).length > 0);
   // A chat that waits lies elsewhere, but it still is the last change of its project.
   const live = sorted.filter((chat) => !chat.archived);
-  const unused = projects.toSorted(byName).map(({ id }) => id);
-  const ids = new Set([...live.map(({ projectId }) => projectId), ...unused]);
+  const ordered = inOrder(terminal);
+  const others = projects.toSorted(byName).map(({ id }) => id);
+  const inTerminal = others.filter((id) => ordered.some(({ projectId }) => projectId === id));
+  const ids = new Set([...live.map(({ projectId }) => projectId), ...inTerminal, ...others]);
   const groups = [...ids].flatMap((projectId): Group[] => {
     const project = projects.find(({ id }) => id === projectId);
     const own = live.filter((chat) => chat.projectId === projectId && waiting(chat).length === 0);
     // Of a project that is not in the list any more only its chats are left.
     if (!project && own.length === 0) return [];
-    return [{ projectId, project, pinned: pinned.includes(projectId), chats: own }];
+    const open = project ? ordered.filter((session) => session.projectId === projectId) : [];
+    return [{ projectId, project, pinned: pinned.includes(projectId), chats: own, terminal: open }];
   });
   const place = ({ projectId }: Group) => (pinned.includes(projectId) ? pinned.indexOf(projectId) : pinned.length);
-  return { needsMe, groups: groups.toSorted((one, other) => place(one) - place(other)) };
+  return {
+    needsMe,
+    groups: groups.toSorted((one, other) => place(one) - place(other)),
+    elsewhere: ordered.filter(({ projectId }) => !projects.some(({ id }) => id === projectId)),
+  };
 }
 
 /**
@@ -74,12 +89,17 @@ export function arrange(chats: Chat[], projects: Project[], pinned: string[] = [
 export function inPlace(before: Arranged, now: Arranged): Arranged {
   const known = new Map([...now.needsMe, ...now.groups.flatMap(({ chats }) => chats)].map((chat) => [chat.id, chat]));
   const fresh = (chats: Chat[]) => chats.flatMap(({ id }) => known.get(id) ?? []);
+  const open = new Map(
+    [...now.elsewhere, ...now.groups.flatMap(({ terminal }) => terminal)].map((session) => [keyOf(session), session]),
+  );
+  const freshOpen = (sessions: Session[]) => sessions.flatMap((session) => open.get(keyOf(session)) ?? []);
   return {
     needsMe: fresh(before.needsMe),
     groups: before.groups.flatMap((group) => {
       const same = now.groups.find(({ projectId }) => projectId === group.projectId);
-      return same ? [{ ...same, chats: fresh(group.chats) }] : [];
+      return same ? [{ ...same, chats: fresh(group.chats), terminal: freshOpen(group.terminal) }] : [];
     }),
+    elsewhere: freshOpen(before.elsewhere),
   };
 }
 
@@ -89,9 +109,9 @@ const FEW = 5;
  * The chats of a project that are seen before "show all" is pressed: the freshest, and further down those that must not
  * be missed. One single row is never hidden: the way to it would take as much room as the row itself.
  */
-export function shownOf(chats: Chat[], important: (chat: Chat) => boolean): Chat[] {
-  const shown = chats.filter((chat, place) => place < FEW || important(chat));
-  return chats.length - shown.length > 1 ? shown : chats;
+export function shownOf<T>(all: T[], important: (one: T) => boolean = () => false): T[] {
+  const shown = all.filter((one, place) => place < FEW || important(one));
+  return all.length - shown.length > 1 ? shown : all;
 }
 
 /** "needs": somebody waits for the person. "free": nobody is at work. */

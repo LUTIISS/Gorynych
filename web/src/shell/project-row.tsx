@@ -1,15 +1,27 @@
-import { ChevronRight, FolderOpen, FolderSearch, FoldVertical, FolderX, MessageSquarePlus, Pin, PinOff, Plus } from "lucide-react";
+import {
+  ChevronRight,
+  FolderOpen,
+  FolderSearch,
+  FoldVertical,
+  FolderX,
+  MessageSquarePlus,
+  Pin,
+  PinOff,
+  Plus,
+  SquareTerminal,
+} from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { Link, useLocation } from "wouter";
-import type { Project } from "@/api/types";
+import type { Project, Session } from "@/api/types";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
 import { type Group, placeOf, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
-import { inApp, projectAddress } from "@/lib/windows";
+import { inApp, projectAddress, sessionsAddress } from "@/lib/windows";
 import { reveal } from "@/project/actions";
+import { TerminalSign } from "@/sessions/terminal-sign";
 import { ask } from "@/state/chat-actions";
 import { data } from "@/state/data";
 import { fold, foldOthers, pin } from "@/state/sidebar";
@@ -33,6 +45,7 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
       [
         { label: text.nav.newChat, icon: MessageSquarePlus, run: () => navigate(newChatIn(project.id)) },
         { label: words.page, icon: FolderOpen, run: () => navigate(projectAddress(project.id)) },
+        { label: text.sessions.title, icon: SquareTerminal, run: () => navigate(sessionsAddress({ projectId: project.id })) },
         pinned
           ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
           : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },
@@ -60,7 +73,7 @@ interface ProjectRowProps {
  * there are, and whether one of them has something for the person.
  */
 export function ProjectRow({ group, folded, controls, status, dense }: ProjectRowProps) {
-  const { project, projectId, pinned, chats } = group;
+  const { project, projectId, pinned, chats, terminal } = group;
   const menu = useProjectMenu(project, pinned);
   const name = project?.name ?? text.chats.noProject;
   const quiet = "transition-opacity duration-150 group-hover/project:opacity-0 group-has-[:focus-visible]/project:opacity-0";
@@ -68,7 +81,7 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
     <WithContextMenu groups={menu}>
       <div className="group/project relative flex min-w-0 items-center rounded-lg transition-colors duration-150 hover:bg-hover has-[button[data-state=open]]:bg-hover">
         <h2 className="flex min-w-0 flex-1">
-          {chats.length > 0 ? (
+          {chats.length + terminal.length > 0 ? (
             <button
               type="button"
               aria-expanded={!folded}
@@ -82,16 +95,21 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
               <Name pinned={pinned}>{name}</Name>
               {folded ? (
                 <span className={cn("ms-auto flex shrink-0 items-center gap-1.5 pointer-coarse:opacity-100", project && quiet)}>
+                  <InTerminal sessions={terminal} />
                   {status === "quiet" ? null : (
                     <>
                       <StatusSlot status={status} members={chats.flatMap(working)} />
                       <span className="sr-only">{text.status.inside[status]}</span>
                     </>
                   )}
-                  <span aria-hidden="true" className="text-label font-normal tabular-nums">
-                    {chats.length}
-                  </span>
-                  <span className="sr-only">{text.projects.chats(chats.length)}</span>
+                  {chats.length > 0 ? (
+                    <>
+                      <span aria-hidden="true" className="text-label font-normal tabular-nums">
+                        {chats.length}
+                      </span>
+                      <span className="sr-only">{text.projects.chats(chats.length)}</span>
+                    </>
+                  ) : null}
                 </span>
               ) : null}
             </button>
@@ -114,6 +132,21 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
         ) : null}
       </div>
     </WithContextMenu>
+  );
+}
+
+/** What is open in a terminal, while it is folded away. One that is at work speaks for all. */
+function InTerminal({ sessions }: { sessions: Session[] }) {
+  const loudest = sessions.find(({ live }) => live === "working") ?? sessions[0];
+  if (!loudest) return null;
+  return (
+    <>
+      <TerminalSign of={loudest} />
+      <span aria-hidden="true" className="text-label font-normal tabular-nums">
+        {sessions.length}
+      </span>
+      <span className="sr-only">{text.sessions.count(sessions.length)}</span>
+    </>
   );
 }
 

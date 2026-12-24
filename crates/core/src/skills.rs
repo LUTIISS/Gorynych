@@ -129,8 +129,7 @@ pub(crate) fn head(text: &str) -> HashMap<String, String> {
             Some((key, value)) if !is_deeper && !key.contains(' ') => {
                 let value = value.trim();
                 let begins_below = matches!(value, "" | "|" | ">" | "|-" | ">-");
-                let value = value.trim_matches(['"', '\'']);
-                found.insert(key.to_owned(), if begins_below { String::new() } else { value.to_owned() });
+                found.insert(key.to_owned(), if begins_below { String::new() } else { unquoted(value) });
                 last = begins_below.then(|| key.to_owned());
             }
             _ => {
@@ -142,6 +141,23 @@ pub(crate) fn head(text: &str) -> HashMap<String, String> {
         }
     }
     found
+}
+
+/// A value as it is meant. Between double quotes a backslash protects the next letter, between single ones a quote is doubled.
+fn unquoted(value: &str) -> String {
+    let between = |quote: char| value.strip_prefix(quote)?.strip_suffix(quote);
+    if let Some(inside) = between('"') {
+        let mut letters = inside.chars();
+        let mut meant = String::new();
+        while let Some(letter) = letters.next() {
+            meant.extend(if letter == '\\' { letters.next() } else { Some(letter) });
+        }
+        meant
+    } else if let Some(inside) = between('\'') {
+        inside.replace("''", "'")
+    } else {
+        value.to_owned()
+    }
 }
 
 /// `/name and the rest`, or `None` when it is an ordinary message. A path is no command: `/Users/me/a.png`.
@@ -358,6 +374,15 @@ mod tests {
             ("a", "x: y", "один два")
         );
         assert!(super::head("no head\nname: a").is_empty());
+        for (written, meant) in [
+            (r#""Когда говорят \"проверь\"""#, r#"Когда говорят "проверь""#),
+            (r#""a\\b: c""#, r"a\b: c"),
+            ("'it''s'", "it's"),
+            (r#"Скажи "да""#, r#"Скажи "да""#),
+            (r#"""#, r#"""#),
+        ] {
+            assert_eq!(super::head(&format!("---\ndescription: {written}\n---"))["description"], meant);
+        }
     }
 
     #[test]

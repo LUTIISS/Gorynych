@@ -6,6 +6,7 @@ import { pastTheEdge, tooSmall } from "./checks.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
+import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
 import { pretend, speak } from "./voice-steps.ts";
@@ -92,6 +93,7 @@ const places: Place[] = [
   ...togetherPlaces,
   ...abovePlaces,
   ...filePlaces,
+  ...sessionPlaces,
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",
@@ -105,7 +107,7 @@ const places: Place[] = [
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
-  ...[...togetherPlaces, ...abovePlaces].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  ...[...togetherPlaces, ...abovePlaces, ...sessionPlaces].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {

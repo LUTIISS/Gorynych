@@ -17,6 +17,12 @@ export function chatAddress(chatId: string, at?: number, alone = false): string 
 
 export const projectAddress = (projectId: string) => `/project/${encodeURIComponent(projectId)}`;
 
+/** Everything that was begun in a terminal, or only what belongs to a project or has these words. */
+export function sessionsAddress({ projectId, words }: { projectId?: string; words?: string } = {}): string {
+  const asked = new URLSearchParams({ ...(projectId && { project: projectId }), ...(words && { q: words }) });
+  return asked.size > 0 ? `/sessions?${asked}` : "/sessions";
+}
+
 interface Shape {
   width: number;
   height: number;

@@ -277,6 +277,8 @@ export interface State {
   logins: Login[];
   settings: Settings;
   voice: Voice;
+  /** Open in a terminal at this moment. */
+  terminal: Session[];
 }
 
 export type Push =
@@ -301,6 +303,8 @@ export type Push =
   | { type: "voice"; voice: Voice }
   | { type: "outside"; outside: Outside }
   | { type: "digest"; projectId: string; digest: Digest }
+  /** All that are open in a terminal now. */
+  | { type: "terminal"; sessions: Session[] }
   /** One has come or gone: `GET /api/devices` has the new list. */
   | { type: "devices" }
   | { type: "update"; update: Update };
@@ -470,6 +474,32 @@ export interface Spent {
   key: string;
   /** Seconds since 1970 and percent, the oldest first. */
   points: [at: number, percent: number][];
+}
+
+// Conversations that were begun in a terminal
+
+/** One of them, as its program keeps it. */
+export interface Session {
+  provider: Provider;
+  accountId: string;
+  id: string;
+  title: string;
+  folder: string;
+  /** The project its folder belongs to, also as a working copy. Missing when there is none yet. */
+  projectId?: string;
+  /** When something was last said. */
+  at: string;
+  /** It is open in a terminal at this moment. Only Claude Code tells this. */
+  live?: "working" | "idle";
+  /** It has been opened here already, and goes on in this chat. */
+  chatId?: string;
+}
+
+export interface Sessions {
+  /** The newest first. */
+  sessions: Session[];
+  /** Who could not be asked, and why. */
+  problems: { provider: Provider; accountId: string; problem: string }[];
 }
 
 /** One place where the words were found. */

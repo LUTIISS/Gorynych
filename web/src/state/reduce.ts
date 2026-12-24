@@ -9,6 +9,7 @@ import type {
   Push,
   Repeat,
   Role,
+  Session,
   Settings,
   Update,
   Voice,
@@ -39,6 +40,8 @@ export interface Data {
   /** Changed here and on their way to the Mac. They count at once. */
   wanted: Settings;
   voice: Voice;
+  /** Conversations that are open in a terminal right now. */
+  terminal: Session[];
   /** Told right after every snapshot, if there is one. */
   update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
@@ -70,6 +73,7 @@ export const emptyData: Data = {
   settings: {},
   wanted: {},
   voice: { ready: false, size: 0 },
+  terminal: [],
   devicesAsOf: 0,
   digests: {},
   digestsAsOf: 0,
@@ -125,6 +129,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, update: push.update });
     case "digest":
       return whole({ ...data, digests: { ...data.digests, [push.projectId]: push.digest } });
+    case "terminal":
+      return whole({ ...data, terminal: push.sessions });
     case "devices":
       return whole({ ...data, devicesAsOf: data.devicesAsOf + 1 });
     default:

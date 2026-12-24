@@ -35,6 +35,7 @@ import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { Refusal } from "./refusal.ts";
+import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { type Heard, listen } from "./voice.ts";
 
@@ -124,6 +125,8 @@ export class MockCore {
   readonly shelf = new Shelf();
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
+  /** Conversations that were begun without Fugue. None until a test has some. */
+  readonly terminals = new Terminals(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -151,6 +154,7 @@ export class MockCore {
       logins: [],
       settings: world.settings ?? {},
       voice: { ready: true, size: 574_041_195 },
+      terminal: [],
     };
     this.events = world.events ?? [];
     this.devices = world.devices ?? [device("mac", "Mac")];
@@ -258,10 +262,30 @@ export class MockCore {
   }
 
   store(chatId: string, body: EventBody, memberId?: string): ChatEvent {
-    const event: ChatEvent = { seq: this.lastSeq + 1, chatId, memberId, at: new Date().toISOString(), body };
-    this.events.push(event);
+    const event = this.keep(chatId, body, memberId);
     this.push({ type: "event", event });
     return event;
+  }
+
+  /** Without telling the pages: whoever opens the chat finds it there. */
+  keep(chatId: string, body: EventBody, memberId?: string, at = new Date().toISOString()): ChatEvent {
+    const event: ChatEvent = { seq: this.lastSeq + 1, chatId, memberId, at, body };
+    this.events.push(event);
+    return event;
+  }
+
+  addChat({ members, ...facts }: Pick<Chat, "projectId" | "title" | "createdAt" | "updatedAt" | "folder"> & { members: NewMember[] }): Chat {
+    const chat: Chat = { id: randomUUID(), rev: this.next(), archived: false, unread: false, members: [], ...facts };
+    chat.members = members.map((member) => this.newMember(chat.id, member));
+    this.state.chats.push(chat);
+    return chat;
+  }
+
+  addProject(path: string): Project {
+    const project: Project = { id: randomUUID(), name: path.split("/").at(-1)!, path };
+    this.state.projects.push(project);
+    this.push({ type: "projects", projects: this.state.projects });
+    return project;
   }
 
   chat(id: string): Chat {
@@ -602,8 +626,10 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    const fromAbove = this.above.answer(`${method} ${place}`, id, url, body);
-    if (fromAbove !== undefined) return fromAbove;
+    for (const part of [this.above, this.terminals]) {
+      const answer = part.answer(`${method} ${place}`, id, url, body);
+      if (answer !== undefined) return answer;
+    }
     switch (`${method} ${place}`) {
       case "GET state":
         return { ...this.state, logins: this.logins };
@@ -616,20 +642,9 @@ export class MockCore {
       case "POST chats":
         return this.once(body.key, () => {
           this.shelf.look(body.files);
-          const chat: Chat = {
-            id: randomUUID(),
-            rev: this.next(),
-            projectId: body.projectId,
-            title: "Новый чат",
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            archived: false,
-            unread: false,
-            members: [],
-            folder: body.folder,
-          };
-          chat.members = body.members.map((member: NewMember) => this.newMember(chat.id, member));
-          this.state.chats.push(chat);
+          const now = new Date().toISOString();
+          const { projectId, members, folder } = body;
+          const chat = this.addChat({ projectId, members, folder, title: "Новый чат", createdAt: now, updatedAt: now });
           this.pushChat(chat.id);
           if (body.text || body.files?.length) {
             const everyone = chat.members.map((member) => member.id);
@@ -783,12 +798,8 @@ export class MockCore {
         this.state.repeats = this.state.repeats.filter((repeat) => repeat.id !== id);
         this.pushRepeats();
         return {};
-      case "POST projects": {
-        const project: Project = { id: randomUUID(), name: body.path.split("/").at(-1), path: body.path };
-        this.state.projects.push(project);
-        this.push({ type: "projects", projects: this.state.projects });
-        return project;
-      }
+      case "POST projects":
+        return this.addProject(body.path);
       case "DELETE projects/:id":
         this.state.projects = this.state.projects.filter((project) => project.id !== id);
         this.push({ type: "projects", projects: this.state.projects });
