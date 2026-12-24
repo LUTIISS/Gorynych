@@ -307,7 +307,9 @@ impl Desk {
             tokio::time::sleep(AT_FIRST).await;
             updates.clean_up();
             loop {
-                let look = tokio::task::spawn_blocking(move || (updates.look(), updates));
+                // Whoever does not want the app to ask in the net can say so.
+                let may_ask = server.core.setting("updates") != Some(false.into());
+                let look = tokio::task::spawn_blocking(move || (updates.look(may_ask), updates));
                 let Ok((found, back)) = look.await else { return };
                 updates = back;
                 match found {

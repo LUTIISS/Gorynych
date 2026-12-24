@@ -1,9 +1,10 @@
 //! New versions, without installing them by hand. A build is laid on a shelf, a folder that all users of this Mac share
-//! (`packaging/macos/hand-over.sh`), and every Fugue here finds it by itself. It is made ready while the agents work, and
-//! takes the place of the running app when the person says so, or when the app is closed anyway.
+//! (`packaging/macos/hand-over.sh`), or published for everybody as a release on GitHub, and every Fugue finds it by itself.
+//! It is made ready while the agents work, and takes the place of the running app when the person says so, or when the app
+//! is closed anyway.
 //!
-//! Everybody on this Mac can write to that shelf, so nothing on it is believed. The new app has to be signed as this one
-//! is, has to be newer, and has to show its page once in a window that nobody sees.
+//! Everybody on this Mac can write to that shelf, and what comes from the net may come from anybody, so nothing is believed.
+//! The new app has to be signed as this one is, has to be newer, and has to show its page once in a window that nobody sees.
 //!
 //! The app may get another name one day. macOS knows an app by its id, so the new one says in its `Info.plist` whose place
 //! it takes, and there it is signed together with everything else.
@@ -18,10 +19,18 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail, ensure};
+use serde::Deserialize;
 
 const SHELF: &str = "/Users/Shared/Fugue";
 /// Another shelf, for tries.
 const OTHER_SHELF: &str = "FUGUE_UPDATES";
+/// `https://api.github.com/repos/OWNER/NAME/releases/latest`, as soon as everybody can read it. Nothing is asked before.
+const RELEASES: &str = "";
+/// Other releases, for tries.
+const OTHER_RELEASES: &str = "FUGUE_RELEASES";
+const ASK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// Ten times what a build has now.
+const LARGEST: &str = "200000000";
 /// The id of the app whose place this one takes under a new name.
 const REPLACES: &str = "FugueReplaces";
 /// It was opened at the sign-in to the Mac, and the one with the new name has to be, too.
@@ -55,6 +64,25 @@ pub struct Updates {
     bench: PathBuf,
     /// A build that was no good. It is not tried again and again.
     refused: Option<(PathBuf, Option<SystemTime>)>,
+    releases: String,
+    asked: Option<Instant>,
+    /// A release that was no good.
+    refused_release: Option<Version>,
+}
+
+/// What GitHub says about the newest release.
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+    /// `sha256:...`
+    digest: Option<String>,
 }
 
 /// A newer app that has been tried and waits for its moment.
@@ -85,7 +113,18 @@ impl Updates {
 
     fn new(app: &Path, current: &str, shelf: &Path, bench: &Path) -> Option<Self> {
         let current = Version::read(current)?;
-        Some(Self { app: app.into(), current, shelf: shelf.into(), bench: bench.into(), refused: None })
+        let releases = std::env::var(OTHER_RELEASES).unwrap_or(RELEASES.into());
+        let (refused, asked, refused_release) = (None, None, None);
+        Some(Self {
+            app: app.into(),
+            current,
+            shelf: shelf.into(),
+            bench: bench.into(),
+            refused,
+            releases,
+            asked,
+            refused_release,
+        })
     }
 
     /// The version before this one still lies on the bench. Nobody runs from there any more.
@@ -97,8 +136,58 @@ impl Updates {
         }
     }
 
-    /// Looks for a newer build and makes it ready, which takes some seconds.
-    pub fn look(&mut self) -> Option<Result<Ready, Refused>> {
+    /// Looks for a newer build and makes it ready, which takes some seconds. `may_ask`: also in the net.
+    pub fn look(&mut self, may_ask: bool) -> Option<Result<Ready, Refused>> {
+        self.look_on_the_shelf().or_else(|| if may_ask { self.look_at_the_releases() } else { None })
+    }
+
+    /// Without a net there is nothing to say: it is asked again soon.
+    fn look_at_the_releases(&mut self) -> Option<Result<Ready, Refused>> {
+        if self.releases.is_empty() || self.asked.is_some_and(|asked| asked.elapsed() < ASK_EVERY) {
+            return None;
+        }
+        let said = fetch(&self.releases, None).ok()?;
+        self.asked = Some(Instant::now());
+        let release: Release = serde_json::from_slice(&said).ok()?;
+        let version = Version::read(release.tag_name.trim_start_matches('v'))?;
+        if version <= self.current || self.refused_release == Some(version) {
+            return None;
+        }
+        let build = release.assets.iter().find(|asset| asset.name.ends_with("-macOS.zip"))?;
+        let ready = self.take(build, version).and_then(|file| {
+            let ready = self.prepare(&file);
+            let _ = std::fs::remove_file(file);
+            ready
+        });
+        match ready {
+            Ok(ready) => {
+                self.current = version;
+                Some(Ok(ready))
+            }
+            // It has not come. That is no fault of the build, and the next time it may.
+            Err(problem) if problem.is::<NotCome>() => {
+                self.asked = None;
+                None
+            }
+            Err(problem) => {
+                self.refused_release = Some(version);
+                Some(Err(Refused { version: version.to_string(), problem }))
+            }
+        }
+    }
+
+    fn take(&self, build: &Asset, version: Version) -> Result<PathBuf> {
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.bench)?;
+        let file = self.bench.join(format!("{version}.zip"));
+        fetch(&build.browser_download_url, Some(&file)).map_err(|_| NotCome)?;
+        if let Some(sum) = build.digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:")) {
+            let has = run("/usr/bin/shasum", &["-a".as_ref(), "256".as_ref(), file.as_ref()])?;
+            ensure!(has.split(' ').next() == Some(sum), NotCome);
+        }
+        Ok(file)
+    }
+
+    fn look_on_the_shelf(&mut self) -> Option<Result<Ready, Refused>> {
         let (version, build) = newest(&self.shelf)?;
         let changed = build.metadata().and_then(|about| about.modified()).ok();
         let is_known = self.refused.as_ref().is_some_and(|known| *known == (build.clone(), changed));
@@ -219,6 +308,37 @@ fn open_after(us: u32, open: &Path, app: &Path) -> Result<()> {
     }
     wait.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     Ok(())
+}
+
+/// The download was cut off, or there was no net.
+#[derive(Debug)]
+struct NotCome;
+
+impl fmt::Display for NotCome {
+    fn fmt(&self, out: &mut fmt::Formatter) -> fmt::Result {
+        out.write_str("the build has not come")
+    }
+}
+
+impl std::error::Error for NotCome {}
+
+/// Into a file, or as an answer. Only what is sealed on the way, except from this Mac itself.
+fn fetch(url: &str, into: Option<&Path>) -> Result<Vec<u8>> {
+    let is_here = url.starts_with("http://127.0.0.1:");
+    let mut curl = Command::new("/usr/bin/curl");
+    curl.args(["--fail", "--silent", "--location", "--connect-timeout", "20", "--max-filesize", LARGEST]);
+    curl.args([
+        "--proto",
+        if is_here { "=http" } else { "=https" },
+        "--max-time",
+        if into.is_some() { "900" } else { "30" },
+    ]);
+    if let Some(file) = into {
+        curl.arg("--output").arg(file);
+    }
+    let said = curl.arg("--").arg(url).stdin(Stdio::null()).output()?;
+    ensure!(said.status.success(), "curl: {}", said.status);
+    Ok(said.stdout)
 }
 
 /// Builds are called `Fugue-0.3.0.zip`.
@@ -362,13 +482,86 @@ mod tests {
         std::fs::create_dir(&shelf).unwrap();
         let ours = app(dir.path(), "0.2.0", true);
         let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
-        assert!(updates.look().is_none(), "an empty shelf");
+        assert!(updates.look(true).is_none(), "an empty shelf");
         put_on(&shelf, "0.2.0");
-        assert!(updates.look().is_none(), "the same version");
+        assert!(updates.look(true).is_none(), "the same version");
         put_on(&shelf, "0.3.0");
-        assert_eq!(updates.look().unwrap().unwrap_err().version, "0.3.0");
-        assert!(updates.look().is_none(), "it is no better the second time");
+        assert_eq!(updates.look(true).unwrap().unwrap_err().version, "0.3.0");
+        assert!(updates.look(true).is_none(), "it is no better the second time");
         assert_eq!(version_of(&ours).unwrap().to_string(), "0.2.0");
+    }
+
+    /// GitHub on this Mac: it answers what stands in the folder, and counts how often it is asked.
+    fn releases_in(folder: PathBuf) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use std::io::{Read as _, Write as _};
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", door.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = asked.clone();
+        std::thread::spawn(move || {
+            for guest in door.incoming() {
+                let mut guest = guest.unwrap();
+                let mut said = [0; 4096];
+                let read = guest.read(&mut said).unwrap();
+                let words = String::from_utf8_lossy(&said[..read]).into_owned();
+                let name = words.split(' ').nth(1).unwrap_or_default().trim_start_matches('/').to_owned();
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let (status, body) = match std::fs::read(folder.join(name)) {
+                    Ok(body) => ("200 OK", body),
+                    Err(_) => ("404 Not Found", Vec::new()),
+                };
+                let _ =
+                    write!(guest, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = guest.write_all(&body);
+            }
+        });
+        (address, asked)
+    }
+
+    #[test]
+    fn a_release_is_found_in_the_net_and_looked_at_as_hard_as_one_on_the_shelf() {
+        let dir = tempfile::tempdir().unwrap();
+        let [net, shelf] = ["net", "shelf"].map(|name| dir.path().join(name));
+        std::fs::create_dir(&net).unwrap();
+        put_on(&net, "0.3.0");
+        std::fs::rename(net.join("Fugue-0.3.0.zip"), net.join("Fugue-macOS.zip")).unwrap();
+        let sum =
+            run("/usr/bin/shasum", &["-a".as_ref(), "256".as_ref(), net.join("Fugue-macOS.zip").as_ref()]).unwrap();
+        let (address, asked) = releases_in(net.clone());
+        let publish = |version: &str, sum: &str| {
+            let said = format!(
+                r#"{{"tag_name":"v{version}","assets":[{{"name":"notes.txt","browser_download_url":"{address}/notes.txt"}},
+                {{"name":"Fugue-macOS.zip","browser_download_url":"{address}/Fugue-macOS.zip","digest":"sha256:{sum}"}}]}}"#
+            );
+            std::fs::write(net.join("latest"), said).unwrap();
+        };
+        let ours = app(dir.path(), "0.2.0", true);
+        let begin = |releases: &str| {
+            let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
+            updates.releases = releases.to_owned();
+            updates
+        };
+        let count = || asked.swap(0, std::sync::atomic::Ordering::SeqCst);
+        let latest = format!("{address}/latest");
+
+        assert!(begin("").look(true).is_none() && begin(&latest).look(false).is_none());
+        assert_eq!(count(), 0, "nobody is asked");
+        publish("0.2.0", "");
+        let mut updates = begin(&latest);
+        assert!(updates.look(true).is_none() && updates.look(true).is_none());
+        assert_eq!(count(), 1, "the same version, and not asked again for hours");
+        // What has not come whole is fetched again.
+        publish("0.3.0", "0000");
+        let mut updates = begin(&latest);
+        assert!(updates.look(true).is_none() && updates.look(true).is_none());
+        assert_eq!(count(), 4);
+        // It has come, and is not signed as we are.
+        publish("0.3.0", sum.split(' ').next().unwrap());
+        let refused = updates.look(true).unwrap().unwrap_err();
+        assert!(refused.version == "0.3.0" && refused.problem.to_string().contains("signed"), "{refused:?}");
+        updates.asked = None;
+        assert!(updates.look(true).is_none(), "it is no better the second time");
+        assert!(fetch("http://example.com/latest", None).is_err(), "nothing that can be read on the way");
     }
 
     #[test]

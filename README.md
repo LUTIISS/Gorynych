@@ -77,8 +77,9 @@ has the certificate (`packaging/macos/certificate.sh`), so that macOS keeps the 
 
 After `packaging/macos/hand-over.sh` every Fugue on that Mac, whoever uses it, finds the new version by itself: it copies
 the build from `/Users/Shared/Fugue`, compares the signature with its own, lets the new app show its page once unseen, and
-offers it. The two change places when the person says so or closes the app (`apps/mac/src/update.rs`). Another Mac still gets
-a new version by hand: the repository is private, and an app that can read it would need somebody's key.
+offers it. The two change places when the person says so or closes the app (`apps/mac/src/update.rs`). Another Mac can take
+new versions from the releases on GitHub in the same way. That sleeps for as long as the repository is private, because an app
+that can read it would need somebody's key: `RELEASES` in the same file names the place once it is open.
 
 ## Test
 
