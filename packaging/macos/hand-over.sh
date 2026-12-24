@@ -14,4 +14,8 @@ mv "$shelf/.coming" "$shelf/Fugue-$version.zip"
 for older in "$shelf"/Fugue-*.zip(N); do
     [ "$older" = "$shelf/Fugue-$version.zip" ] || rm "$older"
 done
+# For somebody who has none yet: from here it goes to Applications, and macOS does not ask about it, because it has not
+# come through a browser.
+rm -rf "$shelf/Fugue.app"
+ditto dist/Fugue.app "$shelf/Fugue.app"
 ls -l "$shelf"
