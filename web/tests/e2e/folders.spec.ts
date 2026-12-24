@@ -226,7 +226,7 @@ test("one folder at a time: a press goes in, and the way up leads back to the sa
   await expect(last).toBeInViewport();
   expect(Math.abs((await boxOf(last)).y - place)).toBeLessThan(2);
   await takeButton(page).click();
-  expect(core.sent("POST /api/projects")[0]!.body).toEqual({ path: `${HOME}/Projects/archive` });
+  await expect.poll(() => core.sent("POST /api/projects")[0]?.body).toEqual({ path: `${HOME}/Projects/archive` });
 });
 
 test("the list is led with the keyboard too", async ({ page, core, isMobile }) => {

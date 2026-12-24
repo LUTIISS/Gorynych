@@ -194,8 +194,8 @@ test("the subscriptions with the most room come first, and a new one is added wi
   await dialog.getByText("Codex").click();
   await dialog.getByLabel("Как его назвать").fill("Учёба");
   await dialog.getByRole("button", { name: "Добавить и войти" }).click();
-  expect(core.sent("POST /api/accounts")[0]!.body).toEqual({ provider: "codex", name: "Учёба" });
   await expect(page.getByRole("dialog", { name: "Вход: Codex Учёба" })).toBeVisible();
+  expect(core.sent("POST /api/accounts")[0]!.body).toEqual({ provider: "codex", name: "Учёба" });
   await expect.poll(() => core.logins.length).toBe(1);
   core.setAccount("codex/Учёба", { status: "ready", email: "study@example.com" });
   core.setLogin(core.logins[0]!.id, { step: "done" });
