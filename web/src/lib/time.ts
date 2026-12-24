@@ -57,6 +57,13 @@ export function dayName(at: string, now: number): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** Inside of a sentence: "24 декабря", and the year when it is another one. */
+export function date(at: string, now: number): string {
+  const then = new Date(at);
+  const sameYear = then.getFullYear() === new Date(now).getFullYear();
+  return then.toLocaleDateString("ru", { day: "numeric", month: "long", year: sameYear ? undefined : "numeric" });
+}
+
 export function clock(at: string | number): string {
   return new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
 }

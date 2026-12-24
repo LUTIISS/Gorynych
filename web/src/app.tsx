@@ -10,6 +10,7 @@ import { Confirming } from "@/face/confirming";
 import { Lock, Splash } from "@/face/lock";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
+import { LibraryScreen } from "@/library/library-screen";
 import { OverviewWindow } from "@/overview/window-screen";
 import { ProjectScreen } from "@/project/project-screen";
 import { AccountsScreen } from "@/screens/accounts";
@@ -53,7 +54,10 @@ function Connected({ path }: { path: string }) {
   return (
     <TooltipProvider>
       <Shell>
-        <Broken key={path}>{unreachable && !ready ? <Unreachable /> : <Pages />}</Broken>
+        {/* The library stays while one goes from skill to skill, and the list in it as well */}
+        <Broken key={path.startsWith("/skills") ? "/skills" : path}>
+          {unreachable && !ready ? <Unreachable /> : <Pages />}
+        </Broken>
       </Shell>
       <Overlays />
       <Notices />
@@ -75,6 +79,7 @@ function Pages() {
       <Route path="/o/:id">{({ id }) => <OverviewWindow id={id} />}</Route>
       <Route path="/chats" component={ChatsScreen} />
       <Route path="/sessions" component={SessionsScreen} />
+      <Route path="/skills/*?" component={LibraryScreen} />
       <Route path="/board" component={BoardScreen} />
       <Route path="/accounts" component={AccountsScreen} />
       <Route path="/projects" component={ProjectsScreen} />

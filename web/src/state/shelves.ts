@@ -18,10 +18,14 @@ export interface Shelves<T> {
   useOne(projectId: string | undefined, wanted?: boolean): Shelf<T>;
   /** Everything there is, by project. */
   useAll(): Readonly<Record<string, Shelf<T>>>;
+  /** What there is at this very moment, for whoever only looks. */
+  get(projectId: string): Shelf<T>;
   /** Asks if what there is has become old. `anew` asks in any case. */
   load(projectId: string, anew?: boolean): Promise<void>;
   /** After a change of one's own, without waiting for the next question. */
   change(projectId: string, update: (value: T) => T): void;
+  /** What has come as the answer to something else. */
+  put(projectId: string, value: T): void;
 }
 
 const EMPTY = { at: 0, isLoading: false };
@@ -51,6 +55,8 @@ function createQueue() {
 export function createShelves<T>(read: (projectId: string, anew: boolean) => Promise<T>, fresh: number): Shelves<T> {
   const all = createStore<Readonly<Record<string, Shelf<T>>>>({});
   const inTurn = createQueue();
+  /** Wanted anew while an answer was on its way already, and that one may be from before the news. */
+  const oncemore = new Set<string>();
   const get = (projectId: string): Shelf<T> => all.get()[projectId] ?? EMPTY;
   const put = (projectId: string, change: Partial<Shelf<T>>) =>
     all.set({ ...all.get(), [projectId]: { ...get(projectId), ...change } });
@@ -62,7 +68,8 @@ export function createShelves<T>(read: (projectId: string, anew: boolean) => Pro
 
   const load = async (projectId: string, anew = false) => {
     const { isLoading, at } = get(projectId);
-    if (isLoading || (!anew && Date.now() - at < fresh)) return;
+    if (isLoading && anew) oncemore.add(projectId);
+    if (isLoading || (!anew && at > 0 && Date.now() - at < fresh)) return;
     put(projectId, { isLoading: true });
     try {
       const value = await inTurn(() => read(projectId, anew));
@@ -70,6 +77,7 @@ export function createShelves<T>(read: (projectId: string, anew: boolean) => Pro
     } catch (error) {
       put(projectId, { isLoading: false, problem: problemText(error) });
     }
+    if (oncemore.delete(projectId)) await load(projectId, true);
   };
 
   return {
@@ -80,10 +88,12 @@ export function createShelves<T>(read: (projectId: string, anew: boolean) => Pro
       return useStore(all, (shelves) => (projectId && shelves[projectId]) || EMPTY);
     },
     useAll: () => useStore(all, (shelves) => shelves),
+    get,
     load,
     change(projectId, update) {
       const { value } = get(projectId);
       if (value !== undefined) put(projectId, { value: update(value) });
     },
+    put: (projectId, value) => put(projectId, { value, at: Date.now(), problem: undefined }),
   };
 }

@@ -328,3 +328,37 @@ test("a conversation from a terminal goes on here with its memory, and one that 
   await say(page, "который раз");
   await expect(lane(page, "Claude").last()).toContainText("раз 4");
 });
+
+test("a skill is corrected in both of its places, and what an agent writes there is a version that can be taken back", async ({
+  page,
+  desk,
+}) => {
+  const words = (step: string) => `---\nname: tidy\ndescription: Прибраться\nlicense: MIT\n---\n\n# Порядок\n\n${step}\n`;
+  desk.skill("tidy", words("Раз."));
+  await connect(page, desk);
+  await page.goto(`${desk.url}/skills`);
+  const main = page.getByRole("main");
+  await main.getByRole("link", { name: /^tidy/ }).click();
+  await main.getByRole("button", { name: "Править" }).click();
+  await main.getByRole("textbox", { name: "Когда его брать" }).fill('Когда просят: "приберись"');
+  await main.getByRole("textbox", { name: "Что поменялось, если хочешь сказать" }).fill("Точнее");
+  await main.getByRole("button", { name: /^Сохранить/ }).click();
+  const mine = words("Раз.").replace("Прибраться", '"Когда просят: \\"приберись\\""');
+  await expect.poll(() => desk.skillTexts("tidy")).toEqual([mine, mine]);
+
+  // An agent goes on from there, and nobody has to ask what it has done.
+  await main.getByRole("button", { name: "Читать" }).click();
+  desk.skill("tidy", mine.replace("Раз.", "Два."));
+  await expect(main.getByText("Два.")).toBeVisible();
+  const history = main.getByRole("link", { name: /^История/ });
+  if (await history.isVisible()) await history.click();
+  const versions = main.locator("ol").getByRole("link");
+  await expect(versions).toHaveCount(3);
+  await versions.filter({ hasText: "Точнее" }).click();
+  await main.getByRole("button", { name: "Вернуть эту версию" }).click();
+  await expect(page).not.toHaveURL(/history/);
+  await expect(main.getByText("Раз.")).toBeVisible();
+  expect(desk.skillTexts("tidy")).toEqual([mine, mine]);
+  await page.locator("[data-notices]").getByRole("button", { name: "Вернуть", exact: true }).click();
+  await expect(main.getByText("Два.")).toBeVisible();
+});

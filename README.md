@@ -39,6 +39,14 @@ and folders with notes, for example a vault of Obsidian. The board shows every c
 page of a project has the issues and pull requests of GitHub (over `gh`), the working copies and the notes, brought together
 by numbers and names.
 
+## The library of skills
+
+«Скиллы» shows every skill of the three programs and of the projects once, however many copies and links of it there are. It can
+be read, changed, given to another program and called in a chat. Every version is kept, whoever has made it, the person here, an
+agent or an editor, and any of them comes back with a press, also of a skill that was deleted. When copies have gone apart, the
+difference is shown and one of them is chosen for all. The history lies beside the chats (`library.db`), and a zip has all of it
+as plain folders. No link that leads out of a skill is followed, and what the library has not kept is never written over.
+
 ## On an iPhone
 
 In the app, «Устройства», «Доступ снаружи», «Включить». It takes three steps, once: signing in to Tailscale with a free

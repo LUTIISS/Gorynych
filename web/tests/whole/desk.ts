@@ -1,7 +1,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -102,6 +102,22 @@ export class Desk {
     mkdirSync(notes, { recursive: true });
     const note = { pid: process.pid, sessionId: id, kind: "interactive", entrypoint: "cli", status };
     writeFileSync(join(notes, "1.json"), JSON.stringify(note));
+  }
+
+  /** One of the person's own skills. It lies twice, for Claude Code and for the other two. */
+  skill(name: string, text: string) {
+    for (const file of this.#skillFiles(name)) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text);
+    }
+  }
+
+  skillTexts(name: string): string[] {
+    return this.#skillFiles(name).map((file) => readFileSync(file, "utf8"));
+  }
+
+  #skillFiles(name: string): string[] {
+    return [".claude", ".agents"].map((owner) => join(this.#dir, "home", owner, "skills", name, "SKILL.md"));
   }
 
   /** As if so many minutes had gone by since the phones were here and showed a face. */

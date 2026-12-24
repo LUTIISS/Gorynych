@@ -1,6 +1,7 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { type Actor, MockCore } from "./core.ts";
 import { fromAbove, someDigest } from "./from-above.ts";
+import { fromLibrary } from "./from-library.ts";
 import { fromTerminal } from "./from-terminal.ts";
 import { world } from "./world.ts";
 
@@ -15,6 +16,7 @@ core.codes.add(code);
 core.onTurn = (member, text) => void answer(member, text);
 fromAbove(core);
 fromTerminal(core);
+fromLibrary(core);
 core.above.onMake = (projectId) => {
   setTimeout(() => core.above.written(projectId, someDigest({ at: new Date().toISOString() })), 4000);
 };

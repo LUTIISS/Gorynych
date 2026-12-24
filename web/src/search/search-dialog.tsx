@@ -1,8 +1,8 @@
-import { Command as CommandIcon, CornerDownRight, Folder, Search, SquareTerminal } from "lucide-react";
+import { BookOpen, Command as CommandIcon, CornerDownRight, Folder, Search, SquareTerminal } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useLocation } from "wouter";
-import type { Chat, Hit, Project } from "@/api/types";
+import type { Chat, Hit, Kept, Project } from "@/api/types";
 import { StatusSlot, useStatus } from "@/components/chat-status";
 import { Marked } from "@/components/marked";
 import { ProviderMark } from "@/components/provider-mark";
@@ -20,6 +20,9 @@ import { shortAgo } from "@/lib/time";
 import { useChoice } from "@/lib/use-choice";
 import { chatAddress, isAlone, openChatWindow, sessionsAddress } from "@/lib/windows";
 import { marksOf, matches, withoutSigns } from "@/lib/words";
+import { findKept } from "@/library/find";
+import { useKnownSkills } from "@/library/shelf";
+import { skillAddress } from "@/library/where";
 import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
 import { titleOf } from "@/state/chat-actions";
@@ -29,6 +32,7 @@ import { text } from "@/text";
 const RECENT = 8;
 const BY_TITLE = 6;
 const BY_PROJECT = 4;
+const BY_SKILL = 4;
 
 interface SearchDialogProps {
   open: boolean;
@@ -82,6 +86,7 @@ const isList = (path: string) => path === "/" || path === "/chats";
 type Item =
   | { kind: "chat"; chat: Chat }
   | { kind: "project"; project: Project }
+  | { kind: "skill"; skill: Kept }
   | { kind: "command"; command: Command }
   | { kind: "hit"; hit: Hit; chat: Chat };
 
@@ -109,6 +114,13 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
     const shown = projects.filter(({ name }) => matches(name, words)).slice(0, BY_PROJECT);
     return shown.map((project) => ({ kind: "project", project }));
   }, [projects, words, empty, alone]);
+  const skills = useKnownSkills(!alone);
+  const bySkill = useMemo<Item[]>(() => {
+    if (empty || !skills) return [];
+    // By the name alone: descriptions are long, and have any word in them.
+    const named = findKept(skills, { words }).filter(({ name }) => matches(name, words));
+    return named.slice(0, BY_SKILL).map((skill) => ({ kind: "skill", skill }));
+  }, [skills, words, empty]);
   const inside = useMemo<Item[]>(
     () =>
       (found?.hits ?? []).flatMap((hit) => {
@@ -119,13 +131,17 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
     [found, chats],
   );
   const commands = useCommands(words, alone).map((command): Item => ({ kind: "command", command }));
-  const items = [...byTitle, ...byProject, ...commands, ...inside];
+  const items = [...byTitle, ...byProject, ...bySkill, ...commands, ...inside];
 
   const take = useCallback(
     (item: Item | undefined, inWindow: boolean) => {
       if (!item) return;
       if (item.kind === "project") {
         navigate(`/chats?project=${encodeURIComponent(item.project.id)}`, { replace: true });
+        return;
+      }
+      if (item.kind === "skill") {
+        navigate(skillAddress(item.skill.id), { replace: true });
         return;
       }
       if (item.kind === "command") {
@@ -153,7 +169,8 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
   );
   const choice = useChoice(items.length, (place, withCommand) => take(items[place], withCommand));
 
-  const second = byTitle.length + byProject.length;
+  const first = byTitle.length + byProject.length;
+  const second = first + bySkill.length;
   const third = second + commands.length;
   const nothing = ready && !empty && !tooShort && items.length === 0 && !looking && problem === undefined;
   const option = (item: Item, place: number, children: ReactNode) => (
@@ -205,6 +222,9 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
             {byProject.map((item, place) =>
               option(item, byTitle.length + place, <ProjectFound item={item} words={words} />),
             )}
+          </Group>
+          <Group label={text.library.title} shown={bySkill.length > 0}>
+            {bySkill.map((item, place) => option(item, first + place, <SkillFound item={item} words={words} />))}
           </Group>
           <Group label={text.search.commands} shown={commands.length > 0}>
             {commands.map((item, place) => option(item, second + place, <CommandFound item={item} words={words} />))}
@@ -335,6 +355,20 @@ function ProjectFound({ item, words }: { item: Item; words: string }) {
         <Marked text={name} marks={marksOf(name, words)} />
       </span>
       <span className="min-w-0 truncate font-mono text-small text-muted-foreground">{shortPath(path)}</span>
+    </>
+  );
+}
+
+function SkillFound({ item, words }: { item: Item; words: string }) {
+  if (item.kind !== "skill") return null;
+  const { name, description } = item.skill;
+  return (
+    <>
+      <BookOpen className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="shrink-0">
+        <Marked text={name} marks={marksOf(name, words)} />
+      </span>
+      <span className="min-w-0 truncate text-small text-muted-foreground">{description}</span>
     </>
   );
 }

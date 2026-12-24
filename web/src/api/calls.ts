@@ -16,6 +16,7 @@ import type {
   Found,
   Hello,
   KeyQuestion,
+  Library,
   Login,
   Member,
   Mode,
@@ -23,6 +24,8 @@ import type {
   NewMember,
   NewsHere,
   Note,
+  OldVersion,
+  OpenedSkill,
   Outside,
   Project,
   Provider,
@@ -209,6 +212,57 @@ export const openSession = (opening: Opening) =>
 /** How to go on in a terminal with what a member remembers. Nothing while it has not said a word. */
 export const readCommand = (memberId: string) =>
   request<{ command?: string }>("GET", `/api/members/${id(memberId)}/terminal`);
+
+// The library of skills
+
+/** Everything there is, also what was deleted. The Mac looks at the folders for it. */
+export const readLibrary = () => request<Library>("GET", "/api/library", { timeout: LONG });
+
+const kept = (skillId: string, what = "") => `/api/library/${id(skillId)}${what}`;
+
+/** `place`: one of its places, when they are apart. */
+export const openSkill = (skillId: string, place?: string) =>
+  request<OpenedSkill>("GET", kept(skillId, place === undefined ? "" : `?place=${id(place)}`));
+
+export const readVersion = (skillId: string, version: string) =>
+  request<OldVersion>("GET", kept(skillId, `/versions/${id(version)}`));
+
+export interface NewSkill {
+  name: string;
+  description: string;
+  /** Without it the Mac writes a beginning. */
+  text?: string;
+  programs: Provider[];
+}
+export const addSkill = (skill: NewSkill) => request<OpenedSkill>("POST", "/api/library", { body: skill });
+
+export interface SkillChange {
+  text: string;
+  /** The version that was shown. When there is a newer one, nothing is written and the refusal has the code "changed". */
+  was: string;
+  note?: string;
+  /** Only there, when the places are apart. */
+  place?: string;
+}
+export const saveSkill = (skillId: string, change: SkillChange) =>
+  request<OpenedSkill>("PUT", kept(skillId), { body: change });
+
+/** With all files as they were. What is there now becomes a version as well. */
+export const restoreSkill = (skillId: string, version: string) =>
+  request<OpenedSkill>("POST", kept(skillId, "/restore"), { body: { version } });
+
+/** All places get the files of this one. */
+export const joinSkill = (skillId: string, place: string) =>
+  request<OpenedSkill>("POST", kept(skillId, "/join"), { body: { place } });
+
+export const giveSkill = (skillId: string, programs: Provider[]) =>
+  request<OpenedSkill>("PUT", kept(skillId, "/programs"), { body: { programs } });
+
+/** Out of all places. The versions stay. */
+export const removeSkill = (skillId: string) => request("DELETE", kept(skillId));
+
+/** A zip with all skills and their history. */
+export const backupAddress = "/api/library/backup";
 
 export const removeMember = (memberId: string) => request("DELETE", `/api/members/${id(memberId)}`);
 

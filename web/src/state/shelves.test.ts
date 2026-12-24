@@ -29,6 +29,17 @@ describe("a shelf", () => {
     expect(waiting.map(({ anew }) => anew)).toEqual([false, true]);
   });
 
+  it("asks once for what never changes, and never again", async () => {
+    const { waiting, read } = asked();
+    const shelves = createShelves(read, Number.POSITIVE_INFINITY);
+    void shelves.load("a");
+    waiting[0]!.answer("навсегда");
+    await settled();
+    await shelves.load("a");
+    expect(waiting).toHaveLength(1);
+    expect(shelves.get("a").value).toBe("навсегда");
+  });
+
   it("asks for two at a time, so that a message never waits behind a dozen projects", async () => {
     const { waiting, read } = asked();
     const shelves = createShelves(read, 60_000);
@@ -41,6 +52,21 @@ describe("a shelf", () => {
     waiting[1]!.refuse();
     await settled();
     expect(waiting.map(({ id }) => id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("asks once more when something is new while the answer is on its way, because that one may be from before", async () => {
+    const { waiting, read } = asked();
+    const shelves = createShelves(read, 60_000);
+    void shelves.load("a");
+    void shelves.load("a", true);
+    void shelves.load("a", true);
+    expect(waiting).toHaveLength(1);
+    waiting[0]!.answer("старое");
+    await settled();
+    expect(waiting.map(({ anew }) => anew)).toEqual([false, true]);
+    waiting[1]!.answer("новое");
+    await settled();
+    expect(waiting).toHaveLength(2);
   });
 
   it("asks again after a failure, although nothing has become old", async () => {

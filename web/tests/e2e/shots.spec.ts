@@ -7,6 +7,7 @@ import { expect, PORT, test } from "./setup.ts";
 import { aboveScenes } from "./shots-above.ts";
 import { fileScenes } from "./shots-files.ts";
 import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
+import { libraryScenes } from "./shots-library.ts";
 import { sessionScenes } from "./shots-sessions.ts";
 import { togetherScenes } from "./shots-together.ts";
 
@@ -277,6 +278,7 @@ const scenes: Scene[] = [
   ...aboveScenes,
   ...fileScenes,
   ...sessionScenes,
+  ...libraryScenes,
   { name: "devices", path: "/devices" },
   { name: "device-link", path: "/devices?open=device-link" },
   {

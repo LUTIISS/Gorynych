@@ -204,6 +204,7 @@ test("limits fold and leave the one that runs out first, and the pages of the sy
     "Доска",
     "Подписки",
     "Проекты",
+    "Скиллы",
     "Устройства",
     "Настройки",
   ]);

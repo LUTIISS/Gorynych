@@ -1,5 +1,6 @@
 import {
   Archive,
+  BookOpen,
   Folder,
   Gauge,
   Inbox,
@@ -42,6 +43,7 @@ const system: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/board", label: text.nav.board, icon: SquareKanban },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge },
   { href: "/projects", label: text.nav.projects, icon: Folder },
+  { href: "/skills", label: text.library.title, icon: BookOpen },
   { href: "/devices", label: text.nav.devices, icon: MonitorSmartphone },
   { href: "/settings", label: text.nav.settings, icon: Settings },
 ];
@@ -210,7 +212,7 @@ const shortcutTo: Record<string, ShortcutId> = { "/new": "new-chat", "/settings"
 
 /** Where one goes once a day, so an icon is enough. */
 function SystemLink({ href, label, icon: Icon, side }: (typeof system)[number] & { side: "top" | "right" }) {
-  const [active] = useRoute(href);
+  const [active] = useRoute(`${href}/*?`);
   const keysOf = useKeysOf();
   const own = shortcutTo[href];
   return (

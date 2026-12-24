@@ -11,7 +11,8 @@ export type OverlayName =
   | "search"
   | "overview"
   | "picture"
-  | "session";
+  | "session"
+  | "new-skill";
 
 interface Overlay {
   name: OverlayName | null;

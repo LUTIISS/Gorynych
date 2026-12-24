@@ -3,7 +3,8 @@ import { added } from "@/overview/lines";
 import { editNewChat, newChatDraft } from "@/state/new-chat";
 
 interface Beginning {
-  projectId: string;
+  /** Missing when the person chooses it in the form. */
+  projectId?: string;
   /** A working copy. */
   folder?: string;
   /** What the first message says. Words that were typed there before stay. */
@@ -15,7 +16,7 @@ export function useBeginChat(): (beginning: Beginning) => void {
   const [, navigate] = useLocation();
   return ({ projectId, folder, words }) => {
     const before = newChatDraft.get().words;
-    editNewChat({ projectId, folder, words: words ? added(before, words) : before });
-    navigate(`/new?project=${encodeURIComponent(projectId)}`);
+    editNewChat({ ...(projectId && { projectId, folder }), words: words ? added(before, words) : before });
+    navigate(projectId ? `/new?project=${encodeURIComponent(projectId)}` : "/new");
   };
 }

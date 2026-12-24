@@ -305,6 +305,8 @@ export type Push =
   | { type: "digest"; projectId: string; digest: Digest }
   /** All that are open in a terminal now. */
   | { type: "terminal"; sessions: Session[] }
+  /** Some skill has changed: `GET /api/library` knows which. */
+  | { type: "library" }
   /** One has come or gone: `GET /api/devices` has the new list. */
   | { type: "devices" }
   | { type: "update"; update: Update };
@@ -500,6 +502,78 @@ export interface Sessions {
   sessions: Session[];
   /** Who could not be asked, and why. */
   problems: { provider: Provider; accountId: string; problem: string }[];
+}
+
+// The library of skills
+
+/** A skill as it lies on the Mac, with every version it has had. */
+export interface Kept {
+  id: string;
+  name: string;
+  /** Agents take it by these words. */
+  description: string;
+  /** Missing for the person's own ones. */
+  projectId?: string;
+  /** The same skill often lies in several folders, one for each program. The first is the main one. None when it is gone. */
+  places: KeptPlace[];
+  /** Some of the places have other files than the main one. */
+  apart: boolean;
+  changedAt: string;
+  /** How many. */
+  versions: number;
+  files: number;
+  /** A skill in one file, as the commands of Claude Code are. Other programs do not read it. */
+  command?: boolean;
+  /** It was deleted, here or elsewhere. Its versions are still there. */
+  gone?: boolean;
+}
+
+export interface KeptPlace {
+  path: string;
+  /** Who reads it there. */
+  programs: Provider[];
+  same: boolean;
+}
+
+export interface Library {
+  skills: Kept[];
+  /** Missing until the first version is kept. */
+  keptSince?: string;
+}
+
+export interface KeptVersion {
+  id: string;
+  at: string;
+  /**
+   * The person here, somebody outside (an agent, an editor, a terminal), a version that was brought back, or how it was
+   * when the library saw it for the first time.
+   */
+  by: "you" | "outside" | "restore" | "first";
+  /** What the person has said about it. For one that was brought back: when that one was made. */
+  note?: string;
+  /** It is of this copy, that has gone its own way, and not of the main place. */
+  place?: string;
+  /** In lines. */
+  added: number;
+  removed: number;
+}
+
+export interface OpenedSkill {
+  skill: Kept;
+  /** The whole of `SKILL.md`. */
+  text: string;
+  files: { path: string; size: number }[];
+  /** The id of the newest one: what was shown when the person began to write. */
+  version: string;
+  /** The newest first. */
+  versions: KeptVersion[];
+}
+
+export interface OldVersion {
+  version: KeptVersion;
+  text: string;
+  /** Against the one before, as `git diff` prints it. */
+  changes: string;
 }
 
 /** One place where the words were found. */

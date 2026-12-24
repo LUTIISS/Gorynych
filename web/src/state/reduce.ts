@@ -46,6 +46,8 @@ export interface Data {
   update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
   devicesAsOf: number;
+  /** Grows when a skill has changed. The library is asked for by whoever shows it. */
+  libraryAsOf: number;
   /** By project: only those that somebody has asked for, or that were written meanwhile. */
   digests: Record<string, Digest>;
   /** Grows when the connection was missing for a while: the state that comes first says nothing about the digests. */
@@ -75,6 +77,7 @@ export const emptyData: Data = {
   voice: { ready: false, size: 0 },
   terminal: [],
   devicesAsOf: 0,
+  libraryAsOf: 0,
   digests: {},
   digestsAsOf: 0,
   live: {},
@@ -131,6 +134,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, digests: { ...data.digests, [push.projectId]: push.digest } });
     case "terminal":
       return whole({ ...data, terminal: push.sessions });
+    case "library":
+      return whole({ ...data, libraryAsOf: data.libraryAsOf + 1 });
     case "devices":
       return whole({ ...data, devicesAsOf: data.devicesAsOf + 1 });
     default:
@@ -159,6 +164,7 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     cursor: data.cursor === null || replaced ? push.lastSeq : data.cursor,
     // Whoever has come or gone while the connection was missing has come unheard.
     devicesAsOf: data.ready ? data.devicesAsOf + 1 : data.devicesAsOf,
+    libraryAsOf: data.ready ? data.libraryAsOf + 1 : data.libraryAsOf,
     digests: replaced ? {} : data.digests,
     digestsAsOf: data.ready ? data.digestsAsOf + 1 : data.digestsAsOf,
     liveAsOf: push.lastSeq,

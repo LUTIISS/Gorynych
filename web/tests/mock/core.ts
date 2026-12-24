@@ -31,6 +31,7 @@ import type {
   Voice,
 } from "../../src/api/types.ts";
 import { Above } from "./above.ts";
+import { Books } from "./books.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
@@ -43,6 +44,8 @@ const DIST = join(import.meta.dirname, "../../dist");
 const COOKIE = "fugue";
 /** The name of the ask that wants a plan to be approved. */
 const PLAN = "План";
+/** The shortest zip there is. */
+const EMPTY_ZIP = Buffer.concat([Buffer.from("PK\x05\x06", "latin1"), Buffer.alloc(18)]);
 /** Of a real pair of keys, whose secret half is known to nobody. A browser takes nothing else. */
 const NEWS_KEY = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
 
@@ -127,6 +130,8 @@ export class MockCore {
   readonly above = new Above(this);
   /** Conversations that were begun without Fugue. None until a test has some. */
   readonly terminals = new Terminals(this);
+  /** The library of skills. Empty until a test fills it. */
+  readonly books = new Books(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -549,6 +554,11 @@ export class MockCore {
         const { bytes, headers } = this.shelf.show(fileId, url.searchParams.get("small") === "true");
         return void response.writeHead(200, { ...headers, ...SAFETY }).end(bytes);
       }
+      if (path === "/api/library/backup") {
+        const name = `attachment; filename*=UTF-8''${encodeURIComponent("Скиллы 2026-12-24.zip")}`;
+        const headers = { "content-type": "application/zip", "content-disposition": name, ...SAFETY };
+        return void response.writeHead(200, headers).end(EMPTY_ZIP);
+      }
       // As it is at this moment: by the time it is sent, things may have moved on.
       const answer = structuredClone(
         isFile
@@ -626,7 +636,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.above, this.terminals]) {
+    for (const part of [this.above, this.terminals, this.books]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }

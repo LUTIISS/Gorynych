@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{Desk, member};
-use fugue_core::library::{Kept, Opened, Save};
+use fugue_core::library::{Kept, Opened};
 use fugue_core::model::*;
 use fugue_core::provider::Provider::{self, Antigravity, Claude, Codex};
 use fugue_core::sessions::{OpenSession, Session};
@@ -234,7 +234,9 @@ async fn a_version_comes_back_whole_also_when_a_file_has_become_a_folder() {
     assert_eq!(desk.read(".claude/skills/tidy/SKILL.md"), text("tidy", "Три"));
 }
 
-/// "й" is one letter for git and two for the unpacker of macOS, and many write `skill.md`. For the disk each is one name.
+/// "й" is one letter for git and two for the unpacker of macOS, and many write `skill.md`. For the disk of a Mac each is one
+/// name.
+#[cfg(target_os = "macos")]
 #[test(flavor = "multi_thread")]
 async fn copies_that_differ_only_in_the_spelling_of_a_name_are_the_same_or_become_so() {
     let mut stuck = Vec::new();
@@ -261,6 +263,7 @@ async fn copies_that_differ_only_in_the_spelling_of_a_name_are_the_same_or_becom
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test(flavor = "multi_thread")]
 async fn a_skill_whose_name_is_spelled_in_two_ways_is_one_skill() {
     let desk = Desk::new().await;
@@ -387,8 +390,10 @@ async fn chats_go_on_while_the_skills_of_a_slow_project_are_read() {
 }
 
 /// A volume of its own, so that it can be full. Nothing is shown.
+#[cfg(target_os = "macos")]
 struct Volume(PathBuf);
 
+#[cfg(target_os = "macos")]
 impl Volume {
     fn small(dir: &Path) -> Self {
         let (image, mount) = (dir.join("small.dmg"), dir.join("small"));
@@ -413,12 +418,14 @@ impl Volume {
     }
 }
 
+#[cfg(target_os = "macos")]
 impl Drop for Volume {
     fn drop(&mut self) {
         Self::disk(&["detach", self.0.to_str().unwrap(), "-force"]);
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test(flavor = "multi_thread")]
 async fn on_a_full_disk_a_skill_that_could_not_be_saved_is_still_there() {
     let desk = Desk::new().await;
@@ -430,8 +437,12 @@ async fn on_a_full_disk_a_skill_that_could_not_be_saved_is_still_there() {
     let was = desk.open("yours:tidy").version;
     volume.fill();
     let before = words.metadata().unwrap().len();
-    let save =
-        Save { text: text("tidy", &"Длиннее, чем было. ".repeat(5000)), was, note: None, place: None };
+    let save = fugue_core::library::Save {
+        text: text("tidy", &"Длиннее, чем было. ".repeat(5000)),
+        was,
+        note: None,
+        place: None,
+    };
     assert!(desk.core.save_skill("yours:tidy", &save).is_err());
     assert_eq!(words.metadata().unwrap().len(), before, "it was not saved, and what was there is gone from the disk");
 }

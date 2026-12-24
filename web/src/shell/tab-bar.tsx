@@ -10,7 +10,7 @@ const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[]
   { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats", "/sessions"] },
   { href: "/board", label: text.nav.board, icon: SquareKanban, paths: ["/board"] },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
-  { href: "/settings", label: text.nav.settings, icon: Settings, paths: ["/settings", "/projects", "/devices"] },
+  { href: "/settings", label: text.nav.settings, icon: Settings, paths: ["/settings", "/projects", "/skills", "/devices"] },
 ];
 
 /** The bottom of the phone, under the thumb: four places to go and, apart from them, the main thing to do. */

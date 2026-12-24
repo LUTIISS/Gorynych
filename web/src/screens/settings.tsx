@@ -1,4 +1,4 @@
-import { ChevronRight, Folder, Gauge, type LucideIcon, MonitorSmartphone } from "lucide-react";
+import { BookOpen, ChevronRight, Folder, Gauge, type LucideIcon, MonitorSmartphone } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Mode } from "@/api/types";
@@ -69,17 +69,20 @@ export function SettingsScreen() {
             ))}
           </ul>
           <ul className="mt-3 flex flex-col gap-0.5 border-t pt-3">
-            {places.map(({ href, label, icon: Icon }) => (
-              <li key={href}>
-                <Link
-                  href={href}
-                  className="flex min-h-row items-center gap-2 rounded-lg px-3 text-small text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground"
-                >
-                  <Icon className="size-4" />
-                  {label}
-                </Link>
-              </li>
-            ))}
+            {places
+              // The section above has the same name and leads there.
+              .filter(({ href }) => href !== "/skills")
+              .map(({ href, label, icon: Icon }) => (
+                <li key={href}>
+                  <Link
+                    href={href}
+                    className="flex min-h-row items-center gap-2 rounded-lg px-3 text-small text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground"
+                  >
+                    <Icon className="size-4" />
+                    {label}
+                  </Link>
+                </li>
+              ))}
           </ul>
         </nav>
         <div className="flex min-w-0 flex-col gap-10 *:scroll-mt-4 md:max-w-read md:gap-12">
@@ -216,6 +219,7 @@ function Choice<T extends string>({ label, hint, value, options, nameOf, onChang
 const places: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/accounts", label: text.nav.accounts, icon: Gauge },
   { href: "/projects", label: text.nav.projects, icon: Folder },
+  { href: "/skills", label: text.library.title, icon: BookOpen },
   { href: "/devices", label: text.nav.devices, icon: MonitorSmartphone },
 ];
 

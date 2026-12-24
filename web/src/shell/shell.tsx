@@ -15,13 +15,13 @@ import { useStore } from "@/state/store";
 import { neighbour, nextNeeding } from "@/state/walk";
 import { text } from "@/text";
 
-/** The frame around every page. On a phone a chat takes the whole screen, and the tabs stay with the lists. */
+/** The frame around every page. On a phone a chat or a skill takes the whole screen, and the tabs stay with the lists. */
 export function Shell({ children }: { children: ReactNode }) {
   const wide = useMedia(WIDE);
   const roomy = useMedia(ROOMY);
   const [path] = useLocation();
   const folded = useStore(collapsed, (value) => value);
-  const inside = path.startsWith("/chat/") || path === "/new";
+  const inside = path.startsWith("/chat/") || path === "/new" || path.startsWith("/skills/");
 
   // A chat or an overview alone: no sidebar, no tabs, no way to other places.
   if (path.startsWith("/w/") || path.startsWith("/o/")) {

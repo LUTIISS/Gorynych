@@ -1,10 +1,12 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { fromLibrary } from "../mock/from-library.ts";
 import { busy } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
+import { libraryPlaces } from "./library-places.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
@@ -94,6 +96,7 @@ const places: Place[] = [
   ...abovePlaces,
   ...filePlaces,
   ...sessionPlaces,
+  ...libraryPlaces,
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",
@@ -107,7 +110,7 @@ const places: Place[] = [
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
-  ...[...togetherPlaces, ...abovePlaces, ...sessionPlaces].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  ...[...togetherPlaces, ...abovePlaces, ...sessionPlaces, ...libraryPlaces].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {
@@ -191,6 +194,7 @@ test("while an ask is answered in words, all the room above the keyboard is for 
 
 test("fields never make iOS zoom into the page", async ({ page, core, isMobile }) => {
   test.skip(!isMobile, "only a touch screen zooms");
+  fromLibrary(core);
   for (const path of [
     "/chat/order",
     "/new",
@@ -199,6 +203,8 @@ test("fields never make iOS zoom into the page", async ({ page, core, isMobile }
     "/chat/safari?open=settings",
     "/accounts?open=add-account&for=claude",
     "/projects?open=folders",
+    "/skills?q=тек",
+    "/skills?open=new-skill",
   ]) {
     await page.goto(core.url + path);
     const fields = page.locator("input:not([type=checkbox], [type=radio], [type=file]), textarea");

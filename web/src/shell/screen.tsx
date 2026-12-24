@@ -18,9 +18,9 @@ export function usePageTitle(title: string | undefined, asksHere = 0) {
 }
 
 /** A step back leads to the list as it was left, with its filters. Without one there is still a way. */
-function BackLink({ to }: { to: string }) {
+function BackLink({ to, always }: { to: string; always: boolean }) {
   return (
-    <Button asChild variant="ghost" size="icon" className="md:hidden">
+    <Button asChild variant="ghost" size="icon" className={cn(!always && "md:hidden")}>
       <Link
         href={to}
         aria-label={text.common.back}
@@ -39,9 +39,10 @@ function BackLink({ to }: { to: string }) {
 const places = new Map<string, number>();
 
 /** Where a page was scrolled to when it was left. Coming back to a long list, one wants the same row under the finger. */
-function useKeptScroll() {
+export function useKeptScroll(own?: string) {
   const view = useRef<HTMLDivElement>(null);
-  const [path] = useLocation();
+  const [here] = useLocation();
+  const path = own ?? here;
   useLayoutEffect(() => {
     const box = view.current;
     if (!box) return;
@@ -57,6 +58,8 @@ interface HeaderProps {
   title: string;
   /** Where the arrow leads on a phone. On a wide screen the sidebar is always at hand. */
   back?: string;
+  /** The page is a step deeper than the sidebar leads, so a wide screen needs the arrow as well. */
+  isDeep?: boolean;
   /** Beside the title. */
   mark?: ReactNode;
   /** Under the title, quieter. */
@@ -70,10 +73,25 @@ interface HeaderProps {
 
 const pageColumn = { gutter: "px-4 md:px-8", width: "max-w-page" };
 
-export function ScreenHeader({ title, back, mark, below, actions, asksHere, column = pageColumn }: HeaderProps) {
+export function ScreenHeader({
+  title,
+  back,
+  isDeep = false,
+  mark,
+  below,
+  actions,
+  asksHere,
+  column = pageColumn,
+}: HeaderProps) {
   usePageTitle(title, asksHere);
   return (
-    <header className={cn("shrink-0 border-b bg-background pt-safe-top", column.gutter, back && "max-md:ps-1")}>
+    <header
+      className={cn(
+        "shrink-0 border-b bg-background pt-safe-top",
+        column.gutter,
+        back && (isDeep ? "ps-1 md:ps-2" : "max-md:ps-1"),
+      )}
+    >
       <div
         className={cn(
           "mx-auto flex min-h-header items-center gap-1 md:gap-3",
@@ -81,7 +99,7 @@ export function ScreenHeader({ title, back, mark, below, actions, asksHere, colu
           column.inset,
         )}
       >
-        {back ? <BackLink to={back} /> : null}
+        {back ? <BackLink to={back} always={isDeep} /> : null}
         <div className="min-w-0 flex-1 py-1">
           <div className="flex min-w-0 items-center gap-0.5">
             <h1 className={cn("truncate text-title font-semibold", !back && "max-md:text-heading")} title={title}>
