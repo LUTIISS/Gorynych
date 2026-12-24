@@ -72,6 +72,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
 | `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
+| `GET /api/chats/:id/papers/look?path=PATH` | see "Files that a chat speaks of", as all that follow with `papers` |
 | `GET /api/sessions?project=ID` | see "Conversations from a terminal" |
 | `GET /api/library` | see "The library of skills" |
 | `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
@@ -108,6 +109,8 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
 | `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[] }` | `{ seq }`; words, files or both |
+| `POST /api/chats/:id/papers` | `{ seqs: number[] }` | which files are named in these events; changes nothing |
+| `POST /api/chats/:id/papers/open` | `{ path, show? }` | `{}`; opens the file in its program, with `show` it is selected in the Finder. Only for a window of the app |
 | `POST /api/files?name=NAME&width=W&height=H` | bytes, up to 30 MB | `Attachment`, see "Pictures and files" |
 | `POST /api/files/:id/copy?width=W&height=H` | bytes of a picture, up to 3 MB | `Attachment` |
 | `DELETE /api/files/:id` | | `{}`; only before it was sent |
@@ -308,6 +311,56 @@ height } }`. `name` is made safe and may differ a little from what was sent.
 - Every agent is told where the files lie, also those that were not asked. They are copies in the data of the app: an agent
   that needs one in the project copies it there.
 - Files are erased with their chat, and after a day when they were never sent. One file belongs to one chat.
+
+## Files that a chat speaks of
+
+Agents write where they have put something: `src/app.tsx:42`, `~/Desktop/Мой отчёт.pdf`. Such a file can be looked at from any
+device.
+
+**Which files these are** is known to the core alone (`crates/core/src/names.rs` reads paths out of words). The page asks
+`POST /api/chats/:id/papers` with the numbers of up to 200 events, all that are in sight at once, and marks what it is told. The
+answer is `{ papers: { [seq]: Paper[] } }` with `Paper = { said, path, name, kind, line?, size?, changed?, but? }`:
+
+- `said` is the piece of the text that names the file, letter by letter, in the text as it was written (Markdown in an answer).
+  A block of code names nothing. What is not there names nothing either, and stays a word.
+- `path` is the whole path. Every other request takes it.
+- `kind` is `"pdf"`, `"picture"`, `"markdown"`, `"code"`, `"text"`, `"table"`, `"document"`, `"slides"`, `"sound"`, `"film"`, `"page"` (HTML),
+  `"archive"`, `"folder"` or `"other"`, by the name. `look` knows it better.
+- `but` says why it cannot be opened, with a code from the table below: `gone` (an agent has made or changed it in this chat, and
+  now it is not there), `secret`, `closed` or `asks`.
+
+**What may be looked at.** A file that was named in this very chat, by an agent, by the person or in what a command has printed;
+one that lies in the folder of the project, in the working copy of the chat or in `Project.sources` (`crates/core/src/ground.rs`
+knows these folders); and one that was sent in this chat. It is decided anew for every request, on the file that was opened: no link leads out of the project, keys and
+logins are never given out (`is_secret` in `papers.rs`), nor is anything of the data of the app.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/chats/:id/papers/look?path=PATH` | `Sight` |
+| `GET /api/chats/:id/papers/page?path=PATH&page=1&width=1400&v=VERSION` | a page of a PDF or a picture, as PNG or JPEG, at least so wide if it is not smaller itself. There are five widths, up to 3000 |
+| `GET /api/chats/:id/papers/text?path=PATH` | `{ text, cut? }`: up to 1.5 MB of what is written in it, `cut` when there is more |
+| `GET /api/chats/:id/papers/file?path=PATH&save=true` | the file as it is, also in parts (`Range`). Without `save` a PNG, JPEG, GIF, WebP and SVG is shown, everything else is only handed over |
+
+`Sight` is `{ path, name, kind, size, changed, version, sizes?, picture?, but? }`. `sizes` are the pages, `[width, height][]` in points.
+`picture` is `{ width, height, plain }`, and `plain` means that a browser can show the file itself and need not have it drawn.
+`version` is another one as soon as the file is another one: the page asks again and again while a file is open, and puts the
+version into the addresses of drawings, which it may keep for an hour.
+
+A file that cannot be shown is refused with one of these codes. Where `Sight` has it as `but`, the file is there and can be saved.
+
+| Code | |
+| --- | --- |
+| `not_named` | It was not named in this chat and does not belong to its project. Whether it is there is not told |
+| `gone` | It is not there, or a link leads out of what this chat may look at |
+| `secret` | Keys and logins |
+| `closed` | macOS does not let the app into this folder |
+| `asks` | macOS asks at this moment, on the screen of the Mac. The page says so and asks again |
+| `locked`, `broken`, `too_much`, `too_long`, `not_drawn` | It needs a password; it cannot be read; it is too large; it took too long; nobody can draw such a file |
+
+**Nothing of a file runs, and nothing of it reaches the net.** Pages and pictures are drawn by a program of their own
+(`crates/draw`), one process for each drawing, which is handed the open file and has no other files, no net, 12 seconds and
+1 GB (`crates/core/src/drawer.rs`). What was drawn lies in `drawn` in the data of the app for three days, up to 200 MB. Every answer
+with something foreign in it has a `Content-Security-Policy` that allows nothing.
 
 ## A project from above
 

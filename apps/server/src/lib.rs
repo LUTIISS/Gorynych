@@ -9,6 +9,7 @@ mod library;
 pub mod news;
 mod outside;
 mod page;
+mod papers;
 mod pauses;
 pub mod push;
 mod stream;
@@ -87,9 +88,9 @@ pub struct Update {
 pub enum Wish {
     /// The window of macOS for choosing a folder.
     Folder(oneshot::Sender<Option<PathBuf>>),
-    /// Shows a folder in the Finder.
+    /// Shows a folder or a file in the Finder.
     Reveal(PathBuf),
-    /// Opens a note in the program that it belongs to.
+    /// Opens a note, or a file that a chat speaks of, in the program that it belongs to.
     Open(PathBuf),
     /// How the app is set up in macOS, after the change, if there is one.
     Facts { at_login: Option<bool>, tell: oneshot::Sender<Result<Facts>> },

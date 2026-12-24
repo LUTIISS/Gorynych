@@ -147,6 +147,13 @@
   --warning-mark-foreground: light-dark(#1d1400, #1d1400);
   --success: light-dark(#1f6839, #9bd3aa);
   --success-tint: light-dark(#dcf0e2, #1d3025);
+  /* The parts of a program, for whoever reads one. Hues without a meaning, told apart by more than light */
+  --code-word: light-dark(#8b2a68, #e59ccb);
+  --code-string: light-dark(#35641c, #a9d08c);
+  --code-number: light-dark(#934300, #f0b483);
+  --code-name: light-dark(#1b579e, #93bff5);
+  --code-type: light-dark(#0c6363, #82d0cc);
+
   /* Words that were looked for, as with a marker on paper */
   --found: light-dark(#ffe08a, #5d4914);
 
@@ -281,6 +288,8 @@
   --animate-voice: voice 1.3s ease-in-out infinite;
   --animate-fade-in: fade-in 140ms var(--ease-out);
   --animate-fade-out: fade-out 110ms ease-in forwards;
+  /* For what is only worth a sign when it takes longer than usual */
+  --animate-fade-late: fade-in 200ms var(--ease-out) 350ms backwards;
   --animate-sheet-in: sheet-in 220ms var(--ease-out);
   --animate-sheet-out: sheet-out 150ms ease-in forwards;
   --animate-pop-in: pop-in 140ms var(--ease-out);
@@ -401,6 +410,15 @@
   --color-track: var(--track);
   --color-bar: var(--bar);
 
+  --color-code-word: var(--code-word);
+  --color-code-string: var(--code-string);
+  --color-code-number: var(--code-number);
+  --color-code-name: var(--code-name);
+  --color-code-type: var(--code-type);
+
+  /* What is printed is printed on white paper, in both themes */
+  --color-paper: #ffffff;
+
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-antigravity: var(--antigravity);
@@ -431,6 +449,8 @@
   /* A long list inside a page */
   --spacing-shelf: 26rem;
   --spacing-app-top: var(--app-top);
+  /* Above a sheet that has the whole screen: a strip of what lies under it is seen, so one knows where one comes back to */
+  --spacing-sheet-top: calc(var(--safe-top) + 0.5rem);
   /* Above a dialog in the middle of the screen */
   --spacing-dialog-top: calc(var(--safe-top) + 1.5rem);
 
@@ -575,9 +595,48 @@
   aspect-ratio: var(--ratio);
 }
 
+/* A file between words: a piece of the line, as wide as its name, and it goes on in the next line like any word */
+@utility paper-name {
+  /* In whole pixels above and below, or the letters inside and those in a piece of their own stand at two heights */
+  padding: 1px 0.4em;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  transition: background-color 150ms;
+  &:hover {
+    background: color-mix(in srgb, var(--foreground) 13%, transparent);
+  }
+}
+
+/* A sign before words. It stands in a gap and not in the line, because a line may end behind everything that stands in it, and
+   the sign would stay behind alone. */
+@utility paper-sign {
+  position: relative;
+  padding-inline-start: 1.3em;
+  svg {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0.12em;
+    width: 1em;
+    height: 1em;
+    color: var(--muted-foreground);
+  }
+}
+
 @utility scroller {
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The same in both directions, for lines that are never broken */
+@utility scroller-both {
+  overflow: auto;
   overscroll-behavior: contain;
 }
 
@@ -701,7 +760,7 @@
     }
 
     /* The colour of the text: a link is told by its line */
-    a {
+    a:not(.paper-name) {
       text-decoration: underline;
       text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
       text-underline-offset: 0.18em;

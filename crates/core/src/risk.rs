@@ -112,6 +112,11 @@ pub fn is_secret(text: &str) -> bool {
     SECRETS.iter().any(|secret| text.contains(secret))
 }
 
+/// The same for a path in small letters: most disks of a Mac do not tell them from large ones.
+pub(crate) fn is_secret_place(path: &str) -> bool {
+    SECRETS.iter().any(|secret| path.contains(&secret.to_lowercase()))
+}
+
 fn is_risky(text: &str, start: &Place) -> bool {
     // What cannot be read may be anything.
     let Some(steps) = shell::read(text) else { return true };

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::Result;
+use gorynych_core::papers::opens_in_its_program;
 use gorynych_core::word;
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
@@ -285,8 +286,15 @@ fn is_ours(url: &str, origin: &str) -> bool {
 
 /// Nothing else that a page names is written to the disk.
 fn is_a_file_of_ours(url: &str, origin: &str) -> bool {
-    is_ours(url, origin)
-        && ["/api/files/", "/api/library/backup"].iter().any(|path| url[origin.len()..].starts_with(path))
+    if !is_ours(url, origin) {
+        return false;
+    }
+    let path = &url[origin.len()..];
+    // A file that a chat speaks of.
+    let is_paper = path
+        .strip_prefix("/api/chats/")
+        .is_some_and(|rest| rest.split_once('/').is_some_and(|(_, rest)| rest.starts_with("papers/file?")));
+    is_paper || ["/api/files/", "/api/library/backup"].iter().any(|start| path.starts_with(start))
 }
 
 /// A link may come from an agent. Only what a browser is for is handed on, never a file or a program.
@@ -304,16 +312,16 @@ pub fn open_in_browser(url: &str) {
     }
 }
 
-/// In the program that such files belong to. Only text gets here: a program would be started by this.
-pub fn open_note(file: &Path) {
-    if file.extension().is_some_and(|end| end == "md" || end == "txt") {
+/// In the program that such files belong to. Only what is read or looked at gets here: a program would be started by this.
+pub fn open_in_its_program(file: &Path) {
+    if opens_in_its_program(file) {
         NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy())));
     }
 }
 
 /// Selected in the folder around it. Opening it would start it, if it is an app.
-pub fn show_in_finder(folder: &Path) {
-    let url = NSURL::fileURLWithPath(&NSString::from_str(&folder.to_string_lossy()));
+pub fn show_in_finder(place: &Path) {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&place.to_string_lossy()));
     NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
 }
 
@@ -363,8 +371,14 @@ mod tests {
         }
         assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/files/1", origin));
         assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/library/backup", origin));
-        for url in ["http://127.0.0.1:8800/api/state", "http://127.0.0.1:8800/files", "https://example.com/api/files/1"]
-        {
+        assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/chats/a-1/papers/file?path=%2Fa.pdf&save=true", origin));
+        for url in [
+            "http://127.0.0.1:8800/api/state",
+            "http://127.0.0.1:8800/files",
+            "https://example.com/api/files/1",
+            "http://127.0.0.1:8800/api/chats/a-1/events?papers/file?",
+            "https://example.com/api/chats/a-1/papers/file?path=a",
+        ] {
             assert!(!is_a_file_of_ours(url, origin), "{url}");
         }
     }

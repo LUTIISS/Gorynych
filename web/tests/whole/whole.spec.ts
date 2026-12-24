@@ -1,50 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { arrived, attach, isDrawn, paper, picture } from "../e2e/file-steps.ts";
-import { openFolder, takeButton } from "../e2e/folder-steps.ts";
-import { word } from "../mock/language.ts";
-import { type Desk, expect, test } from "./desk.ts";
-
-const lane = (page: Page, name: string) => page.getByRole("article", { name: word(`Ответ: ${name}`, `Answer: ${name}`), exact: true });
-
-async function say(page: Page, words: string) {
-  await page.getByRole("textbox", { name: word("Сообщение", "Message") }).fill(words);
-  await page.getByRole("button", { name: word("Отправить", "Send"), exact: true }).click();
-}
-
-async function connect(page: Page, desk: Desk) {
-  await page.goto(desk.link());
-  await page.getByRole("button", { name: word("Подключить", "Connect") }).click();
-  await expect(page).toHaveURL(`${desk.url}/`);
-  // Without this new chats decide by themselves from the beginning.
-  const settings = { data: { mode: "ask" }, headers: { "x-gorynych": "1" } };
-  expect((await page.request.patch(`${desk.url}/api/settings`, settings)).ok()).toBe(true);
-}
-
-/** Begins a chat in the only project there is, and adds that project first if need be. `checks`: who looks at the work. */
-async function begin(page: Page, desk: Desk, members: string[], words: string, checks?: string) {
-  await page.goto(`${desk.url}/new`);
-  const choice = page.getByRole("checkbox");
-  await expect(choice.first()).toBeVisible();
-  const add = page.getByRole("button", { name: word("Добавить проект", "Add a project") });
-  if (await page.getByText(word("Чат живёт в папке проекта", "A chat lives in a project folder")).isVisible()) {
-    await add.click();
-    await openFolder(page, "Мой проект");
-    await takeButton(page).click();
-  }
-  await expect(page.getByRole("combobox", { name: word("Проект", "Project") })).toHaveText("Мой проект");
-  for (const box of await choice.all()) await box.uncheck();
-  for (const name of members) await page.getByRole("checkbox", { name }).check();
-  if (checks) {
-    await page.getByRole("button", { name: `Настроить: ${checks}` }).click();
-    await page.getByRole("combobox", { name: `Роль: ${checks}` }).click();
-    await page.getByRole("option", { name: "Проверяющий" }).click();
-    await page.getByRole("switch", { name: "Проверять остальных" }).click();
-  }
-  await page.getByRole("textbox", { name: word("С чего начать", "What to start with") }).fill(words);
-  await page.getByRole("button", { name: word("Начать чат", "Start") }).click();
-  await expect(page).toHaveURL(/\/chat\//);
-}
+import { expect, test } from "./desk.ts";
+import { begin, connect, lane, say } from "./steps.ts";
 
 test("from a link to two subscriptions that answer at once, and a crash of the Mac loses nothing", async ({
   page,

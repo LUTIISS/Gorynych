@@ -5,7 +5,8 @@ import type { Chat } from "@/api/types";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { chatAddress } from "@/lib/windows";
-import { OverviewPanel } from "@/overview/panel";
+import { useIsCrowded } from "@/papers/here";
+import { BesideChat } from "@/papers/panel";
 import { Rail, Sidebar } from "@/shell/sidebar";
 import { TabBar } from "@/shell/tab-bar";
 import { showNotice } from "@/state/notice";
@@ -21,6 +22,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const roomy = useMedia(ROOMY);
   const [path] = useLocation();
   const folded = useStore(collapsed, (value) => value);
+  const isCrowded = useIsCrowded();
   const inside = path.startsWith("/chat/") || path === "/new" || path.startsWith("/skills/");
 
   // A chat or an overview alone: no sidebar, no tabs, no way to other places.
@@ -28,24 +30,28 @@ export function Shell({ children }: { children: ReactNode }) {
     return (
       <div className="fixed inset-x-0 top-app-top isolate flex h-app ps-safe-left pe-safe-right">
         <main className="flex min-w-0 flex-1 flex-col">{children}</main>
-        <OverviewPanel />
+        <BesideChat />
       </div>
     );
   }
 
   return (
     <div className="fixed inset-x-0 top-app-top isolate flex h-app">
-      <Keyboard roomy={roomy} />
+      <Keyboard roomy={roomy && !isCrowded} />
       {wide ? (
         <div className="shrink-0 border-e bg-sidebar ps-safe-left">
-          {roomy && !folded ? <Sidebar onCollapse={toggleSidebar} /> : <FoldedSidebar onExpand={roomy ? toggleSidebar : undefined} />}
+          {roomy && !folded && !isCrowded ? (
+            <Sidebar onCollapse={toggleSidebar} />
+          ) : (
+            <FoldedSidebar onExpand={roomy && !isCrowded ? toggleSidebar : undefined} />
+          )}
         </div>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col pe-safe-right">
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
         {wide || inside ? null : <TabBar />}
       </div>
-      <OverviewPanel />
+      <BesideChat />
     </div>
   );
 }

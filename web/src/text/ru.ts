@@ -1,4 +1,4 @@
-import type { AccountStatus, Mode, Rule, Session, Skill, Task } from "@/api/types";
+import type { AccountStatus, Mode, PaperKind, Rule, Session, Skill, Task, Why } from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
@@ -1207,6 +1207,75 @@ const text = {
       originalFailed: "Оригинал здесь не открылся. Его можно сохранить.",
       failed: "Картинка не открылась",
     },
+  },
+
+  /** Files on the Mac that a chat speaks of, and how they are looked at. */
+  papers: {
+    kinds: {
+      pdf: "PDF",
+      picture: "Картинка",
+      markdown: "Текст",
+      code: "Код",
+      text: "Текст",
+      table: "Таблица",
+      document: "Документ",
+      slides: "Презентация",
+      sound: "Звук",
+      film: "Видео",
+      page: "Страница",
+      archive: "Архив",
+      folder: "Папка",
+      other: "Файл",
+    } satisfies Record<PaperKind, string>,
+    /** On a name between words, after the whole path. */
+    line: (n: number) => `строка ${n}`,
+    panel: "Открытый файл",
+    tabs: "Открытые файлы",
+    width: "Ширина файла",
+    close: "Закрыть файл",
+    closeOne: (name: string) => `Закрыть: ${name}`,
+    more: (name: string) => `Что сделать с файлом ${name}`,
+    coming: "Открываю файл",
+    /** An agent has written it anew while it was open. */
+    renewed: "Обновился только что",
+    place: (page: number, all: number) => `${page} из ${all}`,
+    page: (page: number, all: number) => `Страница ${page} из ${all}`,
+    previous: "Предыдущая страница",
+    next: "Следующая страница",
+    larger: "Крупнее",
+    smaller: "Мельче",
+    pageFailed: "Страница не нарисовалась",
+    pictureFailed: "Картинка не открылась",
+    again: "Ещё раз",
+    cut: "Это начало файла, дальше он слишком длинный. Целиком его можно сохранить.",
+    nothing: "В файле пусто",
+    share: "Поделиться",
+    /** Safari lets a page share only right after a press, and a large file takes longer than that. */
+    shareNow: "Файл готов, поделиться",
+    sharing: "Готовлю файл",
+    copyPath: "Скопировать путь",
+    inProgram: "Открыть в своей программе",
+    inFinder: "Показать в Finder",
+    failed: (problem: string) => `Не получилось. ${problem}`,
+    /** Why a file is not shown: over it, and what can be done. */
+    why: {
+      not_named: ["Отсюда этот файл не открыть", "Здесь открывается то, что назвали в чате или что лежит в проекте."],
+      gone: ["Файла нет на месте", "Его могли удалить, переименовать или перенести. Если он появится снова, откроется сам."],
+      secret: ["Ключи и пароли не показываю", "По имени или по тому, где он лежит, это похоже на ключ или вход. Такие файлы не открываются, кто бы их ни назвал."],
+      closed: [
+        "macOS не пускает в эту папку",
+        "Разреши на Mac: Системные настройки, Конфиденциальность и безопасность, Файлы и папки, Горыныч.",
+      ],
+      asks: [
+        "macOS спрашивает на Mac",
+        "На его экране вопрос, можно ли Горынычу смотреть в эту папку. Ответь там, и файл откроется здесь сам. Если вопроса нет, диск ещё просыпается или файл едет из iCloud.",
+      ],
+      locked: ["Нужен пароль", "Файл защищён паролем. На Mac он откроется в своей программе."],
+      broken: ["Файл не читается", "Он повреждён, или агент его ещё пишет. Тогда он скоро откроется сам."],
+      too_much: ["Файл слишком большой", "Здесь его не показать. Его можно сохранить или открыть на Mac."],
+      too_long: ["Mac не успел его нарисовать", "Такой файл рисуется слишком долго. Его можно сохранить или открыть на Mac."],
+      not_drawn: ["Такой файл здесь не показать", "Его можно сохранить или открыть на Mac в своей программе."],
+    } satisfies Record<Why, [title: string, text: string]>,
   },
 
   voice: {

@@ -8,6 +8,8 @@ import { useOverlay } from "@/lib/overlay";
 import { openOverviewWindow } from "@/lib/windows";
 import { arrange, useArrangement } from "@/overview/arrangement";
 import { bringBack, useIsOut } from "@/overview/own-window";
+import { fold } from "@/papers/desk";
+import { useBeside } from "@/papers/here";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { text } from "@/text";
 
@@ -19,11 +21,16 @@ export function OverviewButton({ project }: { project: Project }) {
   const { shown } = useArrangement();
   const keys = showCombo(useKeysOf()("overview"));
   const words = text.overview;
-  const isOpen = !isOut && (isSpacious ? shown : overlay.name === "overview");
+  /** The files that stand in its place right now. */
+  const files = useBeside();
+  const isOpen = !isOut && (isSpacious ? shown && !files : overlay.name === "overview");
 
   const toggle = () => {
     if (isOut) openOverviewWindow(project.id);
-    else if (isSpacious) arrange({ shown: !shown });
+    else if (isSpacious && files) {
+      fold(files.chatId);
+      if (!shown) arrange({ shown: true });
+    } else if (isSpacious) arrange({ shown: !shown });
     else if (isOpen) overlay.close();
     else overlay.open("overview");
   };

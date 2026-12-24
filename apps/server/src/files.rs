@@ -76,6 +76,11 @@ async fn show(State(server): Shared, Path(id): Path<String>, Query(how): Query<H
     Ok(answer)
 }
 
+/// To be shown, and saved under this name if somebody wants it.
+pub fn shown(name: &str) -> anyhow::Result<HeaderValue> {
+    named("inline", name)
+}
+
 /// To be saved under this name.
 pub fn attached(name: &str) -> anyhow::Result<HeaderValue> {
     named("attachment", name)

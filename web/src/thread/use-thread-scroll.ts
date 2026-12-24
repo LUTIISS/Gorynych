@@ -72,6 +72,8 @@ export function useThreadScroll(options: Options): ThreadScroll {
     let lastEnd = 0;
     let hands = Number.NEGATIVE_INFINITY;
     let anchors: Anchor[] = [];
+    /** The name of a file that was pressed. It opens beside the chat, and there is less room for the words then. */
+    let pressed: { name: Element; top: number } | undefined;
 
     /** The largest possible position. */
     const end = () => box.scrollHeight - box.clientHeight;
@@ -137,10 +139,25 @@ export function useThreadScroll(options: Options): ThreadScroll {
       look();
     };
 
+    /** The words that somebody has just pressed stay under their hand, however the others around them are laid out now. */
+    const holdPressed = (): boolean => {
+      if (!pressed?.name.isConnected || performance.now() - hands > BY_HAND) return false;
+      const place = () => pressed!.name.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      if (following.current) {
+        box.scrollTop = box.scrollHeight;
+        if (place() >= 0) return true;
+        following.current = false;
+      }
+      box.scrollTop += place() - pressed.top;
+      return true;
+    };
+
     // Runs after the layout and before the paint, so the correction is never seen.
     const onResize = () => {
-      if (following.current) box.scrollTop = box.scrollHeight;
-      else hold();
+      if (!holdPressed()) {
+        if (following.current) box.scrollTop = box.scrollHeight;
+        else hold();
+      }
       if (left() <= 1) following.current = now.current.complete;
       look();
     };
@@ -148,7 +165,11 @@ export function useThreadScroll(options: Options): ThreadScroll {
 
     // Opening the details of something at the end must not push it out of sight.
     const onClick = ({ target }: MouseEvent) => {
-      if (target instanceof Element && target.closest("[aria-expanded]")) following.current = false;
+      if (!(target instanceof Element)) return;
+      if (target.closest("[aria-expanded]")) following.current = false;
+      const name = target.closest(".paper-name");
+      pressed = name ? { name, top: name.getBoundingClientRect().top - box.getBoundingClientRect().top } : undefined;
+      if (name) onHands();
     };
 
     const observer = new ResizeObserver(onResize);

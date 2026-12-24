@@ -742,6 +742,108 @@ async fn a_picture_goes_in_with_a_message_and_comes_back_as_nothing_but_a_pictur
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_file_that_an_agent_names_is_shown_and_nothing_of_it_runs() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let folder = desk.dir.path().canonicalize().unwrap().join("Проект");
+    let put = |name: &str, bytes: &[u8]| std::fs::write(folder.join(name), bytes).unwrap();
+    put("Отчёт.pdf", include_bytes!("../../../crates/draw/fixtures/deck.pdf"));
+    put("страница.html", b"<script>alert(1)</script>");
+    put("значок.svg", b"<svg width=\"2\" height=\"1\" onload=\"alert(1)\"/>");
+    let whole = |name: &str| folder.join(name).to_str().unwrap().to_owned();
+    let words = format!("Файл: {}", whole("Отчёт.pdf"));
+    let new =
+        json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "text": words });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
+    let at = |what: &str, path: &str| {
+        let path: String = path.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        format!("/api/chats/{chat}/papers/{what}path={path}")
+    };
+
+    let events = desk.get(&cookie, &format!("/api/chats/{chat}/events")).await.body;
+    let seq = events["events"][0]["seq"].clone();
+    let named = desk.post(&cookie, &format!("/api/chats/{chat}/papers"), json!({ "seqs": [seq] })).await.body;
+    let paper = &named["papers"][seq.to_string()][0];
+    assert_eq!((&paper["name"], &paper["kind"], &paper["said"]), (&json!("Отчёт.pdf"), &json!("pdf"), &paper["path"]));
+    let deck = paper["path"].as_str().unwrap();
+    // Only macOS draws.
+    if cfg!(target_os = "macos") {
+        let sight = desk.get(&cookie, &at("look?", deck)).await.body;
+        assert_eq!(sight["sizes"], json!([[960.0, 540.0], [960.0, 540.0], [540.0, 960.0]]));
+        let page = desk.get(&cookie, &at("page?page=2&width=400&", deck)).await;
+        assert_eq!((page.status, &page.headers["content-type"]), (StatusCode::OK, &"image/png".parse().unwrap()));
+        assert_eq!(page.headers["cache-control"], "private, max-age=3600");
+    }
+
+    let locked = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
+    // A foreign page would run as one of ours. It is only handed over, and so is a drawing for whoever wants to keep it.
+    for (what, name, kind, way) in [
+        ("file?", "страница.html", "application/octet-stream", "attachment;"),
+        ("file?", "значок.svg", "image/svg+xml", "inline;"),
+        ("file?save=true&", "значок.svg", "application/octet-stream", "attachment;"),
+    ] {
+        let said = desk.get(&cookie, &at(what, &whole(name))).await;
+        assert_eq!((said.status, said.headers["content-type"].to_str().unwrap()), (StatusCode::OK, kind), "{name}");
+        assert!(said.headers["content-disposition"].to_str().unwrap().starts_with(way), "{name}");
+        assert_eq!(said.headers["content-security-policy"], locked);
+        assert_eq!(said.headers["x-content-type-options"], "nosniff");
+    }
+    assert_eq!(
+        desk.get(&cookie, &at("text?", &whole("страница.html"))).await.body["text"],
+        "<script>alert(1)</script>"
+    );
+
+    let part =
+        Request::get(at("file?", deck)).header("host", HOST).header("cookie", &cookie).header("range", "bytes=0-7");
+    let part = desk.send(part.body(Body::empty()).unwrap()).await;
+    assert_eq!((part.status, &part.body), (StatusCode::PARTIAL_CONTENT, &json!("%PDF-1.3")));
+    let size = std::fs::metadata(deck).unwrap().len();
+    assert_eq!(part.headers["content-range"], format!("bytes 0-7/{size}"));
+
+    // Every refusal says why, and the page has a sign for each.
+    for (path, code) in [("/etc/hosts", "not_named"), (&whole("нет.pdf"), "gone"), (&whole(".env"), "secret")] {
+        let said = desk.get(&cookie, &at("look?", path)).await;
+        assert_eq!((said.status, said.body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(code)), "{path}");
+        assert!(said.body["problem"].as_str().unwrap().len() > 20);
+    }
+    for path in [at("look?", deck), at("page?", deck), at("text?", deck), at("file?", deck)] {
+        assert_eq!(desk.get("", &path).await.status, StatusCode::UNAUTHORIZED, "a stranger");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn only_on_the_mac_itself_a_file_opens_in_its_program() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let folder = desk.dir.path().canonicalize().unwrap().join("Проект");
+    for name in ["a.pdf", "b.sh"] {
+        std::fs::write(folder.join(name), "x").unwrap();
+    }
+    std::os::unix::fs::symlink(folder.join("b.sh"), folder.join("c.pdf")).unwrap();
+    let new = json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }] });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/chats/{chat}/papers/open");
+    let shown = desk.app();
+    let asks = |name: &str, show: bool| json!({ "path": folder.join(name), "show": show });
+    assert!(
+        desk.post(&cookie, &path, asks("a.pdf", false)).await.body["problem"].is_string(),
+        "a phone shows nothing there"
+    );
+    let window = desk.window();
+    for (name, show, status) in [
+        ("a.pdf", false, StatusCode::OK),
+        ("b.sh", true, StatusCode::OK),
+        ("b.sh", false, StatusCode::UNPROCESSABLE_ENTITY),
+        // It is called like a document and leads to a script.
+        ("c.pdf", false, StatusCode::UNPROCESSABLE_ENTITY),
+        ("d.pdf", true, StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        assert_eq!(window("POST", &path, asks(name, show)).await.status, status, "{name} {show}");
+    }
+    assert_eq!(*shown.lock().unwrap(), [folder.join("a.pdf"), folder.join("b.sh")]);
+}
+
+#[test(flavor = "multi_thread")]
 async fn from_outside_a_link_is_not_enough() {
     let desk = Desk::new().await;
     let said = desk.outside("", "/api/pair", json!({ "code": desk.code(), "name": "iPhone" })).await;

@@ -64,13 +64,15 @@ pub fn find(name: &str) -> Option<PathBuf> {
 }
 
 /// What travels inside the app: a program in `Helpers`, a file in `Resources`. Without the app, like in a build for work
-/// on it, a program of this Mac.
+/// on it, what was built together with the service lies beside it, and everything else is a program of this Mac.
 pub fn helper(name: &str) -> Option<PathBuf> {
     if std::env::var_os(STAND_INS).is_some() {
         return find(name);
     }
-    let contents = std::env::current_exe().ok()?.canonicalize().ok()?.parent()?.parent()?.to_owned();
-    let inside = ["Helpers", "Resources"].map(|folder| contents.join(folder).join(name));
+    let program = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let (beside, contents) = (program.parent()?, program.parent()?.parent()?);
+    let inside =
+        [contents.join("Helpers"), contents.join("Resources"), beside.to_owned()].map(|folder| folder.join(name));
     inside.into_iter().find(|path| path.is_file()).or_else(|| find(name))
 }
 

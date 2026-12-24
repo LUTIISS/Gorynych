@@ -9,6 +9,8 @@ export const BUILT = "GORYNYCH_BUILT";
 export interface Built {
   gorynych: string;
   standIn: string;
+  /** Draws the files of a chat. Here it is the real one. */
+  draw: string;
   /** Of the pretended address outside. */
   certificate: string;
   key: string;
@@ -27,7 +29,7 @@ function makeCertificate() {
 
 /** Runs once before all tests. */
 export default function build() {
-  const said = execFileSync("cargo", ["build", "-p", "gorynych", "-p", "gorynych-stand-in", "--message-format=json"], {
+  const said = execFileSync("cargo", ["build", "-p", "gorynych", "-p", "gorynych-draw", "-p", "gorynych-stand-in", "--message-format=json"], {
     cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     encoding: "utf8",
     maxBuffer: 1 << 28,
@@ -39,6 +41,7 @@ export default function build() {
     const { executable, target } = JSON.parse(line) as { executable?: string; target?: { name: string } };
     if (executable && target) programs.set(target.name, executable);
   }
-  const built = { gorynych: programs.get("gorynych")!, standIn: programs.get("stand-in")!, ...makeCertificate() };
+  const [gorynych, standIn, draw] = ["gorynych", "stand-in", "gorynych-draw"].map((name) => programs.get(name)!);
+  const built = { gorynych: gorynych!, standIn: standIn!, draw: draw!, ...makeCertificate() };
   process.env[BUILT] = JSON.stringify(built satisfies Built);
 }

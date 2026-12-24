@@ -9,26 +9,29 @@ use std::sync::OnceLock;
 /// With the number of the process whose tests run from it.
 const FOLDER: &str = "gorynych-tests-";
 
-/// Builds the stand-in once and gives it the names of the real programs.
+/// Builds the stand-in once and gives it the names of the real programs. What draws foreign files is the real one: it reads
+/// nothing but what it is handed.
 pub fn install() -> &'static PathBuf {
     static PROGRAMS: OnceLock<PathBuf> = OnceLock::new();
     PROGRAMS.get_or_init(|| {
         let build = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .args(["build", "-q", "-p", "gorynych-stand-in", "--message-format=json"])
+            .args(["build", "-q", "-p", "gorynych-stand-in", "-p", "gorynych-draw", "--message-format=json"])
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .output()
             .unwrap();
         assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
         let said = String::from_utf8_lossy(&build.stdout).into_owned();
         let built = said.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok());
-        let built = built.filter_map(|line| line["executable"].as_str().map(PathBuf::from)).next_back().unwrap();
+        let built: Vec<PathBuf> = built.filter_map(|line| line["executable"].as_str().map(PathBuf::from)).collect();
+        let named = |name: &str| built.iter().find(|path| path.ends_with(name)).unwrap();
         sweep(&std::env::temp_dir());
         let dir = std::env::temp_dir().join(format!("{FOLDER}{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh"] {
+        let played = ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh"].map(|name| (name, "stand-in"));
+        for (name, from) in played.into_iter().chain([("gorynych-draw", "gorynych-draw")]) {
             let to = dir.join(name);
             let _ = std::fs::remove_file(&to);
-            std::fs::copy(&built, to).unwrap();
+            std::fs::copy(named(from), to).unwrap();
         }
         // Nobody looks into it: the stand-in tells speech from silence by itself.
         std::fs::write(dir.join("ggml-silero-v5.1.2.bin"), "").unwrap();

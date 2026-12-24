@@ -16,6 +16,7 @@ use gorynych_core::model::{
     Answers, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, Project, Repeat, Role, Rule, Spent,
 };
 use gorynych_core::notes::NoteRow;
+use gorynych_core::papers::Why;
 use gorynych_core::provider::Provider;
 use gorynych_core::sessions::{OpenSession, Sessions};
 use gorynych_core::skills::Skill;
@@ -32,6 +33,7 @@ use crate::files;
 use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
 use crate::library;
+use crate::papers;
 use crate::pauses::Pauses;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
@@ -54,6 +56,10 @@ impl IntoResponse for Refused {
         }
         if self.0.is::<BadKey>() {
             return refuse(StatusCode::UNPROCESSABLE_ENTITY, "bad_key", &problem);
+        }
+        // Of a file that is not shown the page tells why, each reason with a way out of its own.
+        if let Some(why) = self.0.downcast_ref::<Why>() {
+            return refuse(StatusCode::UNPROCESSABLE_ENTITY, &why.code(), &problem);
         }
         refuse(StatusCode::UNPROCESSABLE_ENTITY, "refused", &problem)
     }
@@ -133,6 +139,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/outside/pauses", get(pauses))
         .merge(files::routes())
         .merge(library::routes())
+        .merge(papers::routes())
 }
 
 type Answer<T> = Result<Json<T>, Refused>;
@@ -654,7 +661,7 @@ async fn find_folders(Query(search): Query<Search>) -> Answer<FolderList> {
 }
 
 /// The app, if the request comes from one of its own windows.
-fn app<'a>(server: &'a Server, visitor: &Visitor) -> anyhow::Result<&'a App> {
+pub fn app<'a>(server: &'a Server, visitor: &Visitor) -> anyhow::Result<&'a App> {
     server.app.get().filter(|_| visitor.is_the_window()).context(word!(
         "Это можно только в окне приложения на самом Mac",
         "This can only be done in the window of the app on the Mac itself"

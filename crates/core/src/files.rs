@@ -49,7 +49,7 @@ const KINDS: [(&str, &str); 4] =
     [("image/png", "png"), ("image/jpeg", "jpg"), ("image/gif", "gif"), ("image/webp", "webp")];
 
 /// By the first bytes: a name can say anything.
-fn media(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn media(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
@@ -57,6 +57,13 @@ fn media(bytes: &[u8]) -> Option<&'static str> {
         [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
         _ => None,
     }
+}
+
+/// In which chat this file in the data of the app was sent.
+pub(crate) fn chat_of(data: &Path, file: &Path) -> Option<String> {
+    let shelf = Shelf(data.join("files"));
+    let id = file.strip_prefix(&shelf.0).ok()?.components().next()?;
+    shelf.about(id.as_os_str().to_str()?).ok()?.chat
 }
 
 /// Safe as the name of a file and between the words for an agent.

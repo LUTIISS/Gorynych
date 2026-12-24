@@ -27,6 +27,8 @@ import type {
   OldVersion,
   OpenedSkill,
   Outside,
+  Paper,
+  PaperText,
   Pauses,
   Project,
   Provider,
@@ -34,6 +36,7 @@ import type {
   Role,
   Sessions,
   Settings,
+  Sight,
   Skill,
   SkillPage,
   Spent,
@@ -365,6 +368,35 @@ export const dropFile = (fileId: string) => request("DELETE", `/api/files/${id(f
 
 /** `small`: a picture as it is shown in a chat. Otherwise the file as it came. */
 export const fileAddress = (fileId: string, small = false) => `/api/files/${id(fileId)}${small ? "?small=true" : ""}`;
+
+// Files that a chat speaks of
+
+const papers = (chatId: string, what = "") => `/api/chats/${id(chatId)}/papers${what}`;
+
+/** Which files are named in these events. It changes nothing: there are only too many of them for an address. */
+export const readPapers = (chatId: string, seqs: number[]) =>
+  request<{ papers: Record<string, Paper[]> }>("POST", papers(chatId), { body: { seqs } });
+
+export const lookAtPaper = (chatId: string, path: string, signal?: AbortSignal) =>
+  request<Sight>("GET", papers(chatId, `/look?path=${id(path)}`), { signal });
+
+export const readPaperText = (chatId: string, path: string, signal?: AbortSignal) =>
+  request<PaperText>("GET", papers(chatId, `/text?path=${id(path)}`), { signal });
+
+/** A page, or a whole picture, drawn by the Mac. `version` makes another address of another file. */
+export const pageAddress = (chatId: string, path: string, version: string, width: number, page = 1) =>
+  papers(chatId, `/page?${new URLSearchParams({ path, page: `${page}`, width: `${width}`, v: version })}`);
+
+/** The file as it is. */
+export const paperAddress = (chatId: string, path: string, version: string) =>
+  papers(chatId, `/file?${new URLSearchParams({ path, v: version })}`);
+
+/** The same, to be saved. */
+export const savedPaperAddress = (chatId: string, path: string) => papers(chatId, `/file?path=${id(path)}&save=true`);
+
+/** In the program that it belongs to, or selected in the Finder. Only from a window of the app. */
+export const openPaperOnMac = (chatId: string, path: string, show: boolean) =>
+  request("POST", papers(chatId, "/open"), { body: { path, show } });
 
 export const readDevices = () => request<Device[]>("GET", "/api/devices");
 

@@ -41,17 +41,17 @@
 		<true/>
 	</dict>
 	<!-- macOS holds the app responsible for every command of an agent, and shows these words when it asks the person.
-	     Without them it does not ask: it ends the command. -->
+	     Without them it does not ask: it ends the command. The folders are also asked for when a file from there opens in a chat. -->
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>Проект, с которым работают агенты, лежит на рабочем столе.</string>
+	<string>На рабочем столе лежит проект, с которым работают агенты, или файл, о котором они пишут в чате.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Проект, с которым работают агенты, лежит в «Документах».</string>
+	<string>В «Документах» лежит проект, с которым работают агенты, или файл, о котором они пишут в чате.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Сюда сохраняются файлы из чатов, и агенту может понадобиться файл отсюда.</string>
+	<string>Сюда сохраняются файлы из чатов. Файл отсюда может понадобиться агенту или открыться прямо в чате.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Проект, с которым работают агенты, лежит на внешнем диске.</string>
+	<string>На внешнем диске лежит проект, с которым работают агенты, или файл, о котором они пишут в чате.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Проект, с которым работают агенты, лежит на сетевом диске.</string>
+	<string>На сетевом диске лежит проект, с которым работают агенты, или файл, о котором они пишут в чате.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Команда агента обращается к устройству в твоей сети.</string>
 	<key>NSAppleEventsUsageDescription</key>

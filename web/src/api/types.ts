@@ -131,6 +131,79 @@ export interface Extent {
   height: number;
 }
 
+// Files that a chat speaks of, see docs/api.md
+
+export type PaperKind =
+  | "pdf"
+  | "picture"
+  | "markdown"
+  | "code"
+  | "text"
+  | "table"
+  | "document"
+  | "slides"
+  | "sound"
+  | "film"
+  /** In HTML. */
+  | "page"
+  | "archive"
+  | "folder"
+  | "other";
+
+/** Why a file is not shown. */
+export type Why =
+  | "not_named"
+  | "gone"
+  | "secret"
+  /** macOS does not let the app in there. */
+  | "closed"
+  /** macOS asks about it at this moment, on the screen of the Mac. */
+  | "asks"
+  | "locked"
+  | "broken"
+  | "too_much"
+  | "too_long"
+  | "not_drawn";
+
+/** A file on the Mac, as it is named in the words of a chat. */
+export interface Paper {
+  /** Letter by letter as it stands there. */
+  said: string;
+  /** The whole of it. Every request for the file takes this. */
+  path: string;
+  name: string;
+  kind: PaperKind;
+  line?: number;
+  size?: number;
+  changed?: string;
+  but?: Why;
+}
+
+/** What has to be known of a file before it is shown. */
+export interface Sight {
+  path: string;
+  name: string;
+  /** By what is in it, and not only by its name. */
+  kind: PaperKind;
+  size: number;
+  changed: string;
+  /** Another one as soon as the file is another one. */
+  version: string;
+  /** Of every page, in points. */
+  sizes?: [width: number, height: number][];
+  /** `plain`: this browser can show the file itself. */
+  picture?: Extent & { plain: boolean };
+  /** It is there and may be opened, and still cannot be shown. */
+  but?: Why;
+}
+
+/** What is written in a file. */
+export interface PaperText {
+  text: string;
+  /** There is more of it than this. */
+  cut?: boolean;
+}
+
 export type EventBody =
   /** `repeated`: said by the clock, not by the person. */
   | { kind: "user"; text: string; to: string[]; files?: Attachment[]; repeated?: boolean }

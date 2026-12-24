@@ -9,6 +9,7 @@ import { aboveScenes } from "./shots-above.ts";
 import { fileScenes } from "./shots-files.ts";
 import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
 import { libraryScenes } from "./shots-library.ts";
+import { paperScenes } from "./shots-papers.ts";
 import { sessionScenes } from "./shots-sessions.ts";
 import { togetherScenes } from "./shots-together.ts";
 
@@ -297,6 +298,7 @@ const scenes: Scene[] = [
   ...togetherScenes,
   ...aboveScenes,
   ...fileScenes,
+  ...paperScenes,
   ...sessionScenes,
   ...libraryScenes,
   { name: "devices", path: "/devices" },

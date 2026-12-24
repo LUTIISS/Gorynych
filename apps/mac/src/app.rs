@@ -29,7 +29,7 @@ use crate::keep::{Keep, Kept};
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
 use crate::notices::{self, Notices, Reply};
 use crate::sheet::{
-    Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_note, show_in_finder, without_place,
+    Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_in_its_program, show_in_finder, without_place,
 };
 use crate::update::{self, Ready, Refused, Updates};
 use crate::{alert, login, panel};
@@ -427,8 +427,8 @@ impl Desk {
             Asked::Folder(chosen) => panel::choose_folder(self.in_front().native(), move |path| {
                 let _ = chosen.send(path);
             }),
-            Asked::Reveal(folder) => show_in_finder(&folder),
-            Asked::Open(note) => open_note(&note),
+            Asked::Reveal(place) => show_in_finder(&place),
+            Asked::Open(file) => open_in_its_program(&file),
             Asked::Facts { at_login, tell } => {
                 if let Some(Err(problem)) = at_login.map(login::set) {
                     let _ = tell.send(Err(anyhow::anyhow!(problem)));

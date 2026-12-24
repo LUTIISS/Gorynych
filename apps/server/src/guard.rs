@@ -165,7 +165,10 @@ pub async fn from_our_page(
         ("cross-origin-opener-policy", "same-origin"),
         ("cross-origin-resource-policy", "same-origin"),
     ] {
-        headers.insert(name, HeaderValue::from_static(value));
+        // What is foreign brings a stricter one of its own (papers.rs).
+        if name != "content-security-policy" || !headers.contains_key(name) {
+            headers.insert(name, HeaderValue::from_static(value));
+        }
     }
     response
 }

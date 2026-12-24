@@ -809,6 +809,36 @@ impl Store {
         )
     }
 
+    /// These events of a chat, as far as they are there.
+    pub fn these(&self, chat: &str, seqs: &[i64]) -> Result<Vec<ChatEvent>> {
+        let sql = format!("{EVENT} WHERE seq = ? AND chat = ?");
+        let mut found = Vec::new();
+        for seq in seqs {
+            found.extend(self.all(&sql, params![seq, chat], event)?);
+        }
+        Ok(found)
+    }
+
+    /// Events of a chat that have these letters in them, the newest first.
+    pub fn with_words(&self, chat: &str, words: &str) -> Result<Vec<ChatEvent>> {
+        // As they are written in the table.
+        let words = serde_json::to_string(words)?;
+        let sql = format!("{EVENT} WHERE chat = ? AND instr(body, ?) > 0 ORDER BY seq DESC LIMIT 1000");
+        self.all(&sql, [chat, words.trim_matches('"')], event)
+    }
+
+    /// Actions with one of these names in a chat, after an event.
+    pub fn edits(&self, chat: &str, after: i64, names: &[&str; 4]) -> Result<Vec<ChatEvent>> {
+        // The name stands at the beginning. What a command has printed can be long, and there may be thousands of them.
+        let sql = format!(
+            "{EVENT} WHERE chat = ?1 AND seq > ?2 AND kind = 'tool' AND (instr(substr(body, 1, 400), ?3) > 0
+            OR instr(substr(body, 1, 400), ?4) > 0 OR instr(substr(body, 1, 400), ?5) > 0
+            OR instr(substr(body, 1, 400), ?6) > 0) ORDER BY seq"
+        );
+        let [first, second, third, fourth] = names.map(|name| format!("\"name\":\"{name}\""));
+        self.all(&sql, params![chat, after, first, second, third, fourth], event)
+    }
+
     /// Messages that a member has not been given yet, oldest first.
     pub fn queue(&self, member: &MemberRow) -> Result<Vec<ChatEvent>> {
         let sql = format!(

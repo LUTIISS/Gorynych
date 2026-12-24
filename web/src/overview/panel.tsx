@@ -1,16 +1,16 @@
 import { AppWindow, ChevronLeft, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { useRoute } from "wouter";
 import type { Project } from "@/api/types";
 import { Broken } from "@/components/broken";
+import { Side } from "@/components/side";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tooltip";
 import { SPACIOUS, TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { openOverviewWindow } from "@/lib/windows";
-import { arrange, clampWidth, NARROWEST, useArrangement, WIDEST } from "@/overview/arrangement";
+import { arrange, NARROWEST, useArrangement, WIDEST } from "@/overview/arrangement";
 import type { Say } from "@/overview/context";
 import { OverviewHead } from "@/overview/head";
 import { Overview } from "@/overview/overview";
@@ -39,11 +39,18 @@ export function OverviewPanel() {
   const project = useProjectOfChat();
   const isSpacious = useMedia(SPACIOUS);
   const isOut = useIsOut(project?.id);
-  const { shown } = useArrangement();
+  const { shown, width } = useArrangement();
   const say = useSayInChat();
   if (!project || !isSpacious || !shown || isOut) return null;
   return (
-    <Resizable>
+    <Side
+      label={text.overview.title}
+      widthLabel={text.overview.width}
+      width={width}
+      least={NARROWEST}
+      most={WIDEST}
+      onWidth={(width) => arrange({ width })}
+    >
       <Broken key={project.id}>
         <OverviewHead project={project} title={<h2 className={titleStyle}>{text.overview.title}</h2>}>
           <ToWindow project={project} />
@@ -61,7 +68,7 @@ export function OverviewPanel() {
         </OverviewHead>
         <Body project={project} say={say} />
       </Broken>
-    </Resizable>
+    </Side>
   );
 }
 
@@ -88,62 +95,6 @@ function ToWindow({ project }: { project: Project }) {
         <AppWindow />
       </Button>
     </Tip>
-  );
-}
-
-const STEP = 16;
-
-/** Its left edge can be pulled, and the arrows do the same. The Mac hears of a width only when the hand lets go. */
-function Resizable({ children }: { children: ReactNode }) {
-  const { width: kept } = useArrangement();
-  const [pulled, setPulled] = useState<number>();
-  const from = useRef({ x: 0, width: 0 });
-  const width = pulled ?? kept;
-
-  const begin = (event: PointerEvent<HTMLDivElement>) => {
-    event.currentTarget.setPointerCapture(event.pointerId);
-    from.current = { x: event.clientX, width };
-    setPulled(width);
-  };
-  const pull = (event: PointerEvent) => {
-    if (pulled !== undefined) setPulled(clampWidth(from.current.width + from.current.x - event.clientX));
-  };
-  const end = () => {
-    if (pulled !== undefined && pulled !== kept) arrange({ width: pulled });
-    setPulled(undefined);
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    const by = event.key === "ArrowLeft" ? STEP : event.key === "ArrowRight" ? -STEP : 0;
-    if (by === 0) return;
-    event.preventDefault();
-    arrange({ width: clampWidth(kept + by) });
-  };
-
-  return (
-    <aside
-      aria-label={text.overview.title}
-      style={{ width }}
-      className="relative flex shrink-0 flex-col border-s bg-sidebar"
-    >
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label={text.overview.width}
-        aria-valuemin={NARROWEST}
-        aria-valuemax={WIDEST}
-        aria-valuenow={width}
-        tabIndex={0}
-        onPointerDown={begin}
-        onPointerMove={pull}
-        onPointerUp={end}
-        onPointerCancel={() => setPulled(undefined)}
-        onKeyDown={onKeyDown}
-        className="group/edge absolute inset-y-0 -start-1.5 z-10 w-3 cursor-col-resize touch-none outline-none"
-      >
-        <span className="absolute inset-y-0 start-1/2 w-0.5 -translate-x-1/2 bg-ring opacity-0 transition-opacity duration-150 group-hover/edge:opacity-60 group-focus-visible/edge:opacity-100 group-active/edge:opacity-100" />
-      </div>
-      {children}
-    </aside>
   );
 }
 

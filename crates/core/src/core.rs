@@ -21,6 +21,7 @@ use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
 use crate::model::*;
 use crate::notes;
+use crate::papers;
 use crate::program;
 use crate::provider::Provider;
 use crate::roles;
@@ -135,6 +136,7 @@ pub struct Core {
     /// Held while somebody works with the skills.
     pub(crate) shelves: Mutex<Option<Archive>>,
     shelf: Mutex<notes::Shelf>,
+    desk: papers::Desk,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
     home: PathBuf,
@@ -209,6 +211,7 @@ impl Core {
         let store = Store::open(&file)?;
         language::speak(language::chosen(store.settings()?.get(language::SETTING)));
         let accounts = Accounts::new(data.join("accounts"), paths.home.clone());
+        let desk = papers::Desk::new(&data);
         let known = accounts.list().into_iter().map(|account| (account.clone(), unknown(&account))).collect();
         let inner = Inner {
             store,
@@ -242,6 +245,7 @@ impl Core {
             renamed: tokio::sync::Notify::new(),
             shelves: Mutex::default(),
             shelf: Mutex::default(),
+            desk,
             making: Mutex::default(),
             home: paths.home.clone(),
             suggests: AtomicBool::new(false),
@@ -312,6 +316,11 @@ impl Core {
 
     pub(crate) fn shelf(&self) -> MutexGuard<'_, notes::Shelf> {
         self.shelf.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The files that chats speak of.
+    pub(crate) fn desk(&self) -> &papers::Desk {
+        &self.desk
     }
 
     pub(crate) fn making(&self) -> MutexGuard<'_, HashSet<String>> {
@@ -1469,6 +1478,7 @@ impl Inner {
             self.awake.set(&member.id, false);
         }
         self.store.erase_chat(id)?;
+        core.desk.forget(id);
         core.send(Push::ChatGone { id: id.to_owned() });
         Ok(())
     }

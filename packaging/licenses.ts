@@ -20,7 +20,7 @@ interface Crates {
   resolve: { nodes: { id: string; deps: { pkg: string; dep_kinds: { kind: string | null }[] }[] }[] };
 }
 
-/** Everything that the app is linked with, without what is only needed to build or to test it. */
+/** Everything that the app and its helper are linked with, without what is only needed to build or to test them. */
 function crates(): Part[] {
   const known: Crates = ask("cargo metadata --format-version 1 --locked --filter-platform aarch64-apple-darwin");
   const packages = new Map(known.packages.map((one) => [one.id, one]));
@@ -31,7 +31,7 @@ function crates(): Part[] {
     seen.add(id);
     for (const { pkg, dep_kinds } of nodes.get(id)?.deps ?? []) if (dep_kinds.some(({ kind }) => kind === null)) walk(pkg);
   };
-  walk(known.packages.find(({ name }) => name === "gorynych-mac")!.id);
+  for (const program of ["gorynych-mac", "gorynych-draw"]) walk(known.packages.find(({ name }) => name === program)!.id);
   return [...seen]
     .map((id) => packages.get(id)!)
     .filter(({ source }) => source !== null)

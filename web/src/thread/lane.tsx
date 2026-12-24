@@ -4,6 +4,8 @@ import type { Member } from "@/api/types";
 import { Pill } from "@/components/ui/pill";
 import { cn } from "@/lib/cn";
 import { moment } from "@/lib/time";
+import { useNamed } from "@/papers/named";
+import { NamedPapers } from "@/papers/paper-name";
 import { useData } from "@/state/data";
 import { Actions, whatOf } from "@/thread/actions";
 import { AskCard } from "@/thread/ask-card";
@@ -132,7 +134,7 @@ function Item({ item }: { item: LaneItem }) {
 function contentOf(item: LaneItem) {
   switch (item.type) {
     case "answer":
-      return <Markdown source={item.event.body.text} />;
+      return <Answer chatId={item.event.chatId} seq={item.event.seq} source={item.event.body.text} />;
     case "actions":
       return <Actions {...item} />;
     case "ask":
@@ -142,6 +144,18 @@ function contentOf(item: LaneItem) {
     case "turn":
       return <TurnEnd {...item.event.body} />;
   }
+}
+
+/** What was said, with the files in it that can be opened. */
+function Answer({ chatId, seq, source }: { chatId: string; seq: number; source: string }) {
+  const { place, papers } = useNamed(chatId, seq, source);
+  return (
+    <div ref={place}>
+      <NamedPapers chatId={chatId} papers={papers}>
+        <Markdown source={source} papers={papers} />
+      </NamedPapers>
+    </div>
+  );
 }
 
 /** A turn that ended well needs no words. */

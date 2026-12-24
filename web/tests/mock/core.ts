@@ -37,6 +37,7 @@ import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { action, type Language, speak, spoken, translated, word } from "./language.ts";
+import { Papers } from "./papers.ts";
 import { Refusal } from "./refusal.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
@@ -139,6 +140,8 @@ export class MockCore {
   skills: Skill[] = someSkills();
   /** Pictures and other files beside messages. */
   readonly shelf = new Shelf();
+  /** Files on this Mac that chats speak of. None until a test puts some there. */
+  readonly papers = new Papers(this);
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
   /** Conversations that were begun without Gorynych. None until a test has some. */
@@ -571,6 +574,13 @@ export class MockCore {
       if (isFile && !changes) {
         const { bytes, headers } = this.shelf.show(fileId, url.searchParams.get("small") === "true");
         return void response.writeHead(200, { ...headers, ...SAFETY }).end(bytes);
+      }
+      const [, , ofChats, chatId = "", papers, what = ""] = path.split("/");
+      if (ofChats === "chats" && papers === "papers") {
+        const answer = this.papers.answer(method, decodeURIComponent(chatId), what, url.searchParams, body);
+        if (!("bytes" in answer)) return json(response, answer);
+        const { bytes, headers } = answer as { bytes: Buffer; headers: Record<string, string> };
+        return void response.writeHead(200, { ...SAFETY, ...headers }).end(bytes);
       }
       if (path === "/api/library/backup") {
         const name = `attachment; filename*=UTF-8''${encodeURIComponent(word("Скиллы 2026-12-24.zip", "Skills 2026-12-24.zip"))}`;

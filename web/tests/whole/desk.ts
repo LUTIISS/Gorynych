@@ -32,6 +32,7 @@ export class Desk {
     writeFileSync(join(skill, "SKILL.md"), "---\nname: walk\ndescription: Пройти по всем экранам\n---\nОткрой каждый.\n");
     mkdirSync(place("programs"));
     for (const name of ["claude", "codex", "agy"]) copyFileSync(this.#built.standIn, place("programs", name));
+    copyFileSync(this.#built.draw, place("programs", "gorynych-draw"));
     const tunnel = fileURLToPath(new URL("tunnel.mjs", import.meta.url));
     writeFileSync(place("programs", "gorynych-tunnel"), `#!/bin/sh\nexec "${process.execPath}" "${tunnel}" "$@"\n`);
     chmodSync(place("programs", "gorynych-tunnel"), 0o755);
@@ -75,6 +76,14 @@ export class Desk {
 
   link(): string {
     return execFileSync(this.#built.gorynych, ["link"], { env: this.#environment, encoding: "utf8" }).split("\n")[0]!;
+  }
+
+  /** Puts a file into the home folder and says where it lies. */
+  put(name: string, content: string | Buffer): string {
+    const path = join(this.#dir, "home", name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    return path;
   }
 
   /** A conversation as Claude Code writes it down. `words`: by turns the person and Claude. */
@@ -141,12 +150,15 @@ export class Desk {
   }
 }
 
+/** Another one for whoever works on this Mac at the same time. */
+const PORT = Number(process.env.GORYNYCH_TEST_PORT ?? 5296);
+
 export const test = base.extend<{ desk: Desk; language: Language }>({
   /** What the Mac speaks, and the steps in ../e2e with it. */
   language: ["ru", { option: true }],
   desk: async ({ language }, use, info) => {
     speak(language);
-    const desk = new Desk(5296 + info.parallelIndex, language);
+    const desk = new Desk(PORT + info.parallelIndex, language);
     await desk.start();
     await use(desk);
     // A page can wait for ever, and so can a service: say which of them it was.

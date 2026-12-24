@@ -19,6 +19,8 @@ export const WIDE = "(width >= 48rem)";
 export const ROOMY = "(width >= 64rem)";
 /** From here on the overview of a project fits beside a chat. */
 export const SPACIOUS = "(width >= 80rem)";
+/** From here on a file stands beside the chat that speaks of it. A tablet that is held upright is as wide, and has no room. */
+export const BESIDE = "(width >= 64rem) and (pointer: fine), (width >= 64rem) and (orientation: landscape)";
 
 /** The current time, for words like "5 мин назад". */
 export function useNow(every = 20_000): number {

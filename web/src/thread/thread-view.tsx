@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
+import { useFreshNames } from "@/papers/named";
 import { useData } from "@/state/data";
 import { loadOlder } from "@/state/history";
 import type { Outgoing } from "@/state/outbox";
@@ -137,6 +138,7 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
   });
   useAskAbove(chat, history, asks);
   useReading(chat, events.at(-1)?.seq, !away);
+  useFreshNames(chat.id, events);
   useEffect(() => atEnd.set(isAtEnd), [isAtEnd]);
 
   const empty = events.length === 0 && outgoing.length === 0;
@@ -204,6 +206,8 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
       {question?.body.kind === "user" ? (
         <div data-anchor={round.key}>
           <SentQuestion
+            chatId={question.chatId}
+            seq={question.seq}
             words={question.body.text}
             files={question.body.files}
             at={question.at}

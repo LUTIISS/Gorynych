@@ -1,7 +1,10 @@
 import { Square, SquareCheck } from "lucide-react";
-import { type ComponentProps, memo } from "react";
+import { type ComponentProps, memo, useMemo } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { Paper } from "@/api/types";
+import { PaperMark } from "@/papers/paper-name";
+import { MARK, markPapers } from "@/papers/said";
 import { CodeBlock } from "@/thread/code-block";
 import { text } from "@/text";
 
@@ -9,7 +12,7 @@ type Props<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<Tag> 
 
 const isWebLink = (href: string | undefined) => href !== undefined && /^(https?:\/\/|mailto:)/i.test(href);
 
-/** Agents often link to files on the Mac. From here they cannot be opened, so only links to the web are links. */
+/** Agents often link to files on the Mac. Those that are there have been marked before (`Marked`), any other is only its words. */
 function Link({ href, children }: Props<"a">) {
   if (!isWebLink(href)) return <span title={href}>{children}</span>;
   return (
@@ -54,8 +57,15 @@ function TaskMark({ checked }: Props<"input">) {
   );
 }
 
+/** A file that the Mac knows. Nothing else in an answer becomes a `span`. */
+function Marked({ node, children }: Props<"span">) {
+  const place = node?.properties[MARK];
+  return typeof place === "number" ? <PaperMark place={place}>{children}</PaperMark> : <span>{children}</span>;
+}
+
 const components: Components = {
   a: Link,
+  span: Marked,
   img: Picture,
   table: Table,
   pre: Pre,
@@ -69,11 +79,23 @@ const components: Components = {
 
 const plugins = [remarkGfm];
 
+/** Addresses stay as they were written: `Link` lets only those of the web become links, and `file:` leads to a file. */
+const asWritten = (address: string) => address;
+
+const NONE: readonly Paper[] = [];
+
+interface MarkdownProps {
+  source: string;
+  /** The files that are named in it, for a place with `NamedPapers` around it. */
+  papers?: readonly Paper[];
+}
+
 /** HTML in the text of an agent is shown as text and never becomes part of the page. */
-export const Markdown = memo(function Markdown({ source }: { source: string }) {
+export const Markdown = memo(function Markdown({ source, papers = NONE }: MarkdownProps) {
+  const marks = useMemo(() => (papers.length > 0 ? [markPapers(papers)] : undefined), [papers]);
   return (
     <div className="prose">
-      <ReactMarkdown remarkPlugins={plugins} components={components}>
+      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={marks} urlTransform={asWritten} components={components}>
         {source}
       </ReactMarkdown>
     </div>

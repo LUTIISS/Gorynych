@@ -1,11 +1,11 @@
 /* What macOS calls the app, and what it says when the app or a command of an agent asks for something. */
 "CFBundleDisplayName" = "Gorynych";
 "CFBundleName" = "Gorynych";
-"NSDesktopFolderUsageDescription" = "A project that agents work on is on the Desktop.";
-"NSDocumentsFolderUsageDescription" = "A project that agents work on is in Documents.";
-"NSDownloadsFolderUsageDescription" = "Files from chats are saved here, and an agent may need a file from here.";
-"NSRemovableVolumesUsageDescription" = "A project that agents work on is on an external drive.";
-"NSNetworkVolumesUsageDescription" = "A project that agents work on is on a network drive.";
+"NSDesktopFolderUsageDescription" = "A project that agents work on is on the Desktop, or a file that they write about in a chat.";
+"NSDocumentsFolderUsageDescription" = "A project that agents work on is in Documents, or a file that they write about in a chat.";
+"NSDownloadsFolderUsageDescription" = "Files from chats are saved here. An agent may need a file from here, or you open one right in a chat.";
+"NSRemovableVolumesUsageDescription" = "A project that agents work on is on an external drive, or a file that they write about in a chat.";
+"NSNetworkVolumesUsageDescription" = "A project that agents work on is on a network drive, or a file that they write about in a chat.";
 "NSLocalNetworkUsageDescription" = "A command of an agent talks to a device in your network.";
 "NSAppleEventsUsageDescription" = "A command of an agent controls another program.";
 "NSMicrophoneUsageDescription" = "To speak instead of typing. Speech becomes text on this Mac and does not leave it.";

@@ -16,6 +16,8 @@ this app is about.
 - **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
   everything that was said.
 - **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.
+- **What they make opens in the chat.** Press the name of a PDF, a picture, a text or a program in an answer, and it opens beside
+  the conversation, on the phone as well. When an agent writes it anew, you see it anew.
 - **What is done, what is next.** An overview of each project, a board of all chats, issues and pull requests, working copies.
 - **A library of skills.** Every skill of all three programs in one place, with every version it has had.
 - **The limits of all subscriptions** in sight, and how they were used over time.
@@ -69,6 +71,16 @@ and folders with notes, for example a vault of Obsidian. The board shows every c
 page of a project has the issues and pull requests of GitHub (over `gh`), the working copies and the notes, brought together
 by numbers and names.
 
+## Files that agents write about
+
+A path in a chat becomes something to press as soon as the Mac has said that the file is there. It opens beside the chat, on a
+phone over it: PDF with all pages, pictures (HEIC, TIFF, PSD and AVIF too), Markdown, texts and programs with their colours, at
+the line that was meant. It can be saved, on an iPhone passed on like any file there, and on the Mac opened in its program.
+
+Only what was named in this chat, or lies in its project or in a folder connected to it, can be asked for. Where a file really
+lies is looked at with every request, and keys and logins are never shown. Nothing of a file runs, and nothing of it reaches the
+net: a small program without a net and without any other files draws its pages on the Mac, and the page gets pictures and words.
+
 ## The library of skills
 
 “Skills” shows every skill of the three programs and of the projects once, however many copies and links of it there are. It can
@@ -97,6 +109,7 @@ app switcher and open it again. “Devices” tells when a phone could not get i
 | Where | What |
 | --- | --- |
 | `crates/core` | Subscriptions, chats, the three programs behind them, the store |
+| `crates/draw` | The program that draws the pages and the pictures of foreign files, shut in by macOS |
 | `crates/stand-in` | One program that plays `claude`, `codex` and `agy` in tests |
 | `apps/server` | The service: requests, live stream, the guard, the page inside the program |
 | `apps/mac` | The app: the service, a window for its page, an icon in the menu bar |
@@ -175,6 +188,9 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   before it ends it closes every line, so an open page asks again at once. Without that every update cost a phone 17 seconds.
 - **Agents give way.** What they start runs a class below the rest (`program::worker`). macOS has a VPN in that very class, and
   beside builds in the usual one a ping through it took 160 ms instead of 40. `nice` made no difference.
+- **What is in a file is foreign.** PDF and pictures are read by a program of their own (`crates/draw`), that macOS shuts in
+  (`sandbox-exec`): no net, no files but the one it was handed, no other programs, twelve seconds and a gigabyte at most. When
+  it breaks, only a page is missing. The page of the chat gets pictures and plain words, never a file as it would like to be.
 - **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
 - **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
   From outside the person shows a face as well (`apps/server/src/face.rs`).

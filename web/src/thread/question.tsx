@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { way } from "@/files/files";
 import { GoingFiles, MessageFiles } from "@/files/message-files";
 import { moment } from "@/lib/time";
+import { useNamed } from "@/papers/named";
+import { NamedPapers, WordsWithPapers } from "@/papers/paper-name";
 import type { Outgoing } from "@/state/outbox";
 import { discard, sendAgain } from "@/state/send";
 import { useStore } from "@/state/store";
@@ -49,7 +51,7 @@ export function Question({ words, files, side, children }: QuestionProps) {
 /** What is called with a slash stands out like code, because it is a name and not a word of the sentence. */
 function Said({ words }: { words: string }) {
   const call = callOf(words);
-  if (!call) return words;
+  if (!call) return <WordsWithPapers words={words} />;
   return (
     <>
       <code className="rounded-sm bg-hover px-1.5 py-0.5 font-mono text-[0.9em]">/{call.name}</code>
@@ -59,6 +61,8 @@ function Said({ words }: { words: string }) {
 }
 
 interface SentQuestionProps {
+  chatId: string;
+  seq: number;
   words: string;
   files?: Attachment[];
   at: string;
@@ -67,24 +71,29 @@ interface SentQuestionProps {
   byClock?: boolean;
 }
 
-export function SentQuestion({ words, files, at, now, byClock }: SentQuestionProps) {
+export function SentQuestion({ chatId, seq, words, files, at, now, byClock }: SentQuestionProps) {
+  const { place, papers } = useNamed(chatId, seq, words);
   const time = <time dateTime={at}>{moment(at, now)}</time>;
   return (
-    <Question
-      words={words}
-      files={files?.length ? <MessageFiles files={files} /> : undefined}
-      side={
-        byClock ? (
-          <span className="flex items-center gap-1.5">
-            <AlarmClock aria-hidden="true" className="size-3.5" />
-            <span className="max-sm:sr-only">{text.clock.said},</span>
-            {time}
-          </span>
-        ) : (
-          time
-        )
-      }
-    />
+    <div ref={place}>
+      <NamedPapers chatId={chatId} papers={papers}>
+        <Question
+          words={words}
+          files={files?.length ? <MessageFiles files={files} /> : undefined}
+          side={
+            byClock ? (
+              <span className="flex items-center gap-1.5">
+                <AlarmClock aria-hidden="true" className="size-3.5" />
+                <span className="max-sm:sr-only">{text.clock.said},</span>
+                {time}
+              </span>
+            ) : (
+              time
+            )
+          }
+        />
+      </NamedPapers>
+    </div>
   );
 }
 

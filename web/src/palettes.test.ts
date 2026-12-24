@@ -32,12 +32,14 @@ const meaning = tokensAfter(" meaning */");
 const usual = tokensAfter('[data-palette="graphite"] {');
 const grounds = ["background", "sidebar", "card", "raised", "sunken", "selected"];
 const letters = ["foreground", "soft-foreground", "muted-foreground", "primary-text", "danger", "warning", "success"];
+const code = ["code-word", "code-string", "code-number", "code-name", "code-type"];
 const marks = ["ring", "claude", "codex", "antigravity", "danger-mark", "warning-mark"];
 
 /** What stands on what, and how far apart they have to be. */
 const pairs: [on: string, what: string, least: number][] = [
   ...grounds.flatMap((ground) => letters.map((name): [string, string, number] => [ground, name, 4.5])),
   ...grounds.flatMap((ground) => marks.map((name): [string, string, number] => [ground, name, 3])),
+  ...["background", "card", "sunken"].flatMap((ground) => code.map((name): [string, string, number] => [ground, name, 4.5])),
   ["primary", "primary-foreground", 4.5],
   ["primary-hover", "primary-foreground", 4.5],
   ["primary-tint", "primary-text", 4.5],
