@@ -31,6 +31,9 @@ test("a chat is taken out into a window of its own, with the words that were beg
   await expect(own.getByRole("dialog", { name: "Участники и настройки" })).toBeVisible();
   await own.getByRole("button", { name: "Закрыть" }).click();
 
+  // One stream for each.
+  expect(core.sent("/api/stream")).toHaveLength(2);
+
   // From a window the search leads to other windows, and this one stays with its chat.
   await own.keyboard.press(`${await commandKey(own)}+k`);
   await own.keyboard.type("safari");
@@ -47,11 +50,12 @@ test("a chat is taken out into a window of its own, with the words that were beg
   await page.waitForTimeout(300);
   expect(own.context().pages()).toHaveLength(2);
   await expect(messageBox(own)).toHaveValue("Пишу дальше");
+  // The one from the search was closed at once, and may have begun a stream as well.
+  const streams = core.sent("/api/stream").length;
   await own.reload();
   await expect(messageBox(own)).toHaveValue("Пишу дальше");
   await expect(messageBox(page)).toHaveValue("");
-  // One stream for each, and one more after the reload.
-  expect(core.sent("/api/stream")).toHaveLength(3);
+  expect(core.sent("/api/stream")).toHaveLength(streams + 1);
 
   core.state.chats = core.state.chats.filter(({ id }) => id !== "order");
   core.push({ type: "chat_gone", id: "order" });

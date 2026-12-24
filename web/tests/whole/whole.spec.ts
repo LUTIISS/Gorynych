@@ -382,8 +382,7 @@ test.describe("on a Mac in English", () => {
     await expect(page.getByText("Claude asks for permission")).toBeVisible();
     await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(lane(page, "Claude")).toContainText("Ответ был: да");
-    await lane(page, "Claude").getByRole("button", { name: /^1 action done/ }).click();
-    await expect(lane(page, "Claude").getByText("Command", { exact: true })).toBeVisible();
+    await expect(lane(page, "Claude").getByText(/^Command rm -rf dist/)).toBeVisible();
     const chat = page.url();
     // What cannot be done is said by the core.
     const refused = await page.request.get(`${desk.url}/api/projects/nowhere/skills`);
@@ -409,10 +408,8 @@ test.describe("on a Mac in English", () => {
     await other.getByRole("button", { name: "Разрешить", exact: true }).click();
     const answers = other.getByRole("article", { name: "Ответ: Claude", exact: true });
     await expect(answers.last()).toContainText("Ответ был: да");
-    // What was written down keeps the language of its day, and is counted all the same.
-    for (const [at, name] of [["first", "Command"], ["last", "Команда"]] as const) {
-      await answers[at]().getByRole("button", { name: /^Выполнил 1 действие/ }).click();
-      await expect(answers[at]().getByText(name, { exact: true })).toBeVisible();
-    }
+    // What was written down keeps the language of its day.
+    await expect(answers.first().getByText(/^Command rm -rf dist/)).toBeVisible();
+    await expect(answers.last().getByText(/^Команда rm -rf dist/)).toBeVisible();
   });
 });

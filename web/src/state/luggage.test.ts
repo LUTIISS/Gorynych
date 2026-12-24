@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Outgoing } from "./outbox";
 
 /** A tab of a browser: its history stays when the page in it is loaded anew, and everything else begins from nothing. */
 let tab: { state: unknown; reloads: number };
@@ -83,6 +84,18 @@ describe("the language of a page", () => {
     // The next time it is what the page says again.
     load("ru");
     expect(await spoken()).toBe("ru");
+  });
+});
+
+describe("a message", () => {
+  it("holds the page until it has left, also in the moment between its files and its own way", async () => {
+    const { data } = await import("./data");
+    const { isHeldBack } = await luggage();
+    const holds = (status: Outgoing["status"]) => {
+      data.set({ ...data.get(), outbox: [{ key: "k1", chatId: "c1", text: "Уже уходит", to: [], status, after: 0 }] });
+      return isHeldBack();
+    };
+    expect([holds("waiting"), holds("sending"), holds("sent"), holds("failed")]).toEqual([true, true, false, false]);
   });
 });
 

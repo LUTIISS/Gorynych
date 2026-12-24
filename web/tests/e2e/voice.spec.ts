@@ -52,6 +52,7 @@ test("the Mac gets the sound as it wants it, the language and the names that are
     return "Да.";
   };
   await page.goto(`${core.url}/chat/safari`);
+  const begun = Date.now();
   await microphone(page).click();
   // The model is loaded while one speaks, not after it.
   await expect.poll(() => core.sent("POST /api/voice/ready").length).toBe(1);
@@ -61,7 +62,8 @@ test("the Mac gets the sound as it wants it, the language and the names that are
   expect(heard).toHaveLength(1);
   const [{ seconds, peak, language, words }] = heard as [Heard];
   expect(seconds).toBeGreaterThan(0.9);
-  expect(seconds).toBeLessThan(10);
+  // On a busy Mac a second of the test is many seconds of speaking.
+  expect(seconds).toBeLessThan((Date.now() - begun) / 1000 + 1);
   expect(peak).toBeGreaterThan(0.05);
   expect(language).toBe("auto");
   expect(words).toBe("Большой маяк, Lumenta, Полина, Claude, Codex, gorynych");

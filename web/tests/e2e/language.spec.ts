@@ -60,6 +60,11 @@ test("a device that comes later begins in the language, before it knows anything
 
 test("what was typed is still there after the change, wherever it was typed", async ({ page, core }) => {
   fromLibrary(core);
+  const asked: string[] = [];
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void dialog.accept();
+  });
   await page.goto(`${core.url}/skills/yours%3Aux-copy`);
   await page.getByRole("button", { name: "Править" }).click();
   await page.getByRole("textbox", { name: "Имя", exact: true }).fill("ux-words");
@@ -75,9 +80,11 @@ test("what was typed is still there after the change, wherever it was typed", as
   await arrived(page);
   await russian(page).fill("А это ещё не отправлено");
 
-  // Somebody chooses it on another device. The skill that is not saved must not call up a question of the browser.
+  // Somebody chooses it on another device.
   core.putSettings({ language: "en" });
   await expect(english(page)).toHaveValue("А это ещё не отправлено", { timeout: 10_000 });
+  // The browser has not asked whether to leave, though a skill is not saved: it comes along.
+  expect(asked).toEqual([]);
   await expect(page.getByRole("list", { name: "Attached" }).getByRole("listitem")).toHaveText(/смета\.pdf/);
   await expect(page.getByText("Не сегодня")).toBeVisible();
   await page.getByRole("button", { name: "Send again" }).click();
@@ -152,16 +159,20 @@ test("what is under way comes first: a recording, a file, a message that the Mac
   expect(core.sent("/messages")).toHaveLength(1);
 });
 
-test("the settings say it when something still keeps the page from changing", async ({ page, core }) => {
+test("the settings say it when something still keeps the page from changing: a file that did not get through is only here", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
-  const letGo = core.hold("POST /api/files");
+  core.failures.push({ request: "POST /api/files", how: "drop" });
   await attach(page, paper("смета.pdf"));
-  await page.evaluate(() => window.history.pushState(null, "", "/settings"));
+  const again = page.getByRole("button", { name: "Ещё раз", exact: true });
+  await expect(again).toBeVisible();
+  const go = (path: string) => page.evaluate((path) => window.history.pushState(null, "", path), path);
+  await go("/settings");
   await page.getByRole("radio", { name: "English" }).click();
-  const word = page.getByText("Страница перейдёт на него, как только здесь не останется недописанного.");
-  await expect(word).toBeVisible();
-  letGo();
-  await expect(title(page, "Settings")).toBeVisible();
+  await expect(page.getByText("Страница перейдёт на него, как только здесь не останется недописанного.")).toBeVisible();
+  await go("/chat/safari");
+  await again.click();
+  await expect(english(page)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Attached" }).getByRole("listitem")).toHaveText(/смета\.pdf/);
 });
 
 test("a copy of the page that was kept from before the change is no trap: it is loaded once more and never again", async ({ page, core }) => {
