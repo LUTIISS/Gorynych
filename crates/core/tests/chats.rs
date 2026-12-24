@@ -267,6 +267,88 @@ async fn a_core_that_died_says_which_answers_were_cut_off() {
     assert_eq!(desk.said(&chat, &ids[1]), ["раз 1"]);
 }
 
+fn questions(desk: &Desk, chat: &Chat) -> usize {
+    let events = desk.core.events(&chat.id, None, 100).unwrap().0;
+    events.iter().filter(|event| matches!(event.body, Body::User { .. })).count()
+}
+
+#[test(flavor = "multi_thread")]
+async fn an_answer_that_has_broken_off_goes_on_with_one_press() {
+    let mut desk = Desk::new().await;
+    for account in ALL {
+        let chat = desk.chat(&[account]);
+        let id = chat.members[0].id.clone();
+        desk.say(&chat, "упади");
+        assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Failed, "{account}");
+        desk.core.again(&id).unwrap();
+        assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done, "{account}");
+        assert_eq!(desk.said(&chat, &id), ["Начал и ", "Продолжаю."], "{account}");
+        assert_eq!(questions(&desk, &chat), 1, "{account}: nobody has asked twice");
+        assert!(desk.core.again(&id).is_err(), "{account}: it came to its end");
+        desk.say(&chat, "который раз");
+        desk.turns(&[&id]).await;
+        assert_eq!(desk.said(&chat, &id).pop().unwrap(), "раз 3", "{account}: it is the same conversation");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_was_stopped_by_the_person_can_go_on_as_well() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    desk.say(&chat, "медленно 100");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    assert!(desk.core.again(&id).is_err(), "it is still answering");
+    desk.core.stop(&id).unwrap();
+    assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Stopped);
+    desk.core.again(&id).unwrap();
+    // Twice in the same moment, from two devices.
+    let _ = desk.core.again(&id);
+    assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done);
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Продолжаю.");
+    let answers = desk.said(&chat, &id).into_iter().filter(|said| said == "Продолжаю.").count();
+    assert_eq!(answers, 1);
+    desk.core.stop(&id).unwrap();
+    desk.core.change_chat(&chat.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
+    assert!(desk.core.again(&id).is_err(), "nobody works in the trash");
+}
+
+#[test(flavor = "multi_thread")]
+async fn after_a_restart_the_same_is_asked_once_more_where_nothing_had_been_done() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own", "codex/own"]);
+    let ids: Vec<String> = chat.members.iter().map(|member| member.id.clone()).collect();
+    // It asks to choose before it has said a word.
+    desk.core.say(&chat.id, "вопрос", &ids[..1]).unwrap();
+    let (before, _) = desk.ask().await;
+    desk.restart();
+    assert!(desk.core.again(&ids[1]).is_err(), "this one was not asked");
+    desk.core.again(&ids[0]).unwrap();
+    let (ask, _) = desk.ask().await;
+    assert_ne!(ask, before);
+    desk.core.answer(&ask, true, None, BTreeMap::new()).unwrap();
+    assert_eq!(desk.turns(&[&ids[0]]).await[0].0, TurnStatus::Done);
+    assert_eq!(questions(&desk, &chat), 1);
+}
+
+#[test(flavor = "multi_thread")]
+async fn whoever_has_lost_the_conversation_as_well_hears_the_message_and_that_it_had_begun() {
+    let mut desk = Desk::new().await;
+    desk.core.create_account(Provider::Claude, "x").unwrap();
+    let chat = desk.chat(&["claude/x"]);
+    let id = chat.members[0].id.clone();
+    desk.say(&chat, "упади");
+    desk.turns(&[&id]).await;
+    for file in std::fs::read_dir(desk.data.join("accounts/claude/x")).unwrap().flatten() {
+        if file.file_name().to_string_lossy().starts_with("talk-") {
+            std::fs::remove_file(file.path()).unwrap();
+        }
+    }
+    desk.core.again(&id).unwrap();
+    assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done, "\"упади\" was not the last word it has heard");
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Продолжаю.");
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_conversation_the_program_has_lost_is_told_again() {
     let mut desk = Desk::new().await;

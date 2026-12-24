@@ -132,7 +132,7 @@ async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     assert_eq!(headers["urgency"], "high");
     assert!(headers["authorization"].to_str().unwrap().contains(&push::public_key(&desk.server).unwrap()));
     assert!(headers["topic"].len() <= 32);
-    let body = "Claude просит разрешение\nrm -rf dist";
+    let body = "Claude просит разрешения\nrm -rf dist";
     // An iPhone reads this without the page, and shows nothing at all if a part of it has another shape.
     assert_eq!((&asked["web_push"], &asked["app_badge"]), (&json!(8030), &json!(1)));
     let notice = &asked["notification"];

@@ -133,7 +133,7 @@ impl Watch {
                         // A yes only where all of it is seen: not to a change that has to be opened, nor to a command
                         // that goes on in the next line.
                         let can = if detail.trim() == title { Can::Allow } else { Can::Open };
-                        (say!("{who} просит разрешение", "{who} asks for permission"), title.clone(), can)
+                        (say!("{who} просит разрешения", "{who} asks for permission"), title.clone(), can)
                     }
                 };
                 words.push(Word::Tell(News {
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(told(&mut watch, &[now(&[Working], false), ask("m0", None)]), []);
         let news = told(&mut watch, &[now(&[Waiting], false), ask("m0", None)]).remove(0);
         assert_eq!((news.name.as_str(), news.can), ("ask:m0:1", Can::Allow));
-        assert_eq!((news.who.as_str(), news.text.as_str()), ("Claude просит разрешение", "git push"));
+        assert_eq!((news.who.as_str(), news.text.as_str()), ("Claude просит разрешения", "git push"));
         let question =
             Question {
                 id: "q".into(), question: "Какой цвет?".into(), header: None, many: false, options: Vec::new()

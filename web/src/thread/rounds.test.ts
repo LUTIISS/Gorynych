@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, EventBody } from "@/api/types";
-import { answersToAsks, buildThread, laneItems, openAsks, type Round, type Thread } from "./rounds";
+import { answersToAsks, brokenOff, buildThread, laneItems, openAsks, type Round, type Thread } from "./rounds";
 
 let seq = 0;
 
@@ -183,5 +183,33 @@ describe("open asks", () => {
 
   it("are only those of members who have stopped for them", () => {
     expect(openAsks([ask("a", "q1"), ask("b", "q2")], new Set(["b"])).map(({ body }) => body.id)).toEqual(["q2"]);
+  });
+});
+
+describe("an answer that has broken off", () => {
+  /** For every round and everybody in it. */
+  const left = (events: ChatEvent[]) => {
+    const thread = buildThread(events);
+    const rounds = thread.parts.filter((part) => part.type === "round");
+    return rounds.map((round) => round.lanes.map((lane) => brokenOff(thread, round, lane)));
+  };
+
+  it("can go on when there is something of it, and is asked for once more when there is nothing", () => {
+    expect(left([say("Раз", "a", "b", "c"), answer("a", "Начал"), end("a", "failed"), end("b", "failed"), end("c")])).toEqual([
+      ["some", "nothing", undefined],
+    ]);
+    expect(left([say("Раз", "a"), tool("a", "cargo test"), end("a", "stopped")])).toEqual([["some"]]);
+  });
+
+  it("goes on in its place, and is over with its end", () => {
+    const broken = [say("Раз", "a"), answer("a", "Начал"), end("a", "failed")];
+    expect(left([...broken, answer("a", "и закончил")])).toEqual([[undefined]]);
+    expect(left([...broken, answer("a", "и закончил"), end("a")])).toEqual([[undefined]]);
+    expect(left([...broken, end("a", "failed")])).toEqual([["some"]]);
+  });
+
+  it("is over when something else has been said since", () => {
+    expect(left([say("Раз", "a"), end("a", "failed"), say("Два", "a")])).toEqual([[undefined], [undefined]]);
+    expect(left([say("Раз", "a"), end("a", "failed"), say("Два", "a"), end("a", "failed")])).toEqual([[undefined], ["nothing"]]);
   });
 });

@@ -1,5 +1,5 @@
 import { CircleStop, TriangleAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Member } from "@/api/types";
 import { Pill } from "@/components/ui/pill";
 import { cn } from "@/lib/cn";
@@ -13,6 +13,7 @@ import { Markdown } from "@/thread/markdown";
 import { MemberName, usePeople } from "@/thread/people";
 import { nameOf } from "@/thread/range";
 import { type AskDone, type Lane, type LaneItem, laneItems, type Round, type Thread } from "@/thread/rounds";
+import { Again, useBroken } from "@/thread/again";
 import { findVerdict } from "@/together/verdict";
 import { text } from "@/text";
 
@@ -40,6 +41,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
   // It counts when the answer is over, and until then the words stand where they were written.
   const check = round.question?.body.kind === "relay" && round.question.body.what === "check" ? round.question.body : undefined;
   const judged = check && status !== "busy" ? judge(items) : { items };
+  const left = useBroken(thread, round)(lane);
   const isLastWord = judged.verdict === "again" && check?.round === chat.check?.rounds && thread.parts.at(-1) === round;
   return (
     <article
@@ -77,7 +79,11 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
       </header>
       <div className={cn("flex min-w-0 flex-1 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
         {judged.items.map((item) => (
-          <Item key={nameOf(item)} item={item} />
+          <Item key={nameOf(item)} item={item} isPast={status === "busy" || (item.type === "turn" && item.event !== last)}>
+            {left && item.type === "turn" && item.event === last ? (
+              <Again memberId={memberId} left={left} quiet={item.event.body.status === "stopped"} />
+            ) : null}
+          </Item>
         ))}
         {isLastWord ? <p className="text-small text-muted-foreground">{text.check.lastRound}</p> : null}
         {status === "busy" ? <Now member={member(memberId)!} /> : null}
@@ -121,17 +127,31 @@ function laneStatus(member: Member | undefined, { memberId, events }: Lane, roun
   return member && isHere ? "sent" : "nothing";
 }
 
-function Item({ item }: { item: LaneItem }) {
+interface ItemProps {
+  item: LaneItem;
+  /** The end of an answer that was taken up again. */
+  isPast: boolean;
+  /** What can be done about it. */
+  children: ReactNode;
+}
+
+function Item({ item, isPast, children }: ItemProps) {
   // A line that can be pressed is taller than its words. Without this it would tear the text apart.
   const overlap = item.type === "actions" ? "-my-1.5" : undefined;
   return (
     <div data-anchor={nameOf(item)} className={overlap}>
-      {contentOf(item)}
+      {item.type === "turn" ? (
+        <TurnEnd {...item.event.body} isPast={isPast}>
+          {children}
+        </TurnEnd>
+      ) : (
+        contentOf(item)
+      )}
     </div>
   );
 }
 
-function contentOf(item: LaneItem) {
+function contentOf(item: Exclude<LaneItem, { type: "turn" }>) {
   switch (item.type) {
     case "answer":
       return <Answer chatId={item.event.chatId} seq={item.event.seq} source={item.event.body.text} />;
@@ -141,8 +161,6 @@ function contentOf(item: LaneItem) {
       return <AskCard event={item.event} done={item.done} />;
     case "note":
       return <p className="text-small text-muted-foreground wrap-anywhere">{item.event.body.text}</p>;
-    case "turn":
-      return <TurnEnd {...item.event.body} />;
   }
 }
 
@@ -158,23 +176,31 @@ function Answer({ chatId, seq, source }: { chatId: string; seq: number; source: 
   );
 }
 
-/** A turn that ended well needs no words. */
-function TurnEnd({ status, problem }: { status: "done" | "stopped" | "failed"; problem?: string }) {
-  if (status === "stopped") {
-    return (
-      <p className="flex items-center gap-2 text-small text-muted-foreground">
-        <CircleStop className="size-4 shrink-0" />
-        {text.member.stopped}
-      </p>
-    );
-  }
+interface TurnEndProps {
+  status: "done" | "stopped" | "failed";
+  problem?: string;
+  isPast: boolean;
+  children: ReactNode;
+}
+
+/** A turn that ended well needs no words, and one that was taken up again no loud ones. */
+function TurnEnd({ status, problem, isPast, children }: TurnEndProps) {
+  const isStop = status === "stopped";
+  const Icon = isStop ? CircleStop : TriangleAlert;
+  const words = problem ? text.member.failedBecause(problem) : text.member.failed;
   return (
-    <p className="flex items-start gap-2 rounded-lg bg-danger-tint px-3 py-2 text-small text-danger">
-      <TriangleAlert className="mt-px size-4 shrink-0" />
-      <span className="min-w-0 wrap-anywhere">
-        {problem ? text.member.failedBecause(problem) : text.member.failed}
-      </span>
-    </p>
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-2 text-small",
+        isStop || isPast ? "text-muted-foreground" : "rounded-lg bg-danger-tint px-3 py-2 text-danger",
+      )}
+    >
+      <p className={cn("flex min-w-0 items-start gap-2", !isStop && "flex-1 basis-48")}>
+        <Icon className="mt-px size-4 shrink-0" />
+        <span className="min-w-0 wrap-anywhere">{isStop ? text.member.stopped : words}</span>
+      </p>
+      {children}
+    </div>
   );
 }
 

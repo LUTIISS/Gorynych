@@ -124,6 +124,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/chats/{id}/members", post(add_member))
         .route("/members/{id}", patch(change_member).delete(remove_member))
         .route("/members/{id}/stop", post(stop))
+        .route("/members/{id}/again", post(again))
         .route("/members/{id}/terminal", get(for_terminal))
         .route("/sessions", get(sessions))
         .route("/sessions/open", post(open_session))
@@ -467,6 +468,11 @@ async fn remove_member(State(server): Shared, Path(id): Path<String>) -> Answer<
 
 async fn stop(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
     server.core.stop(&id)?;
+    Ok(done())
+}
+
+async fn again(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    server.core.again(&id)?;
     Ok(done())
 }
 

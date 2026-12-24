@@ -122,6 +122,16 @@ function laneOf(round: Round, memberId: string): Lane {
   return lane;
 }
 
+/**
+ * What there is of an answer that has broken off or was stopped. `undefined` when it came to its end, or when something else
+ * has been said to this member since.
+ */
+export function brokenOff({ at }: Thread, round: Round, { memberId, events }: Lane): "some" | "nothing" | undefined {
+  const last = events.at(-1)?.body;
+  if (at[memberId] !== round || last?.kind !== "turn" || last.status === "done") return undefined;
+  return events.some(({ body }) => body.kind === "answer" || body.kind === "tool") ? "some" : "nothing";
+}
+
 export type AskDone = Extract<EventBody, { kind: "ask_done" }>;
 type Of<K extends EventBody["kind"]> = ChatEvent & { body: Extract<EventBody, { kind: K }> };
 

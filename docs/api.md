@@ -118,6 +118,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `PATCH /api/members/:id` | `{ model?, mode?, role? }` | `Member`; a mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
 | `DELETE /api/members/:id` | | `{}`; what it said stays in the chat, and its name in `Chat.former` |
 | `POST /api/members/:id/stop` | | `{}` |
+| `POST /api/members/:id/again` | | `{}`; takes up its last answer, when that has broken off or was stopped. No new message appears: what comes goes on in the same place |
 | `POST /api/asks/:id` | `{ allow, note?, answers?, always? }` | `{}`; `answers` maps a question's id to the chosen labels or own words. `always` only where the `ask` has it |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
 | `PUT /api/projects/:id/sources` | `{ paths }` | `{}`; all of them, up to 12 |

@@ -137,7 +137,7 @@ const ru = {
     time: "14:39",
     chat: "Корзина теряет товары",
     now: "сейчас",
-    who: "Claude просит разрешение",
+    who: "Claude просит разрешения",
     what: "git push origin main",
   },
 

@@ -302,6 +302,9 @@ export const removeMember = (memberId: string) => request("DELETE", `/api/member
 
 export const stopMember = (memberId: string) => request("POST", `/api/members/${id(memberId)}/stop`);
 
+/** Its last answer has broken off or was stopped, and is taken up again. */
+export const takeUp = (memberId: string) => request("POST", `/api/members/${id(memberId)}/again`);
+
 export interface AskAnswer {
   allow: boolean;
   note?: string;

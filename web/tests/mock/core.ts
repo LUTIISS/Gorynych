@@ -784,6 +784,16 @@ export class MockCore {
         this.member(id);
         new Actor(this, id).finish("stopped");
         return {};
+      case "POST members/:id/again": {
+        const { state, chatId } = this.member(id);
+        if (state !== "idle") throw new Refusal(word("Уже отвечает", "It is answering already"));
+        const last = this.events.findLast(({ memberId, body }) => memberId === id && body.kind === "turn")?.body;
+        if (last?.kind !== "turn" || last.status === "done") throw new Refusal(word("Здесь нечего продолжать", "There is nothing to continue here"));
+        this.chat(chatId).outcome = undefined;
+        this.setMember(id, { state: "working", suggestion: undefined });
+        this.onTurn(new Actor(this, id), "</go_on>");
+        return {};
+      }
       case "POST asks/:id": {
         const ask = this.events.find((event) => event.body.kind === "ask" && event.body.id === id);
         const answered = this.events.some((event) => event.body.kind === "ask_done" && event.body.id === id);

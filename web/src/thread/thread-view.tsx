@@ -12,6 +12,7 @@ import { loadOlder } from "@/state/history";
 import type { Outgoing } from "@/state/outbox";
 import { atEnd } from "@/state/reading";
 import type { History } from "@/state/reduce";
+import { AgainAll } from "@/thread/again";
 import { Announcer } from "@/thread/announcer";
 import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
@@ -235,6 +236,7 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
           />
         ))}
       </div>
+      <AgainAll thread={thread} round={round} />
     </div>
   );
 }

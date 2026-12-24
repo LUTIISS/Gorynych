@@ -416,11 +416,8 @@ impl Core {
                 inner.store.add_event(&member.chat, Some(&member.id), &gone)?;
             }
             let problem = Some(
-                word!(
-                    "Горыныч перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится",
-                    "Gorynych was restarted, and the answer broke off. Write again to continue the conversation"
-                )
-                .into(),
+                word!("Горыныч перезапустился, и ответ оборвался", "Gorynych was restarted, and the answer broke off")
+                    .into(),
             );
             inner.store.add_event(
                 &member.chat,
@@ -925,6 +922,28 @@ impl Core {
         Ok(())
     }
 
+    /// Takes up an answer that has broken off or was stopped.
+    pub fn again(self: &Arc<Self>, member: &str) -> Result<()> {
+        {
+            let inner = self.lock();
+            let row = inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
+            if inner.chat(&row.chat)?.deleted_at.is_some() {
+                bail!(word!(
+                    "Чат в корзине. Верни его, чтобы продолжить",
+                    "The chat is in the trash. Restore it to go on"
+                ));
+            }
+            if row.busy || !inner.store.queue(&row)?.is_empty() {
+                bail!(word!("Уже отвечает", "It is answering already"));
+            }
+            if inner.broken_off(&row)?.is_none() {
+                bail!(word!("Здесь нечего продолжать", "There is nothing to continue here"));
+            }
+        }
+        self.order(member, Order::Again);
+        Ok(())
+    }
+
     pub fn answer(self: &Arc<Self>, ask: &str, allow: bool, note: Option<String>, answers: Answers) -> Result<()> {
         self.open_ask(ask)?;
         let (member, _) = ask.split_once(':').unwrap_or_default();
@@ -1027,6 +1046,22 @@ impl Core {
         Some(Next { seq: next.seq, text, files: files_of(next.body), settings, told })
     }
 
+    /// What to say for an answer that has broken off. Where nothing had been done, the same message once more. Otherwise
+    /// the conversation remembers what there was, and hears only that it can go on.
+    pub(crate) fn broken_off(&self, id: &str) -> Option<Next> {
+        let inner = self.lock();
+        let member = inner.store.member(id).ok()??;
+        let (message, has_begun) = inner.broken_off(&member).ok()??;
+        let settings = member::Settings { model: member.model.clone(), mode: member.mode };
+        let seq = message.seq;
+        if has_begun && member.session.is_some() {
+            return Some(Next { seq, text: talk::GO_ON.into(), files: Vec::new(), settings, told: None });
+        }
+        let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none()).ok()?;
+        let text = if has_begun { format!("{text}\n\n{}", talk::GO_ON) } else { text };
+        Some(Next { seq, text, files: files_of(message.body), settings, told })
+    }
+
     /// The message with everything that this conversation does not know yet: its part, and what the others have said.
     fn words_for(
         &self,
@@ -1104,7 +1139,11 @@ impl Core {
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
         let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
-        Some((self.words_for(&inner, &member, &said, true).ok()?.0, files_of(said.body)))
+        let mut text = self.words_for(&inner, &member, &said, true).ok()?.0;
+        if inner.store.done_since(&member, seq).ok()?.0 {
+            text = format!("{text}\n\n{}", talk::GO_ON);
+        }
+        Some((text, files_of(said.body)))
     }
 
     pub(crate) fn launch(&self, id: &str) -> Result<Launch> {
@@ -1454,6 +1493,14 @@ impl Inner {
 
     pub(crate) fn live_states(&self) -> impl Iterator<Item = MemberState> {
         self.live.values().map(|now| now.state)
+    }
+
+    /// The message whose answer has broken off or was stopped, and whether there was anything of it. `None` when the last
+    /// answer of this member came to its end.
+    fn broken_off(&self, member: &MemberRow) -> Result<Option<(ChatEvent, bool)>> {
+        let Some(message) = self.store.last_given(member)? else { return Ok(None) };
+        let (has_begun, end) = self.store.done_since(member, message.seq)?;
+        Ok(matches!(end, Some(TurnStatus::Failed | TurnStatus::Stopped)).then_some((message, has_begun)))
     }
 
     pub(crate) fn chat(&self, id: &str) -> Result<Chat> {

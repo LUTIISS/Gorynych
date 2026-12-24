@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension as _, Row, params};
 use crate::accounts::AccountRef;
 use crate::digest::Digest;
 use crate::language;
-use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role};
+use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role, TurnStatus};
 use crate::{say, word};
 
 pub struct Store {
@@ -874,6 +874,30 @@ impl Store {
             _ => false,
         };
         Ok(found.into_iter().filter(is_to).collect())
+    }
+
+    /// The message that a member was given last.
+    pub fn last_given(&self, member: &MemberRow) -> Result<Option<ChatEvent>> {
+        let sql = format!(
+            "{EVENT} WHERE chat = ? AND kind IN ('user', 'relay') AND seq <= ?
+            AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?) ORDER BY seq DESC LIMIT 1"
+        );
+        Ok(self.db.query_row(&sql, params![member.chat, member.seen, member.id], event).optional()?)
+    }
+
+    /// What a member has made of a message: whether it has said or done anything, and how its last answer ended.
+    pub fn done_since(&self, member: &MemberRow, seq: i64) -> Result<(bool, Option<TurnStatus>)> {
+        let mut has_begun = false;
+        let mut end = None;
+        for event in self.between(&member.chat, seq, i64::MAX)? {
+            match event.body {
+                _ if event.member_id.as_ref() != Some(&member.id) => {}
+                Body::Answer { .. } | Body::Tool { .. } => has_begun = true,
+                Body::Turn { status, .. } => end = Some(status),
+                _ => {}
+            }
+        }
+        Ok((has_begun, end))
     }
 
     /// Asks of a member that nobody has answered.

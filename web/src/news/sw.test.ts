@@ -92,7 +92,7 @@ function serve(files: Map<string, string>, n: number) {
 }
 
 describe("a push", () => {
-  const notice = { title: "Порядок лимитов", body: "Codex просит разрешение\npnpm add sharp", tag: "ask:7", data: { chat: "c1" } };
+  const notice = { title: "Порядок лимитов", body: "Codex просит разрешения\npnpm add sharp", tag: "ask:7", data: { chat: "c1" } };
   const news = { web_push: 8030, app_badge: 3, notification: { ...notice, navigate: `${HOME}/chat/c1` } };
 
   it("is shown with its words, and the number stands on the icon", async () => {

@@ -19,6 +19,8 @@ use crate::word;
 pub enum Order {
     /// There may be something to do.
     Wake,
+    /// The answer that has broken off is taken up.
+    Again,
     Stop,
     Answer {
         id: String,
@@ -118,6 +120,10 @@ impl Work {
             tokio::select! {
                 order = inbox.recv() => match order {
                     Some(Order::Wake) => {}
+                    // Between the press and this moment something else may have begun.
+                    Some(Order::Again) => if !self.busy && let Some(next) = self.core.broken_off(&self.id) {
+                        self.take(next);
+                    },
                     Some(Order::Stop) => if self.busy && !self.stopping {
                         self.stopping = true;
                         self.tell(In::Stop);
@@ -190,7 +196,10 @@ impl Work {
 
     /// Takes the next message of the queue. `false` when there is none.
     fn next(&mut self) -> bool {
-        let Some(Next { seq, text, files, settings, told }) = self.core.next_message(&self.id) else { return false };
+        self.core.next_message(&self.id).is_some_and(|next| self.take(next))
+    }
+
+    fn take(&mut self, Next { seq, text, files, settings, told }: Next) -> bool {
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);

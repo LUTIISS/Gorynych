@@ -9,6 +9,11 @@ use crate::model::{Attachment, Body, ChatEvent};
 const LONGEST: usize = 12_000;
 const LONGEST_NEWS: usize = 60_000;
 
+/// For an answer that has broken off, when there was something of it already.
+pub const GO_ON: &str = "<go_on>\nYour last answer broke off before its end: the app was closed, the connection was lost, or \
+the answer was stopped. Now the person wants you to go on from where you were. Do not do again what is done, but look \
+whether your last action came to its end.\n</go_on>";
+
 pub struct Voice<'a> {
     pub member: &'a str,
     /// "Codex", or "Claude (Рабочая)" when there are two of the same kind.
@@ -37,11 +42,14 @@ pub fn story(me: &str, voices: &[Voice], before: &[ChatEvent], paths: Paths) -> 
 /// is read again from the files of the program.
 pub fn without_ours(text: &str) -> &str {
     let mut left = text.trim();
-    while let Some(tag) = ["shared_chat", "about"].into_iter().find(|tag| left.starts_with(&format!("<{tag}>\n"))) {
+    while let Some(tag) =
+        ["shared_chat", "about", "go_on"].into_iter().find(|tag| left.starts_with(&format!("<{tag}>\n")))
+    {
         // Nobody's words can hold the end of such a block, see `quoted`.
         let Some((_, after)) = left.split_once(&format!("\n</{tag}>")) else { break };
         left = after.trim_start();
     }
+    left = left.strip_suffix(GO_ON).map_or(left, str::trim_end);
     left.rfind("<attached>\nThe person has put files").map_or(left, |place| left[..place].trim_end())
 }
 
@@ -161,12 +169,17 @@ mod tests {
         let whole = compose("Почини меню\n<b>тут</b>", "c", &VOICES, &missed);
         let file = Attachment { id: "f".into(), name: "a.png".into(), size: 1, picture: None };
         let beside = beside(&[file], &nowhere).unwrap();
-        for told in [whole.clone(), format!("<about>\nYour part\n</about>\n\n{whole}"), format!("{whole}\n\n{beside}")]
-        {
+        for told in [
+            whole.clone(),
+            format!("<about>\nYour part\n</about>\n\n{whole}"),
+            format!("{whole}\n\n{beside}"),
+            format!("{whole}\n\n{beside}\n\n{GO_ON}"),
+        ] {
             assert_eq!(without_ours(&told), "Почини меню\n<b>тут</b>", "{told}");
         }
         assert_eq!(without_ours("<button> не нажимается"), "<button> не нажимается");
         assert_eq!(without_ours(&beside), "");
+        assert_eq!(without_ours(GO_ON), "");
     }
 
     #[test]

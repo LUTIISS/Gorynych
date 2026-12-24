@@ -97,6 +97,64 @@ test("each member at work can be stopped, and the end is said in words", async (
   await expect(lanes(page, "Codex").last()).toContainText("Не закончил. Лимит на 5 часов закончился.");
 });
 
+test("an answer that has broken off goes on in its place with one press", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await send(page, "Начинайте");
+  await expect(lanes(page, "Codex").last()).toContainText("Думает");
+  const [claude, codex] = [core.actor("safari", 0), core.actor("safari", 1)];
+  claude.say("Нашёл место");
+  claude.finish("failed", "Горыныч перезапустился, и ответ оборвался");
+  const lane = lanes(page, "Claude").last();
+  await expect(lane).toContainText("Не закончил. Горыныч перезапустился, и ответ оборвался");
+  const goOn = lane.getByRole("button", { name: "Продолжить: Claude" });
+
+  // Without a connection it says so, and can be pressed again.
+  core.failures.push({ request: "/again", how: "drop" });
+  await goOn.click();
+  await expect(page.getByText("Не получилось продолжить: Claude.")).toBeVisible();
+  await expect(goOn).toBeEnabled();
+  await goOn.click();
+  await expect(goOn).toHaveCount(0);
+  // What is being put right is no alarm any more.
+  await expect(lane.locator(".bg-danger-tint")).toHaveCount(0);
+  await expect(lane).toContainText("Не закончил.");
+  claude.say("и починил");
+  await expect(lane).toContainText("Нашёл место");
+  await expect(lane).toContainText("и починил");
+  await expect(messages(page).filter({ hasText: "Начинайте" })).toHaveCount(1);
+  await expect(messages(page).last()).toContainText("Начинайте");
+  claude.finish();
+  await expect(lane.getByRole("button", { name: /^(Продолжить|Повторить)/ })).toHaveCount(0);
+
+  // Nothing was done here, so it is the same question once more. A stop can be taken back as well.
+  codex.finish("failed", "Нет связи с OpenAI");
+  await lanes(page, "Codex").last().getByRole("button", { name: "Повторить: Codex" }).click();
+  codex.write("Теперь есть");
+  await expect(lanes(page, "Codex").last()).toContainText("Теперь есть");
+  await page.getByRole("button", { name: "Остановить: Codex" }).click();
+  await expect(lanes(page, "Codex").last().getByRole("button", { name: "Продолжить: Codex" })).toBeVisible();
+
+  // Whoever writes something else goes another way.
+  await send(page, "Дальше");
+  await expect(page.getByRole("button", { name: /^Продолжить/ })).toHaveCount(0);
+});
+
+test("when everybody has broken off, one press is enough for all", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await send(page, "Начинайте");
+  await expect(lanes(page, "Codex").last()).toContainText("Думает");
+  const everybody = [core.actor("safari", 0), core.actor("safari", 1)];
+  everybody[0]!.say("Начал");
+  everybody[0]!.finish("failed", "Горыныч перезапустился, и ответ оборвался");
+  await expect(page.getByRole("button", { name: "Продолжить: Claude" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Продолжить всем" })).toHaveCount(0);
+  everybody[1]!.finish("failed", "Горыныч перезапустился, и ответ оборвался");
+  await page.getByRole("button", { name: "Продолжить всем" }).click();
+  await expect(page.getByRole("button", { name: /^(Продолжить|Повторить)/ })).toHaveCount(0);
+  expect(core.sent("/again")).toHaveLength(2);
+  await expect(page.getByRole("button", { name: /^Остановить/ })).toHaveCount(2);
+});
+
 test("a member shows what it is doing now, and finished actions fold into one line", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await send(page, "Проверь тесты");

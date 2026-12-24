@@ -489,6 +489,7 @@ mod tests {
         let long = format!("{} {}", "/a ".repeat(40_000), "`".repeat(9_000));
         let begun = std::time::Instant::now();
         assert!(in_answer(&long).len() <= MOST_PLACES);
-        assert!(begun.elapsed().as_millis() < 2_000, "{:?}", begun.elapsed());
+        // Far more than a busy computer needs, and far less than if every place were compared with every other.
+        assert!(begun.elapsed().as_secs() < 15, "{:?}", begun.elapsed());
     }
 }

@@ -909,6 +909,12 @@ export const en: Words = {
       finished: (name) => `${name}: the answer is ready`,
       stop: (name) => `Stop: ${name}`,
       stopFailed: (name, problem) => `Could not stop ${name}. ${problem}`,
+      goOn: "Continue",
+      again: "Try again",
+      forOne: (words, name) => `${words}: ${name}`,
+      goOnAll: "Continue all",
+      againAll: "Try all again",
+      againFailed: (name, problem) => `Could not continue ${name}. ${problem}`,
     },
 
     tools: {

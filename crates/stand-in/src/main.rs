@@ -4,6 +4,7 @@
 //! - `медленно 20`: twenty pieces, one every 50 ms;     - `глухо`: writes for ever and does not hear a stop
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
 //! - `</check>`, `</fix>`: the core has given it the word; it checks or corrects
+//! - `</go_on>`: its answer has broken off, and it takes it up
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
 //! - `что видишь`: which pictures have come with the message, by their first bytes
 //! - `который раз`: how many messages this conversation has had, to see that it is the same one
@@ -362,6 +363,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             say(wire, &format!("{}\n\nНаходок нет или они здесь.", if first.is_empty() { "Принято" } else { first }));
         }
         "</fix>" => say(wire, "Исправил."),
+        "</go_on>" => say(wire, "Продолжаю."),
         // The last short messages of the person: writes what could be said again, one time with somebody's name in it. When it
         // was shown a name itself, it writes nothing.
         "</messages>" if text.contains("Антон") => say(wire, "{\"replies\": []}"),

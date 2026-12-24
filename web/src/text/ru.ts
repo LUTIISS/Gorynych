@@ -972,6 +972,14 @@ const text = {
     finished: (name: string) => `${name}: ответ готов`,
     stop: (name: string) => `Остановить: ${name}`,
     stopFailed: (name: string, problem: string) => `Не получилось остановить: ${name}. ${problem}`,
+    /** An answer has broken off or was stopped, and there is something of it. */
+    goOn: "Продолжить",
+    /** The same, with nothing done yet. */
+    again: "Повторить",
+    forOne: (words: string, name: string) => `${words}: ${name}`,
+    goOnAll: "Продолжить всем",
+    againAll: "Повторить всем",
+    againFailed: (name: string, problem: string) => `Не получилось продолжить: ${name}. ${problem}`,
   },
 
   tools: {
