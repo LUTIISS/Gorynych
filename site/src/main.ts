@@ -1,8 +1,8 @@
 import { find } from "./dress.ts";
 import { Film, type Pack } from "./film.ts";
 import { apply, type Face, type Layout, layoutOf } from "./layout.ts";
-import type { Three } from "./lines.ts";
 import { Questions } from "./questions.ts";
+import type { Bar } from "./talk.ts";
 import { clamp, Clock } from "./time.ts";
 
 declare global {
@@ -11,6 +11,8 @@ declare global {
 }
 
 const page = document.documentElement;
+/** Where this file lies, and the later scenes beside it. The page of another language is a folder further down. */
+const { src: home } = document.currentScript as HTMLScriptElement;
 
 /** Without the film the page shows its words and pictures. */
 const giveUp = () => page.classList.remove("live");
@@ -32,7 +34,7 @@ function start() {
   const scenes = [...document.querySelectorAll<HTMLElement>(".scene")];
   const clock = new Clock();
   const film = new Film(stage, layout);
-  const { talk, bars } = film;
+  const { talk, dragon } = film;
 
   /** How far the film has got. It follows the page with a tiny delay, which takes the steps out of a mouse wheel. */
   let shown = scrollY;
@@ -42,6 +44,7 @@ function start() {
 
   const paint = (now: number) => {
     isAsked = false;
+    if (!page.classList.contains("live")) return;
     // A page in a tab behind others is not painted. It begins when somebody looks at it.
     if (opened === 0) {
       opened = before = now;
@@ -56,10 +59,9 @@ function start() {
     if (Math.abs(scrollY - shown) < 0.4) shown = scrollY;
 
     const time = clock.at(shown);
-    const come = [0, 1, 2].map((bar) => clamp((now - opened - 120 - bar * 190) / 900)) as Three<number>;
-    film.paint(time, now, come);
+    film.paint(time, now, now - opened);
     questions.reach(time < 1.25);
-    if (shown !== scrollY || come[2] < 1 || talk.isWriting || talk.isMoving || !bars.strings.isStill) wake();
+    if (shown !== scrollY || talk.isWriting || talk.isMoving || !dragon.isStill) wake();
   };
   const wake = () => {
     if (isAsked) return;
@@ -77,15 +79,26 @@ function start() {
     wake();
   });
 
-  // The strings can be struck once more at the end.
-  find(stage, ".window").addEventListener("pointerenter", () => {
+  // Now and then one of the three blinks.
+  const blink = () => {
+    if (!document.hidden) {
+      dragon.blink(Math.floor(Math.random() * 3) as Bar, performance.now());
+      wake();
+    }
+    setTimeout(blink, 3000 + Math.random() * 5000);
+  };
+  setTimeout(blink, 7000);
+  // They look up when somebody is about to take them along, or touches them on the sheet of the mark.
+  const lookUp = () => {
     for (const bar of [0, 1, 2] as const) {
       setTimeout(() => {
-        bars.strings.strike(bar, 1);
+        dragon.look(bar, performance.now());
         wake();
       }, bar * 110);
     }
-  });
+  };
+  const touched = [find(stage, ".window"), ...document.querySelectorAll(".get")];
+  for (const one of touched) one.addEventListener("pointerenter", lookUp);
 
   addEventListener("scroll", wake, { passive: true });
   measure();
@@ -107,7 +120,7 @@ function start() {
   };
   for (const face of layout.face === "wide" ? ["wide", "phone"] : ["phone"]) {
     const script = document.createElement("script");
-    script.src = `${face}.js`;
+    script.src = new URL(`${face}.js`, home).href;
     script.onerror = giveUp;
     document.body.append(script);
   }

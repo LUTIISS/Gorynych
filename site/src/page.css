@@ -124,14 +124,32 @@ a {
 .name {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
-  font-size: 1.125rem;
+  gap: 0.75rem;
+  font-size: 1.5rem;
   font-weight: 560;
+  letter-spacing: -0.01em;
 }
 
 .name svg {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+/* Where the words stand above the window, there is no room for the button below them */
+.head .get {
+  display: none;
+}
+
+.live[data-words="above"] .head .get {
+  display: inline-flex;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 12px;
+  font-size: 0.9375rem;
+}
+
+.live[data-words="above"] .head .quiet-link {
+  margin-left: auto;
 }
 
 .quiet-link {
@@ -246,7 +264,7 @@ a {
 .live .film {
   display: grid;
   grid-template-columns: 100%;
-  grid-template-rows: repeat(7, auto);
+  grid-template-rows: repeat(8, auto);
   position: relative;
 }
 
@@ -278,15 +296,26 @@ a {
   font-size: min(calc(var(--words) * 0.1185), 10.5svh);
 }
 
+/* The first heading needs two lines, also on the narrowest phone */
+.live[data-words="above"][data-face="phone"] :is(h1, h2) {
+  font-size: clamp(1.75rem, 9vw, 2.125rem);
+}
+
 .live[data-words="above"][data-face="wide"] :is(h1, h2) {
-  font-size: clamp(2.75rem, 5.2vw, 3.25rem);
+  font-size: clamp(2.375rem, 5.2vw, 3.25rem);
 }
 
 .live[data-words="above"][data-face="wide"] #yours {
   --here: 21svh;
 }
 
-.live[data-words="beside"] .head .quiet-link {
+.live[data-words="beside"] .head .quiet-link,
+.live[data-face="phone"] .head .quiet-link {
+  display: none;
+}
+
+/* A proverb on one line, where a line has room for it */
+.live[data-words="above"][data-face="wide"] #answers br {
   display: none;
 }
 
@@ -374,8 +403,12 @@ a {
   --hold: 1.35;
 }
 
+.live #terminal {
+  --hold: 1.05;
+}
+
 .live #above {
-  --hold: 1.2;
+  --hold: 1.1;
 }
 
 .live #limits {
@@ -420,7 +453,7 @@ a {
 }
 
 /* What moves in every frame has a layer of its own, so that nothing around it is painted again */
-.bars {
+.necks {
   will-change: transform;
   position: absolute;
   inset: 0;
@@ -685,8 +718,31 @@ a {
   }
 
   .end ul {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+}
+
+/* Nothing is here, and three have looked for it */
+
+.missing {
+  display: grid;
+  gap: 1.75rem;
+  align-content: center;
+  justify-items: start;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 2rem max(1.25rem, 9vw);
+}
+
+.missing svg {
+  width: 7.5rem;
+  height: 7.5rem;
+}
+
+.missing .quiet-link {
+  margin-top: 0.5rem;
+  color: var(--ink);
+  text-decoration-color: currentColor;
 }
 
 @media (forced-colors: active) {

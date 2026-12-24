@@ -30,7 +30,8 @@ export interface Layout {
   phone: Box & { scale: number };
   /** What the window folds up into. */
   sheet: Box;
-  bars: { pitch: number; thick: number };
+  /** A ninth of the width of a neck (necks.ts). */
+  part: number;
   pad: number;
   /** The room for the words. */
   words: { width: number; top: number };
@@ -85,7 +86,7 @@ export function layoutOf(width: number, height: number): Layout {
         scale: phoneScale,
       },
       sheet: { x: middle - side / 2, y: height / 2 - side / 2, w: side, h: side, r: (side * 7) / 32 },
-      bars: { pitch: above * 0.196, thick: above * 0.098 },
+      part: above * 0.0206,
       pad,
       words: { width: words, top: clamp(96, height * 0.5 - 148, 460) },
       strip: above,
@@ -110,7 +111,7 @@ export function layoutOf(width: number, height: number): Layout {
       lift: 0,
       phone: { x: x + 8, y: above + 8, w: w - 16, h: PHONE_HEIGHT * ((w - 16) / natural), r: 46, scale: (w - 16) / natural },
       sheet: { x: x + w / 2 - 60, y: height / 2 - 60, w: 120, h: 120, r: (120 * 7) / 32 },
-      bars: { pitch: 10, thick: 5 },
+      part: above * 0.0206,
       pad,
       words: { width: width - pad * 3 - w, top: 84 },
       strip: above,
@@ -153,7 +154,7 @@ export function layoutOf(width: number, height: number): Layout {
       scale: phoneScale,
     },
     sheet: { x: pad, y: 0, w: sheet, h: sheet, r: (sheet * 7) / 32 },
-    bars: { pitch: strip * 0.205, thick: strip * 0.115 },
+    part: strip * 0.0206,
     pad,
     words: { width: width - pad * 2, top: isTablet ? 86 : 68 },
     strip,

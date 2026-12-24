@@ -146,7 +146,13 @@
   }
 }
 
+/* A finger on a row */
+.chosen {
+  background-color: #27272c;
+}
+
 /* A finger on a button */
+button.pressed,
 .pressed button:first-of-type,
 :host(.pressed) button:first-of-type {
   scale: 0.965;

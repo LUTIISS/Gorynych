@@ -24,12 +24,13 @@ const appName = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(APP, "src/t
 let start = Date.now();
 const moment = new Date(2026, 11, 24, 14, 39).getTime();
 const RealDate = Date;
-globalThis.Date = class extends RealDate {
+const SameDate = class extends RealDate {
   constructor(...given: [] | [number | string]) {
     super(...((given.length > 0 ? given : [Date.now()]) as [number]));
   }
   static now = () => moment + RealDate.now() - start;
 } as DateConstructor;
+globalThis.Date = SameDate;
 
 type Size = "wide" | "phone";
 
@@ -58,7 +59,7 @@ const chat = {
   thread: ".scroller.unanchored > div:nth-child(2)",
   round: ".scroller.unanchored > div:nth-child(2) > *",
   lane: ".lanes article > div:last-child",
-  composer: "main > div:last-child",
+  composer: "main > div > div:last-child",
 };
 
 const above = {
@@ -108,6 +109,30 @@ const scenes: Scene[] = [
     },
   },
   { name: "face", path: "/chat/cart", moment: "waits", only: "phone", outside: true, root: "[role=dialog]" },
+  {
+    name: "sessions",
+    path: "/sessions",
+    moment: "handed",
+    only: "phone",
+    parts: { row: "main section:first-child li:first-child [data-session]" },
+  },
+  {
+    name: "who",
+    path: "/sessions",
+    moment: "handed",
+    only: "phone",
+    root: "[data-state=open]:has(> [role=dialog])",
+    parts: { sheet: "[role=dialog]", go: "[role=dialog] button.bg-primary" },
+    async act(page) {
+      await page.getByRole("main").locator("[data-session]").first().getByRole("button").first().click();
+      // Claude has begun it, somebody else goes on.
+      await page.getByRole("checkbox", { name: "Claude Основная" }).uncheck();
+      await page.getByRole("checkbox", { name: "Codex Основная" }).check();
+      // The veil lets the list through, which is a picture of its own.
+      await page.evaluate(() => document.getElementById("root")!.style.setProperty("visibility", "hidden"));
+    },
+  },
+  { name: "handed", path: "/chat/export", moment: "handed", only: "phone", parts: { lane: chat.lane } },
   { name: "overview", path: "/project/shop", moment: "allowed", short: true, parts: above },
   { name: "overview-after", path: "/project/shop", moment: "allowed", ahead: true, short: true, parts: above },
   { name: "board", path: "/board", moment: "allowed", act: fold },
@@ -133,7 +158,10 @@ async function open(browser: Browser, scene: Scene, size: Size) {
     // On an iPhone the page speaks of the face.
     userAgent: phone ? devices["iPhone 15"].userAgent : undefined,
   });
-  await context.clock.install({ time: Date.now() });
+  // The browser reckons from the clock of this process to the one it is given, so here that has to be the real one.
+  globalThis.Date = RealDate;
+  await context.clock.install({ time: moment });
+  globalThis.Date = SameDate;
   await context.addCookies([scene.outside ? core.phoneCookie() : core.cookie]);
   // Nobody is asked for a real face here.
   await context.addInitScript(() => {

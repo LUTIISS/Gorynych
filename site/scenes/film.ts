@@ -25,7 +25,7 @@ export async function goTo(page: Page, moment: number, wait = 900) {
 }
 
 /** Every scene at rest, with the picture that shows best what it is about. */
-export const moments = { answers: 0, check: 2.93, asks: 4.75, phone: 6.7, above: 8.97, limits: 10.05, yours: 12 };
+export const moments = { answers: 0, check: 2.93, asks: 4.75, phone: 6.7, terminal: 8.53, above: 10.97, limits: 12.05, yours: 14 };
 
 /** The first answers have been written. */
 export const written = (page: Page) =>

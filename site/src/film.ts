@@ -1,18 +1,18 @@
 import { Above, type AbovePack } from "./above.ts";
-import { Bars, type Marks } from "./bars.ts";
+import { Dragon, type Marks } from "./dragon.ts";
 import { dress, fade, find } from "./dress.ts";
 import { type Box, type Face, faceWidth, type Layout } from "./layout.ts";
-import type { Three } from "./lines.ts";
 import { during, since } from "./moments.ts";
-import { Pocket } from "./pocket.ts";
+import type { Three } from "./necks.ts";
+import { Pocket, type PocketPack } from "./pocket.ts";
 import { Screen } from "./screen.ts";
 import { Talk, type TalkPack } from "./talk.ts";
 import { mix } from "./time.ts";
 
 /** Everything that comes after the first screen, for one of the two interfaces. */
 export interface Pack extends TalkPack, AbovePack {
-  /** «Это ты?», only for the phone. */
-  face?: string;
+  /** Only for the phone. */
+  pocket?: PocketPack;
 }
 
 /** Where the narrow list ends, in pixels of the app. */
@@ -33,7 +33,7 @@ const between = (one: Box, other: Box, share: number): Box => ({
 /** What stands on the stage at each moment: the window, what is in it, and the bars. */
 export class Film {
   readonly talk: Talk;
-  readonly bars: Bars;
+  readonly dragon: Dragon;
   private readonly stage: HTMLElement;
   private readonly window: HTMLElement;
   private readonly bezel: HTMLElement;
@@ -51,9 +51,9 @@ export class Film {
     this.bezel = find(stage, ".bezel");
     this.lights = find(stage, ".lights");
     this.plate = find(stage, ".plate");
-    this.bars = new Bars(find(stage, ".bars"));
+    this.dragon = new Dragon(find(stage, ".necks"));
     this.talk = new Talk(this.screen(layout.face));
-    this.talk.onWords = (bar) => this.bars.strings.strike(bar);
+    this.talk.onWords = (bar) => this.dragon.strike(bar);
     this.fit(layout);
   }
 
@@ -64,9 +64,9 @@ export class Film {
     talk.screen.host.removeAttribute("data-quiet");
     talk.add(pack);
     if (isOwn) this.above = new Above(this.stage, talk.screen, pack);
-    if (pack.face) {
-      this.pocket = new Pocket(this.stage, talk, pack.face);
-      this.pocket.onNews = () => this.bars.strings.strike(0, 1);
+    if (pack.pocket) {
+      this.pocket = new Pocket(this.stage, talk, pack.pocket);
+      this.pocket.handover.onWords = () => this.dragon.strike(1);
     }
     this.fit(this.layout);
   }
@@ -92,15 +92,13 @@ export class Film {
       const lanes = places.map((x) => box.x + x * scale) as Three<number>;
       this.marks = { lanes, near: box.x + (places[0] - LIST) * scale * NEAR };
     } else {
-      const first = box.x + 26;
-      const { pitch } = layout.bars;
-      this.marks = { lanes: [first, first + pitch, first + pitch * 2], near: first };
+      this.marks = { lanes: [box.x + box.w * 0.12, box.x + box.w * 0.52, box.x + box.w * 0.86], near: box.x + 26 };
     }
     this.above?.fit(this.layout, isWide ? this.seen(this.near) / scale : this.seen(phone) / phone.scale);
   }
 
-  /** `come` says how far each bar has come in when the page opens. */
-  paint(time: number, now: number, come: Three<number>) {
+  /** `age` is how long the page has been open, in milliseconds. */
+  paint(time: number, now: number, age: number) {
     const { layout, talk } = this;
     const isWide = layout.face === "wide";
     const frame = this.frame(time);
@@ -124,7 +122,8 @@ export class Film {
     else if (!this.pocket) talk.at(time, now);
     this.pocket?.paint(time, now, layout, frame);
     this.above?.paint(time, layout, frame);
-    this.bars.paint(time, now, layout, this.marks, this.above?.columns ?? this.marks.lanes, frame, come);
+    this.dragon.works = [talk.isBusy(0, now), talk.isBusy(1, now), talk.isBusy(2, now)];
+    this.dragon.paint(time, now, layout, this.marks, this.above?.columns ?? this.marks.lanes, frame, age);
   }
 
   /** The chat of the first scenes in the window of the Mac. */

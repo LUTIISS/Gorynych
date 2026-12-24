@@ -28,6 +28,47 @@ export const isSeen = (page: Page, words: string) =>
     });
   }, words);
 
+const HEADS = ["claude", "codex", "antigravity"];
+
+function readHeads(names: string[]) {
+  const frame = document.querySelector(".window");
+  if (!frame) return [];
+  const { top } = frame.getBoundingClientRect();
+  return names.map((name) => {
+    const ways = [...document.querySelectorAll(`.necks path[fill="var(--${name})"]`)].map((path) => path.getAttribute("d")!);
+    // The eye is a line of its own at the end of the whole neck.
+    const eye = ways.find((way) => way.lastIndexOf("M") > 0)?.split("M").at(-1);
+    if (!eye) return "away";
+    const [x, y, size, , , , , toX, toY] = eye.split(/[^\d.-]+/).filter(Boolean).map(Number) as number[];
+    return `${y! < top ? "up" : "in"}${Math.hypot(toX! - x!, toY! - y!) < size! ? ", looks" : ""}`;
+  });
+}
+
+/** What each of the three does at this moment: its head is over the window, in it, or away, and its eye may be wide open. */
+export const heads = (page: Page) => page.evaluate(readHeads, HEADS);
+
+/** The same, written down from the first moment of the page on, each time when something changes. */
+export async function watchHeads(page: Page): Promise<() => Promise<string[]>> {
+  await page.addInitScript(`{
+    const seen = (window.seen = []);
+    const read = ${readHeads.toString()};
+    const look = () => {
+      const now = read(${JSON.stringify(HEADS)}).join(" ");
+      if (now && now !== seen.at(-1)) seen.push(now);
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }`);
+  return () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+}
+
+/** How many screens of the app are there at this moment, one over the other. */
+export const screens = (page: Page) =>
+  page.locator(".screen").evaluateAll((all) => {
+    const isThere = ({ visibility, opacity }: CSSStyleDeclaration) => visibility === "visible" && Number(opacity) > 0;
+    return all.filter((one) => isThere(getComputedStyle(one))).length;
+  });
+
 export const expectSeen = (page: Page, words: string) =>
   expect.poll(() => isSeen(page, words), { message: `«${words}» in the window` }).toBe(true);
 

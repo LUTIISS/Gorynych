@@ -5,16 +5,24 @@ import { build } from "esbuild";
 import { fontFaces, writeFonts } from "./build/fonts.ts";
 import { grain, mottle } from "./build/grain.ts";
 import { cut, inside } from "./build/html.ts";
-import { mark, page } from "./src/page.ts";
+import { folderOf, missing, page, robots, sitemap } from "./src/page.ts";
 import { product } from "./src/product.ts";
-import { sceneNames, text } from "./src/text.ts";
+import { languages, sceneNames, texts } from "./src/text.ts";
 
-/** Puts the page together in dist/: a folder of files that works from any address, also from the disk. */
+/**
+ * Puts the page together in dist/: a folder of files that works from any address, also from the disk. The sign is that of
+ * the app, its scenes are those of the app too (scenes/freeze.ts).
+ */
 
 const here = import.meta.dirname;
 const out = join(here, "dist");
 const source = (path: string) => readFile(join(here, path), "utf8");
 const frozen = async (name: string) => (await source(`scenes/frozen/${name}`)).replaceAll("%name%", product.name);
+const app = join(here, "..");
+/** The sign on its sheet, for the head of the page and for the notice on the phone. */
+const paths = (await readFile(join(app, "packaging/icons/mark-bare.svg"), "utf8")).match(/<path [^>]+>/g)!;
+const sheet = '<rect width="64" height="64" rx="14" fill="#242428"/>';
+const mark = `<svg viewBox="0 0 64 64" fill-rule="evenodd" aria-hidden="true">${sheet}${paths.join("")}</svg>`;
 const tight = (css: string) => css.replace(/\/\*[^]*?\*\//g, "").replace(/\s*\n\s*/g, " ").trim();
 
 async function script(path: string) {
@@ -60,7 +68,15 @@ async function scenesOf(size: "wide" | "phone") {
       digest: parts(await scene("overview-after"), "digest")[0]!,
       board: await scene("board"),
       limits: await scene("limits"),
-      face: size === "phone" ? await scene("face") : undefined,
+      pocket:
+        size === "phone"
+          ? {
+              face: await scene("face"),
+              sessions: await scene("sessions"),
+              who: await scene("who"),
+              handed: await scene("handed"),
+            }
+          : undefined,
     },
   };
 }
@@ -74,20 +90,31 @@ for (const [size, pack] of Object.entries(packs)) {
   await writeFile(join(out, `${size}.js`), `scenes(${JSON.stringify(size)},${JSON.stringify(pack)})`);
 }
 
+const words = languages.map((language) => texts[language]);
 const fonts = await writeFonts(join(out, "fonts"), {
-  page: JSON.stringify(text) + product.name,
-  screens: [wide.first, phone.first, JSON.stringify(packs), JSON.stringify(text.lock)].join(""),
+  page: `${JSON.stringify(words)}${product.name}${product.latin}`,
+  screens: [wide.first, phone.first, JSON.stringify(packs), ...words.map(({ lock }) => JSON.stringify(lock))].join(""),
 });
-const styles = `${fontFaces(fonts)}${tight(await source("src/page.css"))}`;
+const css = tight(await source("src/page.css"));
 const early = await script("src/early.ts");
-await writeFile(join(out, "index.html"), page({ styles, early, wide: wide.first, phone: phone.first }));
+for (const language of languages) {
+  const folder = folderOf(language);
+  await mkdir(join(out, folder), { recursive: true });
+  const styles = (fontFaces(fonts) + css).replaceAll('url("', `url("${folder && "../"}`);
+  const html = page(language, { mark, styles, early, wide: wide.first, phone: phone.first });
+  await writeFile(join(out, folder, "index.html"), html);
+}
+await writeFile(join(out, "404.html"), missing({ mark, styles: fontFaces(fonts) + css }));
+await writeFile(join(out, "sitemap.xml"), sitemap());
+await writeFile(join(out, "robots.txt"), robots());
+await writeFile(join(out, "CNAME"), new URL(product.address).hostname);
 await writeFile(join(out, "site.js"), await script("src/main.ts"));
 await writeFile(join(out, "grain.png"), grain());
 await writeFile(join(out, "mottle.png"), mottle());
-const icon = mark.replace(/^<svg [^>]*>/, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">');
-await writeFile(join(out, "icon.svg"), icon);
+await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));
+await cp(join(app, "web/public/icons/apple-touch-icon.png"), join(out, "icon.png"));
 const stills = sceneNames.slice(0, -1).flatMap((name) => [`stills/${name}-wide.webp`, `stills/${name}-phone.webp`]);
-for (const name of ["icon.png", "picture.png", ...stills]) {
+for (const name of ["picture.png", ...stills]) {
   await cp(join(here, "scenes/kept", name), join(out, name)).catch(() => console.warn(`${name} is missing: pnpm stills`));
 }
 

@@ -1,7 +1,7 @@
 import { dress, find } from "./dress.ts";
 import { type Box, faceWidth, type Layout, PHONE_HEIGHT } from "./layout.ts";
-import type { Three } from "./lines.ts";
 import { during, since } from "./moments.ts";
+import type { Three } from "./necks.ts";
 import { piece, type Screen } from "./screen.ts";
 import { clamp, mix } from "./time.ts";
 
@@ -83,11 +83,11 @@ export class Above {
     const list = limits.part("page");
     this.toOthers = Math.min(isWide ? 460 : 560, Math.max(0, list.offsetHeight - list.parentElement!.clientHeight));
 
-    const { window: box, phone, bars } = layout;
+    const { window: box, phone } = layout;
     const columns = cards.all("section").map((one) => box.x + (place(one).x + 24) * layout.scale);
     this.columns = isWide
       ? [columns[1]!, columns[2]!, columns[3]!]
-      : [phone.x + 24, phone.x + 24 + bars.pitch, phone.x + 24 + 2 * bars.pitch];
+      : [phone.x + phone.w * 0.1, phone.x + phone.w * 0.33, phone.x + phone.w * 0.56];
   }
 
   paint(time: number, layout: Layout, frame: Box) {
@@ -112,7 +112,7 @@ export class Above {
       dress(card, "opacity", clamp((1 - far) * 5).toFixed(3));
     });
     // On a phone the columns go by until the one that needs the person is there.
-    if (!isWide && time > 8 && time < 10) {
+    if (!isWide && time > 10 && time < 12) {
       for (const strip of [board, cards].map((screen) => screen.all<HTMLElement>("[data-scroll]").at(-1)!)) {
         const end = Number.parseFloat(strip.dataset.scroll!);
         strip.scrollLeft = mix(Math.max(0, end - 380), end, during(time, "columnsPass"));

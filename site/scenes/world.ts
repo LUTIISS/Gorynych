@@ -1,11 +1,13 @@
 import type { Account, Chat, Digest, EventBody, Member, Project, Task } from "../../web/src/api/types.ts";
 import { device, type MockCore } from "../../web/tests/mock/core.ts";
 import { someSpent } from "../../web/tests/mock/from-above.ts";
+import type { Talk } from "../../web/tests/mock/terminals.ts";
 import { antigravityOwn, chat, claudeOwn, claudeWork, codexOwn, earlier, later, Scribe } from "../../web/tests/mock/world.ts";
 
 /**
  * One small story for all scenes: a cart loses what was put into it. Three look for the reason, one repairs it, another
- * one checks, `git push` waits for a yes from the phone, and the plan is a step further.
+ * one checks, `git push` waits for a yes from the phone, what was begun in a terminal goes on there as well, and the plan is
+ * a step further.
  */
 
 const MINUTE = 60_000;
@@ -61,7 +63,7 @@ const diff = `--- a/src/cart.ts
 +  useEffect(() => { if (loaded) save(items); }, [items, loaded]);`;
 
 /** How far the story has got. */
-export type Moment = "begun" | "asked" | "waits" | "allowed";
+export type Moment = "begun" | "asked" | "waits" | "allowed" | "handed";
 
 function accounts(): Account[] {
   const claude = claudeOwn();
@@ -170,6 +172,55 @@ function cart(core: MockCore, moment: Moment) {
   done();
 }
 
+/** What was begun in terminals. The first one goes on here. */
+const talks = (): Talk[] => {
+  const talk = (id: string, title: string, folder: string, ago: number, more: Partial<Talk> = {}): Talk => ({
+    provider: "claude",
+    accountId: "claude/own",
+    id,
+    title,
+    folder: `/Users/me/Projects/${folder}`,
+    at: earlier(ago),
+    said: [title, "Готово."],
+    ...more,
+  });
+  const codex = { provider: "codex", accountId: "codex/own" } as const;
+  return [
+    talk("export", "Выгрузка заказов", "shop", 6 * MINUTE, { live: "idle" }),
+    talk("search", "Почему тормозит поиск", "shop", 3 * HOUR, codex),
+    talk("links", "Цвет ссылок в подвале", "blog", 5 * HOUR, { provider: "antigravity", accountId: "antigravity/own" }),
+    talk("photos", "Сжать фото товаров", "shop/photos", 21 * HOUR, { accountId: "claude/Работа" }),
+    talk("names", "Названия для трёх выпусков", "video", 23 * HOUR, codex),
+    talk("letters", "Письмо о переносе сроков", "blog", 26 * HOUR),
+  ];
+};
+
+/** The first one, after Codex has taken it over from Claude. */
+function handed(core: MockCore) {
+  const codex = core.state.accounts[2]!;
+  const [claude] = chat("export", "", [core.state.accounts[0]!]).members as [Member];
+  const one = chat("export", "Выгрузка заказов", [codex], {
+    projectId: "shop",
+    outcome: "done",
+    former: [{ id: claude.id, provider: claude.provider, accountName: claude.accountName }],
+  });
+  const [next] = one.members as [Member];
+  next.mode = "auto";
+  const before = new Scribe(Date.now() - 9 * MINUTE)
+    .ask(one, "Сделай выгрузку заказов в таблицу", [claude])
+    .answer(claude, "Готово: кнопка и файл за любой месяц. Возвратов в нём пока нет, их надо добавить.")
+    .end(claude);
+  const now = new Scribe(Date.now() - 2 * MINUTE)
+    .ask(one, "Codex, добавь возвраты. Я уже в дороге.")
+    .tool(next, "Правка", "src/export.ts", diff)
+    .tool(next, "Команда", "pnpm test export", "9 passed (9)")
+    .answer(next, "Прочёл весь разговор и правки. Возвраты теперь в файле, тест проходит.")
+    .end(next);
+  const events = [...before.events, ...now.events];
+  core.events.push(...events.map((event, place) => ({ ...event, seq: core.events.length + place + 1 })));
+  core.state.chats.push(one);
+}
+
 /** The chats around it, for the list and for the board. */
 function others(core: MockCore) {
   const [claude, work, codex, antigravity] = core.state.accounts as [Account, Account, Account, Account];
@@ -218,7 +269,7 @@ const overview = (ahead: boolean): Digest => {
     },
     next: [
       item("next-1", "Ответить Codex, какой текст оставить в письме", { chat: "mail" }),
-      item("next-2", "Заплатить со своего телефона, пока магазин пустой", { byHand: true }),
+      item("next-2", "Заплатить с телефона, пока магазин пустой", { byHand: true }),
     ],
     remember: [item("remember-1", "Ключ оплаты меняется 1 января"), item("remember-2", "Домен оплачен до марта")],
   };
@@ -247,7 +298,12 @@ export function tell(core: MockCore, moment: Moment, ahead = false) {
   core.devices = [device("mac", "Mac", { createdAt: earlier(20 * DAY) }), device("iphone", "iPhone")];
   core.state.settings = { theme: "dark", bubbles: ready };
   others(core);
-  cart(core, moment);
+  cart(core, moment === "handed" ? "allowed" : moment);
+  if (moment === "handed") {
+    core.terminals.put(...talks());
+    handed(core);
+    core.state.settings.bubbles = [];
+  }
   const { above } = core;
   above.put("shop", overview(ahead));
   above.tasks.shop = {

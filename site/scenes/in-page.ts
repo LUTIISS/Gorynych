@@ -138,7 +138,7 @@ export function installFreezer() {
     // What is not written in the elements themselves would be lost in the copy.
     for (const one of from.querySelectorAll("*")) {
       if (one.scrollTop || one.scrollLeft) one.setAttribute("data-scroll", `${one.scrollLeft} ${one.scrollTop}`);
-      if (one instanceof HTMLInputElement && one.checked) one.setAttribute("checked", "");
+      if (one instanceof HTMLInputElement) one.toggleAttribute("checked", one.checked);
     }
     const copy = from.cloneNode(true) as HTMLElement;
     for (const one of copy.querySelectorAll("script, .sr-only, [hidden], [role=status]:empty")) one.remove();

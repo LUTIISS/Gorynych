@@ -1,8 +1,9 @@
 import { product } from "./product.ts";
-import { type SceneName, sceneNames, text } from "./text.ts";
+import { type Language, languages, type SceneName, sceneNames, texts, type Words } from "./text.ts";
 
-/** What the build has made ready: the styles, the first script and the first screen of the window. */
+/** What the build has made ready: the mark, the styles, the first script and the first screen of the window. */
 export interface Ready {
+  mark: string;
   styles: string;
   early: string;
   /** The first screen, as the Mac and as the phone show it. */
@@ -16,42 +17,35 @@ const escape = (words: string) =>
   together(words).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 
 const download = `${product.repository}/releases/latest/download/${product.download}`;
-/** Messengers want the whole address of a picture. */
-const whole = (file: string) => (product.address ? `${product.address}/${file}` : file);
+/** Where the page of a language is, seen from the root. */
+export const folderOf = (language: Language) => (language === languages[0] ? "" : `${language}/`);
+const nameIn = (language: Language) => (language === "ru" ? product.name : product.latin);
 
-/** The bars in the colours of the three programs, on their sheet. */
-export const mark = `<svg viewBox="0 0 32 32" aria-hidden="true">
-<rect width="32" height="32" rx="7" fill="#242428"/>
-<path d="M8 6h24v4H8a2 2 0 0 1 0-4z" fill="#e58c63"/>
-<path d="M14 14h18v4H14a2 2 0 0 1 0-4z" fill="#2fc6a6"/>
-<path d="M20 22h12v4H20a2 2 0 0 1 0-4z" fill="#4f9dff"/>
-</svg>`;
-
-const ways = (source: string) => `<div class="ways">
+const ways = (text: Words, source: string) => `<div class="ways">
 <a class="get" href="${download}">${escape(text.download)}</a>
 <a class="quiet-link" href="${product.repository}">${escape(source)}</a>
 </div>`;
 
 /** The picture of a scene, for the page without the film. In the film the same is told in words to those who listen. */
-const still = (name: SceneName, isFirst: boolean) => `<picture class="still">
-<source media="(min-width: 700px)" srcset="stills/${name}-wide.webp" width="2004" height="1620">
-<img src="stills/${name}-phone.webp" width="780" height="1860" alt="${escape(text.scenes[name].picture)}"
+const still = (name: SceneName, picture: string, up: string, isFirst: boolean) => `<picture class="still">
+<source media="(min-width: 700px)" srcset="${up}stills/${name}-wide.webp" width="2004" height="1620">
+<img src="${up}stills/${name}-phone.webp" width="780" height="1860" alt="${escape(picture)}"
 ${isFirst ? "" : 'loading="lazy"'}>
 </picture>`;
 
-const scene = (name: SceneName, place: number) => {
+const scene = (text: Words, up: string) => (name: SceneName, place: number) => {
   const { title, words, picture } = text.scenes[name];
   const [isFirst, isLast] = [place === 0, place === sceneNames.length - 1];
   const tag = isFirst ? "h1" : "h2";
   return `<section class="scene" id="${name}" style="--place:${place + 1}" aria-labelledby="${name}-title">
 ${isLast ? '<div class="nest"></div>' : ""}
 <div class="words">
-<${tag} id="${name}-title">${escape(title)}</${tag}>
+<${tag} id="${name}-title">${escape(title).replace("\n", "<br> ")}</${tag}>
 <p class="lead">${escape(words)}</p>
 <p class="told unseen">${escape(picture)}</p>
-${isFirst ? ways(text.source) : isLast ? ways(text.full) : ""}
+${isFirst ? ways(text, text.source) : isLast ? ways(text, text.full) : ""}
 </div>
-${isLast ? "" : still(name, isFirst)}
+${isLast ? "" : still(name, picture, up, isFirst)}
 </section>`;
 };
 
@@ -60,9 +54,8 @@ const screen = (face: "wide" | "phone", html: string) =>
 <template shadowrootmode="open">${html}</template>
 </div>`;
 
-const { lock } = text;
 /** What belongs to the phone and not to the app: the locked screen with a notice, and the line at the top. */
-const phoneItself = `<div class="lock" aria-hidden="true">
+const phoneItself = ({ lock }: Words, mark: string) => `<div class="lock" aria-hidden="true">
 <p class="day">${escape(lock.day)}</p>
 <p class="time">${escape(lock.time)}</p>
 <div class="notice">${mark}
@@ -82,19 +75,19 @@ fill="none" stroke="currentColor"/>
 </svg>
 </div>`;
 
-const stage = ({ wide, phone }: Ready) => `<div class="stage">
+const stage = (text: Words, { mark, wide, phone }: Ready) => `<div class="stage">
 <div class="plate"></div>
-<svg class="bars" aria-hidden="true"></svg>
+<svg class="necks" aria-hidden="true"></svg>
 <div class="window" role="group" aria-label="${escape(text.ready)}">
 <div class="bezel"></div>
 <div class="view">
 ${screen("wide", wide)}
 ${screen("phone", phone)}
 <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
-${phoneItself}
+${phoneItself(text, mark)}
 </div>
 </div>
-<p class="unseen" role="status"></p>
+<p class="unseen" role="status" data-thinking="${escape(text.thinking)}"></p>
 ${boards}
 </div>`;
 
@@ -109,10 +102,34 @@ const boards = `<template class="only-cards"><style>
 li:has([data-chat]), li:has([data-chat]) * { visibility: hidden }
 </style></template>`;
 
-export function page(ready: Ready): string {
-  const [first, ...others] = sceneNames.map(scene);
+/** Every language says where the others are. */
+const alternates = () =>
+  languages.length === 1
+    ? ""
+    : [
+        ...languages.map((one) => [one, folderOf(one)]),
+        // Whoever reads neither gets the last one.
+        ["x-default", folderOf(languages.at(-1)!)],
+      ]
+        .map(([language, folder]) => `<link rel="alternate" hreflang="${language}" href="${product.address}/${folder}">`)
+        .join("\n");
+
+const others = (own: Language, up: string) =>
+  languages
+    .filter((one) => one !== own)
+    .map((one) => {
+      const address = up + folderOf(one);
+      return `<a class="quiet-link" href="${address}" hreflang="${one}" lang="${one}">${texts[one].language}</a>`;
+    })
+    .join("\n");
+
+export function page(language: Language, ready: Ready): string {
+  const text = texts[language];
+  const up = folderOf(language) ? "../" : "";
+  const [first, ...later] = sceneNames.map(scene(text, up));
+  const address = `${product.address}/${folderOf(language)}`;
   return `<!doctype html>
-<html lang="${text.lang}">
+<html lang="${language}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -121,16 +138,19 @@ export function page(ready: Ready): string {
 <meta name="theme-color" content="#2b2c2e">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="${escape(nameIn(language))}">
 <meta property="og:title" content="${escape(text.title)}">
 <meta property="og:description" content="${escape(text.description)}">
-<meta property="og:image" content="${whole("picture.png")}">
+<meta property="og:url" content="${address}">
+<meta property="og:image" content="${product.address}/picture.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${escape(text.picture)}">
 <meta name="twitter:card" content="summary_large_image">
-${product.address ? `<meta property="og:url" content="${whole("")}">\n<link rel="canonical" href="${whole("")}">` : ""}
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.png">
+<link rel="canonical" href="${address}">
+${alternates()}
+<link rel="icon" href="${up}icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="${up}icon.png">
 <style>${ready.styles}</style>
 <script>${ready.early}</script>
 </head>
@@ -139,21 +159,74 @@ ${product.address ? `<meta property="og:url" content="${whole("")}">\n<link rel=
 <a class="skip" href="#yours">${escape(text.skip)}</a>
 <main class="film">
 <header class="head">
-<span class="name">${mark}${escape(product.name)}</span>
+<span class="name">${ready.mark}${escape(nameIn(language))}</span>
 <a class="quiet-link" href="${product.repository}">${escape(text.source)}</a>
+<a class="get" href="${download}">${escape(text.download)}</a>
 </header>
 ${first}
-${stage(ready)}
-${others.join("\n")}
+${stage(text, ready)}
+${later.join("\n")}
 </main>
 <footer class="end">
 <ul>
 ${text.notes.map((note) => `<li>${escape(note)}</li>`).join("\n")}
 </ul>
 <p class="apart">${escape(text.apart)}</p>
+${others(language, up)}
 </footer>
-<script src="site.js" defer onerror="document.documentElement.classList.remove('live')"></script>
+<script src="${up}site.js" defer onerror="document.documentElement.classList.remove('live')"></script>
 </body>
 </html>
 `;
 }
+
+/** What GitHub Pages shows where nothing is. It may be asked for from any depth, so it knows its way by itself. */
+export const missing = ({ mark, styles }: Pick<Ready, "mark" | "styles">) => `<!doctype html>
+<html lang="${languages[0]}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<base href="/">
+<title>${escape(texts[languages[0]!].missing.title)}</title>
+<meta name="theme-color" content="#2b2c2e">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>${styles}</style>
+</head>
+<body>
+<div class="ground"></div>
+<main class="missing">
+${mark}
+${languages
+  .map((language, place) => {
+    const { title, words, back } = texts[language].missing;
+    const tag = place === 0 ? "h1" : "h2";
+    return `<div lang="${language}">
+<${tag}>${escape(title)}</${tag}>
+<p class="lead">${escape(words)}</p>
+<a class="quiet-link" href="${folderOf(language) || "./"}">${escape(back)}</a>
+</div>`;
+  })
+  .join("\n")}
+</main>
+</body>
+</html>
+`;
+
+/** For those who look through the web: what there is, and in which languages. */
+export const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${languages
+  .map((one) => {
+    const links = alternates().replaceAll("<link ", "<xhtml:link ").replaceAll('">', '"/>');
+    return `<url><loc>${product.address}/${folderOf(one)}</loc>${links ? `\n${links}\n` : ""}</url>`;
+  })
+  .join("\n")}
+</urlset>
+`;
+export const robots = () => `User-agent: *
+Allow: /
+
+Sitemap: ${product.address}/sitemap.xml
+`;

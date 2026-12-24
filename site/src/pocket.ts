@@ -2,6 +2,7 @@ import { dress, fade, find } from "./dress.ts";
 import { type Box, faceWidth, type Layout, PHONE_HEIGHT } from "./layout.ts";
 import { during, since } from "./moments.ts";
 import type { Screen } from "./screen.ts";
+import { Handover, type HandoverPack } from "./handover.ts";
 import type { Talk } from "./talk.ts";
 
 /** The head of a chat on a phone, and a line of air at the lower edge. */
@@ -12,23 +13,26 @@ const [CLOCK, THUMB] = [54, 30];
 /** The field for the message, which goes where a phone on its side has no room for it. */
 const FIELD = 112;
 
+export interface PocketPack extends HandoverPack {
+  /** «Это ты?» */
+  face: string;
+}
+
 /**
- * The scenes on the phone: a notice on the locked screen, «Это ты?», and the yes in the chat. On a phone it is the chat of
- * the first scenes that gets there, otherwise a chat of its own.
+ * The scenes on the phone: a notice on the locked screen, «Это ты?», the yes in the chat, and what was begun in a terminal.
+ * On a phone it is the chat of the first scenes that gets there, otherwise a chat of its own.
  */
 export class Pocket {
-  /** Something has come in, or has been allowed. */
-  onNews: () => void = () => {};
+  readonly handover: Handover;
   private readonly talk: Talk;
   private readonly face: Screen;
   private readonly lock: HTMLElement;
   private readonly island: HTMLElement;
-  private wasCalled = false;
-  private wasAllowed = false;
 
-  constructor(stage: HTMLElement, talk: Talk, face: string) {
+  constructor(stage: HTMLElement, talk: Talk, pack: PocketPack) {
     this.talk = talk;
-    this.face = talk.screen.beside(face);
+    this.face = talk.screen.beside(pack.face);
+    this.handover = new Handover(talk.screen, pack);
     this.lock = find(stage, ".lock");
     this.island = find(stage, ".island");
   }
@@ -51,8 +55,9 @@ export class Pocket {
 
     const { screen } = this.talk;
     const isCovered = time > since.covered;
-    screen.show(isCovered ? goes : isWide ? 0 : 1 - during(time, "chatGoes"));
+    screen.show(isCovered ? 1 - during(time, "answeredGoes") : isWide ? 0 : 1 - during(time, "chatGoes"));
     this.paintFace(time, scale, x, seen);
+    this.handover.paint(time, scale, x, seen, [PHONE_HEIGHT, CLOCK, THUMB]);
     if (isWide && !isCovered) return;
 
     screen.place(scale, x);
@@ -63,14 +68,11 @@ export class Pocket {
     } else {
       const height = Math.min(frame.h, layout.height - frame.y) / scale;
       const isLow = height < 420;
-      screen.size(Math.round(height + (isLow ? FIELD * during(time, "alone") : 0)), 0, 0);
+      screen.size(Math.round(height + (isLow ? FIELD * during(time, "nearer") : 0)), 0, 0);
       this.talk.at(time, now, Math.min(this.talk.view, height - HEAD - AIR));
     }
 
-    const isAllowed = time > since.allowed;
-    this.talk.allow(time > since.pressed, isAllowed);
-    if (isAllowed && !this.wasAllowed) this.onNews();
-    this.wasAllowed = isAllowed;
+    this.talk.allow(time > since.pressed, time > since.allowed);
   }
 
   /** The locked screen lies over everything, and goes up when the notice is pressed. */
@@ -79,10 +81,7 @@ export class Pocket {
     const up = during(time, "unlocks");
     fade(this.lock, up < 1 ? comes : 0);
     dress(this.lock, "transform", `translateY(${(-up * 100).toFixed(2)}%)`);
-    const isCalled = time > since.called;
-    this.lock.classList.toggle("called", isCalled);
-    if (isCalled && !this.wasCalled) this.onNews();
-    this.wasCalled = isCalled;
+    this.lock.classList.toggle("called", time > since.called);
 
     fade(this.island, comes * goes);
     this.island.classList.toggle("open", time > since.opened);

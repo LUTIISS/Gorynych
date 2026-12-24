@@ -35,6 +35,8 @@ interface Writing {
   answer: Answer;
   bar: Bar;
   begins: number;
+  /** How fast, compared with an answer to a question of the reader. */
+  pace: number;
 }
 
 type Five<T> = [T, T, T, T, T];
@@ -88,6 +90,11 @@ export class Talk {
     return this.writing.length > 0;
   }
 
+  /** Whether this one is writing, or is just about to. */
+  isBusy(bar: Bar, now: number): boolean {
+    return this.writing.some((one) => one.bar === bar && now > one.begins - 170);
+  }
+
   get isMoving(): boolean {
     return this.slip !== 0;
   }
@@ -98,9 +105,9 @@ export class Talk {
     return lanesOf(this.asked.at(-1)!).map((lane) => said(lane).join(" ").replace(/\s+/g, " ").trim());
   }
 
-  /** The first question has been asked just now. */
+  /** The first question has been asked just now. Before anybody writes, the three have to be there (dragon.ts). */
   open(now: number, onOver: () => void) {
-    this.begin(this.asked[0]!, now, onOver);
+    this.begin(this.asked[0]!, now + 1600, 220, 1.15, onOver);
     this.screen.host.removeAttribute("data-quiet");
   }
 
@@ -114,7 +121,7 @@ export class Talk {
     for (const part of parts) part.classList.add("step", "off");
     this.asked.at(-1)!.after(round);
     this.asked.push(round);
-    this.begin(round, now, onOver);
+    this.begin(round, now + 550, 330, 1, onOver);
     this.measure();
     // On a phone three answers are higher than the window, so the question goes to the top of it.
     const top = round.offsetTop - 12;
@@ -246,12 +253,12 @@ export class Talk {
   }
 
   /** All three begin, one after another. */
-  private begin(round: HTMLElement, now: number, onOver: () => void) {
+  private begin(round: HTMLElement, first: number, later: number, pace: number, onOver: () => void) {
     const lanes = lanesOf(round);
     lanes.forEach((lane, place) => {
       const answer = new Answer(lane);
       answer.begin();
-      this.writing.push({ answer, bar: place as Bar, begins: now + 550 + place * 450 });
+      this.writing.push({ answer, bar: place as Bar, begins: first + place * later, pace });
     });
     this.onOver = onOver;
     this.follows = lanes[0];
@@ -261,8 +268,8 @@ export class Talk {
     if (this.writing.length === 0) return;
     // Who scrolls on does not wait for the end of the sentence.
     const hurries = time > 1.3;
-    for (const { answer, bar, begins } of this.writing) {
-      const words = hurries ? answer.upTo(1) : answer.after(now - begins);
+    for (const { answer, bar, begins, pace } of this.writing) {
+      const words = hurries ? answer.upTo(1) : answer.after((now - begins) * pace);
       if (words > 0) this.onWords(bar);
     }
     this.writing = this.writing.filter(({ answer }) => !answer.isOver);

@@ -1,7 +1,6 @@
 import { find } from "./dress.ts";
 import { seal } from "./screen.ts";
 import type { Talk } from "./talk.ts";
-import { text } from "./text.ts";
 
 const names = ["Claude", "Codex", "Antigravity"];
 
@@ -33,9 +32,9 @@ export class Questions {
         const other = chip.nextElementSibling ?? chip.previousElementSibling;
         if (words!.matches(":focus-visible")) this.next = other?.querySelector("button") ?? undefined;
         chip.remove();
-        this.says.textContent = text.thinking;
+        this.says.textContent = this.says.dataset.thinking!;
         onAsk(round, () => {
-          this.says.textContent = talk.lastWords.map((said, bar) => text.answered(names[bar]!, said)).join(" ");
+          this.says.textContent = talk.lastWords.map((said, bar) => `${names[bar]}: ${said}`).join(" ");
           this.look();
         });
         this.look();

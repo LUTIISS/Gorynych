@@ -1,4 +1,4 @@
-import { cue } from "./time.ts";
+import { cue, track } from "./time.ts";
 
 /**
  * What happens when, in the time of the film (time.ts). The words of a scene rest from an even number to the next one, so
@@ -9,25 +9,23 @@ import { cue } from "./time.ts";
 const spans = {
   // 1 .. 2: the first words go, those about checking come
 
-  /** Only one is at work from now on: the bars of the others rise out of the window. */
-  alone: [1.05, 1.5],
+  /** One goes on, the second one looks on, and both rows go to the right end of the window. */
+  steps: [1.03, 1.2],
   /** The list leaves the window, and the chat gets all of it. */
   nearer: [1.1, 1.8],
   /** The window follows the words above it, which need less room now. */
   lifts: [1.15, 1.75],
+  toWork: [1.38, 1.47],
 
   // 4 .. 5: a command that needs a yes
 
-  /** The bar stops before the window, as the command does. */
+  /** The head comes up out of the window, as the command has to wait. */
   stops: [4.38, 4.5],
 
   // 5 .. 6: the window becomes a phone
 
-  goesOn: [5.1, 5.4],
   narrows: [5.1, 5.75],
   chatGoes: [5.12, 5.42],
-  /** The braid does not come undone, it goes out to the right. */
-  braidGoes: [5.1, 5.8],
   gathers: [5.15, 5.85],
   bezelComes: [5.3, 5.75],
   locks: [5.38, 5.64],
@@ -36,47 +34,58 @@ const spans = {
 
   unlocks: [6.14, 6.32],
 
-  // 7 .. 8: the phone becomes the window again, except on a phone
+  // 7 .. 8: the same phone, with what was begun in a terminal
 
-  pocketGoes: [7.08, 7.32],
-  risesAgain: [7.1, 7.4],
-  widens: [7.12, 7.75],
-  bezelGoes: [7.15, 7.5],
-  spreads: [7.15, 7.8],
-  overviewComes: [7.38, 7.7],
-  overviewComesOnPhone: [7.26, 7.5],
+  answeredGoes: [7.12, 7.4],
+  listComes: [7.42, 7.7],
 
-  // 8 .. 9: the plan is a step further, and the chats go to their columns
+  // 8 .. 9: one of them is pressed, and somebody else goes on with it
 
-  toThePlan: [7.98, 8.14],
-  overviewGoes: [8.32, 8.5],
-  cardsFly: [8.34, 8.74],
-  fallsIn: [8.35, 8.7],
-  boardComes: [8.52, 8.74],
-  columnsPass: [8.6, 8.9],
+  sheetComes: [8.22, 8.36],
+  looksDown: [8.38, 8.48],
+  sheetGoes: [8.64, 8.72],
+  listGoes: [8.62, 8.68],
+  talkComes: [8.66, 8.75],
+  reachesOver: [8.66, 8.8],
 
-  // 9 .. 10: the bars show how much is used up
+  // 9 .. 10: the phone becomes the window again, except on a phone
 
-  boardGoes: [9.12, 9.36],
-  risesOnceMore: [9.1, 9.4],
-  measures: [9.15, 9.85],
-  tracksCome: [9.35, 9.85],
-  limitsCome: [9.32, 9.58],
+  comesBack: [9, 9.08],
+  pocketGoes: [9.08, 9.32],
+  widens: [9.12, 9.75],
+  bezelGoes: [9.15, 9.5],
+  spreads: [9.15, 9.8],
+  overviewComes: [9.38, 9.7],
+  overviewComesOnPhone: [9.26, 9.5],
 
-  // 10 .. 11: the other subscriptions
+  // 10 .. 11: the plan is a step further, and the chats go to their columns
 
-  limitsPass: [10.15, 10.9],
+  toThePlan: [9.98, 10.14],
+  overviewGoes: [10.32, 10.5],
+  cardsFly: [10.34, 10.74],
+  toTheBoard: [10.35, 10.7],
+  boardComes: [10.52, 10.74],
+  columnsPass: [10.6, 10.9],
 
-  // 11 .. 12: the window takes the bars in and folds up into the mark
+  // 11 .. 12: the necks show how much is used up
 
-  tracksGo: [11, 11.3],
-  limitsGo: [11.03, 11.24],
-  takesIn: [11.05, 11.45],
-  endsAtEdge: [11.05, 11.2],
-  bezelGoesAtEnd: [11.1, 11.5],
-  folds: [11.12, 11.7],
-  shortens: [11.1, 11.6],
-  getsItsMeasure: [11.3, 11.9],
+  boardGoes: [11.12, 11.36],
+  fromTheBoard: [11.1, 11.4],
+  measures: [11.15, 11.85],
+  tracksCome: [11.35, 11.85],
+  limitsCome: [11.32, 11.58],
+
+  // 12 .. 13: the other subscriptions
+
+  limitsPass: [12.15, 12.9],
+
+  // 13 .. 14: the window folds up into the sheet of the mark, and the three come up in it
+
+  tracksGo: [13, 13.2],
+  limitsGo: [13.03, 13.24],
+  bezelGoesAtEnd: [13.1, 13.5],
+  folds: [13.12, 13.7],
+  comesUp: [13.5, 13.85],
 } satisfies Record<string, [from: number, to: number]>;
 
 /** How much of it is over, from 0 to 1. */
@@ -87,6 +96,10 @@ export const during = (time: number, span: keyof typeof spans, later = 0) => {
 
 /** What happens at once, or by itself in its own time. */
 export const since = {
+  /** The one that checks turns to the one it checks. */
+  turned: 1.08,
+  /** A command waits for a yes. Whoever asks looks at the person until it is there. */
+  asks: 4.42,
   /** The locked screen covers everything, and what lies under it can change. */
   covered: 5.66,
   called: 5.86,
@@ -96,6 +109,26 @@ export const since = {
   known: 6.54,
   pressed: 6.72,
   allowed: 6.8,
-  stepDone: 8.2,
-  folded: 11.85,
+  /** Two of the three are down then, and come up again in another place. */
+  overPhone: 5.45,
+  overWindow: 9.35,
+  /** The conversation from the terminal, the button that takes it over, and the first word after that. */
+  chosen: 8.14,
+  handed: 8.57,
+  goesOn: 8.77,
+  stepDone: 10.2,
+  inSheet: 13.4,
+  folded: 13.85,
 };
+
+/** How far each of the three is up out of the window. Whoever is not needed goes down. */
+const ups: [moment: number, up: number][][] = [
+  [[13.02, 1], [13.3, 0]],
+  [[5.03, 1], [5.2, 0], [5.6, 0], [5.86, 1], [9.06, 1], [9.2, 0], [9.62, 0], [9.8, 1], [13.05, 1], [13.32, 0]],
+  [[1.05, 1], [1.35, 0], [5.68, 0], [5.94, 1], [9.02, 1], [9.16, 0], [9.67, 0], [9.86, 1], [13, 1], [13.26, 0]],
+];
+export const up = (time: number, place: number) => track(time, ...ups[place]!);
+
+/** How many times the one that works and the one that checks have changed places. */
+export const rounds = (time: number) =>
+  track(time, [2, 0], [2.16, 1], [2.36, 1], [2.52, 2], [2.62, 2], [2.78, 3], [3.28, 3], [3.6, 4]);

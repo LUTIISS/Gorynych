@@ -2,12 +2,11 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "@playwright/test";
-import { mark } from "../src/page.ts";
 import { goTo, loaded, moments, written } from "./film.ts";
 
 /**
- * The pictures of the page: one of each scene for browsers without scripts and for those who want no motion, one for
- * messengers, and the icon. All are taken from the built page itself. The name of the product is in none of them.
+ * The pictures of the page: one of each scene for browsers without scripts and for those who want no motion, and one for
+ * messengers. All are taken from the built page itself. Only the last one has the name of the product in it.
  */
 
 const OUT = join(import.meta.dirname, "kept");
@@ -25,7 +24,7 @@ async function open(browser: Browser, width: number, height: number, scale: numb
   await page.addStyleTag({ content: style });
   await loaded(page);
   await written(page);
-  // The bars still swing for a moment.
+  // The necks still swing for a moment.
   await page.waitForTimeout(2500);
   return page;
 }
@@ -60,12 +59,6 @@ for (const [size, { width, height, clip }] of Object.entries(sizes)) {
   await page.close();
 }
 
-const card = await open(browser, 1200, 630, 1, ".ways,.name,.scene:not(#answers){visibility:hidden!important}");
+const card = await open(browser, 1200, 630, 1, ".ways,.scene:not(#answers){visibility:hidden!important}");
 await writeFile(join(OUT, "picture.png"), await card.screenshot());
-await card.close();
-
-const icon = await browser.newPage({ viewport: { width: 180, height: 180 } });
-// iOS rounds the corners by itself.
-await icon.setContent(`<style>body{margin:0}svg{display:block;width:180px}</style>${mark.replace(' rx="7"', "")}`);
-await writeFile(join(OUT, "icon.png"), await icon.screenshot());
 await browser.close();
