@@ -122,7 +122,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `DELETE /api/repeats/:id` | | `{}` |
 | `POST /api/projects` | `{ path }` | `Project`; any folder but the whole disk and the app's own data, the home folder too |
 | `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
-| `POST /api/projects/:id/reveal` | | `{}`; shows the folder in the Finder. Only for a window of the app |
+| `POST /api/projects/:id/reveal?path=PATH` | | `{}`; shows the folder in the Finder, with `path` one of its working copies. Only for a window of the app |
 | `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
 | `POST /api/app/update` | | `{}`; closes the app and opens the newer version of it. While somebody works the app asks in a window of macOS first. Only for a window of the app |
 | `DELETE /api/projects/:id` | | `{}`; the folder itself is never touched |

@@ -222,15 +222,15 @@ impl Core {
     }
 
     pub fn change_digest(&self, project: &str, change: Change) -> Result<Digest> {
-        let digest = {
+        {
             let inner = self.lock();
             let mut digest = inner.store.digest(project)?;
             digest.change(change)?;
             inner.store.keep_digest(project, &digest)?;
-            digest
-        };
+        }
         self.tell_digest(project)?;
-        Ok(digest)
+        // Read again: another one may be on its way at this moment, and the page has to know.
+        self.digest(project)
     }
 
     fn tell_digest(&self, project: &str) -> Result<()> {

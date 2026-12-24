@@ -613,14 +613,26 @@ async fn choose_folder(State(server): Shared, Extension(visitor): Extension<Visi
     Ok(Json(json!({ "path": answer.await.ok().flatten() })))
 }
 
+#[derive(Deserialize)]
+struct Which {
+    /// One of the working copies of the project.
+    path: Option<String>,
+}
+
 async fn reveal(
     State(server): Shared,
     Extension(visitor): Extension<Visitor>,
     Path(id): Path<String>,
+    Query(which): Query<Which>,
 ) -> Answer<Value> {
     let app = app(&server, &visitor)?;
     let project = server.core.state()?.projects.into_iter().find(|project| project.id == id);
-    app(Wish::Reveal(project.context("Такого проекта нет")?.path.into()));
+    let project = project.context("Такого проекта нет")?.path;
+    let copy = match which.path {
+        Some(path) => server.core.is_tree(&id, &path).await?,
+        None => None,
+    };
+    app(Wish::Reveal(copy.unwrap_or(project).into()));
     Ok(done())
 }
 

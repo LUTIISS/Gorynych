@@ -3,7 +3,7 @@
 //! what agents write is shown there. A chat gets a window of its own when the page asks for one the way any page does.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::process::exit;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +14,7 @@ use fugue_core::{Core, Paths};
 use fugue_server::news::{Watch, Word};
 use fugue_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
 use objc2_foundation::NSString;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS as _};
@@ -26,7 +26,9 @@ use tray_icon::menu::MenuEvent;
 use crate::keep::{Keep, Kept};
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
 use crate::notices::{self, Notices, Reply};
-use crate::sheet::{Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_note, show_in_finder};
+use crate::sheet::{
+    Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_note, show_in_finder, without_place,
+};
 use crate::update::{Ready, Refused, Updates};
 use crate::{alert, login, panel};
 
@@ -44,6 +46,8 @@ enum Wish {
     News(Vec<Word>),
     /// The person has chosen the look of the page, and with it the one of the windows.
     Dress(Option<Theme>),
+    /// Which overviews have windows of their own, by the settings.
+    Out(HashSet<String>),
     /// The person has done something with a notice.
     Reply(Reply),
     /// A newer version of the app waits for its moment.
@@ -100,6 +104,8 @@ struct Desk {
     main: Sheet,
     /// Chats and overviews in windows of their own.
     chats: HashMap<WindowId, Sheet>,
+    /// The settings that say so of overviews (`out_of`), as they were heard last.
+    out: HashSet<String>,
     keep: Keep,
     origin: String,
     key: String,
@@ -133,6 +139,7 @@ impl Desk {
         Ok(Self {
             main,
             chats: HashMap::new(),
+            out: HashSet::new(),
             keep,
             origin,
             key,
@@ -170,14 +177,14 @@ impl Desk {
                         eprintln!("{problem:#}");
                     }
                     kept = Some((menu, icon));
-                    self.open_again(target);
+                    self.open_again(target, core);
                     self.main.show();
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
                     self.watch(&runtime, core);
                     self.look_for_updates(&runtime, &service.server);
                 }
                 Event::Reopen { has_visible_windows: false, .. } => self.main.show(),
-                Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => self.close(window_id),
+                Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => self.close(window_id, core),
                 Event::WindowEvent { window_id, event: WindowEvent::ThemeChanged(theme), .. } => {
                     self.sheet(window_id).dress(theme);
                 }
@@ -198,6 +205,7 @@ impl Desk {
                 }
                 Event::UserEvent(Wish::News(words)) => self.news(words),
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
+                Event::UserEvent(Wish::Out(out)) => self.call_back(out, core),
                 Event::UserEvent(Wish::Reply(reply)) => self.reply(reply, core),
                 Event::UserEvent(Wish::Keep) => {
                     self.keep_windows();
@@ -270,6 +278,7 @@ impl Desk {
                     Ok(push) => {
                         if let Push::Settings { settings } = &*push {
                             let _ = wishes.send_event(Wish::Dress(theme_of(settings.get("theme"))));
+                            let _ = wishes.send_event(Wish::Out(all_out(settings)));
                         }
                         let words = watch.hear(&push);
                         if !words.is_empty() && wishes.send_event(Wish::News(words)).is_err() {
@@ -419,8 +428,9 @@ impl Desk {
 
     /// A chat that has a window already comes to the front.
     fn open(&mut self, target: &EventLoopWindowTarget<Wish>, path: &str) {
-        if let Some(sheet) = self.chats.values().find(|sheet| sheet.path == path) {
-            return sheet.show();
+        let is_open = |sheet: &&Sheet| sheet.path == without_place(path);
+        if let Some(sheet) = self.chats.values().find(is_open) {
+            return if sheet.path == path { sheet.show() } else { sheet.go(path) };
         }
         if let Some(sheet) = self.add(target, path) {
             let beside = self.chats.values().find(|other| other.is_in_front()).unwrap_or(&self.main);
@@ -431,13 +441,26 @@ impl Desk {
     }
 
     /// As they were left the last time.
-    fn open_again(&mut self, target: &EventLoopWindowTarget<Wish>) {
+    fn open_again(&mut self, target: &EventLoopWindowTarget<Wish>, core: &Core) {
         for Kept { path, frame } in self.keep.last() {
             if let Some(sheet) = self.add(target, &path) {
                 self.chats[&sheet].put(&frame);
                 self.chats[&sheet].show();
             }
         }
+        // An overview whose window did not come back is beside its chat again.
+        let there: HashSet<String> = self.chats.values().filter_map(|sheet| out_of(&sheet.path)).collect();
+        self.out = core.state().map(|state| all_out(&state.settings)).unwrap_or_default();
+        self.out.difference(&there).for_each(|name| forget(core, name));
+    }
+
+    /// The person wants an overview beside the chat again. A page cannot close a window of the app.
+    fn call_back(&mut self, out: HashSet<String>, core: &Core) {
+        let gone: HashSet<String> = self.out.difference(&out).cloned().collect();
+        self.out = out;
+        let is_back = |sheet: &Sheet| out_of(&sheet.path).is_some_and(|name| gone.contains(&name));
+        let back: Vec<WindowId> = self.chats.iter().filter(|(_, sheet)| is_back(sheet)).map(|(id, _)| *id).collect();
+        back.into_iter().for_each(|id| self.close(id, core));
     }
 
     fn add(&mut self, target: &EventLoopWindowTarget<Wish>, path: &str) -> Option<WindowId> {
@@ -457,11 +480,13 @@ impl Desk {
     }
 
     /// The main window only hides: the agents are at work, and it comes back at once.
-    fn close(&mut self, id: WindowId) {
-        match self.chats.remove(&id) {
-            Some(_) => self.keep_windows(),
-            None => self.main.hide(),
+    fn close(&mut self, id: WindowId, core: &Core) {
+        let Some(sheet) = self.chats.remove(&id) else { return self.main.hide() };
+        // The page may not have had the time to say so itself.
+        if let Some(name) = out_of(&sheet.path).filter(|name| self.out.contains(name)) {
+            forget(core, &name);
         }
+        self.keep_windows();
     }
 
     fn keep_windows(&mut self) {
@@ -505,7 +530,7 @@ impl Desk {
             Pick::UsualSize => self.in_front().resize(1.0),
             Pick::Close => {
                 let id = self.in_front().id();
-                self.close(id);
+                self.close(id, core);
             }
             Pick::Quit => {}
         }
@@ -554,6 +579,27 @@ fn theme_of(setting: Option<&Value>) -> Option<Theme> {
         "light" => Some(Theme::Light),
         "dark" => Some(Theme::Dark),
         _ => None,
+    }
+}
+
+/// With this setting the page keeps that the overview of a project has a window of its own (web/src/overview/own-window.ts).
+const OUT: &str = "overviewOut:";
+
+fn out_of(path: &str) -> Option<String> {
+    path.strip_prefix("/o/").map(|project| format!("{OUT}{project}"))
+}
+
+fn all_out(settings: &Map<String, Value>) -> HashSet<String> {
+    settings
+        .iter()
+        .filter(|(name, value)| name.starts_with(OUT) && **value == true)
+        .map(|(name, _)| name.clone())
+        .collect()
+}
+
+fn forget(core: &Core, setting: &str) {
+    if let Err(problem) = core.set(&[(setting.to_owned(), Value::Null)].into_iter().collect()) {
+        eprintln!("{setting} was not forgotten: {problem:#}");
     }
 }
 
@@ -610,6 +656,14 @@ mod tests {
             folder: None,
             rev: 0,
         }
+    }
+
+    #[test]
+    fn an_overview_in_its_own_window_is_known_by_its_setting() {
+        assert_eq!(out_of("/o/site-1").as_deref(), Some("overviewOut:site-1"));
+        assert_eq!(out_of("/w/site-1"), None);
+        let settings = serde_json::json!({ "overviewOut:a": true, "overviewOut:b": false, "theme": true });
+        assert_eq!(all_out(settings.as_object().unwrap()), HashSet::from(["overviewOut:a".to_owned()]));
     }
 
     #[test]

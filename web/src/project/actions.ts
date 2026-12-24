@@ -12,6 +12,7 @@ async function attempt(act: () => Promise<unknown>) {
   }
 }
 
-export const reveal = (projectId: string) => attempt(() => revealProject(projectId));
+/** `path`: one of its working copies. */
+export const reveal = (projectId: string, path?: string) => attempt(() => revealProject(projectId, path));
 
 export const openNoteOf = (projectId: string, path: string) => attempt(() => openNote(projectId, path));

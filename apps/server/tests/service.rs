@@ -390,6 +390,9 @@ async fn only_the_window_of_the_app_reaches_the_app() {
     assert_eq!(desk.post(&cookie, &reveal, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(window("POST", &reveal, json!({})).await.status, StatusCode::OK);
     assert_eq!(window("POST", "/api/projects/other/reveal", json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // Working copies of the project as well, but not any folder that a page can name.
+    let any = window("POST", &format!("{reveal}?path=/etc"), json!({})).await;
+    assert_eq!(any.body["problem"], "Такой рабочей копии у проекта нет");
     assert!(matches!(done.lock().unwrap().as_slice(), [path] if path.ends_with("Проект")), "{done:?}");
     done.lock().unwrap().clear();
 

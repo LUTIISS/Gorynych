@@ -451,14 +451,7 @@ impl Core {
             }
         }
         for one in &mut series {
-            // A picture is not finer than this. The last point stays.
-            let step = one.points.len().div_ceil(400);
-            let last = one.points.len() - 1;
-            let mut place = 0;
-            one.points.retain(|_| {
-                place += 1;
-                (place - 1) % step == 0 || place - 1 == last
-            });
+            one.points = thin_out(&one.points, 400);
         }
         Ok(series)
     }
@@ -1183,6 +1176,17 @@ impl Core {
 /// The setting with the tools that nobody is asked about any more.
 const ALLOWED: &str = "allowed";
 
+/// A picture is not finer than about `most` points. Of those that fall together the highest stays, because that is what
+/// the person asks about: how close it was. And the last, because that is how it is now.
+fn thin_out(points: &[(i64, f64)], most: usize) -> Vec<(i64, f64)> {
+    let highest = |some: &[(i64, f64)]| some.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1));
+    let mut left: Vec<_> = points.chunks(points.len().div_ceil(most).max(1)).filter_map(highest).collect();
+    if left.last() != points.last() {
+        left.extend(points.last());
+    }
+    left
+}
+
 fn files_of(message: Body) -> Vec<Attachment> {
     if let Body::User { files, .. } = message { files } else { Vec::new() }
 }
@@ -1363,7 +1367,19 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
-    use super::title_of;
+    use super::{thin_out, title_of};
+
+    #[test]
+    fn the_peak_of_a_limit_stays_in_its_picture() {
+        let points: Vec<(i64, f64)> =
+            (0..5000).map(|n| (n, if n == 3217 { 93.0 } else { f64::from(n as u32 % 40) })).collect();
+        let left = thin_out(&points, 400);
+        assert!(left.len() <= 401 && left.contains(&(3217, 93.0)), "{}", left.len());
+        assert_eq!(left.last(), points.last());
+        assert!(left.is_sorted_by_key(|(at, _)| *at));
+        assert_eq!(thin_out(&points[..3], 400), points[..3]);
+        assert!(thin_out(&[], 400).is_empty());
+    }
 
     #[test]
     fn a_chat_is_named_by_whole_words() {

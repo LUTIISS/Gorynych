@@ -203,7 +203,9 @@ export const findFolders = (words: string, signal: AbortSignal) =>
 export const chooseFolder = () =>
   request<{ path: string | null }>("POST", "/api/folders/choose", { timeout: 60 * 60_000 });
 
-export const revealProject = (projectId: string) => request("POST", `/api/projects/${id(projectId)}/reveal`);
+/** `path`: one of its working copies. */
+export const revealProject = (projectId: string, path?: string) =>
+  request("POST", `/api/projects/${id(projectId)}/reveal${path === undefined ? "" : `?path=${id(path)}`}`);
 
 export const addProject = (path: string) => request<Project>("POST", "/api/projects", { body: { path } });
 

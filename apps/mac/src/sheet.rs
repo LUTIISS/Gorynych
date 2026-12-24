@@ -34,7 +34,7 @@ pub enum Said {
 }
 
 pub struct Kind<'a> {
-    /// `/` for the main window, `/w/ID` for a chat.
+    /// `/` for the main window, `/w/ID` for a chat, maybe with `?at=12` for a place in it.
     pub path: &'a str,
     pub size: (f64, f64),
     pub check: bool,
@@ -134,7 +134,7 @@ impl Sheet {
             builder = builder.with_ipc_handler(move |said| say(Said::Report(said.body().clone())));
         }
         let page = builder.build(&window)?;
-        Ok(Self { page, window, path: kind.path.to_owned(), size: 1.0 })
+        Ok(Self { page, window, path: without_place(kind.path).to_owned(), size: 1.0 })
     }
 
     pub fn id(&self) -> WindowId {
@@ -243,8 +243,18 @@ fn small_window(url: &str, origin: &str) -> Option<String> {
 
 /// Also asked about what was read from the disk.
 pub fn is_small_window(path: &str) -> bool {
+    let is_place = |rest: &str| rest.strip_prefix("at=").is_some_and(|at| at.parse::<u32>().is_ok());
+    let (path, place) = path.split_once('?').map_or((path, None), |(path, rest)| (path, Some(rest)));
     let id = path.strip_prefix("/w/").or_else(|| path.strip_prefix("/o/"));
-    id.is_some_and(|id| !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-'))
+    place.is_none_or(is_place)
+        && id.is_some_and(|id| {
+            !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
+        })
+}
+
+/// One window for a chat, wherever in it somebody looks.
+pub fn without_place(path: &str) -> &str {
+    path.split('?').next().unwrap_or(path)
 }
 
 type Color = (u8, u8, u8, u8);
@@ -353,11 +363,16 @@ mod tests {
         let chat = "http://127.0.0.1:8800/w/0cb70297-10b2-436e-a73f-6b7032b51a1d";
         assert_eq!(small_window(chat, origin).as_deref(), Some("/w/0cb70297-10b2-436e-a73f-6b7032b51a1d"));
         assert_eq!(small_window("http://127.0.0.1:8800/o/site-1", origin).as_deref(), Some("/o/site-1"));
+        // A message that was found, in a window of its own.
+        assert_eq!(small_window("http://127.0.0.1:8800/w/a-1?at=12", origin).as_deref(), Some("/w/a-1?at=12"));
+        assert_eq!(without_place("/w/a-1?at=12"), "/w/a-1");
         for url in [
             "http://127.0.0.1:8800/devices",
             "http://127.0.0.1:8800/w/",
             "http://127.0.0.1:8800/w/a'b",
             "http://127.0.0.1:8800/w/../devices",
+            "http://127.0.0.1:8800/w/a-1?at=1'",
+            "http://127.0.0.1:8800/w/a-1?to=1",
             "https://example.com/w/abc",
         ] {
             assert_eq!(small_window(url, origin), None, "{url}");

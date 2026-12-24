@@ -226,9 +226,10 @@ test("in the app a note opens in its program, and the folder of the project in t
   await expect.poll(() => core.sent("POST /api/projects/fugue/notes/open").map(({ body }) => body)).toEqual([
     { path: "/Users/me/Notes/Идеи/Доска.md" },
   ]);
-  await copies(page).locator("> li").first().getByRole("button", { name: "Действия с копией main" }).click();
+  await copies(page).locator("> li").nth(1).getByRole("button", { name: "Действия с копией limits-tabs" }).click();
   await page.getByRole("menuitem", { name: "Показать в Finder" }).click();
-  await expect.poll(() => core.sent("POST /api/projects/fugue/reveal").length).toBe(1);
+  const copy = encodeURIComponent("/Users/me/Projects/fugue-trees/limits-tabs");
+  await expect.poll(() => core.sent(`POST /api/projects/fugue/reveal?path=${copy}`).length).toBe(1);
 });
 
 test("folders with notes are connected and disconnected", async ({ page, core }) => {

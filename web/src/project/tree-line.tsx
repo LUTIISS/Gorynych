@@ -51,9 +51,8 @@ export function useTreeMenu(tree: Tree): MenuGroups {
   return [
     [
       ...(tree.gone || isAlone() ? [] : [newChat]),
-      // The Mac shows only the folder of the project itself (docs/api.md).
-      ...(tree.main && inApp()
-        ? [{ label: text.projects.reveal, icon: FolderSearch, run: () => void reveal(project.id) }]
+      ...(!tree.gone && inApp()
+        ? [{ label: text.projects.reveal, icon: FolderSearch, run: () => void reveal(project.id, tree.path) }]
         : []),
       { label: words.copyPath, icon: Copy, run: () => void copyWithWord(tree.path) },
     ],
