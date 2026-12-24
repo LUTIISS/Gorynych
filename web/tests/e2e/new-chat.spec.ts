@@ -2,7 +2,7 @@ import { MockCore } from "../mock/core.ts";
 import { manyProjects, world } from "../mock/world.ts";
 import { openFolder, takeButton } from "./folder-steps.ts";
 import { expect, isWide, PORT, test } from "./setup.ts";
-import { boxOf, lanes, messageBox, messages } from "./steps.ts";
+import { boxOf, choose, lanes, messageBox, messages, setUp } from "./steps.ts";
 
 const firstWords = (page: import("@playwright/test").Page) => page.getByRole("textbox", { name: "С чего начать" });
 
@@ -21,11 +21,13 @@ test("two members with settings of their own answer at the same time, each in it
   await member("Antigravity Основная").uncheck();
   await member("Codex Основная").check();
 
+  await setUp(page, "Claude Основная");
   await expect(page.getByRole("combobox", { name: "Модель: Claude Основная" })).toHaveText("По умолчанию");
   await page.getByRole("combobox", { name: "Модель: Claude Основная" }).click();
   // The program has a name for its own choice too. It is the same one, so it stands there once.
   await expect(page.getByRole("option")).toHaveText([/^По умолчаниюOpus 5, а под нагрузкой/, /^Opus 5/, /^Sonnet 5/, /^Haiku 5/]);
   await page.getByRole("option", { name: "Sonnet 5" }).click();
+  await setUp(page, "Codex Основная");
   await page.getByRole("combobox", { name: "Режим: Codex Основная" }).click();
   await expect(page.getByRole("option")).toHaveText([
     "Спрашивать обо всём",
@@ -260,4 +262,36 @@ test("nothing is remembered in the browser", async ({ page, context, core }) => 
   }));
   expect(kept).toEqual({ local: 0, session: 0, cookies: "", databases: 0 });
   expect((await context.cookies()).map(({ name }) => name)).toEqual(["fugue"]);
+});
+
+test("a new chat is one line for each member, and only what is not as usual is told there", async ({ page, core }) => {
+  await page.goto(`${core.url}/new?project=fugue`);
+  const line = (name: string) => page.getByRole("listitem").filter({ has: page.getByRole("checkbox", { name }) });
+  const [claude, codex] = [line("Claude Основная"), line("Codex Основная")];
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(page.getByRole("combobox", { name: /^(Роль|Модель|Режим)/ })).toHaveCount(0);
+  // Whoever is chosen takes hardly more room than anybody else.
+  const [chosen, other] = [await boxOf(claude), await boxOf(line("Claude Работа"))];
+  expect(chosen.height - other.height).toBeLessThan(24);
+  await expect(claude).not.toContainText("Решает сам");
+
+  await setUp(page, "Codex Основная");
+  await choose(page, "Роль: Codex Основная", "Планировщик");
+  await choose(page, "Модель: Codex Основная", "GPT-6 Codex");
+  const button = page.getByRole("button", { name: "Настроить: Codex Основная" });
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  // A planner has another mode than the others, so now each says its own.
+  await expect(codex).toContainText("Планировщик, GPT-6 Codex, Только план");
+  await expect(claude).toContainText("Решает сам");
+  await expect(page.getByRole("checkbox", { name: "Codex Основная" })).toHaveAccessibleDescription(/Планировщик, GPT-6 Codex, Только план$/);
+  // Said for all of them by the button under the message, it is not said by each.
+  await page.getByRole("button", { name: "Режимы разные" }).click();
+  await page.getByRole("menuitemradio", { name: "Спрашивать обо всём" }).click();
+  await expect(codex).not.toContainText("Спрашивает");
+  await expect(codex).toContainText("Планировщик, GPT-6 Codex");
+  // Taken out, it has nothing to be set up.
+  await page.getByRole("checkbox", { name: "Codex Основная" }).uncheck();
+  await expect(button).toHaveCount(0);
 });

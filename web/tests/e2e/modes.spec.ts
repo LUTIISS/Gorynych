@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Mode } from "../../src/api/types.ts";
 import type { MockCore } from "../mock/core.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { messageBox, messages, send, sendButton } from "./steps.ts";
+import { messageBox, messages, send, sendButton, setUp } from "./steps.ts";
 
 const button = (page: Page) => page.getByRole("button", { name: /^Режим/ });
 const modes = (core: MockCore, chat: string) => core.chat(chat).members.map(({ mode }) => mode);
@@ -176,6 +176,7 @@ test("a new chat has the same button, for everybody who is checked", async ({ pa
   await button(page).click();
   await page.getByRole("menuitemradio", { name: "Только план" }).click();
   const settings = page.getByRole("combobox", { name: /^Режим: / });
+  for (const name of ["Claude Основная", "Codex Основная"]) await setUp(page, name);
   await expect(settings).toHaveText(["Только план", "Только план"]);
   if (!isMobile) {
     await page.getByRole("textbox", { name: "С чего начать" }).focus();
@@ -185,6 +186,7 @@ test("a new chat has the same button, for everybody who is checked", async ({ pa
   }
   // Whoever joins does as the others do.
   await page.getByRole("checkbox", { name: "Claude Работа" }).check();
+  await setUp(page, "Claude Работа");
   await expect(settings).toHaveCount(3);
   await expect(button(page)).toHaveAccessibleName(isMobile ? "Режим: Только план" : "Режим: Спрашивает");
   await settings.first().click();

@@ -197,6 +197,7 @@ function Form() {
               accounts={accounts}
               chosen={chosen}
               joining={joining}
+              mode={mode}
               onChoose={chooseMember}
               checking={
                 members.length > 1

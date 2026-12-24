@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { crew, onSchedule } from "../mock/world.ts";
 import { expect } from "./setup.ts";
-import { choose, messageBox, slash } from "./steps.ts";
+import { choose, messageBox, setUp, slash } from "./steps.ts";
 
 interface Place {
   name: string;
@@ -27,6 +27,7 @@ export const togetherPlaces: Place[] = [
     name: "a new chat with parts and a check",
     path: "/new?project=fugue",
     act: async (page) => {
+      await setUp(page, "Codex Основная");
       await choose(page, "Роль: Codex Основная", "Проверяющий");
       await choose(page, "Кто проверяет", "Codex Основная");
     },

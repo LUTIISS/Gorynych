@@ -806,6 +806,7 @@ export const text = {
     noProjectsText: "Все участники видят её файлы и работают в ней. Добавь первую папку с Mac.",
     addProject: "Добавить проект",
     members: "Кто участвует",
+    setUp: (name: string) => `Настроить: ${name}`,
     model: "Модель",
     modelDefault: "По умолчанию",
     mode: "Режим",

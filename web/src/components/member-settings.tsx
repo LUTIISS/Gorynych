@@ -13,7 +13,7 @@ import { modeNames, text } from "@/text";
 /** The select cannot hold an empty value. No name of a model and no id of a role has a line break in it. */
 const USUAL = "\n";
 /** How Claude Code calls its own choice in its list of models. It is the same as choosing nothing. */
-const PROGRAMS_OWN = "default";
+export const PROGRAMS_OWN = "default";
 
 const modes = allModes.map((mode) => ({ value: mode, label: modeNames[mode] }));
 

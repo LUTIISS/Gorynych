@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, commandKey, messageBox } from "./steps.ts";
+import { boxOf, commandKey, messageBox, setUp } from "./steps.ts";
 
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const html = (page: Page) => page.locator("html");
@@ -46,14 +46,17 @@ test("the look changes with a press, and goes back with a word about it when the
 test("new chats begin with the chosen mode, and until then the agents decide by themselves", async ({ page, core }) => {
   await page.goto(`${core.url}/new?project=fugue`);
   const mode = page.getByRole("combobox", { name: "Режим: Claude Основная" });
+  await setUp(page, "Claude Основная");
   await expect(mode).toHaveText("Решает сам");
   await page.goto(`${core.url}/settings`);
   await expect(section(page, "Новые чаты").getByRole("radio", { checked: true })).toHaveAccessibleName("Решает сам");
   await section(page, "Новые чаты").getByRole("radio", { name: "Только план" }).check();
   await expect.poll(() => core.state.settings).toEqual({ mode: "plan" });
   await page.goto(`${core.url}/new?project=fugue`);
+  await setUp(page, "Claude Основная");
   await expect(mode).toHaveText("Только план");
   await page.getByRole("checkbox", { name: "Antigravity Основная" }).check();
+  await setUp(page, "Antigravity Основная");
   await expect(page.getByRole("combobox", { name: "Режим: Antigravity Основная" })).toHaveText("Только план");
   await page.getByRole("textbox", { name: "С чего начать" }).fill("Начни с плана");
   await page.getByRole("button", { name: "Начать чат" }).click();

@@ -21,6 +21,9 @@ export async function choose(page: Page, name: string, option: string) {
   await page.getByRole("option", { name: new RegExp(`^${option}`) }).click();
 }
 
+/** In a new chat, what is set for one member lies behind a press. */
+export const setUp = (page: Page, name: string) => page.getByRole("button", { name: `Настроить: ${name}` }).click();
+
 /** Opens what can be called. */
 export async function slash(page: Page, letters = "") {
   await messageBox(page).click();

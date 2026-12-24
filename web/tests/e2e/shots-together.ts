@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { crew, onSchedule } from "../mock/world.ts";
 import { expect } from "./setup.ts";
-import { choose, lanes, slash } from "./steps.ts";
+import { choose, lanes, setUp, slash } from "./steps.ts";
 
 interface Scene {
   name: string;
@@ -43,7 +43,10 @@ export const togetherScenes: Scene[] = [
     name: "new-chat-check",
     path: "/new?project=fugue",
     act: async (page) => {
+      await setUp(page, "Claude Основная");
       await choose(page, "Роль: Claude Основная", "Исполнитель");
+      await setUp(page, "Claude Основная");
+      await setUp(page, "Codex Основная");
       await choose(page, "Роль: Codex Основная", "Проверяющий");
       await page.getByRole("switch", { name: /^Проверять остальных/ }).click();
     },

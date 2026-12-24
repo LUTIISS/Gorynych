@@ -33,6 +33,7 @@ async function begin(page: Page, desk: Desk, members: string[], words: string, c
   for (const box of await choice.all()) await box.uncheck();
   for (const name of members) await page.getByRole("checkbox", { name }).check();
   if (checks) {
+    await page.getByRole("button", { name: `Настроить: ${checks}` }).click();
     await page.getByRole("combobox", { name: `Роль: ${checks}` }).click();
     await page.getByRole("option", { name: "Проверяющий" }).click();
     await page.getByRole("switch", { name: "Проверять остальных" }).click();

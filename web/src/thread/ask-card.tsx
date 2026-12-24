@@ -1,5 +1,5 @@
 import { Check, X } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type MouseEvent, useId, useState } from "react";
 import { type AskAnswer, answerAsk } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { ChatEvent, EventBody, Question } from "@/api/types";
@@ -19,6 +19,16 @@ type AskEvent = ChatEvent & { body: Extract<EventBody, { kind: "ask" }> };
 /** A member cannot go on without the person. Once answered, the card becomes a quiet line in the same place. */
 export function AskCard({ event, done }: { event: AskEvent; done?: AskDone }) {
   return done ? <Answered event={event} done={done} /> : <OpenAsk event={event} />;
+}
+
+/**
+ * A field of the card keeps the focus while a button of it is pressed. Otherwise the field for messages, which has made
+ * room for it above the keyboard, would come back and push the button from under the finger.
+ */
+function keepWriting(event: MouseEvent<HTMLElement>) {
+  const { target, currentTarget } = event;
+  const isWriting = document.activeElement instanceof HTMLInputElement && currentTarget.contains(document.activeElement);
+  if (isWriting && target instanceof Element && target.closest("button")) event.preventDefault();
 }
 
 function OpenAsk({ event }: { event: AskEvent }) {
@@ -46,6 +56,7 @@ function OpenAsk({ event }: { event: AskEvent }) {
     <section
       aria-labelledby={id}
       data-open-ask={memberId}
+      onMouseDown={keepWriting}
       tabIndex={-1}
       className="@container flex flex-col gap-3 rounded-lg border border-warning-mark bg-background p-3.5"
     >

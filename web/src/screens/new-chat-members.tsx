@@ -1,33 +1,37 @@
-import { Check, Plus } from "lucide-react";
+import { Check, Plus, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { Link } from "wouter";
-import type { Account } from "@/api/types";
-import { MemberSettings } from "@/components/member-settings";
+import type { Account, Mode, Model } from "@/api/types";
+import { MemberSettings, PROGRAMS_OWN } from "@/components/member-settings";
 import { ProviderMark } from "@/components/provider-mark";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
 import { byRoom, freestIds } from "@/lib/accounts";
 import type { Settings, Suggestion } from "@/lib/chats";
+import { cn } from "@/lib/cn";
 import { percentOf, tightest } from "@/lib/limits";
 import { accountLabel, accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
+import { useData } from "@/state/data";
 import { ChecksOthers } from "@/together/check-choice";
 import { CHECKER } from "@/together/roles";
-import { accountStatusNames, providerNames, text } from "@/text";
+import { accountStatusNames, modeShortNames, providerNames, text } from "@/text";
 
 interface MemberChoiceProps {
   accounts: Account[];
   chosen: Suggestion["members"];
   /** What somebody begins with when the mark is set. */
   joining: Settings;
+  /** What all who are chosen may do. Undefined when they differ. */
+  mode: Mode | undefined;
   onChoose(account: Account, settings: Settings | undefined): void;
   /** Who looks at the work of the others. Missing while there are no others. */
   checking?: { by: string | undefined; set(accountId: string, on: boolean): void };
 }
 
 /** Who will answer. Those with the most room come first, so that the usual choice is also the wise one. */
-export function MemberChoice({ accounts, chosen, joining, onChoose, checking }: MemberChoiceProps) {
+export function MemberChoice({ accounts, chosen, joining, mode, onChoose, checking }: MemberChoiceProps) {
   const overlay = useOverlay();
   const ordered = useSettledOrder(accounts);
   const freest = useMemo(() => freestIds(accounts), [accounts]);
@@ -56,6 +60,7 @@ export function MemberChoice({ accounts, chosen, joining, onChoose, checking }: 
             freest={freest.has(account.id)}
             settings={chosen[account.id]}
             joining={joining}
+            mode={mode}
             onChange={(settings) => onChoose(account, settings)}
           >
             {checking && chosen[account.id]?.role === CHECKER ? (
@@ -106,51 +111,86 @@ interface ReadyMemberProps {
   freest: boolean;
   settings: Settings | undefined;
   joining: Settings;
+  mode: Mode | undefined;
   onChange(settings: Settings | undefined): void;
   children?: ReactNode;
 }
 
-function ReadyMember({ account, freest, settings, joining, onChange, children }: ReadyMemberProps) {
+/** One line for each, however many there are. What is set for this one alone lies behind a press. */
+function ReadyMember({ account, freest, settings, joining, mode, onChange, children }: ReadyMemberProps) {
   const id = useId();
+  const [isOpen, setOpen] = useState(false);
   const limit = tightest(account);
-  const chosen = settings !== undefined;
+  const own = useOwnWords(settings, account.models, mode);
+  const name = accountName(account);
   return (
     <li className="rounded-xl border bg-card">
-      <label htmlFor={id} className="flex min-h-16 items-center gap-3 px-3.5 py-2.5 md:px-4">
-        <ProviderMark provider={account.provider} className="size-5" />
-        <AccountWords account={account} nameId={`${id}-name`} hintId={`${id}-hint`}>
-          {account.plan ? <span>{account.plan}</span> : null}
-          {limit ? (
-            <span className="tabular-nums">
-              {text.newChat.limit(limit.label, text.common.percent(percentOf(limit)))}
-            </span>
-          ) : null}
-          {freest ? <span className="font-medium text-success">{text.newChat.freest}</span> : null}
-        </AccountWords>
-        <span className="relative flex size-6 shrink-0">
-          <input
-            id={id}
-            type="checkbox"
-            aria-labelledby={`${id}-name`}
-            aria-describedby={`${id}-hint`}
-            checked={chosen}
-            onChange={(event) => onChange(event.target.checked ? joining : undefined)}
-            className="peer size-6 cursor-pointer appearance-none rounded-full border border-input checked:border-primary checked:bg-primary"
-          />
-          <Check
-            strokeWidth={3}
-            className="pointer-events-none absolute inset-1 size-4 text-primary-foreground opacity-0 peer-checked:opacity-100"
-          />
-        </span>
-      </label>
-      {settings ? (
-        <div className="flex flex-col gap-3 border-t px-3.5 py-3 md:px-4">
-          <MemberSettings name={accountName(account)} models={account.models} value={settings} onChange={onChange} />
+      <div className="flex min-h-16 items-center pe-1 md:pe-1.5">
+        <label htmlFor={id} className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3.5 md:ps-4">
+          <ProviderMark provider={account.provider} className="size-5" />
+          <AccountWords account={account} nameId={`${id}-name`} hintId={`${id}-hint`}>
+            {account.plan ? <span>{account.plan}</span> : null}
+            {limit ? (
+              <span className="tabular-nums">
+                {text.newChat.limit(limit.label, text.common.percent(percentOf(limit)))}
+              </span>
+            ) : null}
+            {freest ? <span className="font-medium text-success">{text.newChat.freest}</span> : null}
+            {own ? <span className="basis-full text-soft-foreground">{own}</span> : null}
+          </AccountWords>
+        </label>
+        {settings ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={text.newChat.setUp(name)}
+            title={text.newChat.setUp(name)}
+            aria-expanded={isOpen}
+            aria-controls={isOpen ? `${id}-settings` : undefined}
+            onClick={() => setOpen(!isOpen)}
+            className={cn("[&_svg]:size-4", isOpen && "bg-hover")}
+          >
+            <SlidersHorizontal />
+          </Button>
+        ) : null}
+        <label className="flex size-control shrink-0 items-center justify-center">
+          <span className="relative flex size-6">
+            <input
+              id={id}
+              type="checkbox"
+              aria-labelledby={`${id}-name`}
+              aria-describedby={`${id}-hint`}
+              checked={settings !== undefined}
+              onChange={(event) => onChange(event.target.checked ? joining : undefined)}
+              className="peer size-6 cursor-pointer appearance-none rounded-full border border-input checked:border-primary checked:bg-primary"
+            />
+            <Check
+              strokeWidth={3}
+              className="pointer-events-none absolute inset-1 size-4 text-primary-foreground opacity-0 peer-checked:opacity-100"
+            />
+          </span>
+        </label>
+      </div>
+      {settings && isOpen ? (
+        <div id={`${id}-settings`} className="flex flex-col gap-3 border-t px-3.5 py-3 md:px-4">
+          <MemberSettings name={name} models={account.models} value={settings} onChange={onChange} />
           {children}
         </div>
       ) : null}
     </li>
   );
+}
+
+/**
+ * What is not as usual about this one: "Проверяющий, Opus 5". The mode is told only when somebody else has another one,
+ * otherwise the button under the message says it for all.
+ */
+function useOwnWords(settings: Settings | undefined, models: Model[], common: Mode | undefined): string {
+  const role = useData((data) => data.roles.find(({ id }) => id === settings?.role)?.name);
+  if (!settings) return "";
+  const { model, mode } = settings;
+  const own = model && model !== PROGRAMS_OWN ? (models.find(({ id }) => id === model)?.name ?? model) : undefined;
+  return [role, own, common === undefined ? modeShortNames[mode] : undefined].filter(Boolean).join(", ");
 }
 
 function UnreadyMember({ account }: { account: Account }) {

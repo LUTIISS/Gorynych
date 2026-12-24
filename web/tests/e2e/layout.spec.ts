@@ -157,6 +157,36 @@ test("the composer stays above the keyboard, and the end of the chat stays in si
   await expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
 });
 
+test("while an ask is answered in words, all the room above the keyboard is for it", async ({ page, core, isMobile, viewport }) => {
+  test.skip(!isMobile, "there is no keyboard on the screen of a Mac");
+  await page.goto(`${core.url}/chat/video`);
+  const change = Array.from({ length: 40 }, (_, line) => `- const a${line} = 1;\n+ const a${line} = 2;`).join("\n");
+  core.actor("video").ask({ tool: "Правка", title: "src/a.ts", detail: `src/a.ts\n\n${change}` });
+  await page.getByRole("button", { name: "Добавить пояснение" }).click();
+  await expect(page.getByLabel("Пояснение")).toBeFocused();
+  await expect(messageBox(page)).toBeVisible();
+  const { width, height } = viewport!;
+  await page.setViewportSize({ width, height: height - 336 });
+  await expect(page.locator("html")).toHaveAttribute("data-keyboard", "open");
+  await expect(messageBox(page)).toBeHidden();
+  for (const one of [page.getByLabel("Пояснение"), page.getByRole("button", { name: "Отказать" })]) {
+    await expect(one).toBeInViewport({ ratio: 1 });
+  }
+  // The keyboard goes with the field. Until then nothing runs from under the finger.
+  await page.getByLabel("Пояснение").fill("Не сейчас");
+  await page.getByRole("button", { name: "Отказать" }).click();
+  await expect(messageBox(page)).toBeVisible();
+  await expect(lanes(page, "Claude")).toContainText("Отказано");
+
+  const options = [{ label: "Графит" }, { label: "Песок" }];
+  core.actor("video").ask({ tool: "Вопрос", title: "Вопрос", questions: [{ id: "0", question: "Какой цвет?", many: false, options }] });
+  await page.getByRole("textbox", { name: "Свой ответ" }).fill("Как в старой панели");
+  await expect(messageBox(page)).toBeHidden();
+  await page.getByRole("button", { name: "Ответить" }).click();
+  await expect(lanes(page, "Claude").getByRole("definition")).toHaveText("Как в старой панели");
+  await expect(messageBox(page)).toBeVisible();
+});
+
 test("fields never make iOS zoom into the page", async ({ page, core, isMobile }) => {
   test.skip(!isMobile, "only a touch screen zooms");
   for (const path of [
