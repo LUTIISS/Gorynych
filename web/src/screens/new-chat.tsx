@@ -1,9 +1,9 @@
 import { FolderPlus } from "lucide-react";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "wouter";
-import { createChat, type NewChat } from "@/api/calls";
+import { changeChat, createChat, type NewChat } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Account, Mode, Project } from "@/api/types";
+import type { Account, Chat, Check, Mode, Project, Skill } from "@/api/types";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProjectPicker } from "@/components/project-picker";
 import { Message, SkeletonRows } from "@/components/states";
@@ -13,17 +13,25 @@ import { cn } from "@/lib/cn";
 import { newKey } from "@/lib/key";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
+import { accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { SectionLabel } from "@/shell/chat-list";
 import { ScreenHeader } from "@/shell/screen";
 import { data, putChat, useData } from "@/state/data";
 import { editNewChat, emptyDraft, newChatDraft, readMode } from "@/state/new-chat";
+import { showNotice } from "@/state/notice";
+import { sendMessage } from "@/state/send";
 import { useSetting } from "@/state/settings";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
+import { knows } from "@/slash/find";
+import { ROOM_FOR_SLASH, SlashButton } from "@/slash/slash-button";
+import { useSlash } from "@/slash/use-slash";
 import { Dock, GUTTER } from "@/thread/dock";
 import { MessageBox } from "@/thread/message-box";
+import { CheckChoice, USUAL_ROUNDS } from "@/together/check-choice";
+import { withMode } from "@/together/roles";
 import { providerNames, text } from "@/text";
 import { NEW } from "@/voice/speech";
 import { useVoice } from "@/voice/use-voice";
@@ -55,6 +63,7 @@ export function NewChatScreen({ home }: { home?: boolean }) {
 function Form() {
   const projects = useData((state) => state.projects);
   const accounts = useData((state) => state.accounts);
+  const roles = useData((state) => state.roles);
   const draft = useStore(newChatDraft, (value) => value);
   const [params] = useSearchParams();
   const [, navigate] = useLocation();
@@ -72,8 +81,8 @@ function Form() {
   const usual = useSetting("mode", readMode);
   // Chats are read, not followed: they change all the time, and the form must not change under the hands.
   const suggestion = useMemo(
-    () => suggest(data.get().chats, projects, accounts, usual, draft.projectId ?? wanted),
-    [projects, accounts, usual, draft.projectId, wanted],
+    () => suggest({ chats: data.get().chats, projects, accounts, roles }, usual, draft.projectId ?? wanted),
+    [projects, accounts, roles, usual, draft.projectId, wanted],
   );
   const project = projects.find(({ id }) => id === suggestion.projectId);
   const chosen = draft.members ?? suggestion.members;
@@ -89,8 +98,13 @@ function Form() {
   const joining: Settings = { mode: mode ?? usual };
   const setMode = (next: Mode) =>
     editNewChat({
-      members: Object.fromEntries(Object.entries(chosen).map(([id, settings]) => [id, { ...settings, mode: next }])),
+      members: Object.fromEntries(Object.entries(chosen).map(([id, settings]) => [id, withMode(settings, next)])),
     });
+
+  // Whoever checks has to be here, and somebody else as well.
+  const asked = draft.check === undefined ? suggestion.check : draft.check;
+  const check = members.length > 1 && asked && members.some(({ id }) => id === asked.by) ? asked : undefined;
+  const setCheck = (next: Check | undefined) => editNewChat({ check: next ?? null });
 
   const goRound = members.length > 0 ? () => setMode(nextMode(mode)) : undefined;
   const backTab = useKeysOf()("mode") === BACK_TAB;
@@ -104,15 +118,33 @@ function Form() {
     // Once, when it happens: after that the person may take the mark away again.
   }, [signedIn]);
 
+  const names = [...members.map(({ provider }) => providerNames[provider]), project?.name ?? ""];
+  const write = (words: string) => editNewChat({ words });
+  const voice = useVoice({ place: NEW, names, onChange: write, onSubmit: () => void start() });
+  const slash = useSlash({
+    id: voice.id,
+    projectId: project?.id,
+    providers: members.map(({ provider }) => provider),
+    value: draft.words,
+    write,
+  });
+  const isForAll = !check && members.every(({ provider }) => knows(slash.skill, provider));
+
   const lacking = !project ? text.newChat.needProject : members.length === 0 ? text.newChat.needMember : undefined;
 
   const start = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!project || members.length === 0 || busy) return;
+    const words = draft.words.trim();
     const chat: Omit<NewChat, "key"> = {
       projectId: project.id,
-      members: members.map(({ id }) => ({ accountId: id, ...chosen[id] })),
-      text: draft.words.trim() || undefined,
+      members: members.map(({ id }) => {
+        const { model, mode, role } = chosen[id]!;
+        // The part may have been thrown away on another device since it was chosen here.
+        return { accountId: id, model, mode, role: roles.some((one) => one.id === role) ? role : undefined };
+      }),
+      // A task for some of them only is said when the chat is there, because until then nobody in it has a name.
+      text: isForAll ? words || undefined : undefined,
     };
     // The same request again keeps its key, so a chat that was created without an answer is not created twice.
     const content = JSON.stringify(chat);
@@ -123,6 +155,7 @@ function Form() {
     try {
       const created = await createChat({ key, ...chat });
       putChat(created);
+      if (!isForAll) await begin(created, check, words, slash.skill);
       newChatDraft.set(emptyDraft);
       navigate(`/chat/${created.id}`, { replace: true });
     } catch (error) {
@@ -130,9 +163,6 @@ function Form() {
       setBusy(false);
     }
   };
-
-  const names = [...members.map(({ provider }) => providerNames[provider]), project?.name ?? ""];
-  const voice = useVoice({ place: NEW, names, onChange: (words) => editNewChat({ words }), onSubmit: start });
 
   return (
     <form onSubmit={start} className="flex min-h-0 flex-1 flex-col">
@@ -143,8 +173,32 @@ function Form() {
             <SectionLabel>
               <span id="who">{text.newChat.members}</span>
             </SectionLabel>
-            <MemberChoice accounts={accounts} chosen={chosen} joining={joining} onChoose={chooseMember} />
+            <MemberChoice
+              accounts={accounts}
+              chosen={chosen}
+              joining={joining}
+              onChoose={chooseMember}
+              checking={
+                members.length > 1
+                  ? { by: check?.by, set: (id, on) => setCheck(on ? { by: id, rounds: check?.rounds ?? USUAL_ROUNDS } : undefined) }
+                  : undefined
+              }
+            />
           </section>
+          {members.length > 1 ? (
+            <section aria-labelledby="check">
+              <SectionLabel>
+                <span id="check">{text.check.title}</span>
+              </SectionLabel>
+              <div className="rounded-xl border bg-card p-3.5 md:p-4">
+                <CheckChoice
+                  people={members.map((account) => ({ id: account.id, name: accountName(account) }))}
+                  value={check}
+                  onChange={setCheck}
+                />
+              </div>
+            </section>
+          ) : null}
         </div>
       </div>
       <Dock>
@@ -153,19 +207,25 @@ function Form() {
             {problem}
           </p>
         ) : null}
-        <div className="@container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
+        <div className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
+          {slash.list}
           <MessageBox
+            {...slash.field}
             id={voice.id}
             name="message"
             aria-label={text.newChat.placeholder}
             placeholder={text.newChat.placeholder}
             value={draft.words}
-            onChange={(words) => editNewChat({ words })}
+            onChange={(words, cursor) => {
+              write(words);
+              slash.follow(words, cursor);
+            }}
             onSubmit={start}
             onShiftTab={backTab ? goRound : undefined}
             aria-describedby={backTab && goRound ? hint : undefined}
-            className="px-3.5 pt-3 pb-2 md:px-4"
+            className={cn("px-3.5 pt-3 pb-2 md:px-4", draft.words === "" && ROOM_FOR_SLASH)}
           />
+          <SlashButton slash={slash} isEmpty={draft.words === ""} />
           <span id={hint} hidden>
             {text.mode.howToLeave}
           </span>
@@ -182,6 +242,26 @@ function Form() {
       </Dock>
     </form>
   );
+}
+
+/**
+ * The members of a chat are known only when it is there, so the check is set after it, and then the task goes to those who
+ * are checked and who know what is called. If the Mac does not take the check, the work begins all the same: it can be
+ * switched on until the work is done.
+ */
+async function begin({ id, members }: Chat, check: Check | undefined, words: string, skill: Skill | undefined) {
+  const checker = members.find(({ accountId }) => accountId === check?.by);
+  if (checker && check) {
+    try {
+      putChat(await changeChat(id, { check: { by: checker.id, rounds: check.rounds } }));
+    } catch (error) {
+      showNotice(text.check.notSet(problemText(error)));
+    }
+  }
+  const to = members.filter((member) => member !== checker && knows(skill, member.provider));
+  // Only the one who checks knows it. Then it is the one who is meant.
+  const all = to.length > 0 ? to : members.filter(({ provider }) => knows(skill, provider));
+  if (words) void sendMessage(id, words, all.map((member) => member.id));
 }
 
 interface ProjectChoiceProps {

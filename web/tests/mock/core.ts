@@ -22,12 +22,15 @@ import type {
   Project,
   Push,
   Question,
+  Repeat,
   Settings,
+  Skill,
   State,
   Update,
   Voice,
 } from "../../src/api/types.ts";
 import { findFolders, lookInto } from "./folders.ts";
+import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { type Heard, listen } from "./voice.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
@@ -43,6 +46,8 @@ const SAFETY = {
     "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "x-content-type-options": "nosniff",
 };
+
+type ChatChange = Partial<Pick<Chat, "title" | "archived">> & { deleted?: boolean; check?: Chat["check"] | null };
 
 export interface Recorded {
   method: string;
@@ -108,12 +113,16 @@ export class MockCore {
   chosenInMac: string | null = null;
   /** What the Mac writes down. Silence is an empty text, as with the real one. */
   onVoice: (heard: Heard) => string = ({ peak }) => (peak < 0.01 ? "" : "Проверь, пожалуйста, вход.");
+  /** What can be called with a slash, in every project. */
+  skills: Skill[] = someSkills();
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
   /** One count for everything that changes, as in the real core. */
   private rev = 1000;
   private readonly queues = new Map<string, ChatEvent[]>();
+  /** The message each member is answering. */
+  private readonly said = new Map<string, ChatEvent>();
   private readonly blocks = new Map<string, number>();
   private readonly modesBeforePlans = new Map<string, Mode>();
   private readonly done = new Map<string, unknown>();
@@ -128,6 +137,8 @@ export class MockCore {
       accounts: world.accounts ?? [],
       projects: world.projects ?? [],
       chats: world.chats ?? [],
+      roles: firstRoles(),
+      repeats: [],
       logins: [],
       settings: world.settings ?? {},
       voice: { ready: true, size: 574_041_195 },
@@ -293,8 +304,9 @@ export class MockCore {
   nextTurn(memberId: string) {
     const queue = this.queues.get(memberId) ?? [];
     const message = queue.shift();
-    if (!message || message.body.kind !== "user") return;
-    this.setMember(memberId, { state: "working", queued: queue.length });
+    if (!message || (message.body.kind !== "user" && message.body.kind !== "relay")) return;
+    this.said.set(memberId, message);
+    this.setMember(memberId, { state: "working", queued: queue.length, suggestion: undefined });
     this.onTurn(new Actor(this, memberId), message.body.text);
   }
 
@@ -309,7 +321,58 @@ export class MockCore {
     }
   }
 
-  private say(chatId: string, text: string, to: string[]): number {
+  /** The word is given on, or nothing happens. Whoever gets it begins when the returned function is called. */
+  giveOn(memberId: string): () => void {
+    const said = this.said.get(memberId);
+    this.said.delete(memberId);
+    const chat = this.chat(this.member(memberId).chatId);
+    const relay = said && whatFollows(chat, this.events, memberId, said);
+    if (!relay) return () => {};
+    this.queue(this.store(chat.id, relay, memberId), relay.to);
+    return () => relay.to.forEach((id) => this.member(id).state === "idle" && this.nextTurn(id));
+  }
+
+  private queue(event: ChatEvent, to: string[]) {
+    for (const id of to) {
+      const queue = this.queues.get(id) ?? [];
+      queue.push(event);
+      this.queues.set(id, queue);
+      this.member(id).queued = queue.length;
+    }
+  }
+
+  private pushRepeats() {
+    this.push({ type: "repeats", repeats: this.state.repeats });
+  }
+
+  private keepRepeat(id: string, { chatId, text, to, rule, on }: Repeat): Repeat {
+    const { members } = this.chat(chatId);
+    if (!text.trim()) throw new Refusal("Напиши, что повторять");
+    if (!to.length || !to.every((one) => members.some((member) => member.id === one))) throw new Refusal("Выбери, кому говорить");
+    const repeat: Repeat = { id, chatId, text, to, rule, on, next: on ? nextTime(rule) : undefined };
+    const { repeats } = this.state;
+    this.state.repeats = repeats.some((other) => other.id === id)
+      ? repeats.map((other) => (other.id === id ? repeat : other))
+      : [...repeats, repeat];
+    this.pushRepeats();
+    return repeat;
+  }
+
+  /** Its time has come. */
+  sayByClock(id: string) {
+    const repeat = this.state.repeats.find((other) => other.id === id)!;
+    const free = repeat.to.filter((member) => this.member(member).state === "idle");
+    repeat.next = nextTime(repeat.rule);
+    this.say(repeat.chatId, repeat.text, free, true);
+    this.pushRepeats();
+  }
+
+  /** As if it was said on another device. */
+  sayTo(chatId: string, text: string, to: string[]) {
+    return this.say(chatId, text, to);
+  }
+
+  private say(chatId: string, text: string, to: string[], repeated?: true): number {
     const chat = this.chat(chatId);
     if (chat.deletedAt) throw new Refusal("Чат в корзине. Верни его, чтобы продолжить");
     if (to.length === 0 || !to.every((id) => chat.members.some((member) => member.id === id))) {
@@ -317,14 +380,9 @@ export class MockCore {
     }
     if (chat.title === "Новый чат") chat.title = text.split("\n")[0]!.slice(0, 60);
     chat.updatedAt = new Date().toISOString();
-    const event = this.store(chatId, { kind: "user", text, to });
-    chat.unread = false;
-    for (const id of to) {
-      const queue = this.queues.get(id) ?? [];
-      queue.push(event);
-      this.queues.set(id, queue);
-      this.member(id).queued = queue.length;
-    }
+    const event = this.store(chatId, { kind: "user", text, to, repeated });
+    if (!repeated) chat.unread = false;
+    this.queue(event, to);
     this.pushChat(chatId);
     // Each member works on its own, so the answer to this request is made before anybody has begun.
     setImmediate(() => {
@@ -337,6 +395,8 @@ export class MockCore {
     if (!this.chat(id).deletedAt) throw new Refusal("Сначала убери чат в корзину");
     this.state.chats = this.state.chats.filter((chat) => chat.id !== id);
     this.events = this.events.filter(({ chatId }) => chatId !== id);
+    // Its repeats go with it, and the real core does not say so either.
+    this.state.repeats = this.state.repeats.filter(({ chatId }) => chatId !== id);
     this.push({ type: "chat_gone", id });
   }
 
@@ -497,9 +557,13 @@ export class MockCore {
           return chat;
         });
       case "PATCH chats/:id": {
-        const { deleted, ...change } = body as { deleted?: boolean; title?: string; archived?: boolean };
+        const { deleted, check, ...change } = body as ChatChange;
         const chat = this.chat(id);
+        if (check && (chat.members.length < 2 || !chat.members.some((member) => member.id === check.by))) {
+          throw new Refusal("Проверять должен другой участник этого чата");
+        }
         Object.assign(chat, change);
+        if (check !== undefined) chat.check = check ?? undefined;
         if (deleted !== undefined) chat.deletedAt = deleted ? new Date().toISOString() : undefined;
         this.pushChat(id);
         if (deleted) {
@@ -549,8 +613,9 @@ export class MockCore {
         return member;
       }
       case "PATCH members/:id": {
-        const { model, mode } = body;
+        const { model, mode, role } = body;
         const { state, provider } = this.member(id);
+        if (role) this.role(role);
         // Codex takes nothing in the middle of an answer, the others take a mode.
         const waits = state !== "idle" && (model !== undefined || provider === "codex");
         if (mode === "plan" && this.member(id).mode !== "plan") this.modesBeforePlans.set(id, this.member(id).mode);
@@ -558,6 +623,7 @@ export class MockCore {
         this.setMember(id, {
           ...(mode && { mode }),
           ...(model !== undefined && { model: model || undefined }),
+          ...(role !== undefined && { role: role || undefined }),
           ...(waits && { later: true }),
         });
         return this.member(id);
@@ -568,6 +634,7 @@ export class MockCore {
         const chat = this.chat(chatId);
         chat.members = chat.members.filter((member) => member.id !== id);
         chat.former = [...(chat.former ?? []), { id, provider, accountName }];
+        if (chat.check?.by === id) chat.check = undefined;
         this.pushChat(chatId);
         return {};
       }
@@ -603,6 +670,36 @@ export class MockCore {
       case "POST voice/:id":
         if (id === "model") this.setVoice({ fetched: 0, problem: undefined });
         return id === "model" ? this.state.voice : {};
+      case "GET projects/:id/skills":
+        return this.skills;
+      case "POST roles":
+      case "PUT roles/:id": {
+        const { name, words, mode } = body;
+        if (!name?.trim()) throw new Refusal("Назови роль, до 40 знаков");
+        if (!words?.trim()) throw new Refusal("Опиши роль словами, до 8000 знаков");
+        const role = { id: id || randomUUID(), name, words, mode };
+        const { roles } = this.state;
+        this.state.roles = roles.some((other) => other.id === role.id)
+          ? roles.map((other) => (other.id === role.id ? role : other))
+          : [...roles, role];
+        this.push({ type: "roles", roles: this.state.roles });
+        return role;
+      }
+      case "DELETE roles/:id": {
+        this.state.roles = this.state.roles.filter((role) => role.id !== id);
+        this.push({ type: "roles", roles: this.state.roles });
+        const players = this.state.chats.flatMap(({ members }) => members).filter(({ role }) => role === id);
+        for (const player of players) this.setMember(player.id, { role: undefined });
+        return {};
+      }
+      case "POST repeats":
+        return this.keepRepeat(randomUUID(), body);
+      case "PUT repeats/:id":
+        return this.keepRepeat(id, body);
+      case "DELETE repeats/:id":
+        this.state.repeats = this.state.repeats.filter((repeat) => repeat.id !== id);
+        this.pushRepeats();
+        return {};
       case "POST projects": {
         const project: Project = { id: randomUUID(), name: body.path.split("/").at(-1), path: body.path };
         this.state.projects.push(project);
@@ -673,9 +770,14 @@ export class MockCore {
     }
   }
 
-  private newMember(chatId: string, { accountId, model, mode }: NewMember): Member {
+  private role(id: string) {
+    if (!this.state.roles.some((role) => role.id === id)) throw new Refusal("Такой роли больше нет");
+  }
+
+  private newMember(chatId: string, { accountId, model, mode, role }: NewMember): Member {
     const account = this.state.accounts.find((other) => other.id === accountId);
     if (!account) throw new Refusal("Такой подписки больше нет");
+    if (role) this.role(role);
     const { provider, name } = account;
     return {
       id: randomUUID(),
@@ -687,6 +789,7 @@ export class MockCore {
       mode: mode ?? "program",
       state: "idle",
       queued: 0,
+      role,
     };
   }
 
@@ -816,8 +919,16 @@ export class Actor {
     this.core.store(this.chatId, { kind: "turn", status, problem }, this.id);
     Object.assign(this.core.chat(this.chatId), { unread: true, outcome: status });
     this.core.live.delete(this.id);
+    // Before anybody hears that this one is free, so that the chat is never quiet for a moment.
+    const goOn = this.core.giveOn(this.id);
     this.core.setMember(this.id, { state: "idle", later: undefined });
     this.core.nextTurn(this.id);
+    goOn();
+  }
+
+  /** What the person could say next, in the words of the program. */
+  suggest(words: string) {
+    this.core.setMember(this.id, { suggestion: words });
   }
 }
 

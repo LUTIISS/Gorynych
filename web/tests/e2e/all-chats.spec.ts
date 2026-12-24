@@ -235,7 +235,7 @@ test("the actions are there for a finger and for the keyboard, and the focus doe
     const { width, height } = await boxOf(dots);
     expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
     await dots.click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Переименовать", "В архив", "Удалить"]);
+    await expect(page.getByRole("menuitem")).toHaveText(["Переименовать", "Повторять", "В архив", "Удалить"]);
     return;
   }
   await expect(dots).toHaveCSS("opacity", "0");
@@ -244,12 +244,18 @@ test("the actions are there for a finger and for the keyboard, and the focus doe
   await expect(dots).toBeFocused();
   await expect(dots).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("menuitem")).toHaveText(["В отдельном окне", "Переименовать", "В архив", "Удалить"]);
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "В отдельном окне",
+    "Переименовать",
+    "Повторять",
+    "В архив",
+    "Удалить",
+  ]);
   await page.keyboard.press("Escape");
   await expect(dots).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitem").first()).toBeFocused();
-  for (const next of ["Переименовать", "В архив"]) {
+  for (const next of ["Переименовать", "Повторять", "В архив"]) {
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("menuitem", { name: next })).toBeFocused();
   }

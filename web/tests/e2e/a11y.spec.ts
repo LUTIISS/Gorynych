@@ -4,6 +4,7 @@ import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, test } from "./setup.ts";
+import { togetherPlaces } from "./together-places.ts";
 import { lanes, messageBox, send } from "./steps.ts";
 import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
 
@@ -204,6 +205,7 @@ const places: Place[] = [
   { name: "a link for a device", path: "/devices?open=device-link" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "a chat that is not there", path: "/chat/nowhere" },
+  ...togetherPlaces,
   { name: "a chat beside many others", path: "/chat/safari", before: busy },
   { name: "all chats of many projects", path: "/chats" },
   {

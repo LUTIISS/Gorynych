@@ -97,4 +97,4 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 ## Not there yet
 
 - The way from outside, Face ID and news on a phone: the service has them, the page does not.
-- Agents that check each other, the overview of a project, the board with tasks.
+- The overview of a project and the board with tasks.

@@ -205,7 +205,6 @@ async fn a_command_about_the_conversation_does_not_swallow_what_the_others_have_
 #[test(flavor = "multi_thread")]
 async fn the_program_says_what_could_be_said_next() {
     let mut desk = Desk::new().await;
-    desk.core.set(serde_json::json!({ "suggest": true }).as_object().unwrap()).unwrap();
     desk.core.refresh_account("claude/own").unwrap();
     desk.until("the account", |push| match push {
         Push::Account { account } if account.status == AccountStatus::Ready => Some(()),
@@ -222,6 +221,14 @@ async fn the_program_says_what_could_be_said_next() {
     desk.say(&chat, "медленно 20");
     desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
     assert_eq!(desk.now(&chat).members[0].suggestion, None, "it was about the message before");
+
+    // It costs a little, so one can do without.
+    desk.core.set(serde_json::json!({ "suggest": false }).as_object().unwrap()).unwrap();
+    let quiet = desk.chat(&["claude/own"]);
+    desk.say(&quiet, "среда");
+    desk.turns(&[&quiet.members[0].id]).await;
+    let heard = desk.said(&quiet, &quiet.members[0].id).pop().unwrap();
+    assert!(!heard.contains("--prompt-suggestions"), "{heard}");
 }
 
 #[test(flavor = "multi_thread")]

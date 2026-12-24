@@ -164,7 +164,8 @@ proposal of the page for a new member. Every change comes as `{ type: "roles", r
 **A check.** `Chat.check` is `{ by, rounds }`: the member who looks at what the others have done. When everybody who was
 given a task has ended, the core gives the word to the one who checks. If its verdict is «Доработать», the word goes back,
 and the new work is checked again, at most `rounds` times. The person's next message ends this. Each such word is an event
-`{ kind: "relay", what: "check" | "fix", text, to, of, round }`: `memberId` is who has given it, `of` whose work it is about,
+`{ kind: "relay", what: "check" | "fix", text, to, of, round, rounds }`: `memberId` is who has given it, `of` whose work it is about,
+`rounds` how many there could be when it was said,
 `text` what was said to the program. A member with a relay in its queue is not free, so a chat between two rounds is not
 quiet.
 
@@ -175,7 +176,7 @@ names those who know it, empty means everybody; to others the page does not send
 of any member. The list takes up to 8 seconds the first time and is kept for ten minutes.
 
 **What could be said next.** `Member.suggestion` is a short message in the words of the person that its program proposes,
-until the next one is sent. Only Claude Code does this, and only with the setting `suggest: true`: it costs a little.
+until the next one is sent. Only Claude Code does this. It costs a little, and the setting `suggest: false` ends it.
 
 **The clock.** `State.repeats` are `{ id, chatId, text, to, rule, on, next? }`, `rule` is `{ kind: "every", minutes }` from 5 on or
 `{ kind: "at", time: "09:30", days: [1, 2, 3, 4, 5] }` with 1 for Monday, in the time of the Mac. What the clock says is a

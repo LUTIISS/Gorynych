@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Account, Chat, Member, Project } from "@/api/types";
+import type { Account, Chat, Member, Project, Role } from "@/api/types";
 import { type Arranged, arrange, daysLeft, filterChats, inPlace, lately, placeOf, shownOf, suggest } from "./chats";
+
+const roles: Role[] = [
+  { id: "planner", name: "Планировщик", words: "Предлагай.", mode: "plan" },
+  { id: "checker", name: "Проверяющий", words: "Проверяй." },
+];
 
 const projects: Project[] = [
   { id: "site", name: "site", path: "/p/site" },
@@ -195,14 +200,14 @@ describe("what a new chat begins with", () => {
   const accounts = [account("a"), account("b"), account("c")];
 
   it("repeats the last chat, and begins with the mode of new chats whatever the last one had", () => {
-    expect(suggest(chats, projects, accounts, "auto")).toEqual({
+    expect(suggest({ chats, projects, accounts, roles }, "auto")).toEqual({
       projectId: "site",
       members: { a: { mode: "auto", model: undefined }, b: { mode: "auto", model: undefined } },
     });
   });
 
   it("repeats the last chat of the project that was asked for", () => {
-    expect(suggest(chats, projects, accounts, "ask", "app")).toEqual({
+    expect(suggest({ chats, projects, accounts, roles }, "ask", "app")).toEqual({
       projectId: "app",
       members: { a: { mode: "ask", model: "big" } },
     });
@@ -210,17 +215,38 @@ describe("what a new chat begins with", () => {
 
   it("leaves out subscriptions that cannot answer now", () => {
     const some = [account("a", "signed_out"), account("b"), account("c")];
-    expect(Object.keys(suggest(chats, projects, some, "auto").members)).toEqual(["b"]);
+    expect(Object.keys(suggest({ chats, projects, accounts: some, roles }, "auto").members)).toEqual(["b"]);
   });
 
   it("chooses the only possible project and the only possible subscription", () => {
-    expect(suggest([], [projects[0]!], [account("a"), account("b", "signed_out")], "plan")).toEqual({
+    expect(
+      suggest({ chats: [], projects: [projects[0]!], accounts: [account("a"), account("b", "signed_out")], roles }, "plan"),
+    ).toEqual({
       projectId: "site",
       members: { a: { mode: "plan" } },
     });
   });
 
+  it("brings back a crew in which one checks the others, with its parts, and no part without that", () => {
+    const [a, b] = [member("a", { role: "planner" }), member("b", { role: "checker" })];
+    const crew = chat("crew", "site", 9, { members: [a, b], check: { by: b.id, rounds: 3 } });
+    const known = { projects, accounts, roles };
+    expect(suggest({ ...known, chats: [crew] }, "auto")).toEqual({
+      projectId: "site",
+      members: {
+        a: { model: undefined, role: "planner", mode: "plan", before: "auto" },
+        b: { model: undefined, role: "checker", mode: "auto" },
+      },
+      check: { by: "b", rounds: 3 },
+    });
+    const plain = suggest({ ...known, chats: [{ ...crew, check: undefined }] }, "auto");
+    expect([plain.members.a, plain.check]).toEqual([{ model: undefined, role: undefined, mode: "auto" }, undefined]);
+    // The one who checks has signed out, and nobody takes over.
+    const without = [account("a"), account("b", "signed_out")];
+    expect(suggest({ ...known, accounts: without, chats: [crew] }, "auto").check).toBeUndefined();
+  });
+
   it("chooses nothing when there is a real choice", () => {
-    expect(suggest([], projects, accounts, "auto")).toEqual({ projectId: undefined, members: {} });
+    expect(suggest({ chats: [], projects, accounts, roles }, "auto")).toEqual({ projectId: undefined, members: {} });
   });
 });

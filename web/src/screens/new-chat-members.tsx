@@ -10,8 +10,10 @@ import { Pill } from "@/components/ui/pill";
 import { byRoom, freestIds } from "@/lib/accounts";
 import type { Settings, Suggestion } from "@/lib/chats";
 import { percentOf, tightest } from "@/lib/limits";
-import { accountLabel } from "@/lib/names";
+import { accountLabel, accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
+import { ChecksOthers } from "@/together/check-choice";
+import { CHECKER } from "@/together/roles";
 import { accountStatusNames, providerNames, text } from "@/text";
 
 interface MemberChoiceProps {
@@ -20,10 +22,12 @@ interface MemberChoiceProps {
   /** What somebody begins with when the mark is set. */
   joining: Settings;
   onChoose(account: Account, settings: Settings | undefined): void;
+  /** Who looks at the work of the others. Missing while there are no others. */
+  checking?: { by: string | undefined; set(accountId: string, on: boolean): void };
 }
 
 /** Who will answer. Those with the most room come first, so that the usual choice is also the wise one. */
-export function MemberChoice({ accounts, chosen, joining, onChoose }: MemberChoiceProps) {
+export function MemberChoice({ accounts, chosen, joining, onChoose, checking }: MemberChoiceProps) {
   const overlay = useOverlay();
   const ordered = useSettledOrder(accounts);
   const freest = useMemo(() => freestIds(accounts), [accounts]);
@@ -53,7 +57,11 @@ export function MemberChoice({ accounts, chosen, joining, onChoose }: MemberChoi
             settings={chosen[account.id]}
             joining={joining}
             onChange={(settings) => onChoose(account, settings)}
-          />
+          >
+            {checking && chosen[account.id]?.role === CHECKER ? (
+              <ChecksOthers on={checking.by === account.id} onChange={(on) => checking.set(account.id, on)} />
+            ) : null}
+          </ReadyMember>
         ) : (
           <UnreadyMember key={account.id} account={account} />
         ),
@@ -99,9 +107,10 @@ interface ReadyMemberProps {
   settings: Settings | undefined;
   joining: Settings;
   onChange(settings: Settings | undefined): void;
+  children?: ReactNode;
 }
 
-function ReadyMember({ account, freest, settings, joining, onChange }: ReadyMemberProps) {
+function ReadyMember({ account, freest, settings, joining, onChange, children }: ReadyMemberProps) {
   const id = useId();
   const limit = tightest(account);
   const chosen = settings !== undefined;
@@ -135,8 +144,9 @@ function ReadyMember({ account, freest, settings, joining, onChange }: ReadyMemb
         </span>
       </label>
       {settings ? (
-        <div className="border-t px-3.5 py-3 md:px-4">
-          <MemberSettings name={nameOf(account)} models={account.models} value={settings} onChange={onChange} />
+        <div className="flex flex-col gap-3 border-t px-3.5 py-3 md:px-4">
+          <MemberSettings name={accountName(account)} models={account.models} value={settings} onChange={onChange} />
+          {children}
         </div>
       ) : null}
     </li>
@@ -158,9 +168,6 @@ function UnreadyMember({ account }: { account: Account }) {
     </li>
   );
 }
-
-const nameOf = ({ provider, name }: Account) =>
-  [providerNames[provider], accountLabel({ provider, accountName: name })].filter(Boolean).join(" ");
 
 interface AccountWordsProps {
   account: Account;

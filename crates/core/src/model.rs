@@ -262,6 +262,8 @@ pub enum Body {
         /// Whose work it is about.
         of: Vec<String>,
         round: u32,
+        /// How many there could be when this was said. The person may allow another number later.
+        rounds: u32,
     },
     Answer {
         text: String,

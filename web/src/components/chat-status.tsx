@@ -1,6 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import type { Chat, Member, Provider } from "@/api/types";
-import { working } from "@/lib/chats";
+import { checking, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { shortName } from "@/lib/names";
 import { type Status, statusOf } from "@/lib/status";
@@ -16,9 +16,10 @@ export function useStatus(chat: Chat): Status {
 /** What the picture says, for those who do not see it. Who waits is said by the row itself. */
 export function statusWords(chat: Chat, status: Status): string | undefined {
   const names = working(chat).map((member) => shortName(member, chat.members));
+  const checker = checking(chat);
   const words: Record<Status, string | undefined> = {
     waits: undefined,
-    works: text.chats.working(names),
+    works: checker ? text.check.chip(names[0]!) : text.chats.working(names),
     failed: text.status.failed,
     unread: text.status.unread,
     quiet: undefined,

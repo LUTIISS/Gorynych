@@ -1,4 +1,4 @@
-import type { Account, Chat, Login, Project } from "@/api/types";
+import type { Account, Chat, Login, Project, Repeat, Role } from "@/api/types";
 import { waiting } from "@/lib/chats";
 import { type Data, emptyData, upsert, withLogin, withoutChat } from "./reduce";
 import { createStore, useStore } from "./store";
@@ -26,6 +26,18 @@ export const putAccount = (account: Account) => change(({ accounts }) => ({ acco
 export const putLogin = (login: Login) => change(({ logins }) => ({ logins: withLogin(logins, login) }));
 export const putProject = (project: Project) =>
   change(({ projects }) => ({ projects: projects.some(({ id }) => id === project.id) ? projects : [...projects, project] }));
+
+export const putRole = (role: Role) =>
+  change(({ roles }) => ({
+    roles: roles.some(({ id }) => id === role.id) ? roles.map((held) => (held.id === role.id ? role : held)) : [...roles, role],
+  }));
+
+export const putRepeat = (repeat: Repeat) =>
+  change(({ repeats }) => ({
+    repeats: repeats.some(({ id }) => id === repeat.id)
+      ? repeats.map((held) => (held.id === repeat.id ? repeat : held))
+      : [...repeats, repeat],
+  }));
 
 /** At once, without waiting for the stream to say the same. */
 export const dropLogin = (loginId: string) =>

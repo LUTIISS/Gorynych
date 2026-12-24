@@ -1,15 +1,14 @@
 import { ChevronRight } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useState } from "react";
-import type { Account } from "@/api/types";
 import { LimitBars, Percent } from "@/components/limit-bars";
 import { ProviderMark } from "@/components/provider-mark";
 import { cn } from "@/lib/cn";
 import { byFullness, percentOf, tightest } from "@/lib/limits";
-import { accountLabel } from "@/lib/names";
+import { accountName as nameOf } from "@/lib/names";
 import { useData } from "@/state/data";
 import { foldLimits, useLimitsFolded } from "@/state/sidebar";
-import { providerNames, text } from "@/text";
+import { text } from "@/text";
 
 /**
  * One account at a time, and a tab for each. The fullest comes first and is open until another one is chosen.
@@ -82,6 +81,3 @@ export function LimitsPanel({ now }: { now: number }) {
     </section>
   );
 }
-
-const nameOf = ({ provider, name }: Account) =>
-  [providerNames[provider], accountLabel({ provider, accountName: name })].filter(Boolean).join(" ");

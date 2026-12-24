@@ -1,4 +1,4 @@
-import type { AccountStatus, Mode, Provider } from "@/api/types";
+import type { AccountStatus, Mode, Provider, Rule, Skill } from "@/api/types";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import { plural } from "@/lib/plural";
 import type { Palette, TextSize, Theme } from "@/state/look";
@@ -172,6 +172,164 @@ export const text = {
     failed: (name: string, problem: string) => `Режим не сменился: ${name}. ${problem}`,
     /** Under a message that was not sent because of it. */
     heldBack: "Режим не сменился.",
+  },
+
+  /** Parts that members play. */
+  roles: {
+    title: "Роли",
+    label: "Роль",
+    none: "Без роли",
+    add: "Новая роль",
+    lead: "Роль говорит участнику, за что он отвечает. Её дают в новом чате или в настройках чата, и её можно поменять по ходу.",
+    name: "Название",
+    words: "За что отвечает и как работает",
+    wordsHint: "Пиши как человеку в команде: что делать, чего не трогать, чем закончить.",
+    mode: "С каким режимом начинать",
+    modeNone: "Режим не меняет",
+    unsaved: "Это ещё не сохранено.",
+    asItWas: "Вернуть как было",
+    remove: "Удалить роль",
+    removeTitle: (name: string) => `Удалить роль «${name}»?`,
+    removeText: (n: number) =>
+      `Её ${plural(n, "играет", "играют", "играют")} ${n} ${plural(n, "участник", "участника", "участников")}. ${plural(n, "Он останется", "Они останутся", "Они останутся")} в ${plural(n, "чате", "чатах", "чатах")} без роли.`,
+    removeAction: "Удалить",
+    removed: (name: string) => `Роль «${name}» удалена`,
+    failed: (problem: string) => `Роль не удалилась. ${problem}`,
+  },
+
+  /** One member looks at what the others have done. */
+  check: {
+    title: "Проверка",
+    by: "Кто проверяет",
+    nobody: "Никто",
+    howOften: "Сколько раз",
+    upTo: (rounds: number) => (rounds === 1 ? "Один раз, без возврата" : `До ${rounds} кругов`),
+    about: "Один участник посмотрит, что сделали остальные, и вернёт на доработку, если найдёт ошибку.",
+    does: (name: string, rounds: number) =>
+      `Когда остальные закончат, ${name} посмотрит их работу. ${rounds === 1 ? "Что нашёл, скажет в чате." : "Если найдёт ошибку, вернёт на доработку и проверит ещё раз."}`,
+    others: "Проверять остальных",
+    othersHint: "Сам, как только они закончат.",
+    /** On the chip of the one who checks. */
+    chip: (name: string) => `${name} проверяет`,
+    chipHint: (name: string) => `${name} ответит сам, когда остальные закончат. Нажми, чтобы спросить и его.`,
+    notSet: (problem: string) => `Проверка не включилась. ${problem} Её можно включить в настройках чата.`,
+    /** Between the rounds. */
+    begins: (names: string[], by: string) => `${list.format(names)} ${names.length > 1 ? "закончили" : "закончил"}, ${by} проверяет`,
+    goesBack: (by: string) => `${by} вернул на доработку`,
+    /** In one piece: alone on the next line the last number would say nothing. */
+    round: (round: number, rounds: number) => `круг\u00a0${round}\u00a0из\u00a0${rounds}`,
+    said: "Что сказано программе",
+    good: "Принято",
+    again: "Доработать",
+    lastRound: "Круги закончились, дальше решаешь ты.",
+  },
+
+  /** What can be called with a slash at the beginning of a message. */
+  slash: {
+    title: "Скиллы и команды",
+    open: "Скиллы и команды",
+    section: "Скиллы",
+    lead: "Их вызывают косой чертой в начале сообщения.",
+    whereToPut: "Новые клади в папку",
+    orInProject: "а для одного проекта в его",
+    search: "Найти скилл",
+    noProject: "Добавь проект, и здесь появится всё, что в нём можно вызвать.",
+    from: { project: "Проект", yours: "Твои", program: "Claude Code" } satisfies Record<Skill["from"], string>,
+    /** The first time a program has to start for it. */
+    loading: (known: boolean) => (known ? "Собираю остальное, это до 8 секунд" : "Собираю список. В первый раз это до 8 секунд"),
+    failed: (problem: string) => `Список не пришёл. ${problem}`,
+    nothing: "Ничего с такими буквами",
+    found: (n: number) => `Найдено: ${n}. Стрелки выбирают, Enter берёт.`,
+    onlySome: (name: string, who: string[], others: string[]) =>
+      `/${name} ${who.length > 1 ? "знают" : "знает"} только ${list.format(who)}, поэтому ${list.format(others)} это сообщение не ${others.length > 1 ? "получат" : "получит"}.`,
+    nobody: (name: string, who: string[]) =>
+      `/${name} ${who.length > 1 ? "знают" : "знает"} только ${list.format(who)}. Чтобы отправить, отметь, кто ответит.`,
+  },
+
+  /** What could be said next, in the words of the person. */
+  bubbles: {
+    title: "Заготовки",
+    group: "Что сказать дальше",
+    howToReach: "В пустом поле стрелка вверх ведёт к заготовкам.",
+    send: (words: string) => `Отправить: ${words}`,
+    /** The person's own set until it is changed. */
+    first: ["Продолжай", "Что осталось?"],
+    /** After files were changed. */
+    afterChanges: ["Проверь себя", "Прогони тесты", "Покажи, что изменилось"],
+    letCheck: (name: string) => `Пусть ${name} проверит`,
+    check: (names: string[]) => `Проверь, что ${names.length > 1 ? "сделали" : "сделал"} ${list.format(names)}.`,
+    lead: "Стоят над пустым полем. Нажатие ставит слова в поле, стрелка отправляет сразу.",
+    suggest: "Предлагать, что сказать дальше",
+    suggestHint: "Это делает Claude, немного тратит лимит.",
+    own: "Твои заготовки",
+    words: (place: number) => `Заготовка ${place}`,
+    add: "Новая заготовка",
+    addAction: "Добавить",
+    up: (words: string) => `Выше: ${words}`,
+    down: (words: string) => `Ниже: ${words}`,
+    remove: (words: string) => `Убрать: ${words}`,
+    none: "Своих нет. Останутся только подсказки по ходу чата.",
+  },
+
+  /** What the Mac says by itself, again and again. */
+  clock: {
+    title: "Расписание",
+    action: "Повторять",
+    actionThis: "Повторять это",
+    /** On a message that the clock has said. */
+    said: "По расписанию",
+    lead: "Mac сам пишет в чат по часам или через промежуток. Поставить можно в меню чата, а то, что уже набрано, правой кнопкой или долгим нажатием на кнопке отправки.",
+    none: "Пока ничего не повторяется.",
+    what: "Что говорить",
+    whom: "Кому",
+    when: "Когда",
+    kinds: { every: "Через промежуток", at: "По часам" } satisfies Record<Rule["kind"], string>,
+    often: "Как часто",
+    choices: { 30: "30 минут", 60: "Час", 180: "3 часа" } as Record<number, string>,
+    ownChoice: "Своё",
+    minutes: "Минут между повторами",
+    minutesHint: (least: number) => `Не чаще раза в ${least} минут.`,
+    time: "Время",
+    days: "Дни",
+    next: (when: string) => `Скажет: ${when.charAt(0).toLowerCase()}${when.slice(1)}`,
+    noDays: "Выбери хотя бы один день",
+    awake: "Mac в это время не должен спать. Что пропустил, скажет один раз, когда проснётся.",
+    already: "В этом чате уже повторяется",
+    change: (words: string) => `Изменить: ${words}`,
+    begin: "Повторять",
+    remove: "Больше не повторять",
+    removed: (words: string) => `Больше не повторяется: «${words}»`,
+    /** On the clock beside a title. */
+    repeats: "Повторяется",
+    several: (n: number) => `${n} ${plural(n, "повтор", "повтора", "повторов")}`,
+    /** For the row in the settings. */
+    on: (words: string) => `Повторять: ${words}`,
+    archived: "Чат в архиве, оттуда ничего не говорится",
+    thrown: "Чат в корзине, оттуда ничего не говорится",
+    off: "Выключено",
+    failed: (problem: string) => `Расписание не сохранилось. ${problem}`,
+
+    daily: "Каждый день",
+    workdays: "По будням",
+    weekends: "По выходным",
+    onDay: [
+      "По понедельникам",
+      "По вторникам",
+      "По средам",
+      "По четвергам",
+      "По пятницам",
+      "По субботам",
+      "По воскресеньям",
+    ],
+    inDay: ["В понедельник", "Во вторник", "В среду", "В четверг", "В пятницу", "В субботу", "В воскресенье"],
+    shortDays: ["пн", "вт", "ср", "чт", "пт", "сб", "вс"],
+    dayNames: ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"],
+    today: "Сегодня",
+    tomorrow: "Завтра",
+    at: (time: string) => `в ${time}`,
+    everyMinutes: (n: number) => plural(n, `Каждую ${n} минуту`, `Каждые ${n} минуты`, `Каждые ${n} минут`),
+    everyHours: (n: number) => (n === 1 ? "Каждый час" : plural(n, `Каждый ${n} час`, `Каждые ${n} часа`, `Каждые ${n} часов`)),
+    everyDays: (n: number) => (n === 1 ? "Раз в сутки" : `Раз в ${n} суток`),
   },
 
   /** What a shortcut does, for the settings, the tooltips and the search. */
@@ -441,7 +599,7 @@ export const text = {
     title: "Участники и настройки",
     name: "Название чата",
     members: "Участники",
-    fromNext: "Режим меняется сразу, если программа это умеет, а модель со следующего ответа.",
+    fromNext: "Режим меняется сразу, если программа это умеет, а модель и роль со следующего ответа.",
     remove: "Убрать",
     removeLabel: (name: string) => `Убрать из чата: ${name}`,
     removeTitle: (name: string) => `Убрать ${name} из чата?`,

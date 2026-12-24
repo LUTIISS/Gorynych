@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Account, Chat, ChatEvent, EventBody, Live, Login, Push, State } from "@/api/types";
+import type { Account, Chat, ChatEvent, EventBody, Live, Login, Push, Repeat, State } from "@/api/types";
 import { applyPush, type Data, emptyData, mergeEvents } from "./reduce";
 
-const state: State = { accounts: [], projects: [], chats: [], logins: [], settings: {}, voice: { ready: false, size: 0 } };
+const state: State = {
+  accounts: [],
+  projects: [],
+  chats: [],
+  roles: [],
+  repeats: [],
+  logins: [],
+  settings: {},
+  voice: { ready: false, size: 0 },
+};
 
 function event(seq: number, body: EventBody = { kind: "answer", text: `№${seq}` }, memberId = "m1"): ChatEvent {
   return { seq, chatId: "c1", memberId, at: "2026-12-23T10:00:00Z", body };
@@ -306,8 +315,22 @@ describe("everything else", () => {
 
   it("takes a snapshot as it is, even with smaller numbers", () => {
     const before = run(emptyData, snapshot(0), { type: "chat", chat: { ...chat, rev: 9, title: "Старое" } });
-    const state = { accounts: [], projects: [], chats: [{ ...chat, rev: 1 }], logins: [], settings: {}, voice: { ready: false, size: 0 } };
-    expect(run(before, { type: "snapshot", state, live: [], lastSeq: 0 }).chats[0]!.title).toBe("Чат");
+    const now = { ...state, chats: [{ ...chat, rev: 1 }] };
+    expect(run(before, { type: "snapshot", state: now, live: [], lastSeq: 0 }).chats[0]!.title).toBe("Чат");
+  });
+
+  it("forgets the repeats of a chat that is erased, because the Mac does not tell about them", () => {
+    const repeat = (id: string, chatId: string): Repeat => ({
+      id,
+      chatId,
+      text: "Прогони тесты",
+      to: ["m1"],
+      rule: { kind: "every", minutes: 60 },
+      on: true,
+    });
+    const repeats = [repeat("r1", "c1"), repeat("r2", "c2")];
+    const data = run(emptyData, snapshot(0), { type: "repeats", repeats }, { type: "chat_gone", id: "c1" });
+    expect(data.repeats).toEqual([repeats[1]]);
   });
 
   it("does not break on a message from a newer core", () => {

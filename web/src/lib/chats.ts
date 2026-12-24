@@ -1,5 +1,6 @@
-import type { Account, Chat, Member, Mode, Project } from "@/api/types";
+import type { Account, Chat, Check, Member, Mode, Project, Role } from "@/api/types";
 import { matches } from "@/lib/words";
+import { withRole } from "@/together/roles";
 
 export type Place = "chats" | "archive" | "trash";
 
@@ -38,8 +39,14 @@ export const newestFirst = (a: Chat, b: Chat) => b.updatedAt.localeCompare(a.upd
 export const waiting = ({ members }: Chat): Member[] => members.filter(({ state }) => state === "waiting");
 /** Their ids: an open ask of anybody else is one that the mode is just answering. */
 export const waitingIds = (chat: Chat): ReadonlySet<string> => new Set(waiting(chat).map(({ id }) => id));
-export const working = ({ members }: Chat): Member[] =>
-  members.filter(({ state }) => state === "working" || state === "starting");
+/** Also whoever has the word already and begins in a moment: between two rounds of a check nobody is seen at work. */
+export const isAtWork = ({ state, queued }: Member): boolean => state === "idle" ? queued > 0 : state !== "waiting";
+export const working = ({ members }: Chat): Member[] => members.filter(isAtWork);
+/** The one who checks is at it, and the others have nothing to do until then. */
+export function checking(chat: Chat): Member | undefined {
+  const [first, ...others] = working(chat);
+  return others.length === 0 && first?.id === chat.check?.by ? first : undefined;
+}
 
 /** Every project with its chats: the pinned ones first, then by the last change, and at the end those without chats. */
 export function arrange(chats: Chat[], projects: Project[], pinned: string[] = []): Arranged {
@@ -126,28 +133,41 @@ export function lately(projects: Project[], chats: Chat[]): Project[] {
   });
 }
 
+/** What a member is given in a form, before the Mac hears of it. */
 export interface Settings {
   model?: string;
   mode: Mode;
+  /** The id of a role. */
+  role?: string;
+  /** The mode that the role has put aside: it is back when the role goes. */
+  before?: Mode;
+  /** The person has chosen the mode in this form, so no role changes it any more. */
+  byHand?: boolean;
 }
 
 export interface Suggestion {
   projectId?: string;
   /** By account. */
   members: Record<string, Settings>;
+  /** By account as well. */
+  check?: Check;
+}
+
+interface Known {
+  chats: Chat[];
+  projects: Project[];
+  accounts: Account[];
+  roles: Role[];
 }
 
 /**
  * What a new chat begins with: the same project, subscriptions and models as last time, so the usual chat takes one
  * press. `mode` is the one that all new chats begin with.
+ *
+ * A crew in which one checks the others is an arrangement, and comes back as a whole. A part without that belongs to its
+ * task: somebody who has planned once is not a planner for good.
  */
-export function suggest(
-  chats: Chat[],
-  projects: Project[],
-  accounts: Account[],
-  mode: Mode,
-  wanted?: string,
-): Suggestion {
+export function suggest({ chats, projects, accounts, roles }: Known, mode: Mode, wanted?: string): Suggestion {
   const sorted = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
   const exists = (projectId: string | undefined) => projects.some(({ id }) => id === projectId);
   const lastProject = sorted.find(({ projectId }) => exists(projectId))?.projectId;
@@ -157,10 +177,13 @@ export function suggest(
   const ready = accounts.filter(({ status }) => status === "ready");
   const sameProject = sorted.find((chat) => chat.projectId === projectId);
   const last = sameProject ?? sorted[0];
+  const crew = (last?.members ?? []).filter(({ accountId }) => ready.some(({ id }) => id === accountId));
+  const by = crew.length > 1 && last?.check ? crew.find(({ id }) => id === last.check?.by) : undefined;
   const members: Suggestion["members"] = {};
-  for (const { accountId, model } of last?.members ?? []) {
-    if (ready.some(({ id }) => id === accountId)) members[accountId] = { model, mode };
+  for (const { accountId, model, role } of crew) {
+    const part = by && roles.find(({ id }) => id === role);
+    members[accountId] = withRole({ model, mode }, part);
   }
-  if (Object.keys(members).length === 0 && ready.length === 1) members[ready[0]!.id] = { mode };
-  return { projectId, members };
+  if (crew.length === 0 && ready.length === 1) members[ready[0]!.id] = { mode };
+  return { projectId, members, check: by && last?.check ? { by: by.accountId, rounds: last.check.rounds } : undefined };
 }

@@ -109,6 +109,27 @@ describe("putting answers under their messages", () => {
     ]);
   });
 
+  it("begins a round of its own when the word is given on, for those who get it", () => {
+    const relay = (what: "check" | "fix", from: string, to: string) =>
+      add({ kind: "relay", what, text: "<check>", to: [to], of: [from], round: 1, rounds: 2 }, from);
+    const thread = buildThread([
+      say("Сделай", "a"),
+      answer("a", "готово"),
+      end("a"),
+      relay("check", "a", "b"),
+      answer("b", "Доработать"),
+      end("b"),
+      relay("fix", "b", "a"),
+      answer("a", "исправил"),
+    ]);
+    expect(read(thread)).toEqual([
+      ["Сделай", { a: ["готово", "done"] }],
+      [null, { b: ["Доработать", "done"] }],
+      [null, { a: ["исправил"] }],
+    ]);
+    expect(thread.at.a!.question!.body).toMatchObject({ kind: "relay", what: "fix" });
+  });
+
   it("puts a remark about the whole chat between the rounds", () => {
     const note = add({ kind: "note", text: "Codex вышел из чата" });
     expect(read(buildThread([say("Первый", "a"), answer("a", "а1"), note]))[1]).toEqual(note.body);

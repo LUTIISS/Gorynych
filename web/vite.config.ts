@@ -19,7 +19,7 @@ export default defineConfig({
     // Fonts stay files: inlined into the stylesheet they would all load at once, whatever the text needs.
     assetsInlineLimit: 0,
     // One script on purpose: it comes from the Mac nearby, and the browser keeps it until the next version.
-    chunkSizeWarningLimit: 800,
+    chunkSizeWarningLimit: 1000,
   },
   test: {
     include: ["src/**/*.test.ts"],

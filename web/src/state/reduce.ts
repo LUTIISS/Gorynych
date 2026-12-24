@@ -1,4 +1,17 @@
-import type { Account, Chat, ChatEvent, Live, Login, Project, Push, Settings, Update, Voice } from "@/api/types";
+import type {
+  Account,
+  Chat,
+  ChatEvent,
+  Live,
+  Login,
+  Project,
+  Push,
+  Repeat,
+  Role,
+  Settings,
+  Update,
+  Voice,
+} from "@/api/types";
 import { type Outgoing, undelivered } from "./outbox";
 
 /** The events of one chat the page holds: always an unbroken run that ends with the newest one. */
@@ -17,6 +30,8 @@ export interface Data {
   accounts: Account[];
   projects: Project[];
   chats: Chat[];
+  roles: Role[];
+  repeats: Repeat[];
   logins: Login[];
   /** As the Mac has them. */
   settings: Settings;
@@ -44,6 +59,8 @@ export const emptyData: Data = {
   accounts: [],
   projects: [],
   chats: [],
+  roles: [],
+  repeats: [],
   logins: [],
   settings: {},
   wanted: {},
@@ -79,6 +96,10 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, chats: upsert(data.chats, push.chat) });
     case "chat_gone":
       return whole(withoutChat(data, push.id));
+    case "roles":
+      return whole({ ...data, roles: push.roles });
+    case "repeats":
+      return whole({ ...data, repeats: push.repeats });
     case "account":
       return whole({ ...data, accounts: upsert(data.accounts, push.account) });
     case "account_gone":
@@ -222,6 +243,8 @@ export function withoutChat(data: Data, chatId: string): Data {
     ...data,
     history,
     chats: data.chats.filter(({ id }) => id !== chatId),
+    // They are gone with it, and the Mac says nothing more about them.
+    repeats: data.repeats.filter((repeat) => repeat.chatId !== chatId),
     outbox: data.outbox.filter((message) => message.chatId !== chatId),
   };
 }

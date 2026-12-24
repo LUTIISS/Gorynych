@@ -217,6 +217,91 @@ export function busy(core: MockCore) {
   core.state.settings = { ...core.state.settings, pinned: ["studio-site"], folded: ["Блог", "video-editor"] };
 }
 
+/**
+ * One more chat: Claude has done a task, Codex has checked it twice, and the work was good the second time. They play
+ * parts, and another task is on its way to Claude if `goesOn`.
+ */
+export function crew(core: MockCore, goesOn = false): Chat {
+  const [claude, , codex] = core.state.accounts as [Account, Account, Account];
+  const one = chat("crew", "Экспорт отчёта в PDF", [claude, codex], { updatedAt: earlier(MINUTE) });
+  const [author, checker] = one.members as [Member, Member];
+  Object.assign(author, { role: "maker", mode: "auto" });
+  Object.assign(checker, { role: "checker", mode: "auto" });
+  one.check = { by: checker.id, rounds: 3 };
+  const relay = (what: "check" | "fix", round: number): EventBody => ({
+    kind: "relay",
+    what,
+    text: what === "check" ? "<check>\nThe others are done with their task.\n</check>" : "<fix>\nSomething was found.\n</fix>",
+    to: [what === "check" ? checker.id : author.id],
+    of: [what === "check" ? author.id : checker.id],
+    round,
+    rounds: 3,
+  });
+  const scribe = new Scribe(Date.now() - 12 * MINUTE);
+  scribe
+    .ask(one, "Сделай экспорт отчёта в PDF: одна страница, шрифт как на сайте.", [author])
+    .tool(author, "Правка", "src/report/export.ts", bigDiff)
+    .tool(author, "Команда", "pnpm test report", "6 passed (6)")
+    .answer(author, "Готово: кнопка «Скачать PDF» собирает страницу и сохраняет файл.")
+    .end(author)
+    .add(one.id, relay("check", 1), author.id)
+    .tool(checker, "Команда", "git diff")
+    .tool(checker, "Команда", "pnpm test report", "6 passed (6)")
+    .answer(checker, "Смотрю изменения и запускаю сам экспорт.")
+    .answer(
+      checker,
+      "Доработать\n\n1. Длинная таблица обрезается: `src/report/export.ts:88`, вторая страница не создаётся.\n2. Шрифт не встроен, на другом Mac кириллица станет квадратами.",
+    )
+    .end(checker)
+    .add(one.id, relay("fix", 1), checker.id)
+    .tool(author, "Правка", "src/report/export.ts", bigDiff)
+    .answer(author, "Исправил оба: таблица переходит на следующую страницу, шрифт встроен в файл.")
+    .end(author)
+    .add(one.id, relay("check", 2), author.id)
+    .tool(checker, "Команда", "pnpm test report", "8 passed (8)")
+    .answer(checker, "Принято\n\nТаблица на 200 строк занимает пять страниц, шрифт внутри файла.")
+    .end(checker);
+  const last = core.lastSeq;
+  core.events.push(...scribe.events.map((event) => ({ ...event, seq: event.seq + last })));
+  one.outcome = "done";
+  core.state.chats.push(one);
+  if (goesOn) core.sayTo(one.id, "Добавь номера страниц.", [author.id]);
+  return one;
+}
+
+/** Something is said by the clock in a few chats: every working day, now and then but switched off, and in the archive. */
+export function onSchedule(core: MockCore) {
+  const first = (chatId: string) => [core.chat(chatId).members[0]!.id];
+  core.state.repeats.push(
+    {
+      id: "tests",
+      chatId: "safari",
+      text: "Прогони тесты и скажи, что упало",
+      to: first("safari"),
+      rule: { kind: "at", time: "09:30", days: [1, 2, 3, 4, 5] },
+      on: true,
+      next: later(20 * HOUR),
+    },
+    {
+      id: "upload",
+      chatId: "video",
+      text: "Проверь, закончилась ли обработка",
+      to: first("video"),
+      rule: { kind: "every", minutes: 180 },
+      on: false,
+    },
+    {
+      id: "board",
+      chatId: "old",
+      text: "Собери список задач",
+      to: first("old"),
+      rule: { kind: "at", time: "18:00", days: [5] },
+      on: true,
+      next: later(2 * DAY),
+    },
+  );
+}
+
 /** A full house: chats in every state, for screenshots and for a walk around the page. */
 export function world() {
   const claude = claudeOwn();

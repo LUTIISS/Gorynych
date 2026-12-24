@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   AppWindow,
   Archive,
   ArchiveRestore,
@@ -14,7 +15,7 @@ import { ChatLink } from "@/components/chat-link";
 import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
 import { ProviderMark } from "@/components/provider-mark";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
-import { daysLeft, placeOf, waiting, working } from "@/lib/chats";
+import { checking, daysLeft, placeOf, waiting, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useMedia, WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
@@ -23,6 +24,8 @@ import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
 import { openChatWindow } from "@/lib/windows";
 import { archive, ask, remove, restore, titleOf } from "@/state/chat-actions";
+import { RepeatMark } from "@/clock/repeat-mark";
+import { askToRepeat } from "@/clock/wish";
 import { text } from "@/text";
 
 /** What can be done with a chat, wherever it is shown. */
@@ -42,6 +45,10 @@ function useChatMenu(chat: Chat): MenuGroups {
       [
         ...(windows ? [inWindow] : []),
         { label: words.rename, icon: PencilLine, run: () => ask({ kind: "rename", chat }) },
+        // From the archive nothing is said by itself.
+        ...(chat.archived
+          ? []
+          : [{ label: text.clock.action, icon: AlarmClock, run: () => askToRepeat({ chatId: chat.id }) }]),
         chat.archived
           ? { label: words.unarchive, icon: ArchiveRestore, run: () => void archive(chat, false) }
           : { label: words.archive, icon: Archive, run: () => void archive(chat, true) },
@@ -80,6 +87,8 @@ function peopleOf(chat: Chat): string {
   const names = (list: Chat["members"]) => list.map((member) => shortName(member, chat.members));
   const [asking, busy] = [waiting(chat), working(chat)];
   if (asking.length > 0) return text.chats.waiting(names(asking));
+  const checker = checking(chat);
+  if (checker) return text.check.chip(shortName(checker, chat.members));
   if (busy.length > 0) return text.chats.working(names(busy));
   return chat.members.length > 0 ? text.common.names(names(chat.members)) : text.chats.nobody;
 }
@@ -128,8 +137,11 @@ export function DenseChatRow({ chat, now, project }: ChatRowProps) {
         >
           <StatusSlot status={status} members={working(chat)} className={cn(waits && "mt-0.5")} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span title={titleOf(chat)} className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>
-              {titleOf(chat)}
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span title={titleOf(chat)} className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>
+                {titleOf(chat)}
+              </span>
+              <RepeatMark chatId={chat.id} />
             </span>
             {waits ? <span className="truncate text-warning">{peopleOf(chat)}</span> : null}
             <Unseen chat={chat} status={status} />
@@ -170,7 +182,10 @@ export function ChatRow({ chat, now, project }: ChatRowProps) {
         <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg py-2 ps-2">
           <StatusSlot status={status} members={working(chat)} className="mt-1.25" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
+              <RepeatMark chatId={chat.id} />
+            </span>
             <span className="flex min-w-0 gap-2 text-small text-muted-foreground">
               {/* Who waits must be read. Otherwise the marks at the right say who, and the place comes first. */}
               <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>{peopleOf(chat)}</span>

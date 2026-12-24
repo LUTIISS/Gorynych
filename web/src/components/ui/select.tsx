@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, type LucideIcon } from "lucide-react";
 import { Select as Radix } from "radix-ui";
 import { cn } from "@/lib/cn";
 import { keepOff } from "@/lib/windows";
@@ -9,6 +9,16 @@ export interface Option {
   hint?: string;
 }
 
+/** Something else to do from the list, apart from the values. */
+interface Action {
+  label: string;
+  icon: LucideIcon;
+  run(): void;
+}
+
+/** No option has a line break in its value. */
+const ACTION = "\n\n";
+
 interface SelectProps {
   label: string;
   value: string | undefined;
@@ -16,12 +26,22 @@ interface SelectProps {
   onChange(value: string): void;
   placeholder?: string;
   disabled?: boolean;
+  action?: Action;
   className?: string;
 }
 
-export function Select({ label, value, options, onChange, placeholder, disabled, className }: SelectProps) {
+const line = cn(
+  "flex min-h-control cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-small select-none",
+  "outline-none data-highlighted:bg-hover data-[state=checked]:font-medium",
+);
+
+export function Select({ label, value, options, onChange, placeholder, disabled, action, className }: SelectProps) {
   return (
-    <Radix.Root value={value ?? ""} onValueChange={onChange} disabled={disabled}>
+    <Radix.Root
+      value={value ?? ""}
+      onValueChange={(next) => (next === ACTION ? action?.run() : onChange(next))}
+      disabled={disabled}
+    >
       <Radix.Trigger
         aria-label={label}
         className={cn(
@@ -51,14 +71,7 @@ export function Select({ label, value, options, onChange, placeholder, disabled,
         >
           <Radix.Viewport className="p-1">
             {options.map((option) => (
-              <Radix.Item
-                key={option.value}
-                value={option.value}
-                className={cn(
-                  "flex min-h-control cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-small select-none",
-                  "outline-none data-highlighted:bg-hover data-[state=checked]:font-medium",
-                )}
-              >
+              <Radix.Item key={option.value} value={option.value} className={line}>
                 <span className="min-w-0 flex-1">
                   <Radix.ItemText>{option.label}</Radix.ItemText>
                   {option.hint ? (
@@ -70,6 +83,15 @@ export function Select({ label, value, options, onChange, placeholder, disabled,
                 </Radix.ItemIndicator>
               </Radix.Item>
             ))}
+            {action ? (
+              <>
+                <Radix.Separator className="mx-1.5 my-1 h-px bg-border" />
+                <Radix.Item value={ACTION} className={line}>
+                  <action.icon className="size-4 shrink-0 text-muted-foreground" />
+                  <Radix.ItemText>{action.label}</Radix.ItemText>
+                </Radix.Item>
+              </>
+            ) : null}
           </Radix.Viewport>
         </Radix.Content>
       </Radix.Portal>

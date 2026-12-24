@@ -3,6 +3,7 @@ import { MockCore } from "../mock/core.ts";
 import { bigDiff, busy, manyProjects, world } from "../mock/world.ts";
 import { expect, PORT, test } from "./setup.ts";
 import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
+import { togetherScenes } from "./shots-together.ts";
 
 // Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at.
 
@@ -267,6 +268,7 @@ const scenes: Scene[] = [
   { name: "projects", path: "/projects" },
   ...folderScenes,
   ...voiceScenes,
+  ...togetherScenes,
   { name: "devices", path: "/devices" },
   { name: "device-link", path: "/devices?open=device-link" },
   {

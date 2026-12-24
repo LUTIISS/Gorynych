@@ -1,45 +1,48 @@
-import { ArrowUp, Plus, Square } from "lucide-react";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { AlarmClock, ArrowUp } from "lucide-react";
+import { type FormEvent, type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useSearchParams } from "wouter";
-import { stopMember } from "@/api/calls";
-import { problemText } from "@/api/request";
 import type { Member } from "@/api/types";
+import { useNextWords } from "@/bubbles/use-next-words";
+import { askToRepeat } from "@/clock/wish";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
-import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
+import { WithContextMenu } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
+import { typeInto } from "@/lib/type-into";
 import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { keepDraft, readDraft, whenTaken } from "@/state/drafts";
 import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
-import { showNotice } from "@/state/notice";
 import { sendMessage } from "@/state/send";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
+import { knows } from "@/slash/find";
+import { ROOM_FOR_SLASH, SlashButton } from "@/slash/slash-button";
+import { useSlash } from "@/slash/use-slash";
 import { Dock } from "@/thread/dock";
+import { MemberChip, StopButton } from "@/thread/member-chip";
 import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
+import { afterSending, everybody, isChosen, toggle } from "@/together/recipients";
 import { text } from "@/text";
 import { useVoice } from "@/voice/use-voice";
 import { VoiceBar } from "@/voice/voice-bar";
 import { VoiceButton } from "@/voice/voice-button";
+
+const idsOf = (members: Member[]) => members.map(({ id }) => id);
 
 export function Composer() {
   const { chat, name } = usePeople();
   const { members } = chat;
   const overlay = useOverlay();
   const [words, setWords] = useState(() => readDraft(chat.id));
-  // Who is left out, not who is chosen: someone who joins while the chat is open answers like everyone else.
-  const [leftOut, setLeftOut] = useState<string[]>([]);
+  const [recipients, setRecipients] = useState(everybody);
   const at = useSearchParams()[0].get("at");
   const modeOf = useModeOf();
   const backTab = useKeysOf()("mode") === BACK_TAB;
   const hint = useId();
-
-  const to = members.filter(({ id }) => !leftOut.includes(id)).map(({ id }) => id);
-  const ready = to.length > 0 && words.trim() !== "";
 
   // The chat has been taken out into a window, and the words went along.
   useEffect(() => whenTaken((chatId) => chatId === chat.id && setWords("")), [chat.id]);
@@ -49,26 +52,62 @@ export function Composer() {
     keepDraft(chat.id, next);
   };
 
+  const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId)?.name);
+  const names = [...members.map(({ id }) => name(id)), project ?? ""];
+  const voice = useVoice({ place: chat.id, names, onChange: write, onSubmit: () => send() });
+  const slash = useSlash({
+    id: voice.id,
+    projectId: chat.projectId,
+    providers: members.map(({ provider }) => provider),
+    value: words,
+    write,
+  });
+
+  // Alone in the chat, there is nobody to check, and nobody else to talk to.
+  const checker = members.length > 1 ? chat.check?.by : undefined;
+  const chosen = members.filter(({ id }) => isChosen(recipients, id, checker));
+  // A skill of one program would only be strange words to another.
+  const able = chosen.filter(({ provider }) => knows(slash.skill, provider));
+  const to = idsOf(able);
+  const ready = to.length > 0 && words.trim() !== "";
+
   const send = (event?: FormEvent) => {
     event?.preventDefault();
     if (!ready) return;
     void sendMessage(chat.id, words.trim(), to);
     write("");
+    setRecipients(afterSending);
   };
 
-  const toggle = (id: string) =>
-    setLeftOut(leftOut.includes(id) ? leftOut.filter((other) => other !== id) : [...leftOut, id]);
+  const field = () => document.getElementById(voice.id) as HTMLTextAreaElement | null;
+  const next = useNextWords({
+    isEmpty: words === "" && voice.phase.name === "idle",
+    onTake(bubble) {
+      if (bubble.to) setRecipients({ ...recipients, once: bubble.to });
+      const box = field();
+      if (box) typeInto(box, bubble.words, { from: 0, to: 0 }, write);
+    },
+    onSend(bubble) {
+      const skill = slash.skillIn(bubble.words);
+      const whom = members.filter(({ id, provider }) => (bubble.to ?? idsOf(chosen)).includes(id) && knows(skill, provider));
+      if (whom.length > 0) void sendMessage(chat.id, bubble.words, idsOf(whom));
+      setRecipients(afterSending);
+    },
+    onLeave: () => field()?.focus({ preventScroll: true }),
+  });
+  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slash.field.onKey(event)) return true;
+    if (!next.onKey(event)) return false;
+    event.preventDefault();
+    return true;
+  };
 
   // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
-  const subjects = to.length > 0 ? members.filter(({ id }) => to.includes(id)) : members;
+  const subjects = to.length > 0 ? able : members;
   const mode = commonMode(subjects.map(modeOf));
   const goRound = to.length > 0 ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined;
   useShortcut("mode", goRound);
   useShortcut("stop", atWork(chat).length > 0 ? () => stopAll(chat) : undefined);
-
-  const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId)?.name);
-  const names = [...members.map(({ id }) => name(id)), project ?? ""];
-  const voice = useVoice({ place: chat.id, names, onChange: write, onSubmit: send });
 
   if (members.length === 0) {
     return (
@@ -86,6 +125,11 @@ export function Composer() {
   const several = members.length > 1;
   const later = subjects.filter((member) => member.later).map((member) => name(member.id));
   const [only] = members;
+  const repeat = {
+    label: text.clock.actionThis,
+    icon: AlarmClock,
+    run: () => askToRepeat({ chatId: chat.id, words: words.trim(), to, onKept: () => write("") }),
+  };
 
   return (
     <Dock>
@@ -93,63 +137,79 @@ export function Composer() {
       {later.length > 0 ? (
         <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
       ) : null}
-      <form
-        onSubmit={send}
-        className="@container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
-      >
-        <MessageBox
-          id={voice.id}
-          name="message"
-          aria-label={text.composer.label}
-          aria-describedby={backTab ? hint : undefined}
-          placeholder={placeholderFor(to.map(name), members.length)}
-          value={words}
-          onChange={write}
+      {slash.skill && able.length < chosen.length ? (
+        <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
+      ) : null}
+      <div className="relative">
+        {next.list}
+        {slash.list}
+        <form
           onSubmit={send}
-          waits={at !== null}
-          onShiftTab={backTab ? goRound : undefined}
-          enterKeyHint="enter"
-          autoComplete="off"
-          className="px-3.5 pt-3 pb-2 md:px-4"
-        />
-        <span id={hint} hidden>
-          {text.mode.howToLeave}
-        </span>
-        <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0">
-          <ModeButton
-            mode={mode}
-            onChoose={(next) => chooseMode(to, next)}
-            onEach={() => overlay.open("settings")}
-            disabled={to.length === 0}
-            crowded={several}
+          className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
+        >
+          <MessageBox
+            {...slash.field}
+            id={voice.id}
+            name="message"
+            aria-label={text.composer.label}
+            aria-describedby={backTab || next.isShown ? hint : undefined}
+            placeholder={placeholderFor(to.map(name), members.length)}
+            value={words}
+            onChange={(typed, cursor) => {
+              write(typed);
+              slash.follow(typed, cursor);
+            }}
+            onKey={onKey}
+            onSubmit={send}
+            waits={at !== null}
+            onShiftTab={backTab ? goRound : undefined}
+            enterKeyHint="enter"
+            autoComplete="off"
+            className={cn("px-3.5 pt-3 pb-2 md:px-4", words === "" && ROOM_FOR_SLASH)}
           />
-          <ModeAnnouncer mode={mode} />
-          {several ? (
-            <div
-              role="group"
-              aria-label={text.composer.to}
-              className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain"
-            >
-              {members.map((member) => (
-                <MemberChip
-                  key={member.id}
-                  member={member}
-                  name={name(member.id)}
-                  chosen={!leftOut.includes(member.id)}
-                  onToggle={() => toggle(member.id)}
-                />
-              ))}
-            </div>
-          ) : (
-            <span className="flex-1" />
-          )}
-          {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
-          <VoiceButton voice={voice} />
-          <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
-            <ArrowUp />
-          </Button>
-        </VoiceBar>
-      </form>
+          <SlashButton slash={slash} isEmpty={words === ""} />
+          <span id={hint} hidden>
+            {backTab ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}
+          </span>
+          <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0">
+            <ModeButton
+              mode={mode}
+              onChoose={(next) => chooseMode(to, next)}
+              onEach={() => overlay.open("settings")}
+              disabled={to.length === 0}
+              crowded={several}
+            />
+            <ModeAnnouncer mode={mode} />
+            {several ? (
+              <div
+                role="group"
+                aria-label={text.composer.to}
+                className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain"
+              >
+                {members.map((member) => (
+                  <MemberChip
+                    key={member.id}
+                    member={member}
+                    name={name(member.id)}
+                    chosen={to.includes(member.id)}
+                    checks={member.id === checker}
+                    onToggle={() => setRecipients(toggle(recipients, member.id, idsOf(members), checker))}
+                  />
+                ))}
+              </div>
+            ) : (
+              <span className="flex-1" />
+            )}
+            {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
+            <VoiceButton voice={voice} />
+            <WithContextMenu groups={ready ? [[repeat]] : []}>
+              <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
+                <ArrowUp />
+              </Button>
+            </WithContextMenu>
+          </VoiceBar>
+        </form>
+      </div>
     </Dock>
   );
 }
@@ -161,73 +221,26 @@ function placeholderFor(names: string[], everyone: number): string {
   return names.length === everyone ? text.composer.forAll : text.composer.forSome(names.length);
 }
 
-interface MemberChipProps {
-  member: Member;
-  name: string;
-  chosen: boolean;
-  onToggle(): void;
+interface OnlySomeProps {
+  /** Its name. */
+  skill: string;
+  only: string[];
+  members: Member[];
+  able: Member[];
+  chosen: Member[];
 }
 
-/** Whether this member answers the next message and, while it works, the way to stop it. */
-function MemberChip({ member, name, chosen, onToggle }: MemberChipProps) {
-  const working = member.state !== "idle";
+/** What is called is known to one program only, so the others are left out of this message, and that is said. */
+function OnlySome({ skill, only, members, able, chosen }: OnlySomeProps) {
+  const { name } = usePeople();
+  const nameAll = (list: Member[]) => list.map(({ id }) => name(id));
+  const others = chosen.filter((member) => !able.includes(member));
   return (
-    <div
-      className={cn(
-        "flex shrink-0 rounded-full border transition-colors duration-150",
-        chosen ? "bg-raised" : "border-dashed border-input",
-      )}
-    >
-      <button
-        type="button"
-        aria-pressed={chosen}
-        onClick={onToggle}
-        className={cn(
-          "flex h-control items-center gap-1.5 rounded-full ps-3 text-small font-medium",
-          working ? "pe-1" : "pe-3.5",
-          !chosen && "text-muted-foreground",
-        )}
-      >
-        {chosen ? (
-          <ProviderMark provider={member.provider} busy={working && member.state !== "waiting"} />
-        ) : (
-          <Plus className="size-4" />
-        )}
-        {name}
-      </button>
-      {working ? <StopButton member={member} name={name} /> : null}
-    </div>
-  );
-}
-
-function StopButton({ member, name }: { member: Member; name: string }) {
-  const [asked, setAsked] = useState(false);
-
-  const stop = async () => {
-    setAsked(true);
-    try {
-      await stopMember(member.id);
-    } catch (error) {
-      showNotice(text.member.stopFailed(name, problemText(error)));
-      setAsked(false);
-    }
-  };
-
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="rounded-full [&_svg]:size-2.5"
-      disabled={asked}
-      onClick={stop}
-      aria-label={text.member.stop(name)}
-      title={text.member.stop(name)}
-    >
-      {/* A square in a ring: a bare one next to a name looks like an empty checkbox */}
-      <span className="flex size-6 items-center justify-center rounded-full border border-input">
-        <Square className="fill-current" strokeWidth={0} />
-      </span>
-    </Button>
+    <p role="status" className="px-3.5 text-small text-muted-foreground md:px-4">
+      {able.length > 0
+        ? text.slash.onlySome(skill, nameAll(able), nameAll(others))
+        : text.slash.nobody(skill, nameAll(members.filter(({ provider }) => only.includes(provider))))}
+    </p>
   );
 }
 

@@ -7,7 +7,7 @@ import type { Project } from "@/api/types";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
-import { type Group, placeOf } from "@/lib/chats";
+import { type Group, placeOf, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
 import { inApp } from "@/lib/windows";
@@ -93,7 +93,7 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
                 <span className={cn("ms-auto flex shrink-0 items-center gap-1.5 pointer-coarse:opacity-100", project && quiet)}>
                   {status === "quiet" ? null : (
                     <>
-                      <StatusSlot status={status} members={chats.flatMap(({ members }) => members.filter(({ state }) => state === "working"))} />
+                      <StatusSlot status={status} members={chats.flatMap(working)} />
                       <span className="sr-only">{text.status.inside[status]}</span>
                     </>
                   )}

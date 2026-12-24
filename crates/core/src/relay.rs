@@ -57,7 +57,8 @@ impl Inner {
             let answers: Vec<&str> =
                 since.iter().filter(|event| event.member_id.as_ref() == Some(&by)).filter_map(answer).collect();
             let again = verdict(&answers) == Some(Verdict::Again) && round < rounds;
-            return again.then(|| Body::Relay { what: Relayed::Fix, text: FIX.into(), to: of, of: vec![by], round });
+            let fix = || Body::Relay { what: Relayed::Fix, text: FIX.into(), to: of, of: vec![by], round, rounds };
+            return again.then(fix);
         }
         let (to, round) = match message.body {
             Body::User { to, .. } => (to, 1),
@@ -75,6 +76,7 @@ impl Inner {
             to: vec![by],
             of: authors,
             round,
+            rounds,
         })
     }
 }
@@ -105,6 +107,7 @@ mod tests {
                 &["Решение принято хорошее, доработать нечего, но на всякий случай посмотрю ещё на соседний модуль"],
                 None,
             ),
+            (&["Принято во внимание всё, что сказано выше, и теперь я ещё раз посмотрю на соседние файлы"], None),
             (&["Всё хорошо"], None),
             (&[], None),
         ] {

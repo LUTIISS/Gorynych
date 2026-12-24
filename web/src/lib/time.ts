@@ -42,7 +42,7 @@ export function day(at: string, now: number): string {
   return date.toLocaleDateString("ru", { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
 }
 
-function clock(at: string): string {
+export function clock(at: string | number): string {
   return new Date(at).toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
 }
 
@@ -57,6 +57,6 @@ export function countdown(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function isSameDay(at: string, now: number): boolean {
+export function isSameDay(at: string | number, now: number): boolean {
   return new Date(at).toDateString() === new Date(now).toDateString();
 }

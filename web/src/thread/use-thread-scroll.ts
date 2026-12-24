@@ -5,6 +5,8 @@ import { markForMoment, placesOf } from "@/thread/find-words";
 const NEAR = 32;
 /** This far from the end the way back deserves a button. */
 const FAR = 96;
+/** What floats over the room below the last answer (`pb-16` in thread-view.tsx) does not touch the answer until here. */
+const VERY_END = 12;
 /** A scroll this soon after a wheel, a finger or a key is the person's. */
 const BY_HAND = 700;
 
@@ -22,6 +24,8 @@ interface ThreadScroll {
   content: RefObject<HTMLDivElement | null>;
   /** The person has gone up and new text comes out of sight. */
   away: boolean;
+  /** Nothing is left below, not even a line. */
+  isAtEnd: boolean;
   /** Members whose open ask is out of sight or not drawn. */
   hiddenAsks: string[];
   toEnd(): void;
@@ -48,6 +52,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(options.fromEnd);
   const [away, setAway] = useState(!options.fromEnd);
+  const [isAtEnd, setAtEnd] = useState(options.fromEnd);
   const [hiddenAsks, setHiddenAsks] = useState<string[]>([]);
 
   // Read by what runs between renders.
@@ -103,6 +108,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       remember();
       const { complete, asking } = now.current;
       setAway(!following.current && (left() > FAR || !complete));
+      setAtEnd(complete && left() <= VERY_END);
       const { top, bottom } = box.getBoundingClientRect();
       const isHidden = (card: Element) => {
         const place = card.getBoundingClientRect();
@@ -202,5 +208,5 @@ export function useThreadScroll(options: Options): ThreadScroll {
     return true;
   }, []);
 
-  return { view, content, away, hiddenAsks, toEnd, toAsk, toPiece };
+  return { view, content, away, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece };
 }

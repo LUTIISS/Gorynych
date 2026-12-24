@@ -23,20 +23,27 @@ export function Switch({ label, hint, on, onChange, disabled }: SwitchProps) {
         {label}
         {hint ? <span className="block text-small text-muted-foreground">{hint}</span> : null}
       </span>
-      <span
-        aria-hidden="true"
-        className={cn(
-          "flex h-6 w-10 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-150",
-          on ? "border-primary bg-primary" : "border-input bg-raised",
-        )}
-      >
-        <span
-          className={cn(
-            "size-4.5 rounded-full transition-transform duration-150",
-            on ? "translate-x-4 bg-primary-foreground" : "bg-muted-foreground",
-          )}
-        />
-      </span>
+      <Knob on={on} />
     </button>
+  );
+}
+
+/** What it looks like, for a line that is itself something to press. */
+export function Knob({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex h-6 w-10 shrink-0 items-center rounded-full border p-0.5 transition-colors duration-150",
+        on ? "border-primary bg-primary" : "border-input bg-raised",
+      )}
+    >
+      <span
+        className={cn(
+          "size-4.5 rounded-full transition-transform duration-150",
+          on ? "translate-x-4 bg-primary-foreground" : "bg-muted-foreground",
+        )}
+      />
+    </span>
   );
 }

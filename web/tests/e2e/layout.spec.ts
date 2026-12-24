@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { expect, isWide, test } from "./setup.ts";
+import { togetherPlaces } from "./together-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
 import { pretend, speak } from "./voice-steps.ts";
 
@@ -85,6 +86,7 @@ const places: Place[] = [
       await expect(page.getByText("QK7D-M2WX")).toBeVisible();
     },
   },
+  ...togetherPlaces,
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",
@@ -97,6 +99,8 @@ const places: Place[] = [
   { name: "a new chat, in large letters", path: "/new" },
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
+  // Once more, and this time in large letters. What the Mac has is there already.
+  ...togetherPlaces.map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {
@@ -108,6 +112,7 @@ async function open(page: Page, core: MockCore, { path, before, act }: Place) {
 
 for (const width of [320, 390, 834, 1280]) {
   test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
+    test.setTimeout(120_000);
     await page.setViewportSize({ width, height: 800 });
     for (const place of places) {
       await test.step(place.name, async () => {
@@ -119,9 +124,9 @@ for (const width of [320, 390, 834, 1280]) {
             const { left, right, width } = one.getBoundingClientRect();
             // One pixel wide are the words that are only for listening.
             if (width <= 1 || (left >= -0.5 && right <= innerWidth + 0.5)) continue;
-            // Tables, code and the row of members scroll inside themselves.
+            // Tables, code and the row of members scroll inside themselves, and a long name ends with an ellipsis.
             let around = one.parentElement;
-            while (around && !scrolls(around)) around = around.parentElement;
+            while (around && !scrolls(around) && getComputedStyle(around).textOverflow !== "ellipsis") around = around.parentElement;
             if (around && around.getBoundingClientRect().right <= innerWidth + 0.5) continue;
             past.push(`${one.tagName} ${one.className.toString().slice(0, 60)} ${Math.round(left)}..${Math.round(right)}`);
           }
@@ -137,6 +142,7 @@ for (const width of [320, 390, 834, 1280]) {
 
 test("everything that can be pressed on a phone is at least 44 px", async ({ page, core, isMobile }) => {
   test.skip(!isMobile, "a mouse needs less");
+  test.setTimeout(120_000);
   for (const place of places) {
     await test.step(place.name, async () => {
       await open(page, core, place);

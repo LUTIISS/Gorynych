@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useMemo } from "react";
 import { Link, useSearchParams } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import type { Chat } from "@/api/types";
+import { RepeatButton } from "@/clock/repeat-mark";
 import { ProviderMark } from "@/components/provider-mark";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -181,6 +182,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
       // Until the chat is loaded, those who wait are all that is known.
       asksHere={asks || waiting(chat).length}
       column={{ gutter: GUTTER, width: threadWidth(chat), inset: alone ? "ps-3.5 md:ps-4" : "md:ps-4" }}
+      mark={<RepeatButton chatId={chat.id} />}
       below={project?.name ?? text.chats.noProject}
       actions={
         <div className="flex shrink-0 md:-me-3">

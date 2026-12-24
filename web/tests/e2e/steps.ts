@@ -15,6 +15,19 @@ export const messages = (page: Page) => page.getByRole("article", { name: "Тв�
 /** Everything one member has said, message by message. */
 export const lanes = (page: Page, name: string) => page.getByRole("article", { name: `Ответ: ${name}`, exact: true });
 
+export async function choose(page: Page, name: string, option: string) {
+  await page.getByRole("combobox", { name, exact: true }).click();
+  // The name of an option goes on with what it is about.
+  await page.getByRole("option", { name: new RegExp(`^${option}`) }).click();
+}
+
+/** Opens what can be called. */
+export async function slash(page: Page, letters = "") {
+  await messageBox(page).click();
+  await page.keyboard.type(`/${letters}`);
+  await expect(page.getByRole("option").first()).toBeVisible();
+}
+
 /** The part of a chat that scrolls. */
 export const thread = (page: Page) => page.locator(".unanchored");
 

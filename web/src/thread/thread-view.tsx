@@ -9,6 +9,7 @@ import { useNow } from "@/lib/hooks";
 import { useData } from "@/state/data";
 import { loadOlder } from "@/state/history";
 import type { Outgoing } from "@/state/outbox";
+import { atEnd } from "@/state/reading";
 import type { History } from "@/state/reduce";
 import { Announcer } from "@/thread/announcer";
 import { GUTTER } from "@/thread/dock";
@@ -19,6 +20,7 @@ import { EVERYTHING, isIn, pieceWith, rangeAround, rangeOfEnd, startOf, widen } 
 import { answersToAsks, buildThread, openAsks, type Round, type Thread } from "@/thread/rounds";
 import { useReading } from "@/thread/use-reading";
 import { useThreadScroll } from "@/thread/use-thread-scroll";
+import { RelayLine } from "@/together/relay-line";
 import { text } from "@/text";
 
 const noMessages: Outgoing[] = [];
@@ -64,7 +66,7 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
   const [range, setRange] = useState(() => (goal ? rangeAround(parts, goal.seq, AROUND) : EVERYTHING));
   const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isIn(part, range))), [parts, range]);
   const complete = range.to === EVERYTHING.to;
-  const { view, content, away, hiddenAsks, toEnd, toAsk, toPiece } = useThreadScroll({
+  const { view, content, away, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece } = useThreadScroll({
     complete,
     fromEnd: goal === undefined,
     asking: [...new Set(asks.flatMap(({ memberId }) => memberId ?? []))],
@@ -135,14 +137,16 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
   });
   useAskAbove(chat, history, asks);
   useReading(chat, events.at(-1)?.seq, !away);
+  useEffect(() => atEnd.set(isAtEnd), [isAtEnd]);
 
   const empty = events.length === 0 && outgoing.length === 0;
   const alone = chat.members.length === 1;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={view} className={cn("scroller unanchored quiet-scrollbar min-h-0 flex-1", GUTTER)}>
+      {/* Isolated, or the heads of answers that stay in sight would lie over the buttons below */}
+      <div ref={view} className={cn("scroller unanchored quiet-scrollbar isolate min-h-0 flex-1", GUTTER)}>
         <div ref={top} />
-        <div ref={content} className={cn("mx-auto flex w-full flex-col gap-6 pt-3 pb-8 md:pt-6", threadWidth(chat))}>
+        <div ref={content} className={cn("mx-auto flex w-full flex-col gap-6 pt-3 pb-16 md:pt-6", threadWidth(chat))}>
           {more || hasAbove ? <Older status={status} onRetry={() => void loadOlder(chat.id)} /> : null}
           {empty ? (
             <Message title={text.chat.empty} className="px-3.5 pt-6 md:px-4">
@@ -199,7 +203,12 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
     <div className="flex min-w-0 flex-col gap-2">
       {question?.body.kind === "user" ? (
         <div data-anchor={round.key}>
-          <SentQuestion words={question.body.text} at={question.at} now={now} />
+          <SentQuestion words={question.body.text} at={question.at} now={now} byClock={question.body.repeated} />
+        </div>
+      ) : null}
+      {question?.body.kind === "relay" ? (
+        <div data-anchor={round.key}>
+          <RelayLine relay={question.body} />
         </div>
       ) : null}
       <div className={cn("lanes gap-2 md:gap-3", lanes.length === 1 && "max-w-read")}>

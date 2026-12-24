@@ -78,7 +78,7 @@ export function stopAll(chat: Chat) {
   }
 }
 
-/** Those whose answer would be cut off, also when it only waits for a word from the person. */
+/** Those whose answer would be cut off, also when it waits for a word from the person or is about to begin. */
 export const atWork = (chat: Chat) => [...working(chat), ...waiting(chat)];
 
 export const titleOf = ({ title }: Chat) => title || text.chats.untitled;

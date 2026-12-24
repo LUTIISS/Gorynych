@@ -6,8 +6,12 @@ import { isKeyboardOnScreen } from "@/lib/viewport";
 
 interface MessageBoxProps extends Omit<ComponentProps<"textarea">, "value" | "onChange" | "onSubmit"> {
   value: string;
-  onChange(value: string): void;
+  onChange(value: string, cursor: number): void;
   onSubmit(): void;
+  /** A list over the field is asked first. True when it has taken the key. */
+  onKey?(event: KeyboardEvent<HTMLTextAreaElement>): boolean;
+  /** Goes on after the words, quietly, until the person goes on in their own words. */
+  ghost?: string;
   /** The focus is wanted somewhere else, for example at a message the chat was opened at. */
   waits?: boolean;
   /** Escape right before gives the key its usual meaning back, so that nobody is caught in the field. */
@@ -22,7 +26,18 @@ const lines = "col-start-1 row-start-1 min-w-0 whitespace-pre-wrap wrap-break-wo
  * twin with the same text. Measuring the field instead would mean folding it for a moment, and the chat above would
  * jump to fill the place.
  */
-export function MessageBox({ value, onChange, onSubmit, onShiftTab, waits, className, ...props }: MessageBoxProps) {
+export function MessageBox({
+  value,
+  onChange,
+  onSubmit,
+  onKey,
+  ghost,
+  onShiftTab,
+  onBlur,
+  waits,
+  className,
+  ...props
+}: MessageBoxProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const leaving = useRef(false);
 
@@ -33,6 +48,7 @@ export function MessageBox({ value, onChange, onSubmit, onShiftTab, waits, class
   }, []);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (onKey?.(event)) return;
     const { key, code, shiftKey, altKey, ctrlKey, metaKey } = event;
     // Shift is pressed on the way to Shift+Tab and says nothing yet.
     if (key === "Escape") leaving.current = true;
@@ -58,15 +74,17 @@ export function MessageBox({ value, onChange, onSubmit, onShiftTab, waits, class
       <div aria-hidden="true" className={cn(lines, "invisible max-h-composer overflow-hidden", className)}>
         {/* A last empty line has height only when something stands on it */}
         {`${value}\u200b`}
+        {ghost ? <span className="visible text-muted-foreground">{ghost}</span> : null}
       </div>
       <textarea
         ref={box}
         rows={1}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => onChange(event.target.value, event.target.selectionStart)}
         onKeyDown={onKeyDown}
-        onBlur={() => {
+        onBlur={(event) => {
           leaving.current = false;
+          onBlur?.(event);
         }}
         className={cn(
           lines,

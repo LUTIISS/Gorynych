@@ -57,6 +57,8 @@ interface HeaderProps {
   title: string;
   /** Where the arrow leads on a phone. On a wide screen the sidebar is always at hand. */
   back?: string;
+  /** Beside the title. */
+  mark?: ReactNode;
   /** Under the title, quieter. */
   below?: string;
   actions?: ReactNode;
@@ -68,7 +70,7 @@ interface HeaderProps {
 
 const pageColumn = { gutter: "px-4 md:px-8", width: "max-w-page" };
 
-export function ScreenHeader({ title, back, below, actions, asksHere, column = pageColumn }: HeaderProps) {
+export function ScreenHeader({ title, back, mark, below, actions, asksHere, column = pageColumn }: HeaderProps) {
   usePageTitle(title, asksHere);
   return (
     <header className={cn("shrink-0 border-b bg-background pt-safe-top", column.gutter, back && "max-md:ps-1")}>
@@ -81,9 +83,12 @@ export function ScreenHeader({ title, back, below, actions, asksHere, column = p
       >
         {back ? <BackLink to={back} /> : null}
         <div className="min-w-0 flex-1 py-1">
-          <h1 className={cn("truncate text-title font-semibold", !back && "max-md:text-heading")} title={title}>
-            {title}
-          </h1>
+          <div className="flex min-w-0 items-center gap-0.5">
+            <h1 className={cn("truncate text-title font-semibold", !back && "max-md:text-heading")} title={title}>
+              {title}
+            </h1>
+            {mark}
+          </div>
           <Below>{below}</Below>
         </div>
         {actions}

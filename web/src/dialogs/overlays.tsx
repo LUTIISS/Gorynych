@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useRoute } from "wouter";
+import { RepeatDialog } from "@/clock/repeat-dialog";
 import { AddAccountDialog } from "@/dialogs/add-account";
 import { ChatQuestions } from "@/dialogs/chat-questions";
 import { ChatSettingsDialog } from "@/dialogs/chat-settings";
@@ -48,6 +49,7 @@ export function Overlays() {
       <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
       <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
       <ChatQuestions />
+      <RepeatDialog />
     </>
   );
 }

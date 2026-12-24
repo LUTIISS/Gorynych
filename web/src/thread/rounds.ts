@@ -1,10 +1,13 @@
 import type { ChatEvent, EventBody } from "@/api/types";
 
-/** A message and what each of those it was sent to did about it. */
+/**
+ * What was said to somebody and what each of them did about it. It was said by the person, by the clock, or by the core,
+ * when it gives the word from those who are done to the one who checks and back.
+ */
 export interface Round {
   type: "round";
   key: string;
-  /** Missing when the message itself is further up and has not been loaded yet. */
+  /** Missing when it is further up and has not been loaded yet. */
   question?: ChatEvent;
   lanes: Lane[];
 }
@@ -72,7 +75,7 @@ export function buildThread(events: ChatEvent[]): Thread {
   for (const event of events) {
     const { body, memberId } = event;
 
-    if (body.kind === "user") {
+    if (body.kind === "user" || body.kind === "relay") {
       const round: Round = {
         type: "round",
         key: `round-${event.seq}`,

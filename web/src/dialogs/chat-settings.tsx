@@ -1,19 +1,21 @@
 import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { addMember, changeChat, changeMember, removeMember } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Account, Chat, Member } from "@/api/types";
+import type { Account, Chat, Check, Member } from "@/api/types";
 import { MemberSettings } from "@/components/member-settings";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { Confirm, Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import type { Settings } from "@/lib/chats";
-import { accountLabel } from "@/lib/names";
+import { accountLabel, shortName } from "@/lib/names";
 import { SectionLabel } from "@/shell/chat-list";
 import { archive, remove } from "@/state/chat-actions";
 import { putChat, useData } from "@/state/data";
 import { chooseMode, useModeOf } from "@/state/modes";
+import { CheckChoice, ChecksOthers, USUAL_ROUNDS } from "@/together/check-choice";
+import { CHECKER } from "@/together/roles";
 import { providerNames, text } from "@/text";
 
 interface ChatSettingsDialogProps {
@@ -54,6 +56,9 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
     }
   };
 
+  const [check, setCheck] = useCheck(chat, attempt);
+  const canCheck = chat.members.length > 1;
+
   // What follows is told in a notice with a way back, and it would lie under this dialog.
   const leaveAnd = (act: () => Promise<void>) => () => {
     onClose();
@@ -76,13 +81,31 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
               key={member.id}
               member={member}
               account={accounts.find(({ id }) => id === member.accountId)}
-              // An empty model is the program's own choice.
-              onModel={(model = "") => attempt(() => changeMember(member.id, { model }))}
-            />
+              onChange={(change) => attempt(() => changeMember(member.id, change))}
+            >
+              {canCheck && member.role === CHECKER ? (
+                <ChecksOthers
+                  on={check?.by === member.id}
+                  onChange={(on) => setCheck(on ? { by: member.id, rounds: check?.rounds ?? USUAL_ROUNDS } : undefined)}
+                />
+              ) : null}
+            </MemberRow>
           ))}
         </ul>
         <p className="mt-2 px-2.5 text-small text-muted-foreground">{text.settings.fromNext}</p>
       </section>
+      {canCheck ? (
+        <section className="-mx-2.5">
+          <SectionLabel>{text.check.title}</SectionLabel>
+          <div className="px-2.5">
+            <CheckChoice
+              people={chat.members.map((member) => ({ id: member.id, name: shortName(member, chat.members) }))}
+              value={check}
+              onChange={setCheck}
+            />
+          </div>
+        </section>
+      ) : null}
       {others.length > 0 ? (
         <section className="-mx-2.5">
           <SectionLabel>{text.settings.add}</SectionLabel>
@@ -114,6 +137,19 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
   );
 }
 
+/** Shown as chosen until the stream brings the same, or the Mac says no. */
+function useCheck(chat: Chat, attempt: (act: () => Promise<unknown>) => Promise<boolean>) {
+  const [asked, setAsked] = useState<{ check: Check | undefined }>();
+  const known = `${chat.check?.by} ${chat.check?.rounds}`;
+  useEffect(() => setAsked(undefined), [known]);
+  const set = async (check: Check | undefined) => {
+    setAsked({ check });
+    const done = await attempt(async () => putChat(await changeChat(chat.id, { check: check ?? null })));
+    if (!done) setAsked(undefined);
+  };
+  return [asked ? asked.check : chat.check, set] as const;
+}
+
 function Rename({ chat, busy, onRename }: { chat: Chat; busy: boolean; onRename(title: string): void }) {
   const [title, setTitle] = useState(chat.title);
   const changed = title.trim() !== "" && title.trim() !== chat.title;
@@ -143,22 +179,30 @@ function Rename({ chat, busy, onRename }: { chat: Chat; busy: boolean; onRename(
 interface MemberRowProps {
   member: Member;
   account: Account | undefined;
-  /** Resolves to whether it has been accepted. */
-  onModel(model: string | undefined): Promise<boolean>;
+  /** Resolves to whether it has been accepted. An empty value is the program's own choice, or no part at all. */
+  onChange(change: { model?: string; role?: string }): Promise<boolean>;
+  children?: ReactNode;
 }
 
-function MemberRow({ member, account, onModel }: MemberRowProps) {
+function MemberRow({ member, account, onChange, children }: MemberRowProps) {
   const [leaving, setLeaving] = useState(false);
   const mode = useModeOf()(member);
   // Shown until the stream brings the same, so the choice does not jump back for a moment.
-  const [chosen, setChosen] = useState<Pick<Settings, "model">>();
-  const { model } = chosen ?? member;
-  useEffect(() => setChosen(undefined), [member.model]);
-  const choose = async (settings: Settings) => {
-    if (settings.mode !== mode) chooseMode([member.id], settings.mode);
-    if (settings.model === model) return;
-    setChosen({ model: settings.model });
-    if (!(await onModel(settings.model))) setChosen(undefined);
+  const [chosen, setChosen] = useState<Pick<Settings, "model" | "role">>();
+  const { model, role } = chosen ?? member;
+  useEffect(() => setChosen(undefined), [member.model, member.role]);
+  // What a role did to the mode, and whether the person has chosen it by hand. While this dialog is open.
+  const [memory, setMemory] = useState<Pick<Settings, "before" | "byHand">>({});
+  const choose = async ({ before, byHand, ...next }: Settings) => {
+    setMemory({ before, byHand });
+    if (next.mode !== mode) chooseMode([member.id], next.mode);
+    if (next.model === model && next.role === role) return;
+    setChosen({ model: next.model, role: next.role });
+    const accepted = await onChange({
+      ...(next.model !== model && { model: next.model ?? "" }),
+      ...(next.role !== role && { role: next.role ?? "" }),
+    });
+    if (!accepted) setChosen(undefined);
   };
   const label = accountLabel(member);
   const name = [providerNames[member.provider], label].filter(Boolean).join(" ");
@@ -180,7 +224,8 @@ function MemberRow({ member, account, onModel }: MemberRowProps) {
           {text.settings.remove}
         </Button>
       </div>
-      <MemberSettings name={name} models={account?.models ?? []} value={{ model, mode }} onChange={choose} />
+      <MemberSettings name={name} models={account?.models ?? []} value={{ model, role, mode, ...memory }} onChange={choose} />
+      {children}
       {member.later ? <p className="text-small text-muted-foreground">{text.mode.laterOne}</p> : null}
       <Confirm
         open={leaving}

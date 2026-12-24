@@ -2,6 +2,8 @@ import { ChevronRight, Folder, Gauge, type LucideIcon, MonitorSmartphone } from 
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Mode } from "@/api/types";
+import { BubblesSettings } from "@/bubbles/bubbles-settings";
+import { RepeatsSettings } from "@/clock/repeats-settings";
 import { ModeWords } from "@/components/mode-button";
 import { cn } from "@/lib/cn";
 import { allModes } from "@/lib/modes";
@@ -11,15 +13,21 @@ import { KeySettings } from "@/settings/key-settings";
 import { LookSettings } from "@/settings/look-settings";
 import { Section } from "@/settings/parts";
 import { Screen } from "@/shell/screen";
+import { SkillsSettings } from "@/slash/skills-settings";
 import { useData } from "@/state/data";
 import { readMode } from "@/state/new-chat";
 import { oneOf, setSettings, useSetting } from "@/state/settings";
+import { RolesSettings } from "@/together/roles-settings";
 import { modeNames, text } from "@/text";
 import { VoiceSettings } from "@/voice/voice-settings";
 
 const sections = [
   { id: "look", title: text.setup.look },
   { id: "chats", title: text.setup.newChats },
+  { id: "roles", title: text.roles.title },
+  { id: "skills", title: text.slash.section },
+  { id: "bubbles", title: text.bubbles.title },
+  { id: "clock", title: text.clock.title },
   { id: "voice", title: text.setup.voice },
   { id: "notices", title: text.setup.notices },
   { id: "keys", title: text.setup.keys },
@@ -77,6 +85,18 @@ export function SettingsScreen() {
           </Section>
           <Section id="chats" title={title("chats")}>
             <NewChats />
+          </Section>
+          <Section id="roles" title={title("roles")}>
+            <RolesSettings />
+          </Section>
+          <Section id="skills" title={title("skills")}>
+            <SkillsSettings />
+          </Section>
+          <Section id="bubbles" title={title("bubbles")}>
+            <BubblesSettings />
+          </Section>
+          <Section id="clock" title={title("clock")}>
+            <RepeatsSettings />
           </Section>
           <Section id="voice" title={title("voice")}>
             <VoiceSettings />
@@ -220,16 +240,16 @@ const sectionOf = (id: string) => document.querySelector<HTMLElement>(`[data-sec
 /** The section that is read right now, and the way to another one. */
 function useSections(): { current: string; goTo(id: string): void } {
   const [current, setCurrent] = useState<string>("look");
-  /**
-   * The section that was asked for, until the person moves the page. The last ones are too short to reach the top, and what
-   * stands above may still grow: Chrome keeps the place then, and Safari does not.
-   */
+  /** The last sections are too short to reach the top, so the one that was asked for is remembered until the next scroll. */
   const asked = useRef<string>(undefined);
+  /** Held in place until the person scrolls: the lists above it may still be coming, or there was no room for it yet. */
+  const goal = useRef<string>(undefined);
 
   const goTo = useCallback((id: string) => {
     const section = sectionOf(id);
     if (!section) return;
     asked.current = id;
+    goal.current = id;
     setCurrent(id);
     section.scrollIntoView({ block: "start" });
   }, []);
@@ -239,25 +259,29 @@ function useSections(): { current: string; goTo(id: string): void } {
     const view = sectionOf("look")?.closest(".scroller");
     if (!view) return;
     const look = () => {
-      if (asked.current) return;
+      if (asked.current) {
+        asked.current = undefined;
+        return;
+      }
       const { top, height } = view.getBoundingClientRect();
       const all = [...view.querySelectorAll<HTMLElement>("[data-section]")].filter((one) => one.offsetHeight > 0);
       const atEnd = view.scrollHeight - view.clientHeight - view.scrollTop <= 2;
       const reached = all.filter((one) => one.getBoundingClientRect().top <= top + height / 3);
       setCurrent((atEnd ? all : reached).at(-1)?.dataset.section ?? "look");
     };
+    view.addEventListener("scroll", look, { passive: true });
     const letGo = () => {
-      asked.current = undefined;
+      goal.current = undefined;
     };
-    const over = new AbortController();
-    const options = { passive: true, signal: over.signal };
-    view.addEventListener("scroll", look, options);
-    for (const kind of ["wheel", "touchmove", "pointerdown", "keydown"]) view.addEventListener(kind, letGo, options);
-    const grown = new ResizeObserver(() => asked.current && sectionOf(asked.current)?.scrollIntoView({ block: "start" }));
-    for (const section of view.querySelectorAll("[data-section]")) grown.observe(section);
+    const hands = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const kind of hands) view.addEventListener(kind, letGo, { passive: true });
+    // A list has come and has moved the sections under the eyes of the person, without any scrolling.
+    const size = new ResizeObserver(() => (goal.current ? goTo(goal.current) : look()));
+    if (view.firstElementChild) size.observe(view.firstElementChild);
     return () => {
-      over.abort();
-      grown.disconnect();
+      view.removeEventListener("scroll", look);
+      for (const kind of hands) view.removeEventListener(kind, letGo);
+      size.disconnect();
     };
   }, [goTo]);
 

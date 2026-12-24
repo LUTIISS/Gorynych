@@ -66,6 +66,10 @@ export interface Member {
   queued: number;
   /** The mode or the model was changed in the middle of an answer, and the program takes it only for the next one. */
   later?: boolean;
+  /** The part it plays: the id of a role. */
+  role?: string;
+  /** What the person could say next, in the words of its program. Until the next message. */
+  suggestion?: string;
 }
 
 export interface Chat {
@@ -86,6 +90,8 @@ export interface Chat {
   unread: boolean;
   /** How the last answer has ended. */
   outcome?: TurnStatus;
+  /** Somebody looks at what the others have done, without being asked every time. */
+  check?: Check;
 }
 
 export type TurnStatus = "done" | "stopped" | "failed";
@@ -105,7 +111,9 @@ export interface Question {
 }
 
 export type EventBody =
-  | { kind: "user"; text: string; to: string[] }
+  /** `repeated`: said by the clock, not by the person. */
+  | { kind: "user"; text: string; to: string[]; repeated?: boolean }
+  | Relay
   | { kind: "answer"; text: string }
   | { kind: "tool"; id: string; name: string; title: string; detail?: string; failed: boolean }
   | { kind: "ask"; id: string; tool: string; title: string; detail: string; questions?: Question[] }
@@ -181,6 +189,8 @@ export interface State {
   accounts: Account[];
   projects: Project[];
   chats: Chat[];
+  roles: Role[];
+  repeats: Repeat[];
   logins: Login[];
   settings: Settings;
   voice: Voice;
@@ -194,6 +204,9 @@ export type Push =
   | { type: "chat"; chat: Chat }
   /** Erased for good. */
   | { type: "chat_gone"; id: string }
+  /** All of them, after a change. */
+  | { type: "roles"; roles: Role[] }
+  | { type: "repeats"; repeats: Repeat[] }
   | { type: "account"; account: Account }
   | { type: "account_gone"; id: string }
   | { type: "projects"; projects: Project[] }
@@ -211,6 +224,66 @@ export interface NewMember {
   accountId: string;
   model?: string;
   mode?: Mode;
+  role?: string;
+}
+
+// Working together: parts, a check of the others, what can be called with a slash, the clock
+
+/** A part that a member can play: what it is told before anything else. */
+export interface Role {
+  id: string;
+  name: string;
+  words: string;
+  /** What a member with this part should begin with. Only a proposal. */
+  mode?: Mode;
+}
+
+export interface Check {
+  /** The member who checks. */
+  by: string;
+  /** How many times at most for one task, from 1 to 5. */
+  rounds: number;
+}
+
+/** The core has given the word from one member to others by itself. `memberId` of the event is who has given it. */
+export interface Relay {
+  kind: "relay";
+  /** Look at what has been done, or correct what was found. */
+  what: "check" | "fix";
+  /** What was said to the program. */
+  text: string;
+  to: string[];
+  /** Whose work it is about. */
+  of: string[];
+  round: number;
+  /** How many there could be when this was said. */
+  rounds: number;
+}
+
+/** What a message can begin with after a slash. */
+export interface Skill {
+  name: string;
+  description: string;
+  /** What can be written after the name. */
+  hint?: string;
+  from: "project" | "yours" | "program";
+  /** Who knows it. Empty: everybody. */
+  only: Provider[];
+}
+
+/** 1 is Monday. The time is that of the Mac. */
+export type Rule = { kind: "every"; minutes: number } | { kind: "at"; time: string; days: number[] };
+
+/** A message that the Mac sends by itself, again and again. */
+export interface Repeat {
+  id: string;
+  chatId: string;
+  text: string;
+  to: string[];
+  rule: Rule;
+  on: boolean;
+  /** When it is said the next time. */
+  next?: string;
 }
 
 /** One place where the words were found. */

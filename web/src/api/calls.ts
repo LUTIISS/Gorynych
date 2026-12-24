@@ -5,6 +5,7 @@ import type {
   AppSetup,
   Chat,
   ChatEvent,
+  Check,
   Device,
   FolderList,
   Found,
@@ -14,7 +15,10 @@ import type {
   NewMember,
   Project,
   Provider,
+  Repeat,
+  Role,
   Settings,
+  Skill,
   Voice,
 } from "@/api/types";
 
@@ -39,7 +43,14 @@ export interface NewChat {
 }
 export const createChat = (chat: NewChat) => request<Chat>("POST", "/api/chats", { body: chat });
 
-export const changeChat = (chatId: string, change: { title?: string; archived?: boolean; deleted?: boolean }) =>
+export interface ChatChange {
+  title?: string;
+  archived?: boolean;
+  deleted?: boolean;
+  /** `null` ends it. */
+  check?: Check | null;
+}
+export const changeChat = (chatId: string, change: ChatChange) =>
   request<Chat>("PATCH", `/api/chats/${id(chatId)}`, { body: change });
 
 /** The person has seen everything up to this event. */
@@ -60,8 +71,28 @@ export const say = (chatId: string, message: { key: string; text: string; to: st
 export const addMember = (chatId: string, member: NewMember) =>
   request<Member>("POST", `/api/chats/${id(chatId)}/members`, { body: member });
 
-export const changeMember = (memberId: string, change: { model?: string; mode?: Mode }) =>
+/** An empty role ends the part. */
+export const changeMember = (memberId: string, change: { model?: string; mode?: Mode; role?: string }) =>
   request<Member>("PATCH", `/api/members/${id(memberId)}`, { body: change });
+
+export const addRole = (role: Omit<Role, "id">) => request<Role>("POST", "/api/roles", { body: role });
+
+/** Also brings back one that has been thrown away, under the same id. */
+export const keepRole = ({ id: roleId, ...role }: Role) => request<Role>("PUT", `/api/roles/${id(roleId)}`, { body: role });
+
+/** Whoever plays it plays no part any more. */
+export const dropRole = (roleId: string) => request("DELETE", `/api/roles/${id(roleId)}`);
+
+/** The first time it takes up to 8 seconds: a program is asked what it can. */
+export const readSkills = (projectId: string) => request<Skill[]>("GET", `/api/projects/${id(projectId)}/skills`);
+
+type NewRepeat = Omit<Repeat, "id" | "next">;
+export const addRepeat = (repeat: NewRepeat) => request<Repeat>("POST", "/api/repeats", { body: repeat });
+
+export const changeRepeat = (repeatId: string, repeat: NewRepeat) =>
+  request<Repeat>("PUT", `/api/repeats/${id(repeatId)}`, { body: repeat });
+
+export const dropRepeat = (repeatId: string) => request("DELETE", `/api/repeats/${id(repeatId)}`);
 
 export const removeMember = (memberId: string) => request("DELETE", `/api/members/${id(memberId)}`);
 

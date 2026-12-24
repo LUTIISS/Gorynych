@@ -16,7 +16,7 @@ export function problemText(error: unknown): string {
   return error instanceof Problem ? error.message : text.common.failed;
 }
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 interface Options {
   body?: unknown;

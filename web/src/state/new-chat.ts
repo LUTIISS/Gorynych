@@ -1,3 +1,4 @@
+import type { Check } from "@/api/types";
 import type { Settings } from "@/lib/chats";
 import { allModes, USUAL_MODE } from "@/lib/modes";
 import { oneOf } from "./settings";
@@ -11,6 +12,8 @@ export interface NewChatDraft {
   projectId?: string;
   /** By account. */
   members?: Record<string, Settings>;
+  /** `by` is an account here: there are no members yet. `null` is the person's own "nobody". */
+  check?: Check | null;
   words: string;
 }
 

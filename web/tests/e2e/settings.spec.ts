@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, isWide, test } from "./setup.ts";
-import { commandKey, messageBox } from "./steps.ts";
+import { boxOf, commandKey, messageBox } from "./steps.ts";
 
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const html = (page: Page) => page.locator("html");
@@ -169,6 +169,39 @@ test("a shortcut gets new keys, a taken one is told by its name, and the usual o
   core.app = { atLogin: false };
   await page.reload();
   await expect(keys.getByRole("list", { name: "Эти клавиши принадлежат меню приложения" }).getByRole("listitem")).toHaveCount(4);
+});
+
+test("a section that a link leads to stays in sight while the lists above it are still coming", async ({ page, core }) => {
+  const letGo = core.hold("GET /api/stream");
+  await page.goto(`${core.url}/settings#notices`);
+  const heading = section(page, "Уведомления").getByRole("heading");
+  await expect(heading).toBeInViewport();
+  const { y } = await boxOf(heading);
+  letGo();
+  await expect(page.getByRole("list", { name: "Роли" }).getByRole("listitem")).toHaveCount(4);
+  await page.waitForTimeout(300);
+  expect((await boxOf(heading)).y).toBeCloseTo(y, 0);
+  // Until the person goes somewhere else by themselves.
+  await page.getByRole("main").locator(".scroller").evaluate((view) => {
+    view.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+    view.scrollTo(0, 0);
+  });
+  core.state.roles.push({ id: "critic", name: "Критик", words: "Спорь." });
+  core.push({ type: "roles", roles: core.state.roles });
+  await expect(page.getByRole("list", { name: "Роли" }).getByRole("listitem")).toHaveCount(5);
+  await page.waitForTimeout(200);
+  await expect(section(page, "Вид").getByRole("heading")).toBeInViewport();
+});
+
+test("a section that has no room on a narrow screen is found when the screen gets wider", async ({ page, core, isMobile }) => {
+  test.skip(!isMobile, "with a mouse the keys are always there");
+  await page.goto(`${core.url}/settings#keys`);
+  const heading = section(page, "Клавиши").getByRole("heading");
+  await expect(section(page, "Вид")).toBeVisible();
+  await expect(heading).toBeHidden();
+  // An iPad leaves the split view.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(heading).toBeInViewport();
 });
 
 test("the settings have a list of their sections on a wide screen, and lead to the other pages on a phone", async ({

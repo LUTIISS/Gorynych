@@ -411,6 +411,10 @@
   --spacing-safe-left: var(--safe-left);
   --spacing-app: var(--app-height);
   --spacing-composer: calc(var(--app-height) * 0.4);
+  /* The list over the field, also above the keyboard of a phone */
+  --spacing-slash: min(24rem, calc(var(--app-height) * 0.5));
+  /* A long list inside a page */
+  --spacing-shelf: 26rem;
   --spacing-app-top: var(--app-top);
   /* Above a dialog in the middle of the screen */
   --spacing-dialog-top: calc(var(--safe-top) + 1.5rem);

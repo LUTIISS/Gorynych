@@ -1,6 +1,7 @@
 import { CircleStop, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Member } from "@/api/types";
+import { Pill } from "@/components/ui/pill";
 import { cn } from "@/lib/cn";
 import { moment } from "@/lib/time";
 import { useData } from "@/state/data";
@@ -10,6 +11,7 @@ import { Markdown } from "@/thread/markdown";
 import { MemberName, usePeople } from "@/thread/people";
 import { nameOf } from "@/thread/range";
 import { type AskDone, type Lane, type LaneItem, laneItems, type Round, type Thread } from "@/thread/rounds";
+import { findVerdict } from "@/together/verdict";
 import { text } from "@/text";
 
 interface LaneViewProps {
@@ -27,14 +29,20 @@ interface LaneViewProps {
  * under another, it is always clear whose words these are.
  */
 export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewProps) {
-  const { member, name } = usePeople();
+  const { member, name, chat } = usePeople();
   const { memberId, events } = lane;
   const status = laneStatus(member(memberId), lane, round, thread);
   const last = events.at(-1);
+  const role = useData((data) => data.roles.find(({ id }) => id === member(memberId)?.role)?.name);
+  const items = laneItems(events, answers, member(memberId)?.state === "waiting");
+  // It counts when the answer is over, and until then the words stand where they were written.
+  const check = round.question?.body.kind === "relay" && round.question.body.what === "check" ? round.question.body : undefined;
+  const judged = check && status !== "busy" ? judge(items) : { items };
+  const isLastWord = judged.verdict === "again" && check?.round === chat.check?.rounds && thread.parts.at(-1) === round;
   return (
     <article
       aria-label={text.chat.answerOf(name(memberId))}
-      className={cn("flex min-w-0 flex-col", !alone && "overflow-clip rounded-xl border bg-card")}
+      className={cn("@container flex min-w-0 flex-col", !alone && "overflow-clip rounded-xl border bg-card")}
     >
       <header
         className={cn(
@@ -45,16 +53,31 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
         <h2 className="min-w-0">
           <MemberName id={memberId} busy={status === "busy" && member(memberId)?.state !== "waiting"} />
         </h2>
+        {role ? (
+          // Where there is no room for both, the verdict says what the part is.
+          <span className={cn("min-w-0 shrink-2 truncate text-small text-muted-foreground", judged.verdict && "@max-lg:hidden")}>
+            {role}
+          </span>
+        ) : null}
+        {judged.verdict ? (
+          <Pill tone={judged.verdict === "good" ? "success" : "warning"} className="ms-auto shrink-0">
+            {text.check[judged.verdict]}
+          </Pill>
+        ) : null}
         {last && status !== "busy" ? (
-          <time dateTime={last.at} className="ms-auto shrink-0 text-small text-muted-foreground tabular-nums">
+          <time
+            dateTime={last.at}
+            className={cn("shrink-0 text-small text-muted-foreground tabular-nums", !judged.verdict && "ms-auto")}
+          >
             {moment(last.at, now)}
           </time>
         ) : null}
       </header>
       <div className={cn("flex min-w-0 flex-1 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
-        {laneItems(events, answers, member(memberId)?.state === "waiting").map((item) => (
+        {judged.items.map((item) => (
           <Item key={nameOf(item)} item={item} />
         ))}
+        {isLastWord ? <p className="text-small text-muted-foreground">{text.check.lastRound}</p> : null}
         {status === "busy" ? <Now member={member(memberId)!} /> : null}
         {status in quietWords ? (
           <p className="text-small text-muted-foreground">{quietWords[status as keyof typeof quietWords]}</p>
@@ -62,6 +85,20 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
       </div>
     </article>
   );
+}
+
+/** The verdict goes from the answer into the head of it, and what is left stays in its place. */
+function judge(items: LaneItem[]) {
+  const answers = items.filter((item) => item.type === "answer");
+  const found = findVerdict(answers.map(({ event }) => event.body.text));
+  if (!found) return { items };
+  const said = answers[found.place]!;
+  const { event } = said;
+  const rest = { ...said, event: { ...event, body: { ...event.body, text: found.rest } } };
+  return {
+    verdict: found.verdict,
+    items: items.flatMap((item) => (item !== said ? [item] : found.rest.trim() ? [rest] : [])),
+  };
 }
 
 type Status = "busy" | "queued" | "sent" | "nothing" | "over";

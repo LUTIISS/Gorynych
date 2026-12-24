@@ -254,9 +254,9 @@ impl Core {
         self.suggests.load(Ordering::Relaxed)
     }
 
-    /// It costs a little of the limits after every answer, so not before a page shows it.
+    /// It costs a little of the limits after every answer, so the person can do without.
     fn is_to_suggest(&self) -> bool {
-        self.suggests() && self.setting("suggest").is_some_and(|yes| yes == true)
+        self.suggests() && self.setting("suggest").is_none_or(|yes| yes != false)
     }
 
     pub(crate) fn can_suggest(&self, yes: bool) {
