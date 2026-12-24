@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { addMember, changeChat } from "@/api/calls";
+import { addMember, changeChat, changeWaiting } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Chat, Member } from "@/api/types";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,10 @@ export function GoOnWith({ memberId }: { memberId: string }) {
   );
 }
 
-/** Whoever goes on is in the chat already or comes into it, plays the same part, and gets the word where the other one stopped. */
+/**
+ * Whoever goes on is in the chat already or comes into it, plays the same part, and gets the word where the other one stopped.
+ * What waits in the line for the one that is used up comes to the new one as well.
+ */
 async function handOver(chat: Chat, left: Member, to: Account, words: string) {
   const isSame = to.provider === left.provider;
   const next =
@@ -63,4 +66,10 @@ async function handOver(chat: Chat, left: Member, to: Account, words: string) {
     (await addMember(chat.id, { accountId: to.id, model: isSame ? left.model : undefined, mode: left.mode, role: left.role }));
   if (chat.check?.by === left.id) putChat(await changeChat(chat.id, { check: { ...chat.check, by: next.id } }));
   await sendMessage(chat.id, words, [next.id]);
+  // After it: whoever is free would begin with the line.
+  for (const { id, to: whom } of chat.line ?? []) {
+    if (!whom.includes(left.id)) continue;
+    const others = whom.map((one) => (one === left.id ? next.id : one));
+    putChat(await changeWaiting(id, { to: [...new Set(others)] }));
+  }
 }

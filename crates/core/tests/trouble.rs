@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use common::{Desk, member};
+use gorynych_core::core::Said;
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
 use tokio::sync::Mutex;
@@ -124,8 +125,8 @@ async fn a_forced_stop_ends_the_command_too_and_the_next_message_is_answered() {
     desk.say(&chat, "долго");
     desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
     let pid: i32 = std::fs::read_to_string(desk.folder.join("pid")).unwrap().parse().unwrap();
-    desk.say(&chat, "привет");
-    desk.core.stop(&id).unwrap();
+    let Said::Waits(next) = desk.say(&chat, "привет") else { panic!("nobody was at work") };
+    desk.core.begin_with(&next).unwrap();
     assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Stopped);
     assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done);
     assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Ты сказал: привет");

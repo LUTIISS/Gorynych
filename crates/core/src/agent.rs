@@ -85,6 +85,9 @@ pub enum In {
     },
     /// From now on, also in the middle of an answer.
     Mode(Mode),
+    /// Into the answer that is being written, without stopping anything. The program says under this name whether it has
+    /// read it: `Out::Taken`, `Out::NotTaken`.
+    Add(String, Message),
     Close,
 }
 
@@ -130,6 +133,13 @@ pub enum Out {
     ModeRefused(String),
     /// Whether something it has started goes on after its answer.
     Background(bool),
+    /// It has read what was said into its answer. After the end of the answer it has begun another one with it.
+    Taken(String),
+    /// It has not and will not. `refused`: it takes nothing in the middle of this answer.
+    NotTaken {
+        name: String,
+        refused: bool,
+    },
     Turn(TurnStatus, Option<String>),
     /// The program has ended. With a problem when nobody asked it to.
     Gone(Option<String>),
@@ -147,6 +157,7 @@ pub trait Protocol: Send {
     fn read(&mut self, message: &Value, io: &mut Io);
     fn say(&mut self, message: Message, io: &mut Io);
     fn stop(&mut self, io: &mut Io);
+    fn add(&mut self, name: String, message: Message, io: &mut Io);
     /// Only for programs that can change it while they run (`Provider::takes_mode`).
     fn mode(&mut self, _mode: Mode, _io: &mut Io) {}
     fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io);
@@ -230,6 +241,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                     protocol.answer(&id, allow, note.as_deref(), &answers, &mut io);
                 }
                 Some(In::Mode(mode)) => protocol.mode(mode, &mut io),
+                Some(In::Add(name, message)) => protocol.add(name, message, &mut io),
                 Some(In::Close) | None => {
                     program.close(CLOSING).await;
                     let _ = said.send(Out::Gone(None));

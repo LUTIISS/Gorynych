@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gorynych_core::core::Said;
 use gorynych_core::model::*;
 use gorynych_core::{Core, Paths};
 use tokio::sync::broadcast::Receiver;
@@ -52,9 +53,17 @@ impl Desk {
         self.core.create_chat(&self.project, &members, None).unwrap()
     }
 
-    pub fn say(&self, chat: &Chat, text: &str) -> i64 {
+    pub fn say(&self, chat: &Chat, text: &str) -> Said {
         let everyone: Vec<String> = chat.members.iter().map(|member| member.id.clone()).collect();
         self.core.say(&chat.id, text, &everyone).unwrap()
+    }
+
+    /// Where nobody is at work. Gives the number that it has in the chat.
+    pub fn say_at_once(&self, chat: &Chat, text: &str) -> i64 {
+        match self.say(chat, text) {
+            Said::Seq(seq) => seq,
+            Said::Waits(_) => panic!("somebody is still at work"),
+        }
     }
 
     pub async fn until<T>(&mut self, what: &str, mut found: impl FnMut(&Push) -> Option<T>) -> T {

@@ -7,9 +7,7 @@ import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { useFreshNames } from "@/papers/named";
-import { useData } from "@/state/data";
 import { loadOlder } from "@/state/history";
-import type { Outgoing } from "@/state/outbox";
 import { atEnd } from "@/state/reading";
 import type { History } from "@/state/reduce";
 import { AgainAll } from "@/thread/again";
@@ -24,8 +22,7 @@ import { useReading } from "@/thread/use-reading";
 import { useThreadScroll } from "@/thread/use-thread-scroll";
 import { RelayLine } from "@/together/relay-line";
 import { text } from "@/text";
-
-const noMessages: Outgoing[] = [];
+import { useOutgoing } from "@/waiting/use-outgoing";
 
 /** So many events are drawn around a found message, and so many more each time the person comes near the edge. */
 const AROUND = 120;
@@ -54,11 +51,8 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
   const { name } = usePeople();
   const { events, more, status } = history;
   const now = useNow();
-  const outbox = useData((data) => data.outbox);
-  const outgoing = useMemo(() => {
-    const own = outbox.filter(({ chatId }) => chatId === chat.id);
-    return own.length > 0 ? own : noMessages;
-  }, [outbox, chat.id]);
+  // Those that will have to wait stand over the field.
+  const { inChat: outgoing } = useOutgoing(chat);
   const thread = useMemo(() => buildThread(events), [events]);
   const answers = useMemo(() => answersToAsks(events), [events]);
   const asks = useMemo(() => openAsks(events, waitingIds(chat)), [events, chat]);

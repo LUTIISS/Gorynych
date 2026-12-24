@@ -111,7 +111,12 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
-| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered? }` | `{ seq }`; words, files or both. `offered: true` for a quick reply that is sent as it stood there |
+| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work |
+| `POST /api/chats/:id/line` | `{ then? }` | `Chat`; a line that stands still goes on, with `then: true` as soon as the limit is back, and the same again takes that back |
+| `PATCH /api/line/:id` | `{ text?, to?, before?, editing?, back? }` | `Chat`; `before` is the one it stands before from now on, an empty one is the end, `back: true` brings back what was taken away |
+| `DELETE /api/line/:id` | | `Chat`; it is not said, and for a day it can be brought back |
+| `POST /api/line/:id/now` | | `Chat`; into the running work, without stopping anybody |
+| `POST /api/line/:id/first` | | `Chat`; the work is stopped, and this is what follows |
 | `POST /api/chats/:id/papers` | `{ seqs: number[] }` | which files are named in these events; changes nothing |
 | `POST /api/chats/:id/papers/open` | `{ path, show? }` | `{}`; opens the file in its program, with `show` it is selected in the Finder. Only for a window of the app |
 | `POST /api/files?name=NAME&width=W&height=H` | bytes, up to 30 MB | `Attachment`, see "Pictures and files" |
@@ -216,6 +221,29 @@ only: Provider[] }`: skills and commands from the folders of the programs, the n
 itself. A message that begins with `/name` calls one. Claude gets it as it is, the others are told where to read it. `only`
 names those who know it, empty means everybody; to others the page does not send it. `/compact` shortens the conversation
 of any member. The list takes up to 8 seconds the first time and is kept for ten minutes.
+
+**The line.** What is said while everybody it is for is at work is no event yet. It waits in `Chat.line`, a list of
+`{ id, text, to, files?, repeated?, at, editing?, first?, now? }` in its order, and until its turn comes it can be changed, moved and taken away.
+Then it becomes a `user` event and leaves the line, under one lock, so that nobody ever sees a quiet chat in which something waits.
+Whoever is free does not wait for somebody who is busy, and nothing goes past an earlier message for the same member. With a check on,
+the line waits for the end of all rounds. The setting `line: "together"` makes one message of all that wait for the same members; one
+that begins with a slash goes alone.
+
+`Chat.held` is there when nobody is at work and the line stands still all the same: `{ by: "stopped" | "failed", members, until?, goesOn? }`,
+because the last answer of these members was stopped, has failed or broke off with a restart. `until` is when the limit comes back that
+has run out, and with `goesOn` the line goes on by itself then. What the person sends now goes at once, before the line, and after an
+answer that has ended well the line goes on.
+
+Whoever changes a message says `editing: true` first and again every half a minute. Nothing goes past it meanwhile. After a minute
+without a word it goes as it was.
+
+**Into the running work.** A message can also be read in the middle of an answer, and nothing is stopped for it. Claude Code reads what
+comes on its open input at the next pause and tells when (`command_lifecycle`), Codex has `turn/steer` and says it with the item of
+the message, `agy` answers the request before it at once and goes on under the new one. Until it is read the message stays in the line
+with `now: "given"` and cannot be changed any more. Then it becomes a `user` event, and a `read` event of the member (`{ of }`, the number of
+the message) stands at the place where it was read: what the member says from there on belongs to that message. Whoever is free begins
+with it as with any other. What was given a moment too late begins the next answer of Claude, and with a stop it is back in the line. A
+program that takes nothing in the middle leaves it there with `now: "refused"`, before all others.
 
 **What could be said next.** `Member.suggestion` is a short message in the words of the person that its program proposes,
 until the next one is sent. Only Claude Code does this. It costs a little, and the setting `suggest: false` ends it.

@@ -512,6 +512,50 @@ async fn parts_checks_skills_and_repeats_go_through() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_message_waits_is_changed_and_goes_before_the_others() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let send = async |method: &str, path: &str, body: Value| {
+        let request = Request::builder().method(method).uri(path).header("host", HOST).header("cookie", &cookie);
+        let request = request.header("x-gorynych", "1").header("content-type", "application/json");
+        desk.send(request.body(Body::from(body.to_string())).unwrap()).await
+    };
+    let members = json!([{ "accountId": "codex/own" }]);
+    let new = json!({ "key": "k", "projectId": desk.project, "members": members, "text": "медленно 400" });
+    let chat = send("POST", "/api/chats", new).await.body;
+    let (id, to) = (chat["id"].as_str().unwrap(), &chat["members"][0]["id"]);
+    let say = async |key: &str, text: &str| {
+        let message = json!({ "key": key, "text": text, "to": [to] });
+        send("POST", &format!("/api/chats/{id}/messages"), message).await.body
+    };
+    let texts =
+        |chat: &Value| chat["line"].as_array().unwrap().iter().map(|one| one["text"].clone()).collect::<Vec<_>>();
+    let sent = say("a", "раз").await;
+    assert_eq!((&sent["waits"], texts(&sent["chat"])), (&json!("a"), vec![json!("раз")]), "under the name it has here");
+    assert_eq!(say("b", "два").await["waits"], "b");
+    let again = say("a", "раз").await;
+    assert_eq!(
+        (&again["waits"], texts(&again["chat"])),
+        (&json!("a"), vec![json!("раз"), json!("два")]),
+        "a phone that has lost the answer asks again, and hears how it is now"
+    );
+    let (first, second) = ("a", "b");
+    let changed = send("PATCH", &format!("/api/line/{first}"), json!({ "text": "раз и ещё", "before": "" })).await.body;
+    assert_eq!(texts(&changed), ["два", "раз и ещё"]);
+    assert_eq!(texts(&send("DELETE", &format!("/api/line/{second}"), json!({})).await.body), ["раз и ещё"]);
+    let back = send("PATCH", &format!("/api/line/{second}"), json!({ "back": true })).await.body;
+    assert_eq!(texts(&back), ["два", "раз и ещё"]);
+    let first = send("POST", &format!("/api/line/{first}/first"), json!({})).await.body;
+    assert_eq!((texts(&first)[0].as_str(), first["line"][0]["first"].as_bool()), (Some("раз и ещё"), Some(true)));
+    assert_eq!(send("POST", &format!("/api/chats/{id}/line"), json!({})).await.status, StatusCode::OK);
+    assert_eq!(send("PATCH", "/api/line/nobody", json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        send("POST", &format!("/api/chats/{id}/line"), json!({ "then": true })).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_the_person_often_says_goes_through() {
     let desk = Desk::new().await;
     let cookie = desk.device("Mac").await;
@@ -546,10 +590,18 @@ async fn what_the_person_often_says_goes_through() {
 
     let to = &chats[0]["members"][0]["id"];
     let press = json!({ "key": "k4", "text": "Дальше", "to": [to], "offered": true });
-    let seq = desk.post(&cookie, &format!("/api/chats/{id}/messages"), press).await.body["seq"].clone();
-    let page = desk.get(&cookie, &format!("/api/chats/{id}/events")).await.body;
-    let said = page["events"].as_array().unwrap().iter().find(|event| event["seq"] == seq).unwrap();
-    assert_eq!(said["body"]["offered"], json!(true));
+    desk.post(&cookie, &format!("/api/chats/{id}/messages"), press).await;
+    let is_marked = async || {
+        let page = desk.get(&cookie, &format!("/api/chats/{id}/events")).await.body;
+        page["events"].as_array().unwrap().iter().any(|event| event["body"]["offered"] == json!(true))
+    };
+    // The first answer may still be written, and then it waits for the end of it.
+    let marked = async {
+        while !is_marked().await {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), marked).await.expect("it is said with its mark");
 }
 
 /// Asks through the door that the tunnel uses, as a phone on the other side of the world.

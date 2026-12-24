@@ -13,6 +13,7 @@ import { messagePlaces } from "./message-places.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
+import { waitingPlaces } from "./waiting-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
 import { pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
@@ -104,6 +105,7 @@ const places = (): Place[] => [
     },
   },
   ...togetherPlaces(),
+  ...waitingPlaces(),
   ...abovePlaces(),
   ...contextPlaces(),
   ...messagePlaces(),
@@ -123,7 +125,7 @@ const places = (): Place[] => [
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
-  ...[...togetherPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...libraryPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  ...[...togetherPlaces(), ...waitingPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...libraryPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {

@@ -52,6 +52,7 @@ const accountStatusNames: Record<AccountStatus, string> = {
 };
 
 const list = new Intl.ListFormat("ru", { type: "conjunction" });
+const either = new Intl.ListFormat("ru", { type: "disjunction" });
 
 /** Names of files can be long, and there may be many of them. */
 const shortList = (names: string[]) => {
@@ -110,6 +111,11 @@ const text = {
     keysOfApp: "Эти клавиши принадлежат меню приложения",
     keysBare: "Нужна ещё клавиша Command, Option или Control: без неё это обычная буква.",
     keysTaken: (keys: string, name: string) => `${keys} уже занято: «${name}».`,
+    keysSend: "Пока кто-то отвечает",
+    keysLine: "Поставить сообщение в очередь",
+    keysNow: "Сказать сразу, посреди ответа",
+    keysSwap: "Enter говорит сразу",
+    keysSwapHint: "Тогда в очередь ставит второе сочетание.",
 
     app: "Приложение",
     atLogin: "Открывать при входе в систему",
@@ -1112,6 +1118,8 @@ const text = {
     thinking: "Думает",
     writing: "Пишет",
     queued: "Ответит, когда закончит прошлое",
+    /** It has read the next message before it had said anything to this one. */
+    below: "Ответ ниже, сразу на оба сообщения",
     sent: "Отправлено",
     noAnswer: "Без ответа",
     stopped: "Остановлено",
@@ -1196,6 +1204,67 @@ const text = {
     again: "Отправить ещё раз",
     discard: "Убрать",
     signedOut: (name: string) => `${name}: вход закончился`,
+  },
+
+  /** What was sent while somebody is at work. It stands over the field until its turn comes. */
+  line: {
+    label: "Очередь",
+    /** For those who listen. */
+    count: (n: number) => `В очереди ${n} ${plural(n, "сообщение", "сообщения", "сообщений")}`,
+    /** What has to happen first: for one message, for several one after another, and for several that go as one. */
+    one: (names: string[]) => `Уйдёт, когда ${either.format(names)} закончит`,
+    inTurn: (names: string[]) => `Уйдут по очереди, когда ${either.format(names)} закончит`,
+    asOne: (names: string[]) => `Уйдут вместе, когда ${either.format(names)} закончит`,
+    oneChecked: "Уйдёт, когда закончится проверка",
+    inTurnChecked: "Уйдут по очереди, когда закончится проверка",
+    asOneChecked: "Уйдут вместе, когда закончится проверка",
+    asks: (names: string[]) => `${list.format(names)} ${names.length > 1 ? "ждут" : "ждёт"} твоего ответа, потом пойдёт очередь`,
+    stopping: (names: string[]) => `Уйдёт, как только ${either.format(names)} остановится`,
+    /** Nobody is at work, and all the same nothing goes by itself. */
+    stopped: (names: string[]) => `${list.format(names)} ${names.length > 1 ? "остановлены" : "остановлен"}, очередь ждёт`,
+    failed: (names: string[]) => `${list.format(names)} не ${names.length > 1 ? "закончили" : "закончил"} ответ, очередь ждёт`,
+    limit: (names: string[], span: string) => `Лимит ${list.format(names)} вернётся через ${span}, очередь ждёт`,
+    goesOn: (span: string) => `Очередь пойдёт сама через ${span}, когда вернётся лимит`,
+    editing: "Очередь ждёт, пока ты правишь",
+    waitsForEdit: "Очередь ждёт конца правки",
+    editedElsewhere: "Правят на другом устройстве",
+    goOn: "Продолжить",
+    whenBack: "Когда вернётся лимит",
+    callOff: "Отменить",
+    together: "Вместе",
+    togetherText: "Всё уйдёт одним сообщением",
+    now: "Сейчас",
+    /** The same in full, beside the other way. */
+    nowText: "Сказать сейчас, не прерывая",
+    stopFor: "Остановить и начать с этого",
+    /** It has been said into the running work. */
+    given: "Прочтёт, как закончит этот шаг",
+    reads: (names: string[]) =>
+      `${list.format(names)} ${names.length > 1 ? "прочтут, как закончат" : "прочтёт, как закончит"} этот шаг`,
+    toLine: "Поставить в очередь",
+    /** On the button that sends, while somebody is at work. */
+    twoWays: (line: string, now: string) => `${line} ставит в очередь, ${now} говорит сразу`,
+    refused: "Посреди ответа не берёт, уйдёт первым",
+    edit: "Изменить",
+    up: "Выше",
+    down: "Ниже",
+    remove: "Убрать",
+    removed: "Сообщение убрано из очереди",
+    /** The same for those who listen, with the message it is about. */
+    forOne: (action: string, words: string) => `${action}: ${words}`,
+    actions: "Действия",
+    editor: "Правка сообщения в очереди",
+    save: "Сохранить",
+    leaveIt: "Не менять",
+    gone: "Этого сообщения в очереди уже нет. Правка лежит в поле ввода.",
+    notSent: "Не отправлено.",
+    /** Nothing of it has come to the Mac. */
+    notLeft: "Осталось на этом устройстве",
+    waitsForFiles: "Ждёт файлы",
+    files: (n: number) => `${n} ${plural(n, "файл", "файла", "файлов")}`,
+    movedTo: (place: number, all: number) => `Теперь ${place} из ${all}`,
+    howTo: "Enter изменяет, Delete убирает, Alt или Option со стрелкой переставляет",
+    howToReach: "Стрелка вверх ведёт к очереди.",
   },
 
   newChat: {

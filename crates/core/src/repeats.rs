@@ -11,7 +11,7 @@ use jiff::{Timestamp, ToSpan as _, ZonedDateTime};
 use uuid::Uuid;
 
 use crate::core::{Core, How};
-use crate::model::{Push, Repeat, Rule};
+use crate::model::{NewMessage, Push, Repeat, Rule};
 use crate::word;
 
 const LOOK_EVERY: Duration = Duration::from_secs(15);
@@ -103,6 +103,7 @@ impl Core {
         tokio::spawn(async move {
             while let Some(core) = core.upgrade() {
                 core.say_what_is_due(&Timestamp::now().to_zoned_datetime(TimeZone::system()));
+                core.go_on_when_it_is_time();
                 drop(core);
                 tokio::time::sleep(LOOK_EVERY).await;
             }
@@ -151,9 +152,13 @@ impl Core {
         if here.is_empty() {
             bail!("nobody is left");
         }
-        if !free.is_empty() {
-            self.say_as(&repeat.chat_id, &repeat.text, &[], &free, How::ByTheClock)?;
+        if free.is_empty() && self.lock().is_answering(&here, &repeat.text) {
+            return Ok(());
         }
+        // When all of them are at work with something else it stands in the line, once at most.
+        let to = if free.is_empty() { here } else { free };
+        let message = NewMessage { text: repeat.text.clone(), to, ..NewMessage::default() };
+        self.say_as(&repeat.chat_id, &message, How::ByTheClock(&repeat.id))?;
         Ok(())
     }
 }

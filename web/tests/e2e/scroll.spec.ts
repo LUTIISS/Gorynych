@@ -183,6 +183,7 @@ test("the reading place holds while an earlier answer above goes on growing", as
   // Codex is quicker and already answers the second message, below the first one.
   const codex = long.actor("long", 1);
   codex.finish();
+  await expect(messages(page).last()).toContainText("Второй, пока первый пишется");
   codex.say(Array.from({ length: 40 }, (_, line) => `Строка ${line}.`).join("\n\n"));
   await expect(page.getByText("Строка 39.")).toBeVisible();
   await scrollUp(page, 2, 150);

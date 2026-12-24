@@ -302,7 +302,7 @@ async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
 
 async fn say(desk: &mut Desk, chat: &Chat, words: &str) -> String {
     desk.core.bring_up_to_date(&chat.id).await;
-    let seq = desk.say(chat, words);
+    let seq = desk.say_at_once(chat, words);
     until("an answer", || {
         let (events, _) = desk.core.events(&chat.id, None, 500).unwrap();
         events.iter().any(|event| event.seq > seq && matches!(event.body, Body::Turn { .. }))

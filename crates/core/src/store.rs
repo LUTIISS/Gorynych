@@ -93,6 +93,19 @@ pub struct OpenAsk {
     pub always: Option<String>,
 }
 
+/// A message that is still to be said.
+pub struct LineRow {
+    pub id: String,
+    pub chat: String,
+    /// Always `Body::User`.
+    pub body: Body,
+    pub at: String,
+    /// The repeat it comes from.
+    pub repeat: Option<String>,
+    pub first: bool,
+    pub gone: bool,
+}
+
 pub struct DeviceRow {
     pub id: String,
     pub name: String,
@@ -102,7 +115,7 @@ pub struct DeviceRow {
 
 /// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
 /// so there is only one.
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 const FIRST: &str = "
 CREATE TABLE project(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL DEFAULT 0);
@@ -160,6 +173,15 @@ CREATE TABLE unwanted_source(project TEXT NOT NULL, path TEXT NOT NULL, PRIMARY 
 CREATE TABLE reading(path TEXT PRIMARY KEY, at TEXT NOT NULL, member TEXT NOT NULL);
 ";
 
+/// What the person has said while somebody was at work, until it is said. `first`: it goes also when the last answer has not
+/// ended well. `goes_on`: when the line of a chat goes on after a limit has run out.
+const FIFTH: &str = "
+CREATE TABLE line(id TEXT PRIMARY KEY, chat TEXT NOT NULL, place INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL,
+    repeat TEXT, first INTEGER NOT NULL DEFAULT 0, gone TEXT);
+CREATE INDEX line_chat ON line(chat, place);
+ALTER TABLE chat ADD COLUMN goes_on TEXT;
+";
+
 pub fn now() -> String {
     let now = jiff::Timestamp::now();
     now.round(jiff::Unit::Millisecond).unwrap_or(now).to_string()
@@ -215,6 +237,19 @@ fn member(row: &Row) -> rusqlite::Result<MemberRow> {
     })
 }
 
+fn line_row(row: &Row) -> rusqlite::Result<LineRow> {
+    let body: String = row.get(2)?;
+    Ok(LineRow {
+        id: row.get(0)?,
+        chat: row.get(1)?,
+        body: serde_json::from_str(&body).unwrap_or(Body::Note { text: String::new() }),
+        at: row.get(3)?,
+        repeat: row.get(4)?,
+        first: row.get(5)?,
+        gone: row.get(6)?,
+    })
+}
+
 fn role(row: &Row) -> rusqlite::Result<Role> {
     let mode: Option<String> = row.get(3)?;
     let mode = mode.and_then(|mode| serde_json::from_value(mode.into()).ok());
@@ -244,6 +279,7 @@ const INDEX: &str = "INSERT INTO words(rowid, text, chat) VALUES(?, ?, ?)";
 const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
 const CHAT: &str = "SELECT id, project, title, created, updated, archived, deleted, checked_by, rounds, stage, folder,
     (SELECT path FROM project WHERE project.id = chat.project AND project.gone = 1) FROM chat";
+const LINE: &str = "SELECT id, chat, body, at, repeat, first, gone IS NOT NULL FROM line";
 const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told FROM member";
 
 /// Words as they are written in the table.
@@ -306,6 +342,9 @@ impl Store {
         }
         if from < 4 {
             change.execute_batch(FOURTH)?;
+        }
+        if from < 5 {
+            change.execute_batch(FIFTH)?;
         }
         if from == 0 {
             // Without this setting the data are from before the app had more than one language (language.rs).
@@ -545,6 +584,96 @@ impl Store {
         Ok(())
     }
 
+    // What waits to be said
+
+    /// In its order, without what was taken away.
+    pub fn line(&self, chat: &str) -> Result<Vec<LineRow>> {
+        self.all(&format!("{LINE} WHERE chat = ? AND gone IS NULL ORDER BY place"), [chat], line_row)
+    }
+
+    /// Also one that was taken away.
+    pub fn waiting(&self, id: &str) -> Result<Option<LineRow>> {
+        Ok(self.db.query_row(&format!("{LINE} WHERE id = ?"), [id], line_row).optional()?)
+    }
+
+    pub fn chats_with_a_line(&self) -> Result<Vec<String>> {
+        self.all("SELECT DISTINCT chat FROM line WHERE gone IS NULL", [], |row| row.get(0))
+    }
+
+    /// At the end.
+    pub fn put_in_line(&self, id: &str, chat: &str, body: &Body, repeat: Option<&str>) -> Result<()> {
+        let sql = "INSERT INTO line(id, chat, place, body, at, repeat)
+            VALUES(?1, ?2, (SELECT coalesce(max(place), 0) + 1 FROM line WHERE chat = ?2), ?3, ?4, ?5)";
+        self.db.execute(sql, params![id, chat, serde_json::to_string(body)?, now(), repeat])?;
+        Ok(())
+    }
+
+    pub fn change_in_line(&self, id: &str, body: &Body) -> Result<()> {
+        self.db.execute("UPDATE line SET body = ? WHERE id = ?", params![serde_json::to_string(body)?, id])?;
+        Ok(())
+    }
+
+    /// The whole line in its new order.
+    pub fn order_line(&self, ids: &[String]) -> Result<()> {
+        for (place, id) in ids.iter().enumerate() {
+            self.db.execute("UPDATE line SET place = ? WHERE id = ?", params![place as i64, id])?;
+        }
+        Ok(())
+    }
+
+    pub fn put_first(&self, id: &str) -> Result<()> {
+        self.db.execute("UPDATE line SET first = 1 WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    /// `false` brings it back.
+    pub fn take_from_line(&self, id: &str, away: bool) -> Result<()> {
+        self.db.execute("UPDATE line SET gone = ? WHERE id = ?", params![away.then(now), id])?;
+        Ok(())
+    }
+
+    /// It is said.
+    pub fn leave_line(&self, id: &str) -> Result<()> {
+        self.db.execute("DELETE FROM line WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    /// For good, with what was taken away before this moment.
+    pub fn sweep_line(&self, before: &str) -> Result<Vec<LineRow>> {
+        let gone = self.all(&format!("{LINE} WHERE gone < ?"), [before], line_row)?;
+        self.db.execute("DELETE FROM line WHERE gone < ?", [before])?;
+        Ok(gone)
+    }
+
+    /// Nothing of it is said any more.
+    pub fn drop_line(&self, chat: &str) -> Result<()> {
+        self.db.execute("DELETE FROM line WHERE chat = ?", [chat])?;
+        Ok(())
+    }
+
+    pub fn goes_on(&self, chat: &str) -> Result<Option<String>> {
+        Ok(self.db.query_row("SELECT goes_on FROM chat WHERE id = ?", [chat], |row| row.get(0)).optional()?.flatten())
+    }
+
+    pub fn set_goes_on(&self, chat: &str, when: Option<&str>) -> Result<()> {
+        self.db.execute("UPDATE chat SET goes_on = ? WHERE id = ?", params![when, chat])?;
+        Ok(())
+    }
+
+    /// The chats whose time to go on has come.
+    pub fn going_on(&self, now: &str) -> Result<Vec<String>> {
+        self.all("SELECT id FROM chat WHERE goes_on <= ?", [now], |row| row.get(0))
+    }
+
+    /// How the last answer of a member has ended.
+    pub fn how_it_ended(&self, member: &str) -> Result<Option<TurnStatus>> {
+        let sql = format!(
+            "{EVENT} WHERE chat = (SELECT chat FROM member WHERE id = ?1) AND member = ?1 AND kind = 'turn' ORDER BY seq DESC LIMIT 1"
+        );
+        let last = self.db.query_row(&sql, [member], event).optional()?;
+        Ok(last.and_then(|event| if let Body::Turn { status, .. } = event.body { Some(status) } else { None }))
+    }
+
     /// Chats in the trash, all of them or those thrown away before a moment.
     pub fn trash(&self, before: Option<&str>) -> Result<Vec<String>> {
         let sql = "SELECT id FROM chat WHERE deleted IS NOT NULL AND (?1 IS NULL OR deleted < ?1)";
@@ -633,7 +762,7 @@ impl Store {
     pub fn erase_chat(&mut self, id: &str) -> Result<()> {
         let change = self.db.transaction()?;
         change.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
-        for table in ["event", "member", "repeat"] {
+        for table in ["event", "member", "repeat", "line"] {
             change.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
         }
         change.execute("DELETE FROM chat WHERE id = ?", [id])?;
@@ -1004,8 +1133,15 @@ impl Store {
             "{EVENT} WHERE chat = ? AND kind IN ('user', 'relay') AND seq > ? AND instr(body, ?) > 0 ORDER BY seq"
         );
         let found = self.all(&sql, params![member.chat, member.seen, member.id], event)?;
+        if found.is_empty() {
+            return Ok(found);
+        }
+        // Some it has read in the middle of an answer already.
+        let read =
+            "SELECT json_extract(body, '$.of') FROM event WHERE chat = ? AND seq > ? AND member = ? AND kind = 'read'";
+        let read: Vec<i64> = self.all(read, params![member.chat, member.seen, member.id], |row| row.get(0))?;
         let is_to = |event: &ChatEvent| match &event.body {
-            Body::User { to, .. } | Body::Relay { to, .. } => to.contains(&member.id),
+            Body::User { to, .. } | Body::Relay { to, .. } => to.contains(&member.id) && !read.contains(&event.seq),
             _ => false,
         };
         Ok(found.into_iter().filter(is_to).collect())
@@ -1349,6 +1485,40 @@ mod tests {
         assert!(store.unwanted("q").unwrap().is_empty());
         store.keep_reading(&shared[0], "m").unwrap();
         assert_eq!(store.reading(&shared[0]).unwrap().unwrap().1, "m");
+    }
+
+    #[test]
+    fn what_waited_in_the_fourth_version_is_still_said_and_the_line_is_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gorynych.db");
+        first_version(&path);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-2.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-3.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-4.sql")).unwrap();
+        // Before there was a line, a message that waited was an event like any other.
+        db.execute("UPDATE member SET seen = 0", []).unwrap();
+        drop(db);
+        let store = Store::open(&path).unwrap();
+        let member = store.member("m").unwrap().unwrap();
+        assert!(!store.queue(&member).unwrap().is_empty());
+        assert!(store.line("c").unwrap().is_empty() && store.goes_on("c").unwrap().is_none());
+        let body = |text: &str| Body::User {
+            text: text.into(),
+            to: vec!["m".into()],
+            files: Vec::new(),
+            repeated: false,
+            offered: false,
+        };
+        store.put_in_line("one", "c", &body("раз"), None).unwrap();
+        store.put_in_line("two", "c", &body("два"), Some("r")).unwrap();
+        store.order_line(&["two".into(), "one".into()]).unwrap();
+        let line: Vec<_> = store.line("c").unwrap().into_iter().map(|row| (row.id, row.repeat)).collect();
+        assert_eq!(line, [("two".into(), Some("r".into())), ("one".into(), None)]);
+        store.take_from_line("two", true).unwrap();
+        assert_eq!((store.line("c").unwrap().len(), store.sweep_line("2000").unwrap().len()), (1, 0));
+        assert_eq!(store.sweep_line("9999").unwrap().len(), 1);
+        assert!(store.waiting("two").unwrap().is_none());
     }
 
     #[test]

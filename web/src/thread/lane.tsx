@@ -115,21 +115,23 @@ function judge(items: LaneItem[]) {
   };
 }
 
-type Status = "busy" | "queued" | "sent" | "nothing" | "over";
+type Status = "busy" | "queued" | "sent" | "below" | "nothing" | "over";
 
 const quietWords = {
+  below: text.member.below,
   queued: text.member.queued,
   sent: text.member.sent,
   nothing: text.member.noAnswer,
 };
 
-function laneStatus(member: Member | undefined, { memberId, events }: Lane, round: Round, thread: Thread): Status {
+function laneStatus(member: Member | undefined, { memberId, events, goesOn }: Lane, round: Round, thread: Thread): Status {
   const isHere = thread.at[memberId] === round;
   if (member && member.state !== "idle") {
     if (isHere) return "busy";
     if (thread.queue[memberId]?.includes(round)) return "queued";
   }
   if (events.length > 0) return "over";
+  if (goesOn) return "below";
   return member && isHere ? "sent" : "nothing";
 }
 

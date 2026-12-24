@@ -30,6 +30,12 @@ pub struct Antigravity {
     stopping: bool,
     /// The conversation is open and the mode is the one that was asked for.
     ready: bool,
+    /// Messages that it has not finished with, by the request. Those with a name were said into its answer.
+    turns: Vec<(u64, Option<String>)>,
+    /// Taken in, and read as soon as the action that runs is over.
+    taken: Vec<String>,
+    /// Said into its answer before the conversation was open.
+    early: Vec<(String, Message)>,
 }
 
 #[derive(Clone, Copy)]
@@ -77,7 +83,46 @@ impl Antigravity {
             asks: HashMap::new(),
             stopping: false,
             ready: false,
+            turns: Vec::new(),
+            taken: Vec::new(),
+            early: Vec::new(),
         }
+    }
+
+    fn prompt(&mut self, session: &str, Message { text, pictures }: Message, name: Option<String>, io: &mut Io) {
+        let picture = |Picture { media, data, .. }| json!({ "type": "image", "mimeType": media, "data": data });
+        let mut prompt: Vec<Value> = pictures.into_iter().map(picture).collect();
+        prompt.push(json!({ "type": "text", "text": text }));
+        self.call("session/prompt", json!({ "sessionId": session, "prompt": prompt }), Request::Turn, io);
+        self.turns.push((self.next, name));
+    }
+
+    /// Between two actions it reads what it was given.
+    fn read_what_came(&mut self, io: &mut Io) {
+        for name in std::mem::take(&mut self.taken) {
+            self.end_text(io);
+            io.out.push(Out::Taken(name));
+        }
+    }
+
+    /// A message was given into a running answer, and with that the request before it is answered at once, while the work goes
+    /// on under the new one. Recorded with 1.6.4. True when this is no end of the answer.
+    fn only_hands_over(&mut self, id: u64, has_failed: bool, io: &mut Io) -> bool {
+        let Some(place) = self.turns.iter().position(|(turn, _)| *turn == id) else { return false };
+        let (_, name) = self.turns.remove(place);
+        if let Some((_, next)) = self.turns.get_mut(place) {
+            self.taken.extend(next.take());
+            if self.tools.is_empty() {
+                self.read_what_came(io);
+            }
+            return true;
+        }
+        // It did not take it, and goes on with what it had.
+        if let Some(name) = name.filter(|_| has_failed && !self.turns.is_empty()) {
+            io.out.push(Out::NotTaken { name, refused: true });
+            return true;
+        }
+        false
     }
 
     fn call(&mut self, method: &str, params: Value, what: Request, io: &mut Io) {
@@ -112,16 +157,30 @@ impl Antigravity {
         self.ready = true;
         if std::mem::take(&mut self.stopping) {
             self.held.clear();
+            for (name, _) in std::mem::take(&mut self.early) {
+                io.out.push(Out::NotTaken { name, refused: false });
+            }
             io.out.push(Out::Turn(TurnStatus::Stopped, None));
         }
         for message in std::mem::take(&mut self.held) {
             self.say(message, io);
         }
+        for (name, message) in std::mem::take(&mut self.early) {
+            self.add(name, message, io);
+        }
     }
 
     fn answered(&mut self, message: &Value, io: &mut Io) {
-        let Some(what) = message["id"].as_u64().and_then(|id| self.waiting.remove(&id)) else { return };
+        let Some((id, what)) = message["id"].as_u64().and_then(|id| Some((id, self.waiting.remove(&id)?))) else {
+            return;
+        };
         let error = message["error"]["message"].as_str();
+        if matches!(what, Request::Turn) {
+            if self.only_hands_over(id, error.is_some(), io) {
+                return;
+            }
+            self.read_what_came(io);
+        }
         match (what, error) {
             (Request::Hello, None) => {
                 let mut params = json!({ "cwd": self.folder, "mcpServers": [] });
@@ -196,6 +255,7 @@ impl Antigravity {
         match update["sessionUpdate"].as_str() {
             Some("agent_message_chunk") if update["content"]["type"] == "text" => {
                 let message = update["messageId"].as_str().unwrap_or_default().to_owned();
+                self.read_what_came(io);
                 if self.writing.as_ref().is_some_and(|writing| *writing != message) {
                     self.end_text(io);
                 }
@@ -221,6 +281,9 @@ impl Antigravity {
             let detail = output.or_else(|| changes(update)).as_deref().and_then(tools::detail);
             let failed = failed || raw["exit_code"].as_i64().is_some_and(|code| code != 0);
             io.out.push(Out::ToolEnd { id, detail, failed });
+            if self.tools.is_empty() {
+                self.read_what_came(io);
+            }
         }
     }
 
@@ -306,16 +369,17 @@ impl Protocol for Antigravity {
     }
 
     fn say(&mut self, message: Message, io: &mut Io) {
-        let Some(session) = self.session.as_ref().filter(|_| self.ready) else {
-            self.held.push(message);
-            return;
-        };
-        let Message { text, pictures } = message;
-        let picture = |Picture { media, data, .. }| json!({ "type": "image", "mimeType": media, "data": data });
-        let mut prompt: Vec<Value> = pictures.into_iter().map(picture).collect();
-        prompt.push(json!({ "type": "text", "text": text }));
-        let params = json!({ "sessionId": session, "prompt": prompt });
-        self.call("session/prompt", params, Request::Turn, io);
+        match self.session.clone().filter(|_| self.ready) {
+            Some(session) => self.prompt(&session, message, None, io),
+            None => self.held.push(message),
+        }
+    }
+
+    fn add(&mut self, name: String, message: Message, io: &mut Io) {
+        match self.session.clone().filter(|_| self.ready) {
+            Some(session) => self.prompt(&session, message, Some(name), io),
+            None => self.early.push((name, message)),
+        }
     }
 
     fn mode(&mut self, mode: Mode, io: &mut Io) {
@@ -440,6 +504,38 @@ mod tests {
                 Out::Turn(TurnStatus::Done, None),
             ]
         );
+    }
+
+    // The next two were recorded with agy 1.6.4 on 2026-12-24.
+    fn given() -> (Antigravity, Io) {
+        let (mut agent, _) = open();
+        let mut io = Io::default();
+        agent.say("раз".to_owned().into(), &mut io);
+        agent.read(&update(command("in_progress")), &mut io);
+        agent.add("two".into(), "два".to_owned().into(), &mut io);
+        assert_eq!((&io.write[1]["id"], &io.write[1]["method"]), (&json!(6), &json!("session/prompt")));
+        io.out.clear();
+        (agent, io)
+    }
+
+    #[test]
+    fn a_message_in_the_middle_takes_the_answer_over_and_is_read_after_the_action_that_runs() {
+        let (mut agent, mut io) = given();
+        agent.read(&json!({"id":5,"result":{"stopReason":"end_turn"}}), &mut io);
+        assert_eq!(io.out, [], "the first request is over, and the answer is not");
+        agent.read(&update(command("completed")), &mut io);
+        assert!(matches!(io.out[..], [Out::ToolEnd { .. }, Out::Taken(ref name)] if name == "two"), "{:?}", io.out);
+        agent.read(&json!({"id":6,"result":{"stopReason":"end_turn"}}), &mut io);
+        assert_eq!(io.out[2..], [Out::Turn(TurnStatus::Done, None)]);
+    }
+
+    #[test]
+    fn a_message_that_it_does_not_take_leaves_the_answer_as_it_was() {
+        let (mut agent, mut io) = given();
+        agent.read(&json!({"id":6,"error":{"code":-32602,"message":"a turn is running"}}), &mut io);
+        assert_eq!(io.out, [Out::NotTaken { name: "two".into(), refused: true }]);
+        agent.read(&json!({"id":5,"result":{"stopReason":"end_turn"}}), &mut io);
+        assert_eq!(io.out[1..], [Out::Turn(TurnStatus::Done, None)]);
     }
 
     #[test]

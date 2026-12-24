@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowUp } from "lucide-react";
+import { AlarmClock, ArrowUp, CornerDownRight, ListEnd } from "lucide-react";
 import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
@@ -40,6 +40,9 @@ import { text } from "@/text";
 import { useVoice } from "@/voice/use-voice";
 import { VoiceBar } from "@/voice/voice-bar";
 import { VoiceButton } from "@/voice/voice-button";
+import { useEnter } from "@/waiting/enter";
+import { useLine } from "@/waiting/line-card";
+import { hasToWait, isCall } from "@/waiting/waiting";
 
 /** Whoever has no companion loads none. */
 const OverTheField = lazy(() => import("@/companion/companion"));
@@ -87,13 +90,18 @@ export function Composer() {
   const to = idsOf(able);
   const ready = to.length > 0 && (words.trim() !== "" || hasFiles);
 
+  // While somebody is at work there are two ways: into the line, or into the running work. A command only waits.
+  const enter = useEnter();
+  const hasTwoWays = ready && hasToWait(chat, to) && !isCall({ text: words.trim() });
+
   /** The quick reply that was put into the field last. */
   const taken = useRef<string>(undefined);
-  const send = (event?: FormEvent) => {
+  const send = (event?: FormEvent, otherWay = false) => {
     event?.preventDefault();
     if (!ready) return;
     const offered = words.trim() === taken.current && !hasFiles;
-    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered });
+    const now = hasTwoWays && enter.saysNow !== otherWay;
+    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered, now });
     write("");
     setRecipients(afterSending);
   };
@@ -108,8 +116,9 @@ export function Composer() {
   };
   useTakesWords(members.length > 0 ? takeUnder : undefined);
   const isWaiting = useData(({ outbox }) => outbox.some(({ chatId, status }) => chatId === chat.id && status === "waiting"));
+  const line = useLine(() => field()?.focus({ preventScroll: true }));
   const next = useNextWords({
-    isEmpty: words === "" && !hasFiles && !isWaiting && voice.phase.name === "idle",
+    isEmpty: words === "" && !hasFiles && !isWaiting && !line.isShown && voice.phase.name === "idle",
     onTake(bubble) {
       taken.current = bubble.words;
       if (bubble.to) setRecipients({ ...recipients, once: bubble.to });
@@ -124,7 +133,8 @@ export function Composer() {
     },
     onLeave: () => field()?.focus({ preventScroll: true }),
   });
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => slash.field.onKey(event) || next.onKey(event);
+  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) =>
+    slash.field.onKey(event) || next.onKey(event) || (words === "" && line.onKey(event));
 
   // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
   const subjects = to.length > 0 ? able : members;
@@ -149,6 +159,11 @@ export function Composer() {
   const several = members.length > 1;
   const later = subjects.filter((member) => member.later).map((member) => name(member.id));
   const [only] = members;
+  const otherWay = {
+    label: enter.saysNow ? text.line.toLine : text.line.nowText,
+    icon: enter.saysNow ? ListEnd : CornerDownRight,
+    run: () => send(undefined, true),
+  };
   const repeat = {
     label: text.clock.actionThis,
     icon: AlarmClock,
@@ -170,6 +185,7 @@ export function Composer() {
         {slash.skill && onlySome ? (
           <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
         ) : null}
+        {line.card}
         <div className="relative">
           {companion ? (
             <Suspense>
@@ -189,7 +205,7 @@ export function Composer() {
                 id={voice.id}
                 name="message"
                 aria-label={text.composer.label}
-                aria-describedby={backTab || next.isShown ? hint : undefined}
+                aria-describedby={backTab || next.isShown || line.isShown ? hint : undefined}
                 placeholder={placeholderFor(to.map(name), members.length)}
                 value={words}
                 onChange={(typed, cursor) => {
@@ -197,7 +213,7 @@ export function Composer() {
                   slash.follow(typed, cursor);
                 }}
                 onKey={onKey}
-                onSubmit={send}
+                onSubmit={(withCommand) => send(undefined, withCommand)}
                 waits={at !== null}
                 onShiftTab={backTab ? goRound : undefined}
                 enterKeyHint="enter"
@@ -207,7 +223,8 @@ export function Composer() {
               <SlashButton slash={slash} isEmpty={words === ""} />
             </div>
             <span id={hint} hidden>
-              {backTab ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}
+              {backTab ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}{" "}
+              {line.isShown ? text.line.howToReach : null}
             </span>
             <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0 @max-md:gap-0.5">
               <ClipButton onFiles={files.take} />
@@ -242,8 +259,16 @@ export function Composer() {
               {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
               <VoiceButton voice={voice} />
               {/* The clock says words and cannot hand over files */}
-              <WithContextMenu groups={ready && !hasFiles ? [[repeat]] : []}>
-                <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
+              <WithContextMenu groups={[hasTwoWays ? [otherWay] : [], ready && !hasFiles ? [repeat] : []].filter((group) => group.length > 0)}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="icon"
+                  className="rounded-full"
+                  disabled={!ready}
+                  aria-label={text.composer.send}
+                  title={hasTwoWays ? text.line.twoWays(enter.line, enter.now) : undefined}
+                >
                   <ArrowUp />
                 </Button>
               </WithContextMenu>

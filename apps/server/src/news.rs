@@ -192,9 +192,14 @@ impl Watch {
         let (who, text) = match (failed, names.as_slice()) {
             (Some((id, _, problem)), _) => {
                 let who = chat.members.iter().find(|member| member.id == *id).map(|member| name_of(member, chat));
+                // Whoever has left messages there thinks that they go on by themselves.
+                let waits = chat.line.len();
+                let line = say!("В очереди ждёт: {waits}", "Waiting in the queue: {waits}");
+                let line = (waits > 0 && chat.held.is_some()).then_some(line);
+                let words = [problem.clone().map(|problem| problem.trim_end_matches('.').to_owned()), line];
                 (
                     say!("{}: не получилось", "{} did not finish", who.unwrap_or_default()),
-                    problem.clone().unwrap_or_default(),
+                    words.into_iter().flatten().filter(|words| !words.is_empty()).collect::<Vec<_>>().join(". "),
                 )
             }
             (None, [one]) => (
@@ -254,7 +259,7 @@ fn short(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use gorynych_core::model::{Mode, Question};
+    use gorynych_core::model::{Held, HeldBy, Mode, Question, Waiting as Waits};
     use gorynych_core::provider::Provider;
 
     use super::*;
@@ -289,6 +294,8 @@ mod tests {
             unread,
             outcome: None,
             check: None,
+            line: Vec::new(),
+            held: None,
             stage: None,
             folder: None,
             place: None,
@@ -353,6 +360,25 @@ mod tests {
         assert_eq!((news.who.as_str(), news.text.as_str()), ("Claude: не получилось", "Лимит исчерпан"));
         assert_eq!(told(&mut watch, &[turn("m0", TurnStatus::Stopped, None), now(&[Idle], true)]), []);
         assert_eq!(told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], false)]), [], "it was read at once");
+    }
+
+    #[test]
+    fn whoever_has_left_messages_in_the_line_hears_that_they_wait() {
+        let waits = Waits {
+            id: "w".into(),
+            text: "дальше".into(),
+            to: vec!["m0".into()],
+            files: Vec::new(),
+            repeated: false,
+            at: String::new(),
+            editing: false,
+            first: false,
+            now: None,
+        };
+        let held = Held { by: HeldBy::Failed, members: vec!["m0".into()], until: None, goes_on: false };
+        let stuck = Chat { line: vec![waits.clone(), waits], held: Some(held), ..chat(&[Idle], true) };
+        let failed = [turn("m0", TurnStatus::Failed, Some("Лимит исчерпан.")), Push::Chat { chat: stuck }];
+        assert_eq!(told(&mut Watch::default(), &failed).remove(0).text, "Лимит исчерпан. В очереди ждёт: 2");
     }
 
     #[test]

@@ -16,6 +16,8 @@ export interface Round {
 export interface Lane {
   memberId: string;
   events: ChatEvent[];
+  /** In the middle of this answer the next message was read, and it goes on there. */
+  goesOn?: boolean;
 }
 
 /** Something about the chat as a whole. */
@@ -47,10 +49,12 @@ interface Track {
  * it answers: a member that was busy goes on in the earlier round, and only its next turn moves to the next one.
  *
  * The core gives a member one message per turn, in the order they were sent, and every turn ends with an event of its
- * own. A turn without a message happens too, when something left running in the background comes to an end.
+ * own. A turn without a message happens too, when something left running in the background comes to an end. What was said
+ * into an answer has a mark at the place where it was read, and from there on the answer belongs to that message.
  */
 export function buildThread(events: ChatEvent[]): Thread {
   const parts: Thread["parts"] = [];
+  const rounds = new Map<number, Round>();
   const tracks = new Map<string, Track>();
   let head: Round | undefined;
 
@@ -83,6 +87,7 @@ export function buildThread(events: ChatEvent[]): Thread {
         lanes: body.to.map((id) => ({ memberId: id, events: [] })),
       };
       parts.push(round);
+      rounds.set(event.seq, round);
       for (const id of body.to) track(id).waiting.push(round);
       continue;
     }
@@ -96,6 +101,14 @@ export function buildThread(events: ChatEvent[]): Thread {
     if (body.kind === "ask_done") continue;
 
     const member = track(memberId);
+    if (body.kind === "read") {
+      // Further up than what has been loaded: it goes on where it was.
+      const round = rounds.get(body.of);
+      if (!round) continue;
+      if (member.open) laneOf(member.open, memberId).goesOn = true;
+      Object.assign(member, { open: round, last: round, waiting: member.waiting.filter((other) => other !== round) });
+      continue;
+    }
     const round = member.open ?? member.waiting.shift() ?? member.last ?? beforeAll();
     laneOf(round, memberId).events.push(event);
     member.last = round;

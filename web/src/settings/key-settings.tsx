@@ -1,10 +1,12 @@
 import { type KeyboardEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/cn";
 import { type Combo, comboOf, type Refused, refusal, type ShortcutId, shortcuts, showCombo } from "@/lib/keys";
 import { inApp } from "@/lib/windows";
 import { forgetKeys, keysOf, setKeys, useAnyChanged, useKeysOf } from "@/state/shortcuts";
 import { text } from "@/text";
+import { useEnter } from "@/waiting/enter";
 
 /** Every shortcut with what it does. A press on one waits for new keys. */
 export function KeySettings() {
@@ -33,6 +35,7 @@ export function KeySettings() {
           {text.setup.keysUsual}
         </Button>
       ) : null}
+      <SendKeys />
       {inApp() ? (
         <>
           <p className="text-small text-muted-foreground">{text.setup.keysOfApp}</p>
@@ -47,6 +50,33 @@ export function KeySettings() {
         </>
       ) : null}
     </>
+  );
+}
+
+/** While somebody is at work a message can go two ways, and which keys are for which is seen here. */
+function SendKeys() {
+  const { line, now, saysNow, swap } = useEnter();
+  const ways = [
+    { name: text.setup.keysLine, keys: line },
+    { name: text.setup.keysNow, keys: now },
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      <p aria-hidden="true" className="text-small font-medium text-soft-foreground">
+        {text.setup.keysSend}
+      </p>
+      <ul aria-label={text.setup.keysSend} className="divide-y rounded-xl border bg-card">
+        {ways.map(({ name, keys }) => (
+          <li key={name} className="flex min-h-12 items-center justify-between gap-4 px-4">
+            {name}
+            <kbd className="shrink-0 px-3 font-sans text-soft-foreground tabular-nums">{keys}</kbd>
+          </li>
+        ))}
+        <li className="px-4 py-1.5">
+          <Switch label={text.setup.keysSwap} hint={text.setup.keysSwapHint} on={saysNow} onChange={swap} />
+        </li>
+      </ul>
+    </div>
   );
 }
 

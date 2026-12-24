@@ -65,6 +65,22 @@ for (const [member, account] of [
     await say(page, "привет");
     await expect(lane(page, member).last()).toContainText("Ты сказал: привет");
   });
+
+  test(`what is said while ${member} works waits over the field, and said now it is read in the middle`, async ({ page, desk }) => {
+    await connect(page, desk);
+    await begin(page, desk, [account], "медленно 200");
+    await expect(lane(page, member)).toContainText("кусок3");
+    await say(page, "потом");
+    await say(page, "сразу");
+    const line = page.getByRole("region", { name: "Очередь" });
+    await line.getByRole("button", { name: "Сейчас: сразу", exact: true }).click();
+    await expect(lane(page, member).last()).toContainText("Учёл: сразу");
+    await expect(line.getByRole("listitem")).toHaveCount(1);
+    // Nobody was stopped, and the other one comes when this answer is over.
+    await expect(lane(page, member).last()).toContainText("Ты сказал: потом", { timeout: 30_000 });
+    await expect(page.getByText("Остановлено")).toHaveCount(0);
+    await expect(line).toHaveCount(0);
+  });
 }
 
 test("a question is answered with a press", async ({ page, desk }) => {

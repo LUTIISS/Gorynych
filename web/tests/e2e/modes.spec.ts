@@ -3,6 +3,7 @@ import type { Mode } from "../../src/api/types.ts";
 import type { MockCore } from "../mock/core.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { messageBox, messages, send, sendButton, setUp } from "./steps.ts";
+import { card } from "./waiting-steps.ts";
 
 const button = (page: Page) => page.getByRole("button", { name: /^Режим/ });
 const modes = (core: MockCore, chat: string) => core.chat(chat).members.map(({ mode }) => mode);
@@ -153,7 +154,7 @@ test("a message sent right after a change waits for the new mode, and does not g
   await page.getByRole("menuitemradio", { name: "Спрашивать обо всём" }).click();
   await send(page, "Теперь делай");
   letGoAgain();
-  await expect(messages(page).last()).toContainText("Не доставлено. Режим не сменился.");
+  await expect(card(page)).toContainText("Не отправлено. Режим не сменился.");
   expect(core.sent("POST /api/chats/safari/messages")).toHaveLength(1);
   // What the page shows now is true, so the person may send it as it is.
   await page.getByRole("button", { name: "Отправить ещё раз" }).click();

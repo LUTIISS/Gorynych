@@ -7,7 +7,8 @@ import { isKeyboardOnScreen } from "@/lib/viewport";
 interface MessageBoxProps extends Omit<ComponentProps<"textarea">, "value" | "onChange" | "onSubmit"> {
   value: string;
   onChange(value: string, cursor: number): void;
-  onSubmit(): void;
+  /** `withCommand`: with that key held down, which may mean something else. */
+  onSubmit(withCommand: boolean): void;
   /** A list over the field is asked first. True when it has taken the key. */
   onKey?(event: KeyboardEvent<HTMLTextAreaElement>): boolean;
   /** Goes on after the words, quietly, until the person goes on in their own words. */
@@ -66,7 +67,7 @@ export function MessageBox({
     };
     if (!sendsMessage(press, hands)) return;
     event.preventDefault();
-    onSubmit();
+    onSubmit(metaKey || ctrlKey);
   };
 
   return (

@@ -2,7 +2,7 @@ import type { Account, Chat, Login, Project, Repeat, Role } from "@/api/types";
 import { waiting } from "@/lib/chats";
 import { holdsBack, takesAlong } from "./luggage";
 import type { Outgoing } from "./outbox";
-import { type Data, emptyData, upsert, withLogin, withoutChat } from "./reduce";
+import { type Data, emptyData, upsert, withChat, withLogin, withoutChat } from "./reduce";
 import { createStore, useStore } from "./store";
 
 /** Messages that did not arrive. All others are on the Mac, or on their way there. */
@@ -27,7 +27,7 @@ export function change(update: (current: Data) => Partial<Data>) {
 }
 
 // The Mac answers a request and also tells everyone through the stream. Whichever is newer is shown.
-export const putChat = (chat: Chat) => change(({ chats }) => ({ chats: upsert(chats, chat) }));
+export const putChat = (chat: Chat) => data.set(withChat(data.get(), chat));
 export const putAccount = (account: Account) => change(({ accounts }) => ({ accounts: upsert(accounts, account) }));
 export const putLogin = (login: Login) => change(({ logins }) => ({ logins: withLogin(logins, login) }));
 export const putProject = (project: Project) =>

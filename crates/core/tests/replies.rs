@@ -32,6 +32,19 @@ async fn said(desk: &mut Desk, days: i64, all: &[&str]) -> Chat {
     chat
 }
 
+/// One of the quick replies, as it stands there.
+fn press(desk: &Desk, chat: &Chat, text: &str) {
+    let to = vec![chat.members[0].id.clone()];
+    let message = NewMessage {
+        key: format!("{} {text}", chat.id),
+        text: text.into(),
+        to,
+        offered: true,
+        ..NewMessage::default()
+    };
+    desk.core.say_once(&chat.id, &message).unwrap();
+}
+
 /// Everything is read anew, as after a night.
 fn anew(desk: &mut Desk) {
     desk.restart();
@@ -126,7 +139,7 @@ async fn when_the_chats_are_erased_nothing_that_was_said_is_kept_anywhere_else()
     let last = chats.last().unwrap();
     let id = last.members[0].id.clone();
     assert_eq!(words(&desk.core.replies(&last.id).unwrap()), ["Проверь на телефоне"]);
-    desk.core.say_offered(&last.id, "Проверь на телефоне", std::slice::from_ref(&id)).unwrap();
+    press(&desk, last, "Проверь на телефоне");
     desk.turns(&[&id]).await;
     assert_eq!(desk.core.learned().unwrap()[0].times, Some(4));
     assert!(kept(&desk).contains("телефоне"), "it is known that this one is pressed");
@@ -180,14 +193,14 @@ async fn a_press_is_marked_and_is_no_habit() {
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
-    desk.core.say_offered(&chat.id, "Продолжай", std::slice::from_ref(&id)).unwrap();
+    press(&desk, &chat, "Продолжай");
     desk.turns(&[&id]).await;
     let events = desk.core.events(&chat.id, None, 10).unwrap().0;
     assert!(matches!(&events[0].body, Body::User { offered: true, repeated: false, .. }), "{:?}", events[0]);
     for days in [9, 5, 2] {
         let chat = desk.chat(&["claude/own"]);
         let id = chat.members[0].id.clone();
-        desk.core.say_offered(&chat.id, "Продолжай", std::slice::from_ref(&id)).unwrap();
+        press(&desk, &chat, "Продолжай");
         desk.turns(&[&id]).await;
         older(&desk, &chat, days);
     }

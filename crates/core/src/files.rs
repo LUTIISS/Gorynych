@@ -232,6 +232,11 @@ impl Core {
         ids.iter().map(give).collect()
     }
 
+    /// Of a message that was never said.
+    pub(crate) fn lose_file(&self, id: &str) {
+        let _ = self.files().drop(id);
+    }
+
     /// Where the files of a message lie, for the words to an agent.
     pub(crate) fn paths_of(&self, files: &[Attachment]) -> Vec<PathBuf> {
         files.iter().filter_map(|file| self.files().path(file).ok()).collect()

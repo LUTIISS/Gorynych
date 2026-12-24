@@ -2,6 +2,7 @@
 //! does what the last line of a message says, so a test reads like a conversation:
 //!
 //! - `медленно 20`: twenty pieces, one every 50 ms;     - `глухо`: writes for ever and does not hear a stop
+//! - `работай 20`: runs a command for twenty times 50 ms;     - `не отвлекаясь 20`: writes and looks at nothing until its end
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
 //! - `выполни: КОМАНДА`: asks to run exactly this one;             - `правь: ПУТЬ`: changes this file (only Claude)
 //! - `</check>`, `</fix>`: the core has given it the word; it checks or corrects
@@ -10,6 +11,7 @@
 //! - `что видишь`: which pictures have come with the message, by their first bytes
 //! - `который раз`: how many messages this conversation has had, to see that it is the same one
 //! - `ошибка`: fails politely;  `упади`: dies in the middle;  `лимит`: tells that 93% is spent
+//! - `лимит кончился`: tells that all of it is spent until 2099, and fails for that
 //! - `план`: shows a plan and, when it is approved, goes on in another mode by itself
 //! - `права`: says what it may do without asking;  `мусор`: prints a byte that is no letter among its errors
 //! - `фон 10`: ends its answer, and a second later comes back by itself with news from the background
@@ -20,6 +22,9 @@
 //!
 //! A file `starts` in its folder gets a line every time it is started there. A file `refuse` makes it refuse to open a conversation, a file `slow` makes it think before it says who
 //! is signed in, and save something when it has. A file `refuse-mode` names the mode it refuses, an empty one means all.
+//!
+//! What is said in the middle of `медленно` and `работай` it reads there, and says so: "Учёл: ...". How that is told is as it was
+//! recorded with Claude Code 2.1.332, Codex 0.178.0 and agy 1.6.4. With a file `deaf` in the folder where it works it takes nothing in the middle.
 //!
 //! Conversations and logins are files in the folder of the account, as with the real programs. What Codex and Antigravity
 //! answer about old conversations lies there as well, under the name of the request: `thread-list.json`, `thread-read.json`,
@@ -233,6 +238,10 @@ fn sign_in(home: &Path, url: &str) {
     println!("Login successful.");
 }
 
+fn is_deaf() -> bool {
+    Path::new("deaf").exists()
+}
+
 fn refuses(home: &Path, mode: &str) -> bool {
     std::fs::read_to_string(home.join("refuse-mode")).is_ok_and(|named| named.is_empty() || named == mode)
 }
@@ -259,6 +268,8 @@ fn listen() -> Receiver<Value> {
 
 enum Heard {
     Said(String),
+    /// What was said in the middle is not to be read.
+    TakenBack,
     Stop,
     /// The answer to an ask, already in words.
     Answer(String),
@@ -269,13 +280,16 @@ enum Heard {
 /// One of the three languages.
 trait Wire {
     fn hear(&mut self, wait: Option<Duration>) -> Option<Heard>;
+    /// It reads what it was given now.
+    fn reads(&mut self);
     fn piece(&mut self, text: &str);
     fn end_block(&mut self);
     fn tool(&mut self, command: &str);
     fn tool_done(&mut self, output: &str, failed: bool);
     fn ask(&mut self, command: &str);
     fn question(&mut self);
-    fn limit(&mut self);
+    /// In percent, and when it is back.
+    fn limit(&mut self, spent: u32, back: i64);
     fn end(&mut self, how: End);
     fn memory(&self) -> PathBuf;
     /// What it may do without asking.
@@ -307,7 +321,10 @@ enum End {
 fn talk(wire: &mut dyn Wire) {
     loop {
         match wire.hear(None) {
-            Some(Heard::Said(text)) => answer(wire, &text),
+            Some(Heard::Said(text)) => {
+                wire.reads();
+                answer(wire, &text);
+            }
             Some(Heard::End) | None => return,
             Some(_) => {}
         }
@@ -358,6 +375,17 @@ fn now() -> u64 {
 /// The second page of a list lies under the name of the first one and the cursor that leads to it.
 fn paged(name: &str, params: &Value) -> String {
     params["cursor"].as_str().map_or(name.to_owned(), |cursor| format!("{name}-{cursor}"))
+}
+
+fn takes_in(wire: &mut dyn Wire, more: &[String]) {
+    if !more.is_empty() {
+        wire.reads();
+    }
+    for text in more {
+        let words = text.split("\n\n<attached>").next().unwrap();
+        let beside = if text.contains("<attached>") { " и файл" } else { "" };
+        say(wire, &format!("Учёл: {}{beside}", words.lines().last().unwrap_or_default()));
+    }
 }
 
 fn say(wire: &mut dyn Wire, text: &str) {
@@ -427,10 +455,43 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             let deaf = order == "глухо";
             for n in 0..if deaf { 100_000 } else { number } {
                 wire.piece(&format!("кусок{n} "));
-                if matches!(wire.hear(Some(Duration::from_millis(50))), Some(Heard::Stop)) && !deaf {
-                    wire.end_block();
-                    return wire.end(End::Stopped);
+                match wire.hear(Some(Duration::from_millis(50))) {
+                    _ if deaf => {}
+                    Some(Heard::Stop) => {
+                        wire.end_block();
+                        return wire.end(End::Stopped);
+                    }
+                    Some(Heard::Said(more)) => {
+                        wire.end_block();
+                        takes_in(wire, &[more]);
+                    }
+                    _ => {}
                 }
+            }
+            wire.end_block();
+        }
+        "работай" => {
+            wire.tool("cargo test");
+            let mut more = Vec::new();
+            for _ in 0..number {
+                match wire.hear(Some(Duration::from_millis(50))) {
+                    Some(Heard::Stop) => {
+                        wire.tool_done("stopped", true);
+                        return wire.end(End::Stopped);
+                    }
+                    Some(Heard::Said(text)) => more.push(text),
+                    Some(Heard::TakenBack) => more.clear(),
+                    _ => {}
+                }
+            }
+            wire.tool_done("ok", false);
+            takes_in(wire, &more);
+            say(wire, "Сделал.");
+        }
+        "не отвлекаясь" => {
+            for n in 0..number {
+                wire.piece(&format!("кусок{n} "));
+                std::thread::sleep(Duration::from_millis(50));
             }
             wire.end_block();
         }
@@ -495,8 +556,12 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         "вижу" => say(wire, text.lines().next().unwrap()),
         "который раз" => say(wire, &format!("раз {times}")),
         "лимит" => {
-            wire.limit();
+            wire.limit(93, 1_798_060_800);
             say(wire, "Осталось мало.");
+        }
+        "лимит кончился" => {
+            wire.limit(100, 4_070_908_800);
+            return wire.end(End::Failed);
         }
         "план" => {
             wire.plan();
@@ -576,6 +641,8 @@ struct Claude {
     suggests: bool,
     /// Its folder, and those it was given beside it.
     folders: Vec<PathBuf>,
+    /// The names of messages that it has and has not read.
+    unread: Vec<Value>,
 }
 
 impl Claude {
@@ -603,6 +670,7 @@ impl Claude {
                 .map(|pair| pair[1].into())
                 .chain(std::env::current_dir())
                 .collect(),
+            unread: Vec::new(),
         };
         if let Some(old) = old.filter(|_| !claude.memory().exists()) {
             let said = format!("No conversation found with session ID: {old}");
@@ -622,6 +690,12 @@ impl Claude {
         write(json!({"type":"system","subtype":"status","status":null,"permissionMode":mode}));
     }
 
+    fn tells_of(&self, message: &Value, state: &str) {
+        if !is_deaf() {
+            write(json!({"type":"command_lifecycle","command_uuid":message,"state":state,"session_id":self.session}));
+        }
+    }
+
     fn request(&mut self, tool: &str, input: Value) {
         self.asked = input.clone();
         write(
@@ -631,6 +705,12 @@ impl Claude {
 }
 
 impl Wire for Claude {
+    fn reads(&mut self) {
+        for message in std::mem::take(&mut self.unread) {
+            self.tells_of(&message, "started");
+        }
+    }
+
     fn hear(&mut self, wait: Option<Duration>) -> Option<Heard> {
         let message = match wait {
             Some(wait) => self.heard.recv_timeout(wait).ok()?,
@@ -641,7 +721,10 @@ impl Wire for Claude {
         };
         Some(match message["type"].as_str() {
             Some("user") => {
-                write(json!({"type":"system","subtype":"init","session_id":self.session}));
+                self.tells_of(&message["uuid"], "queued");
+                self.unread.push(message["uuid"].clone());
+                let can = if is_deaf() { json!([]) } else { json!(["msg_lifecycle_v1"]) };
+                write(json!({"type":"system","subtype":"init","session_id":self.session,"capabilities":can}));
                 Heard::Said(words_of(&message["message"]["content"], |part| {
                     let source = &part["source"];
                     (part["type"] == "image" && source["type"] == "base64" && source["media_type"] == "image/png")
@@ -651,6 +734,18 @@ impl Wire for Claude {
             Some("control_request") => {
                 let answer = match message["request"]["subtype"].as_str() {
                     Some("interrupt") => return Some(Heard::Stop),
+                    Some("cancel_async_message") => {
+                        let name = &message["request"]["message_uuid"];
+                        let was_there = self.unread.contains(name);
+                        self.unread.retain(|other| other != name);
+                        if was_there {
+                            self.tells_of(name, "cancelled");
+                        }
+                        write(
+                            json!({"type":"control_response","response":{"subtype":"success","request_id":message["request_id"],"response":{"cancelled":was_there}}}),
+                        );
+                        return Some(Heard::TakenBack);
+                    }
                     Some("set_permission_mode") => {
                         let mode = message["request"]["mode"].as_str().unwrap().to_owned();
                         if refuses(&self.home, &mode) {
@@ -732,10 +827,9 @@ impl Wire for Claude {
         self.request("AskUserQuestion", json!({"questions":[{"question":"Какой цвет?","header":"Цвет","multiSelect":false,"options":[{"label":"Синий"},{"label":"Зелёный"}]}]}));
     }
 
-    fn limit(&mut self) {
-        write(
-            json!({"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.93,"resetsAt":1798060800}}}}),
-        );
+    fn limit(&mut self, spent: u32, back: i64) {
+        let window = json!({"utilization":f64::from(spent) / 100.0,"resetsAt":back});
+        write(json!({"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":window}}}));
     }
 
     fn end(&mut self, how: End) {
@@ -809,13 +903,23 @@ struct Codex {
     thread: String,
     item: u32,
     text: String,
+    at_work: bool,
+    /// Messages that it has and has not read.
+    unread: Vec<Value>,
     /// The turn that goes on, as it is told later (recorded with 0.178.0).
     turn: Value,
 }
 
 impl Codex {
     fn start(home: PathBuf) -> Self {
-        Self { heard: listen(), home, thread: String::new(), item: 0, text: String::new(), turn: Value::Null }
+        let (thread, text) = (String::new(), String::new());
+        Self { heard: listen(), home, thread, item: 0, text, at_work: false, unread: Vec::new(), turn: Value::Null }
+    }
+
+    fn input(params: &Value) -> Heard {
+        Heard::Said(words_of(&params["input"], |part| {
+            (part["type"] == "localImage").then(|| std::fs::read(part["path"].as_str()?).ok())?
+        }))
     }
 
     fn turns_of(&self, thread: &str) -> PathBuf {
@@ -920,18 +1024,36 @@ impl Codex {
                 let asked = json!({"type":"userMessage","id":"asked","clientId":params["clientUserMessageId"],"content":params["input"]});
                 let name = format!("turn-{}", self.turns(&self.thread).len());
                 self.turn = json!({"id":name,"status":"completed","startedAt":now(),"items":[asked]});
-                return Heard::Said(words_of(&params["input"], |part| {
-                    (part["type"] == "localImage").then(|| std::fs::read(part["path"].as_str()?).ok())?
-                }));
+                self.at_work = true;
+                return Self::input(params);
+            }
+            Some("turn/steer") => {
+                let refusal = if !self.at_work {
+                    Some("no active turn to steer")
+                } else {
+                    is_deaf().then_some("cannot steer a review turn")
+                };
+                if let Some(said) = refusal {
+                    write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
+                    return Heard::Other;
+                }
+                assert_eq!(params["expectedTurnId"], "turn");
+                reply(json!({"turnId":"turn"}));
+                let name = &params["clientUserMessageId"];
+                self.unread.push(json!({"type":"userMessage","id":"more","clientId":name,"content":params["input"]}));
+                return Self::input(params);
             }
             Some("thread/compact/start") => {
                 reply(json!({}));
+                self.at_work = true;
                 self.note("turn/started", json!({"turn":{"id":"turn"}}));
                 self.note("thread/compacted", json!({"turnId":"turn"}));
                 return Heard::Said("короче".into());
             }
             Some("turn/interrupt") => {
                 reply(Value::Null);
+                // It says nothing about what it has not read, and forgets it.
+                self.unread.clear();
                 return Heard::Stop;
             }
             Some("account/read") => {
@@ -960,6 +1082,15 @@ impl Codex {
 }
 
 impl Wire for Codex {
+    fn reads(&mut self) {
+        for message in std::mem::take(&mut self.unread) {
+            if let Some(said) = self.turn["items"].as_array_mut() {
+                said.push(message.clone());
+            }
+            self.note("item/started", json!({ "item": message }));
+        }
+    }
+
     fn hear(&mut self, wait: Option<Duration>) -> Option<Heard> {
         let message = match wait {
             Some(wait) => self.heard.recv_timeout(wait).ok()?,
@@ -1019,14 +1150,15 @@ impl Wire for Codex {
         write(json!({"jsonrpc":"2.0","id":0,"method":"item/tool/requestUserInput","params":{"questions":[question]}}));
     }
 
-    fn limit(&mut self) {
+    fn limit(&mut self, spent: u32, back: i64) {
         self.note(
             "account/rateLimits/updated",
-            json!({"rateLimits":{"primary":{"usedPercent":93,"windowDurationMins":300}}}),
+            json!({"rateLimits":{"primary":{"usedPercent":spent,"windowDurationMins":300,"resetsAt":back}}}),
         );
     }
 
     fn end(&mut self, how: End) {
+        self.at_work = false;
         let (status, error) = match how {
             End::Done => ("completed", Value::Null),
             End::Stopped => ("interrupted", Value::Null),
@@ -1128,8 +1260,15 @@ impl Acp {
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"Failed to read session"}}));
                 }
             }
+            Some("session/prompt") if !self.turn.is_null() && is_deaf() => {
+                write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"a turn is running"}}));
+            }
             Some("session/prompt") => {
-                self.turn = id;
+                // One in the middle answers the one before it at once, and the work goes on under the new one.
+                let before = std::mem::replace(&mut self.turn, id);
+                if !before.is_null() {
+                    write(json!({"jsonrpc":"2.0","id":before,"result":{"stopReason":"end_turn"}}));
+                }
                 for part in message["params"]["prompt"].as_array().unwrap() {
                     self.said.push(json!({"sessionUpdate":"user_message_chunk","messageId":"","content":part}));
                 }
@@ -1145,6 +1284,8 @@ impl Acp {
 }
 
 impl Wire for Acp {
+    fn reads(&mut self) {}
+
     fn hear(&mut self, wait: Option<Duration>) -> Option<Heard> {
         let message = match wait {
             Some(wait) => self.heard.recv_timeout(wait).ok()?,
@@ -1195,7 +1336,7 @@ impl Wire for Acp {
         self.ask("choose");
     }
 
-    fn limit(&mut self) {}
+    fn limit(&mut self, _spent: u32, _back: i64) {}
 
     fn end(&mut self, how: End) {
         let turn = std::mem::take(&mut self.turn);

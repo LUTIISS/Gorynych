@@ -707,7 +707,7 @@ pub(crate) fn places(body: &Body) -> Vec<Place> {
             all.extend(detail.as_deref().map(names::in_words).unwrap_or_default());
             all
         }
-        Body::AskDone { .. } | Body::Turn { .. } => Vec::new(),
+        Body::AskDone { .. } | Body::Turn { .. } | Body::Read { .. } => Vec::new(),
     }
 }
 

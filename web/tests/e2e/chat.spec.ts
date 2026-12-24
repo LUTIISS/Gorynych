@@ -177,11 +177,10 @@ test("a member shows what it is doing now, and finished actions fold into one li
   await expect(lane.getByText("error: нет такого файла")).toBeVisible();
 });
 
-test("a busy member finishes the earlier answer in its place, and the next message waits", async ({ page, core }) => {
+test("a busy member finishes the earlier answer in its place, and then comes to the next message", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/video`);
   const claude = core.actor("video");
   await send(page, "И ещё одно");
-  await expect(lanes(page, "Claude").last()).toContainText("Ответит, когда закончит прошлое");
   claude.say("Срок задан в прокси.");
   await expect(lanes(page, "Claude").first()).toContainText("Срок задан в прокси.");
   claude.finish();
@@ -196,6 +195,8 @@ test("an answer that has only begun stays under its message when the next one is
   const claude = core.actor("safari", 0);
   claude.write("Отвечаю на первое");
   await expect(lanes(page, "Claude").last()).toContainText("Отвечаю на первое");
+  // The other one is free, so the next message goes at once.
+  core.actor("safari", 1).finish();
   await send(page, "Второе");
   await expect(messages(page).last()).toContainText("Второе");
   await expect(lanes(page, "Claude").last()).toContainText("Ответит, когда закончит прошлое");

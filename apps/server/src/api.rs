@@ -12,10 +12,13 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::context::ContextFolder;
+use gorynych_core::core::Said;
 use gorynych_core::digest::{Change, Digest};
 use gorynych_core::library::Changed;
+use gorynych_core::line::LineChange;
 use gorynych_core::model::{
-    Answers, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, Project, Repeat, Role, Rule, Spent,
+    Answers, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, NewMessage, Project, Repeat, Role, Rule,
+    Spent,
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
@@ -128,6 +131,10 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
         .route("/chats/{id}/replies", get(replies))
+        .route("/chats/{id}/line", post(go_on))
+        .route("/line/{id}", patch(change_waiting).delete(drop_waiting))
+        .route("/line/{id}/first", post(begin_with))
+        .route("/line/{id}/now", post(say_now))
         .route("/chats/{id}/members", post(add_member))
         .route("/members/{id}", patch(change_member).delete(remove_member))
         .route("/members/{id}/stop", post(stop))
@@ -219,26 +226,45 @@ async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Resu
     Ok(stored(core.once(&new.key, make)?))
 }
 
-#[derive(Deserialize)]
-struct Say {
-    key: String,
-    #[serde(default)]
-    text: String,
-    #[serde(default)]
-    files: Vec<String>,
-    to: Vec<String>,
-    /// One of the quick replies, as it stood there. With files it is a message of its own.
-    #[serde(default)]
-    offered: bool,
+async fn say(State(server): Shared, Path(id): Path<String>, Json(message): Json<NewMessage>) -> Answer<Value> {
+    server.core.bring_up_to_date(&id).await;
+    Ok(Json(match server.core.say_once(&id, &message)? {
+        Said::Seq(seq) => json!({ "seq": seq }),
+        // As the line is now: a page that has lost the first answer may ask much later.
+        Said::Waits(name) => json!({ "waits": name, "chat": server.core.chat(&id)? }),
+    }))
 }
 
-async fn say(State(server): Shared, Path(id): Path<String>, Json(say): Json<Say>) -> Result<Response, Refused> {
-    let core = &server.core;
-    core.bring_up_to_date(&id).await;
-    let Say { key, text, files, to, offered } = &say;
-    let is_offered = *offered && files.is_empty();
-    let said = || if is_offered { core.say_offered(&id, text, to) } else { core.say_with(&id, text, files, to) };
-    Ok(stored(core.once(key, || Ok(json!({ "seq": said()? })))?))
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GoOn {
+    /// Not at once, but when the limit is back.
+    then: bool,
+}
+
+async fn go_on(State(server): Shared, Path(id): Path<String>, Json(how): Json<GoOn>) -> Answer<Chat> {
+    if !how.then {
+        // In a terminal the answer that has broken off may have gone on already.
+        server.core.catch_up(&id);
+        server.core.bring_up_to_date(&id).await;
+    }
+    Ok(Json(server.core.go_on_with_line(&id, how.then)?))
+}
+
+async fn change_waiting(State(server): Shared, Path(id): Path<String>, Json(change): Json<LineChange>) -> Answer<Chat> {
+    Ok(Json(server.core.change_waiting(&id, &change)?))
+}
+
+async fn drop_waiting(State(server): Shared, Path(id): Path<String>) -> Answer<Chat> {
+    Ok(Json(server.core.drop_waiting(&id)?))
+}
+
+async fn begin_with(State(server): Shared, Path(id): Path<String>) -> Answer<Chat> {
+    Ok(Json(server.core.begin_with(&id)?))
+}
+
+async fn say_now(State(server): Shared, Path(id): Path<String>) -> Answer<Chat> {
+    Ok(Json(server.core.say_now(&id)?))
 }
 
 /// The first time after a start all chats of the last months are read, and nothing else may wait for that.

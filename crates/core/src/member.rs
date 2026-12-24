@@ -21,6 +21,8 @@ pub enum Order {
     Wake,
     /// The answer that has broken off is taken up.
     Again,
+    /// A message of the line goes into the answer that is being written.
+    Add(String),
     Stop,
     Answer {
         id: String,
@@ -71,6 +73,7 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             asks: Vec::new(),
             said: None,
             outgrown: false,
+            given: Vec::new(),
         };
         work.run(inbox).await;
     });
@@ -106,13 +109,16 @@ struct Work {
     said: Option<i64>,
     /// The running program does not know what its conversation has heard elsewhere.
     outgrown: bool,
+    /// Messages that were said into the answer and that the program has not read yet, by their name in the line.
+    given: Vec<String>,
 }
 
 impl Work {
     async fn run(&mut self, mut inbox: mpsc::UnboundedReceiver<Order>) {
         let mut idle_since = Instant::now();
         loop {
-            if !self.busy && self.next() {
+            // With what it was given at the very end of its answer the program begins the next one by itself.
+            if !self.busy && self.given.is_empty() && self.next() {
                 continue;
             }
             if self.busy {
@@ -126,6 +132,7 @@ impl Work {
                     Some(Order::Again) => if !self.busy && let Some(next) = self.core.broken_off(&self.id) {
                         self.take(next);
                     },
+                    Some(Order::Add(name)) => self.give(name),
                     Some(Order::Stop) => if self.busy && !self.stopping {
                         self.stopping = true;
                         self.tell(In::Stop);
@@ -144,7 +151,10 @@ impl Work {
                 },
                 out = heard(&mut self.agent) => match out {
                     Some(out) => self.heard(out),
-                    None => self.agent = None,
+                    None => {
+                        self.agent = None;
+                        self.take_back();
+                    }
                 },
                 // An idle program holds hundreds of megabytes. The conversation is taken up again when needed.
                 () = tokio::time::sleep_until(rest), if self.agent.is_some() && !self.busy && !self.background => self.close(),
@@ -163,6 +173,22 @@ impl Work {
         self.tell(In::Close);
         self.agent = None;
         self.background = false;
+        self.take_back();
+    }
+
+    /// Into the answer that is being written. When that has come to its end a moment ago the message is said as usual.
+    fn give(&mut self, name: String) {
+        let words = self.core.words_into(&name).filter(|_| self.busy && !self.stopping && self.agent.is_some());
+        let Some((text, files)) = words else { return self.core.not_taken(&self.id, &name, false) };
+        self.given.push(name.clone());
+        self.tell(In::Add(name, Message { text, pictures: self.core.pictures_of(&files) }));
+    }
+
+    /// The program is gone, and nobody will read what it was given.
+    fn take_back(&mut self) {
+        for name in std::mem::take(&mut self.given) {
+            self.core.not_taken(&self.id, &name, false);
+        }
     }
 
     /// The person has changed the settings. Where the program can, the mode counts at once, also for the answer that is
@@ -275,6 +301,7 @@ impl Work {
             }
             Out::SessionLost => {
                 self.agent = None;
+                self.take_back();
                 core.set_session(&id, None);
                 if self.stopping {
                     return self.finish(TurnStatus::Stopped, None);
@@ -341,6 +368,21 @@ impl Work {
             Out::Suggest(_) if self.busy => {}
             Out::Suggest(words) => core.suggest(&id, words),
             Out::Background(going) => self.background = going,
+            Out::Taken(name) => {
+                self.given.retain(|other| *other != name);
+                // What it has written until now stands before the message, and what follows after it.
+                core.end_block(&id);
+                let seq = core.has_read(&id, &name);
+                if !self.busy {
+                    self.busy = true;
+                    self.said = seq;
+                    core.begin(&id, 0, None, MemberState::Working);
+                }
+            }
+            Out::NotTaken { name, refused } => {
+                self.given.retain(|other| *other != name);
+                core.not_taken(&id, &name, refused);
+            }
             // A plan that was approved is over, and the program goes on in another mode by itself.
             Out::Mode(mode) => {
                 if self.settings.mode == Mode::Plan && mode != Mode::Plan {
@@ -358,6 +400,7 @@ impl Work {
             Out::Gone(problem) => {
                 self.agent = None;
                 self.background = false;
+                self.take_back();
                 if self.busy {
                     let words = problem.unwrap_or_default();
                     let status = if self.stopping { TurnStatus::Stopped } else { TurnStatus::Failed };

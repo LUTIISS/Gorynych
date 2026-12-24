@@ -19,6 +19,7 @@ use crate::context;
 use crate::ear::Ear;
 use crate::language;
 use crate::library::Archive;
+use crate::line::Given;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
 use crate::model::*;
@@ -168,6 +169,12 @@ pub(crate) struct Inner {
     awake: Awake,
     /// Conversations that are open in a terminal, as the pages know it.
     terminal: Vec<sessions::Session>,
+    /// Messages of a line that somebody is changing, and until when that counts.
+    pub editing: HashMap<String, Instant>,
+    /// Messages that were said into the running work and that somebody has not read yet.
+    pub given: HashMap<String, Given>,
+    /// Those of a line that could not be said into it.
+    pub refused: HashSet<String>,
     pub bringing: Option<Bringing>,
     rev: AtomicU64,
 }
@@ -191,11 +198,22 @@ impl Drop for AtWork {
 
 /// Where a message of the person comes from.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum How {
+pub(crate) enum How<'a> {
     Typed,
-    /// A press on something that was offered.
-    Offered,
-    ByTheClock,
+    /// With the repeat it comes from.
+    ByTheClock(&'a str),
+    /// Words to an answer that the person has given to an ask. They belong to the work that goes on, and wait in no line.
+    Beside,
+}
+
+/// Where a message has gone.
+#[derive(Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Said {
+    /// It is said, as this event.
+    Seq(i64),
+    /// It stands in the line under this name.
+    Waits(String),
 }
 
 /// What a member is doing at this moment.
@@ -247,6 +265,9 @@ impl Core {
             tasks: HashMap::new(),
             awake: Awake::default(),
             terminal: Vec::new(),
+            editing: HashMap::new(),
+            given: HashMap::new(),
+            refused: HashSet::new(),
             bringing,
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),
@@ -435,7 +456,7 @@ impl Core {
 
     /// After a sudden end: what was being answered is marked as cut off, and messages that still wait get their turn.
     fn recover(self: &Arc<Self>) -> Result<()> {
-        let inner = self.lock();
+        let mut inner = self.lock();
         for member in inner.store.unfinished()? {
             for OpenAsk { id, .. } in inner.store.open_asks(&member.id)? {
                 let gone = Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false };
@@ -451,6 +472,10 @@ impl Core {
                 &Body::Turn { status: TurnStatus::Failed, problem },
             )?;
             inner.store.set_busy(&member.id, false)?;
+        }
+        // Whoever was in the middle of an answer holds up what was waiting for it. The others go on.
+        for chat in inner.store.chats_with_a_line()? {
+            inner.advance(self, &chat, false)?;
         }
         let waiting: Vec<String> = {
             let everyone = inner.store.everyone()?.into_iter();
@@ -469,6 +494,10 @@ impl Core {
     pub fn state(&self) -> Result<State> {
         let voice = self.voice();
         self.lock().state(voice)
+    }
+
+    pub fn chat(&self, id: &str) -> Result<Chat> {
+        self.lock().chat(id)
     }
 
     /// Everything a page needs to begin or to catch up, and the channel with all that follows.
@@ -680,7 +709,7 @@ impl Core {
         let title = title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(crate::tools::title);
         let deleted = *deleted;
         let chat = {
-            let inner = self.lock();
+            let mut inner = self.lock();
             if let Some(Some(check)) = check {
                 let known = inner.chat(id)?;
                 if known.members.len() < 2 || !known.members.iter().any(|member| member.id == check.by) {
@@ -702,6 +731,9 @@ impl Core {
             }
             if let Some(deleted) = deleted {
                 inner.store.throw_away(id, deleted)?;
+                if deleted {
+                    inner.forget_line(id)?;
+                }
             }
             let chat = inner.chat(id)?;
             self.send(Push::Chat { chat: chat.clone() });
@@ -803,6 +835,7 @@ impl Core {
         for id in inner.store.trash(Some(&before))? {
             inner.erase(self, &id)?;
         }
+        self.sweep_line(&inner)?;
         self.forget_files(&inner);
         Ok(())
     }
@@ -830,28 +863,31 @@ impl Core {
         Ok(Found { hits, more })
     }
 
-    pub fn say(self: &Arc<Self>, chat: &str, text: &str, to: &[String]) -> Result<i64> {
+    pub fn say(self: &Arc<Self>, chat: &str, text: &str, to: &[String]) -> Result<Said> {
         self.say_with(chat, text, &[], to)
     }
 
-    /// `files`: what `keep_file` has given for them. With files a message needs no words.
-    pub fn say_with(self: &Arc<Self>, chat: &str, text: &str, files: &[String], to: &[String]) -> Result<i64> {
-        self.say_as(chat, text, files, to, How::Typed)
+    pub fn say_with(self: &Arc<Self>, chat: &str, text: &str, files: &[String], to: &[String]) -> Result<Said> {
+        let message = NewMessage { text: text.into(), files: files.into(), to: to.into(), ..NewMessage::default() };
+        self.say_as(chat, &message, How::Typed)
     }
 
-    /// One of the quick replies, as it stood there.
-    pub fn say_offered(self: &Arc<Self>, chat: &str, text: &str, to: &[String]) -> Result<i64> {
-        self.say_as(chat, text, &[], to, How::Offered)
+    /// From a page, once per key.
+    pub fn say_once(self: &Arc<Self>, chat: &str, message: &NewMessage) -> Result<Said> {
+        let act = || {
+            let said = self.say_as(chat, message, How::Typed)?;
+            if message.now
+                && let Said::Waits(name) = &said
+            {
+                self.say_now(name)?;
+            }
+            Ok(said)
+        };
+        Ok(serde_json::from_str(&self.once(&message.key, act)?)?)
     }
 
-    pub(crate) fn say_as(
-        self: &Arc<Self>,
-        chat: &str,
-        text: &str,
-        files: &[String],
-        to: &[String],
-        how: How,
-    ) -> Result<i64> {
+    pub(crate) fn say_as(self: &Arc<Self>, chat: &str, message: &NewMessage, how: How) -> Result<Said> {
+        let NewMessage { key, text, files, to, offered, .. } = message;
         let text = text.trim();
         if text.is_empty() && files.is_empty() {
             bail!(word!("Пустое сообщение", "The message is empty"));
@@ -859,7 +895,7 @@ impl Core {
         fits(text)?;
         // What was said in a terminal meanwhile stands before the message, and not behind it.
         self.catch_up(chat);
-        let seq = {
+        let said = {
             let inner = self.lock();
             let known = inner.chat(chat)?;
             if known.deleted_at.is_some() {
@@ -868,35 +904,45 @@ impl Core {
                     "The chat is in the trash. Restore it to go on"
                 ));
             }
-            let mut to: Vec<String> = to.to_vec();
-            to.dedup();
-            if to.is_empty() || !to.iter().all(|id| known.members.iter().any(|member| member.id == *id)) {
-                bail!(word!("Выбери, кому отвечать", "Choose who should answer"));
-            }
+            let to = inner.whom(chat, to)?;
+            // With files it is a message of its own.
+            let offered = *offered && files.is_empty();
             let files = self.give_files(files, chat)?;
             if NEW_CHAT.contains(&known.title.as_str()) {
                 let about = files.first().filter(|_| text.is_empty()).map_or(text, |file| &file.name);
                 inner.store.change_chat(chat, Some(&title_of(about)), None)?;
             }
-            let (repeated, offered) = (how == How::ByTheClock, how == How::Offered);
-            let said = Body::User { text: text.to_owned(), to, files, repeated, offered };
-            let event = inner.store.add_event(chat, None, &said)?;
-            let seq = event.seq;
-            // By the clock nobody has read anything.
-            if !repeated {
-                // Whoever writes has read.
-                inner.store.look(chat, seq)?;
-            }
-            self.send(Push::Event { event });
+            let repeat = if let How::ByTheClock(repeat) = how { Some(repeat) } else { None };
+            let has_to_wait = how != How::Beside && inner.has_to_wait(chat, &to, repeat.is_some())?;
+            let body = Body::User { text: text.to_owned(), to, files, repeated: repeat.is_some(), offered };
+            // By the clock nobody has read anything. Whoever writes has.
+            let has_read = repeat.is_none();
+            let said = if has_to_wait {
+                if has_read {
+                    // Up to here, and not what comes later.
+                    inner.store.look(chat, inner.store.last_of(chat)?)?;
+                }
+                Said::Waits(self.wait_in_line(&inner, chat, &body, key, repeat)?)
+            } else {
+                let event = inner.store.add_event(chat, None, &body)?;
+                let seq = event.seq;
+                if has_read {
+                    inner.store.look(chat, seq)?;
+                }
+                self.send(Push::Event { event });
+                Said::Seq(seq)
+            };
             self.send(Push::Chat { chat: inner.chat(chat)? });
-            seq
+            said
         };
-        to.iter().for_each(|id| self.order(id, Order::Wake));
-        Ok(seq)
+        if matches!(said, Said::Seq(_)) {
+            to.iter().for_each(|id| self.order(id, Order::Wake));
+        }
+        Ok(said)
     }
 
     /// Where there is nobody to choose from, like in a notice: to those the person has spoken to last.
-    pub fn say_again(self: &Arc<Self>, chat: &str, text: &str) -> Result<i64> {
+    pub fn say_again(self: &Arc<Self>, chat: &str, text: &str) -> Result<Said> {
         let to: Vec<String> = {
             let inner = self.lock();
             let members = inner.chat(chat)?.members;
@@ -946,7 +992,7 @@ impl Core {
         Ok(member)
     }
 
-    pub fn remove_member(&self, id: &str) -> Result<()> {
+    pub fn remove_member(self: &Arc<Self>, id: &str) -> Result<()> {
         let mut inner = self.lock();
         let row = inner.store.member(id)?.context(word!("Такого участника нет", "There is no such member"))?;
         if row.busy {
@@ -957,8 +1003,8 @@ impl Core {
         if let Some(task) = inner.tasks.remove(id) {
             let _ = task.send(Order::Leave);
         }
-        self.send(Push::Chat { chat: inner.chat(&row.chat)? });
-        Ok(())
+        drop(inner);
+        self.leave_line(&row.chat, id)
     }
 
     pub fn stop(self: &Arc<Self>, member: &str) -> Result<()> {
@@ -998,7 +1044,8 @@ impl Core {
         let words = note.clone().filter(|note| row.account.provider != Provider::Claude && !note.trim().is_empty());
         self.order(member, Order::Answer { id: ask.to_owned(), allow, note, answers });
         if let Some(words) = words {
-            self.say(&row.chat, &words, std::slice::from_ref(&row.id))?;
+            let beside = NewMessage { text: words, to: vec![row.id], ..NewMessage::default() };
+            self.say_as(&row.chat, &beside, How::Beside)?;
         }
         Ok(())
     }
@@ -1049,7 +1096,7 @@ impl Core {
         Ok(account)
     }
 
-    fn order(self: &Arc<Self>, member: &str, order: Order) {
+    pub(crate) fn order(self: &Arc<Self>, member: &str, order: Order) {
         let mut inner = self.lock();
         let task =
             inner.tasks.entry(member.to_owned()).or_insert_with(|| member::spawn(self.clone(), member.to_owned()));
@@ -1274,7 +1321,13 @@ impl Core {
         inner.emit(self, member, &body);
     }
 
-    pub(crate) fn begin(&self, id: &str, seq: i64, told: Option<&Option<String>>, state: MemberState) -> bool {
+    pub(crate) fn begin(
+        self: &Arc<Self>,
+        id: &str,
+        seq: i64,
+        told: Option<&Option<String>>,
+        state: MemberState,
+    ) -> bool {
         let mut inner = self.lock();
         if let Err(error) = inner.store.begin(id, seq, told) {
             eprintln!("a message was not taken: {error:#}");
@@ -1284,8 +1337,12 @@ impl Core {
         if let Some(now) = inner.live.get_mut(id) {
             now.suggestion = None;
         }
+        // After an answer that had broken off the line stood still for the others too.
+        let chat = inner.store.member(id).ok().flatten().map(|member| member.chat);
+        let woken = chat.map_or(Ok(Vec::new()), |chat| inner.advance(self, &chat, false)).unwrap_or_default();
         drop(inner);
         self.set_state(id, state);
+        woken.iter().for_each(|id| self.order(id, Order::Wake));
         true
     }
 
@@ -1340,8 +1397,11 @@ impl Core {
         inner.awake.set(id, false);
         if let Some(now) = inner.live.get_mut(id) {
             now.tool = None;
+            // The pages hear it in a moment (`set_state`), after what follows from it.
+            now.state = MemberState::Idle;
         }
         let member = inner.store.member(id).ok().flatten();
+        let chat = member.as_ref().map(|member| member.chat.clone());
         let follows = member.zip(said).and_then(|(member, said)| inner.what_follows(&member, said));
         let mut woken = Vec::new();
         if let Some(relay) = follows {
@@ -1350,6 +1410,10 @@ impl Core {
             if let Body::Relay { to, .. } = relay {
                 woken = to;
             }
+        }
+        match chat.map_or(Ok(Vec::new()), |chat| inner.advance(self, &chat, false)) {
+            Ok(others) => woken.extend(others),
+            Err(problem) => eprintln!("the line did not go on: {problem:#}"),
         }
         drop(inner);
         self.set_state(id, MemberState::Idle);
@@ -1478,7 +1542,7 @@ fn files_of(message: Body) -> Vec<Attachment> {
     if let Body::User { files, .. } = message { files } else { Vec::new() }
 }
 
-fn fits(text: &str) -> Result<()> {
+pub(crate) fn fits(text: &str) -> Result<()> {
     if text.chars().count() > LONGEST_MESSAGE {
         bail!(word!(
             "Сообщение слишком длинное. Положи текст в файл проекта и напиши, где он лежит",
@@ -1548,13 +1612,36 @@ impl Inner {
         })
     }
 
+    /// Also while it waits for an answer of the person.
+    pub(crate) fn is_at_work(&self, member: &str) -> bool {
+        self.live.get(member).is_some_and(|now| now.state != MemberState::Idle)
+    }
+
+    /// Those a message is for. Each once, and all of them in this chat.
+    pub(crate) fn whom(&self, chat: &str, to: &[String]) -> Result<Vec<String>> {
+        let members = self.store.members(chat)?;
+        let mut whom: Vec<String> = Vec::new();
+        for id in to {
+            if !members.iter().any(|member| member.id == *id) {
+                bail!(word!("Выбери, кому отвечать", "Choose who should answer"));
+            }
+            if !whom.contains(id) {
+                whom.push(id.clone());
+            }
+        }
+        if whom.is_empty() {
+            bail!(word!("Выбери, кому отвечать", "Choose who should answer"));
+        }
+        Ok(whom)
+    }
+
     pub(crate) fn live_states(&self) -> impl Iterator<Item = MemberState> {
         self.live.values().map(|now| now.state)
     }
 
     /// The message whose answer has broken off or was stopped, and whether there was anything of it. `None` when the last
     /// answer of this member came to its end.
-    fn broken_off(&self, member: &MemberRow) -> Result<Option<(ChatEvent, bool)>> {
+    pub(crate) fn broken_off(&self, member: &MemberRow) -> Result<Option<(ChatEvent, bool)>> {
         let Some(message) = self.store.last_given(member)? else { return Ok(None) };
         let (has_begun, end) = self.store.done_since(member, message.seq)?;
         Ok(matches!(end, Some(TurnStatus::Failed | TurnStatus::Stopped)).then_some((message, has_begun)))
@@ -1582,6 +1669,8 @@ impl Inner {
             unread: self.store.is_unread(id)?,
             // Whoever has left does not check any more.
             check: row.check.filter(|check| members.iter().any(|member| member.id == check.by)),
+            line: self.line_of(id)?,
+            held: self.held(id)?,
             stage: row.stage,
             folder: row.folder,
             place: row.place,

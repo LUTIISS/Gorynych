@@ -1,4 +1,4 @@
-import type { Attachment, ChatEvent } from "@/api/types";
+import type { Attachment, Chat, ChatEvent } from "@/api/types";
 
 /** A message on its way to the Mac. Lives only while the page is open. */
 export interface Outgoing {
@@ -9,6 +9,8 @@ export interface Outgoing {
   to: string[];
   /** A quick reply, as it stood there. */
   offered?: boolean;
+  /** Into the running work, instead of the line. */
+  now?: boolean;
   /** Beside the words. Missing until all of them are on the Mac. */
   files?: Attachment[];
   /** `waiting`: until then, or until the message before it has gone. */
@@ -43,6 +45,12 @@ export function undelivered(outbox: Outgoing[], events: ChatEvent[]): Outgoing[]
     arrived.add(message.key);
   }
   return outbox.filter(({ key }) => !arrived.has(key));
+}
+
+/** Without those that stand in the line of the Mac: there they have the name they were sent with. */
+export function notInLine(outbox: Outgoing[], { line = [] }: Pick<Chat, "line">): Outgoing[] {
+  const isThere = ({ key }: Outgoing) => line.some(({ id }) => id === key);
+  return outbox.some(isThere) ? outbox.filter((message) => !isThere(message)) : outbox;
 }
 
 function isCopy({ seq, chatId, body }: ChatEvent, message: Outgoing): boolean {

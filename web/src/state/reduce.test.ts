@@ -108,6 +108,35 @@ describe("a message on its way", () => {
   });
 });
 
+describe("a message that has to wait", () => {
+  const sent = { key: "k", chatId: "c1", text: "Привет", to: ["m1"], files: [], after: 0 };
+  const line = [{ id: "k", text: "Привет", to: ["m1"], at: "" }];
+  const chat = (rev: number, more: Partial<Chat> = {}): Chat => ({
+    id: "c1",
+    rev,
+    projectId: "p1",
+    title: "Чат",
+    createdAt: "",
+    updatedAt: "",
+    archived: false,
+    unread: false,
+    members: [],
+    ...more,
+  });
+
+  it("is on its way no longer once it stands in the line, in the same step", () => {
+    const data: Data = { ...opened, outbox: [{ ...sent, status: "sending" }] };
+    expect(run(data, { type: "chat", chat: chat(1) }).outbox).toHaveLength(1);
+    const after = run(data, { type: "chat", chat: chat(2, { line }) });
+    expect([after.outbox, after.chats[0]!.line]).toEqual([[], line]);
+  });
+
+  it("is not told as undelivered when only the answer was lost", () => {
+    const data: Data = { ...opened, outbox: [{ ...sent, status: "failed", problem: "Нет связи" }] };
+    expect(run(data, { type: "snapshot", state: { ...state, chats: [chat(3, { line })] }, live: [], lastSeq: 0 }).outbox).toEqual([]);
+  });
+});
+
 describe("merging pages of history", () => {
   const list = (...numbers: number[]) => numbers.map((seq) => event(seq));
   const merged = (a: ChatEvent[], b: ChatEvent[]) => mergeEvents(a, b).map(({ seq }) => seq);

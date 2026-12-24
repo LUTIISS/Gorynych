@@ -12,6 +12,7 @@ import { libraryScenes } from "./shots-library.ts";
 import { paperScenes } from "./shots-papers.ts";
 import { sessionScenes } from "./shots-sessions.ts";
 import { togetherScenes } from "./shots-together.ts";
+import { waitingScenes } from "./waiting-places.ts";
 
 // Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at, and with SHOTS_LANGUAGE=en
 // those in English into web/shots/en.
@@ -296,6 +297,7 @@ const scenes: Scene[] = [
   ...folderScenes,
   ...voiceScenes,
   ...togetherScenes,
+  ...waitingScenes,
   ...aboveScenes,
   ...fileScenes,
   ...paperScenes,

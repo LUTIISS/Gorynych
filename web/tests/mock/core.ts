@@ -37,6 +37,7 @@ import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { action, type Language, speak, spoken, translated, word } from "./language.ts";
+import { Line } from "./line.ts";
 import { Papers } from "./papers.ts";
 import { Refusal } from "./refusal.ts";
 import { Replies } from "./replies.ts";
@@ -74,6 +75,9 @@ type ChatChange = Partial<Pick<Chat, "title" | "archived">> & {
   check?: Chat["check"] | null;
   stage?: string | null;
 };
+
+/** Said, or waiting in the line under this name. */
+type Said = { seq: number } | { waits: string; chat: Chat };
 
 export interface Recorded {
   method: string;
@@ -154,6 +158,8 @@ export class MockCore {
   readonly books = new Books(this);
   /** What the person often says. Nothing until a test tells it. */
   readonly replies = new Replies(this);
+  /** What is said while somebody is at work. */
+  readonly line = new Line(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -354,6 +360,20 @@ export class MockCore {
     return outside;
   }
 
+  /** Whoever of them is free begins with what was said to it. */
+  wake(members: string[]) {
+    for (const id of members) if (this.member(id).state === "idle") this.nextTurn(id);
+  }
+
+  /** An answer that has broken off goes on. */
+  takeUp(id: string) {
+    this.chat(this.member(id).chatId).outcome = undefined;
+    this.setMember(id, { state: "working", suggestion: undefined });
+    this.onTurn(new Actor(this, id), "</go_on>");
+  }
+
+  actorOf = (memberId: string): Actor => new Actor(this, memberId);
+
   /** The member of a chat, to speak and act for it. */
   actor(chatId: string, place = 0): Actor {
     return new Actor(this, this.chat(chatId).members[place]!.id);
@@ -437,7 +457,7 @@ export class MockCore {
     return () => relay.to.forEach((id) => this.member(id).state === "idle" && this.nextTurn(id));
   }
 
-  private queue(event: ChatEvent, to: string[]) {
+  queue(event: ChatEvent, to: string[]) {
     for (const id of to) {
       const queue = this.queues.get(id) ?? [];
       queue.push(event);
@@ -468,7 +488,7 @@ export class MockCore {
     const repeat = this.state.repeats.find((other) => other.id === id)!;
     const free = repeat.to.filter((member) => this.member(member).state === "idle");
     repeat.next = nextTime(repeat.rule);
-    this.say(repeat.chatId, repeat.text, free, true);
+    this.say(repeat.chatId, repeat.text, free.length > 0 ? free : repeat.to, true);
     this.pushRepeats();
   }
 
@@ -477,7 +497,8 @@ export class MockCore {
     return this.say(chatId, text, to, undefined, files);
   }
 
-  private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[], offered?: true): number {
+  /** `key`: the name that the page has given it, and with it a place in the line. */
+  private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[], offered?: true, key?: string): Said {
     const chat = this.chat(chatId);
     if (chat.deletedAt) throw new Refusal(word("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
     if (to.length === 0 || !to.every((id) => chat.members.some((member) => member.id === id))) {
@@ -487,15 +508,14 @@ export class MockCore {
     const files = this.shelf.give(beside, chatId);
     if (chat.title === newChat()) chat.title = (text || files![0]!.name).split("\n")[0]!.slice(0, 60);
     chat.updatedAt = new Date().toISOString();
-    const event = this.store(chatId, { kind: "user", text, to, files, repeated, offered });
     if (!repeated) chat.unread = false;
+    if (this.line.hasToWait(chat, to, repeated === true)) return this.line.put(chat, { text: text.trim(), to, files, repeated }, key);
+    const event = this.store(chatId, { kind: "user", text, to, files, repeated, offered });
     this.queue(event, to);
     this.pushChat(chatId);
     // Each member works on its own, so the answer to this request is made before anybody has begun.
-    setImmediate(() => {
-      for (const id of to) if (this.member(id).state === "idle") this.nextTurn(id);
-    });
-    return event.seq;
+    setImmediate(() => this.wake(to));
+    return { seq: event.seq };
   }
 
   private erase(id: string) {
@@ -687,8 +707,8 @@ export class MockCore {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }
-    const replies = this.replies.answer(`${method} ${place}`, body);
-    if (replies !== undefined) return replies;
+    const beside = this.replies.answer(`${method} ${place}`, body) ?? this.line.answer(`${method} ${place}`, id, body);
+    if (beside !== undefined) return beside;
     switch (`${method} ${place}`) {
       case "GET state":
         return { ...this.state, logins: this.logins };
@@ -723,6 +743,7 @@ export class MockCore {
         if (deleted !== undefined) chat.deletedAt = deleted ? new Date().toISOString() : undefined;
         this.pushChat(id);
         if (deleted) {
+          chat.line = undefined;
           for (const { id: member } of chat.members) this.queues.delete(member);
           const busy = chat.members.filter(({ state }) => state !== "idle");
           // Ending takes a moment, and the answer to this request does not wait for it.
@@ -759,7 +780,10 @@ export class MockCore {
       case "GET search":
         return this.find(url.searchParams.get("q") ?? "");
       case "POST chats/:id/messages":
-        return this.once(body.key, () => ({ seq: this.say(id, body.text, body.to, undefined, body.files, body.offered) }));
+        return this.once(body.key, () => {
+          const said = this.say(id, body.text, body.to, undefined, body.files, body.offered, body.key);
+          return body.now && "waits" in said ? { ...said, chat: this.line.sayNow(said.waits) } : said;
+        });
       case "POST chats/:id/members": {
         const member = this.newMember(id, body);
         this.chat(id).members.push(member);
@@ -789,6 +813,7 @@ export class MockCore {
         chat.members = chat.members.filter((member) => member.id !== id);
         chat.former = [...(chat.former ?? []), { id, provider, accountName }];
         if (chat.check?.by === id) chat.check = undefined;
+        this.line.leave(chat, id);
         this.pushChat(chatId);
         return {};
       }
@@ -797,13 +822,10 @@ export class MockCore {
         new Actor(this, id).finish("stopped");
         return {};
       case "POST members/:id/again": {
-        const { state, chatId } = this.member(id);
-        if (state !== "idle") throw new Refusal(word("Уже отвечает", "It is answering already"));
+        if (this.member(id).state !== "idle") throw new Refusal(word("Уже отвечает", "It is answering already"));
         const last = this.events.findLast(({ memberId, body }) => memberId === id && body.kind === "turn")?.body;
         if (last?.kind !== "turn" || last.status === "done") throw new Refusal(word("Здесь нечего продолжать", "There is nothing to continue here"));
-        this.chat(chatId).outcome = undefined;
-        this.setMember(id, { state: "working", suggestion: undefined });
-        this.onTurn(new Actor(this, id), "</go_on>");
+        this.takeUp(id);
         return {};
       }
       case "POST asks/:id": {
@@ -1076,6 +1098,12 @@ export class Actor {
     this.core.store(this.chatId, { kind: "answer", text }, this.id);
   }
 
+  /** At a pause of its answer it reads what was said into it. */
+  reads() {
+    this.endBlock();
+    this.core.line.read(this.core.chat(this.chatId), this.id);
+  }
+
   /** The whole answer at once. */
   say(text: string) {
     this.write(text);
@@ -1131,9 +1159,13 @@ export class Actor {
     this.core.live.delete(this.id);
     // Before anybody hears that this one is free, so that the chat is never quiet for a moment.
     const goOn = this.core.giveOn(this.id);
-    this.core.setMember(this.id, { state: "idle", later: undefined });
+    Object.assign(this.core.member(this.id), { state: "idle" });
+    this.core.line.giveBack(this.core.chat(this.chatId));
+    const woken = this.core.line.advance(this.chatId);
+    this.core.setMember(this.id, { later: undefined });
     this.core.nextTurn(this.id);
     goOn();
+    this.core.wake(woken);
   }
 
   /** What the person could say next, in the words of the program. */

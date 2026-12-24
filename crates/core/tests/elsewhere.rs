@@ -8,6 +8,7 @@ mod terminal;
 use std::path::{Path, PathBuf};
 
 use common::{Desk, member};
+use gorynych_core::core::Said;
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
 use gorynych_core::sessions::Session;
@@ -78,7 +79,7 @@ async fn opened(desk: &Desk, id: &str) -> Chat {
 /// As a page does it: what was said elsewhere stands before the message.
 async fn say(desk: &mut Desk, chat: &Chat, words: &str) -> String {
     desk.core.bring_up_to_date(&chat.id).await;
-    let seq = desk.say(chat, words);
+    let seq = desk.say_at_once(chat, words);
     // What comes from the terminal has ends as well.
     desk.until("the end of the answer", |push| match push {
         Push::Event { event } if event.seq > seq && matches!(event.body, Body::Turn { .. }) => Some(()),
@@ -338,7 +339,8 @@ async fn whoever_writes_while_the_terminal_is_being_asked_waits_for_its_words() 
         core.bring_up_to_date(&chat.id).await;
         core.say(&chat.id, "Дальше здесь", &[chat.members[0].id.clone()]).unwrap()
     };
-    let ((), seq) = tokio::join!(opens, writes);
+    let ((), said) = tokio::join!(opens, writes);
+    let Said::Seq(seq) = said else { panic!("somebody is still at work") };
     desk.until("the end of the answer", |push| match push {
         Push::Event { event } if event.seq > seq && matches!(event.body, Body::Turn { .. }) => Some(()),
         _ => None,

@@ -278,7 +278,7 @@ function Form() {
                 slash.follow(words, cursor);
               }}
               onKey={(event) => slash.field.onKey(event) || first.onKey(event)}
-              onSubmit={start}
+              onSubmit={() => void start()}
               onShiftTab={backTab ? goRound : undefined}
               aria-describedby={(backTab && goRound) || first.isShown ? hint : undefined}
               className={cn("px-3.5 pt-3 pb-2 md:px-4", draft.words === "" && ROOM_FOR_SLASH)}

@@ -16,7 +16,7 @@ import type {
   Update,
   Voice,
 } from "@/api/types";
-import { type Outgoing, undelivered } from "./outbox";
+import { notInLine, type Outgoing, undelivered } from "./outbox";
 
 /** The events of one chat the page holds: always an unbroken run that ends with the newest one. */
 export interface History {
@@ -116,7 +116,7 @@ export function applyPush(data: Data, push: Push): Applied {
     case "live_tool":
       return whole(applyLiveTool(data, push));
     case "chat":
-      return whole({ ...data, chats: upsert(data.chats, push.chat) });
+      return whole(withChat(data, push.chat));
     case "chat_gone":
       return whole(withoutChat(data, push.id));
     case "roles":
@@ -175,6 +175,7 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     ready: true,
     live: Object.fromEntries(push.live.map((live) => [live.memberId, live])),
     history: replaced ? {} : data.history,
+    outbox: push.state.chats.reduce(notInLine, data.outbox),
     // On a reconnect the events between the cursor and `lastSeq` are still on their way.
     // Moving the cursor here would lose them if the connection broke again before they came.
     cursor: data.cursor === null || replaced ? push.lastSeq : data.cursor,
@@ -267,6 +268,13 @@ export function upsert<T extends { id: string; rev: number }>(list: T[], item: T
   if (index === -1) return [...list, item];
   return list[index]!.rev >= item.rev ? list : list.with(index, item);
 }
+
+/** A message that has come into its line stands there and is on its way no longer: in one step, or it would be seen twice. */
+export const withChat = (data: Data, chat: Chat): Data => ({
+  ...data,
+  chats: upsert(data.chats, chat),
+  outbox: notInLine(data.outbox, chat),
+});
 
 /** An account has one sign-in at a time: a new try replaces the old one. */
 export function withLogin(logins: Login[], login: Login): Login[] {

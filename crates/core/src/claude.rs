@@ -27,6 +27,12 @@ pub struct Claude {
     requests: u32,
     /// How many times it was asked to take another mode and has not answered yet.
     changing: u32,
+    /// Whether it tells when it reads a message. Known with its first answer.
+    tells: Option<bool>,
+    /// What was said into its answer: the name it has there, and ours. Not read yet.
+    given: Vec<(String, String)>,
+    /// The same, until it is known what this version can do.
+    early: Vec<(String, Message)>,
 }
 
 struct Ask {
@@ -45,6 +51,42 @@ impl Claude {
             stopping: false,
             requests: 0,
             changing: 0,
+            tells: None,
+            given: Vec::new(),
+            early: Vec::new(),
+        }
+    }
+
+    fn user(&self, uuid: &str, Message { text, pictures }: Message) -> Value {
+        let source = |Picture { media, data, .. }| json!({ "type": "base64", "media_type": media, "data": data });
+        let mut content: Vec<Value> =
+            pictures.into_iter().map(|picture| json!({ "type": "image", "source": source(picture) })).collect();
+        // The last: only there a slash calls a command.
+        content.push(json!({ "type": "text", "text": text }));
+        json!({ "type": "user", "uuid": uuid, "message": { "role": "user", "content": content } })
+    }
+
+    fn request(&mut self, name: &str, request: Value, io: &mut Io) {
+        self.requests += 1;
+        let id = format!("{name}{}", self.requests);
+        io.write.push(json!({ "type": "control_request", "request_id": id, "request": request }));
+    }
+
+    /// How a message fares that was said into an answer. Recorded with 2.1.332.
+    fn told(&mut self, message: &Value, io: &mut Io) {
+        let Some(place) = self.given.iter().position(|(uuid, _)| message["command_uuid"] == uuid.as_str()) else {
+            return;
+        };
+        match message["state"].as_str() {
+            Some("started") => {
+                self.end_text(io);
+                io.out.push(Out::Taken(self.given.remove(place).1));
+            }
+            Some("cancelled" | "discarded" | "refused") => {
+                let refused = message["state"] == "refused";
+                io.out.push(Out::NotTaken { name: self.given.remove(place).1, refused });
+            }
+            _ => {}
         }
     }
 
@@ -212,7 +254,13 @@ impl Protocol for Claude {
                 if let Some(session) = message["session_id"].as_str() {
                     io.out.push(Out::Session(session.to_owned()));
                 }
+                let mut can = message["capabilities"].as_array().into_iter().flatten();
+                self.tells = Some(can.any(|one| one == "msg_lifecycle_v1"));
+                for (name, message) in std::mem::take(&mut self.early) {
+                    self.add(name, message, io);
+                }
             }
+            Some("command_lifecycle") => self.told(message, io),
             Some("system") if message["subtype"] == "compact_boundary" => {
                 let by_hand = message["compact_metadata"]["trigger"] == "manual";
                 let words = if by_hand {
@@ -284,37 +332,39 @@ impl Protocol for Claude {
         }
     }
 
-    fn say(&mut self, Message { text, pictures }: Message, io: &mut Io) {
-        let source = |Picture { media, data, .. }| json!({ "type": "base64", "media_type": media, "data": data });
-        let mut content: Vec<Value> =
-            pictures.into_iter().map(|picture| json!({ "type": "image", "source": source(picture) })).collect();
-        // The last: only there a slash calls a command.
-        content.push(json!({ "type": "text", "text": text }));
-        io.write.push(json!({
-            "type": "user",
-            "uuid": Uuid::new_v4().to_string(),
-            "message": { "role": "user", "content": content }
-        }));
+    fn say(&mut self, message: Message, io: &mut Io) {
+        io.write.push(self.user(&Uuid::new_v4().to_string(), message));
+    }
+
+    /// It reads what comes in the middle at the next pause of its answer. What comes too late for that begins another one.
+    fn add(&mut self, name: String, message: Message, io: &mut Io) {
+        match self.tells {
+            None => self.early.push((name, message)),
+            // It would read it too, but nobody would know when.
+            Some(false) => io.out.push(Out::NotTaken { name, refused: true }),
+            Some(true) => {
+                let uuid = Uuid::new_v4().to_string();
+                io.write.push(self.user(&uuid, message));
+                self.given.push((uuid, name));
+            }
+        }
     }
 
     fn mode(&mut self, mode: Mode, io: &mut Io) {
         self.changing += 1;
-        self.requests += 1;
-        io.write.push(json!({
-            "type": "control_request",
-            "request_id": format!("{MODE}{}", self.requests),
-            "request": { "subtype": "set_permission_mode", "mode": name_of(mode) }
-        }));
+        self.request(MODE, json!({ "subtype": "set_permission_mode", "mode": name_of(mode) }), io);
     }
 
     fn stop(&mut self, io: &mut Io) {
         self.stopping = true;
-        self.requests += 1;
-        io.write.push(json!({
-            "type": "control_request",
-            "request_id": format!("stop-{}", self.requests),
-            "request": { "subtype": "interrupt" }
-        }));
+        for (name, _) in std::mem::take(&mut self.early) {
+            io.out.push(Out::NotTaken { name, refused: false });
+        }
+        // Otherwise it would begin with them after the stop.
+        for (uuid, _) in self.given.clone() {
+            self.request("back-", json!({ "subtype": "cancel_async_message", "message_uuid": uuid }), io);
+        }
+        self.request("stop-", json!({ "subtype": "interrupt" }), io);
     }
 
     fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io) {
@@ -480,6 +530,61 @@ mod tests {
         let stop = json!({"type":"stream_event","event":{"type":"content_block_stop"},"parent_tool_use_id":null});
         let io = read(&mut claude(), &[start, piece("Привет, "), piece("мир"), whole, stop]);
         assert_eq!(io.out, [Out::Text("Привет, ".into()), Out::Text("мир".into()), Out::TextEnd]);
+    }
+
+    // The shapes of the next three were recorded with Claude Code 2.1.332 on 2026-12-24.
+    fn begins(can: &[&str]) -> Value {
+        json!({"type":"system","subtype":"init","session_id":"s","capabilities":can})
+    }
+
+    fn told(message: &Value, state: &str) -> Value {
+        json!({"type":"command_lifecycle","command_uuid":message["uuid"],"state":state,"uuid":"x","session_id":"s"})
+    }
+
+    /// It has said the first message, and a second one has come in the middle.
+    fn given() -> (Claude, Io) {
+        let (mut claude, mut io) = (claude(), Io::default());
+        claude.say("раз".to_owned().into(), &mut io);
+        claude.add("two".into(), "два".to_owned().into(), &mut io);
+        assert_eq!(io.write.len(), 1, "nobody knows yet what this version can do");
+        claude.read(&begins(&["interrupt_receipt_v1", "msg_lifecycle_v1"]), &mut io);
+        assert_eq!(io.write[1]["message"]["content"][0]["text"], "два");
+        io.out.clear();
+        (claude, io)
+    }
+
+    #[test]
+    fn what_is_said_into_an_answer_is_told_in_the_moment_in_which_it_is_read() {
+        let (mut claude, mut io) = given();
+        let [first, second] = [0, 1].map(|place| io.write[place].clone());
+        claude.read(&told(&first, "started"), &mut io);
+        claude.read(&told(&second, "queued"), &mut io);
+        assert_eq!(io.out, []);
+        for state in ["started", "completed"] {
+            claude.read(&told(&second, state), &mut io);
+        }
+        assert_eq!(io.out, [Out::Taken("two".into())]);
+    }
+
+    #[test]
+    fn a_stop_takes_back_what_was_not_read() {
+        let (mut claude, mut io) = given();
+        let second = io.write[1].clone();
+        claude.stop(&mut io);
+        let asked: Vec<&str> = io.write[2..].iter().filter_map(|sent| sent["request"]["subtype"].as_str()).collect();
+        assert_eq!(asked, ["cancel_async_message", "interrupt"]);
+        assert_eq!(io.write[2]["request"]["message_uuid"], second["uuid"]);
+        claude.read(&told(&second, "cancelled"), &mut io);
+        assert_eq!(io.out, [Out::NotTaken { name: "two".into(), refused: false }]);
+    }
+
+    #[test]
+    fn a_version_that_does_not_tell_when_it_reads_is_given_nothing_in_the_middle() {
+        let mut claude = claude();
+        let mut io = read(&mut claude, &[begins(&[])]);
+        claude.add("two".into(), "два".to_owned().into(), &mut io);
+        assert!(io.write.is_empty());
+        assert_eq!(io.out[1], Out::NotTaken { name: "two".into(), refused: true });
     }
 
     #[test]

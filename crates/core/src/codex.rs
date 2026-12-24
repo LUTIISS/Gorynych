@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::agent::{Io, Launch, Message, Out, Protocol};
+use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -35,6 +35,12 @@ pub struct Codex {
     patches: HashMap<String, (Vec<String>, String)>,
     /// Commands that run, and their folders. An ask for a way to a host names only the command it is for.
     commands: HashMap<String, (String, Option<PathBuf>)>,
+    /// What was said into its answer, by the request.
+    steers: HashMap<u64, String>,
+    /// It has accepted these and has not read them yet.
+    given: Vec<String>,
+    /// Said before the answer had begun.
+    early: Vec<(String, Message)>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,8 +49,12 @@ enum Request {
     Usual,
     Open,
     Turn,
+    Steer,
     Other,
 }
+
+/// Its answer to words that have come a moment after the end. Recorded with 0.178.0.
+const TOO_LATE: &str = "no active turn to steer";
 
 const TOOL_OF_A_SERVER: &str = "mcpServer/elicitation/request";
 /// Every message from here carries a name that begins like this, and Codex keeps it: so what was said in a terminal can be told
@@ -103,6 +113,30 @@ impl Codex {
             stopping: false,
             patches: HashMap::new(),
             commands: HashMap::new(),
+            steers: HashMap::new(),
+            given: Vec::new(),
+            early: Vec::new(),
+        }
+    }
+
+    fn input(Message { text, pictures }: Message) -> Vec<Value> {
+        let picture = |picture: &Picture| json!({ "type": "localImage", "path": picture.path });
+        let text = json!({ "type": "text", "text": text });
+        pictures.iter().map(picture).chain([text]).collect()
+    }
+
+    fn began(&mut self, turn: Option<&str>, io: &mut Io) {
+        self.turn = turn.map(str::to_owned);
+        for (name, message) in std::mem::take(&mut self.early) {
+            self.add(name, message, io);
+        }
+    }
+
+    /// The answer is over. While something is given to it Codex goes on, so what is still there was not read.
+    fn give_back(&mut self, io: &mut Io) {
+        let early = std::mem::take(&mut self.early).into_iter().map(|(name, _)| name);
+        for name in std::mem::take(&mut self.given).into_iter().chain(early) {
+            io.out.push(Out::NotTaken { name, refused: false });
         }
     }
 
@@ -113,9 +147,18 @@ impl Codex {
     }
 
     fn answered(&mut self, message: &Value, io: &mut Io) {
-        let Some(what) = message["id"].as_u64().and_then(|id| self.waiting.remove(&id)) else { return };
+        let Some((id, what)) = message["id"].as_u64().and_then(|id| Some((id, self.waiting.remove(&id)?))) else {
+            return;
+        };
         let error = message["error"]["message"].as_str();
         match (what, error) {
+            (Request::Steer, error) => {
+                let Some(name) = self.steers.remove(&id) else { return };
+                match error {
+                    None => self.given.push(name),
+                    Some(said) => io.out.push(Out::NotTaken { name, refused: !said.contains(TOO_LATE) }),
+                }
+            }
             (Request::Hello, None) => {
                 io.write.push(json!({ "jsonrpc": "2.0", "method": "initialized" }));
                 if self.resuming && self.as_configured {
@@ -154,7 +197,8 @@ impl Codex {
                 self.open(io);
             }
             (Request::Turn, None) => {
-                self.turn = message["result"]["turn"]["id"].as_str().map(str::to_owned);
+                let turn = message["result"]["turn"]["id"].as_str().map(str::to_owned);
+                self.began(turn.as_deref(), io);
                 if self.stopping {
                     self.stop(io);
                 }
@@ -212,6 +256,17 @@ impl Codex {
                     }
                 }
                 return;
+            }
+            // It says this in the moment in which it reads a message, for our words with the name that we have given them.
+            Some("userMessage") => {
+                let name = item["clientId"].as_str().and_then(|name| name.strip_prefix(OURS)).map(str::to_owned);
+                let Some(name) = name else { return };
+                let was_asked = self.steers.values().any(|other| *other == name);
+                if self.given.contains(&name) || was_asked {
+                    self.given.retain(|other| *other != name);
+                    self.steers.retain(|_, other| *other != name);
+                    io.out.push(Out::Taken(name));
+                }
             }
             Some("commandExecution") => {
                 if done {
@@ -340,7 +395,7 @@ impl Codex {
             return;
         }
         match method {
-            "turn/started" => self.turn = params["turn"]["id"].as_str().map(str::to_owned),
+            "turn/started" => self.began(params["turn"]["id"].as_str(), io),
             "item/agentMessage/delta" => {
                 let piece = params["delta"].as_str().unwrap_or_default();
                 let id = params["itemId"].as_str().unwrap_or_default().to_owned();
@@ -373,6 +428,7 @@ impl Codex {
             )),
             "turn/completed" => {
                 self.turn = None;
+                self.give_back(io);
                 for id in self.asks.drain().map(|(id, _)| id) {
                     io.out.push(Out::AskGone(id));
                 }
@@ -417,17 +473,25 @@ impl Protocol for Codex {
             self.held.push(message);
             return;
         };
-        let Message { text, pictures } = message;
-        if text.trim() == "/compact" {
+        if message.text.trim() == "/compact" {
             // As a message it would only be a word. The answer is a turn like any other.
             return self.call("thread/compact/start", json!({ "threadId": thread }), Request::Turn, io);
         }
-        let mut input: Vec<Value> =
-            pictures.iter().map(|picture| json!({ "type": "localImage", "path": picture.path })).collect();
-        input.push(json!({ "type": "text", "text": text }));
         let name = format!("{OURS}{}", Uuid::new_v4());
-        let params = json!({ "threadId": thread, "clientUserMessageId": name, "input": input });
+        let params = json!({ "threadId": thread, "clientUserMessageId": name, "input": Self::input(message) });
         self.call("turn/start", params, Request::Turn, io);
+    }
+
+    /// Under a name that says that it is ours, as with any other message.
+    fn add(&mut self, name: String, message: Message, io: &mut Io) {
+        let (Some(thread), Some(turn)) = (&self.thread, &self.turn) else {
+            return self.early.push((name, message));
+        };
+        let params = json!({
+            "threadId": thread, "expectedTurnId": turn, "clientUserMessageId": format!("{OURS}{name}"), "input": Self::input(message)
+        });
+        self.call("turn/steer", params, Request::Steer, io);
+        self.steers.insert(self.next, name);
     }
 
     fn stop(&mut self, io: &mut Io) {
@@ -646,6 +710,61 @@ mod tests {
     fn a_recorded_stop_is_not_a_failure() {
         let (out, _) = play("interrupt", Mode::Program, |_, _, _| {});
         assert_eq!(out.last(), Some(&Out::Turn(TurnStatus::Stopped, None)));
+    }
+
+    // The shapes of the next two were recorded with Codex 0.178.0 on 2026-12-24.
+    fn given(answer: Value) -> (Codex, Io) {
+        let (mut codex, mut io) = (Codex::new(&launch(None, Mode::Program)), Io::default());
+        codex.hello(&launch(None, Mode::Program), &mut io);
+        codex.read(&json!({"id":1,"result":{}}), &mut io);
+        codex.read(&json!({"id":2,"result":{"thread":{"id":"t"}}}), &mut io);
+        codex.say("раз".to_owned().into(), &mut io);
+        codex.add("two".into(), "два".to_owned().into(), &mut io);
+        assert!(!io.write.iter().any(|sent| sent["method"] == "turn/steer"), "the answer has not begun");
+        codex.read(&json!({"id":3,"result":{"turn":{"id":"turn-1"}}}), &mut io);
+        let sent = io.write.last().unwrap();
+        assert_eq!(
+            (&sent["method"], &sent["params"]),
+            (
+                &json!("turn/steer"),
+                &json!({"threadId":"t","expectedTurnId":"turn-1","clientUserMessageId":"gorynych-two","input":[{"type":"text","text":"два"}]})
+            )
+        );
+        let mut answer = answer;
+        answer["id"] = sent["id"].clone();
+        codex.read(&answer, &mut io);
+        io.out.clear();
+        (codex, io)
+    }
+
+    fn own_words(name: Value) -> Value {
+        json!({"method":"item/started","params":{"threadId":"t","item":{"type":"userMessage","id":"u","clientId":name,"content":[]}}})
+    }
+
+    #[test]
+    fn what_is_said_into_an_answer_is_told_with_its_name_when_it_is_read() {
+        let (mut codex, mut io) = given(json!({"result":{"turnId":"turn-1"}}));
+        codex.read(&own_words(Value::Null), &mut io);
+        assert_eq!(io.out, [], "that is the message of the answer itself");
+        codex.read(&own_words(json!("gorynych-two")), &mut io);
+        codex.read(&json!({"method":"turn/completed","params":{"turn":{"status":"completed"}}}), &mut io);
+        assert_eq!(io.out, [Out::Taken("two".into()), Out::Turn(TurnStatus::Done, None)]);
+    }
+
+    #[test]
+    fn what_was_not_read_comes_back_and_a_no_is_told_from_a_moment_too_late() {
+        let (mut codex, mut io) = given(json!({"result":{"turnId":"turn-1"}}));
+        codex.stop(&mut io);
+        codex.read(&json!({"method":"turn/completed","params":{"turn":{"status":"interrupted"}}}), &mut io);
+        let back = |refused| Out::NotTaken { name: "two".into(), refused };
+        assert_eq!(io.out, [back(false), Out::Turn(TurnStatus::Stopped, None)]);
+        for (said, refused) in [("no active turn to steer", false), ("cannot steer a review turn", true)] {
+            let (mut codex, _) = given(json!({}));
+            let mut io = Io::default();
+            codex.add("two".into(), "два".to_owned().into(), &mut io);
+            codex.read(&json!({"id":io.write[0]["id"],"error":{"code":-32600,"message":said}}), &mut io);
+            assert_eq!(io.out, [back(refused)], "{said}");
+        }
     }
 
     #[test]

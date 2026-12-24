@@ -135,10 +135,42 @@ interface NewMessage {
   to: string[];
   /** A quick reply, as it stood there. */
   offered?: boolean;
+  /** Not into the line, but into the running work. */
+  now?: boolean;
 }
 
+/** It is said, or it stands in the line of the chat, under the key it was sent with. */
+export type Said = { seq: number; waits?: undefined } | { waits: string; chat: Chat };
+
 export const say = (chatId: string, message: NewMessage) =>
-  request<{ seq: number }>("POST", `/api/chats/${id(chatId)}/messages`, { body: message });
+  request<Said>("POST", `/api/chats/${id(chatId)}/messages`, { body: message });
+
+export interface LineChange {
+  text?: string;
+  /** Whom it is for from now on. */
+  to?: string[];
+  /** It stands before this one from now on, and at the end when that is empty. */
+  before?: string;
+  /** The person is writing. Said again every half a minute for as long as that is so. */
+  editing?: boolean;
+  /** Takes back that it was taken away. */
+  back?: true;
+}
+export const changeWaiting = (waitingId: string, change: LineChange) =>
+  request<Chat>("PATCH", `/api/line/${id(waitingId)}`, { body: change });
+
+/** It is not said. For a day it can be brought back. */
+export const dropWaiting = (waitingId: string) => request<Chat>("DELETE", `/api/line/${id(waitingId)}`);
+
+/** Into the running work, without stopping anybody. Whoever is free begins with it. */
+export const sayNow = (waitingId: string) => request<Chat>("POST", `/api/line/${id(waitingId)}/now`);
+
+/** The work is stopped, and this one is what follows. */
+export const beginWith = (waitingId: string) => request<Chat>("POST", `/api/line/${id(waitingId)}/first`);
+
+/** After a stop or a mistake. With `then` as soon as the limit is back, and once more takes that back. */
+export const goOnWithLine = (chatId: string, then?: true) =>
+  request<Chat>("POST", `/api/chats/${id(chatId)}/line`, { body: { then } });
 
 /** What the person often says at this point of a chat, up to three, the best first. */
 export const readReplies = (chatId: string) => request<Reply[]>("GET", `/api/chats/${id(chatId)}/replies`);

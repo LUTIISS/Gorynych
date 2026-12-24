@@ -4,6 +4,7 @@ import { arrived, attach, carry, chosen, paper, paste, picture, picturesIn, said
 import { onItsSide, sizeOf } from "./pictures.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { choose, lanes, messageBox, messages, send, sendButton } from "./steps.ts";
+import { card, row } from "./waiting-steps.ts";
 
 const firstWords = (page: Page) => page.getByRole("textbox", { name: "С чего начать" });
 const start = (page: Page) => page.getByRole("button", { name: "Начать чат" });
@@ -140,11 +141,13 @@ test("a message waits for its files and goes by itself, and nothing written afte
   await expect(messageBox(page)).toHaveValue("");
   await expect(page.getByRole("group", { name: "Что сказать дальше" })).toHaveCount(0);
   await send(page, "И поправь отступ");
-  await expect(messages(page).last()).toContainText("Уйдёт следом за прошлым.");
+  await expect(row(page, "И поправь отступ")).toBeVisible();
+  await expect(card(page)).toContainText("Уйдёт следом за прошлым.");
   expect(core.sent("/messages")).toHaveLength(0);
 
   release();
   await expect(messages(page).filter({ hasText: "Уйдёт" })).toHaveCount(0);
+  await expect(card(page)).toContainText("Уйдёт, когда Claude или Codex закончит");
   await expect(first.getByRole("button", { name: "макет.png" })).toBeVisible();
   expect(core.sent("/messages").map(({ body }) => [body.text, body.files?.length])).toEqual([
     ["Вот макет", 1],

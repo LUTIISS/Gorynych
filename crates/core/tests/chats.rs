@@ -223,8 +223,8 @@ async fn messages_wait_their_turn_and_keep_their_order() {
     desk.say(&chat, "медленно 10");
     desk.say(&chat, "раз");
     desk.say(&chat, "два");
-    let queued = desk.core.state().unwrap().chats[0].members[0].queued;
-    assert!((2..=3).contains(&queued), "{queued}");
+    let line = &desk.core.state().unwrap().chats[0].line;
+    assert_eq!(line.iter().map(|one| one.text.as_str()).collect::<Vec<_>>(), ["раз", "два"]);
     for _ in 0..3 {
         desk.turns(&[&id]).await;
     }

@@ -110,6 +110,37 @@ export interface Reply {
   concept?: "yes" | "continue" | "left" | "check" | "test" | "show";
 }
 
+/** A message that waits until somebody it is for is free. Until then it can be changed. */
+export interface Waiting {
+  id: string;
+  text: string;
+  to: string[];
+  files?: Attachment[];
+  /** By the clock, not by the person. */
+  repeated?: boolean;
+  at: string;
+  /** Somebody is changing it right now, maybe on another device, and nothing goes past it meanwhile. */
+  editing?: boolean;
+  /** The work was stopped for it, and it goes as soon as that has ended. */
+  first?: boolean;
+  /**
+   * It was to go into the running work. "given": the program has it, reads it at the next pause of its answer, and then it
+   * stands in the chat. "refused": the program takes nothing in the middle, and it stays before all others.
+   */
+  now?: "given" | "refused";
+}
+
+/** Why the line stands still although nobody is at work. */
+export interface Held {
+  by: "stopped" | "failed";
+  /** Whose last answer has ended so. */
+  members: string[];
+  /** When the limit comes back that has run out. */
+  until?: string;
+  /** The person has said that the line goes on by itself then. */
+  goesOn?: boolean;
+}
+
 export interface Chat {
   id: string;
   /** Grows with every change. Of two copies the one with the greater number is the newer. */
@@ -121,6 +152,9 @@ export interface Chat {
   archived: boolean;
   /** In the trash since this moment. It is erased for good 30 days later. */
   deletedAt?: string;
+  /** What was said while somebody was at work and is still to be said, in its order. */
+  line?: Waiting[];
+  held?: Held;
   members: Member[];
   /** Those who have left. What they said stays, and needs a name. */
   former?: Former[];
@@ -308,6 +342,8 @@ export type EventBody =
       /** The mode said yes, not the person. */
       auto?: boolean;
     }
+  /** This member has read a message in the middle of its answer. What it says from here on is about that one as well. */
+  | { kind: "read"; of: number }
   | { kind: "turn"; status: TurnStatus; problem?: string }
   | { kind: "note"; text: string };
 

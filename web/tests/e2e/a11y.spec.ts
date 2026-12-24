@@ -12,6 +12,7 @@ import { libraryPlaces } from "./library-places.ts";
 import { messagePlaces } from "./message-places.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
+import { waitingPlaces } from "./waiting-places.ts";
 import { lanes, messageBox, send } from "./steps.ts";
 import { chooser, finishButton, microphone, pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
@@ -228,6 +229,7 @@ const places = (): Place[] => [
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "a chat that is not there", path: "/chat/nowhere" },
   ...togetherPlaces(),
+  ...waitingPlaces(),
   ...filePlaces(),
   ...sessionPlaces(),
   ...libraryPlaces(),

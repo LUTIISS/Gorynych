@@ -200,6 +200,11 @@ pub struct Chat {
     pub outcome: Option<TurnStatus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
+    /// What was said while somebody was at work and is still to be said, in its order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub line: Vec<Waiting>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
     /// Where the person has put it on the board, in words of the page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
@@ -211,6 +216,62 @@ pub struct Chat {
     pub place: Option<String>,
     /// Grows with every change, so that a page can tell which of two is newer.
     pub rev: u64,
+}
+
+/// A message that waits until somebody it is for is free. Until then it can be changed.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Waiting {
+    pub id: String,
+    pub text: String,
+    pub to: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Attachment>,
+    /// By the clock, not by the person.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub repeated: bool,
+    pub at: String,
+    /// Somebody is changing it right now, and nothing goes past it meanwhile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub editing: bool,
+    /// The work was stopped for it, and it goes as soon as that has ended.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub first: bool,
+    /// It was to go into the running work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub now: Option<IntoWork>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntoWork {
+    /// The program has it, and reads it at the next pause of its answer. Then it stands in the chat.
+    Given,
+    /// The program takes nothing in the middle. It stays in the line, before all others.
+    Refused,
+}
+
+/// Why the line stands still although nobody is at work.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    pub by: HeldBy,
+    /// Whose last answer has ended so.
+    pub members: Vec<String>,
+    /// When the limit comes back that has run out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    /// The person has said that the line goes on by itself then.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub goes_on: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HeldBy {
+    /// By the person.
+    Stopped,
+    Failed,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -333,6 +394,11 @@ pub enum Body {
         /// The mode said yes, not the person.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         auto: bool,
+    },
+    /// This member has read a message in the middle of its answer. What it says from here on is about that one as well.
+    Read {
+        /// The message, by its number.
+        of: i64,
     },
     Turn {
         status: TurnStatus,
@@ -555,6 +621,22 @@ pub struct NewMember {
     pub mode: Mode,
     #[serde(default)]
     pub role: Option<String>,
+}
+
+/// A message as the person sends it. With files it needs no words.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct NewMessage {
+    /// Its name, given by the page. A page that has lost the answer asks again under the same one.
+    pub key: String,
+    pub text: String,
+    /// What `keep_file` has given for them.
+    pub files: Vec<String>,
+    pub to: Vec<String>,
+    /// One of the quick replies, as it stood there.
+    pub offered: bool,
+    /// Into the running work of those who have something to do, instead of the line.
+    pub now: bool,
 }
 
 /// Only what is named changes.

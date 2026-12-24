@@ -186,6 +186,35 @@ describe("open asks", () => {
   });
 });
 
+describe("a message that was read in the middle of an answer", () => {
+  const mark = (memberId: string, of: ChatEvent) => add({ kind: "read", of: of.seq }, memberId);
+  const lanesOf = (events: ChatEvent[]) =>
+    buildThread(events).parts.flatMap((part) =>
+      part.type === "round" ? [part.lanes.map(({ events, goesOn }) => [events.map(({ body }) => (body.kind === "answer" ? body.text : body.kind)), goesOn])] : [],
+    );
+
+  it("has everything that comes after it, and the answer above ends there", () => {
+    const [first, second] = [say("Раз", "a"), say("Два", "a")];
+    const events = [first, answer("a", "Начал"), second, mark("a", second), answer("a", "Учёл"), end("a")];
+    expect(lanesOf(events)).toEqual([[[["Начал"], true]], [[["Учёл", "turn"], undefined]]]);
+    const { at, queue } = buildThread(events.slice(0, -1));
+    expect([at.a?.question?.seq, queue.a]).toEqual([second.seq, []]);
+  });
+
+  it("does not take the place of an earlier one that still waits, and a new answer can begin with it", () => {
+    const [first, waits, now] = [say("Раз", "a"), say("Ждёт", "a", "b"), say("Сейчас", "a")];
+    const events = [first, end("a"), waits, now, mark("a", now), answer("a", "Сейчас"), end("a"), answer("a", "Дождалось"), end("a")];
+    expect(lanesOf(events).map((lanes) => lanes[0]![0])).toEqual([["turn"], ["Дождалось", "turn"], ["Сейчас", "turn"]]);
+  });
+
+  it("goes on where it was when the message has not been loaded", () => {
+    const old = { ...say("Давно", "a"), seq: -1 };
+    expect(lanesOf([say("Раз", "a"), answer("a", "Начал"), mark("a", old), answer("a", "и дальше")])).toEqual([
+      [[["Начал", "и дальше"], undefined]],
+    ]);
+  });
+});
+
 describe("an answer that has broken off", () => {
   /** For every round and everybody in it. */
   const left = (events: ChatEvent[]) => {

@@ -95,6 +95,26 @@ test("an answer that broke off at the limit goes on with another subscription, w
   await expect(main).toContainText(word("у него кончился лимит", "its limit has run out"));
 });
 
+test("what waits in the line for the one that is used up goes along to the next one", async ({ page, core }) => {
+  const second = word("claude/Работа", "claude/Work");
+  spend(core, "claude/own", 100);
+  spend(core, second, 41);
+  const [claude, codex] = core.chat("safari").members;
+  core.sayTo("safari", "Почини вкладку", [claude!.id]);
+  await page.goto(`${core.url}/chat/safari`);
+  await expect.poll(() => core.member(claude!.id).state).toBe("working");
+  core.sayTo("safari", "Потом проверь", [claude!.id]);
+  core.setMember(codex!.id, { state: "working" });
+  core.sayTo("safari", "И ты тоже", [claude!.id, codex!.id]);
+  core.actor("safari").finish("failed", "You've hit your limit");
+  await page.getByRole("main").getByRole("button", { name: "Продолжить с Claude Работа" }).click();
+  await expect.poll(() => core.chat("safari").members.length).toBe(3);
+  const next = core.chat("safari").members.find(({ accountId }) => accountId === second)!;
+  await expect
+    .poll(() => core.chat("safari").line?.map(({ text, to }) => [text, to]))
+    .toEqual([["Потом проверь", [next.id]], ["И ты тоже", [next.id, codex!.id]]]);
+});
+
 test("nobody is offered when nobody has anything left, and then it says when the fire is back", async ({ page, core }) => {
   for (const { id } of core.state.accounts) spend(core, id, 100);
   const [claude] = core.chat("safari").members;
