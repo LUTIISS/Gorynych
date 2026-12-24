@@ -76,6 +76,20 @@ fn model(data: &Path) -> Option<PathBuf> {
     std::iter::once(ours).chain(others).find(|path| path.is_file())
 }
 
+/// What Whisper has written, without the times at the beginning of its lines. It has to write them: told not to, it goes on by
+/// half a minute at a time wherever a sentence ends, and what is said around that place is lost.
+fn without_times(said: &str) -> String {
+    let mut text = String::new();
+    for line in said.lines() {
+        match line.split_once("]  ") {
+            // A line may go on in the middle of a word. Then no space comes before it.
+            Some((times, rest)) if times.starts_with('[') && times.contains(" --> ") => text.push_str(rest),
+            _ => text.extend([" ", line]),
+        }
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Core {
     pub fn voice(&self) -> Voice {
         let Fetching { fetched, problem } = &*self.fetching();
@@ -126,7 +140,7 @@ impl Core {
         // One at a time: two of them would fight for the graphics card and both would be late.
         let _one = self.hearing().lock().await;
         let mut run = program::command(&whisper);
-        run.arg("-m").arg(model).arg("-f").arg(&file).args(["-nt", "-np", "-t", "6"]).args(more);
+        run.arg("-m").arg(model).arg("-f").arg(&file).args(["-np", "-t", "6"]).args(more);
         let said = program::ask(run, PATIENCE).await?;
         if !said.status.success() {
             let problem = String::from_utf8_lossy(&said.stderr);
@@ -136,7 +150,7 @@ impl Core {
                 problem.lines().last().unwrap_or_default()
             ));
         }
-        Ok(String::from_utf8_lossy(&said.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
+        Ok(without_times(&String::from_utf8_lossy(&said.stdout)))
     }
 
     /// Fetches the model once, in the background. Everybody hears how far it is.
@@ -203,5 +217,19 @@ impl Core {
         }
         tokio::fs::rename(&part, folder.join(MODEL)).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_times;
+
+    #[test]
+    fn the_times_of_whisper_are_taken_off_and_nothing_else() {
+        let said = "\n[00:00:22.390 --> 00:00:26.770]   Если найдёшь ошибки, исправь.\n\
+                    [00:00:27.070 --> 00:00:35.420]   Список [a --> b]  лежит  рядом\n[00:00:35.420 --> 00:00:36.000]  , под столом.\n";
+        assert_eq!(without_times(said), "Если найдёшь ошибки, исправь. Список [a --> b] лежит рядом, под столом.");
+        assert_eq!(without_times("\n"), "");
+        assert_eq!(without_times("[смех]  Да\nнет"), "[смех] Да нет");
     }
 }

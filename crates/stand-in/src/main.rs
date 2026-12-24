@@ -81,8 +81,19 @@ fn main() {
                 eprintln!("error: failed to read the audio");
                 std::process::exit(2);
             }
-            let silent = if sound.ends_with(b"silence") { "" } else { "Почини вход" };
-            println!("\n {silent}\n  {} {}\n", after("-l").unwrap_or("en"), after("--prompt").unwrap_or("без слов"));
+            let mut said = if sound.ends_with(b"silence") { "" } else { " Почини вход" }.to_owned();
+            // As the real one: told to leave the times out, it jumps over what is said around half a minute.
+            let times = !words.contains(&"-nt");
+            if times && sound.len() > 30 * 32_000 {
+                said += " и выход";
+            }
+            let rest = format!(" {} {}", after("-l").unwrap_or("en"), after("--prompt").unwrap_or("без слов"));
+            println!();
+            for (line, text) in [said, rest].iter().enumerate() {
+                let time = format!("[00:00:0{line}.070 --> 00:00:0{line}.920]  ");
+                print!("{}{text}{}", if times { &time } else { "" }, if times { "\n" } else { "" });
+            }
+            println!();
         }
         other => panic!("nobody taught me to be {other}"),
     }

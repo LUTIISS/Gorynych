@@ -72,3 +72,13 @@ async fn what_was_said_is_written_down_and_the_sound_does_not_stay() {
     let left = std::fs::read_dir(&desk.data).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap());
     assert!(!left.into_iter().any(|name| name.starts_with("voice")), "nothing of the sound stays");
 }
+
+#[test(flavor = "multi_thread")]
+async fn a_sentence_that_is_said_across_half_a_minute_is_not_lost() {
+    let mut desk = Desk::new().await;
+    desk.core.fetch_model(desk.source(CHECKSUM));
+    desk.fetched().await;
+    let mut long = sound("");
+    long.resize(40 * 32_000, 0);
+    assert_eq!(desk.core.hear(&long, "ru", "").await.unwrap(), "Почини вход и выход ru без слов");
+}
