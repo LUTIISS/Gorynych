@@ -1291,3 +1291,58 @@ fn quoted(text: &str) -> String {
     let is_plain = !text.contains([':', '#', '"', '\'', '\\']) && text.starts_with(char::is_alphanumeric);
     if is_plain { text.to_owned() } else { format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"")) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_history_that_was_begun_by_an_older_version_goes_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Connection::open(dir.path().join("library.db")).unwrap();
+        db.execute_batch(FIRST).unwrap();
+        db.execute_batch(
+            "INSERT INTO skill(id, folder, spots) VALUES('yours:tidy', 'tidy', '[]');
+            INSERT INTO version(skill, at, kept, by, added, removed) VALUES('yours:tidy', '2026-12-01T10:00:00Z', '2026-12-24T10:00:00Z', 'first', 1, 0);
+            INSERT INTO piece VALUES(x'01', CAST('Раз' AS BLOB));
+            INSERT INTO file(version, path, sum) VALUES(1, 'SKILL.md', x'01');
+            PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        drop(db);
+        let archive = Archive::open(dir.path()).unwrap();
+        assert_eq!(archive.files(1).unwrap(), Files::from([(MAIN.to_owned(), "Раз".into())]));
+        let change = Change { by: By::You, note: None, at: SystemTime::now() };
+        let program = Content { bytes: b"program".to_vec(), runs: true };
+        let files = Files::from([(MAIN.to_owned(), "Два".into()), ("run".to_owned(), program)]);
+        assert!(archive.keep("yours:tidy", None, &files, &change).unwrap());
+        assert!(archive.files(2).unwrap()["run"].runs);
+        drop(archive);
+        let db = Connection::open(dir.path().join("library.db")).unwrap();
+        db.pragma_update(None, "user_version", VERSION + 1).unwrap();
+        assert!(Archive::open(dir.path()).is_err(), "a newer app has written there");
+    }
+
+    #[test]
+    fn of_a_history_that_is_too_large_the_oldest_changes_from_outside_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = Archive::open(dir.path()).unwrap();
+        let at = SystemTime::now();
+        for n in 0..38u32 {
+            let by = if n == 0 {
+                By::First
+            } else if n % 20 == 5 {
+                By::You
+            } else {
+                By::Outside
+            };
+            let data = Content { bytes: n.to_le_bytes().repeat(500_000), runs: false };
+            let files = Files::from([(MAIN.to_owned(), n.to_string().as_str().into()), ("data".to_owned(), data)]);
+            archive.keep("yours:tidy", None, &files, &Change { by, note: None, at }).unwrap();
+        }
+        let left = archive.versions("yours:tidy").unwrap();
+        let of = |by: By| left.iter().filter(|version| version.by == by).count();
+        assert_eq!((of(By::First), of(By::You), left[0].id.as_str()), (1, 2, "38"));
+        assert!(left.len() < 34, "{} versions of two megabytes", left.len());
+    }
+}
