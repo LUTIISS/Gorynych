@@ -147,7 +147,7 @@ mod tests {
         let net = format!("http://{}", door.local_addr().unwrap());
         let page = format!(
             "<meta http-equiv=refresh content='0;url={net}/a'><link rel=preconnect href={net}><link rel=stylesheet href={net}/b>\
-            <style>@import '{net}/c'; p {{ background: url({net}/d) }}</style><p>Слова</p><img src={net}/e><img src=/../../etc/hosts>\
+            <style>@import '{net}/c'; p {{ background: url({net}/d) }}</style><p>Words</p><img src={net}/e><img src=/../../etc/hosts>\
             <iframe src={net}/f></iframe><video src={net}/g></video><svg><image href={net}/h /></svg>\
             <script>fetch('{net}/i'); document.body.innerHTML = ''</script><style onload=\"fetch('{net}/j')\"></style>"
         );

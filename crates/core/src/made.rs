@@ -91,7 +91,7 @@ fn born_at(about: &Metadata) -> Option<i64> {
 }
 
 /// What an agent has done to a file, going by what is said of it and by when it has changed. `None`: it was only spoken of.
-fn done(event: &ChatEvent, paper: &Paper, asked: Option<Timestamp>) -> Option<How> {
+fn done(event: &ChatEvent, paper: &Paper, asked: Option<Timestamp>, is_given: bool) -> Option<How> {
     if let Body::Tool { name, title, failed, .. } = &event.body
         && WRITES.contains(&name.as_str())
         && title.contains(&paper.said)
@@ -100,7 +100,9 @@ fn done(event: &ChatEvent, paper: &Paper, asked: Option<Timestamp>) -> Option<Ho
         return (!failed).then_some(if is_new { How::Made } else { How::Changed });
     }
     let about = std::fs::metadata(&paper.path).ok()?;
-    let since = asked?.as_millisecond() - SLACK;
+    let asked = asked?.as_millisecond();
+    // What the person gives they have often saved or dropped only a moment before. It was there when they asked.
+    let since = if is_given { asked + 1 } else { asked - SLACK };
     if about.is_dir() || written_at(&about)? < since {
         return None;
     }
@@ -123,10 +125,11 @@ impl Shelf {
                 }
                 continue;
             };
-            let Some(how) = done(event, paper, self.asked) else { continue };
+            let last = self.files.get(&path);
+            let is_given = last.is_some_and(|last| last.how == How::Given);
+            let Some(how) = done(event, paper, self.asked, is_given) else { continue };
             // Whoever has made it goes on with it: that is still their own.
-            let is_own =
-                self.files.get(&path).is_some_and(|last| last.how == How::Made && last.member.as_ref() == Some(member));
+            let is_own = last.is_some_and(|last| last.how == How::Made && last.member.as_ref() == Some(member));
             let how = if is_own { How::Made } else { how };
             self.files.insert(path, Last { seq: event.seq, at: event.at.clone(), how, member: Some(member.clone()) });
         }

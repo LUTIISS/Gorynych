@@ -509,10 +509,11 @@ async fn everything_that_was_made_in_a_chat_is_in_one_list_the_newest_first() {
     let deck = here.put(&here.desktop, "deck.txt", "1");
     let old = here.put(&here.desk.folder, "old.rs", "1");
     let gone = here.put(&here.desk.folder, "gone.rs", "1");
-    written_at(&brief, 0);
+    // Saved and sent at once.
+    written_at(&brief, 1);
     written_at(&old, 0);
     here.event_at(None, 1, asked(&format!("Бриф: {brief}")));
-    here.event_at(Some(0), 2, said("Читал old.rs"));
+    here.event_at(Some(0), 2, said(&format!("Читал old.rs и {brief}")));
     here.event_at(Some(0), 3, said(&format!("Готово: {deck}")));
     let edit = |title: &str| Body::Tool {
         id: "t".into(),
