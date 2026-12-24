@@ -3,7 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
 import { hindrances } from "./checks.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
-import { expect, test } from "./setup.ts";
+import { expect, SLOWER, test } from "./setup.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { lanes, messageBox, send } from "./steps.ts";
 import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
@@ -238,7 +238,7 @@ const places: Place[] = [
 for (const colorScheme of ["dark", "light"] as const) {
   test(`every screen is readable and reachable for everyone, ${colorScheme}`, async ({ page, context, core }) => {
     // Every screen there is, one after another, and the machines of GitHub are several times slower than any Mac.
-    test.setTimeout(process.env.CI ? 900_000 : 180_000);
+    test.setTimeout(180_000 * SLOWER);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const check = async (name: string, part?: string) =>
       expect.soft(await hindrances(page, part), name).toEqual([]);

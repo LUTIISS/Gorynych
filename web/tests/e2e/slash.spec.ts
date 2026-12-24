@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { manySkills } from "../mock/together.ts";
-import { expect, isWide, test } from "./setup.ts";
+import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { lanes, messageBox, messages, sendButton } from "./steps.ts";
 
 const list = (page: Page) => page.getByRole("listbox", { name: "Скиллы и команды" });
@@ -176,7 +176,7 @@ test("a hundred skills open without a wait, and the chosen one is always in sigh
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return performance.now() - from;
   });
-  expect(time).toBeLessThan(isWide(viewport?.width) ? 250 : 400);
+  expect(time).toBeLessThan((isWide(viewport?.width) ? 250 : 400) * SLOWER);
 });
 
 test("the settings have the same list to read and to look through", async ({ page, core }) => {

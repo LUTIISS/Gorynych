@@ -11,6 +11,9 @@ interface Fixtures {
   complaints: string[];
 }
 
+/** For a test that goes through many screens. The machines of GitHub draw without a graphics card, five times slower. */
+export const SLOWER = process.env.CI ? 5 : 1;
+
 /** Two copies of the page can be tested at the same time, each from a port of its own. */
 export const PORT = Number(process.env.FUGUE_TEST_PORT ?? 5290);
 

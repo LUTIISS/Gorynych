@@ -3,7 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
-import { expect, isWide, test } from "./setup.ts";
+import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
 import { pretend, speak } from "./voice-steps.ts";
@@ -113,7 +113,7 @@ async function open(page: Page, core: MockCore, { path, before, act }: Place) {
 
 for (const width of [320, 390, 834, 1280]) {
   test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(120_000 * SLOWER);
     await page.setViewportSize({ width, height: 800 });
     for (const place of places) {
       await test.step(place.name, async () => {
@@ -126,7 +126,7 @@ for (const width of [320, 390, 834, 1280]) {
 
 test("everything that can be pressed on a phone is at least 44 px", async ({ page, core, isMobile }) => {
   test.skip(!isMobile, "a mouse needs less");
-  test.setTimeout(120_000);
+  test.setTimeout(120_000 * SLOWER);
   for (const place of places) {
     await test.step(place.name, async () => {
       await open(page, core, place);

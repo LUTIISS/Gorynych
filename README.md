@@ -23,6 +23,16 @@ The data is in `~/Library/Application Support/Shtab`: the chats, and a folder wi
 was added in the app. The folder has the name from before the app was called Fugue, and so do the id of the app and its
 certificate: with other ones macOS and the app would begin anew.
 
+## On an iPhone
+
+In the app, «Устройства», «Доступ снаружи», «Включить». It takes three steps, once: signing in to Tailscale with a free
+account, a yes to a public address for this Mac, and up to ten minutes until the address is known. Then «Подключить iPhone»
+shows a code for the camera. The phone needs no app and no VPN: it opens the page in Safari, makes a key behind its Face ID
+and puts Fugue on the Home Screen, from where it opens over the whole screen and gets news.
+
+An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. While the Mac sleeps the page
+says so and goes on by itself. Closing the access leaves the address to this Mac, giving it up makes the next one another.
+
 ## Parts
 
 | Where | What |
@@ -62,8 +72,8 @@ pnpm whole                  # the real page with the real service
 ```
 
 `tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. GitHub runs
-the same after every push. `bundle.sh` opens the page of the built app in a window
-that nobody sees, and stops when it does not work.
+the same after every push, but `e2e` only for a version and by hand (Actions, Tests, Run workflow): it takes half an hour
+there. `bundle.sh` opens the page of the built app in a window that nobody sees, and stops when it does not work.
 
 Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 
@@ -97,5 +107,6 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 
 ## Not there yet
 
-- The way from outside, Face ID and news on a phone: the service has them, the page does not.
+- Pictures and files beside a message: the core has them, the page does not.
 - The overview of a project and the board with tasks.
+- The sign-in to Tailscale ends after half a year. Only «Устройства» says so then.

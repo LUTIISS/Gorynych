@@ -1,13 +1,18 @@
-# Runs the tests after every push to main: the core and the service with programs that only pretend, and the page in
-# Chrome and in the browser of an iPhone. Nobody's limits are spent.
+# Runs the tests after every push to main: the core and the service with programs that only pretend, and the page alone and
+# together with the real service. Nobody's limits are spent.
 #
-# All of it runs on Linux, because a minute of a Mac on GitHub costs as much as ten of Linux. What only a Mac can tell,
-# the window and the bundle, is checked by packaging/macos/bundle.sh on the Mac that makes the build.
+# Every screen in Chrome and in the browser of an iPhone takes half an hour here, because these machines draw without a
+# graphics card, and the minutes are paid for. So that runs for a version (a tag) and by hand. On the Mac it takes ten
+# minutes and is run before every push that touches the page.
+#
+# All of it runs on Linux: a minute of a Mac on GitHub costs as much as ten of Linux. What only a Mac can tell, the
+# window and the bundle, is checked by packaging/macos/bundle.sh on the Mac that makes the build.
 name: Tests
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths-ignore:
       - "**.md"
       - "docs/**"
@@ -22,6 +27,8 @@ concurrency:
 
 jobs:
   core:
+    # The commit of a tag has been here already, as a push to main.
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -36,8 +43,9 @@ jobs:
       - run: cargo test --workspace --no-fail-fast
 
   page:
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
@@ -55,7 +63,6 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm exec playwright install --with-deps webkit
-      - run: pnpm e2e
       # The page together with the real service, which is built from the same commit.
       - uses: Swatinem/rust-cache@v2
       - run: pnpm whole
@@ -63,5 +70,38 @@ jobs:
         if: failure()
         with:
           name: failed-pages
+          path: web/test-results
+          retention-days: 7
+
+  screens:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [desktop, iphone]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps webkit
+        if: matrix.browser == 'iphone'
+      - run: pnpm exec vite build
+      - run: pnpm exec playwright test --project=${{ matrix.browser }}
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failed-screens-${{ matrix.browser }}
           path: web/test-results
           retention-days: 7
