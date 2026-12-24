@@ -12,7 +12,7 @@ use axum::http::{Request, StatusCode, header};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use fugue_core::{Core, Paths};
-use fugue_server::{Door, Facts, Home, Outside, Server, Service, Wish, new_link, router};
+use fugue_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, new_link, router};
 use http_body_util::BodyExt as _;
 use phone::{Phone, client};
 use serde_json::{Value, json};
@@ -112,6 +112,7 @@ impl Desk {
         let done = shown.clone();
         self.server.belongs_to(Box::new(move |wish| match wish {
             Wish::Folder(chosen) => chosen.send(Some("/Users/me/site".into())).unwrap(),
+            Wish::Renew => done.lock().unwrap().push("the newer version".into()),
             Wish::Reveal(path) | Wish::Open(path) => done.lock().unwrap().push(path),
             Wish::Facts { at_login, tell } => {
                 let facts = Facts { at_login: at_login.unwrap_or_default(), notices: Some(true) };
@@ -389,8 +390,38 @@ async fn only_the_window_of_the_app_reaches_the_app() {
     assert_eq!(desk.post(&cookie, &reveal, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(window("POST", &reveal, json!({})).await.status, StatusCode::OK);
     assert_eq!(window("POST", "/api/projects/other/reveal", json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let done = done.lock().unwrap();
-    assert!(matches!(done.as_slice(), [path] if path.ends_with("Проект")), "{done:?}");
+    assert!(matches!(done.lock().unwrap().as_slice(), [path] if path.ends_with("Проект")), "{done:?}");
+    done.lock().unwrap().clear();
+
+    // A newer version: everybody hears of it, and only the window of the app lets it take its place.
+    let renew = "/api/app/update";
+    let none = window("POST", renew, json!({})).await;
+    assert_eq!(none.body["problem"], "Новой версии нет");
+    let mut stream = Stream::open(&desk, &cookie, "/api/stream").await;
+    let mut tell = async |problem: Option<&str>| {
+        let update = Update { version: "9.0.0".into(), problem: problem.map(str::to_owned) };
+        desk.server.tell_update(update.clone());
+        let heard = async {
+            loop {
+                if let Some(push) = stream.next().await.filter(|push| push["type"] == "update") {
+                    return push["update"].clone();
+                }
+            }
+        };
+        let heard = tokio::time::timeout(Duration::from_secs(10), heard).await.unwrap();
+        assert_eq!(heard, serde_json::to_value(update).unwrap());
+    };
+    tell(Some("Подпись не наша")).await;
+    assert_eq!(window("POST", renew, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY, "it was no good");
+    tell(None).await;
+    assert_eq!(desk.get(&cookie, "/api/app").await.body["update"], json!({ "version": "9.0.0" }));
+    let mut later = Stream::open(&desk, &cookie, "/api/stream").await;
+    assert_eq!(later.next().await.unwrap()["type"], "snapshot");
+    assert_eq!(later.next().await.unwrap()["update"]["version"], "9.0.0", "a page that has come later");
+    assert_eq!(desk.post(&cookie, renew, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY, "a browser");
+    assert!(done.lock().unwrap().is_empty());
+    assert_eq!(window("POST", renew, json!({})).await.status, StatusCode::OK);
+    assert_eq!(done.lock().unwrap().as_slice(), [PathBuf::from("the newer version")]);
 }
 
 #[test(flavor = "multi_thread")]

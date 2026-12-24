@@ -1,4 +1,4 @@
-import type { Account, Chat, ChatEvent, Live, Login, Project, Push, Settings, Voice } from "@/api/types";
+import type { Account, Chat, ChatEvent, Live, Login, Project, Push, Settings, Update, Voice } from "@/api/types";
 import { type Outgoing, undelivered } from "./outbox";
 
 /** The events of one chat the page holds: always an unbroken run that ends with the newest one. */
@@ -23,6 +23,8 @@ export interface Data {
   /** Changed here and on their way to the Mac. They count at once. */
   wanted: Settings;
   voice: Voice;
+  /** Told right after every snapshot, if there is one. */
+  update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
   devicesAsOf: number;
   /** What each member is writing or doing right now, by member. */
@@ -91,6 +93,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, settings: push.settings });
     case "voice":
       return whole({ ...data, voice: push.voice });
+    case "update":
+      return whole({ ...data, update: push.update });
     case "devices":
       return whole({ ...data, devicesAsOf: data.devicesAsOf + 1 });
     default:
@@ -108,6 +112,8 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
   const replaced = data.cursor !== null && push.lastSeq < data.cursor;
   return {
     ...data,
+    // The Mac may have come back as that newer version.
+    update: undefined,
     ...push.state,
     ready: true,
     live: Object.fromEntries(push.live.map((live) => [live.memberId, live])),

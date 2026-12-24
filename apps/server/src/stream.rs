@@ -43,6 +43,10 @@ fn event(push: &Push) -> Event {
     }
 }
 
+fn told(news: &News) -> Event {
+    Event::default().data(serde_json::to_string(news).unwrap_or_default())
+}
+
 pub async fn stream(
     State(server): State<Arc<Server>>,
     Extension(visitor): Extension<Visitor>,
@@ -55,7 +59,10 @@ pub async fn stream(
         return Err(anyhow::anyhow!("Это устройство не подключено").into());
     }
     let in_use = tokio::time::interval(Duration::from_secs(5 * 60));
-    let (waiting, _looking) = (first.iter().map(event).collect(), server.core.page_opens());
+    let mut waiting: VecDeque<Event> = first.iter().map(event).collect();
+    // Whoever comes later hears of it as well.
+    waiting.extend(server.update().map(|update| told(&News::Update { update })));
+    let _looking = server.core.page_opens();
     let flow = Flow { waiting, pushes, cut, news, visitor, in_use, server, _looking };
     let stream = futures_util::stream::unfold(flow, |mut flow| async move {
         loop {
@@ -68,10 +75,7 @@ pub async fn stream(
                     // The page is too slow or the core is gone. It comes back with its last event and gets the rest.
                     Err(_) => return None,
                 },
-                Ok(news) = flow.news.recv() => {
-                    let said = serde_json::to_string(&news).unwrap_or_default();
-                    flow.waiting.push_back(Event::default().data(said));
-                }
+                Ok(news) = flow.news.recv() => flow.waiting.push_back(told(&news)),
                 _ = flow.in_use.tick() => {
                     if !flow.visitor.may_stay(&flow.server) {
                         return None;

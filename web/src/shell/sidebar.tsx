@@ -29,6 +29,7 @@ import { inApp } from "@/lib/windows";
 import { matches } from "@/lib/words";
 import { ChatList } from "@/shell/chat-list";
 import { LimitsPanel } from "@/shell/limits-panel";
+import { UpdateButton, UpdateRow } from "@/shell/update-row";
 import { useData, useWaitingCount } from "@/state/data";
 import { doIt, useKeysOf } from "@/state/shortcuts";
 import { text } from "@/text";
@@ -115,6 +116,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
           <SkeletonRows count={6} className="h-row" />
         </div>
       )}
+      <UpdateRow />
       <LimitsPanel now={now} />
       <nav aria-label={text.nav.system} className="shrink-0 border-t p-1.5">
         <ul className="flex">
@@ -240,6 +242,7 @@ export function Rail({ onExpand }: { onExpand(): void }) {
           </RailButton>
         ) : null}
         <div className="mt-auto flex flex-col gap-1">
+          <UpdateButton />
           {system.map((item) => (
             <SystemLink key={item.href} {...item} side="right" />
           ))}

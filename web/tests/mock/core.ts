@@ -24,6 +24,7 @@ import type {
   Question,
   Settings,
   State,
+  Update,
   Voice,
 } from "../../src/api/types.ts";
 import { findFolders, lookInto } from "./folders.ts";
@@ -100,6 +101,7 @@ export class MockCore {
   address = "https://hq.example.com";
   /** The page is in a window of the app, which is set up like this. */
   app: AppSetup | undefined;
+  update: Update | undefined;
   /** Where the page itself lies. */
   dist = DIST;
   /** What the person takes in the window of macOS. Nothing when it is closed. */
@@ -231,6 +233,12 @@ export class MockCore {
     const member = this.state.chats.flatMap(({ members }) => members).find((other) => other.id === id);
     if (!member) throw new Refusal("Такого участника нет");
     return member;
+  }
+
+  /** The app has found a newer version of itself. */
+  setUpdate(update: Update) {
+    this.update = update;
+    this.push({ type: "update", update });
   }
 
   setVoice(voice: Partial<Voice>) {
@@ -423,6 +431,7 @@ export class MockCore {
     };
     const state = { ...this.state, logins: this.logins };
     write({ type: "snapshot", state, live: [...this.live.values()], lastSeq: this.lastSeq });
+    if (this.update) write({ type: "update", update: this.update });
     const after = url.searchParams.get("after");
     if (after !== null) {
       for (const event of this.events) if (event.seq > Number(after)) write({ type: "event", event });
@@ -522,10 +531,13 @@ export class MockCore {
         return {};
       }
       case "GET app":
-        return { version: "0.2.0", window: this.app };
+        return { version: "0.2.0", window: this.app, update: this.update };
       case "PATCH app":
         if (!this.app) throw new Refusal("Это можно только в окне приложения на самом Mac");
         return Object.assign(this.app, body);
+      case "POST app/:id":
+        if (!this.app || !this.update || this.update.problem !== undefined) throw new Refusal("Новой версии нет");
+        return {};
       case "GET search":
         return this.find(url.searchParams.get("q") ?? "");
       case "POST chats/:id/messages":

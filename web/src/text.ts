@@ -574,6 +574,17 @@ export const text = {
     findFailed: (problem: string) => `Поискать не получилось. ${problem}`,
   },
 
+  /** A newer version of the app has been found on this Mac. */
+  update: {
+    ready: (version: string) => `Версия ${version} готова`,
+    renew: "Обновить",
+    renewTo: (version: string) => `Обновить до ${version}`,
+    hint: "Fugue закроется и сразу откроется новым. Чаты и окна останутся на месте.",
+    comes: "Новую версию Fugue найдёт сам и предложит здесь.",
+    refused: (version: string, problem: string) => `Версия ${version} не подошла. ${problem}`,
+    failed: (problem: string) => `Обновить не получилось. ${problem}`,
+  },
+
   voice: {
     speak: "Надиктовать",
     /** Under the pointer, together with the key. */

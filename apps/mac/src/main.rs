@@ -16,6 +16,8 @@ mod notices;
 mod panel;
 #[cfg(target_os = "macos")]
 mod sheet;
+#[cfg(target_os = "macos")]
+mod update;
 
 #[cfg(target_os = "macos")]
 fn main() {

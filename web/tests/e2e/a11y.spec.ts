@@ -225,7 +225,7 @@ const places: Place[] = [
       core.state.settings = { limitsFolded: true, folded: core.state.projects.map(({ id }) => id) };
     },
   },
-  { name: "the settings in the app", path: "/settings" },
+  { name: "the settings in the app", path: "/settings", before: (core) => core.setUpdate({ version: "0.3.0" }) },
   ...["plum", "sand", "night"].flatMap((palette): Place[] => [
     { name: `a chat, ${palette}`, path: "/chat/order", before: (core) => (core.state.settings = { palette }) },
     { name: `a new chat, ${palette}`, path: "/new" },

@@ -12,7 +12,7 @@ use anyhow::{Context as _, Result};
 use fugue_core::model::{Chat, MemberState, Push};
 use fugue_core::{Core, Paths};
 use fugue_server::news::{Watch, Word};
-use fugue_server::{Facts, Home, Service, USUAL_PORT, Wish as Asked, home_address, new_link};
+use fugue_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
 use objc2_foundation::NSString;
 use serde_json::Value;
 use tao::event::{Event, StartCause, WindowEvent};
@@ -27,6 +27,7 @@ use crate::keep::{Keep, Kept};
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
 use crate::notices::{self, Notices, Reply};
 use crate::sheet::{Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_note, show_in_finder};
+use crate::update::{Ready, Refused, Updates};
 use crate::{alert, login, panel};
 
 const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
@@ -45,6 +46,8 @@ enum Wish {
     Dress(Option<Theme>),
     /// The person has done something with a notice.
     Reply(Reply),
+    /// A newer version of the app waits for its moment.
+    Ready(Ready),
     /// Whether to leave: the person has answered, or there was nothing to ask about.
     Leave(bool),
     /// Every program has ended, nothing holds the app any more.
@@ -106,6 +109,10 @@ struct Desk {
     notices: Option<Notices>,
     /// The question about leaving is on the screen, or the app is leaving already.
     asking: bool,
+    /// The version that takes the place of this one when the app is closed.
+    ready: Option<Ready>,
+    /// It is closed only to be opened again as the newer one.
+    renews: bool,
     check: bool,
 }
 
@@ -123,8 +130,20 @@ impl Desk {
         service.server.belongs_to(Box::new(move |asked| {
             let _ = page.send_event(Wish::Asked(asked));
         }));
-        let chats = HashMap::new();
-        Ok(Self { main, chats, keep, origin, key, port: service.port, wishes, notices: None, asking: false, check })
+        Ok(Self {
+            main,
+            chats: HashMap::new(),
+            keep,
+            origin,
+            key,
+            port: service.port,
+            wishes,
+            notices: None,
+            asking: false,
+            ready: None,
+            renews: false,
+            check,
+        })
     }
 
     fn run(mut self, events: EventLoop<Wish>, runtime: Runtime, service: Service) -> ! {
@@ -155,6 +174,7 @@ impl Desk {
                     self.main.show();
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
                     self.watch(&runtime, core);
+                    self.look_for_updates(&runtime, &service.server);
                 }
                 Event::Reopen { has_visible_windows: false, .. } => self.main.show(),
                 Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => self.close(window_id),
@@ -169,8 +189,9 @@ impl Desk {
                     runtime.block_on(core.close());
                     exit(if said.contains(r#""works":true"#) { 0 } else { 1 });
                 }
+                Event::UserEvent(Wish::Ready(ready)) => self.ready = Some(ready),
                 Event::UserEvent(Wish::Asked(asked)) => {
-                    self.asked(asked);
+                    self.asked(asked, core);
                     if let Some((Ok((_, at_login)), _)) = &kept {
                         at_login.set_checked(login::is_on());
                     }
@@ -183,7 +204,8 @@ impl Desk {
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
                 }
                 Event::UserEvent(Wish::Pick(Pick::Quit)) => self.ask_to_leave(core),
-                Event::UserEvent(Wish::Leave(false)) => self.asking = false,
+                Event::UserEvent(Wish::Leave(false)) => (self.asking, self.renews) = (false, false),
+                Event::UserEvent(Wish::Leave(true)) if self.renews && !self.takes_over() => {}
                 Event::UserEvent(Wish::Leave(true)) => {
                     self.keep_windows();
                     self.main.hide();
@@ -201,6 +223,7 @@ impl Desk {
                     }
                 }
                 Event::UserEvent(Wish::Closed) => {
+                    self.make_room();
                     closed = true;
                     *flow = ControlFlow::Exit;
                 }
@@ -212,6 +235,7 @@ impl Desk {
                 Event::LoopDestroyed if !closed => {
                     self.keep_windows();
                     runtime.block_on(core.close());
+                    self.make_room();
                 }
                 _ => {}
             }
@@ -259,6 +283,59 @@ impl Desk {
         });
     }
 
+    /// Now, and then again and again for as long as the app is open.
+    fn look_for_updates(&self, runtime: &Runtime, server: &Arc<Server>) {
+        const AT_FIRST: Duration = Duration::from_secs(20);
+        const EVERY: Duration = Duration::from_secs(10 * 60);
+        let Some(mut updates) = Updates::of_this_app(server.core.data()) else { return };
+        let (server, wishes) = (server.clone(), self.wishes.clone());
+        runtime.spawn(async move {
+            tokio::time::sleep(AT_FIRST).await;
+            updates.clean_up();
+            loop {
+                let look = tokio::task::spawn_blocking(move || (updates.look(), updates));
+                let Ok((found, back)) = look.await else { return };
+                updates = back;
+                match found {
+                    Some(Ok(ready)) => {
+                        server.tell_update(Update { version: ready.version.clone(), problem: None });
+                        let _ = wishes.send_event(Wish::Ready(ready));
+                    }
+                    Some(Err(Refused { version, problem })) => {
+                        server.tell_update(Update { version, problem: Some(format!("{problem:#}")) });
+                    }
+                    None => {}
+                }
+                tokio::time::sleep(EVERY).await;
+            }
+        });
+    }
+
+    fn renew(&mut self, core: &Core) {
+        if self.ready.is_some() && !self.asking {
+            self.renews = true;
+            self.ask_to_leave(core);
+        }
+    }
+
+    /// Puts the new version in the place of this one, which goes on until it is closed. When macOS does not let it, nothing
+    /// is closed.
+    fn takes_over(&mut self) -> bool {
+        let Some(problem) = self.ready.as_ref().and_then(|ready| ready.take_over().err()) else { return true };
+        (self.asking, self.renews) = (false, false);
+        alert::tell_over(self.main.native(), "Не получилось обновить", &format!("{problem:#}"));
+        false
+    }
+
+    /// The last thing before the end. A version that has waited all the time is there the next time the app is opened.
+    fn make_room(&self) {
+        let Some(ready) = &self.ready else { return };
+        let done = if self.renews { ready.open_after_us() } else { ready.take_over() };
+        if let Err(problem) = done {
+            eprintln!("the new version was not put in place: {problem:#}");
+        }
+    }
+
     /// macOS tells only about a theme that was changed in its own settings.
     fn dress(&self, theme: Option<Theme>) {
         if let Some(now) = dress_all(theme) {
@@ -303,8 +380,9 @@ impl Desk {
         }
     }
 
-    fn asked(&mut self, asked: Asked) {
+    fn asked(&mut self, asked: Asked, core: &Core) {
         match asked {
+            Asked::Renew => self.renew(core),
             Asked::Folder(chosen) => panel::choose_folder(self.in_front().native(), move |path| {
                 let _ = chosen.send(path);
             }),
@@ -439,17 +517,22 @@ impl Desk {
             return;
         }
         let wishes = self.wishes.clone();
-        let Some(words) = core.state().ok().and_then(|state| at_work(&state.chats)) else {
+        let Some(who) = core.state().ok().and_then(|state| at_work(&state.chats)) else {
             let _ = wishes.send_event(Wish::Leave(true));
             return;
+        };
+        let (words, yes, no) = if self.renews {
+            ("Если обновить сейчас, начатые ответы оборвутся.", "Обновить", "Позже")
+        } else {
+            ("Если выйти, начатые ответы оборвутся. Чтобы они продолжали, просто закрой окно.", "Выйти", "Остаться")
         };
         self.main.show();
         alert::ask(
             self.main.native(),
             "Агенты ещё работают",
-            &words,
-            "Выйти",
-            "Остаться",
+            &format!("{who} {words}"),
+            yes,
+            no,
             move |leave| {
                 let _ = wishes.send_event(Wish::Leave(leave));
             },
@@ -478,15 +561,14 @@ fn window_of(chat: &str) -> String {
     format!("/w/{chat}")
 }
 
+/// Who has not finished, in words.
 fn at_work(chats: &[Chat]) -> Option<String> {
     let busy = |chat: &&Chat| chat.members.iter().any(|member| member.state != MemberState::Idle || member.queued > 0);
     let titles: Vec<String> = chats.iter().filter(busy).map(|chat| format!("«{}»", chat.title)).collect();
     let more = titles.len().saturating_sub(3);
     let named = titles.iter().take(3).cloned().collect::<Vec<_>>().join(", ");
     let rest = if more > 0 { format!(" и ещё {more}") } else { String::new() };
-    (!titles.is_empty()).then(|| {
-        format!("Не закончили: {named}{rest}. Если выйти, начатые ответы оборвутся. Чтобы они продолжали, просто закрой окно.")
-    })
+    (!titles.is_empty()).then(|| format!("Не закончили: {named}{rest}."))
 }
 
 #[cfg(test)]

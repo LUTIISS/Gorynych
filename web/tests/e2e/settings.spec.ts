@@ -89,6 +89,38 @@ test("notices are chosen, and in the app it is said when macOS does not show the
   await expect(atLogin).toBeChecked();
 });
 
+test("a newer version of the app waits for a press, and a browser is not asked", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "the app is for the Mac");
+  const app = section(page, "Приложение");
+  const waits = page.getByRole("complementary").getByRole("button", { name: "Обновить" });
+  await page.goto(`${core.url}/settings#app`);
+  core.setUpdate({ version: "0.3.0" });
+  await expect(app).not.toContainText("0.3.0");
+  await expect(waits).toHaveCount(0);
+
+  core.update = undefined;
+  core.app = { atLogin: false };
+  await page.reload();
+  await expect(app).toContainText("Новую версию Fugue найдёт сам и предложит здесь.");
+  core.setUpdate({ version: "0.3.0", problem: "Подпись не наша" });
+  await expect(app).toContainText("Версия 0.3.0 не подошла. Подпись не наша");
+  await expect(waits).toHaveCount(0);
+
+  core.setUpdate({ version: "0.3.1" });
+  await expect(app).toContainText("Версия 0.3.1 готова");
+  core.failures.push({ request: "POST /api/app/update", how: "refuse", problem: "Приложение закрывается." });
+  await app.getByRole("button", { name: "Обновить" }).click();
+  await expect(page.getByText("Обновить не получилось. Приложение закрывается.")).toBeVisible();
+  await waits.click();
+  await expect.poll(() => core.sent("POST /api/app/update").length).toBe(2);
+
+  // A page that comes later is told as well, also where the sidebar is only a strip of icons.
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.goto(`${core.url}/chat/safari`);
+  await page.getByRole("complementary").getByRole("button", { name: "Обновить до 0.3.1" }).click();
+  await expect.poll(() => core.sent("POST /api/app/update").length).toBe(3);
+});
+
 test("a shortcut gets new keys, a taken one is told by its name, and the usual ones come back", async ({
   page,
   core,

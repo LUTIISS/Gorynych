@@ -63,7 +63,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/devices` | `Device[]` |
 | `GET /api/outside` | `Outside`, see "From outside" |
 | `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
-| `GET /api/app` | `{ version, window?: { atLogin, notices? } }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
+| `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
 | `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
 
 ## Live
@@ -80,6 +80,9 @@ When the block is finished it arrives as a stored `answer` event and its live te
 
 iOS closes the connection in the background. On `visibilitychange` to visible and on `online` the page reconnects
 with the last `seq` it has.
+
+`update` tells of a newer version of the app that lies on this Mac: `Update` is `{ version, problem? }`. Without a problem
+it is ready, and `POST /api/app/update` changes to it. It comes when it is found, and right after every `snapshot`.
 
 ## Changing
 
@@ -112,6 +115,7 @@ with the last `seq` it has.
 | `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
 | `POST /api/projects/:id/reveal` | | `{}`; shows the folder in the Finder. Only for a window of the app |
 | `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
+| `POST /api/app/update` | | `{}`; closes the app and opens the newer version of it. While somebody works the app asks in a window of macOS first. Only for a window of the app |
 | `DELETE /api/projects/:id` | | `{}`; the folder itself is never touched |
 | `POST /api/accounts` | `{ provider, name }` | `Account`, signed out |
 | `DELETE /api/accounts/:id` | | `{}`; never the Mac's own one |

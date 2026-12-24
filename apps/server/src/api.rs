@@ -93,6 +93,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/repeats", post(add_repeat))
         .route("/repeats/{id}", put(change_repeat).delete(drop_repeat))
         .route("/app", get(facts).patch(set_up))
+        .route("/app/update", post(renew))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
         .route("/chats/{id}/members", post(add_member))
@@ -611,11 +612,24 @@ struct Setup {
 }
 
 async fn facts(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
-    let version = env!("CARGO_PKG_VERSION");
-    Ok(Json(match app(&server, &visitor) {
-        Ok(app) => json!({ "version": version, "window": ask(app, None).await? }),
-        Err(_) => json!({ "version": version }),
-    }))
+    let mut said = json!({ "version": env!("CARGO_PKG_VERSION") });
+    if let Some(update) = server.update() {
+        said["update"] = json!(update);
+    }
+    if let Ok(app) = app(&server, &visitor) {
+        said["window"] = json!(ask(app, None).await?);
+    }
+    Ok(Json(said))
+}
+
+/// The answer may not arrive: the app is about to close.
+async fn renew(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
+    let app = app(&server, &visitor)?;
+    if server.update().is_none_or(|update| update.problem.is_some()) {
+        return Err(anyhow::anyhow!("Новой версии нет").into());
+    }
+    app(Wish::Renew);
+    Ok(done())
 }
 
 async fn set_up(

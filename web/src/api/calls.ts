@@ -111,6 +111,9 @@ export const saveSettings = (changes: Settings) => request("PATCH", "/api/settin
 
 export const readApp = () => request<AppFacts>("GET", "/api/app");
 
+/** Closes the app and opens the newer version of it. While somebody works the app asks first, in a window of macOS. */
+export const renewApp = () => request("POST", "/api/app/update");
+
 export const setUpApp = (change: { atLogin: boolean }) => request<AppSetup>("PATCH", "/api/app", { body: change });
 
 export const fetchVoiceModel = () => request<Voice>("POST", "/api/voice/model");

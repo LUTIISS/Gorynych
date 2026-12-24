@@ -204,7 +204,8 @@ export type Push =
   | { type: "settings"; settings: Settings }
   | { type: "voice"; voice: Voice }
   /** One has come or gone: `GET /api/devices` has the new list. */
-  | { type: "devices" };
+  | { type: "devices" }
+  | { type: "update"; update: Update };
 
 export interface NewMember {
   accountId: string;
@@ -238,6 +239,13 @@ export interface AppFacts {
   version: string;
   /** Only in a window of the app. */
   window?: AppSetup;
+  update?: Update;
+}
+
+/** A newer version of the app, found on this Mac. Without a problem it is ready to take the place of the running one. */
+export interface Update {
+  version: string;
+  problem?: string;
 }
 
 export interface AppSetup {

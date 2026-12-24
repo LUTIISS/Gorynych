@@ -2,9 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { readApp, setUpApp } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { AppFacts } from "@/api/types";
+import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { useSession } from "@/state/session";
+import { useStore } from "@/state/store";
+import { isRenewing, renew } from "@/state/update";
 import { text } from "@/text";
 
 interface App {
@@ -52,6 +56,28 @@ export function AppSettings({ facts, openAtLogin }: App) {
         {text.setup.version}
         <span className="text-muted-foreground tabular-nums">{facts?.version}</span>
       </p>
+      {facts?.window ? <Newer /> : null}
     </>
+  );
+}
+
+function Newer() {
+  const update = useData((data) => data.update);
+  const busy = useStore(isRenewing, (is) => is);
+  const words = text.update;
+  if (!update) return <p className="text-small text-muted-foreground">{words.comes}</p>;
+  if (update.problem !== undefined) {
+    return <p className="text-small text-soft-foreground">{words.refused(update.version, update.problem)}</p>;
+  }
+  return (
+    <div className="flex items-center gap-4 rounded-xl border bg-card px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{words.ready(update.version)}</p>
+        <p className="mt-0.5 text-small text-muted-foreground">{words.hint}</p>
+      </div>
+      <Button variant="primary" disabled={busy} onClick={() => void renew()}>
+        {words.renew}
+      </Button>
+    </div>
   );
 }

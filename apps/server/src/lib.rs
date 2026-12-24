@@ -12,7 +12,7 @@ mod stream;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use anyhow::{Context as _, Result};
 use axum::middleware::from_fn_with_state;
@@ -53,6 +53,7 @@ pub struct Server {
     /// Devices that have just been disconnected. Their open streams end.
     cut: broadcast::Sender<String>,
     app: OnceLock<App>,
+    update: Mutex<Option<Update>>,
     news: broadcast::Sender<News>,
 }
 
@@ -65,6 +66,17 @@ pub enum News {
     },
     /// One more device, or one less, or its key: ask again.
     Devices,
+    Update {
+        update: Update,
+    },
+}
+
+/// A newer version of the app, found on this Mac. Without a problem it is ready to take the place of the running one.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Update {
+    pub version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// What only the app can do. The page may ask for it in a window of the app: elsewhere nobody would see it.
@@ -77,6 +89,8 @@ pub enum Wish {
     Open(PathBuf),
     /// How the app is set up in macOS, after the change, if there is one.
     Facts { at_login: Option<bool>, tell: oneshot::Sender<Result<Facts>> },
+    /// Closes the app and opens the newer version of it.
+    Renew,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -103,6 +117,7 @@ impl Server {
             window: OnceLock::new(),
             cut: broadcast::channel(16).0,
             app: OnceLock::new(),
+            update: Mutex::new(None),
             news: broadcast::channel(64).0,
         })
     }
@@ -110,6 +125,16 @@ impl Server {
     /// The service is a part of an app with windows of its own.
     pub fn belongs_to(&self, app: App) {
         let _ = self.app.set(app);
+    }
+
+    /// The app has found a newer version of itself.
+    pub fn tell_update(&self, update: Update) {
+        *self.update.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(update.clone());
+        self.tell(News::Update { update });
+    }
+
+    fn update(&self) -> Option<Update> {
+        self.update.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     fn place(&self) -> Option<Arc<face::Place>> {
