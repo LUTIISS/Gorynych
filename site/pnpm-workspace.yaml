@@ -1,0 +1,3 @@
+# The program itself comes ready-made. Its script only checks that, and needs no permission to run.
+allowBuilds:
+  esbuild: false

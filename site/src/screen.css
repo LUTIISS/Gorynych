@@ -1,0 +1,155 @@
+/*
+  What the site adds to the taken interface, inside each screen. The interface keeps its own looks.
+
+  .w      a word that waits until it is written, .on: it is there
+  .step   something that comes at its moment, .off: not yet
+  .grows  the same, but it takes no room before
+  .gone   for the moment not a part of the page
+*/
+
+.body {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The page scrolls, not the parts inside the window */
+[data-scroll],
+.scroller {
+  overflow: hidden !important;
+}
+
+.w {
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+
+.w.on {
+  opacity: 1;
+}
+
+.step {
+  transition:
+    opacity 0.28s,
+    transform 0.38s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.step.off {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+.gone {
+  display: none !important;
+}
+
+/* It moves with the page, and must not be painted again each time */
+[data-part="thread"] {
+  position: relative;
+  will-change: transform;
+}
+
+/* An answer that has not begun: its place is kept, and one line says what is going on */
+
+.now {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  opacity: 0;
+}
+
+.lane {
+  position: relative;
+}
+
+:host([data-quiet]) .lane > *,
+.lane.quiet > * {
+  opacity: 0;
+}
+
+:host([data-quiet]) .lane > .now,
+.lane.quiet > .now {
+  opacity: 1;
+}
+
+:host([data-quiet]) header time,
+.busy header time {
+  visibility: hidden;
+}
+
+.busy h2 svg {
+  animation: site-turn 2.6s linear infinite;
+}
+
+@keyframes site-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+
+/* The questions that are ready can really be pressed */
+
+[data-part="ready"] {
+  pointer-events: auto;
+}
+
+[data-part="ready"] > * {
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    opacity 0.25s;
+}
+
+[data-part="ready"] > * * {
+  pointer-events: none;
+}
+
+[data-part="ready"] > :hover {
+  background-color: #27272c;
+  border-color: #4a4a53;
+}
+
+[data-part="ready"] > :hover button {
+  color: #f3f3f5;
+}
+
+[data-part="ready"] > :has(:focus-visible) {
+  outline: 2px solid #f3f3f5;
+  outline-offset: 2px;
+}
+
+[data-part="ready"] button:focus-visible {
+  outline: none;
+}
+
+/* They come back when everybody has answered, and that is also how one notices them */
+:host([data-quiet]) [data-part="ready"] > *,
+[data-part="ready"].away > * {
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* A list that grows: what has not come yet takes no room */
+.grows.off {
+  display: none;
+}
+
+.grows {
+  animation: site-come 0.34s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes site-come {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* A finger on a button */
+.pressed button:first-of-type,
+:host(.pressed) button:first-of-type {
+  scale: 0.965;
+  opacity: 0.82;
+  transition: scale 0.12s;
+}

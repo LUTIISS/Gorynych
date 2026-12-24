@@ -61,6 +61,7 @@ says so and goes on by itself. Closing the access leaves the address to this Mac
 | `helpers/tunnel` | The program that keeps a public address for a phone, in Go |
 | `packaging` | The bundle, the icons, the signature, Whisper |
 | `docs/api.md` | The contract between the service and the page |
+| `site` | The page that tells what the app is. Its windows are drawn from `web` (`pnpm scenes`), its name and links stand in `src/product.ts` |
 
 ## Build
 

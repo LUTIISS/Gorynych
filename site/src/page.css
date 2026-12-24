@@ -1,0 +1,696 @@
+:root {
+  color-scheme: dark;
+  --ground: #2b2c2e;
+  --ink: #f1f0ec;
+  --soft: #c2c1bc;
+  --quiet: #a5a49f;
+  --claude: #e58c63;
+  --codex: #2fc6a6;
+  --antigravity: #4f9dff;
+  --window: #17171a;
+  --sheet: #242428;
+  --head: "Commissioner Site", "Trebuchet MS", sans-serif;
+  --face: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* A fine grain, and very wide clouds that are hardly there: matt, but not empty */
+  --matt:
+    url("grain.png") 0 0 / 104px,
+    url("mottle.png") 0 0 / 1100px, var(--ground);
+
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--head);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  overflow-x: clip;
+}
+
+h1,
+h2 {
+  font-size: clamp(2.125rem, 1.35rem + 1.68vw, 3.75rem);
+  font-weight: 540;
+  line-height: 1.03;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+.lead {
+  margin-top: 0.75em;
+  color: var(--soft);
+  font-size: clamp(1.0625rem, 0.95rem + 0.32vw, 1.375rem);
+  line-height: 1.45;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.ground {
+  position: fixed;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  background: var(--matt);
+}
+
+.skip {
+  position: absolute;
+  z-index: 9;
+  top: 0;
+  left: 1rem;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  background: var(--window);
+  border-radius: 0 0 10px 10px;
+  translate: 0 -110%;
+}
+
+.skip:focus {
+  translate: 0 0;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Head */
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1.25rem;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 1.125rem;
+  font-weight: 560;
+}
+
+.name svg {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.quiet-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--soft);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.3em;
+  transition:
+    color 0.2s,
+    text-decoration-color 0.2s;
+}
+
+.quiet-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.375rem;
+  margin-top: 1.625rem;
+}
+
+.get {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0 1.375rem;
+  background: var(--ink);
+  border-radius: 13px;
+  color: #1b1b1d;
+  font-size: 1.0625rem;
+  font-weight: 580;
+  text-decoration: none;
+  transition:
+    background 0.2s,
+    scale 0.12s;
+}
+
+.get:hover {
+  background: #fff;
+}
+
+.get:active {
+  scale: 0.98;
+}
+
+/* The page as it is without motion: words and pictures */
+
+.stage {
+  display: none;
+}
+
+.scene {
+  padding: 1.75rem 1.25rem 2.5rem;
+}
+
+/* The bars in the pictures come from the edge of the browser as well */
+.still {
+  display: block;
+  margin: 0.5rem -1.25rem 0;
+}
+
+.still img {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  height: auto;
+  margin-inline-start: auto;
+  /* The shade of the window ends softly */
+  -webkit-mask: linear-gradient(to top, transparent, #000 5%);
+  mask: linear-gradient(to top, transparent, #000 5%);
+}
+
+@media (min-width: 700px) {
+  .still img {
+    max-width: none;
+  }
+}
+
+@media (min-width: 1000px) {
+  .scene {
+    display: grid;
+    grid-template-columns: 25% minmax(0, 1fr);
+    align-items: center;
+    gap: 2.5rem;
+    padding: 1.5rem 0 1.5rem 4%;
+  }
+
+  .still {
+    margin: 0;
+  }
+
+  .still img {
+    max-width: 82rem;
+  }
+
+  .head {
+    padding: 1.25rem 4%;
+  }
+}
+
+/* The page as a film: the words scroll by, the stage stays, and what happens on it depends on how far one has come */
+
+.live .film {
+  display: grid;
+  grid-template-columns: 100%;
+  grid-template-rows: repeat(7, auto);
+  position: relative;
+}
+
+.live .still,
+.told {
+  display: none;
+}
+
+/* The window is a picture for those who listen, and this says what is on it */
+.live .told {
+  display: block;
+}
+
+.live .head {
+  position: absolute;
+  z-index: 3;
+  inset: 0 0 auto;
+  height: 3.5rem;
+  padding: 0 var(--pad);
+}
+
+.live[data-words="beside"] .head {
+  top: calc(var(--strip) * 0.5 - 1.75rem);
+  justify-content: flex-start;
+}
+
+/* The words beside the window have a column of their own, and the heading fits into it in two lines */
+.live[data-words="beside"] :is(h1, h2) {
+  font-size: min(calc(var(--words) * 0.1185), 10.5svh);
+}
+
+.live[data-words="above"][data-face="wide"] :is(h1, h2) {
+  font-size: clamp(2.75rem, 5.2vw, 3.25rem);
+}
+
+.live[data-words="above"][data-face="wide"] #yours {
+  --here: 21svh;
+}
+
+.live[data-words="beside"] .head .quiet-link {
+  display: none;
+}
+
+/* `--hold`: how long the words of a scene rest. `--gone`: how far they go before the next ones follow */
+.live .scene {
+  --here: calc(var(--top) - var(--lift));
+  --gone: 54svh;
+
+  display: block;
+  grid-row: var(--place);
+  grid-column: 1;
+  min-height: calc(var(--hold) * 100svh + var(--gone) + 20svh);
+  padding: 0 0 var(--gone);
+}
+
+/* The place for the words is small here, and must not stay empty for long */
+.live[data-words="above"] .scene {
+  --gone: 31svh;
+}
+
+.live[data-words="beside"] .words {
+  z-index: 3;
+}
+
+/* The next heading looks in at the lower edge: here is more. So the first words go as soon as somebody scrolls */
+.live[data-words="beside"] #answers {
+  height: calc(100svh - 2.125rem);
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.live[data-words="beside"] #answers .words {
+  position: relative;
+  top: 0;
+}
+
+.live[data-words="above"] #answers .ways {
+  display: none;
+}
+
+.nest {
+  display: none;
+}
+
+/* Here the window comes to rest at the end, folded up into the mark */
+.live[data-words="above"] .nest {
+  display: block;
+  height: var(--nest);
+  margin-bottom: 1.75rem;
+}
+
+.live .words {
+  position: sticky;
+  top: var(--here);
+  width: var(--words);
+  margin-left: var(--pad);
+}
+
+/* The mark is folded up, and its shade must not fall on the words */
+.live .ended #yours .words {
+  z-index: 3;
+}
+
+.live #answers {
+  --here: var(--top);
+  --hold: 0.4;
+
+  padding-top: var(--top);
+}
+
+/* Here the three answers are one below the other, and pass by while the words rest */
+.live[data-face="phone"] #answers {
+  --hold: 0.75;
+}
+
+.live #check {
+  --hold: 1.05;
+}
+
+.live #asks {
+  --hold: 0.75;
+}
+
+.live #phone {
+  --hold: 1.35;
+}
+
+.live #above {
+  --hold: 1.2;
+}
+
+.live #limits {
+  --hold: 0.55;
+}
+
+.live #yours {
+  height: 100svh;
+  min-height: 0;
+  padding: var(--here) 0 0;
+}
+
+.live .stage {
+  display: block;
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  grid-row: 1 / -1;
+  grid-column: 1;
+  align-self: start;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  overflow: clip;
+  pointer-events: none;
+}
+
+/* Words that wait for their scene lie under the window. This keeps them from being seen above it */
+.plate {
+  display: none;
+  position: absolute;
+  inset: 0;
+  background: var(--matt);
+}
+
+.live[data-words="above"] .plate {
+  --edge: calc(var(--y) - var(--strip) - 8px);
+
+  display: block;
+  -webkit-mask: linear-gradient(transparent var(--edge), #000 calc(var(--edge) + 22px));
+  mask: linear-gradient(transparent var(--edge), #000 calc(var(--edge) + 22px));
+}
+
+/* What moves in every frame has a layer of its own, so that nothing around it is painted again */
+.bars {
+  will-change: transform;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+
+/* The window. Its shade falls to the lower right, as if the light came from where the reading begins */
+
+.window {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--w);
+  height: var(--h);
+  background: var(--window);
+  border-radius: var(--r);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.55),
+    0 2px 3px rgb(0 0 0 / 0.35),
+    8px 18px 32px -6px rgb(0 0 0 / 0.42),
+    26px 58px 90px -10px rgb(0 0 0 / 0.5);
+  transform: translate(var(--x), var(--y));
+}
+
+/* Folded up into the mark its strings can be struck */
+.window.folded {
+  pointer-events: auto;
+}
+
+.view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+/* A last thin light along the edge, over everything that is inside */
+.view::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.075);
+}
+
+.screen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  contain: strict;
+  color-scheme: dark;
+  transform-origin: 0 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.screen.known {
+  opacity: 0 !important;
+  transition: opacity 0.26s;
+}
+
+.screen[data-face="wide"] {
+  width: 1060px;
+}
+
+.screen[data-face="phone"] {
+  width: 390px;
+}
+
+/* The size the app believes it has. The script says the same as soon as it is there */
+.window .screen {
+  --app-height: calc(var(--seen) / var(--scale));
+  --spacing-app: calc(var(--seen) / var(--scale));
+
+  height: calc(var(--seen) / var(--scale));
+  transform: scale(var(--scale));
+}
+
+[data-face="wide"] .screen[data-face="phone"],
+[data-face="phone"] .screen[data-face="wide"] {
+  visibility: hidden;
+}
+
+.lights {
+  position: absolute;
+  top: calc(19px * var(--scale));
+  left: calc(20px * var(--scale));
+  display: flex;
+  gap: calc(8px * var(--scale));
+  opacity: 0;
+}
+
+.live[data-face="wide"] .lights {
+  opacity: 1;
+}
+
+.lights i {
+  width: calc(12px * var(--scale));
+  height: calc(12px * var(--scale));
+  background: #3b3b40;
+  border-radius: 50%;
+}
+
+/* The phone around the window. `--k` is the size of its screen compared with the real one */
+
+.bezel {
+  position: absolute;
+  inset: calc(-11px * var(--k) - 1px);
+  visibility: hidden;
+  background: #08080a;
+  border-radius: calc(66px * var(--k));
+  box-shadow:
+    0 0 0 1.5px #5b5c61,
+    0 0 0 3px #1b1b1e,
+    8px 18px 32px -6px rgb(0 0 0 / 0.42),
+    26px 58px 90px -10px rgb(0 0 0 / 0.5);
+}
+
+.lock {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  background: #101013;
+  color: #f3f3f5;
+  font-family: var(--face);
+  font-size: calc(15px * var(--k));
+  line-height: 1.35;
+  text-align: center;
+}
+
+.lock .day {
+  padding-top: calc(78px * var(--k));
+  color: #cacad1;
+  font-size: calc(19px * var(--k));
+  font-weight: 500;
+}
+
+.lock .time {
+  font-size: calc(92px * var(--k));
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.notice {
+  display: flex;
+  gap: calc(11px * var(--k));
+  width: calc(370px * var(--k));
+  margin: calc(56px * var(--k)) auto 0;
+  padding: calc(13px * var(--k));
+  background: #303035;
+  border-radius: calc(24px * var(--k));
+  text-align: start;
+  opacity: 0;
+  transform: translateY(calc(26px * var(--k))) scale(0.96);
+  transition:
+    opacity 0.3s,
+    transform 0.5s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.called .notice {
+  opacity: 1;
+  transform: none;
+}
+
+.notice svg {
+  flex: none;
+  width: calc(38px * var(--k));
+  height: calc(38px * var(--k));
+  margin-top: calc(2px * var(--k));
+}
+
+.notice div {
+  flex: 1;
+  min-width: 0;
+}
+
+.notice p:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+}
+
+.notice b {
+  font-weight: 600;
+}
+
+.notice span {
+  color: #b4b4bd;
+  font-size: calc(13px * var(--k));
+}
+
+.island {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(390px * var(--k));
+  height: calc(54px * var(--k));
+  padding: 0 calc(28px * var(--k)) 0 calc(36px * var(--k));
+  visibility: hidden;
+  color: #f3f3f5;
+  font-family: var(--face);
+  font-size: calc(16px * var(--k));
+  translate: -50% 0;
+}
+
+.island b {
+  width: calc(66px * var(--k));
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.island.open b {
+  opacity: 1;
+}
+
+.island i {
+  width: calc(118px * var(--k));
+  height: calc(34px * var(--k));
+  background: #000;
+  border-radius: 99px;
+}
+
+.island svg {
+  width: calc(66px * var(--k));
+  fill: currentColor;
+}
+
+/* The end */
+
+.end {
+  padding: 0 1.25rem 2.5rem;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.end ul {
+  display: grid;
+  gap: 0.875rem 3rem;
+  list-style: none;
+}
+
+.end .apart {
+  margin-top: 1.75rem;
+}
+
+.live .end {
+  padding: 0 var(--pad) max(2.5rem, env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1000px) {
+  .end {
+    padding: 0 4% 3rem;
+  }
+
+  .end ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (forced-colors: active) {
+  .get {
+    border: 1px solid;
+  }
+}

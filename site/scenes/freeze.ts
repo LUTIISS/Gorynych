@@ -1,0 +1,248 @@
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { type Browser, chromium, devices, type Page } from "@playwright/test";
+import { MockCore } from "../../web/tests/mock/core.ts";
+import { type Freezer, installFreezer, type Kept } from "./in-page.ts";
+import { difference } from "./pictures.ts";
+import { type Moment, tell } from "./world.ts";
+
+/**
+ * Takes down the real page of the app, with a pretend Mac behind it, in every state that the site shows. What comes out is
+ * kept beside the sources (scenes/frozen), so that the site itself is built without a browser.
+ *
+ * Needs the built page: `pnpm build` in web/.
+ */
+
+const PORT = 5709;
+const OUT = join(import.meta.dirname, "frozen");
+const APP = join(import.meta.dirname, "../../web");
+
+/** What the app calls itself. For a while that may be another name than the one in src/product.ts. */
+const appName = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(APP, "src/text.ts"), "utf8"))![1]!;
+
+// Every scene is taken at the same moment, or each run would change the times of day in it.
+let start = Date.now();
+const moment = new Date(2026, 11, 24, 14, 39).getTime();
+const RealDate = Date;
+globalThis.Date = class extends RealDate {
+  constructor(...given: [] | [number | string]) {
+    super(...((given.length > 0 ? given : [Date.now()]) as [number]));
+  }
+  static now = () => moment + RealDate.now() - start;
+} as DateConstructor;
+
+type Size = "wide" | "phone";
+
+const sizes = {
+  wide: { width: 1060, height: 700 },
+  phone: { width: 390, height: 720 },
+} satisfies Record<Size, { width: number; height: number }>;
+
+interface Scene {
+  name: string;
+  path: string;
+  moment: Moment;
+  /** The overview knows already what has just happened. */
+  ahead?: boolean;
+  only?: Size;
+  /** The page as a phone sees it from outside, not on the Mac. */
+  outside?: boolean;
+  /** The limits in the list are folded up, so that more chats have room. */
+  short?: boolean;
+  root?: string;
+  parts?: Record<string, string>;
+  act?(page: Page, size: Size): Promise<void>;
+}
+
+const chat = {
+  thread: ".scroller.unanchored > div:nth-child(2)",
+  round: ".scroller.unanchored > div:nth-child(2) > *",
+  lane: ".lanes article > div:last-child",
+  composer: "main > div:last-child",
+};
+
+const above = {
+  page: "main .scroller > *",
+  digest: "main section:not(section section)",
+};
+
+/** The scenes of a chat are seen with the narrow list. */
+const fold = async (page: Page, size: Size) => {
+  if (size === "wide") await page.getByRole("button", { name: "Свернуть панель" }).click();
+};
+
+const scenes: Scene[] = [
+  {
+    name: "chat",
+    path: "/chat/cart",
+    moment: "asked",
+    act: fold,
+    parts: { ...chat, ready: "[role=group][aria-label='Что сказать дальше']" },
+  },
+  {
+    name: "busy",
+    path: "/chat/cart",
+    moment: "begun",
+    act: fold,
+    parts: { ...chat, now: ".lanes article > div:last-child > p" },
+  },
+  {
+    name: "story",
+    path: "/chat/cart",
+    moment: "waits",
+    parts: { ...chat, ask: "[data-open-ask]" },
+    async act(page, size) {
+      await fold(page, size);
+      await page.getByRole("button", { name: "Выполнил 4 действия" }).last().click();
+      await page.getByRole("button", { name: "Вниз" }).click();
+    },
+  },
+  {
+    name: "sent",
+    path: "/chat/cart",
+    moment: "allowed",
+    parts: chat,
+    async act(page, size) {
+      await fold(page, size);
+      await page.getByRole("button", { name: "Выполнил 5 действий" }).last().click();
+    },
+  },
+  { name: "face", path: "/chat/cart", moment: "waits", only: "phone", outside: true, root: "[role=dialog]" },
+  { name: "overview", path: "/project/shop", moment: "allowed", short: true, parts: above },
+  { name: "overview-after", path: "/project/shop", moment: "allowed", ahead: true, short: true, parts: above },
+  { name: "board", path: "/board", moment: "allowed", act: fold },
+  { name: "limits", path: "/accounts", moment: "allowed", act: fold, parts: { page: above.page } },
+];
+
+async function open(browser: Browser, scene: Scene, size: Size) {
+  start = RealDate.now();
+  const core = new MockCore();
+  core.dist = join(APP, "dist");
+  tell(core, scene.moment, scene.ahead);
+  if (size === "wide") core.app = { atLogin: false };
+  if (scene.short) core.state.settings.limitsFolded = true;
+  await core.start(PORT);
+  const phone = size === "phone";
+  const context = await browser.newContext({
+    viewport: sizes[size],
+    locale: "ru-RU",
+    colorScheme: "dark",
+    deviceScaleFactor: 2,
+    hasTouch: phone,
+    isMobile: phone,
+    // On an iPhone the page speaks of the face.
+    userAgent: phone ? devices["iPhone 15"].userAgent : undefined,
+  });
+  await context.clock.install({ time: Date.now() });
+  await context.addCookies([scene.outside ? core.phoneCookie() : core.cookie]);
+  // Nobody is asked for a real face here.
+  await context.addInitScript(() => {
+    CredentialsContainer.prototype.get = () => Promise.reject(new DOMException("", "NotAllowedError"));
+  });
+  if (scene.outside) core.pass(70);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => {
+    throw new Error(`${size} ${scene.name}: ${error.message}`);
+  });
+  await page.goto((scene.outside ? core.phoneUrl : core.url) + scene.path);
+  await page.getByRole("heading").first().waitFor();
+  await page.waitForTimeout(400);
+  await scene.act?.(page, size);
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(300);
+  return { page, core };
+}
+
+declare global {
+  interface Window {
+    freezer: Freezer;
+  }
+}
+
+const both = (one: Kept, other: Kept): Kept => {
+  const all: Kept = { ...one };
+  for (const [id, places] of Object.entries(other)) {
+    all[Number(id)] = [...new Set([...(all[Number(id)] ?? []), ...places])].sort((a, b) => a - b);
+  }
+  return all;
+};
+
+/** The type of the app, for the page that draws a frozen scene again. */
+async function faces(): Promise<string> {
+  const ranges = { latin: "U+0000-00FF,U+2000-206F", cyrillic: "U+0301,U+0400-045F,U+0490-0491,U+2116" };
+  const all: string[] = [];
+  for (const [family, folder] of [["Geist Variable", "geist"], ["Geist Mono Variable", "geist-mono"]]) {
+    for (const [script, range] of Object.entries(ranges)) {
+      const path = `../node_modules/@fontsource-variable/${folder}/files/${folder}-${script}-wght-normal.woff2`;
+      const data = (await readFile(join(import.meta.dirname, path))).toString("base64");
+      const source = `src:url(data:font/woff2;base64,${data})`;
+      all.push(`@font-face{font-family:"${family}";${source};font-weight:100 900;unicode-range:${range}}`);
+    }
+  }
+  return all.join("");
+}
+
+await mkdir(OUT, { recursive: true });
+for (const old of await readdir(OUT)) await rm(join(OUT, old));
+const type = await faces();
+const browser = await chromium.launch({ channel: "chrome" });
+let isTrue = true;
+for (const size of ["wide", "phone"] as const) {
+  let kept: Kept = {};
+  let styles = "";
+  const taken: { name: string; html: string; real: Buffer }[] = [];
+  for (const scene of scenes.filter(({ only }) => !only || only === size)) {
+    const { page, core } = await open(browser, scene, size);
+    // As text: whatever builds the scripts puts names of its own into them, and the page does not know those.
+    await page.evaluate(`(${installFreezer.toString()})()`);
+    const real = await page.screenshot({ animations: "disabled" });
+    const wish = { root: scene.root ?? "#root", parts: scene.parts ?? {}, name: appName };
+    const one = await page.evaluate((wish) => window.freezer.take(wish), wish);
+    kept = both(kept, one.kept);
+    styles = await page.evaluate((kept) => window.freezer.styles(kept), kept);
+    taken.push({ name: scene.name, html: one.html, real });
+    await page.context().close();
+    await core.stop();
+  }
+  await writeFile(join(OUT, `${size}.css`), styles);
+  console.log(`${size} styles ${Math.round(styles.length / 1024)} kB`);
+
+  // Drawn again without the app around it, it has to look the same.
+  const { width, height } = sizes[size];
+  for (const { name, html, real } of taken) {
+    await writeFile(join(OUT, `${size}-${name}.html`), html);
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+    await page.setContent(`<style>
+      ${type}
+      body { margin: 0; background: #17171a }
+      #host { width: ${width}px; height: ${height}px; contain: strict; color-scheme: dark }
+      #host { --app-height: ${height}px; --spacing-app: ${height}px }
+    </style><div id="host"></div>`);
+    await page.evaluate(
+      ([html, css]) => {
+        const root = document.getElementById("host")!.attachShadow({ mode: "open" });
+        root.innerHTML = `<style>${css}</style><div class="body" style="position:absolute;inset:0">${html}</div>`;
+        for (const one of root.querySelectorAll<HTMLElement>("[data-scroll]")) {
+          [one.scrollLeft, one.scrollTop] = one.dataset.scroll!.split(" ").map(Number) as [number, number];
+        }
+      },
+      [html.replaceAll("%name%", appName), styles] as const,
+    );
+    await page.evaluate(() => document.fonts.ready);
+    const again = await page.screenshot({ animations: "disabled" });
+    const share = await difference(page, real, again);
+    if (share > 0.002) {
+      isTrue = false;
+      await mkdir(join(OUT, "../../shots"), { recursive: true });
+      await writeFile(join(OUT, `../../shots/${size}-${name}-real.png`), real);
+      await writeFile(join(OUT, `../../shots/${size}-${name}-frozen.png`), again);
+    }
+    console.log(`${size} ${name} ${Math.round(html.length / 1024)} kB, ${(share * 100).toFixed(2)} % differs`);
+    await page.close();
+  }
+}
+await browser.close();
+if (!isTrue) {
+  console.error("A frozen scene does not look like the page. The pictures are in shots/.");
+  process.exit(1);
+}

@@ -1,0 +1,29 @@
+{
+  "name": "product-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "scenes": "node scenes/freeze.ts",
+    "stills": "node build.ts && node scenes/stills.ts && node build.ts",
+    "build": "node build.ts",
+    "serve": "node serve.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "shots": "node build.ts && node scenes/strip.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@fontsource-variable/commissioner": "^5.2.8",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.25.0",
+    "subset-font": "^2.4.0",
+    "typescript": "^7.1.2"
+  }
+}

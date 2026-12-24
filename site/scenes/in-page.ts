@@ -1,0 +1,199 @@
+/**
+ * Runs inside the real page and takes it down as it stands: the elements, and those rules of its styles that say something
+ * about them at this size. Everything here is sent to the browser as text, so it uses nothing from outside.
+ */
+
+/** Which selectors of which rules are needed, by the place of the rule in the styles. */
+export type Kept = Record<number, number[]>;
+
+export interface Wish {
+  /** What to take. */
+  root: string;
+  /** Elements the site has to find again, by a name of their own: `data-part`. */
+  parts: Record<string, string>;
+  /** The name of the product, which must not stand in what is kept. */
+  name: string;
+}
+
+export interface Taken {
+  html: string;
+  kept: Kept;
+}
+
+export interface Freezer {
+  take(wish: Wish): Taken;
+  styles(kept: Kept): string;
+}
+
+export function installFreezer() {
+  type Visit = (rule: CSSStyleRule, id: number) => string | undefined;
+
+  const split = (selectors: string): string[] => {
+    const parts: string[] = [];
+    let depth = 0;
+    let from = 0;
+    for (let place = 0; place < selectors.length; place += 1) {
+      const letter = selectors[place];
+      if (letter === "\\") place += 1;
+      else if (letter === "(" || letter === "[") depth += 1;
+      else if (letter === ")" || letter === "]") depth -= 1;
+      else if (letter === "," && depth === 0) {
+        parts.push(selectors.slice(from, place).trim());
+        from = place + 1;
+      }
+    }
+    return [...parts, selectors.slice(from).trim()];
+  };
+
+  /** Goes through all rules that count at this size, in their order, and writes down what `visit` makes of them. */
+  const walk = (visit: Visit, keyframes: (rule: CSSKeyframesRule) => string) => {
+    let id = 0;
+    const go = (rules: CSSRuleList): string => {
+      let out = "";
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule) {
+          id += 1;
+          if (rule.cssRules.length > 0) throw new Error(`nested: ${rule.selectorText}`);
+          out += visit(rule, id) ?? "";
+        } else if (rule instanceof CSSMediaRule) {
+          const counts = matchMedia(rule.conditionText).matches;
+          const inside = go(rule.cssRules);
+          if (counts) out += inside;
+        } else if (rule instanceof CSSSupportsRule) {
+          const inside = go(rule.cssRules);
+          if (CSS.supports(rule.conditionText)) out += inside;
+        } else if (rule instanceof CSSLayerBlockRule) {
+          const inside = go(rule.cssRules);
+          if (inside) out += `@layer ${rule.name}{${inside}}`;
+        } else if (rule instanceof CSSContainerRule) {
+          const inside = go(rule.cssRules);
+          if (inside) out += `@container ${rule.conditionText}{${inside}}`;
+        } else if (rule instanceof CSSLayerStatementRule) out += `@layer ${[...rule.nameList].join(",")};`;
+        else if (rule instanceof CSSKeyframesRule) out += keyframes(rule);
+      }
+      return out;
+    };
+    return [...document.styleSheets].map((sheet) => go(sheet.cssRules)).join("");
+  };
+
+  const HANDS = /(?<!\\):(hover|active|focus|focus-visible|focus-within|autofill)\b/;
+  const PARTS =
+    /(?<!\\)::?(before|after|placeholder|marker|selection|backdrop|file-selector-button|-webkit-[\w-]+|highlight\([^)]*\))/g;
+
+  const isNeeded = (selector: string): boolean => {
+    if (HANDS.test(selector.replace(/:not\([^)]*\)/g, ""))) return false;
+    const plain = selector.replace(PARTS, "").trim() || "*";
+    try {
+      return document.querySelector(plain) !== null;
+    } catch {
+      return false;
+    }
+  };
+
+  /** "\32 xl\:p-4" is the class "2xl:p-4". */
+  const plainName = (name: string) =>
+    name.replace(/\\([0-9a-f]{1,6}) ?|\\(.)/gi, (_, code: string, sign: string) =>
+      code ? String.fromCodePoint(Number.parseInt(code, 16)) : sign,
+    );
+
+  const CLASS = /\.((?:\\[0-9a-f]{1,6} ?|\\.|[\w-]|[^\x00-\x7f])+)/gi;
+
+  // Drawing itself needs these, whatever the styles say.
+  const DRAWS = new Set([
+    ..."class style placeholder rows type checked disabled width height".split(" "),
+    ..."viewBox preserveAspectRatio vector-effect fill stroke d x y r points".split(" "),
+  ]);
+  const isDrawn = (name: string) =>
+    DRAWS.has(name) || /^(stroke|fill)-|^(c|r)[xy]$|^[xy][12]$|^data-(part|scroll|chat)$/.test(name);
+
+  const take = ({ root, parts, name }: Wish): Taken => {
+    const kept: Kept = {};
+    const classes = new Set<string>();
+    const attributes = new Set<string>();
+    walk(
+      (rule, id) => {
+        const needed = split(rule.selectorText).flatMap((selector, place) => {
+          if (!isNeeded(selector)) return [];
+          for (const [, found] of selector.matchAll(CLASS)) classes.add(plainName(found!));
+          for (const [, found] of selector.matchAll(/\[([\w-]+)/g)) attributes.add(found!);
+          return [place];
+        });
+        if (needed.length > 0) kept[id] = needed;
+        return undefined;
+      },
+      () => "",
+    );
+
+    const from = document.querySelector<HTMLElement>(root);
+    if (!from) throw new Error(`nothing at ${root}`);
+    for (const [part, selector] of Object.entries(parts)) {
+      const found = from.querySelectorAll(selector);
+      if (found.length === 0) throw new Error(`no ${part} at ${selector}`);
+      for (const one of found) one.setAttribute("data-part", part);
+    }
+    // On the site the row of a chat in the list and its card on the board have to find each other.
+    for (const one of from.querySelectorAll<HTMLElement>("a[href^='/chat/']")) {
+      one.dataset.chat = one.getAttribute("href")!.slice("/chat/".length);
+    }
+    // What is not written in the elements themselves would be lost in the copy.
+    for (const one of from.querySelectorAll("*")) {
+      if (one.scrollTop || one.scrollLeft) one.setAttribute("data-scroll", `${one.scrollLeft} ${one.scrollTop}`);
+      if (one instanceof HTMLInputElement && one.checked) one.setAttribute("checked", "");
+    }
+    const copy = from.cloneNode(true) as HTMLElement;
+    for (const one of copy.querySelectorAll("script, .sr-only, [hidden], [role=status]:empty")) one.remove();
+    for (const one of [copy, ...copy.querySelectorAll("*")]) {
+      for (const { name } of [...one.attributes]) if (!isDrawn(name) && !attributes.has(name)) one.removeAttribute(name);
+      const left = [...one.classList].filter((name) => classes.has(name));
+      if (left.length > 0) one.setAttribute("class", left.join(" "));
+      else one.removeAttribute("class");
+    }
+    // A page has one main part, and that is not in the picture of a window.
+    const html = (root === "#root" ? copy.innerHTML : copy.outerHTML)
+      .replaceAll(name, "%name%")
+      .replaceAll("<!-- -->", "")
+      .replace(/<(\/?)main\b/g, "<$1div");
+    return { html, kept };
+  };
+
+  /** The rules that any of the taken pages needs, for one shadow root. The theme is decided, so nothing asks for it. */
+  const styles = (kept: Kept): string => {
+    const root = document.documentElement;
+    const names = new Set<string>();
+    const isRoot = (selector: string) => /^(:root|html|\[data-palette)/.test(selector);
+    let motions = "";
+    let text = walk(
+      (rule, id) => {
+        const needed = kept[id];
+        if (!needed) return undefined;
+        const selectors = split(rule.selectorText).filter((_, place) => needed.includes(place));
+        if (selectors.some((selector) => isRoot(selector) && root.matches(selector.replace(PARTS, "")))) {
+          for (const name of rule.style) if (name.startsWith("--")) names.add(name);
+          return undefined;
+        }
+        const own = selectors.map((selector) => (selector === "body" ? ".body" : selector));
+        return `${own.join(",")}{${rule.style.cssText}}`;
+      },
+      (rule) => {
+        motions += rule.cssText;
+        return "";
+      },
+    );
+    const dark = (value: string) =>
+      value.replace(/light-dark\(\s*((?:[^(),]|\([^()]*\))+),\s*((?:[^()]|\([^()]*\))+)\)/g, "$2");
+    text = dark(text);
+    const isUsed = (name: string) => text.includes(`var(${name}`) || text.includes(`${name}:`);
+    const known = getComputedStyle(root);
+    const values = [...names].filter(isUsed).map((name) => `${name}:${dark(known.getPropertyValue(name).trim())}`);
+    const marked = [...document.styleSheets]
+      .flatMap((sheet) => [...sheet.cssRules])
+      .filter((rule) => rule instanceof CSSPropertyRule && isUsed(rule.name)) as CSSPropertyRule[];
+    const first = marked.map(({ name, initialValue }) => `${name}:${initialValue || "initial"}`);
+    const moves = motions.match(/@keyframes [^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g) ?? [];
+    const all = text + values.join();
+    const needed = moves.filter((move) => all.includes(`:${/@keyframes ([^\s{]+)/.exec(move)![1]!} `));
+    return `:host{${values.join(";")}}@layer first{*,::before,::after{${first.join(";")}}}${text}${needed.join("")}`;
+  };
+
+  Object.assign(window, { freezer: { take, styles } });
+}

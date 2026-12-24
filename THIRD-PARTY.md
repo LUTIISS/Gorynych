@@ -43,6 +43,14 @@ SOFTWARE.
 
 The text of the MIT license is the one above.
 
+## Letters
+
+Under the SIL Open Font License 1.1, whose text lies beside the files where they are published (`site`) and in the packages
+that they come from (`web`):
+
+- Geist and Geist Mono, https://github.com/vercel/geist-font, Copyright 2024 The Geist Project Authors: the page and the site.
+- Commissioner, https://github.com/kosbarts/Commissioner, Copyright 2019 The Commissioner Project Authors: the site.
+
 ## The way from outside
 
 `helpers/tunnel` is built on Tailscale, https://github.com/tailscale/tailscale, BSD 3-Clause, Copyright (c) 2020 Tailscale
