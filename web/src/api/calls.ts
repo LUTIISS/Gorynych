@@ -332,6 +332,9 @@ export const renewApp = () => request("POST", "/api/app/update");
 
 export const setUpApp = (change: { atLogin: boolean }) => request<AppSetup>("PATCH", "/api/app", { body: change });
 
+/** Opens the settings of macOS where the microphone is allowed. Only in a window of the app. */
+export const openMicrophoneSettings = () => request("POST", "/api/app/microphone");
+
 export const fetchVoiceModel = () => request<Voice>("POST", "/api/voice/model");
 
 /** Loads the model while the person begins to speak. */

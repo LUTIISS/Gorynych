@@ -318,6 +318,14 @@ pub fn open_in_browser(url: &str) {
     }
 }
 
+/// Which programs may use the microphone. The page only asks for it and never names the address (`may_leave`).
+pub fn open_microphone_settings() {
+    const PLACE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
+    if let Some(url) = NSURL::URLWithString(&NSString::from_str(PLACE)) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+}
+
 /// In the program that such files belong to. Only what is read or looked at gets here: a program would be started by this.
 pub fn open_in_its_program(file: &Path) {
     if opens_in_its_program(file) {

@@ -96,6 +96,8 @@ pub enum Wish {
     Facts { at_login: Option<bool>, tell: oneshot::Sender<Result<Facts>> },
     /// Closes the app and opens the newer version of it.
     Renew,
+    /// Opens the settings of macOS where it is allowed to use the microphone.
+    Microphone,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]

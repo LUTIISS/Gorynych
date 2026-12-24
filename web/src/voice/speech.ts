@@ -2,16 +2,19 @@ import { getReadyToHear, hear } from "@/api/calls";
 import { guessDeviceName } from "@/lib/device";
 import { TOUCH } from "@/lib/hooks";
 import { language } from "@/lib/language";
+import { inApp } from "@/lib/windows";
 import { data } from "@/state/data";
 import { keepDraft, readDraft } from "@/state/drafts";
 import { holdsBack } from "@/state/luggage";
 import { editNewChat, NEW, newChatDraft } from "@/state/new-chat";
+import { showNotice } from "@/state/notice";
 import { oneOf, setting, words as written } from "@/state/settings";
 import { createStore } from "@/state/store";
 import { text } from "@/text";
-import { createDictation, type Dictation } from "./dictation";
-import { reasonOf } from "./reason";
-import { canRecord, record } from "./recorder";
+import { createDictation, type Dictation, type Why } from "./dictation";
+import { wantedMicrophone } from "./microphones";
+import { isRefusal, reasonOf } from "./reason";
+import { canRecord, record, type Watcher } from "./recorder";
 import { namesToHear, withWords } from "./words";
 
 export const languages = ["ru", "en", "auto"] as const;
@@ -35,6 +38,15 @@ export interface Composer {
 /** How loud it is right now, and how long it has been going on. Changes twenty times a second. */
 export const sound = createStore({ level: 0, seconds: 0 });
 
+/** Which microphone it is. `isMute`: nothing at all comes from it, so it is switched off, or somebody else has it. */
+export const listening = createStore({ name: "", isMute: false });
+
+const watcher: Watcher = {
+  listens: (name) => listening.set({ name, isMute: false }),
+  mute: (isMute) => listening.set({ ...listening.get(), isMute }),
+  refused: (name, instead) => showNotice(text.voice.microphone.refused(name, instead)),
+};
+
 /** The window that offers to fetch the model. */
 export const offer = createStore(false);
 
@@ -51,9 +63,10 @@ export function dictationOf(place: string): Dictation {
   const dictation = createDictation({
     record(listener, calledOff) {
       sound.set({ level: 0, seconds: 0 });
+      listening.set({ name: "", isMute: false });
       // The Mac loads the model while the person speaks. If it does not, the words only come later.
       getReadyToHear().catch(() => {});
-      return record(listener, calledOff);
+      return record({ ...listener, ...watcher }, { get: wantedMicrophone, subscribe: data.subscribe }, calledOff);
     },
     async hear(recorded, calledOff) {
       const spoken = setting("voiceLanguage", readLanguage);
@@ -61,16 +74,17 @@ export function dictationOf(place: string): Dictation {
       return (await hear(recorded, spoken, said, calledOff)).text;
     },
     write: (words) => deliver(place, words),
-    reason: (error) =>
-      reasonOf(error, {
-        app: document.documentElement.hasAttribute("data-app"),
-        mac: guessDeviceName(navigator) === text.deviceNames.mac,
-      }),
+    reason: whyNot,
     heard: (level, seconds) => sound.set({ level, seconds }),
   });
   dictations.set(place, dictation);
   return dictation;
 }
+
+export const whyNot = (error: unknown): Why => ({
+  problem: reasonOf(error, { app: inApp(), mac: guessDeviceName(navigator) === text.deviceNames.mac }),
+  inSettings: inApp() && isRefusal(error),
+});
 
 /** Whoever has gone to another chat finds the words in the draft of this one. */
 function deliver(place: string, words: string) {
@@ -102,6 +116,9 @@ export function enter(next: Composer): () => void {
     endRecording(place);
   };
 }
+
+/** Where one writes is where Enter and Escape are heard. */
+export const backToTheField = () => composer?.focus();
 
 function endRecording(place: string) {
   void dictationOf(place).finish();

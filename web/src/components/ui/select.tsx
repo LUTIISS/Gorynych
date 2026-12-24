@@ -26,6 +26,9 @@ interface SelectProps {
   onChange(value: string): void;
   placeholder?: string;
   disabled?: boolean;
+  /** For a list that somebody else opens as well. */
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
   action?: Action;
   className?: string;
 }
@@ -35,9 +38,11 @@ const line = cn(
   "outline-none data-highlighted:bg-hover data-[state=checked]:font-medium",
 );
 
-export function Select({ label, value, options, onChange, placeholder, disabled, action, className }: SelectProps) {
+export function Select({ label, value, options, onChange, placeholder, disabled, open, onOpenChange, action, className }: SelectProps) {
   return (
     <Radix.Root
+      open={open}
+      onOpenChange={onOpenChange}
       value={value ?? ""}
       onValueChange={(next) => (next === ACTION ? action?.run() : onChange(next))}
       disabled={disabled}

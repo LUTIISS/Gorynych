@@ -1227,6 +1227,17 @@ export const en: Words = {
         notReadable: "The microphone is silent. A call or another program may be using it.",
         notStarted: "The recording did not start.",
       },
+      microphone: {
+        title: "Microphone",
+        button: (name) => `Microphone: ${name}`,
+        system: "System default",
+        mute: (name) => `${name} is silent. Check that it is switched on, or choose another microphone.`,
+        refused: (name, instead) => `${name} did not start, so ${instead} is listening.`,
+        away: "Not connected right now",
+        awayText: (name) => `${name} is not connected right now, so the microphone chosen in the system listens instead.`,
+        show: "Show all microphones",
+        openSettings: "Open System Settings",
+      },
       model: {
         title: "Dictation",
         text: (size) =>

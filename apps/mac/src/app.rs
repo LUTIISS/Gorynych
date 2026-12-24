@@ -30,7 +30,8 @@ use crate::keep::{Keep, Kept};
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
 use crate::notices::{self, Notices, Reply};
 use crate::sheet::{
-    Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_in_its_program, show_in_finder, without_place,
+    Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_in_its_program, open_microphone_settings,
+    show_in_finder, without_place,
 };
 use crate::update::{self, Ready, Refused, Updates};
 use crate::{alert, login, panel};
@@ -438,6 +439,7 @@ impl Desk {
     fn asked(&mut self, asked: Asked, core: &Core) {
         match asked {
             Asked::Renew => self.renew(core),
+            Asked::Microphone => open_microphone_settings(),
             Asked::Folder(chosen) => panel::choose_folder(self.in_front().native(), move |path| {
                 let _ = chosen.send(path);
             }),

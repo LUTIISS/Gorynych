@@ -114,6 +114,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/repeats/{id}", put(change_repeat).delete(drop_repeat))
         .route("/app", get(facts).patch(set_up))
         .route("/app/update", post(renew))
+        .route("/app/microphone", post(allow_microphone))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
         .route("/chats/{id}/members", post(add_member))
@@ -721,6 +722,12 @@ async fn renew(State(server): Shared, Extension(visitor): Extension<Visitor>) ->
         return Err(anyhow::anyhow!(word!("Новой версии нет", "There is no newer version")).into());
     }
     app(Wish::Renew);
+    Ok(done())
+}
+
+/// After a no macOS never asks again: it can only be allowed in its settings, and a page cannot open them.
+async fn allow_microphone(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
+    app(&server, &visitor)?(Wish::Microphone);
     Ok(done())
 }
 

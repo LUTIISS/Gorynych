@@ -3,7 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect } from "./setup.ts";
-import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
+import { chooser, finishButton, microphone, pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
 // Scenes for the camera in shots.spec.ts.
 
@@ -105,9 +105,11 @@ export const folderScenes: Scene[] = [
   },
 ];
 
+const microphones = ["Razer Seiren V2 Pro", "MacBook Pro Microphone", "Studio Display Microphone"];
+
 /** The microphone has to be a pretend one before the page asks for it. */
 const speaking = async (page: Page) => {
-  await pretend(page);
+  await pretend(page, { names: microphones });
   await page.reload();
   await speak(page);
 };
@@ -115,6 +117,16 @@ const speaking = async (page: Page) => {
 export const voiceScenes: Scene[] = [
   { name: "voice", path: "/chat/order", act: speaking },
   { name: "voice-new-chat", path: "/new", act: speaking },
+  {
+    name: "voice-microphones",
+    path: "/chat/order",
+    act: async (page) => {
+      await speaking(page);
+      await chooser(page).click();
+      await expect(page.getByRole("menuitemradio")).toHaveCount(4);
+    },
+  },
+  { name: "voice-mute", path: "/chat/order", act: speakIntoNothing },
   {
     name: "voice-writing",
     path: "/chat/order",

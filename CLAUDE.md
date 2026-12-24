@@ -9,6 +9,8 @@ Read `README.md` first: it has the parts, the commands and the decisions.
 - **Everything that is stored is pushed under the same lock** (`core.rs`), or a page can miss it.
 - **Tests never spend anybody's limits.** `crates/stand-in` plays all three programs and does what the last line of a
   message says. A try with the real ones uses the cheapest models, a temporary folder and `GORYNYCH_DATA`.
+- **Tests never use the microphone or the speakers of the Mac they run on**: somebody is sitting there.
+  `web/tests/mock/unplugged.ts` stands in for both. WebKit opens the speakers for every `AudioContext`, also for a silent one.
 - **A login never leaves its program**: do not read, copy or log it. Close `claude` by ending its input and give it
   time, a kill can lose the login it is just renewing.
 - **What agents write is foreign text.** It is never HTML, never a command, and never passes for the person's words.

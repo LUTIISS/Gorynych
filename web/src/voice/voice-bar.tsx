@@ -3,8 +3,12 @@ import { type MouseEvent, type ReactNode, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { useSlow } from "@/lib/use-slow";
+import { useStore } from "@/state/store";
 import { text } from "@/text";
 import { Elapsed, Level } from "./level";
+import { MicrophoneButton } from "./microphone-button";
+import { OpenSettings } from "./open-settings";
+import { listening } from "./speech";
 import type { Voice } from "./use-voice";
 
 interface VoiceBarProps {
@@ -23,19 +27,31 @@ export function VoiceBar({ voice, children, className }: VoiceBarProps) {
   const isUsual = name === "idle" || name === "silent";
   useVoiceKeys(voice);
   return (
-    <div className="grid grid-cols-1 *:col-start-1 *:row-start-1">
+    <div className="grid grid-cols-1 *:col-start-1">
       <span role="status" className="sr-only">
         {written === "" ? null : text.voice.written(written)}
       </span>
-      <div inert={!isUsual} className={cn(className, !isUsual && "invisible")}>
+      <Mute isListening={name === "starting" || name === "recording"} />
+      <div inert={!isUsual} className={cn(className, "row-start-2", !isUsual && "invisible")}>
         {children}
       </div>
       {isUsual ? null : (
-        <div className={cn(className, "gap-2 @max-md:gap-2")}>
+        <div className={cn(className, "row-start-2 gap-2 @max-md:gap-2")}>
           <SpeakingRow voice={voice} />
         </div>
       )}
     </div>
+  );
+}
+
+/** Nothing comes from the microphone. It is said over the row, so that what one presses there stays where it was. */
+function Mute({ isListening }: { isListening: boolean }) {
+  const { name, isMute } = useStore(listening, (now) => now);
+  const words = text.voice.microphone;
+  return (
+    <p role="status" className="row-start-1 px-3.5 text-small text-warning not-empty:pb-2 md:px-4">
+      {isListening && isMute ? words.mute(name || words.title) : null}
+    </p>
   );
 }
 
@@ -48,6 +64,7 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
  */
 function SpeakingRow({ voice: { dictation, phase } }: { voice: Voice }) {
   const isSlow = useSlow(phase.name === "starting");
+  const { name: microphone, isMute } = useStore(listening, (now) => now);
   const words = text.voice;
   const finish = () => void dictation.finish();
 
@@ -65,9 +82,10 @@ function SpeakingRow({ voice: { dictation, phase } }: { voice: Voice }) {
         >
           <X />
         </Button>
-        <p role="alert" className="min-w-0 flex-1 text-small text-soft-foreground">
-          {phase.problem}
-        </p>
+        <div className="min-w-0 flex-1 text-small text-soft-foreground">
+          <p role="alert">{phase.problem}</p>
+          {phase.inSettings ? <OpenSettings /> : null}
+        </div>
         <Button onMouseDown={keepFocus} onClick={() => void dictation.again()}>
           {words.again}
         </Button>
@@ -78,19 +96,30 @@ function SpeakingRow({ voice: { dictation, phase } }: { voice: Voice }) {
   const isRecording = phase.name === "recording";
   return (
     <>
-      <Button variant="ghost" size="compact" className="-ms-1" onMouseDown={keepFocus} onClick={dictation.cancel}>
-        {words.cancel}
+      <Button
+        variant="ghost"
+        size="compact"
+        className="-ms-1 @max-md:px-2.5"
+        aria-label={words.cancel}
+        title={words.cancel}
+        onMouseDown={keepFocus}
+        onClick={dictation.cancel}
+      >
+        {/* On a phone the name of the microphone needs the room of this word. */}
+        <X className="@md:hidden" />
+        <span className="@max-md:hidden">{words.cancel}</span>
       </Button>
+      {microphone !== "" && (isRecording || (isMute && !isWriting)) ? <MicrophoneButton name={microphone} isMute={isMute} /> : null}
       {isRecording ? (
         // In a new chat the microphone was right here, and the next press at the same place ends too.
-        <div onMouseDown={keepFocus} onClick={finish} className="flex min-w-0 flex-1 items-center gap-2">
+        <div onMouseDown={keepFocus} onClick={finish} className="flex min-w-20 flex-1 items-center gap-2">
           <Level />
           <Elapsed />
         </div>
       ) : null}
       <p role="status" className={isRecording ? "sr-only" : "flex min-w-0 flex-1 items-center gap-2 text-small text-muted-foreground"}>
         {isRecording ? words.recording : null}
-        {isWriting || (!isRecording && isSlow) ? (
+        {isWriting || (!isRecording && isSlow && !isMute) ? (
           <>
             <span className="size-1.5 shrink-0 animate-breathe rounded-full bg-current" />
             {isWriting ? words.writing : words.starting}

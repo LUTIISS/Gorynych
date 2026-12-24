@@ -1,33 +1,80 @@
-/** How the pretend microphone behaves. */
+/** How the pretend microphones behave. */
 export interface Unplugged {
-  /** Nothing but zeros comes from it for so many seconds, as from a real one that is only being switched on. */
+  /** What they are called. The first is the one of the system. */
+  names?: string[];
+  /** Nothing but zeros comes for so many seconds, as from a real one that is only being switched on. */
   late?: number;
-  /** How loud it is, from 0 to 1. */
+  /** How loud they are, from 0 to 1. */
   volume?: number;
+  /** Whoever begins to listen ends the one before, as a phone may do it. */
+  oneAtATime?: boolean;
+}
+
+/** What a test does with them while the page is there. */
+export interface Desk {
+  /** Nothing at all comes from one with the volume 0. */
+  setVolume(name: string, volume: number): void;
+  /** One is put in or pulled out. */
+  setNames(names: string[]): void;
+  /** It is there, and it does not begin. */
+  breakDown(name: string): void;
 }
 
 /**
- * A microphone and a sound context without a machine behind them: the page gets a context that only counts, held back to the
- * speed of a clock, and what the microphone hears is made in it. Runs in the page before anything of its own does, so nothing
- * from outside is at hand in here.
+ * Microphones and a sound context without a machine behind them: the page gets a context that only counts, held back to the
+ * speed of a clock, and what a microphone hears is made in it. As in WebKit their names are told only once one of them was
+ * used, and their ids are others at every start. Runs in the page before anything of its own does, so nothing from outside is at
+ * hand in here.
  */
-export function unplug({ late = 0, volume = 0.2 }: Unplugged) {
+export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 0.2, oneAtATime = false }: Unplugged) {
   const RATE = 48_000;
   /** A context like this knows from the beginning how long it will be. No test speaks for so long. */
   const SECONDS = 60;
   /** So often it is held back. It can only be stopped where 128 samples begin. */
   const STEP = (128 * 15) / RATE;
 
+  interface Microphone {
+    name: string;
+    deviceId: string;
+    volume: number;
+    isBroken: boolean;
+  }
+  const make = (name: string): Microphone => ({ name, deviceId: Math.random().toString(36), volume, isBroken: false });
+  let all = names.map(make);
+  let areNamed = false;
+  const heard: { microphone: Microphone; loudness: AudioParam }[] = [];
+
   class Track extends EventTarget {
     kind = "audio";
     readyState = "live";
+    microphone: Microphone;
+    /** It was taken as the one of the system, and not because somebody wished for it. */
+    isUsual: boolean;
+    constructor(microphone: Microphone, isUsual: boolean) {
+      super();
+      this.microphone = microphone;
+      this.isUsual = isUsual;
+    }
+    get label() {
+      return this.microphone.name;
+    }
+    getSettings() {
+      return { deviceId: this.microphone.deviceId };
+    }
     stop() {
       this.readyState = "ended";
     }
+    end() {
+      if (this.readyState === "ended") return;
+      this.stop();
+      this.dispatchEvent(new Event("ended"));
+    }
   }
+  let latest: Track | undefined;
 
   window.AudioContext = class extends OfflineAudioContext {
     #isOpen = true;
+    #isRunning = false;
 
     constructor() {
       super(1, RATE * SECONDS, RATE);
@@ -40,14 +87,17 @@ export function unplug({ late = 0, volume = 0.2 }: Unplugged) {
       this.#isOpen = false;
     }
 
-    createMediaStreamSource() {
-      const heard = new GainNode(this, { gain: 0 });
-      heard.gain.setValueAtTime(volume, late);
+    createMediaStreamSource(stream: MediaStream) {
+      const { microphone } = stream.getAudioTracks()[0] as unknown as Track;
+      const loudness = new GainNode(this, { gain: 0 });
+      loudness.gain.setValueAtTime(microphone.volume, this.currentTime + late);
+      heard.push({ microphone, loudness: loudness.gain });
       const voice = new OscillatorNode(this, { frequency: 200 });
-      voice.connect(heard);
+      voice.connect(loudness);
       voice.start();
-      void this.#keepTime();
-      return heard;
+      if (!this.#isRunning) void this.#keepTime();
+      this.#isRunning = true;
+      return loudness;
     }
 
     async #keepTime() {
@@ -61,8 +111,39 @@ export function unplug({ late = 0, volume = 0.2 }: Unplugged) {
     }
   } as unknown as typeof AudioContext;
 
-  MediaDevices.prototype.getUserMedia = async () => {
-    const tracks = [new Track()];
+  MediaDevices.prototype.getUserMedia = async (asked) => {
+    const wish = (asked?.audio as MediaTrackConstraints | undefined)?.deviceId;
+    const microphone = all.find(({ deviceId }) => deviceId === wish) ?? all[0];
+    if (!microphone) throw new DOMException("", "NotFoundError");
+    if (microphone.isBroken) throw new DOMException("", "NotReadableError");
+    areNamed = true;
+    if (oneAtATime) latest?.end();
+    latest = new Track(microphone, wish === undefined);
+    const tracks = [latest];
     return { getTracks: () => tracks, getAudioTracks: () => tracks } as unknown as MediaStream;
   };
+  MediaDevices.prototype.enumerateDevices = async () => {
+    const told = areNamed ? all.map(({ name, deviceId }) => ({ label: name, deviceId })) : [{ label: "", deviceId: "" }];
+    return told.map((one) => ({ ...one, kind: "audioinput", groupId: "" }) as MediaDeviceInfo);
+  };
+
+  const desk: Desk = {
+    setVolume(name, volume) {
+      for (const one of all) if (one.name === name) one.volume = volume;
+      for (const { microphone, loudness } of heard) if (microphone.name === name) loudness.value = volume;
+    },
+    setNames(names) {
+      all = names.map((name) => all.find((one) => one.name === name) ?? make(name));
+      navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+      if (!latest || latest.readyState === "ended" || all.includes(latest.microphone)) return;
+      // The next one of the system goes on in the place of the one that is gone. One that was wished for ends.
+      if (!latest.isUsual || !all[0]) return latest.end();
+      latest.microphone = all[0];
+      latest.dispatchEvent(new Event("configurationchange"));
+    },
+    breakDown(name) {
+      for (const one of all) if (one.name === name) one.isBroken = true;
+    },
+  };
+  Object.assign(window, { desk });
 }

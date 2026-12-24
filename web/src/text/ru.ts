@@ -1302,6 +1302,19 @@ const text = {
       notReadable: "Микрофон молчит. Возможно, его занял звонок или другая программа.",
       notStarted: "Запись не началась.",
     },
+    microphone: {
+      title: "Микрофон",
+      /** For those who listen. Others see the name alone. */
+      button: (name: string) => `Микрофон: ${name}`,
+      system: "Как в системе",
+      mute: (name: string) => `${name} молчит. Проверь, не выключен ли он, или выбери другой микрофон.`,
+      refused: (name: string, instead: string) => `${name} не включился, поэтому слушает ${instead}.`,
+      /** The one that was chosen, while it is not there. */
+      away: "Сейчас не подключён",
+      awayText: (name: string) => `${name} сейчас не подключён, поэтому слушает микрофон, выбранный в системе.`,
+      show: "Показать все микрофоны",
+      openSettings: "Открыть настройки macOS",
+    },
     model: {
       title: "Голосовой ввод",
       text: (size: string) =>

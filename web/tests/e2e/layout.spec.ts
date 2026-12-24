@@ -12,7 +12,7 @@ import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
-import { pretend, speak } from "./voice-steps.ts";
+import { pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
 interface Place {
   name: string;
@@ -90,6 +90,7 @@ const places = (): Place[] => [
       await speak(page);
     },
   },
+  { name: "a mute microphone", path: "/chat/cases", act: speakIntoNothing },
   { name: "a link for a device", path: "/devices?open=device-link" },
   {
     name: "a sign-in",

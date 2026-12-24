@@ -33,7 +33,7 @@ function desk() {
         mac = (words) => (typeof words === "string" ? resolve(words) : reject(words));
       }),
     write: (words) => written.push(words),
-    reason: (error) => (error as Error).message,
+    reason: (error) => ({ problem: (error as Error).message }),
     heard: () => {},
   });
   const rest = () => vi.advanceTimersByTimeAsync(0);

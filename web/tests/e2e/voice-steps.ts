@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { word } from "../mock/language.ts";
-import { type Unplugged, unplug } from "../mock/unplugged.ts";
+import { type Desk, type Unplugged, unplug } from "../mock/unplugged.ts";
 import { expect } from "./setup.ts";
 
 interface Seen {
@@ -44,8 +44,23 @@ export const refuseMicrophone = (page: Page, name: string) =>
 export const microphones = (page: Page) =>
   page.evaluate(() => (window as unknown as Seen).tracks.map(({ readyState }) => readyState));
 
+/** The name of the one that listens. */
+export const listening = (page: Page) =>
+  page.evaluate(() => {
+    const live = (window as unknown as Seen).tracks.filter(({ readyState }) => readyState === "live");
+    return live.map(({ label }) => label).join(" and ");
+  });
+
 /** What the page has asked the browser for, each time. */
 export const asked = (page: Page) => page.evaluate(() => (window as unknown as Seen).asked);
+
+/** Only for microphones that do something special. */
+export const setVolume = (page: Page, name: string, volume: number) =>
+  page.evaluate(([name, volume]) => (window as unknown as { desk: Desk }).desk.setVolume(name, volume), [name, volume] as const);
+export const plugIn = (page: Page, names: string[]) =>
+  page.evaluate((names) => (window as unknown as { desk: Desk }).desk.setNames(names), names);
+export const breakDown = (page: Page, name: string) =>
+  page.evaluate((name) => (window as unknown as { desk: Desk }).desk.breakDown(name), name);
 
 /** The last microphone goes by itself: pulled out, or taken by a call. */
 export const pullOut = (page: Page) =>
@@ -63,6 +78,17 @@ export const level = (page: Page) => page.locator("[data-level]");
 export async function speak(page: Page) {
   await microphone(page).click();
   await isHeard(page);
+}
+
+/** Which microphone listens, in the bar. A press shows the others. */
+export const chooser = (page: Page) => page.getByRole("button", { name: word(/^Микрофон: /, /^Microphone: /) });
+
+/** Nothing at all comes from the microphone, and that has been said. */
+export async function speakIntoNothing(page: Page) {
+  await pretend(page, { names: ["Razer Seiren V2 Pro", "MacBook Pro Microphone"], volume: 0 });
+  await page.reload();
+  await microphone(page).click();
+  await expect(page.getByText(word("молчит. Проверь", "is silent. Check"))).toBeVisible();
 }
 
 /** A second of sound has come. */

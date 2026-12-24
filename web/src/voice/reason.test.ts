@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Problem } from "@/api/request";
-import { reasonOf } from "./reason";
+import { isRefusal, reasonOf } from "./reason";
 
 describe("why nobody can be heard", () => {
   const app = { app: true, mac: true };
@@ -21,6 +21,12 @@ describe("why nobody can be heard", () => {
     const all = ["NotAllowedError", "NotFoundError", "NotReadableError", "AbortError"].map((name) => say(name));
     expect(new Set(all).size).toBe(4);
     expect(reasonOf(new Error("?"), browser)).toBe(say("AbortError"));
+  });
+
+  it("knows a refusal, which only the settings can change, from everything else", () => {
+    const refusals = ["NotAllowedError", "SecurityError", "NotFoundError", "NotReadableError"].filter((name) => isRefusal(new DOMException("", name)));
+    expect(refusals).toEqual(["NotAllowedError", "SecurityError"]);
+    expect(isRefusal(new Problem("refused", "Нет связи с Mac"))).toBe(false);
   });
 
   it("passes on what the Mac has said", () => {

@@ -10,7 +10,15 @@ export type Phase =
   | { name: "writing" }
   /** Nothing was said. Goes by itself after a while. */
   | { name: "silent" }
-  | { name: "problem"; problem: string };
+  | ({ name: "problem" } & Why);
+
+/** Why it did not work. */
+export interface Why {
+  /** In words for the person. */
+  problem: string;
+  /** macOS keeps the app from the microphone, and allows it nowhere but in its settings. */
+  inSettings?: boolean;
+}
 
 /** What a dictation needs from outside, so that tests can stand in for the microphone and the Mac. */
 export interface Wires {
@@ -20,8 +28,7 @@ export interface Wires {
   hear(sound: Blob, calledOff: AbortSignal): Promise<string>;
   /** Here are the words. */
   write(words: string): void;
-  /** Why it did not work, in words for the person. */
-  reason(error: unknown): string;
+  reason(error: unknown): Why;
   heard(level: number, seconds: number): void;
 }
 
@@ -92,7 +99,7 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
       end = recorded;
       show({ name: "recording" });
     } catch (error) {
-      if (!signal.aborted) show({ name: "problem", problem: reason(error) });
+      if (!signal.aborted) show({ name: "problem", ...reason(error) });
     }
   };
 
@@ -115,7 +122,7 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
       if (seconds >= SHORTEST) words = (await hear(sound, signal)).trim();
       signal.throwIfAborted();
     } catch (error) {
-      if (!signal.aborted) show({ name: "problem", problem: reason(error) });
+      if (!signal.aborted) show({ name: "problem", ...reason(error) });
       return;
     }
     sound = undefined;

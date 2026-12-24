@@ -3,6 +3,7 @@ import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { setSettings, useSetting, words as written, yes } from "@/state/settings";
 import { text } from "@/text";
+import { MicrophoneSetting } from "./microphone-setting";
 import { ModelState } from "./model";
 import { languages, readLanguage } from "./speech";
 
@@ -18,6 +19,7 @@ export function VoiceSettings() {
   return (
     <>
       <ModelState />
+      <MicrophoneSetting />
       <div className="flex flex-col gap-1.5 md:max-w-xs">
         <p className="text-small font-medium text-soft-foreground">{words.language}</p>
         <Select

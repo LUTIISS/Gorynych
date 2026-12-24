@@ -11,7 +11,7 @@ import { libraryPlaces } from "./library-places.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { lanes, messageBox, send } from "./steps.ts";
-import { finishButton, microphone, pretend, speak } from "./voice-steps.ts";
+import { chooser, finishButton, microphone, pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
 interface Place {
   name: string;
@@ -201,6 +201,16 @@ const places = (): Place[] => [
       await expect(page.getByRole("button", { name: word("Ещё раз", "Try again") })).toBeVisible();
     },
   },
+  {
+    name: "the microphones to choose from",
+    path: "/chat/safari",
+    part: "[role=menu]",
+    act: async (page) => {
+      await speak(page);
+      await chooser(page).click();
+    },
+  },
+  { name: "a mute microphone", path: "/chat/safari", act: speakIntoNothing },
   {
     name: "the offer to fetch the model for the voice",
     path: "/chat/safari",

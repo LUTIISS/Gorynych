@@ -113,6 +113,7 @@ impl Desk {
         self.server.belongs_to(Box::new(move |wish| match wish {
             Wish::Folder(chosen) => chosen.send(Some("/Users/me/site".into())).unwrap(),
             Wish::Renew => done.lock().unwrap().push("the newer version".into()),
+            Wish::Microphone => done.lock().unwrap().push("the settings of the microphone".into()),
             Wish::Reveal(path) | Wish::Open(path) => done.lock().unwrap().push(path),
             Wish::Facts { at_login, tell } => {
                 let facts = Facts { at_login: at_login.unwrap_or_default(), notices: Some(true) };
@@ -422,6 +423,11 @@ async fn only_the_window_of_the_app_reaches_the_app() {
     let any = window("POST", &format!("{reveal}?path=/etc"), json!({})).await;
     assert_eq!(any.body["problem"], "Такой рабочей копии у проекта нет");
     assert!(matches!(done.lock().unwrap().as_slice(), [path] if path.ends_with("Проект")), "{done:?}");
+    done.lock().unwrap().clear();
+    let microphone = "/api/app/microphone";
+    assert_eq!(desk.post(&cookie, microphone, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY, "a browser");
+    assert_eq!(window("POST", microphone, json!({})).await.status, StatusCode::OK);
+    assert_eq!(*done.lock().unwrap(), [PathBuf::from("the settings of the microphone")]);
     done.lock().unwrap().clear();
 
     // A newer version: everybody hears of it, and only the window of the app lets it take its place.
