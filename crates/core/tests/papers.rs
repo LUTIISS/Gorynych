@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use common::Desk;
 use gorynych_core::model::*;
-use gorynych_core::papers::{Paper, Sight, Why};
+use gorynych_core::papers::{Paper, Why};
 use serde_json::json;
 use tokio::test;
 
@@ -64,7 +64,9 @@ impl Chat {
         self.desk.core.papers(&self.chat.id, &[seq]).await.unwrap().remove(&seq).unwrap()
     }
 
-    async fn look(&self, path: &str) -> Result<Sight, Why> {
+    /// Only macOS draws.
+    #[cfg(target_os = "macos")]
+    async fn look(&self, path: &str) -> Result<gorynych_core::papers::Sight, Why> {
         self.desk.core.paper(&self.chat.id, path).await.map_err(why)
     }
 
