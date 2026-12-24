@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/dialog";
 import { MoreButton } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
+import { Switch } from "@/components/ui/switch";
 import { onThisMac } from "@/lib/link";
 import { useOverlay } from "@/lib/overlay";
 import { showNotice } from "@/state/notice";
 import { askOutside } from "@/state/outside";
+import { setSettings, unlessNo, useSetting } from "@/state/settings";
 import { text } from "@/text";
 
 /** The way to this Mac for a phone. It is opened here, and only here: a phone would saw off the branch it sits on. */
@@ -146,7 +148,7 @@ function Opened({ name, way }: { name: string; way: Outside }) {
           <p className="mt-1 text-small text-muted-foreground wrap-anywhere">{words.because(way.problem)}</p>
         </div>
       ) : null}
-      {isSetUp ? null : <Steps way={way} />}
+      {isSetUp ? <StayAwake /> : <Steps way={way} />}
       <div className="flex flex-wrap gap-2">
         {isOpen ? (
           <Button variant="primary" onClick={() => overlay.open("device-link")}>
@@ -172,6 +174,20 @@ function Opened({ name, way }: { name: string; way: Outside }) {
         onConfirm={() => askOutside(forgetOutside)}
       />
     </div>
+  );
+}
+
+/** The usual thing, but it costs power, so it is said and can be ended. */
+function StayAwake() {
+  const words = text.outside;
+  const on = useSetting("awake", unlessNo);
+  return (
+    <Switch
+      label={words.awake}
+      hint={words.awakeHint}
+      on={on}
+      onChange={(on) => void setSettings({ awake: on ? null : false })}
+    />
   );
 }
 

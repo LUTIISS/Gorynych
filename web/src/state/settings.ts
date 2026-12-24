@@ -21,6 +21,9 @@ export const words =
 
 export const yes: Read<boolean> = (value) => value === true;
 
+/** For what is on until the person switches it off. */
+export const unlessNo: Read<boolean> = (value) => value !== false;
+
 const NONE: string[] = [];
 
 /** The same list while nothing has changed, so that it can be selected from the store. */

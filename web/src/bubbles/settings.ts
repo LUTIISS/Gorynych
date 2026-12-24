@@ -1,4 +1,4 @@
-import { useSetting } from "@/state/settings";
+import { unlessNo, useSetting } from "@/state/settings";
 import { text } from "@/text";
 
 const FIRST: string[] = [...text.bubbles.first];
@@ -7,8 +7,5 @@ const FIRST: string[] = [...text.bubbles.first];
 export const readBubbles = (value: unknown): string[] =>
   Array.isArray(value) && value.every((one) => typeof one === "string") ? value : FIRST;
 
-/** On unless it was switched off. */
-export const readSuggest = (value: unknown): boolean => value !== false;
-
 export const useBubbles = () => useSetting("bubbles", readBubbles);
-export const useSuggest = () => useSetting("suggest", readSuggest);
+export const useSuggest = () => useSetting("suggest", unlessNo);

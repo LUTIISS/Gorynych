@@ -872,6 +872,8 @@ export const text = {
     isOpen: "Открыт",
     copyAddress: "Скопировать адрес",
     connectPhone: "Подключить iPhone",
+    awake: "Не давать Mac засыпать",
+    awakeHint: "Только на зарядке. Спящий Mac с телефона не разбудить.",
     broken: "Доступ прервался, пробую снова сам.",
     because: (problem: string) => `Причина: ${problem}`,
     close: "Закрыть доступ",

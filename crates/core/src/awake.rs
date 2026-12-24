@@ -4,10 +4,42 @@
 use std::collections::HashSet;
 use std::process::{Child, Command, Stdio};
 
+/// Keeps the Mac awake as long as it is there. The screen may go dark.
+pub struct Caffeine(Child);
+
+impl Caffeine {
+    /// For somebody at work.
+    fn everywhere() -> Option<Self> {
+        Self::start("-i")
+    }
+
+    /// For somebody who may come from outside at any time. Only on the charger: a Mac in a bag would be empty by the evening.
+    pub fn on_the_charger() -> Option<Self> {
+        Self::start("-s")
+    }
+
+    fn start(how: &str) -> Option<Self> {
+        if std::env::var_os(crate::program::STAND_INS).is_some() {
+            return None;
+        }
+        // It watches this process, so a core that dies does not keep the Mac awake for ever.
+        let mut run = Command::new("/usr/bin/caffeinate");
+        run.args([how, "-w", &std::process::id().to_string()]);
+        run.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok().map(Self)
+    }
+}
+
+impl Drop for Caffeine {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 #[derive(Default)]
 pub struct Awake {
     working: HashSet<String>,
-    holding: Option<Child>,
+    holding: Option<Caffeine>,
 }
 
 impl Awake {
@@ -18,22 +50,9 @@ impl Awake {
             self.working.remove(who);
         }
         if self.working.is_empty() {
-            if let Some(mut holding) = self.holding.take() {
-                let _ = holding.kill();
-                let _ = holding.wait();
-            }
-        } else if self.holding.is_none() && std::env::var_os(crate::program::STAND_INS).is_none() {
-            // It watches this process, so a core that dies does not keep the Mac awake for ever.
-            let mut run = Command::new("/usr/bin/caffeinate");
-            run.args(["-i", "-w", &std::process::id().to_string()]);
-            self.holding = run.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok();
+            self.holding = None;
+        } else if self.holding.is_none() {
+            self.holding = Caffeine::everywhere();
         }
-    }
-}
-
-impl Drop for Awake {
-    fn drop(&mut self) {
-        self.working.clear();
-        self.set("", false);
     }
 }

@@ -120,6 +120,22 @@ test("the access is closed with a press, and the address is given up only after 
   await expect(block(page).getByRole("button", { name: "Включить" })).toBeVisible();
 });
 
+test("while a phone may come the Mac does not fall asleep, and that can be ended", async ({ page, core }) => {
+  core.outside = { step: "open", address: ADDRESS };
+  await page.goto(`${core.url}/devices`);
+  const awake = block(page).getByRole("switch", { name: "Не давать Mac засыпать" });
+  await expect(awake).toBeChecked();
+  await awake.click();
+  await expect(awake).not.toBeChecked();
+  expect(core.sent("PATCH /api/settings").at(-1)!.body).toEqual({ awake: false });
+  await page.reload();
+  await expect(awake).not.toBeChecked();
+  // The usual thing is no setting at all.
+  await awake.click();
+  await expect(awake).toBeChecked();
+  expect(core.sent("PATCH /api/settings").at(-1)!.body).toEqual({ awake: null });
+});
+
 test("a refusal is told next to the button, and the button can be pressed again", async ({ page, core }) => {
   core.outside = { step: "off" };
   core.failures.push({ request: "POST /api/outside", how: "refuse", problem: "Не запустилась программа, которая держит адрес" });

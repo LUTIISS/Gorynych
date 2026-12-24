@@ -275,6 +275,9 @@ The service has two doors (`Door` in `apps/server/src/lib.rs`), and the listener
 through, never the request. Through the outer one a link is not enough: the person also shows a face (WebAuthn, ES256,
 the person always verified). On the Mac itself none of this is asked, and `needs` is always `null`.
 
+While the way is open the Mac does not fall asleep on the charger, because nothing from outside could wake it up. The
+setting `awake: false` ends that. On the battery it sleeps as usual.
+
 ### The address
 
 A program inside the app (`helpers/tunnel`) is a node of its own in the network of Tailscale and keeps a public address

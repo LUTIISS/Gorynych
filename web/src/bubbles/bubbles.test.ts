@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Chat, ChatEvent, EventBody, Member } from "@/api/types";
 import { authorsOf, bubblesFor } from "./bubbles";
-import { readBubbles, readSuggest } from "./settings";
+import { unlessNo } from "@/state/settings";
+import { readBubbles } from "./settings";
 
 const member = (id: string, more: Partial<Member> = {}): Member => ({
   id,
@@ -86,6 +87,6 @@ describe("the settings of it", () => {
     expect(readBubbles(undefined).length).toBeGreaterThan(0);
     expect(readBubbles([])).toEqual([]);
     expect(readBubbles(["Дальше"])).toEqual(["Дальше"]);
-    expect([undefined, true, false].map(readSuggest)).toEqual([true, true, false]);
+    expect([undefined, true, false].map(unlessNo)).toEqual([true, true, false]);
   });
 });

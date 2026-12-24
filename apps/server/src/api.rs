@@ -571,6 +571,9 @@ async fn look(State(server): Shared, Path(id): Path<String>, Json(look): Json<Lo
 
 async fn set(State(server): Shared, Json(changes): Json<serde_json::Map<String, Value>>) -> Answer<Value> {
     server.core.set(&changes)?;
+    if changes.contains_key("awake") {
+        server.keep_awake();
+    }
     Ok(done())
 }
 

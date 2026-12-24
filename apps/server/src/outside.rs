@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use fugue_core::Caffeine;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixListener;
 use tokio::process::Command;
@@ -74,6 +76,7 @@ pub struct Way {
     stop: Mutex<Option<oneshot::Sender<End>>>,
     /// The work of the last one. It may still be saying goodbye, and takes its folder along.
     last: Mutex<Option<JoinHandle<()>>>,
+    awake: Mutex<Option<Caffeine>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -101,7 +104,20 @@ impl Server {
             *self.place.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Place::of(address).map(Arc::new);
         }
         *locked(&self.way.now) = now.clone();
+        self.keep_awake();
         self.tell(News::Outside { outside: now });
+    }
+
+    /// A phone cannot wake the Mac up. So on the charger it does not fall asleep while the way is open, unless the person
+    /// has switched that off. To be called when either of them has changed.
+    pub(crate) fn keep_awake(&self) {
+        let is_wanted = wants_awake(&self.outside(), self.core.setting("awake").as_ref());
+        let mut awake = locked(&self.way.awake);
+        if !is_wanted {
+            *awake = None;
+        } else if awake.is_none() {
+            *awake = Caffeine::on_the_charger();
+        }
     }
 
     fn outside_folder(&self) -> PathBuf {
@@ -156,6 +172,12 @@ impl Server {
         self.tell_outside(Outside::Off);
         Ok(())
     }
+}
+
+fn wants_awake(way: &Outside, setting: Option<&Value>) -> bool {
+    // Also while it is broken: it comes back by itself, and nobody is there to help.
+    let is_open = matches!(way, Outside::Opening { .. } | Outside::Open { .. } | Outside::Broken { .. });
+    is_open && setting != Some(&Value::Bool(false))
 }
 
 /// Here lie the keys of the Mac in that network.
@@ -258,6 +280,24 @@ async fn run(
                 }
                 return Ok(None);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mac_stays_awake_only_while_a_phone_can_come() {
+        let open = Outside::Open { address: "https://a.example".into() };
+        let broken = Outside::Broken { problem: "no net".into() };
+        for way in [&open, &broken] {
+            assert!(wants_awake(way, None) && wants_awake(way, Some(&Value::Bool(true))));
+            assert!(!wants_awake(way, Some(&Value::Bool(false))), "the person has switched it off");
+        }
+        for way in [Outside::Missing, Outside::Off, Outside::Starting, Outside::SignIn { url: "x".into() }] {
+            assert!(!wants_awake(&way, None), "{way:?}");
         }
     }
 }

@@ -34,6 +34,7 @@ mod tools;
 pub mod trees;
 mod voice;
 
+pub use crate::awake::Caffeine;
 pub use crate::core::{Core, Hold, Looking, Paths};
 pub use crate::files::{Kept, LARGEST as LARGEST_FILE, LARGEST_COPY};
 pub use crate::program::helper;
