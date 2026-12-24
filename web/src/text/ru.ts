@@ -1,5 +1,6 @@
 import type { AccountStatus, Mode, PaperKind, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
 import type { Column } from "@/board/columns";
+import type { Companion } from "@/companion/mood";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
 import { plural } from "@/lib/plural";
@@ -8,7 +9,7 @@ import type { BlockId } from "@/overview/arrangement";
 import type { About } from "@/papers/foot";
 import type { TaskState } from "@/project/tasks";
 import type { Whose } from "@/project/whose";
-import type { Palette, TextSize, Theme } from "@/state/look";
+import type { Icon, Palette, TextSize, Theme } from "@/state/look";
 
 /**
  * Every word the page says. Plain Russian, addressed as "ты", without exclamation marks. This is the source, and every
@@ -1138,11 +1139,36 @@ const text = {
     againFailed: (name: string, problem: string) => `Не получилось продолжить: ${name}. ${problem}`,
   },
 
+  /** Pictures of the app. Each has a name and says something about work. */
+  icons: {
+    title: "Значок",
+    hint: "В Dock он стоит, пока приложение открыто: закроешь, и там снова три головы. iPhone возьмёт его, если заново добавить страницу на экран «Домой».",
+    all: {
+      heads: ["Три головы", "Одна всегда на посту."],
+      asleep: ["Отбой", "Всё сделано. Говори тише."],
+      cough: ["Кхе-кхе", "Лимит кончился. Бывает."],
+      fire: ["С огнём", "Починилось с первого раза."],
+      stove: ["На печи", "Тридцать три года лежал. Теперь работают другие."],
+      hut: ["Избушка", "К лесу задом, к тебе передом."],
+      dark: ["В темноте", "Свет погасили, а они работают."],
+      dots: ["Точки", "Для тех, кто помнит первый монитор."],
+      prince: ["Иду на вы", "Предупреждает, прежде чем прийти."],
+      egg: ["Игла в яйце", "Где лежит твой вход? Там, где и лежал."],
+    } satisfies Record<Icon, readonly [name: string, about: string]>,
+  },
+
   /** Whoever stands on the edge of the field and shows how things are. */
   companion: {
     title: "Спутник",
     lead: "Стоит на краю поля и показывает, как идут дела. Молчит. Только в широком окне.",
-    names: { gorynych: "Горыныч", ilya: "Илья", hut: "Избушка" },
+    names: {
+      gorynych: "Горыныч",
+      ilya: "Илья",
+      svyatoslav: "Святослав",
+      hut: "Избушка",
+      frog: "Лягушка",
+      cat: "Кот учёный",
+    } satisfies Record<Companion, string>,
     none: "Никого",
     away: "Убрать",
     needed: "Нужен ты",

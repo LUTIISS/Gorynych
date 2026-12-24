@@ -1047,10 +1047,34 @@ export const en: Words = {
       againFailed: (name, problem) => `Could not continue ${name}. ${problem}`,
     },
 
+    icons: {
+      title: "Icon",
+      hint: "It is in the Dock while the app is open: close it, and the three heads are back. An iPhone takes it when you add the page to the Home Screen again.",
+      all: {
+        heads: ["Three heads", "One of them is always on duty."],
+        asleep: ["Lights out", "All done. Keep your voice down."],
+        cough: ["Ahem", "Out of its limit. It happens."],
+        fire: ["On fire", "It worked at the first try."],
+        stove: ["On the stove", "He lay there for thirty-three years. Now others work."],
+        hut: ["The hut", "Its back to the forest, its door to you."],
+        dark: ["In the dark", "The light is out, and they are at work."],
+        dots: ["Dots", "For those who remember their first monitor."],
+        prince: ["I am coming", "He tells you before he comes."],
+        egg: ["Needle in an egg", "Where is your login? Where it has always been."],
+      },
+    },
+
     companion: {
       title: "Companion",
       lead: "Stands on the edge of the field and shows how things are going. Never speaks. Only in a wide window.",
-      names: { gorynych: "Gorynych", ilya: "Ilya", hut: "The hut" },
+      names: {
+        gorynych: "Gorynych",
+        ilya: "Ilya",
+        svyatoslav: "Svyatoslav",
+        hut: "The hut",
+        frog: "The frog",
+        cat: "The learned cat",
+      },
       none: "Nobody",
       away: "Send away",
       needed: "You are needed",

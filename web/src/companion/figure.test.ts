@@ -13,7 +13,7 @@ describe("the figures", () => {
     const all = poses.map((pose) => drawn(who, pose, { claude: pose === "needed" ? "waits" : "writes" }));
     for (const svg of all) {
       expect(svg.match(/<path /g)!.length).toBe(svg.match(/<path [^>]*\bd="M/g)!.length);
-      expect(svg.match(/<path /g)!.length).toBeGreaterThan(6);
+      expect(svg.match(/<path /g)!.length).toBeGreaterThan(4);
     }
     // Walking and standing differ only in what moves.
     expect(new Set(all).size).toBe(poses.length);
@@ -21,7 +21,7 @@ describe("the figures", () => {
 
   it("nobody moves while no words come, though there is work", () => {
     for (const who of companions) {
-      expect(drawn(who, "works", { codex: "writes" }, true)).toMatch(/animate-(forge|strike|drift)/);
+      expect(drawn(who, "works", { codex: "writes" }, true)).toMatch(/animate-(forge|strike|drift|sway)/);
       expect(drawn(who, "works", { codex: "writes" }, false)).not.toContain("animate-");
     }
     // And no spark flies from a hammer that hangs in the air.

@@ -3,6 +3,7 @@ import { lazy, Suspense, useId } from "react";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
 import { language, languageChoices } from "@/lib/language";
+import { IconSettings } from "@/settings/icon-settings";
 import { Labelled } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { isLate } from "@/state/language";
@@ -44,6 +45,7 @@ export function LookSettings() {
         />
       </Labelled>
       <Palettes />
+      <IconSettings />
       <Labelled label={words.textSize}>
         <Segmented
           label={words.textSize}

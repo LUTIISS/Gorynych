@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The hut on chicken legs, turned to whoever has called it.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a7d5a" />
+      <stop offset="1" stop-color="#133323" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#0c2418" d="M0 58.6C14 55.6 48 55.6 64 58.6V64H0Z" />
+      <path fill="#e6bd74" transform="translate(4.5 4.6) scale(0.86)" d="M22.4 46h3.4L28 54L25.4 61.2l6.4 1V63.6H17.8v-1.4l4-1L23.8 54Z" />
+      <path fill="#e6bd74" transform="translate(4.5 4.6) scale(0.86)" d="M38 46h3.4L43.6 54L41 61.2l6.4 1V63.6H33.4v-1.4l4-1L39.4 54Z" />
+      <path fill="#b98a5e" fill-rule="evenodd" transform="translate(4.5 4.6) scale(0.86)" d="M16 24H48A1 1 0 0 1 49 25V46A1 1 0 0 1 48 47H16A1 1 0 0 1 15 46V25A1 1 0 0 1 16 24ZM33 29H44V39H33Z" />
+      <path fill="#7f5c3f" opacity="0.55" transform="translate(4.5 4.6) scale(0.86)" d="M13 29.4H51V31.1H13ZM13 35.4H33V37.1H13ZM44 35.4H51V37.1H44ZM13 41.4H51V43.1H13Z" />
+      <path fill="#ffd27a" transform="translate(4.5 4.6) scale(0.86)" d="M33 29H44V39H33Z" />
+      <path fill="#7f5c3f" transform="translate(4.5 4.6) scale(0.86)" d="M37.7 29H39.3V39H37.7ZM33 33.2H44V34.8H33Z" />
+      <path fill="#7d8694" transform="translate(4.5 4.6) scale(0.86)" d="M40 3H46V15H40Z" />
+      <path fill="#7f5c3f" transform="translate(4.5 4.6) scale(0.86)" d="M7 26L31 3L36 3L57 26H50L33.4 10L14 26Z" />
+      <path fill="#b98a5e" transform="translate(4.5 4.6) scale(0.86)" d="M14 26L33.4 8.6L50 26Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>

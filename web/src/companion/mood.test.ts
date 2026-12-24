@@ -42,7 +42,7 @@ describe("what is worth a salute", () => {
 describe("who it is", () => {
   it("is nobody until somebody has been chosen, and nobody when an older page does not know the name", () => {
     expect(readCompanion(undefined)).toBe("none");
-    expect(readCompanion("svyatoslav")).toBe("none");
+    expect(readCompanion("kolobok")).toBe("none");
     expect(readCompanion("ilya")).toBe("ilya");
   });
 });

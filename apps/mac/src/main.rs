@@ -5,6 +5,8 @@ mod alert;
 #[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
+mod dock;
+#[cfg(target_os = "macos")]
 mod grip;
 #[cfg(target_os = "macos")]
 mod keep;

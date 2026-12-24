@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The needle in the egg of a tale, where a login lies as well: in its own program, and nowhere else.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7a55a8" />
+      <stop offset="1" stop-color="#38225a" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#e6ebf3" fill-rule="evenodd" transform="translate(38 35) rotate(16 0 0)" d="M0 -30C2.6 -30 3.6 -26 3.2 -20L1 26H-1L-3.2 -20C-3.6 -26 -2.6 -30 0 -30ZM0 -26.5H0A0.9 0.9 0 0 1 0.9 -25.6V-19.4A0.9 0.9 0 0 1 0 -18.5H0A0.9 0.9 0 0 1 -0.9 -19.4V-25.6A0.9 0.9 0 0 1 0 -26.5Z" />
+      <path fill="#f1e8d6" transform="translate(21.5 27.5) rotate(-34 0 0)" d="M-17.6 0C-16 -13 -8 -22.6 0 -22.6C8 -22.6 16 -13 17.6 0L12.4 5L6.2 -2L0 5.4L-6.2 -2L-12.4 5Z" />
+      <path fill="#d9c9aa" transform="translate(21.5 27.5) rotate(-34 0 0)" d="M0 -22.6C8 -22.6 16 -13 17.6 0L12.4 5L8.2 0.4C8.6 -8.6 5.6 -17.6 0 -22.6Z" />
+      <path fill="#f1e8d6" d="M13.4 40L18.6 45L24.8 38L31 45.4L37.2 38L43.4 45L48.6 40C49.4 52.6 42 60 31 60C20 60 12.6 52.6 13.4 40Z" />
+      <path fill="#d9c9aa" d="M43.4 45L48.6 40C49.4 52.6 42 60 31 60C37.5 58 41 52.5 41.2 42.5Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>

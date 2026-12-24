@@ -18,9 +18,12 @@ const moves: Record<Part, string> = {
   left: "animate-stride",
   right: "animate-stride [animation-delay:-240ms]",
   letter: "animate-hand-over",
+  hop: "animate-hop",
+  // Around the place where it begins
+  tail: "animate-sway [transform-origin:14px_56px]",
 };
 /** What goes on as long as the state does. Everything else happens once, or while he is doing it. */
-const lasting: ReadonlySet<Part> = new Set(["smoke", "hammer", "sparks"]);
+const lasting: ReadonlySet<Part> = new Set(["smoke", "hammer", "sparks", "tail"]);
 
 function Pieces({ rows, busy = true }: { rows: readonly Row[]; busy?: boolean }) {
   return rows.map(([shape, ink, { part, turn, pale } = {}], place) => {

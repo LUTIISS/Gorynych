@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Out of its limit: one head, and smoke instead of fire.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#565b69" />
+      <stop offset="1" stop-color="#292c34" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#2fc6a6" fill-rule="evenodd" transform="translate(-28.5 4) scale(1.34)" d="M27.5 90V31A8.5 8.5 0 0 1 36 22.5L36 22.5L43.6 22.5A11 11 0 0 1 46 22.77L46 22.77L41.49 19.26Q41.37 19.17 41.52 19.2L49.62 21.01Q50.16 21.13 50.42 21.62L52.21 24.96Q52.47 25.44 53.01 25.56L58.86 26.87Q59.3 26.97 59.1 27.37L57.51 30.57Q57.35 30.89 57.01 30.81L50.08 29.26L49.87 30.19L55.18 32.87Q55.5 33.03 55.25 33.28L54.02 34.51Q53.56 34.97 52.95 34.75L44.04 31.55L44.04 31.55A2 2 0 0 0 43.6 31.5L43.6 31.5L39.5 31.5L39.5 31.5A3 3 0 0 0 36.5 34.5V90ZM46.4 25.11A1.7 1.7 0 0 0 49.72 25.85Z" />
+      <path fill="#c9ccd4" transform="translate(-28.5 4) scale(1.34)" d="M57.06 25.83A4 4 0 1 1 65.06 25.83A4 4 0 1 1 57.06 25.83ZM54.62 27.03A2.64 2.64 0 1 1 59.9 27.03A2.64 2.64 0 1 1 54.62 27.03ZM62.34 27.27A2.4 2.4 0 1 1 67.14 27.27A2.4 2.4 0 1 1 62.34 27.27Z" />
+      <path fill="#c9ccd4" opacity="0.75" transform="translate(-28.5 4) scale(1.34)" d="M55.36 15.43A2.7 2.7 0 1 1 60.76 15.43A2.7 2.7 0 1 1 55.36 15.43ZM53.71 16.24A1.78 1.78 0 1 1 57.27 16.24A1.78 1.78 0 1 1 53.71 16.24ZM58.92 16.4A1.62 1.62 0 1 1 62.16 16.4A1.62 1.62 0 1 1 58.92 16.4Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>

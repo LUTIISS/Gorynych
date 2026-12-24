@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- It worked at the first try.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffa94f" />
+      <stop offset="1" stop-color="#d8421f" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#33170f" fill-rule="evenodd" transform="translate(-30 4) scale(1.24)" d="M27.5 90V34A8.5 8.5 0 0 1 36 25.5L36 25.5L39.8 25.5A2 2 0 0 0 40.39 25.41L40.39 25.41L34.74 24.61Q34.59 24.59 34.73 24.54L42.66 22.09Q43.19 21.93 43.65 22.22L46.87 24.23Q47.34 24.52 47.86 24.36L53.59 22.58Q54.02 22.45 54.05 22.9L54.26 26.47Q54.28 26.82 53.94 26.92L47.16 29.02L47.44 29.93L53.09 31.8Q53.42 31.91 53.21 32.19L52.18 33.59Q51.8 34.11 51.15 34.1L43.05 34.01L43.05 34.01A11 11 0 0 1 39.8 34.5L39.8 34.5L39.5 34.5A3 3 0 0 0 36.5 37.5V90ZM41.86 27.08A1.7 1.7 0 1 0 45.09 26.08Z" />
+      <path fill="#fff4cf" transform="translate(-30 4) scale(1.24)" d="M52.82 26.34Q56.36 17.47 65.43 16.33Q68.93 15.83 73.09 12.35Q70 17.58 71.82 18.37Q74.23 19.4 74.46 19.32Q73.43 21.91 72.41 23.67Q74.52 25.44 78.97 25.53Q71.7 29.86 66.3 31Q59.87 32.21 53.61 28.9Z" />
+      <path fill="#ffb52e" transform="translate(-30 4) scale(1.24)" d="M53.01 26.95Q55.32 22.25 60.82 21.74Q62.9 21.36 63.57 19.83Q63.48 22.24 64.52 22.54Q65.88 22.89 67.86 22.03Q65.39 24.34 64.77 25.37Q65.96 26.17 66.85 26.47Q64.23 28.72 60.98 29.36Q57.07 29.91 53.42 28.29Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="4" />
+</svg>

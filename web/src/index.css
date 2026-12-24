@@ -181,6 +181,12 @@
   --ink-smoke: light-dark(#a3a6ae, #8d9099);
   --ink-paper: light-dark(#d9cba9, #efe7d6);
   --ink-seal: var(--ink-red);
+  --ink-linen: light-dark(#e4dccb, #f1ece1);
+  --ink-frog: light-dark(#5c9e4a, #7cc06a);
+  --ink-moss: light-dark(#3c7434, #4f8f4a);
+  --ink-fur: light-dark(#4c5361, #6f7684);
+  --ink-dusk: light-dark(#343a46, #4b5260);
+  --ink-water: light-dark(#5a97c9, #3f7fb5);
 
   /* The colours that a team has given to the columns of its own board: only as a dot, always next to the name */
   --stand-gray: light-dark(#6a737d, #9198a1);
@@ -332,6 +338,8 @@
   --animate-strike: strike 1.1s ease-in-out infinite;
   --animate-spark: spark 1.1s linear infinite;
   --animate-stride: stride 480ms ease-in-out infinite;
+  --animate-hop: hop 700ms ease-in-out infinite;
+  --animate-sway: sway 1.6s ease-in-out infinite;
   --animate-drift: drift 3.2s ease-out infinite;
   --animate-flicker: flicker 900ms steps(3) infinite;
   --animate-hand-over: hand-over 420ms var(--ease-out) both;
@@ -436,6 +444,21 @@
   @keyframes stride {
     50% {
       transform: translate(3px, -2px);
+    }
+  }
+  @keyframes hop {
+    0%,
+    30%,
+    100% {
+      transform: none;
+    }
+    62% {
+      transform: translateY(-9px);
+    }
+  }
+  @keyframes sway {
+    50% {
+      transform: rotate(-9deg);
     }
   }
   @keyframes drift {

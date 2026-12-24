@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- The light is out, and they work. An eye of each, in the place where its head is in the mark.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f1f24" />
+      <stop offset="1" stop-color="#08080a" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#e58c63" fill-rule="evenodd" d="M9.41 22.8A9 9 0 1 0 26.59 22.8ZM12.06 25.62A3.78 3.78 0 1 0 19.14 25.62Z" />
+      <path fill="#2fc6a6" fill-rule="evenodd" d="M35.41 14.8A9 9 0 1 0 52.59 14.8ZM42.86 17.62A3.78 3.78 0 1 0 49.94 17.62Z" />
+      <path fill="#4f9dff" fill-rule="evenodd" d="M35.41 42.3A9 9 0 1 0 52.59 42.3ZM42.86 45.12A3.78 3.78 0 1 0 49.94 45.12Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>

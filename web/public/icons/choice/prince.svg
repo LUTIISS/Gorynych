@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Young prince Svyatoslav, with a band around his hair. He sent word before he came.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a9d6f2" />
+      <stop offset="1" stop-color="#5c9fd3" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#7f5c3f" transform="translate(-14.2 1) scale(1.42)" d="M24.4 53h6.6v8h2.4a2.6 2.6 0 0 1 2.6 2.6v.4H24.4Z" />
+      <path fill="#7f5c3f" transform="translate(-14.2 1) scale(1.42)" d="M35.6 53h6.6v8h2.4a2.6 2.6 0 0 1 2.6 2.6v.4H35.6Z" />
+      <path fill="#f1ece1" transform="translate(-14.2 1) scale(1.42)" d="M25 33H43C44.6 41 45.4 49 45.8 56.6H22.4Z" />
+      <path fill="#d9574a" transform="translate(-14.2 1) scale(1.42)" d="M22.6 53.6H45.6L45.8 56.8H22.4Z" />
+      <path fill="#e6bd74" transform="translate(-14.2 1) scale(1.42)" d="M24 45H44.8L45 47.8H23.8Z" />
+      <path fill="#d9574a" transform="translate(-14.2 1) scale(1.42)" d="M22 34.6C16 41 13.4 50 12.8 59.4L28.4 59.8C28 51 31 43 40.6 37.6L38 33.6Z" />
+      <path fill="#a83d38" transform="translate(-14.2 1) scale(1.42)" d="M16.6 46.5C14.4 50.5 13.2 55 12.8 59.4L18 59.6C17.8 55 17.4 50.5 16.6 46.5Z" />
+      <path fill="#f0c39c" fill-rule="evenodd" transform="translate(-14.2 1) scale(1.42)" d="M27.6 33.8V15H46V22L49.2 25L46 26.8V33.8ZM39.38 21.29A1.7 1.7 0 1 0 42.62 21.29Z" />
+      <path fill="#e6bd74" transform="translate(-14.2 1) scale(1.42)" d="M33.6 25.4C36.4 28.4 41 28.6 46.6 27.4C47 32 45 36.6 40.4 37.4C35.8 38 33 33 33.6 25.4Z" />
+      <path fill="#a83d38" transform="translate(-14.2 1) scale(1.42)" d="M42 29.8H46.4V31.2H42Z" />
+      <path fill="#e6bd74" transform="translate(-14.2 1) scale(1.42)" d="M46.8 15.6C46.2 9.4 40.6 5.6 34.2 5.6C26 5.6 20.8 11.4 20.6 19.4C20.4 26.4 19.6 32 16.6 37.4C21.4 40.2 28.4 40 32.2 36.6C31.4 30.4 32.4 24.4 34.6 18.4Z" />
+      <path fill="#ffd27a" transform="translate(-14.2 1) scale(1.42)" d="M21.2 14.4C29 12.6 38 12 46.3 12.8L46.9 16C38 15.2 29 15.8 20.7 17.8Z" />
+      <path fill="#efe7d6" transform="translate(-14.2 1) scale(1.42)" d="M38.4 38H44V48.6H38Z" />
+      <path fill="#f0c39c" transform="translate(-14.2 1) scale(1.42)" d="M40.6 47.6H41.6A2.8 2.8 0 0 1 44.4 50.4V50.4A2.8 2.8 0 0 1 41.6 53.2H40.6A2.8 2.8 0 0 1 37.8 50.4V50.4A2.8 2.8 0 0 1 40.6 47.6Z" />
+      <path fill="#ffd27a" fill-rule="evenodd" transform="translate(-14.2 1) scale(1.42)" d="M37 35.8a2.5 2.5 0 1 0 .02 0ZM37 37.4a.9 .9 0 1 1 -.02 0Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="4" />
+</svg>

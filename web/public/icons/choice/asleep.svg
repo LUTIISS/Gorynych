@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- All three sleep under the moon.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f3568" />
+      <stop offset="1" stop-color="#13152e" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#ffd27a" transform="translate(46 7) scale(1.35)" d="M0 0a6 6 0 1 0 6.6 7.8a5 5 0 1 1 -6.6 -7.8Z" />
+      <path fill="#2c9f8d" fill-rule="evenodd" transform="translate(3.2 6) scale(0.9)" d="M27.5 90V34.5A8.5 8.5 0 0 1 36 26L36 26L41 26A11 11 0 0 1 43.19 26.22L43.19 26.22L38.61 22.81Q38.49 22.72 38.63 22.75L46.77 24.39Q47.31 24.5 47.58 24.98L49.44 28.29Q49.71 28.77 50.25 28.88L56.13 30.07Q56.57 30.16 56.38 30.56L54.85 33.8Q54.7 34.11 54.35 34.04L47.39 32.63L47.21 33.56L53.04 34.75Q53.38 34.82 53.21 35.12L52.35 36.63Q52.03 37.2 51.39 37.07L41.4 35.04L41.4 35.04A2 2 0 0 0 41 35L41 35L39.5 35A3 3 0 0 0 36.5 38V90ZM43.78 29.66A1.7 1.7 0 0 0 46.39 30.19Z" />
+      <path fill="#4680cf" fill-rule="evenodd" transform="translate(3.2 6) scale(0.9)" d="M36.5 90V48.5A8.5 8.5 0 0 1 45 40L45 40L48.8 40A11 11 0 0 1 50.33 40.11L50.33 40.11L45.56 36.97Q45.44 36.89 45.58 36.91L53.8 38.07Q54.35 38.15 54.65 38.61L56.7 41.8Q57 42.26 57.54 42.34L63.49 43.17Q63.93 43.24 63.76 43.65L62.43 46.97Q62.3 47.3 61.95 47.25L54.92 46.26L54.79 47.2L60.68 48.03Q61.03 48.08 60.87 48.39L60.11 49.95Q59.82 50.53 59.18 50.44L49.08 49.02L49.08 49.02A2 2 0 0 0 48.8 49L48.8 49L48.5 49A3 3 0 0 0 45.5 52V90ZM51.13 43.51A1.7 1.7 0 0 0 53.78 43.88Z" />
+      <path fill="#c07a5e" fill-rule="evenodd" transform="translate(3.2 6) scale(0.9)" d="M27.5 90V40.5A8.5 8.5 0 0 0 19 32L19 32L15.2 32A11 11 0 0 0 13.45 32.14L13.45 32.14L18.16 28.91Q18.28 28.83 18.13 28.85L9.94 30.17Q9.4 30.26 9.11 30.73L7.12 33.96Q6.83 34.42 6.28 34.51L0.36 35.47Q-0.08 35.54 0.09 35.95L1.49 39.25Q1.63 39.57 1.98 39.51L8.98 38.38L9.14 39.32L3.26 40.27Q2.92 40.32 3.08 40.63L3.87 42.18Q4.17 42.75 4.81 42.65L14.88 41.03L14.88 41.03A2 2 0 0 1 15.2 41L15.2 41L15.5 41A3 3 0 0 1 18.5 44V90ZM12.72 35.55A1.7 1.7 0 0 1 10.08 35.98Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>

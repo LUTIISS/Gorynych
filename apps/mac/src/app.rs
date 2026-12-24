@@ -34,7 +34,7 @@ use crate::sheet::{
     show_in_finder, without_place,
 };
 use crate::update::{self, Ready, Refused, Updates};
-use crate::{alert, login, panel};
+use crate::{alert, dock, login, panel};
 
 const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
 const CHAT_SIZE: (f64, f64) = (560.0, 780.0);
@@ -51,6 +51,8 @@ enum Wish {
     News(Vec<Word>),
     /// The person has chosen the look of the page, and with it the one of the windows.
     Dress(Option<Theme>),
+    /// The icon in the Dock that the person has chosen, if it is not the usual one.
+    Wear(Option<String>),
     /// The person has chosen another language.
     Speak,
     /// Which overviews have windows of their own, by the settings.
@@ -128,6 +130,8 @@ struct Desk {
     notices: Option<Notices>,
     /// What the icon in the menu bar shows.
     now: Now,
+    /// The one in the Dock.
+    icon: Option<String>,
     /// The question about leaving is on the screen, or the app is leaving already.
     asking: bool,
     /// By the head of a window it can be moved.
@@ -164,6 +168,7 @@ impl Desk {
             wishes,
             notices: None,
             now: Now::default(),
+            icon: None,
             asking: false,
             grip: Grip::default(),
             ready: None,
@@ -241,6 +246,7 @@ impl Desk {
                     }
                 }
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
+                Event::UserEvent(Wish::Wear(icon)) => self.wear(icon),
                 Event::UserEvent(Wish::Speak) => {
                     kept = Some((main_menu(login::is_on()), icon_in_the_menu_bar(self.now)));
                     if let Some(notices) = &self.notices {
@@ -311,6 +317,7 @@ impl Desk {
             let _ = replies.send_event(Wish::Reply(reply));
         });
         self.dress(theme_of(core.setting("theme").as_ref()));
+        self.wear(name_of(core.setting("icon").as_ref()));
         let Ok((first, mut pushes)) = core.subscribe(None) else { return };
         let (wishes, mut watch) = (self.wishes.clone(), Watch::default());
         let mut spoken = language::now();
@@ -326,6 +333,7 @@ impl Desk {
                                 let _ = wishes.send_event(Wish::Speak);
                             }
                             let _ = wishes.send_event(Wish::Dress(theme_of(settings.get("theme"))));
+                            let _ = wishes.send_event(Wish::Wear(name_of(settings.get("icon"))));
                             let _ = wishes.send_event(Wish::Out(all_out(settings)));
                         }
                         let words = watch.hear(&push);
@@ -409,6 +417,17 @@ impl Desk {
     fn dress(&self, theme: Option<Theme>) {
         if let Some(now) = dress_all(theme) {
             self.chats.values().chain([&self.main]).for_each(|sheet| sheet.dress(now));
+        }
+    }
+
+    /// The settings are told as a whole, so mostly this is the icon that is there already.
+    fn wear(&mut self, icon: Option<String>) {
+        if self.icon == icon {
+            return;
+        }
+        match dock::wear(icon.as_deref()) {
+            Ok(()) => self.icon = icon,
+            Err(problem) => eprintln!("the icon stays as it was: {problem:#}"),
         }
     }
 
@@ -675,6 +694,10 @@ fn theme_of(setting: Option<&Value>) -> Option<Theme> {
         "dark" => Some(Theme::Dark),
         _ => None,
     }
+}
+
+fn name_of(setting: Option<&Value>) -> Option<String> {
+    Some(setting?.as_str()?.to_owned())
 }
 
 /// With this setting the page keeps that the overview of a project has a window of its own (web/src/overview/own-window.ts).
