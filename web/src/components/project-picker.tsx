@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { TOUCH } from "@/lib/hooks";
 import { shortPath } from "@/lib/path";
 import { useChoice } from "@/lib/use-choice";
+import { keepOff } from "@/lib/windows";
 import { marksOf, matches } from "@/lib/words";
 import { text } from "@/text";
 
@@ -54,7 +55,7 @@ export function ProjectPicker({ projects, chosen, onChoose, onAdd, className }: 
           aria-label={text.newChat.chooseProject}
           align="start"
           sideOffset={6}
-          collisionPadding={12}
+          collisionPadding={keepOff(12)}
           onOpenAutoFocus={(event) => {
             // A field takes the focus with the keyboard of the phone. There it is left until the person wants it.
             event.preventDefault();

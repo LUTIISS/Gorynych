@@ -14,7 +14,7 @@ import { useOverlay } from "@/lib/overlay";
 import { shortPath } from "@/lib/path";
 import { marksOf, matches } from "@/lib/words";
 import { Screen } from "@/shell/screen";
-import { change, useData } from "@/state/data";
+import { dropProject, useData } from "@/state/data";
 import { text } from "@/text";
 
 export function ProjectsScreen() {
@@ -31,7 +31,7 @@ export function ProjectsScreen() {
     </Button>
   );
   return (
-    <Screen title={text.projects.title} back="/more">
+    <Screen title={text.projects.title} back="/settings">
       {!ready ? <SkeletonRows count={4} className="h-16 rounded-xl" /> : null}
       {ready && projects.length === 0 ? (
         <Message title={text.projects.empty} action={add}>
@@ -105,7 +105,7 @@ function ProjectRow({ project, words, chats }: { project: Project; words: string
         action={text.projects.remove}
         onConfirm={async () => {
           await removeProject(project.id);
-          change(({ projects }) => ({ projects: projects.filter(({ id }) => id !== project.id) }));
+          dropProject(project.id);
         }}
       />
     </li>

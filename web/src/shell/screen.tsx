@@ -74,7 +74,7 @@ export function ScreenHeader({ title, back, below, actions, asksHere, column = p
     <header className={cn("shrink-0 border-b bg-background pt-safe-top", column.gutter, back && "max-md:ps-1")}>
       <div
         className={cn(
-          "mx-auto flex min-h-14 items-center gap-1 md:min-h-16 md:gap-3",
+          "mx-auto flex min-h-header items-center gap-1 md:gap-3",
           column.width,
           column.inset,
         )}
@@ -104,7 +104,7 @@ function Below({ children }: { children?: string }) {
       <p role="status" className="flex items-center gap-2">
         {lost ? (
           <>
-            <span className="size-1.5 shrink-0 rounded-full bg-bar-warning" />
+            <span className="size-1.5 shrink-0 rounded-full bg-warning-mark" />
             <span className="truncate">{text.connection.lost}</span>
           </>
         ) : null}

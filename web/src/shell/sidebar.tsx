@@ -4,30 +4,40 @@ import {
   Gauge,
   Inbox,
   List,
+  ListFilter,
   type LucideIcon,
   MonitorSmartphone,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Search,
+  Settings,
 } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Link, useRoute } from "wouter";
-import { Button } from "@/components/ui/button";
+import type { Chat } from "@/api/types";
 import { SkeletonRows } from "@/components/states";
+import { Button } from "@/components/ui/button";
+import { SearchField } from "@/components/ui/search-field";
+import { Tip } from "@/components/ui/tooltip";
 import { placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
-import { isMac } from "@/lib/keys";
+import { ariaCombo, type Combo, type ShortcutId, showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
-import { ChatList, SectionLabel } from "@/shell/chat-list";
+import { inApp } from "@/lib/windows";
+import { matches } from "@/lib/words";
+import { ChatList } from "@/shell/chat-list";
 import { LimitsPanel } from "@/shell/limits-panel";
 import { useData, useWaitingCount } from "@/state/data";
+import { doIt, useKeysOf } from "@/state/shortcuts";
 import { text } from "@/text";
 
 const system: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/accounts", label: text.nav.accounts, icon: Gauge },
   { href: "/projects", label: text.nav.projects, icon: Folder },
   { href: "/devices", label: text.nav.devices, icon: MonitorSmartphone },
+  { href: "/settings", label: text.nav.settings, icon: Settings },
 ];
 
 /**
@@ -49,6 +59,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
   const ready = useData((data) => data.ready);
   const chats = useData((data) => data.chats);
   const overlay = useOverlay();
+  const keysOf = useKeysOf();
   const now = useNow();
   const archived = chats.filter((chat) => placeOf(chat) === "archive").length;
   return (
@@ -56,20 +67,23 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
       aria-label={text.nav.sidebar}
       className="flex h-full w-sidebar flex-col bg-sidebar pt-safe-top pb-safe-bottom"
     >
-      <div className="flex h-16 shrink-0 items-center gap-1 ps-5 pe-2.5">
+      <div className="flex h-header shrink-0 items-center gap-1 ps-4 pe-2.5">
         <Link href="/" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-title font-semibold">
-          <Logo />
+          <Logo className="size-7" />
           {text.app.name}
         </Link>
-        <Button variant="ghost" size="icon" onClick={onCollapse} aria-label={text.nav.collapse} title={text.nav.collapse}>
-          <PanelLeftClose />
-        </Button>
+        <Tip label={text.nav.collapse} keys={showCombo(keysOf("sidebar"))}>
+          <Button variant="ghost" size="icon" className="[&_svg]:size-4.5" onClick={onCollapse} aria-label={text.nav.collapse}>
+            <PanelLeftClose />
+          </Button>
+        </Tip>
       </div>
-      <div className="flex shrink-0 flex-col gap-2 px-2.5 pb-2">
-        <Button asChild className="w-full justify-start bg-selected px-2.5">
+      <div className="flex shrink-0 flex-col gap-1.5 px-2.5 pb-2">
+        <Button asChild className="w-full justify-start gap-2 bg-selected px-2">
           <Link href="/new">
             <Plus />
-            {text.nav.newChat}
+            <span className="flex-1">{text.nav.newChat}</span>
+            {inApp() ? <Hint combo={keysOf("new-chat")} /> : null}
           </Link>
         </Button>
         <div className="flex gap-1">
@@ -77,66 +91,119 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
           <button
             type="button"
             aria-haspopup="dialog"
-            aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+            aria-keyshortcuts={ariaCombo(keysOf("search"))}
             onClick={() => overlay.open("search")}
-            className="flex h-control min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-start text-small text-muted-foreground transition-colors duration-150 hover:border-input hover:text-foreground"
+            className="flex h-control min-w-0 flex-1 items-center gap-2 rounded-lg border px-2 text-start text-small text-muted-foreground transition-colors duration-150 hover:border-input hover:text-foreground"
           >
             <Search className="size-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{text.search.open}</span>
-            <kbd className="font-sans text-label pointer-coarse:hidden">{text.search.shortcut(isMac)}</kbd>
+            <Hint combo={keysOf("search")} />
           </button>
-          <Button asChild variant="ghost" size="icon" className="[&_svg]:size-4">
-            <Link href="/chats" aria-label={text.nav.allChats} title={text.nav.allChats}>
-              <List />
-            </Link>
-          </Button>
+          <Tip label={text.nav.allChats}>
+            <Button asChild variant="ghost" size="icon" className="[&_svg]:size-4">
+              <Link href="/chats" aria-label={text.nav.allChats}>
+                <List />
+              </Link>
+            </Button>
+          </Tip>
         </div>
       </div>
-      <nav
-        aria-label={text.nav.chats}
-        className="scroller quiet-scrollbar fade-below min-h-24 flex-1 px-2.5 pb-8"
-      >
-        {ready ? <ChatList chats={chats} now={now} dense /> : <SkeletonRows count={5} className="h-control" />}
-        {archived > 0 ? (
-          <Link
-            href="/chats?tab=archive"
-            className="mt-2 flex h-control items-center gap-2.5 rounded-lg px-2.5 text-small text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground"
-          >
-            <Archive className="size-4" />
-            {text.nav.archive}
-            <span className="tabular-nums">{archived}</span>
-          </Link>
-        ) : null}
-      </nav>
-      <nav aria-label={text.nav.system} className="shrink-0 border-t px-2.5 py-1.5">
-        <SectionLabel>{text.nav.system}</SectionLabel>
-        <ul>
+      {ready ? (
+        <Chats chats={chats} now={now} archived={archived} />
+      ) : (
+        <div className="min-h-24 flex-1 px-2.5">
+          <SkeletonRows count={6} className="h-row" />
+        </div>
+      )}
+      <LimitsPanel now={now} />
+      <nav aria-label={text.nav.system} className="shrink-0 border-t p-1.5">
+        <ul className="flex">
           {system.map((item) => (
-            <li key={item.href}>
-              <SystemLink {...item} />
+            <li key={item.href} className="flex flex-1 justify-center">
+              <SystemLink {...item} side="top" />
             </li>
           ))}
         </ul>
       </nav>
-      <LimitsPanel now={now} />
     </aside>
   );
 }
 
-function SystemLink({ href, label, icon: Icon }: (typeof system)[number]) {
-  const [active] = useRoute(href);
+/** The keys for it, where there is a keyboard. For those who listen they are told by the button. */
+function Hint({ combo }: { combo: Combo }) {
   return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "flex h-control items-center gap-2.5 rounded-lg px-2.5 text-small text-soft-foreground",
-        "transition-colors duration-150 hover:bg-hover aria-[current=page]:bg-selected aria-[current=page]:text-foreground",
-      )}
-    >
-      <Icon className="size-4 text-muted-foreground" />
-      {label}
-    </Link>
+    <kbd aria-hidden="true" className="font-sans text-label font-normal text-muted-foreground pointer-coarse:hidden">
+      {showCombo(combo)}
+    </kbd>
+  );
+}
+
+/** From here on it is quicker to type a name than to look for it. */
+const MANY = 8;
+
+function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived: number }) {
+  const projects = useData((data) => data.projects);
+  const [typed, setTyped] = useState("");
+  const words = projects.length > MANY ? typed.trim() : "";
+  const found = useMemo(() => {
+    if (!words) return chats;
+    const names = new Set(projects.filter(({ name }) => matches(name, words)).map(({ id }) => id));
+    return chats.filter((chat) => names.has(chat.projectId) || matches(chat.title, words));
+  }, [chats, projects, words]);
+  const nothing = words !== "" && !found.some((chat) => placeOf(chat) === "chats");
+  const empty = projects.length === 0 && !chats.some((chat) => placeOf(chat) === "chats");
+  return (
+    <>
+      {projects.length > MANY ? (
+        <SearchField
+          label={text.chats.filter}
+          value={typed}
+          onChange={setTyped}
+          icon={ListFilter}
+          tight
+          onKeyDown={(event) => event.key === "Escape" && setTyped("")}
+          className="mx-2.5 mb-1.5 shrink-0"
+        />
+      ) : null}
+      <nav aria-label={text.nav.chats} className="scroller quiet-scrollbar fade-below min-h-24 flex-1 px-2.5 pb-8">
+        {nothing || empty ? (
+          <p role="status" className="px-2 py-1.5 text-small text-muted-foreground">
+            {empty ? text.chats.sidebarEmpty : text.chats.filterNothing}
+          </p>
+        ) : (
+          <ChatList chats={found} now={now} dense found={words !== ""} />
+        )}
+        {archived > 0 && !words ? (
+          <Link
+            href="/chats?tab=archive"
+            className="mt-1.5 flex h-row items-center gap-2 rounded-lg px-2 text-small text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground"
+          >
+            <Archive className="size-3.5" />
+            {text.nav.archive}
+            <span className="ms-auto text-label tabular-nums">{archived}</span>
+          </Link>
+        ) : null}
+      </nav>
+    </>
+  );
+}
+
+/** The menu of the app has keys for these. */
+const shortcutTo: Record<string, ShortcutId> = { "/new": "new-chat", "/settings": "settings" };
+
+/** Where one goes once a day, so an icon is enough. */
+function SystemLink({ href, label, icon: Icon, side }: (typeof system)[number] & { side: "top" | "right" }) {
+  const [active] = useRoute(href);
+  const keysOf = useKeysOf();
+  const own = shortcutTo[href];
+  return (
+    <Tip label={label} side={side} keys={own && inApp() ? showCombo(keysOf(own)) : undefined}>
+      <Button asChild variant="ghost" size="icon" className={cn("[&_svg]:size-4.5", active && "bg-selected text-foreground")}>
+        <Link href={href} aria-label={label} aria-current={active ? "page" : undefined}>
+          <Icon />
+        </Link>
+      </Button>
+    </Tip>
   );
 }
 
@@ -144,6 +211,7 @@ function SystemLink({ href, label, icon: Icon }: (typeof system)[number]) {
 export function Rail({ onExpand }: { onExpand(): void }) {
   const waiting = useWaitingCount();
   const overlay = useOverlay();
+  const keysOf = useKeysOf();
   return (
     <aside
       aria-label={text.nav.sidebar}
@@ -153,23 +221,27 @@ export function Rail({ onExpand }: { onExpand(): void }) {
         <Link href="/" aria-label={text.nav.home} className="mb-1 rounded-full">
           <Logo />
         </Link>
-        <RailButton label={text.nav.expand} onClick={onExpand}>
+        <RailButton label={text.nav.expand} keys={showCombo(keysOf("sidebar"))} onClick={onExpand}>
           <PanelLeftOpen />
         </RailButton>
-        <RailLink href="/new" label={text.nav.newChat} icon={Plus} />
-        <RailButton label={text.search.open} onClick={() => overlay.open("search")}>
+        <SystemLink href="/new" label={text.nav.newChat} icon={Plus} side="right" />
+        <RailButton label={text.search.open} keys={showCombo(keysOf("search"))} onClick={() => overlay.open("search")}>
           <Search />
         </RailButton>
-        <RailLink href="/chats" label={text.nav.allChats} icon={List} />
+        <SystemLink href="/chats" label={text.nav.allChats} icon={List} side="right" />
         {waiting > 0 ? (
-          <RailButton label={`${text.nav.needsMe}: ${text.nav.needsMeCount(waiting)}`} onClick={onExpand}>
+          <RailButton
+            label={`${text.nav.needsMe}: ${text.nav.needsMeCount(waiting)}`}
+            keys={showCombo(keysOf("needs-me"))}
+            onClick={() => doIt("needs-me")}
+          >
             <Inbox />
             <Count value={waiting} />
           </RailButton>
         ) : null}
         <div className="mt-auto flex flex-col gap-1">
           {system.map((item) => (
-            <RailLink key={item.href} {...item} />
+            <SystemLink key={item.href} {...item} side="right" />
           ))}
         </div>
       </nav>
@@ -177,22 +249,20 @@ export function Rail({ onExpand }: { onExpand(): void }) {
   );
 }
 
-function RailButton({ label, onClick, children }: { label: string; onClick(): void; children: React.ReactNode }) {
-  return (
-    <Button variant="ghost" size="icon" className="relative" onClick={onClick} aria-label={label} title={label}>
-      {children}
-    </Button>
-  );
+interface RailButtonProps {
+  label: string;
+  keys: string;
+  onClick(): void;
+  children: React.ReactNode;
 }
 
-function RailLink({ href, label, icon: Icon }: (typeof system)[number]) {
-  const [active] = useRoute(href);
+function RailButton({ label, keys, onClick, children }: RailButtonProps) {
   return (
-    <Button asChild variant="ghost" size="icon" className={cn(active && "bg-selected text-foreground")}>
-      <Link href={href} aria-label={label} title={label} aria-current={active ? "page" : undefined}>
-        <Icon />
-      </Link>
-    </Button>
+    <Tip label={label} keys={keys} side="right">
+      <Button variant="ghost" size="icon" className="relative" onClick={onClick} aria-label={label}>
+        {children}
+      </Button>
+    </Tip>
   );
 }
 
@@ -201,7 +271,7 @@ export function Count({ value }: { value: number }) {
   return (
     <span
       aria-hidden="true"
-      className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-label font-semibold text-primary-foreground tabular-nums"
+      className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning-mark px-1 text-label font-semibold text-warning-mark-foreground tabular-nums"
     >
       {value}
     </span>

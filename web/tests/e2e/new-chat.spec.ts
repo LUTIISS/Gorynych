@@ -20,15 +20,19 @@ test("two members with settings of their own answer at the same time, each in it
   await member("Antigravity Основная").uncheck();
   await member("Codex Основная").check();
 
+  await expect(page.getByRole("combobox", { name: "Модель: Claude Основная" })).toHaveText("По умолчанию");
   await page.getByRole("combobox", { name: "Модель: Claude Основная" }).click();
+  // The program has a name for its own choice too. It is the same one, so it stands there once.
+  await expect(page.getByRole("option")).toHaveText([/^По умолчаниюOpus 5, а под нагрузкой/, /^Opus 5/, /^Sonnet 5/, /^Haiku 5/]);
   await page.getByRole("option", { name: "Sonnet 5" }).click();
   await page.getByRole("combobox", { name: "Режим: Codex Основная" }).click();
   await expect(page.getByRole("option")).toHaveText([
-    "Как настроено в программе",
     "Спрашивать обо всём",
     "Правит сам, команды спрашивает",
     "Решает сам",
     "Только план",
+    "Как настроено в программе",
+    "Без вопросов",
   ]);
   await page.getByRole("option", { name: "Только план" }).click();
 
@@ -41,7 +45,7 @@ test("two members with settings of their own answer at the same time, each in it
     projectId: "studio-site",
     text: "Предложи порядок кейсов",
     members: [
-      { accountId: "claude/own", model: "sonnet", mode: "program" },
+      { accountId: "claude/own", model: "sonnet", mode: "auto" },
       { accountId: "codex/own", mode: "plan" },
     ],
   });

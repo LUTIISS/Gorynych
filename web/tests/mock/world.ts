@@ -1,5 +1,5 @@
 import type { Account, Chat, ChatEvent, EventBody, FolderList, LimitWindow, Member, Project } from "../../src/api/types.ts";
-import { device } from "./core.ts";
+import { device, type MockCore } from "./core.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -35,6 +35,7 @@ export const claudeOwn = () =>
     limitsCheckedAt: earlier(4 * MINUTE),
     signInEnds: later(24 * DAY),
     models: [
+      { id: "default", name: "Default (recommended)", hint: "Opus 5, а под нагрузкой Sonnet 5" },
       { id: "opus", name: "Opus 5", hint: "Для сложных задач" },
       { id: "sonnet", name: "Sonnet 5", hint: "Для обычной работы" },
       { id: "haiku", name: "Haiku 5", hint: "Самая быстрая" },
@@ -181,6 +182,40 @@ export const manyProjects = (): Project[] =>
     path: `/Users/me/Projects/${name}`,
   }));
 
+/** A person who has worked in it for weeks: more chats and projects, some pinned and some folded away. */
+export function busy(core: MockCore) {
+  const [claude, , codex, , antigravity] = core.state.accounts as [Account, Account, Account, Account, Account];
+  core.state.projects.push(...manyProjects());
+  const titles = [
+    "Кнопка «Назад» теряет фильтры",
+    "Перевести письма о входе",
+    "Почему сборка идёт 4 минуты",
+    "Тёмная тема в письмах",
+    "Черновик релиза 0.2",
+    "Разобрать отзывы за неделю",
+    "Ширина колонок в таблице",
+    "Права на папку загрузок",
+    "Обновить зависимости",
+    "Мелкие правки по макету",
+    "Проверить доступность формы",
+    "Сравнить два варианта шапки",
+    "Ночной прогон тестов",
+    "Список идей для блога",
+  ];
+  const crews = [[claude, codex], [codex], [claude, codex, antigravity]];
+  titles.forEach((title, place) => {
+    const one = chat(`more-${place}`, title, crews[place % crews.length]!, {
+      projectId: place < 9 ? "fugue" : place < 12 ? "Блог" : "Музей",
+      updatedAt: earlier((place + 1) * 47 * MINUTE),
+      unread: place === 8 || place === 10,
+      outcome: place === 10 ? "failed" : "done",
+    });
+    if (place === 1 || place === 2) for (const member of one.members) member.state = "working";
+    core.state.chats.push(one);
+  });
+  core.state.settings = { ...core.state.settings, pinned: ["studio-site"], folded: ["Блог", "video-editor"] };
+}
+
 /** A full house: chats in every state, for screenshots and for a walk around the page. */
 export function world() {
   const claude = claudeOwn();
@@ -200,10 +235,14 @@ export function world() {
   const toast = chat("toast", "Уведомление после копирования ссылки", [codex, antigravity], {
     projectId: "video-editor",
     updatedAt: earlier(3 * HOUR),
+    unread: true,
+    outcome: "failed",
   });
   const cases = chat("cases", "Тексты для трёх кейсов на сайт", [claude, work, antigravity], {
     projectId: "studio-site",
     updatedAt: earlier(26 * HOUR),
+    unread: true,
+    outcome: "done",
   });
   const old = chat("old", "Перенос со старого оркестратора", [claude], { archived: true, updatedAt: earlier(9 * DAY) });
   const thrown = chat("thrown", "Черновик письма для студии", [codex], {

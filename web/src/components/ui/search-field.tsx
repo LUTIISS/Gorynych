@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { type LucideIcon, Search, X } from "lucide-react";
 import { type ComponentProps, useRef } from "react";
 import { cn } from "@/lib/cn";
 import { text } from "@/text";
@@ -7,18 +7,34 @@ interface SearchFieldProps extends Omit<ComponentProps<"input">, "value" | "onCh
   label: string;
   value: string;
   onChange(value: string): void;
+  /** Instead of the magnifier, when it only narrows a list. */
+  icon?: LucideIcon;
+  /** Its icon and words stand in line with the rows of the sidebar. */
+  tight?: boolean;
   /** Fills a panel that already has a frame, and is the only thing in it that can be typed in. */
   bare?: boolean;
 }
 
 /** A line for words, with a way to clear it. Fields of WebKit bring a cross of their own, which is hidden in the styles. */
-export function SearchField({ label, value, onChange, bare, className, ...props }: SearchFieldProps) {
+export function SearchField({
+  label,
+  value,
+  onChange,
+  icon: Icon = Search,
+  tight,
+  bare,
+  className,
+  ...props
+}: SearchFieldProps) {
   const field = useRef<HTMLInputElement>(null);
   return (
     <div className={cn("relative min-w-0", className)}>
-      <Search
+      <Icon
         aria-hidden="true"
-        className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        className={cn(
+          "pointer-events-none absolute top-1/2 size-4 -translate-y-1/2 text-muted-foreground",
+          tight ? "start-2" : "start-3",
+        )}
       />
       <input
         ref={field}
@@ -33,7 +49,8 @@ export function SearchField({ label, value, onChange, bare, className, ...props 
         enterKeyHint="search"
         // iOS zooms into a field with small letters. Where there is a mouse, it looks like its neighbours.
         className={cn(
-          "h-control w-full min-w-0 appearance-none ps-9 pe-10 text-field pointer-fine:text-small",
+          "h-control w-full min-w-0 appearance-none pe-10 text-field pointer-fine:text-small",
+          tight ? "ps-8" : "ps-9",
           bare
             ? "bg-transparent outline-none"
             : "rounded-lg border bg-background transition-colors duration-150 hover:border-input",

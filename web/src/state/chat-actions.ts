@@ -1,14 +1,18 @@
-import { changeChat, emptyTrash, eraseChat } from "@/api/calls";
+import { changeChat, emptyTrash, eraseChat, stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Chat } from "@/api/types";
+import type { Chat, Project } from "@/api/types";
 import { placeOf, waiting, working } from "@/lib/chats";
+import { shortName } from "@/lib/names";
 import { text } from "@/text";
 import { data, dropChat, putChat } from "./data";
 import { hideNotice, showNotice } from "./notice";
 import { createStore } from "./store";
 
-/** A question or a form about a chat. It belongs to no row: a row may leave the list while it is open. */
-export type Asked = { kind: "rename" | "remove" | "erase"; chat: Chat } | { kind: "empty" };
+/** A question or a form about a chat or a project. It belongs to no row: a row may leave the list while it is open. */
+export type Asked =
+  | { kind: "rename" | "remove" | "erase"; chat: Chat }
+  | { kind: "project"; project: Project }
+  | { kind: "empty" };
 
 export const asked = createStore<Asked | null>(null);
 
@@ -63,6 +67,15 @@ export async function eraseAll() {
   const thrown = data.get().chats.filter((chat) => placeOf(chat) === "trash");
   await emptyTrash();
   for (const { id } of thrown) dropChat(id);
+}
+
+/** Everybody who is at it in this chat. Whoever does not stop is named. */
+export function stopAll(chat: Chat) {
+  for (const member of atWork(chat)) {
+    stopMember(member.id).catch((error: unknown) => {
+      showNotice(text.member.stopFailed(shortName(member, chat.members), problemText(error)));
+    });
+  }
 }
 
 /** Those whose answer would be cut off, also when it only waits for a word from the person. */

@@ -46,10 +46,10 @@ function OpenAsk({ event }: { event: AskEvent }) {
       aria-labelledby={id}
       data-open-ask={memberId}
       tabIndex={-1}
-      className="@container flex flex-col gap-3 rounded-lg border border-primary bg-background p-3.5"
+      className="@container flex flex-col gap-3 rounded-lg border border-warning-mark bg-background p-3.5"
     >
       <h3 id={id} className="flex flex-col gap-0.5">
-        <span className="text-small font-medium text-primary-text">{asks}</span>
+        <span className="text-small font-medium text-warning">{asks}</span>
         {questions.length > 0 ? null : <What {...body} />}
       </h3>
       {questions.length > 0 ? (
@@ -274,7 +274,7 @@ function Answered({ event: { body }, done }: { event: AskEvent; done: AskDone })
     );
   }
   return (
-    <dl className="flex flex-col gap-2 border-s-2 border-primary ps-3 text-small">
+    <dl className="flex flex-col gap-2 border-s-2 border-input ps-3 text-small">
       {questions.map(({ id, question }) => (
         <div key={id}>
           <dt className="text-muted-foreground wrap-anywhere">{question}</dt>

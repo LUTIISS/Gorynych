@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account, Chat, Member, Project } from "@/api/types";
-import { arrange, daysLeft, filterChats, lately, placeOf, suggest } from "./chats";
+import { type Arranged, arrange, daysLeft, filterChats, inPlace, lately, placeOf, shownOf, suggest } from "./chats";
 
 const projects: Project[] = [
   { id: "site", name: "site", path: "/p/site" },
@@ -64,18 +64,73 @@ describe("the list of chats", () => {
   it("brings back an archived chat when it asks for something", () => {
     const asking = chat("1", "app", 5, { archived: true, members: [member("a", { state: "waiting" })] });
     const { needsMe, groups } = arrange([asking, chat("2", "app", 6, { archived: true })], projects);
-    expect([ids(needsMe), groups]).toEqual([["1"], []]);
+    expect([ids(needsMe), groups.flatMap(({ chats }) => chats)]).toEqual([["1"], []]);
   });
 
   it("has nothing from the trash", () => {
     const thrown = { deletedAt: "2026-12-23T10:00:00Z" };
     const asking = chat("1", "app", 5, { ...thrown, members: [member("a", { state: "waiting" })] });
-    expect(arrange([asking, chat("2", "app", 6, thrown)], projects)).toEqual({ needsMe: [], groups: [] });
+    const { needsMe, groups } = arrange([asking, chat("2", "app", 6, thrown)], projects);
+    expect([...needsMe, ...groups.flatMap(({ chats }) => chats)]).toEqual([]);
   });
 
-  it("does not lose chats of a removed project", () => {
+  it("does not lose chats of a removed project, and forgets the project when it has none", () => {
     const { groups } = arrange([chat("1", "gone", 5)], projects);
-    expect(groups).toMatchObject([{ projectId: "gone", project: undefined }]);
+    expect(groups[0]).toMatchObject({ projectId: "gone", project: undefined, chats: [{ id: "1" }] });
+    expect(arrange([chat("1", "gone", 5, { archived: true })], projects).groups.map(({ projectId }) => projectId)).toEqual([
+      "app",
+      "site",
+    ]);
+  });
+
+  it("puts pinned projects first in the order they were pinned, and those without chats last by name", () => {
+    const all = ["empty", "b", "a", "old", "new"].map((id) => ({ id, name: id, path: `/p/${id}` }));
+    const chats = [chat("1", "old", 1), chat("2", "new", 9)];
+    const order = (pinned: string[]) => arrange(chats, all, pinned).groups.map(({ projectId }) => projectId);
+    expect(order([])).toEqual(["new", "old", "a", "b", "empty"]);
+    expect(order(["empty", "old"])).toEqual(["empty", "old", "new", "a", "b"]);
+  });
+
+  it("counts a chat that waits as the last change of its project", () => {
+    const asking = chat("1", "site", 50, { members: [member("a", { state: "waiting" })] });
+    const { groups } = arrange([asking, chat("2", "site", 1), chat("3", "app", 9)], projects);
+    expect(groups.map(({ projectId }) => projectId)).toEqual(["site", "app"]);
+  });
+});
+
+describe("a list under the pointer", () => {
+  const rows = ({ needsMe, groups }: Arranged) => [ids(needsMe), ...groups.map(({ chats }) => ids(chats))];
+
+  it("keeps every row in its place while the chats change", () => {
+    const before = arrange([chat("1", "app", 5), chat("2", "app", 4), chat("3", "site", 3)], projects);
+    const asking = { members: [member("a", { state: "waiting" })] };
+    const now = arrange([chat("1", "app", 5), chat("2", "app", 40, asking), chat("3", "site", 50)], projects);
+    expect(rows(now)).toEqual([["2"], ["3"], ["1"]]);
+    const kept = inPlace(before, now);
+    expect(rows(kept)).toEqual([[], ["1", "2"], ["3"]]);
+    // The place is the old one, and what is known about the chat is new.
+    expect(kept.groups[0]!.chats[1]!.members[0]!.state).toBe("waiting");
+  });
+
+  it("lets go of what has gone", () => {
+    const before = arrange([chat("1", "app", 5), chat("2", "app", 4)], projects);
+    const now = arrange([chat("1", "app", 5), chat("2", "app", 4, { archived: true })], [projects[1]!]);
+    expect(rows(inPlace(before, now))).toEqual([[], ["1"]]);
+  });
+});
+
+describe("a project with many chats", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, place) => chat(String(place + 1), "app", 30 - place));
+
+  it("shows five, and further down only those that must not be missed", () => {
+    expect(ids(shownOf(many(9), () => false))).toEqual(["1", "2", "3", "4", "5"]);
+    expect(ids(shownOf(many(9), ({ id }) => id === "8"))).toEqual(["1", "2", "3", "4", "5", "8"]);
+  });
+
+  it("never hides a single one: the way to it would take as much room", () => {
+    expect(shownOf(many(6), () => false)).toHaveLength(6);
+    expect(shownOf(many(7), ({ id }) => id === "7")).toHaveLength(7);
+    expect(shownOf(many(7), () => false)).toHaveLength(5);
   });
 });
 
@@ -139,38 +194,33 @@ describe("what a new chat begins with", () => {
   ];
   const accounts = [account("a"), account("b"), account("c")];
 
-  it("repeats the last chat", () => {
-    expect(suggest(chats, projects, accounts)).toEqual({
+  it("repeats the last chat, and begins with the mode of new chats whatever the last one had", () => {
+    expect(suggest(chats, projects, accounts, "auto")).toEqual({
       projectId: "site",
-      members: { a: { mode: "plan", model: undefined }, b: { mode: "program", model: undefined } },
+      members: { a: { mode: "auto", model: undefined }, b: { mode: "auto", model: undefined } },
     });
   });
 
   it("repeats the last chat of the project that was asked for", () => {
-    expect(suggest(chats, projects, accounts, "app")).toEqual({
+    expect(suggest(chats, projects, accounts, "ask", "app")).toEqual({
       projectId: "app",
-      members: { a: { mode: "auto", model: "big" } },
+      members: { a: { mode: "ask", model: "big" } },
     });
-  });
-
-  it("does not carry the freedom to act over to another project", () => {
-    const only = [chat("1", "app", 1, { members: [member("a", { mode: "auto" })] })];
-    expect(suggest(only, projects, accounts, "site").members).toEqual({ a: { mode: "program", model: undefined } });
   });
 
   it("leaves out subscriptions that cannot answer now", () => {
     const some = [account("a", "signed_out"), account("b"), account("c")];
-    expect(Object.keys(suggest(chats, projects, some).members)).toEqual(["b"]);
+    expect(Object.keys(suggest(chats, projects, some, "auto").members)).toEqual(["b"]);
   });
 
   it("chooses the only possible project and the only possible subscription", () => {
-    expect(suggest([], [projects[0]!], [account("a"), account("b", "signed_out")])).toEqual({
+    expect(suggest([], [projects[0]!], [account("a"), account("b", "signed_out")], "plan")).toEqual({
       projectId: "site",
-      members: { a: { mode: "program" } },
+      members: { a: { mode: "plan" } },
     });
   });
 
   it("chooses nothing when there is a real choice", () => {
-    expect(suggest([], projects, accounts)).toEqual({ projectId: undefined, members: {} });
+    expect(suggest([], projects, accounts, "auto")).toEqual({ projectId: undefined, members: {} });
   });
 });

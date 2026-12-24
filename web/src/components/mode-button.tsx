@@ -11,32 +11,34 @@ import {
   Zap,
 } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { Mode } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { menuItem, menuPanel } from "@/components/ui/menu";
+import { menuItem, menuLine, menuPanel } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
+import { showCombo } from "@/lib/keys";
+import { allModes } from "@/lib/modes";
+import { keepOff } from "@/lib/windows";
+import { useKeysOf } from "@/state/shortcuts";
 import { modeHints, modeNames, modeShortNames, text } from "@/text";
 
-const modes: { mode: Mode; icon: LucideIcon }[] = [
-  { mode: "ask", icon: Hand },
-  { mode: "edits", icon: FilePen },
-  { mode: "auto", icon: Zap },
-  { mode: "plan", icon: ListChecks },
-  { mode: "program", icon: SquareTerminal },
-  { mode: "full", icon: Rocket },
-];
+export const modeIcons: Record<Mode, LucideIcon> = {
+  ask: Hand,
+  edits: FilePen,
+  auto: Zap,
+  plan: ListChecks,
+  program: SquareTerminal,
+  full: Rocket,
+};
 
-const iconOf = (mode: Mode) => modes.find((one) => one.mode === mode)!.icon;
-
-/** The more an agent does without asking, the more it stands out. The name says the same for those who do not see it. */
-const tones: Record<Mode, string> = {
+/** The more an agent does without asking, the more it stands out. Red belongs to the one mode that asks about nothing. */
+export const modeTones: Record<Mode, string> = {
   program: "text-muted-foreground",
   ask: "text-muted-foreground",
-  edits: "text-primary-text",
-  auto: "text-warning",
+  plan: "text-muted-foreground",
+  edits: "text-soft-foreground",
+  auto: "text-foreground",
   full: "text-danger",
-  plan: "text-info",
 };
 
 interface ModeButtonProps {
@@ -52,8 +54,9 @@ interface ModeButtonProps {
 
 /** What those who will answer may do without asking. Always at hand, because it changes from one task to the next. */
 export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeButtonProps) {
-  const Icon = mode ? iconOf(mode) : Split;
+  const Icon = mode ? modeIcons[mode] : Split;
   const name = mode ? modeShortNames[mode] : text.mode.differ;
+  const keysOf = useKeysOf();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -62,50 +65,70 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeBu
           size="compact"
           disabled={disabled}
           aria-label={mode ? text.mode.button(name) : name}
-          className={cn("shrink-0 gap-1.5 px-2.5", mode ? tones[mode] : "text-soft-foreground")}
+          className={cn("shrink-0 gap-1.5 px-2.5", mode ? modeTones[mode] : "text-soft-foreground")}
         >
           <Icon />
           <span className={cn(crowded && "@max-lg:hidden")}>{name}</span>
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="top" align="start" sideOffset={8} collisionPadding={8} className={cn(menuPanel, "w-96")}>
+        <DropdownMenu.Content
+          side="top"
+          align="start"
+          sideOffset={8}
+          collisionPadding={keepOff(8)}
+          className={cn(menuPanel, "w-96")}
+        >
           {mode ? null : <p className="px-2.5 pt-2 pb-1.5 text-muted-foreground">{text.mode.differText}</p>}
           <DropdownMenu.RadioGroup value={mode ?? ""} onValueChange={(next) => onChoose(next as Mode)}>
-            {modes.map(({ mode: one, icon: ModeIcon }) => (
-              <DropdownMenu.RadioItem
-                key={one}
-                value={one}
-                aria-label={modeNames[one]}
-                aria-describedby={`mode-${one}`}
-                className={cn(menuItem, "items-start gap-3 py-2")}
-              >
-                <ModeIcon className={cn("mt-0.5", tones[one])} />
-                <span className="min-w-0 flex-1">
-                  <span className="block font-medium">{modeNames[one]}</span>
-                  <span id={`mode-${one}`} className="mt-0.5 block text-muted-foreground">
-                    {modeHints[one]}
-                  </span>
-                </span>
-                <DropdownMenu.ItemIndicator className="mt-0.5">
-                  <Check className="text-primary-text" />
-                </DropdownMenu.ItemIndicator>
-              </DropdownMenu.RadioItem>
+            {allModes.map((one) => (
+              <Fragment key={one}>
+                {one === "full" ? <DropdownMenu.Separator className={menuLine} /> : null}
+                <DropdownMenu.RadioItem
+                  value={one}
+                  aria-label={modeNames[one]}
+                  aria-describedby={`mode-${one}`}
+                  className={cn(menuItem, "items-start gap-3 py-2")}
+                >
+                  <ModeWords mode={one} hintId={`mode-${one}`} />
+                  <DropdownMenu.ItemIndicator className="mt-0.5">
+                    <Check />
+                  </DropdownMenu.ItemIndicator>
+                </DropdownMenu.RadioItem>
+              </Fragment>
             ))}
           </DropdownMenu.RadioGroup>
           {onEach ? (
             <>
-              <DropdownMenu.Separator className="mx-1.5 my-1 h-px bg-border" />
+              <DropdownMenu.Separator className={menuLine} />
               <DropdownMenu.Item onSelect={onEach} className={cn(menuItem, "gap-3")}>
                 <SlidersHorizontal className="text-muted-foreground" />
                 {text.mode.each}
               </DropdownMenu.Item>
             </>
           ) : null}
-          <p className="px-2.5 pt-1.5 pb-2 text-muted-foreground pointer-coarse:hidden">{text.mode.hint}</p>
+          <p className="px-2.5 pt-1.5 pb-2 text-muted-foreground pointer-coarse:hidden">
+            {text.mode.hint(showCombo(keysOf("mode")))}
+          </p>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/** The picture and the name of a mode, and one line about what it means. */
+export function ModeWords({ mode, hintId }: { mode: Mode; hintId: string }) {
+  const Icon = modeIcons[mode];
+  return (
+    <>
+      <Icon className={cn("mt-0.5 size-4 shrink-0", modeTones[mode])} />
+      <span className="min-w-0 flex-1">
+        <span className={cn("block font-medium", mode === "full" && "text-danger")}>{modeNames[mode]}</span>
+        <span id={hintId} className="mt-0.5 block text-muted-foreground">
+          {modeHints[mode]}
+        </span>
+      </span>
+    </>
   );
 }
 

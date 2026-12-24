@@ -9,7 +9,6 @@ const pillVariants = cva(
       tone: {
         neutral: "bg-raised text-soft-foreground",
         primary: "bg-primary-tint text-primary-text",
-        info: "bg-info-tint text-info",
         success: "bg-success-tint text-success",
         warning: "bg-warning-tint text-warning",
         danger: "bg-danger-tint text-danger",

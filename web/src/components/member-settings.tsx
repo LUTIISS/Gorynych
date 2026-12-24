@@ -2,12 +2,15 @@ import { useId } from "react";
 import type { Mode, Model } from "@/api/types";
 import { Select } from "@/components/ui/select";
 import type { Settings } from "@/lib/chats";
+import { allModes } from "@/lib/modes";
 import { modeNames, text } from "@/text";
 
-/** The select cannot hold an empty value, and the program's own choice of a model has no name. */
-const DEFAULT_MODEL = "default";
+/** The select cannot hold an empty value. No name of a model has a line break in it. */
+const USUAL = "\n";
+/** How Claude Code calls its own choice in its list of models. It is the same as choosing nothing. */
+const PROGRAMS_OWN = "default";
 
-const modes = (Object.keys(modeNames) as Mode[]).map((mode) => ({ value: mode, label: modeNames[mode] }));
+const modes = allModes.map((mode) => ({ value: mode, label: modeNames[mode] }));
 
 interface MemberSettingsProps {
   /** Whose they are, for those who listen: there may be several of these on a page. */
@@ -19,17 +22,25 @@ interface MemberSettingsProps {
 }
 
 export function MemberSettings({ name, models, value, onChange, disabled }: MemberSettingsProps) {
-  const known = models.map(({ id, name: label, hint }) => ({ value: id, label, hint }));
+  const known = models
+    .filter(({ id }) => id !== PROGRAMS_OWN)
+    .map(({ id, name: label, hint }) => ({ value: id, label, hint }));
+  const chosen = value.model === PROGRAMS_OWN ? undefined : value.model;
   // A model that has left the list is still in use until another one is chosen.
-  const current = value.model && !models.some(({ id }) => id === value.model) ? [{ value: value.model, label: value.model }] : [];
+  const current = chosen && !known.some((option) => option.value === chosen) ? [{ value: chosen, label: chosen }] : [];
+  const usual = {
+    value: USUAL,
+    label: text.newChat.modelDefault,
+    hint: models.find(({ id }) => id === PROGRAMS_OWN)?.hint,
+  };
   return (
     <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
       <Labelled label={text.newChat.model}>
         <Select
           label={`${text.newChat.model}: ${name}`}
-          value={value.model ?? DEFAULT_MODEL}
-          options={[{ value: DEFAULT_MODEL, label: text.newChat.modelDefault }, ...known, ...current]}
-          onChange={(model) => onChange({ ...value, model: model === DEFAULT_MODEL ? undefined : model })}
+          value={chosen ?? USUAL}
+          options={[usual, ...known, ...current]}
+          onChange={(model) => onChange({ ...value, model: model === USUAL ? undefined : model })}
           disabled={disabled}
         />
       </Labelled>

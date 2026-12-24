@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { guessDeviceName } from "./device";
-import { type Hands, isSearchShortcut, type KeyPress, sendsMessage } from "./keys";
+import { type Hands, type KeyPress, sendsMessage } from "./keys";
 import { codeOfLink, isOnlyForThisMac } from "./link";
 import { shortName } from "./names";
 import { shortPath } from "./path";
 import { plural } from "./plural";
 import { ago, countdown, shortAgo } from "./time";
-import { chatAddress, inApp } from "./windows";
+import { chatAddress } from "./windows";
 
 describe("Enter in the composer", () => {
   const enter: KeyPress = {
@@ -53,23 +53,6 @@ describe("Enter in the composer", () => {
   });
 });
 
-describe("the key that opens the search", () => {
-  const key = { code: "KeyK", metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
-
-  it("is Command+K on a Mac, where Control+K belongs to the text", () => {
-    expect(isSearchShortcut({ ...key, metaKey: true }, true)).toBe(true);
-    expect(isSearchShortcut({ ...key, ctrlKey: true }, true)).toBe(false);
-  });
-
-  it("is Control+K elsewhere, and nothing more than that", () => {
-    expect(isSearchShortcut({ ...key, ctrlKey: true }, false)).toBe(true);
-    expect(isSearchShortcut({ ...key, metaKey: true }, false)).toBe(false);
-    expect(isSearchShortcut({ ...key, ctrlKey: true, shiftKey: true }, false)).toBe(false);
-    expect(isSearchShortcut({ ...key, ctrlKey: true, code: "KeyL" }, false)).toBe(false);
-    expect(isSearchShortcut(key, false)).toBe(false);
-  });
-});
-
 describe("a chat in a window of its own", () => {
   it("has an address like the chat in the page, also at a message", () => {
     expect(chatAddress("c1")).toBe("/chat/c1");
@@ -77,11 +60,6 @@ describe("a chat in a window of its own", () => {
     expect(chatAddress("c1", 58, true)).toBe("/w/c1?at=58");
   });
 
-  it("knows the app from a browser by one word", () => {
-    const safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
-    expect(inApp(`${safari} Fugue/0f3a`)).toBe(true);
-    expect(inApp(`${safari} Version/26.0 Safari/605.1.15`)).toBe(false);
-  });
 });
 
 describe("the name of the device", () => {

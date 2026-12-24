@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useNow } from "@/lib/hooks";
 import { isOnlyForThisMac } from "@/lib/link";
 import { countdown } from "@/lib/time";
+import { useData } from "@/state/data";
 import { text } from "@/text";
 
 interface DeviceLinkDialogProps {
@@ -102,33 +103,27 @@ function Link({ onClose }: { onClose(): void }) {
   );
 }
 
-/** Nobody tells the page that the link has been used, so while it is open the page looks at the list itself. */
+/** Whoever comes while the link is open has come by it. */
 function useNewDevice(): Device | undefined {
   const [joined, setJoined] = useState<Device>();
+  const known = useRef<ReadonlySet<string>>(undefined);
+  const asOf = useData((data) => data.devicesAsOf);
   useEffect(() => {
-    let known: Set<string> | undefined;
-    let timer: ReturnType<typeof setTimeout>;
     let over = false;
-    const look = async () => {
-      try {
-        const devices = await readDevices();
+    readDevices().then(
+      (devices) => {
         if (over) return;
-        const fresh = known && devices.find(({ id }) => !known!.has(id));
-        if (fresh) {
-          setJoined(fresh);
-          return;
-        }
-        known = new Set(devices.map(({ id }) => id));
-      } catch {
-        // The next look may be luckier.
-      }
-      if (!over) timer = setTimeout(look, 2500);
-    };
-    void look();
+        const before = known.current;
+        known.current ??= new Set(devices.map(({ id }) => id));
+        const fresh = before && devices.find(({ id }) => !before.has(id));
+        if (fresh) setJoined(fresh);
+      },
+      // The list on the page behind says it, and the link works all the same.
+      () => {},
+    );
     return () => {
       over = true;
-      clearTimeout(timer);
     };
-  }, []);
+  }, [asOf]);
   return joined;
 }

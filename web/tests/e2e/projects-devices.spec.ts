@@ -19,7 +19,7 @@ test("a project is added through folders and removed from the list only", async 
 
   await page.getByRole("button", { name: "Убрать archive" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Убрать «archive» из списка?" });
-  await expect(confirm).toContainText("Папка на диске останется");
+  await expect(confirm).toContainText("Папка на диске и чаты останутся");
   await confirm.getByRole("button", { name: "Убрать" }).click();
   await expect(page.getByText("~/Projects/archive")).toHaveCount(0);
 });
@@ -77,10 +77,11 @@ test("a link for a new device is shown as a code, counts down, and tells when it
   await expect(dialog).toContainText("Наведи камеру нового устройства на код");
   expect(core.sent("POST /api/devices/link")).toHaveLength(1);
 
-  // The dialog has to have seen the list before somebody joins, to know who is new. The first request is of the page
-  // behind it, and the dialog asks for the second time only when it has read the first answer.
-  await expect.poll(() => core.sent("GET /api/devices").length).toBeGreaterThan(2);
+  // The page and the dialog have the list, and after that nobody asks for it again and again.
+  await expect.poll(() => core.sent("GET /api/devices").length).toBe(2);
+  await page.waitForTimeout(300);
   core.devices.push(device("watch", "iPad в сумке"));
+  core.push({ type: "devices" });
   await expect(dialog.getByText("Подключено: iPad в сумке")).toBeVisible();
   await dialog.getByRole("button", { name: "Готово" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "iPad в сумке" })).toBeVisible();

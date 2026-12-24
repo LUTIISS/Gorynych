@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
 import { Select as Radix } from "radix-ui";
 import { cn } from "@/lib/cn";
+import { keepOff } from "@/lib/windows";
 
 export interface Option {
   value: string;
@@ -41,7 +42,7 @@ export function Select({ label, value, options, onChange, placeholder, disabled,
         <Radix.Content
           position="popper"
           sideOffset={6}
-          collisionPadding={12}
+          collisionPadding={keepOff(12)}
           className={cn(
             "max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden",
             "max-w-(--radix-select-content-available-width) rounded-lg border bg-card shadow-soft",

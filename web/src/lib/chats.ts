@@ -22,6 +22,8 @@ export interface Group {
   projectId: string;
   /** Missing when the project has been removed from the list and its chats have stayed. */
   project?: Project;
+  pinned: boolean;
+  /** The freshest first. */
   chats: Chat[];
 }
 
@@ -34,21 +36,55 @@ export interface Arranged {
 export const newestFirst = (a: Chat, b: Chat) => b.updatedAt.localeCompare(a.updatedAt);
 
 export const waiting = ({ members }: Chat): Member[] => members.filter(({ state }) => state === "waiting");
+/** Their ids: an open ask of anybody else is one that the mode is just answering. */
+export const waitingIds = (chat: Chat): ReadonlySet<string> => new Set(waiting(chat).map(({ id }) => id));
 export const working = ({ members }: Chat): Member[] =>
   members.filter(({ state }) => state === "working" || state === "starting");
 
-export function arrange(chats: Chat[], projects: Project[]): Arranged {
+/** Every project with its chats: the pinned ones first, then by the last change, and at the end those without chats. */
+export function arrange(chats: Chat[], projects: Project[], pinned: string[] = []): Arranged {
   const sorted = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
   const needsMe = sorted.filter((chat) => waiting(chat).length > 0);
-  const groups = new Map<string, Group>();
-  for (const chat of sorted) {
-    if (chat.archived || waiting(chat).length > 0) continue;
-    const { projectId } = chat;
-    const group = groups.get(projectId) ?? { projectId, project: projects.find(({ id }) => id === projectId), chats: [] };
-    group.chats.push(chat);
-    groups.set(projectId, group);
-  }
-  return { needsMe, groups: [...groups.values()] };
+  // A chat that waits lies elsewhere, but it still is the last change of its project.
+  const live = sorted.filter((chat) => !chat.archived);
+  const unused = projects.toSorted(byName).map(({ id }) => id);
+  const ids = new Set([...live.map(({ projectId }) => projectId), ...unused]);
+  const groups = [...ids].flatMap((projectId): Group[] => {
+    const project = projects.find(({ id }) => id === projectId);
+    const own = live.filter((chat) => chat.projectId === projectId && waiting(chat).length === 0);
+    // Of a project that is not in the list any more only its chats are left.
+    if (!project && own.length === 0) return [];
+    return [{ projectId, project, pinned: pinned.includes(projectId), chats: own }];
+  });
+  const place = ({ projectId }: Group) => (pinned.includes(projectId) ? pinned.indexOf(projectId) : pinned.length);
+  return { needsMe, groups: groups.toSorted((one, other) => place(one) - place(other)) };
+}
+
+/**
+ * The same places as before, with what is new about each chat. For the time a pointer is over the list: a row must not
+ * run from under it. What has gone is gone, and what has come finds its place later.
+ */
+export function inPlace(before: Arranged, now: Arranged): Arranged {
+  const known = new Map([...now.needsMe, ...now.groups.flatMap(({ chats }) => chats)].map((chat) => [chat.id, chat]));
+  const fresh = (chats: Chat[]) => chats.flatMap(({ id }) => known.get(id) ?? []);
+  return {
+    needsMe: fresh(before.needsMe),
+    groups: before.groups.flatMap((group) => {
+      const same = now.groups.find(({ projectId }) => projectId === group.projectId);
+      return same ? [{ ...same, chats: fresh(group.chats) }] : [];
+    }),
+  };
+}
+
+const FEW = 5;
+
+/**
+ * The chats of a project that are seen before "show all" is pressed: the freshest, and further down those that must not
+ * be missed. One single row is never hidden: the way to it would take as much room as the row itself.
+ */
+export function shownOf(chats: Chat[], important: (chat: Chat) => boolean): Chat[] {
+  const shown = chats.filter((chat, place) => place < FEW || important(chat));
+  return chats.length - shown.length > 1 ? shown : chats;
 }
 
 /** "needs": somebody waits for the person. "free": nobody is at work. */
@@ -76,6 +112,8 @@ function activityOf(chat: Chat): Activity {
   return working(chat).length > 0 ? "working" : "free";
 }
 
+const byName = (a: Project, b: Project) => a.name.localeCompare(b.name, "ru");
+
 /** The lately used first, then those without chats by name. */
 export function lately(projects: Project[], chats: Chat[]): Project[] {
   const used = new Map<string, string>();
@@ -84,7 +122,7 @@ export function lately(projects: Project[], chats: Chat[]): Project[] {
   }
   return projects.toSorted((a, b) => {
     const [one = "", other = ""] = [used.get(a.id), used.get(b.id)];
-    return other.localeCompare(one) || a.name.localeCompare(b.name, "ru");
+    return other.localeCompare(one) || byName(a, b);
   });
 }
 
@@ -100,10 +138,16 @@ export interface Suggestion {
 }
 
 /**
- * What a new chat begins with: the same project and the same subscriptions as last time, so the usual chat takes one
- * press. How much a member may do without asking is repeated only inside the same project.
+ * What a new chat begins with: the same project, subscriptions and models as last time, so the usual chat takes one
+ * press. `mode` is the one that all new chats begin with.
  */
-export function suggest(chats: Chat[], projects: Project[], accounts: Account[], wanted?: string): Suggestion {
+export function suggest(
+  chats: Chat[],
+  projects: Project[],
+  accounts: Account[],
+  mode: Mode,
+  wanted?: string,
+): Suggestion {
   const sorted = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
   const exists = (projectId: string | undefined) => projects.some(({ id }) => id === projectId);
   const lastProject = sorted.find(({ projectId }) => exists(projectId))?.projectId;
@@ -114,9 +158,9 @@ export function suggest(chats: Chat[], projects: Project[], accounts: Account[],
   const sameProject = sorted.find((chat) => chat.projectId === projectId);
   const last = sameProject ?? sorted[0];
   const members: Suggestion["members"] = {};
-  for (const { accountId, model, mode } of last?.members ?? []) {
-    if (ready.some(({ id }) => id === accountId)) members[accountId] = { model, mode: sameProject ? mode : "program" };
+  for (const { accountId, model } of last?.members ?? []) {
+    if (ready.some(({ id }) => id === accountId)) members[accountId] = { model, mode };
   }
-  if (Object.keys(members).length === 0 && ready.length === 1) members[ready[0]!.id] = { mode: "program" };
+  if (Object.keys(members).length === 0 && ready.length === 1) members[ready[0]!.id] = { mode };
   return { projectId, members };
 }

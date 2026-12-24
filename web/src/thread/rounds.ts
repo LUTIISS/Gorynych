@@ -140,8 +140,11 @@ export type LaneItem =
 /**
  * Actions that follow each other become one item, so a hundred of them take one line. A permission that was given
  * goes with them: the action itself comes right after it and says the same.
+ *
+ * An ask that the mode answers is nothing to the person. Its answer comes right after it, and until then it can be told
+ * by the member, who is not `waiting`.
  */
-export function laneItems(events: ChatEvent[], answers: ReadonlyMap<string, AskDone>): LaneItem[] {
+export function laneItems(events: ChatEvent[], answers: ReadonlyMap<string, AskDone>, waiting: boolean): LaneItem[] {
   const items: LaneItem[] = [];
 
   const actions = (event: ChatEvent) => {
@@ -162,6 +165,7 @@ export function laneItems(events: ChatEvent[], answers: ReadonlyMap<string, AskD
       actions(event).tools.push(event);
     } else if (is(event, "ask")) {
       const done = answers.get(event.body.id);
+      if (done ? done.auto : !waiting) continue;
       const given = done?.allowed && !done.withdrawn && !event.body.questions?.length;
       if (given) actions(event).allowed.push(event);
       else items.push({ type: "ask", event, done });
@@ -180,8 +184,11 @@ function is<K extends EventBody["kind"]>(event: ChatEvent, kind: K): event is Of
   return event.body.kind === kind;
 }
 
-/** Asks nobody has answered yet, the oldest first. */
-export function openAsks(events: ChatEvent[]): Of<"ask">[] {
+/** Asks that the person has to answer, the oldest first. `waiting` are the members who have stopped for it. */
+export function openAsks(events: ChatEvent[], waiting: ReadonlySet<string>): Of<"ask">[] {
   const answers = answersToAsks(events);
-  return events.filter((event): event is Of<"ask"> => is(event, "ask") && !answers.has(event.body.id));
+  return events.filter(
+    (event): event is Of<"ask"> =>
+      is(event, "ask") && !answers.has(event.body.id) && event.memberId !== undefined && waiting.has(event.memberId),
+  );
 }

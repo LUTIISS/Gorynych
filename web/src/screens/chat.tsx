@@ -6,18 +6,21 @@ import type { Chat } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { waiting } from "@/lib/chats";
+import { Tip } from "@/components/ui/tooltip";
+import { waiting, waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
+import { showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
 import { inApp, openChatWindow } from "@/lib/windows";
 import { erasedWhen } from "@/shell/chat-row";
 import { Screen, ScreenHeader } from "@/shell/screen";
-import { restore, titleOf } from "@/state/chat-actions";
+import { archive, restore, titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { LEAP, leaveHistory, loadOlder, openHistory } from "@/state/history";
 import { showNotice } from "@/state/notice";
 import { useSession } from "@/state/session";
+import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { Composer } from "@/thread/composer";
 import { Dock, GUTTER } from "@/thread/dock";
 import { PeopleOfChat } from "@/thread/people";
@@ -122,9 +125,11 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
     // Once for every wish, not every time the chat goes on.
   }, [wanted, arrived]);
 
+  useShortcut("archive", chat.deletedAt ? undefined : () => void archive(chat, !chat.archived));
+
   return (
     <>
-      <ChatHeader chat={chat} alone={alone} asks={history?.loaded ? openAsks(history.events).length : undefined} />
+      <ChatHeader chat={chat} alone={alone} asks={history?.loaded ? openAsks(history.events, waitingIds(chat)).length : undefined} />
       {failed || stuck ? (
         <div className="scroller min-h-0 flex-1 px-5 md:px-10">
           <Failure
@@ -168,7 +173,7 @@ function InTrash({ chat }: { chat: Chat }) {
 function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: number | undefined }) {
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const overlay = useOverlay();
-  const inWindow = inApp() ? text.windows.openInApp : text.windows.open;
+  const keysOf = useKeysOf();
   return (
     <ScreenHeader
       title={titleOf(chat)}
@@ -180,7 +185,12 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
       actions={
         <div className="flex shrink-0 md:-me-3">
           {alone ? null : (
-            <HeaderButton label={inWindow} onClick={() => openChatWindow(chat.id)} className="max-md:hidden">
+            <HeaderButton
+              label={text.windows.open}
+              keys={inApp() ? showCombo(keysOf("own-window")) : undefined}
+              onClick={() => openChatWindow(chat.id)}
+              className="max-md:hidden"
+            >
               <AppWindow />
             </HeaderButton>
           )}
@@ -202,16 +212,19 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
 
 interface HeaderButtonProps {
   label: string;
+  keys?: string;
   onClick(): void;
   className?: string;
   children: ReactNode;
 }
 
-function HeaderButton({ label, onClick, className, children }: HeaderButtonProps) {
+function HeaderButton({ label, keys, onClick, className, children }: HeaderButtonProps) {
   return (
-    <Button variant="ghost" onClick={onClick} aria-label={label} title={label} className={cn("px-3", className)}>
-      {children}
-    </Button>
+    <Tip label={label} keys={keys}>
+      <Button variant="ghost" onClick={onClick} aria-label={label} className={cn("px-3", className)}>
+        {children}
+      </Button>
+    </Tip>
   );
 }
 

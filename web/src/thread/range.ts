@@ -84,7 +84,7 @@ export function pieceWith(parts: Part[], seq: number, answers: ReadonlyMap<strin
   if (part.type === "remark" || part.question?.seq === seq) return part.key;
   for (const { events } of part.lanes) {
     if (!events.some((event) => event.seq === seq)) continue;
-    const item = laneItems(events, answers).find((one) =>
+    const item = laneItems(events, answers, true).find((one) =>
       one.type === "actions"
         ? [...one.tools, ...one.allowed].some((event) => event.seq === seq)
         : one.event.seq === seq,

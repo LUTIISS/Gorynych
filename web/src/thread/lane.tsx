@@ -52,7 +52,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
         ) : null}
       </header>
       <div className={cn("flex min-w-0 flex-1 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
-        {laneItems(events, answers).map((item) => (
+        {laneItems(events, answers, member(memberId)?.state === "waiting").map((item) => (
           <Item key={nameOf(item)} item={item} />
         ))}
         {status === "busy" ? <Now member={member(memberId)!} /> : null}

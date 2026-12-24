@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { commonMode, nextMode } from "./modes";
+import { allModes, commonMode, nextMode } from "./modes";
+
+describe("the modes of a menu", () => {
+  it("are all there, and the one that asks about nothing comes last", () => {
+    expect(allModes.toSorted()).toEqual(["ask", "auto", "edits", "full", "plan", "program"]);
+    expect(allModes.at(-1)).toBe("full");
+  });
+});
 
 describe("switching modes with Shift+Tab", () => {
   it("goes round from the most careful one", () => {
@@ -8,6 +15,7 @@ describe("switching modes with Shift+Tab", () => {
 
   it("begins with the careful one when the modes come from the programs or differ", () => {
     expect(nextMode("program")).toBe("ask");
+    expect(nextMode("full")).toBe("ask");
     expect(nextMode(undefined)).toBe("ask");
   });
 

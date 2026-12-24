@@ -11,6 +11,7 @@ import { useNow } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { ago, day } from "@/lib/time";
 import { Screen } from "@/shell/screen";
+import { useData } from "@/state/data";
 import { text } from "@/text";
 
 export function DevicesScreen() {
@@ -28,14 +29,12 @@ export function DevicesScreen() {
     }
   }, []);
 
-  // Devices do not come through the stream. The list is read on opening and when the link dialog has closed.
-  const linking = overlay.name === "device-link";
-  useEffect(() => {
-    if (!linking) void load();
-  }, [linking, load]);
+  // The stream tells that a device has come or gone, and the list is asked for.
+  const asOf = useData((data) => data.devicesAsOf);
+  useEffect(() => void load(), [asOf, load]);
 
   return (
-    <Screen title={text.devices.title} back="/more">
+    <Screen title={text.devices.title} back="/settings">
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-soft-foreground">{text.devices.lead}</p>

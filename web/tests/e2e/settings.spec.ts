@@ -1,0 +1,168 @@
+import type { Page } from "@playwright/test";
+import { expect, isWide, test } from "./setup.ts";
+import { commandKey, messageBox } from "./steps.ts";
+
+const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+const html = (page: Page) => page.locator("html");
+
+test("the look changes with a press, and goes back with a word about it when the Mac does not take it", async ({
+  page,
+  core,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`${core.url}/settings`);
+  const look = section(page, "Вид");
+  await expect(look.getByRole("radio", { checked: true })).toHaveCount(3);
+  await look.getByRole("radio", { name: "Тёмная" }).check();
+  await expect(html(page)).toHaveAttribute("data-theme", "dark");
+  await look.getByRole("radio", { name: "Песок" }).check();
+  await expect(html(page)).toHaveAttribute("data-palette", "sand");
+  await look.getByRole("radio", { name: "Крупнее" }).check();
+  await expect.poll(() => core.state.settings).toEqual({ theme: "dark", palette: "sand", text: "large" });
+  const size = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.body).fontSize));
+
+  // Every picture has the colours of its own palette, whatever the page has.
+  const pictures = await look
+    .locator("[data-palette]")
+    .evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
+  expect(new Set(pictures).size).toBe(4);
+  expect(pictures[2]).toBe(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
+
+  core.failures.push({ request: "PATCH /api/settings", how: "refuse", problem: "Хранилище занято." });
+  await look.getByRole("radio", { name: "Ночь" }).click();
+  await expect(page.getByText("Настройка не сохранилась. Хранилище занято.")).toBeVisible();
+  await expect(html(page)).toHaveAttribute("data-palette", "sand");
+  await expect(look.getByRole("radio", { name: "Песок" })).toBeChecked();
+
+  // The usual values are no settings at all, so a newer version may have better ones.
+  await look.getByRole("radio", { name: "Как в системе" }).check();
+  await look.getByRole("radio", { name: "Графит" }).check();
+  await look.getByRole("radio", { name: "Обычный" }).check();
+  await expect.poll(() => core.state.settings).toEqual({});
+  await expect(html(page)).not.toHaveAttribute("data-palette");
+  expect(await page.evaluate(() => Number.parseFloat(getComputedStyle(document.body).fontSize))).toBeLessThan(size);
+});
+
+test("new chats begin with the chosen mode, and until then the agents decide by themselves", async ({ page, core }) => {
+  await page.goto(`${core.url}/new?project=fugue`);
+  const mode = page.getByRole("combobox", { name: "Режим: Claude Основная" });
+  await expect(mode).toHaveText("Решает сам");
+  await page.goto(`${core.url}/settings`);
+  await expect(section(page, "Новые чаты").getByRole("radio", { checked: true })).toHaveAccessibleName("Решает сам");
+  await section(page, "Новые чаты").getByRole("radio", { name: "Только план" }).check();
+  await expect.poll(() => core.state.settings).toEqual({ mode: "plan" });
+  await page.goto(`${core.url}/new?project=fugue`);
+  await expect(mode).toHaveText("Только план");
+  await page.getByRole("checkbox", { name: "Antigravity Основная" }).check();
+  await expect(page.getByRole("combobox", { name: "Режим: Antigravity Основная" })).toHaveText("Только план");
+  await page.getByRole("textbox", { name: "С чего начать" }).fill("Начни с плана");
+  await page.getByRole("button", { name: "Начать чат" }).click();
+  await expect(messageBox(page)).toBeVisible();
+  const { members } = core.sent("POST /api/chats")[0]!.body as { members: { mode: string }[] };
+  expect(members.map(({ mode }) => mode)).toEqual(["plan", "plan", "plan"]);
+});
+
+test("notices are chosen, and in the app it is said when macOS does not show them", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings`);
+  const notices = section(page, "Уведомления");
+  await expect(notices).toContainText("Их показывает приложение на Mac");
+  await notices.getByRole("radio", { name: "Когда нужен я" }).check();
+  await expect.poll(() => core.state.settings).toEqual({ notices: "asks" });
+  await expect(section(page, "Приложение")).toContainText("Версия0.2.0");
+  await expect(page.getByRole("switch")).toHaveCount(0);
+  // Speech has no settings yet, so nothing leads to an empty place.
+  await expect(section(page, "Голос")).toHaveCount(0);
+
+  core.app = { atLogin: false, notices: false };
+  await page.reload();
+  await expect(notices).toContainText("Разреши здесь: Системные настройки, Уведомления, Fugue.");
+  // The person allows them there and comes back.
+  core.app.notices = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(notices).not.toContainText("Системные настройки");
+
+  const atLogin = page.getByRole("switch", { name: "Открывать при входе в систему" });
+  await atLogin.click();
+  await expect(atLogin).toBeChecked();
+  expect(core.sent("PATCH /api/app")[0]!.body).toEqual({ atLogin: true });
+  core.failures.push({ request: "PATCH /api/app", how: "refuse", problem: "macOS не дала." });
+  await atLogin.click();
+  await expect(page.getByText("Настройка не сохранилась. macOS не дала.")).toBeVisible();
+  await expect(atLogin).toBeChecked();
+});
+
+test("a shortcut gets new keys, a taken one is told by its name, and the usual ones come back", async ({
+  page,
+  core,
+  isMobile,
+}) => {
+  // A phone has no keys, but an iPad may have. The app is a Safari too, and there a button that is pressed gets no focus.
+  if (isMobile) await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto(`${core.url}/settings#keys`);
+  const command = await commandKey(page);
+  const keys = section(page, "Клавиши");
+  await expect(keys.getByRole("heading")).toBeInViewport();
+  const search = keys.getByRole("button", { name: /^Найти:/ });
+  await search.click();
+  const waiting = keys.getByRole("button", { name: "Нажми клавиши" });
+  await expect(waiting).toBeFocused();
+
+  // While new keys are waited for, the old ones do nothing.
+  await page.keyboard.press(`${command}+e`);
+  await expect(keys).toContainText("уже занято: «Чат в архив».");
+  await page.keyboard.press(`${command}+c`);
+  await expect(keys).toContainText("уже занято: «Скопировать».");
+  await page.keyboard.press("j");
+  await expect(keys).toContainText("Нужна ещё клавиша Command, Option или Control");
+  await page.keyboard.press(`${command}+Shift+f`);
+  await expect(waiting).toHaveCount(0);
+  await expect.poll(() => core.state.settings).toEqual({ keys: { search: "mod+shift+KeyF" } });
+  await expect(search).toHaveAccessibleName(/^Найти: (⇧⌘F|Ctrl\+Shift\+F)\. Поменять$/);
+
+  await page.keyboard.press(`${command}+k`);
+  await expect(page.getByRole("dialog", { name: "Поиск" })).toHaveCount(0);
+  await page.keyboard.press(`${command}+Shift+f`);
+  await expect(page.getByRole("dialog", { name: "Поиск" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await search.click();
+  await page.keyboard.press("Escape");
+  await expect(waiting).toHaveCount(0);
+  await expect(search).toHaveAccessibleName(/F/);
+  await keys.getByRole("button", { name: "Вернуть обычные" }).click();
+  await expect(search).toHaveAccessibleName(/^Найти: (⌘K|Ctrl\+K)\./);
+  await expect.poll(() => core.state.settings).toEqual({});
+
+  // The keys of the app's own menu are seen only there, and cannot be changed here.
+  await expect(keys.getByText("Закрыть окно")).toHaveCount(0);
+  core.app = { atLogin: false };
+  await page.reload();
+  await expect(keys.getByRole("list", { name: "Эти клавиши принадлежат меню приложения" }).getByRole("listitem")).toHaveCount(4);
+});
+
+test("the settings have a list of their sections on a wide screen, and lead to the other pages on a phone", async ({
+  page,
+  core,
+  viewport,
+}) => {
+  await page.goto(`${core.url}/settings`);
+  if (isWide(viewport?.width)) {
+    const list = page.getByRole("navigation", { name: "Разделы настроек" });
+    await list.getByRole("link", { name: "Уведомления" }).click();
+    await expect(section(page, "Уведомления").getByRole("heading")).toBeInViewport();
+    await expect(list.getByRole("link", { name: "Уведомления" })).toHaveAttribute("aria-current", "true");
+    await expect(page).toHaveURL(`${core.url}/settings#notices`);
+    await list.getByRole("link", { name: "Подписки" }).click();
+    await expect(page).toHaveURL(`${core.url}/accounts`);
+    return;
+  }
+  // Nobody presses keys on a phone.
+  await expect(section(page, "Клавиши")).toBeHidden();
+  await page.getByRole("main").getByRole("link", { name: /Проекты/ }).click();
+  await page.getByRole("link", { name: "Назад" }).click();
+  await expect(page).toHaveURL(`${core.url}/settings`);
+  // Where this page was before.
+  await page.goto(`${core.url}/more`);
+  await expect(page).toHaveURL(`${core.url}/settings`);
+});

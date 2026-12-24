@@ -1,4 +1,4 @@
-import { Ellipsis, Gauge, type LucideIcon, MessagesSquare, Plus } from "lucide-react";
+import { Gauge, type LucideIcon, MessagesSquare, Plus, Settings } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -9,7 +9,7 @@ import { text } from "@/text";
 const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[] = [
   { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats"] },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
-  { href: "/more", label: text.nav.more, icon: Ellipsis, paths: ["/more", "/projects", "/devices"] },
+  { href: "/settings", label: text.nav.settings, icon: Settings, paths: ["/settings", "/projects", "/devices"] },
 ];
 
 /** The bottom of the phone, under the thumb: three places to go and, apart from them, the main thing to do. */
@@ -34,7 +34,7 @@ export function TabBar() {
                   )}
                 >
                   <span className="relative px-3">
-                    <Icon className={cn("size-6", active && "text-primary-text")} strokeWidth={1.75} />
+                    <Icon className={cn("size-6", active && "text-foreground")} strokeWidth={1.75} />
                     {count > 0 ? <Count value={count} /> : null}
                   </span>
                   {label}

@@ -11,13 +11,16 @@ import { Button } from "@/components/ui/button";
 import { lately, type Settings, suggest } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { newKey } from "@/lib/key";
+import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { SectionLabel } from "@/shell/chat-list";
 import { ScreenHeader } from "@/shell/screen";
 import { data, putChat, useData } from "@/state/data";
-import { editNewChat, emptyDraft, newChatDraft } from "@/state/new-chat";
+import { editNewChat, emptyDraft, newChatDraft, readMode } from "@/state/new-chat";
+import { useSetting } from "@/state/settings";
+import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 import { Dock, GUTTER } from "@/thread/dock";
 import { MessageBox } from "@/thread/message-box";
@@ -62,10 +65,11 @@ function Form() {
     if (wanted) editNewChat({ projectId: wanted });
   }, [wanted]);
 
+  const usual = useSetting("mode", readMode);
   // Chats are read, not followed: they change all the time, and the form must not change under the hands.
   const suggestion = useMemo(
-    () => suggest(data.get().chats, projects, accounts, draft.projectId ?? wanted),
-    [projects, accounts, draft.projectId, wanted],
+    () => suggest(data.get().chats, projects, accounts, usual, draft.projectId ?? wanted),
+    [projects, accounts, usual, draft.projectId, wanted],
   );
   const project = projects.find(({ id }) => id === suggestion.projectId);
   const chosen = draft.members ?? suggestion.members;
@@ -78,11 +82,15 @@ function Form() {
 
   const mode = commonMode(members.map(({ id }) => chosen[id]!.mode));
   // Whoever joins does as the others do: the button below the message speaks for all of them.
-  const joining: Settings = { mode: mode ?? "program" };
+  const joining: Settings = { mode: mode ?? usual };
   const setMode = (next: Mode) =>
     editNewChat({
       members: Object.fromEntries(Object.entries(chosen).map(([id, settings]) => [id, { ...settings, mode: next }])),
     });
+
+  const goRound = members.length > 0 ? () => setMode(nextMode(mode)) : undefined;
+  const backTab = useKeysOf()("mode") === BACK_TAB;
+  useShortcut("mode", goRound);
 
   // Whoever is signed in from here is wanted here.
   const { name: overlay, subject } = useOverlay();
@@ -138,7 +146,7 @@ function Form() {
             {problem}
           </p>
         ) : null}
-        <div className="@container rounded-2xl border border-input bg-card transition-colors duration-150 focus-within:border-ring">
+        <div className="@container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           <MessageBox
             name="message"
             aria-label={text.newChat.placeholder}
@@ -146,8 +154,8 @@ function Form() {
             value={draft.words}
             onChange={(words) => editNewChat({ words })}
             onSubmit={start}
-            onShiftTab={members.length > 0 ? () => setMode(nextMode(mode)) : undefined}
-            aria-describedby={members.length > 0 ? hint : undefined}
+            onShiftTab={backTab ? goRound : undefined}
+            aria-describedby={backTab && goRound ? hint : undefined}
             className="px-3.5 pt-3 pb-2 md:px-4"
           />
           <span id={hint} hidden>

@@ -19,6 +19,8 @@ test("a chat is taken out into a window of its own, with the words that were beg
   await expect(own.getByRole("heading", { level: 1 })).toHaveText("Порядок лимитов в боковой панели");
   await expect(own.getByText("fugue", { exact: true })).toBeVisible();
   await expect(messageBox(own)).toHaveValue("Начал писать");
+  // They have moved and not been copied, so nobody sends them twice.
+  await expect(messageBox(page)).toHaveValue("");
   await expect(own.getByRole("complementary")).toHaveCount(0);
   await expect(own.getByRole("navigation")).toHaveCount(0);
   await expect(own.getByRole("link", { name: "Назад" })).toHaveCount(0);
@@ -45,7 +47,11 @@ test("a chat is taken out into a window of its own, with the words that were beg
   await page.waitForTimeout(300);
   expect(own.context().pages()).toHaveLength(2);
   await expect(messageBox(own)).toHaveValue("Пишу дальше");
-  expect(core.sent("/api/stream")).toHaveLength(2);
+  await own.reload();
+  await expect(messageBox(own)).toHaveValue("Пишу дальше");
+  await expect(messageBox(page)).toHaveValue("");
+  // One stream for each, and one more after the reload.
+  expect(core.sent("/api/stream")).toHaveLength(3);
 
   core.state.chats = core.state.chats.filter(({ id }) => id !== "order");
   core.push({ type: "chat_gone", id: "order" });
@@ -86,38 +92,40 @@ test("Command, the middle button and the menu open a chat in a window and leave 
 test("a browser that refuses a window is told about, and the app that opens it by itself is not", async ({
   page,
   core,
-  browser,
   viewport,
 }) => {
   test.skip(!isWide(viewport?.width), "a phone has no windows to put side by side");
-  const button = (where: Page) => where.getByRole("main").getByRole("button", { name: /^В отдельном окне/ });
-  const refuse = () => {
+  const button = page.getByRole("main").getByRole("button", { name: "В отдельном окне" });
+  await page.addInitScript(() => {
     window.open = () => null;
-  };
-  await page.addInitScript(refuse);
+  });
   await page.goto(`${core.url}/chat/safari`);
-  await button(page).click();
+  await button.click();
   await expect(page.getByText("Браузер не дал открыть окно.")).toBeVisible();
 
-  const agent = await page.evaluate(() => navigator.userAgent);
-  const app = await browser.newContext({ userAgent: `${agent} Fugue/0123456789` });
-  await app.addCookies([core.cookie]);
-  const inApp = await app.newPage();
-  await inApp.addInitScript(refuse);
-  await inApp.goto(`${core.url}/chat/safari`);
-  await expect(button(inApp)).toHaveAttribute("title", "В отдельном окне, Shift+Cmd+N");
-  await button(inApp).click();
-  await inApp.waitForTimeout(300);
-  await expect(inApp.getByText("Браузер не дал открыть окно.")).toHaveCount(0);
-  expect(await inApp.content()).not.toContain("0123456789");
-  await app.close();
+  core.app = { atLogin: false };
+  await page.goto(`${core.url}/chat/safari`);
+  await button.click();
+  await page.waitForTimeout(300);
+  await expect(page.getByText("Браузер не дал открыть окно.")).toHaveCount(0);
 });
 
-test("the smallest window of the app still has room to read and to write", async ({ page, core }) => {
+test("the smallest window of the app still has room to read, to write and to choose a mode", async ({ page, core }) => {
+  core.app = { atLogin: false };
   await page.setViewportSize({ width: 380, height: 420 });
   await page.goto(`${core.url}/w/video`);
   await expect(lanes(page, "Claude")).toContainText("Обрыв не случайный");
   expect(await thread(page).evaluate((view) => view.clientHeight)).toBeGreaterThan(200);
   await expect(messageBox(page)).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole("button", { name: /^Режим/ })).toBeInViewport({ ratio: 1 });
+  const mode = page.getByRole("button", { name: /^Режим/ });
+  await expect(mode).toBeInViewport({ ratio: 1 });
+  await mode.click();
+  const modes = page.getByRole("menuitemradio");
+  // All of them at once have no room here, but each can be reached.
+  for (const one of [modes.first(), modes.last()]) {
+    await one.scrollIntoViewIfNeeded();
+    await expect(one).toBeInViewport({ ratio: 1 });
+  }
+  await modes.first().click();
+  await expect(mode).toHaveAccessibleName("Режим: Спрашивает");
 });

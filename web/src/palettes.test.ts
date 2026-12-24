@@ -1,0 +1,79 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { palettes } from "@/state/look";
+
+const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+
+type Pair = [light: string, dark: string];
+
+/** The tokens of the block that follows these words, each with its colour in both themes. */
+function tokensAfter(words: string): Map<string, Pair> {
+  const at = css.indexOf(words);
+  expect(at, `${words} is in the styles`).toBeGreaterThan(0);
+  const block = css.slice(at, css.indexOf("\n}", at));
+  const lines = block.matchAll(/--([a-z-]+): light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\);/g);
+  return new Map([...lines].map(([, name, light, dark]) => [name!, [light!, dark!]]));
+}
+
+/** WCAG 2: how far one colour is from another. */
+function contrast(one: string, other: string): number {
+  const light = (hex: string) => {
+    const [red, green, blue] = [1, 3, 5].map((at) => {
+      const part = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+  };
+  const [more, less] = [light(one), light(other)].sort((a, b) => b - a);
+  return (more! + 0.05) / (less! + 0.05);
+}
+
+const meaning = tokensAfter(" meaning */");
+const usual = tokensAfter('[data-palette="graphite"] {');
+const grounds = ["background", "sidebar", "card", "raised", "sunken", "selected"];
+const letters = ["foreground", "soft-foreground", "muted-foreground", "primary-text", "danger", "warning", "success"];
+const marks = ["ring", "claude", "codex", "antigravity", "danger-mark", "warning-mark"];
+
+/** What stands on what, and how far apart they have to be. */
+const pairs: [on: string, what: string, least: number][] = [
+  ...grounds.flatMap((ground) => letters.map((name): [string, string, number] => [ground, name, 4.5])),
+  ...grounds.flatMap((ground) => marks.map((name): [string, string, number] => [ground, name, 3])),
+  ["primary", "primary-foreground", 4.5],
+  ["primary-hover", "primary-foreground", 4.5],
+  ["primary-tint", "primary-text", 4.5],
+  ["background", "primary", 3],
+  ["danger-tint", "danger", 4.5],
+  ["warning-tint", "warning", 4.5],
+  ["success-tint", "success", 4.5],
+  ["warning-mark", "warning-mark-foreground", 4.5],
+  ["found", "foreground", 4.5],
+  ["track", "danger-mark", 3],
+];
+
+describe("a palette", () => {
+  for (const palette of palettes) {
+    const own = tokensAfter(`[data-palette="${palette}"] {`);
+
+    it(`${palette} can be read in both themes`, () => {
+      const colorOf = (name: string) => own.get(name) ?? meaning.get(name)!;
+      const weak = pairs.flatMap(([on, what, least]) =>
+        (["light", "dark"] as const).flatMap((theme, place) => {
+          const found = contrast(colorOf(on)[place]!, colorOf(what)[place]!);
+          return found < least ? [`${theme}: ${what} on ${on} is ${found.toFixed(2)}, less than ${least}`] : [];
+        }),
+      );
+      expect(weak).toEqual([]);
+    });
+
+    it(`${palette} names every token, so a picture of it can lie inside a page with another one`, () => {
+      expect([...own.keys()].sort()).toEqual([...usual.keys()].sort());
+    });
+  }
+
+  it("leaves the colours of the programs alone", () => {
+    for (const palette of palettes) {
+      const own = tokensAfter(`[data-palette="${palette}"] {`);
+      expect(["claude", "codex", "antigravity", "danger", "warning"].filter((name) => own.has(name))).toEqual([]);
+    }
+  });
+});

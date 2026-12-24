@@ -20,6 +20,8 @@ test("the mode is changed from under the message, for those who are chosen to an
     /^Решает сам.+\.$/,
     /^Только план.+\.$/,
     /^Как настроено в программе.+\.$/,
+    // Apart from the others, and never met on the way with Shift+Tab.
+    /^Без вопросов.+\.$/,
   ]);
   await expect(page.getByRole("menuitemradio", { checked: true })).toHaveAccessibleName("Как настроено в программе");
 
@@ -43,7 +45,7 @@ test("the mode is changed from under the message, for those who are chosen to an
   await button(page).click();
   await expect(page.getByRole("menuitemradio", { checked: true })).toHaveCount(0);
   await expect(page.getByText("Выбор ниже поставит один всем.")).toBeVisible();
-  await expect(page.getByText("режим меняет Shift+Tab")).toBeVisible({ visible: !isMobile });
+  await expect(page.getByText(/^Клавиши .+Tab меняют режим по кругу\.$/)).toBeVisible({ visible: !isMobile });
   await page.getByRole("menuitem", { name: "Настроить каждого" }).click();
   await expect(page.getByRole("combobox", { name: "Режим: Codex Основная" })).toHaveText("Решает сам");
   await page.getByRole("combobox", { name: "Режим: Codex Основная" }).click();
@@ -51,6 +53,32 @@ test("the mode is changed from under the message, for those who are chosen to an
   await expect.poll(() => modes(core, "safari")).toEqual(["plan", "plan"]);
   await page.getByRole("button", { name: "Закрыть" }).click();
   await expect(button(page)).toHaveAccessibleName("Режим: Только план");
+});
+
+test("what was asked goes away when the mode answers it, and an approved plan brings back the mode from before", async ({
+  page,
+  core,
+}) => {
+  await page.goto(`${core.url}/chat/order`);
+  const card = page.getByRole("region", { name: "Codex просит разрешения Команда" });
+  await expect(card).toBeVisible();
+  await button(page).click();
+  await page.getByRole("menuitemradio", { name: "Без вопросов" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(button(page)).toHaveAccessibleName("Режим: Без вопросов");
+  await expect(page.getByText("Разрешено")).toHaveCount(0);
+  await expect(page).toHaveTitle(/^Порядок лимитов/);
+
+  await page.goto(`${core.url}/chat/video`);
+  for (const [mode, short] of [["Правит сам, команды спрашивает", "Правит сам"], ["Только план", "Только план"]] as const) {
+    await button(page).click();
+    await page.getByRole("menuitemradio", { name: mode }).click();
+    await expect(button(page)).toHaveAccessibleName(`Режим: ${short}`);
+  }
+  await expect.poll(() => modes(core, "video")).toEqual(["plan"]);
+  core.actor("video").ask({ tool: "План", title: "План готов. Выполнять?", detail: "1. Проверить срок" });
+  await page.getByRole("button", { name: "Разрешить" }).click();
+  await expect(button(page)).toHaveAccessibleName("Режим: Правит сам");
 });
 
 test("a mode the Mac refuses is taken back, and it says whose it was", async ({ page, core }) => {

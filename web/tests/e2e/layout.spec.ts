@@ -1,11 +1,14 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { busy } from "../mock/world.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf, lanes, leftBelow, messageBox, send, thread } from "./steps.ts";
 
 interface Place {
   name: string;
   path: string;
+  /** What the Mac has from here on, also for the places after this one. */
+  before?(core: MockCore): void;
   act?(page: Page, core: MockCore): Promise<void>;
 }
 
@@ -41,7 +44,7 @@ const places: Place[] = [
   { name: "subscriptions", path: "/accounts" },
   { name: "projects", path: "/projects" },
   { name: "devices", path: "/devices" },
-  { name: "more", path: "/more" },
+  { name: "the settings", path: "/settings" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "folders", path: "/projects?open=folders" },
   { name: "a link for a device", path: "/devices?open=device-link" },
@@ -54,9 +57,22 @@ const places: Place[] = [
       await expect(page.getByText("QK7D-M2WX")).toBeVisible();
     },
   },
+  {
+    name: "many chats of many projects, in large letters",
+    path: "/chats",
+    before(core) {
+      busy(core);
+      core.state.settings = { ...core.state.settings, text: "large" };
+    },
+  },
+  { name: "a chat, in large letters", path: "/chat/order" },
+  { name: "a new chat, in large letters", path: "/new" },
+  { name: "subscriptions, in large letters", path: "/accounts" },
+  { name: "the settings, in large letters", path: "/settings" },
 ];
 
-async function open(page: Page, core: MockCore, { path, act }: Place) {
+async function open(page: Page, core: MockCore, { path, before, act }: Place) {
+  before?.(core);
   await page.goto(core.url + path);
   await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
   await act?.(page, core);
@@ -193,13 +209,15 @@ test("the page can be put on the home screen: every icon it names is there", asy
     expect(answer.status(), url).toBe(200);
     expect((await answer.body()).length, url).toBeGreaterThan(100);
   }
-  const colors = await page.locator("meta[name=theme-color]").evaluateAll((all) => all.map((one) => one.getAttribute("content")));
-  expect(new Set(colors).size).toBe(2);
+  // Before the page has begun to work, its bars are painted by what the page itself says: one colour for each theme.
+  const raw = await (await request.get(`${core.url}/`)).text();
+  expect(new Set(raw.match(/#[0-9a-f]{6}/g)).size).toBe(2);
 });
 
-test("the ground under Safari's own bars is the ground of the page in both themes", async ({ page, core }) => {
-  for (const colorScheme of ["light", "dark"] as const) {
+test("the ground under Safari's own bars is the ground of the page in both themes and in every palette", async ({ page, core }) => {
+  for (const [colorScheme, palette] of [["light", undefined], ["dark", undefined], ["light", "night"], ["dark", "sand"]] as const) {
     await page.emulateMedia({ colorScheme });
+    core.state.settings = palette ? { palette } : {};
     await page.goto(`${core.url}/accounts`);
     const [ground, named] = await page.evaluate(() => {
       const meta = [...document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")].find((one) => matchMedia(one.media).matches);
@@ -238,19 +256,22 @@ test("on a wide screen the sidebar folds and unfolds", async ({ page, core, view
   await page.goto(`${core.url}/chat/safari`);
   await page.getByRole("button", { name: "Свернуть панель" }).click();
   await expect(page.getByRole("region", { name: "Лимиты подписок" })).toHaveCount(0);
+  // The strip leads to whoever waits, as the keys do.
   await page.getByRole("button", { name: "Нужен я: 1 чат ждёт ответа" }).click();
-  await expect(page.getByRole("link", { name: /Порядок лимитов/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /Порядок лимитов/ })).toBeVisible();
+  await page.getByRole("button", { name: "Развернуть панель" }).click();
+  await expect(page.getByRole("region", { name: "Лимиты подписок" })).toBeVisible();
 });
 
 test("the phone keeps three places and a new chat under the thumb", async ({ page, core, isMobile, viewport }) => {
   test.skip(!isMobile, "a wide screen has the sidebar");
   await page.goto(`${core.url}/`);
   const bar = page.getByRole("navigation", { name: "Разделы" });
-  await expect(bar.getByRole("link")).toHaveText([/Чаты/, "Подписки", "Ещё", ""]);
+  await expect(bar.getByRole("link")).toHaveText([/Чаты/, "Подписки", "Настройки", ""]);
   expect((await boxOf(bar)).y).toBeGreaterThan(viewport!.height * 0.85);
-  await bar.getByRole("link", { name: "Ещё" }).click();
+  await bar.getByRole("link", { name: "Настройки" }).click();
   await page.getByRole("main").getByRole("link", { name: "Устройства" }).click();
-  await expect(bar.getByRole("link", { name: "Ещё" })).toHaveAttribute("aria-current", "page");
+  await expect(bar.getByRole("link", { name: "Настройки" })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Назад" }).click();
   await bar.getByRole("link", { name: /^Чаты/ }).click();
   await page.getByRole("link", { name: /Подложка вкладки/ }).click();

@@ -116,8 +116,8 @@ describe("putting answers under their messages", () => {
 });
 
 describe("what a lane shows", () => {
-  const show = (events: ChatEvent[]) =>
-    laneItems(events, answersToAsks(events)).map((item) =>
+  const show = (events: ChatEvent[], waits = true) =>
+    laneItems(events, answersToAsks(events), waits).map((item) =>
       item.type === "actions" ? `${item.tools.length} действий, ${item.allowed.length} разрешено` : item.type,
     );
 
@@ -141,6 +141,13 @@ describe("what a lane shows", () => {
     expect(show([tool("a", "1"), ask("a", "q")])).toEqual(["1 действий, 0 разрешено", "ask"]);
   });
 
+  it("has no word about an ask that the mode answers, neither before the answer nor after it", () => {
+    const auto = add({ kind: "ask_done", id: "q", allowed: true, auto: true }, "a");
+    const events = [tool("a", "1"), ask("a", "q"), auto, tool("a", "2")];
+    expect(show(events.slice(0, 2), false)).toEqual(["1 действий, 0 разрешено"]);
+    expect(show(events)).toEqual(["2 действий, 0 разрешено"]);
+  });
+
   it("says nothing about a turn that ended well", () => {
     expect(show([answer("a", "Готово"), end("a")])).toEqual(["answer"]);
     expect(show([answer("a", "Готово"), end("a", "stopped")])).toEqual(["answer", "turn"]);
@@ -150,6 +157,10 @@ describe("what a lane shows", () => {
 describe("open asks", () => {
   it("are those without an answer", () => {
     const events = [ask("a", "q1"), askDone("a", "q1", true), ask("b", "q2")];
-    expect(openAsks(events).map(({ body }) => body.id)).toEqual(["q2"]);
+    expect(openAsks(events, new Set(["a", "b"])).map(({ body }) => body.id)).toEqual(["q2"]);
+  });
+
+  it("are only those of members who have stopped for them", () => {
+    expect(openAsks([ask("a", "q1"), ask("b", "q2")], new Set(["b"])).map(({ body }) => body.id)).toEqual(["q2"]);
   });
 });

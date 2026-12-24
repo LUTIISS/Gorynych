@@ -1,23 +1,26 @@
-import { Folder, Search } from "lucide-react";
+import { Command as CommandIcon, CornerDownRight, Folder, Search } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import type { Chat, Hit, Project } from "@/api/types";
+import { StatusSlot, useStatus } from "@/components/chat-status";
 import { Marked } from "@/components/marked";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
+import { Keys } from "@/components/ui/tooltip";
 import { useWords } from "@/lib/address";
-import { newestFirst, placeOf } from "@/lib/chats";
+import { newestFirst, placeOf, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
-import { isMac } from "@/lib/keys";
+import { isMac, showCombo } from "@/lib/keys";
 import { shortName } from "@/lib/names";
 import { shortPath } from "@/lib/path";
 import { shortAgo } from "@/lib/time";
 import { useChoice } from "@/lib/use-choice";
 import { chatAddress, isAlone, openChatWindow } from "@/lib/windows";
 import { marksOf, matches, withoutSigns } from "@/lib/words";
+import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
@@ -33,6 +36,8 @@ interface SearchDialogProps {
   words: string;
   onWords(words: string): void;
   onClose(): void;
+  /** Closes, and does something once the page under the search is the page again. */
+  onLeave(then: () => void): void;
 }
 
 /** One surface for finding: in the middle of a wide screen, over the whole of a phone. */
@@ -74,9 +79,13 @@ function Panel({ children }: { children: ReactNode }) {
 /** The pages with the list of chats. A step back leads there. */
 const isList = (path: string) => path === "/" || path === "/chats";
 
-type Item = { kind: "chat"; chat: Chat } | { kind: "project"; project: Project } | { kind: "hit"; hit: Hit; chat: Chat };
+type Item =
+  | { kind: "chat"; chat: Chat }
+  | { kind: "project"; project: Project }
+  | { kind: "command"; command: Command }
+  | { kind: "hit"; hit: Hit; chat: Chat };
 
-function Surface({ words: kept, onWords, onClose }: Omit<SearchDialogProps, "open">) {
+function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogProps, "open">) {
   const [path, navigate] = useLocation();
   const ready = useData((data) => data.ready);
   const chats = useData((data) => data.chats);
@@ -109,13 +118,20 @@ function Surface({ words: kept, onWords, onClose }: Omit<SearchDialogProps, "ope
       }),
     [found, chats],
   );
-  const items = [...byTitle, ...byProject, ...inside];
+  const commands = useCommands(words, alone).map((command): Item => ({ kind: "command", command }));
+  const items = [...byTitle, ...byProject, ...commands, ...inside];
 
   const take = useCallback(
     (item: Item | undefined, inWindow: boolean) => {
       if (!item) return;
       if (item.kind === "project") {
         navigate(`/chats?project=${encodeURIComponent(item.project.id)}`, { replace: true });
+        return;
+      }
+      if (item.kind === "command") {
+        const { to } = item.command;
+        if (typeof to === "string") navigate(to, { replace: true });
+        else onLeave(to);
         return;
       }
       const at = item.kind === "hit" ? item.hit.seq : undefined;
@@ -133,11 +149,12 @@ function Surface({ words: kept, onWords, onClose }: Omit<SearchDialogProps, "ope
         state: { jump: { words: words.trim(), time: Date.now() }, fromList: isHit || isList(path) },
       });
     },
-    [navigate, onClose, onWords, alone, words, path],
+    [navigate, onClose, onLeave, onWords, alone, words, path],
   );
   const choice = useChoice(items.length, (place, withCommand) => take(items[place], withCommand));
 
-  const first = byTitle.length + byProject.length;
+  const second = byTitle.length + byProject.length;
+  const third = second + commands.length;
   const nothing = ready && !empty && !tooShort && items.length === 0 && !looking && problem === undefined;
   const option = (item: Item, place: number, children: ReactNode) => (
     <li
@@ -189,8 +206,11 @@ function Surface({ words: kept, onWords, onClose }: Omit<SearchDialogProps, "ope
               option(item, byTitle.length + place, <ProjectFound item={item} words={words} />),
             )}
           </Group>
+          <Group label={text.search.commands} shown={commands.length > 0}>
+            {commands.map((item, place) => option(item, second + place, <CommandFound item={item} words={words} />))}
+          </Group>
           <Group label={text.search.inside} shown={inside.length > 0} className={cn(looking && "opacity-60")}>
-            {inside.map((item, place) => option(item, first + place, <HitFound item={item} now={now} />))}
+            {inside.map((item, place) => option(item, third + place, <HitFound item={item} now={now} />))}
           </Group>
         </ul>
         {found?.more && inside.length > 0 ? (
@@ -253,6 +273,7 @@ function ChatFound({ item, words, now }: { item: Item; words: string; now: numbe
   const project = projects.find(({ id }) => id === chat.projectId)?.name;
   return (
     <>
+      <ChatMark chat={chat} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate">
           <Marked text={titleOf(chat)} marks={marksOf(titleOf(chat), words)} />
@@ -274,12 +295,31 @@ function ChatFound({ item, words, now }: { item: Item; words: string; now: numbe
   );
 }
 
+function ChatMark({ chat }: { chat: Chat }) {
+  return <StatusSlot status={useStatus(chat)} members={working(chat)} />;
+}
+
+function CommandFound({ item, words }: { item: Item; words: string }) {
+  if (item.kind !== "command") return null;
+  const { name, keys, to } = item.command;
+  const Icon = typeof to === "string" ? CornerDownRight : CommandIcon;
+  return (
+    <>
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">
+        <Marked text={name} marks={marksOf(name, words)} />
+      </span>
+      {keys ? <Keys>{showCombo(keys)}</Keys> : null}
+    </>
+  );
+}
+
 function ProjectFound({ item, words }: { item: Item; words: string }) {
   if (item.kind !== "project") return null;
   const { name, path } = item.project;
   return (
     <>
-      <Folder className="size-4 shrink-0 text-muted-foreground" />
+      <Folder className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="shrink-0">
         <Marked text={name} marks={marksOf(name, words)} />
       </span>

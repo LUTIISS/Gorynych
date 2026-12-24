@@ -3,12 +3,16 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/app";
 import { watchOpeners } from "@/lib/opener";
 import { watchViewport } from "@/lib/viewport";
+import { watchLook } from "@/state/look";
 import { watchPage } from "@/state/session";
+import { watchShortcuts } from "@/state/shortcuts";
 import "@/index.css";
 
 watchViewport();
+watchLook();
 watchOpeners();
 watchPage();
+watchShortcuts();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

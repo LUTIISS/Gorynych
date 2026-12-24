@@ -9,7 +9,7 @@ import { text } from "@/text";
 
 /** Covers only what is visible above the keyboard, so a dialog with a field never hides behind it. */
 const veil = cn(
-  "fixed inset-x-0 top-app-top flex h-app items-end justify-center bg-veil pt-10 md:items-center md:p-6",
+  "fixed inset-x-0 top-app-top flex h-app items-end justify-center bg-veil pt-10 md:items-center md:px-6 md:pt-dialog-top md:pb-6",
   "data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out",
 );
 

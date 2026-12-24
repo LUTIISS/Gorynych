@@ -71,7 +71,7 @@ export function ChatsScreen() {
               aria-label={text.chats.filters}
               aria-expanded={opened || filtered}
               onClick={() => setOpened(!opened)}
-              className={cn(filtered && "text-primary-text")}
+              className={cn(filtered && "bg-selected text-foreground")}
             >
               <Funnel />
             </Button>
@@ -132,7 +132,7 @@ function PlaceTabs({ chats }: { chats: Chat[] }) {
           key={place}
           value={place}
           className={cn(
-            "flex h-control flex-1 items-center justify-center gap-1.5 rounded-lg px-4 text-small font-medium",
+            "flex h-control flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-small font-medium sm:px-4",
             "text-muted-foreground transition-colors duration-150 hover:text-foreground",
             "data-[state=active]:bg-selected data-[state=active]:text-foreground",
           )}
@@ -255,7 +255,7 @@ function Found({ place, chats, filters, filtered, onReset }: FoundProps) {
     if (chats.length === 0) return <Empty title={text.chats.empty}>{text.chats.emptyText}</Empty>;
     return (
       <nav aria-label={text.chats.title} className="-mx-2.5">
-        <ChatList chats={found} now={now} />
+        <ChatList chats={found} now={now} found={filtered} />
       </nav>
     );
   }

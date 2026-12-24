@@ -12,6 +12,8 @@ interface Overlay {
   /** One dialog leads to another: "back" then closes both. */
   replace(name: OverlayName, subject?: string): void;
   close(): void;
+  /** Closes, and does something once the page under it is the page again. */
+  leave(then: () => void): void;
 }
 
 interface HistoryState {
@@ -45,12 +47,23 @@ export function useOverlay(): Overlay {
     navigate(next.size > 0 ? `${path}?${next}` : path, { replace: true });
   }, [navigate, path]);
 
+  const leave = useCallback(
+    (then: () => void) => {
+      // A step back takes a moment, and whatever goes to another page meanwhile would be undone by it.
+      if (isPushed()) window.addEventListener("popstate", () => setTimeout(then), { once: true });
+      else setTimeout(then);
+      close();
+    },
+    [close],
+  );
+
   return {
     name: params.get("open") as OverlayName | null,
     subject: params.get("for"),
     open: useCallback((name, subject) => show(name, subject, false), [show]),
     replace: useCallback((name, subject) => show(name, subject, true), [show]),
     close,
+    leave,
   };
 }
 

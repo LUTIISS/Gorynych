@@ -3,7 +3,7 @@ import { cn } from "@/lib/cn";
 import { type Level, levelOf, percentOf, resetWords } from "@/lib/limits";
 import { text } from "@/text";
 
-const barColors: Record<Level, string> = { normal: "bg-bar", high: "bg-bar-warning", full: "bg-bar-danger" };
+const barColors: Record<Level, string> = { normal: "bg-bar", high: "bg-warning-mark", full: "bg-danger-mark" };
 const textColors: Record<Level, string> = { normal: "text-foreground", high: "text-warning", full: "text-danger" };
 
 export function Percent({ value, className }: { value: number; className?: string }) {

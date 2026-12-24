@@ -1,6 +1,12 @@
 import type { Mode } from "@/api/types";
 
-/** Shift+Tab goes round these, from the most careful one. */
+/** For a menu: from the most careful one on, and apart from the others the one that asks about nothing. */
+export const allModes: readonly Mode[] = ["ask", "edits", "auto", "plan", "program", "full"];
+
+/** What a new chat begins with until the person has said otherwise. */
+export const USUAL_MODE: Mode = "auto";
+
+/** Shift+Tab goes round these, from the most careful one. "full" is never met on the way to another. */
 const ROUND: readonly Mode[] = ["ask", "edits", "auto", "plan"];
 
 /** The mode they all have, or undefined when they differ. */

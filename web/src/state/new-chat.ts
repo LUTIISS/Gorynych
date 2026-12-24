@@ -1,4 +1,6 @@
 import type { Settings } from "@/lib/chats";
+import { allModes, USUAL_MODE } from "@/lib/modes";
+import { oneOf } from "./settings";
 import { createStore } from "./store";
 
 /**
@@ -11,6 +13,9 @@ export interface NewChatDraft {
   members?: Record<string, Settings>;
   words: string;
 }
+
+/** The setting `mode`: what new chats begin with. */
+export const readMode = oneOf(allModes, USUAL_MODE);
 
 export const emptyDraft: NewChatDraft = { words: "" };
 

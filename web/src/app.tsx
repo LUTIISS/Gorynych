@@ -1,8 +1,9 @@
 import { useEffect } from "react";
-import { Route, Switch, useLocation } from "wouter";
+import { Redirect, Route, Switch, useLocation } from "wouter";
 import { Broken } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { Overlays } from "@/dialogs/overlays";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { AccountsScreen } from "@/screens/accounts";
@@ -10,9 +11,9 @@ import { ChatScreen } from "@/screens/chat";
 import { ChatsScreen } from "@/screens/chats";
 import { ConnectScreen } from "@/screens/connect";
 import { DevicesScreen } from "@/screens/devices";
-import { MoreScreen } from "@/screens/more";
 import { NewChatScreen } from "@/screens/new-chat";
 import { ProjectsScreen } from "@/screens/projects";
+import { SettingsScreen } from "@/screens/settings";
 import { StrangerScreen } from "@/screens/stranger";
 import { Notices } from "@/shell/notices";
 import { Screen } from "@/shell/screen";
@@ -35,13 +36,13 @@ function Connected({ path }: { path: string }) {
 
   if (phase === "stranger") return <StrangerScreen />;
   return (
-    <>
+    <TooltipProvider>
       <Shell>
         <Broken key={path}>{unreachable && !ready ? <Unreachable /> : <Pages />}</Broken>
       </Shell>
       <Overlays />
       <Notices />
-    </>
+    </TooltipProvider>
   );
 }
 
@@ -58,7 +59,11 @@ function Pages() {
       <Route path="/accounts" component={AccountsScreen} />
       <Route path="/projects" component={ProjectsScreen} />
       <Route path="/devices" component={DevicesScreen} />
-      <Route path="/more" component={MoreScreen} />
+      <Route path="/settings" component={SettingsScreen} />
+      {/* The settings have taken its place on the phone */}
+      <Route path="/more">
+        <Redirect to="/settings" replace />
+      </Route>
       <Route>
         <Screen title={text.page.missing} back="/">
           <Message title={text.page.missing} />

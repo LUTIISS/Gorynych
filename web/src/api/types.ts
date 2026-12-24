@@ -202,7 +202,9 @@ export type Push =
   | { type: "login_gone"; id: string }
   /** All of them, after a change. */
   | { type: "settings"; settings: Settings }
-  | { type: "voice"; voice: Voice };
+  | { type: "voice"; voice: Voice }
+  /** One has come or gone: `GET /api/devices` has the new list. */
+  | { type: "devices" };
 
 export interface NewMember {
   accountId: string;

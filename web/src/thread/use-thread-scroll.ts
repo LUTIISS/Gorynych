@@ -47,7 +47,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
   const view = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(options.fromEnd);
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState(!options.fromEnd);
   const [hiddenAsks, setHiddenAsks] = useState<string[]>([]);
 
   // Read by what runs between renders.

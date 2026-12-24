@@ -1,12 +1,15 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { busy } from "../mock/world.ts";
 import { expect, test } from "./setup.ts";
 import { lanes, messageBox, send } from "./steps.ts";
 
 interface Place {
   name: string;
   path: string;
+  /** What the Mac has from here on, also for the places after this one. */
+  before?(core: MockCore): void;
   act?(page: Page, core: MockCore): Promise<void>;
   /** Only this part is looked at. What is behind an open menu cannot be reached, and axe does not know it. */
   part?: string;
@@ -101,17 +104,55 @@ const places: Place[] = [
     act: (page) => page.getByRole("button", { name: "Удалить Работа" }).click(),
   },
   { name: "projects", path: "/projects" },
+  { name: "the settings", path: "/settings" },
+  {
+    name: "keys that are taken",
+    path: "/settings#keys",
+    act: async (page) => {
+      const own = page.getByRole("button", { name: /^Чат в архив/ });
+      if (!(await own.isVisible())) return;
+      await own.click();
+      await page.keyboard.press("j");
+      await expect(page.getByText("Нужна ещё клавиша")).toBeVisible();
+    },
+  },
   { name: "folders", path: "/projects?open=folders" },
   { name: "devices", path: "/devices" },
   { name: "a link for a device", path: "/devices?open=device-link" },
-  { name: "more", path: "/more" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "a chat that is not there", path: "/chat/nowhere" },
+  { name: "a chat beside many others", path: "/chat/safari", before: busy },
+  { name: "all chats of many projects", path: "/chats" },
+  {
+    name: "what can be done with a chat, in the search",
+    path: "/chat/video?open=search&for=чат",
+    act: (page) => expect(page.getByRole("group", { name: "Действия" })).toBeVisible(),
+  },
+  {
+    name: "actions of a project",
+    path: "/chats",
+    part: "[role=menu]",
+    act: (page) => page.getByRole("main").getByRole("button", { name: "Действия с проектом fugue" }).click(),
+  },
+  {
+    name: "a window of the app, with everything folded",
+    path: "/chat/safari",
+    before(core) {
+      core.app = { atLogin: false, notices: false };
+      core.state.settings = { limitsFolded: true, folded: core.state.projects.map(({ id }) => id) };
+    },
+  },
+  { name: "the settings in the app", path: "/settings" },
+  ...["plum", "sand", "night"].flatMap((palette): Place[] => [
+    { name: `a chat, ${palette}`, path: "/chat/order", before: (core) => (core.state.settings = { palette }) },
+    { name: `a new chat, ${palette}`, path: "/new" },
+    { name: `subscriptions, ${palette}`, path: "/accounts" },
+  ]),
 ];
 
 for (const colorScheme of ["dark", "light"] as const) {
   test(`every screen is readable and reachable for everyone, ${colorScheme}`, async ({ page, context, core }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const check = async (name: string, part = "html") => {
       // Dialogs fade in, and half-faded text has no contrast.
@@ -126,6 +167,7 @@ for (const colorScheme of ["dark", "light"] as const) {
 
     for (const place of places) {
       await test.step(place.name, async () => {
+        place.before?.(core);
         await page.goto(core.url + place.path);
         await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
         await place.act?.(page, core);

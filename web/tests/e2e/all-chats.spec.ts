@@ -66,6 +66,37 @@ test("chats are filtered by project, subscription, state and title, and a link k
   await expect.poll(() => new URL(page.url()).search).toBe("");
 });
 
+test("on a narrow phone who waits is read to the end, whatever the name of the project", async ({ page, core }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  core.state.settings = { text: "large" };
+  core.state.projects[0]!.name = "fugue-with-a-name-that-nobody-shortened";
+  await page.goto(`${core.url}/chats`);
+  const waits = row(page, "Порядок лимитов").getByText("Codex ждёт ответа").last();
+  await expect(waits).toBeVisible();
+  expect(await waits.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("the page of chats says what is going on in each, and folds its projects", async ({ page, core }) => {
+  await page.goto(`${core.url}/chats`);
+  const marks = rows(page).locator("[data-status]");
+  await expect(marks).toHaveCount(5);
+  expect(await marks.evaluateAll((all) => all.map((one) => one.getAttribute("data-status")))).toEqual([
+    "waits",
+    "quiet",
+    "works",
+    "failed",
+    "unread",
+  ]);
+  await expect(row(page, "Уведомление после").getByRole("link")).toHaveAccessibleName(/Не закончил, ты ещё не смотрел/);
+  const project = main(page).getByRole("button", { name: /^video-editor/ });
+  await project.click();
+  await expect(rows(page)).toHaveCount(3);
+  await expect(project).toHaveAccessibleName("video-editor внутри есть ошибка 2 чата");
+  // What was looked for is found, also where it is folded away.
+  await page.goto(`${core.url}/chats?state=working`);
+  await expect(rows(page)).toHaveText([/Загрузка видео/]);
+});
+
 test("the list is where it was after a chat has been looked at", async ({ page, core, isMobile }) => {
   test.skip(!isMobile, "on a wide screen the list stays next to the chat");
   await page.setViewportSize({ width: 390, height: 420 });

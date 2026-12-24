@@ -3,6 +3,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { Chat } from "@/api/types";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { useData } from "@/state/data";
@@ -16,6 +17,7 @@ import { usePeople } from "@/thread/people";
 import { OutgoingQuestion, SentQuestion } from "@/thread/question";
 import { EVERYTHING, isIn, pieceWith, rangeAround, rangeOfEnd, startOf, widen } from "@/thread/range";
 import { answersToAsks, buildThread, openAsks, type Round, type Thread } from "@/thread/rounds";
+import { useReading } from "@/thread/use-reading";
 import { useThreadScroll } from "@/thread/use-thread-scroll";
 import { text } from "@/text";
 
@@ -55,7 +57,7 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
   }, [outbox, chat.id]);
   const thread = useMemo(() => buildThread(events), [events]);
   const answers = useMemo(() => answersToAsks(events), [events]);
-  const asks = useMemo(() => openAsks(events), [events]);
+  const asks = useMemo(() => openAsks(events, waitingIds(chat)), [events, chat]);
   const { parts } = thread;
 
   // A chat is drawn as a whole, until a place far up is wanted: thousands of events would hold a phone for seconds.
@@ -132,6 +134,7 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
     onNear: () => widenBy("to"),
   });
   useAskAbove(chat, history, asks);
+  useReading(chat, events.at(-1)?.seq, !away);
 
   const empty = events.length === 0 && outgoing.length === 0;
   const alone = chat.members.length === 1;
@@ -177,7 +180,7 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
           </Button>
         ) : null}
       </div>
-      <Announcer events={events} />
+      <Announcer events={events} waiting={waitingIds(chat)} />
     </div>
   );
 }

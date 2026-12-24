@@ -1,0 +1,206 @@
+import type { Page } from "@playwright/test";
+import type { Chat } from "../../src/api/types.ts";
+import type { MockCore } from "../mock/core.ts";
+import { chat, earlier, manyProjects } from "../mock/world.ts";
+import { expect, isWide, test } from "./setup.ts";
+
+const side = (page: Page) => page.getByRole("complementary");
+const rows = (page: Page) => side(page).locator("[data-chat]");
+const row = (page: Page, title: string) => rows(page).filter({ hasText: title });
+const mark = (page: Page, title: string) => row(page, title).locator("[data-status]");
+const project = (page: Page, name: string) => side(page).getByRole("button", { name: new RegExp(`^${name}`) });
+/** The names of projects from top to bottom. */
+const projectNames = (page: Page) =>
+  side(page).getByRole("navigation", { name: "Чаты" }).locator("section h2").allInnerTexts();
+
+test.beforeEach(({ viewport }) => {
+  test.skip(!isWide(viewport?.width), "a phone has a page of chats instead");
+});
+
+/** So many more chats in the first project, each older than the one before. */
+function add(core: MockCore, count: number, more: (place: number) => Partial<Chat> = () => ({})) {
+  const [claude, , codex] = core.state.accounts;
+  for (let place = 1; place <= count; place += 1) {
+    const one = chat(`more-${place}`, `Ещё чат ${place}`, [claude!, codex!], {
+      updatedAt: earlier(3_600_000 * (place + 1)),
+      ...more(place),
+    });
+    core.state.chats.push(one);
+    core.store(one.id, { kind: "answer", text: "Готово." }, one.members[0]!.id);
+  }
+}
+
+test("every chat says at its left what is going on, for the eye and for the ear", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(mark(page, "Порядок лимитов")).toHaveAttribute("data-status", "waits");
+  await expect(row(page, "Порядок лимитов")).toContainText("Codex ждёт ответа");
+  await expect(mark(page, "Загрузка видео")).toHaveAttribute("data-status", "works");
+  await expect(row(page, "Загрузка видео").getByRole("link")).toHaveAccessibleName(/Claude работает/);
+  await expect(mark(page, "Уведомление после")).toHaveAttribute("data-status", "failed");
+  await expect(row(page, "Уведомление после").getByRole("link")).toHaveAccessibleName(/Не закончил/);
+  await expect(mark(page, "Тексты для трёх")).toHaveAttribute("data-status", "unread");
+  await expect(row(page, "Тексты для трёх").getByRole("link")).toHaveAccessibleName(/Есть новое/);
+  await expect(mark(page, "Подложка вкладки")).toHaveAttribute("data-status", "quiet");
+  await expect(row(page, "Подложка вкладки").locator("time")).toHaveText("6 мин");
+
+  // Titles stand in one line, whatever is going on.
+  const starts = await rows(page).locator("[data-status] + span").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().x));
+  expect(new Set(starts).size).toBe(1);
+
+  core.actor("video").finish();
+  await expect(mark(page, "Загрузка видео")).toHaveAttribute("data-status", "unread");
+});
+
+test("a project folds with a press on its name and then speaks for its chats, also after a reload", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const video = project(page, "video-editor");
+  await expect(video).toHaveAttribute("aria-expanded", "true");
+  await video.click();
+  await expect(row(page, "Загрузка видео")).toHaveCount(0);
+  await expect(video).toHaveAttribute("aria-expanded", "false");
+  // The mistake inside is stronger than the work that goes on.
+  await expect(video.locator("[data-status]")).toHaveAttribute("data-status", "failed");
+  await expect(video).toHaveAccessibleName("video-editor внутри есть ошибка 2 чата");
+  expect(core.state.settings).toEqual({ folded: ["video-editor"] });
+  await page.reload();
+  await expect(video).toHaveAttribute("aria-expanded", "false");
+  await video.click();
+  await expect(row(page, "Загрузка видео")).toBeVisible();
+  await expect.poll(() => core.state.settings).toEqual({});
+
+  await side(page).getByRole("button", { name: "Действия с проектом fugue" }).click();
+  await page.getByRole("menuitem", { name: "Свернуть остальные" }).click();
+  await expect(rows(page)).toHaveText([/Порядок лимитов/, /Подложка вкладки/]);
+});
+
+test("of many chats five are shown, and whatever must not be missed", async ({ page, core }) => {
+  add(core, 12, (place) => (place === 9 ? { unread: true, outcome: "done" } : {}));
+  await page.goto(`${core.url}/chat/more-11`);
+  const titles = [/Подложка/, "Ещё чат 1", "Ещё чат 2", "Ещё чат 3", "Ещё чат 4", "Ещё чат 9", "Ещё чат 11"];
+  const own = side(page).locator("section").filter({ has: page.getByRole("button", { name: /^fugue/ }) });
+  await expect(own.locator("[data-chat]")).toHaveCount(titles.length);
+  await expect(own.locator("[data-chat] [data-status] + span > span:first-child")).toHaveText(titles);
+  await side(page).getByRole("button", { name: "Показать все 13, проект fugue" }).click();
+  await expect(own.locator("[data-chat]")).toHaveCount(13);
+  await side(page).getByRole("button", { name: "Свернуть, проект fugue" }).click();
+  await expect(own.locator("[data-chat]")).toHaveCount(titles.length);
+  // It is not worth remembering.
+  expect(core.sent("PATCH /api/settings")).toHaveLength(0);
+
+  // Read, it is no news any more and has no place among the five. It goes when the pointer has gone.
+  await row(page, "Ещё чат 9").getByRole("link").click();
+  await expect.poll(() => core.chat("more-9").unread).toBe(false);
+  await row(page, "Ещё чат 2").getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Ещё чат 2" })).toBeVisible();
+  await page.waitForTimeout(200);
+  await expect(own.locator("[data-chat]")).toHaveCount(titles.length);
+  await page.mouse.move(900, 400);
+  await expect(own.locator("[data-chat]")).toHaveCount(5);
+});
+
+test("pinned projects come first, and nothing runs from under the pointer", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings`);
+  await expect.poll(() => projectNames(page)).toEqual(["Нужен я", "fugue", "video-editor", "studio-site"]);
+  await side(page).getByRole("button", { name: "Действия с проектом studio-site" }).click();
+  await page.getByRole("menuitem", { name: "Закрепить" }).click();
+  await page.mouse.move(900, 400);
+  await expect.poll(() => projectNames(page)).toEqual(["Нужен я", "studio-site\nзакреплён", "fugue", "video-editor"]);
+  expect(core.state.settings).toEqual({ pinned: ["studio-site"] });
+
+  // The hand is on its way to a chat, and just then another project becomes the freshest one.
+  await row(page, "Подложка вкладки").hover();
+  await page.mouse.move(100, 300, { steps: 3 });
+  const before = await rows(page).allInnerTexts();
+  core.chat("video").updatedAt = new Date().toISOString();
+  core.actor("video").ask({ tool: "Команда", title: "pnpm test", detail: "pnpm test" });
+  await expect(mark(page, "Загрузка видео")).toHaveAttribute("data-status", "waits");
+  await page.waitForTimeout(200);
+  const titles = (all: string[]) => all.map((words) => words.split("\n").find((line) => line.length > 8));
+  expect(titles(await rows(page).allInnerTexts())).toEqual(titles(before));
+  await page.mouse.move(900, 400);
+  await expect.poll(() => projectNames(page)).toEqual(["Нужен я", "studio-site\nзакреплён", "video-editor", "fugue"]);
+  await expect(rows(page).first()).toContainText("Загрузка видео");
+
+  await side(page).getByRole("button", { name: "Действия с проектом studio-site" }).click();
+  await page.getByRole("menuitem", { name: "Открепить" }).click();
+  await expect.poll(() => core.state.settings).toEqual({});
+});
+
+test("a project is shown in the Finder and leaves the list from its own menu", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const menu = side(page).getByRole("button", { name: "Действия с проектом studio-site" });
+  await menu.click();
+  // There is no Finder to be reached from a browser.
+  await expect(page.getByRole("menuitem")).toHaveText(["Новый чат", "Закрепить", "Свернуть остальные", "Убрать из списка"]);
+  await page.keyboard.press("Escape");
+
+  core.app = { atLogin: false };
+  await page.reload();
+  await menu.click();
+  await page.getByRole("menuitem", { name: "Показать в Finder" }).click();
+  await expect.poll(() => core.sent("POST /api/projects/studio-site/reveal").length).toBe(1);
+
+  await project(page, "studio-site").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Убрать из списка" }).click();
+  const question = page.getByRole("alertdialog", { name: "Убрать «studio-site» из списка?" });
+  await expect(question).toContainText("Папка на диске и чаты останутся.");
+  await question.getByRole("button", { name: "Убрать" }).click();
+  await expect(question).toHaveCount(0);
+  await expect.poll(() => projectNames(page)).toEqual(["Нужен я", "fugue", "video-editor", "Проект убран из списка"]);
+  await expect(row(page, "Тексты для трёх")).toBeVisible();
+
+  // Nothing can be done with what is not there any more, but it can be folded away like the rest.
+  await project(page, "Проект убран из списка").click({ button: "right" });
+  await page.waitForTimeout(200);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await side(page).getByRole("button", { name: "Действия с проектом fugue" }).click();
+  await page.getByRole("menuitem", { name: "Свернуть остальные" }).click();
+  await expect(rows(page)).toHaveText([/Порядок лимитов/, /Подложка вкладки/]);
+});
+
+test("many projects have a field that narrows them, and one without chats leads to its first", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const field = side(page).getByRole("searchbox", { name: "Проект или чат" });
+  await expect(side(page).getByRole("button", { name: /^fugue/ })).toBeVisible();
+  await expect(field).toHaveCount(0);
+  core.state.projects.push(...manyProjects());
+  core.state.settings = { folded: ["video-editor"] };
+  await page.reload();
+  await field.fill("видео");
+  // Found also in what is folded away.
+  await expect(rows(page)).toHaveText([/Загрузка видео/]);
+  await field.fill("site");
+  await expect(rows(page)).toHaveText([/Тексты для трёх/]);
+  await field.fill("ракета");
+  await expect(side(page).getByText("Ни проекта, ни чата с такими словами.")).toBeVisible();
+  await field.press("Escape");
+  await expect(field).toHaveValue("");
+  await side(page).getByRole("link", { name: "Ёлка", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp("/new\\?project="));
+  await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("Ёлка");
+});
+
+test("limits fold and leave the one that runs out first, and the pages of the system stand in one row", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const limits = side(page).getByRole("region", { name: "Лимиты подписок" });
+  const title = limits.getByRole("button", { name: /^Лимиты подписок/ });
+  await expect(limits.getByRole("tab")).toHaveCount(4);
+  await title.click();
+  await expect(limits.getByRole("tab")).toHaveCount(0);
+  await expect(title).toHaveAccessibleName("Лимиты подписок 93% Claude Работа");
+  expect(core.state.settings).toEqual({ limitsFolded: true });
+  await title.click();
+  await expect(limits.getByRole("tab")).toHaveCount(4);
+
+  const links = side(page).getByRole("navigation", { name: "Система" }).getByRole("link");
+  expect(await links.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))).toEqual([
+    "Подписки",
+    "Проекты",
+    "Устройства",
+    "Настройки",
+  ]);
+  const tops = await links.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));
+  expect(new Set(tops).size).toBe(1);
+  await links.last().hover();
+  await expect(page.getByRole("tooltip", { name: "Настройки" })).toBeAttached();
+});

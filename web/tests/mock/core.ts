@@ -17,6 +17,7 @@ import type {
   Live,
   Login,
   Member,
+  Mode,
   NewMember,
   Project,
   Push,
@@ -28,6 +29,8 @@ import type {
 
 const DIST = join(import.meta.dirname, "../../dist");
 const COOKIE = "fugue";
+/** The name of the ask that wants a plan to be approved. */
+const PLAN = "План";
 
 /** The same as the real core sends, so that a page that breaks under it breaks here first. */
 const SAFETY = {
@@ -102,6 +105,7 @@ export class MockCore {
   private rev = 1000;
   private readonly queues = new Map<string, ChatEvent[]>();
   private readonly blocks = new Map<string, number>();
+  private readonly modesBeforePlans = new Map<string, Mode>();
   private readonly done = new Map<string, unknown>();
   private readonly streams = new Set<ServerResponse>();
   private readonly sockets = new Set<Socket>();
@@ -278,6 +282,17 @@ export class MockCore {
     this.onTurn(new Actor(this, memberId), message.body.text);
   }
 
+  /** A wider mode also answers what has been asked before, but never a question and never for a plan. */
+  private answerFor(memberId: string) {
+    const answered = new Set(this.events.flatMap(({ body }) => (body.kind === "ask_done" ? [body.id] : [])));
+    for (const { chatId, memberId: whose, body } of [...this.events]) {
+      if (whose !== memberId || body.kind !== "ask" || answered.has(body.id)) continue;
+      if (body.tool === PLAN || body.questions?.length) continue;
+      this.store(chatId, { kind: "ask_done", id: body.id, allowed: true, auto: true }, memberId);
+      this.setMember(memberId, { state: "working" });
+    }
+  }
+
   private say(chatId: string, text: string, to: string[]): number {
     const chat = this.chat(chatId);
     if (chat.deletedAt) throw new Refusal("Чат в корзине. Верни его, чтобы продолжить");
@@ -345,7 +360,7 @@ export class MockCore {
 
   private async serve(request: IncomingMessage, response: ServerResponse) {
     const url = new URL(request.url ?? "/", this.url);
-    if (!url.pathname.startsWith("/api/")) return this.file(url.pathname, response);
+    if (!url.pathname.startsWith("/api/")) return this.file(url.pathname, request, response);
 
     const method = request.method ?? "GET";
     const words = await read(request);
@@ -370,7 +385,7 @@ export class MockCore {
     if (changes && (request.headers["x-fugue"] !== "1" || request.headers["content-type"] !== "application/json")) {
       return json(response, { code: "foreign_page", problem: "Этот запрос пришёл не со страницы Fugue" }, 403);
     }
-    const token = /(?:^|;\s*)fugue=([^;]+)/.exec(request.headers.cookie ?? "")?.[1];
+    const token = tokenOf(request);
     const known = this.devices.some(({ id }) => id === token);
     if (path === "/api/hello") return json(response, { connected: known });
     if (path === "/api/pair") return this.pair(body, response);
@@ -416,6 +431,7 @@ export class MockCore {
     }
     const added = device(randomUUID(), name);
     this.devices.push(added);
+    this.push({ type: "devices" });
     response.setHeader("set-cookie", `${COOKIE}=${added.id}; Path=/; HttpOnly; SameSite=Strict`);
     json(response, {});
   }
@@ -515,6 +531,8 @@ export class MockCore {
         const { state, provider } = this.member(id);
         // Codex takes nothing in the middle of an answer, the others take a mode.
         const waits = state !== "idle" && (model !== undefined || provider === "codex");
+        if (mode === "plan" && this.member(id).mode !== "plan") this.modesBeforePlans.set(id, this.member(id).mode);
+        if (mode === "full") this.answerFor(id);
         this.setMember(id, {
           ...(mode && { mode }),
           ...(model !== undefined && { model: model || undefined }),
@@ -541,7 +559,10 @@ export class MockCore {
         if (!ask?.memberId || answered) throw new Refusal("На это уже ответили, или вопрос больше не нужен");
         const answers = body.answers && Object.keys(body.answers).length > 0 ? body.answers : undefined;
         this.store(ask.chatId, { kind: "ask_done", id, allowed: body.allow, answers }, ask.memberId);
-        this.setMember(ask.memberId, { state: "working" });
+        const approved = body.allow && ask.body.kind === "ask" && ask.body.tool === PLAN;
+        const planned = approved && this.member(ask.memberId).mode === "plan";
+        const mode = this.modesBeforePlans.get(ask.memberId) ?? "auto";
+        this.setMember(ask.memberId, { state: "working", ...(planned && { mode }) });
         return {};
       }
       case "GET folders": {
@@ -610,6 +631,8 @@ export class MockCore {
       }
       case "DELETE devices/:id":
         this.devices = this.devices.filter((one) => one.id !== id);
+        this.push({ type: "devices" });
+        // The one that is cut off hears nothing more. The others come back at once.
         this.dropStreams();
         return {};
       default:
@@ -634,7 +657,17 @@ export class MockCore {
     };
   }
 
-  private async file(path: string, response: ServerResponse) {
+  /** As `dressed` in apps/server/src/page.rs: the look is there from the first frame on, for those who are connected. */
+  private dressed(page: string, request: IncomingMessage): string {
+    if (!this.devices.some(({ id }) => id === tokenOf(request))) return page;
+    const { settings } = this.state;
+    const marks = ["palette", "theme"]
+      .filter((name) => typeof settings[name] === "string" && /^[a-z]{1,20}$/.test(settings[name]))
+      .map((name) => ` data-${name}="${settings[name]}"`);
+    return page.replace("<html", `<html${marks.join("")}${this.app ? " data-app" : ""}`);
+  }
+
+  private async file(path: string, request: IncomingMessage, response: ServerResponse) {
     const kinds: Record<string, string> = {
       ".html": "text/html; charset=utf-8",
       ".js": "text/javascript; charset=utf-8",
@@ -649,7 +682,7 @@ export class MockCore {
     try {
       const file = await readFile(join(DIST, name));
       response.writeHead(200, { "content-type": kinds[kind || ".html"] ?? "application/octet-stream", ...SAFETY });
-      response.end(file);
+      response.end(kind ? file : this.dressed(file.toString("utf8"), request));
     } catch {
       response.writeHead(404).end();
     }
@@ -732,6 +765,14 @@ export class Actor {
     return id;
   }
 
+  /** An ask that the mode answers. The member goes on working, and the answer comes when the returned function is called. */
+  askTheMode(ask: { tool: string; title: string; detail: string }): () => void {
+    this.endBlock();
+    const id = `${this.id}:${randomUUID()}`;
+    this.core.store(this.chatId, { kind: "ask", id, ...ask }, this.id);
+    return () => void this.core.store(this.chatId, { kind: "ask_done", id, allowed: true, auto: true }, this.id);
+  }
+
   finish(status: "done" | "stopped" | "failed" = "done", problem?: string) {
     this.endBlock();
     const answered = new Set(this.core.events.flatMap(({ body }) => (body.kind === "ask_done" ? [body.id] : [])));
@@ -751,6 +792,8 @@ export function device(id: string, name: string, more: Partial<Device> = {}): De
   const now = new Date().toISOString();
   return { id, name, createdAt: now, seenAt: now, current: false, ...more };
 }
+
+const tokenOf = (request: IncomingMessage) => /(?:^|;\s*)fugue=([^;]+)/.exec(request.headers.cookie ?? "")?.[1];
 
 async function read(request: IncomingMessage): Promise<string> {
   const parts: Buffer[] = [];

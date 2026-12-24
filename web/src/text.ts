@@ -1,5 +1,7 @@
 import type { AccountStatus, Mode, Provider } from "@/api/types";
+import type { ShortcutId, Taken } from "@/lib/keys";
 import { plural } from "@/lib/plural";
+import type { Palette, TextSize, Theme } from "@/state/look";
 
 /** Every word the page says. Plain Russian, addressed as "ты", without exclamation marks. */
 
@@ -32,7 +34,7 @@ export const modeHints: Record<Mode, string> = {
   program: "Берёт правила из настроек самой программы.",
   ask: "Правки и команды сначала показывает тебе.",
   edits: "Меняет файлы без вопросов, команды показывает.",
-  auto: "Делает всё сам, за риском следит программа.",
+  auto: "Правит и запускает команды сам. Спросит перед тем, что нельзя вернуть: удалить чужое, git push, опубликовать, трогать ключи.",
   full: "Разрешает себе всё, даже необратимое. Спросит, только если нужен твой выбор.",
   plan: "Ничего не меняет, только присылает план.",
 };
@@ -49,7 +51,49 @@ const list = new Intl.ListFormat("ru", { type: "conjunction" });
 
 export const text = {
   setup: {
+    title: "Настройки",
+    sections: "Разделы настроек",
     failed: (problem: string) => `Настройка не сохранилась. ${problem}`,
+
+    look: "Вид",
+    theme: "Тема",
+    themes: { system: "Как в системе", light: "Светлая", dark: "Тёмная" } satisfies Record<Theme, string>,
+    palette: "Палитра",
+    palettes: { graphite: "Графит", plum: "Слива", sand: "Песок", night: "Ночь" } satisfies Record<Palette, string>,
+    textSize: "Размер текста",
+    textSizes: { small: "Мельче", usual: "Обычный", large: "Крупнее" } satisfies Record<TextSize, string>,
+    letters: "Аа",
+
+    newChats: "Новые чаты",
+    mode: "Режим новых чатов",
+    modeText: "С этим режимом начинается каждый новый чат. В самом чате его можно сменить в любой момент.",
+
+    voice: "Голос",
+
+    notices: "Уведомления",
+    noticesAbout: "О чём сообщать",
+    noticeKinds: { all: "Обо всём", asks: "Когда нужен я", none: "Никогда" },
+    noticeHints: {
+      all: "Агент спросил, или все в чате закончили.",
+      asks: "Только когда агент ждёт твоего ответа.",
+      none: "Новое всё равно видно в списке чатов.",
+    },
+    noticesOnMac: "Их показывает приложение на Mac, в углу экрана.",
+    noticesUnasked: "Перед первым уведомлением macOS спросит разрешения.",
+    noticesOff: "macOS их сейчас не показывает. Разреши здесь: Системные настройки, Уведомления, Fugue.",
+
+    keys: "Клавиши",
+    keysLead: "Нажми на сочетание, а потом новые клавиши. Escape оставит всё как было.",
+    keysPress: "Нажми клавиши",
+    keysOf: (name: string, keys: string) => `${name}: ${keys}. Поменять`,
+    keysUsual: "Вернуть обычные",
+    keysOfApp: "Эти клавиши принадлежат меню приложения",
+    keysBare: "Нужна ещё клавиша Command, Option или Control: без неё это обычная буква.",
+    keysTaken: (keys: string, name: string) => `${keys} уже занято: «${name}».`,
+
+    app: "Приложение",
+    atLogin: "Открывать при входе в систему",
+    version: "Версия",
   },
   app: {
     name: "Fugue",
@@ -61,8 +105,6 @@ export const text = {
 
   windows: {
     open: "В отдельном окне",
-    /** In the app its menu has the same, with this key. */
-    openInApp: "В отдельном окне, Shift+Cmd+N",
     refused: "Браузер не дал открыть окно. Разреши этой странице всплывающие окна.",
     close: "Закрыть окно",
   },
@@ -95,12 +137,12 @@ export const text = {
 
   search: {
     open: "Найти",
-    shortcut: (mac: boolean) => (mac ? "⌘K" : "Ctrl K"),
     title: "Поиск",
     placeholder: "Чаты, проекты, слова из переписки",
     recent: "Недавние",
     chats: "Чаты",
     projects: "Проекты",
+    commands: "Действия",
     inside: "В переписке",
     archived: "в архиве",
     looking: "Ищу в переписке",
@@ -123,13 +165,52 @@ export const text = {
     differ: "Режимы разные",
     differText: "У тех, кто ответит, режимы разные. Выбор ниже поставит один всем.",
     each: "Настроить каждого",
-    hint: "В поле сообщения режим меняет Shift+Tab.",
+    hint: (keys: string) => `Клавиши ${keys} меняют режим по кругу.`,
     howToLeave: "Shift+Tab меняет режим. Чтобы уйти из поля назад, нажми Escape, потом Shift+Tab.",
     later: (names: string[]) => `${list.format(names)}: новые настройки со следующего ответа`,
     laterOne: "Начнёт действовать со следующего ответа.",
     failed: (name: string, problem: string) => `Режим не сменился: ${name}. ${problem}`,
     /** Under a message that was not sent because of it. */
     heldBack: "Режим не сменился.",
+  },
+
+  /** What a shortcut does, for the settings, the tooltips and the search. */
+  keys: {
+    names: {
+      search: "Найти",
+      "needs-me": "К чату, который ждёт меня",
+      "next-chat": "Следующий чат",
+      "previous-chat": "Предыдущий чат",
+      mode: "Сменить режим",
+      stop: "Остановить ответы в чате",
+      dictate: "Диктовать",
+      archive: "Чат в архив",
+      sidebar: "Скрыть боковую панель",
+      "new-chat": "Новый чат",
+      "own-window": "Чат в отдельном окне",
+      settings: "Настройки",
+      "close-window": "Закрыть окно",
+    } satisfies Record<ShortcutId, string>,
+    taken: {
+      copy: "Скопировать",
+      paste: "Вставить",
+      cut: "Вырезать",
+      selectAll: "Выбрать всё",
+      undo: "Отменить",
+      redo: "Повторить",
+      quit: "Выйти из приложения",
+      reload: "Обновить страницу",
+      minimize: "Свернуть окно",
+      hide: "Скрыть приложение",
+      newTab: "Новая вкладка",
+      switchApps: "Переключить приложение",
+      systemSearch: "Поиск на компьютере",
+      bigger: "Крупнее",
+      smaller: "Мельче",
+      usualSize: "Обычный размер",
+      send: "Отправить сообщение",
+    } satisfies Record<Taken, string>,
+    nobodyWaits: "Больше никто не ждёт.",
   },
 
   common: {
@@ -178,7 +259,7 @@ export const text = {
     accounts: "Подписки",
     projects: "Проекты",
     devices: "Устройства",
-    more: "Ещё",
+    settings: "Настройки",
     system: "Система",
     newChat: "Новый чат",
     newChatIn: (project: string) => `Новый чат в проекте ${project}`,
@@ -215,6 +296,13 @@ export const text = {
     inWork: "В работе",
     free: "Свободные",
     reset: "Сбросить",
+    showAll: (n: number) => `Показать все ${n}`,
+    showLess: "Свернуть",
+    showAllOf: (n: number, project: string) => `Показать все ${n}, проект ${project}`,
+    showLessOf: (project: string) => `Свернуть, проект ${project}`,
+    filter: "Проект или чат",
+    filterNothing: "Ни проекта, ни чата с такими словами.",
+    sidebarEmpty: "Здесь появятся проекты и чаты.",
     nothing: "Ничего не подошло",
     nothingText: "Убери часть условий или поищи эти слова в переписке.",
     searchInside: "Искать в переписке",
@@ -225,6 +313,19 @@ export const text = {
     emptyTrash: "Очистить корзину",
     erasedInDays: (n: number) => `Сотрётся через ${n} ${plural(n, "день", "дня", "дней")}`,
     erasedSoon: "Сотрётся меньше чем через сутки",
+  },
+
+  /** The mark at the left of a title, in words. */
+  status: {
+    failed: "Не закончил, ты ещё не смотрел",
+    unread: "Есть новое",
+    /** Of a project whose chats are folded away. */
+    inside: {
+      waits: "внутри ждут ответа",
+      failed: "внутри есть ошибка",
+      unread: "внутри есть новое",
+      works: "внутри работают",
+    },
   },
 
   chat: {
@@ -424,10 +525,17 @@ export const text = {
     emptyText: "Добавь папку с Mac, и в ней можно будет начать чат.",
     chats: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")}`,
     chatsOf: (n: number, name: string) => `${n} ${plural(n, "чат", "чата", "чатов")}, проект ${name}`,
+    actions: (name: string) => `Действия с проектом ${name}`,
+    pin: "Закрепить",
+    unpin: "Открепить",
+    pinned: "закреплён",
+    reveal: "Показать в Finder",
+    foldOthers: "Свернуть остальные",
+    removeFromList: "Убрать из списка",
     remove: "Убрать",
     removeLabel: (name: string) => `Убрать ${name}`,
     removeTitle: (name: string) => `Убрать «${name}» из списка?`,
-    removeText: "Папка на диске останется.",
+    removeText: "Папка на диске и чаты останутся.",
   },
 
   folders: {

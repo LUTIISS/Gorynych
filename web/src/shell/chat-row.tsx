@@ -11,6 +11,7 @@ import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Chat } from "@/api/types";
 import { ChatLink } from "@/components/chat-link";
+import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
 import { ProviderMark } from "@/components/provider-mark";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
 import { daysLeft, placeOf, waiting, working } from "@/lib/chats";
@@ -18,13 +19,14 @@ import { cn } from "@/lib/cn";
 import { useMedia, WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
 import { byKeyboard } from "@/lib/opener";
+import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
 import { openChatWindow } from "@/lib/windows";
 import { archive, ask, remove, restore, titleOf } from "@/state/chat-actions";
 import { text } from "@/text";
 
 /** What can be done with a chat, wherever it is shown. */
-export function useChatMenu(chat: Chat): MenuGroups {
+function useChatMenu(chat: Chat): MenuGroups {
   // A phone has no windows to put side by side.
   const windows = useMedia(WIDE);
   return useMemo(() => {
@@ -73,8 +75,8 @@ function useKeptFocus(chatId: string) {
   return { ref: row, "data-chat": chatId };
 }
 
-/** Who is in the chat and what they do, in words. */
-function stateOf(chat: Chat): string {
+/** Who is in the chat, or who waits or works there right now. */
+function peopleOf(chat: Chat): string {
   const names = (list: Chat["members"]) => list.map((member) => shortName(member, chat.members));
   const [asking, busy] = [waiting(chat), working(chat)];
   if (asking.length > 0) return text.chats.waiting(names(asking));
@@ -82,23 +84,16 @@ function stateOf(chat: Chat): string {
   return chat.members.length > 0 ? text.common.names(names(chat.members)) : text.chats.nobody;
 }
 
-function Marks({ chat, className }: { chat: Chat; className?: string }) {
-  const busy = working(chat);
-  return (
-    <span className={cn("flex items-center gap-1", className)}>
-      {/* The marks turn, and this stays visible for those who have asked for less motion */}
-      {busy.length > 0 ? <span className="me-0.5 size-1.5 rounded-full bg-info" /> : null}
-      {chat.members.map((member) => (
-        <ProviderMark key={member.id} provider={member.provider} busy={busy.includes(member)} className="size-3.5" />
-      ))}
-    </span>
-  );
-}
-
 /** The dots come with the mouse and with the focus. A finger has nothing to hover with, so there they always stay. */
 const shy = cn(
   "opacity-0 transition-opacity duration-150 pointer-coarse:opacity-100 data-[state=open]:opacity-100",
   "group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100",
+);
+
+/** What stands where the dots come. It gives them its place and takes it back when their menu is closed. */
+const yields = cn(
+  "transition-opacity duration-150 pointer-fine:group-hover/row:opacity-0",
+  "pointer-fine:group-has-[:focus-visible]/row:opacity-0 group-has-[button[data-state=open]]/row:opacity-0",
 );
 
 const row = cn(
@@ -113,11 +108,13 @@ interface ChatRowProps {
 }
 
 /** One line in the sidebar. A chat that waits for the person gets a second one. */
-export function DenseChatRow({ chat, project }: Omit<ChatRowProps, "now">) {
+export function DenseChatRow({ chat, now, project }: ChatRowProps) {
   const [active] = useRoute(`/chat/${chat.id}`);
   const menu = useChatMenu(chat);
-  const asks = waiting(chat).length > 0;
+  const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
+  const waits = status === "waits";
+  const loud = waits || status === "unread" || status === "failed";
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} className={row}>
@@ -125,57 +122,71 @@ export function DenseChatRow({ chat, project }: Omit<ChatRowProps, "now">) {
           chatId={chat.id}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-small pointer-coarse:pe-12",
-            asks ? "py-2" : "min-h-control",
+            "flex min-w-0 flex-1 gap-2 rounded-lg px-2 text-small pointer-coarse:pe-12",
+            waits ? "items-start py-1.5" : "min-h-row items-center",
           )}
         >
+          <StatusSlot status={status} members={working(chat)} className={cn(waits && "mt-0.5")} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className={cn("truncate", asks && "font-medium", !asks && !active && "text-soft-foreground")}>
+            <span title={titleOf(chat)} className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>
               {titleOf(chat)}
             </span>
-            <span className={cn("truncate", asks ? "text-primary-text" : "sr-only")}>{stateOf(chat)}</span>
+            {waits ? <span className="truncate text-warning">{peopleOf(chat)}</span> : null}
+            <Unseen chat={chat} status={status} />
             {project ? <span className="sr-only">{project}</span> : null}
           </span>
-          {/* Under a mouse the dots take the place of the marks, and keep it while their menu is open */}
-          <Marks
-            chat={chat}
-            className={cn(
-              "shrink-0 transition-opacity duration-150 pointer-fine:group-hover/row:opacity-0",
-              "pointer-fine:group-has-[:focus-visible]/row:opacity-0 group-has-[button[data-state=open]]/row:opacity-0",
-            )}
-          />
+          <time
+            dateTime={chat.updatedAt}
+            className={cn("shrink-0 text-label text-muted-foreground tabular-nums", yields)}
+          >
+            {shortAgo(chat.updatedAt, now)}
+          </time>
         </ChatLink>
         <MoreButton
           label={text.actions.label(titleOf(chat))}
           groups={menu}
-          className={cn("absolute end-0 top-1/2 -translate-y-1/2", shy)}
+          className={cn("absolute end-0.5 top-1/2 size-7 -translate-y-1/2 pointer-coarse:size-control", shy)}
         />
       </div>
     </WithContextMenu>
   );
 }
 
+/** The picture at the left, in words. */
+function Unseen({ chat, status }: { chat: Chat; status: Status }) {
+  const words = statusWords(chat, status);
+  return words ? <span className="sr-only">{words}</span> : null;
+}
+
 /** On a page of its own: who is in the chat, and when something last happened there. */
 export function ChatRow({ chat, now, project }: ChatRowProps) {
   const menu = useChatMenu(chat);
-  const asks = waiting(chat).length > 0;
+  const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
+  const waits = status === "waits";
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} className={row}>
-        <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-2 ps-2.5">
+        <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg py-2 ps-2">
+          <StatusSlot status={status} members={working(chat)} className="mt-1.25" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate font-medium">{titleOf(chat)}</span>
+            <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
             <span className="flex min-w-0 gap-2 text-small text-muted-foreground">
-              <span className={cn("truncate", asks && "text-primary-text")}>{stateOf(chat)}</span>
-              {project ? <span className="shrink-0">{project}</span> : null}
+              {/* Who waits must be read. Otherwise the marks at the right say who, and the place comes first. */}
+              <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>{peopleOf(chat)}</span>
+              {project ? <span className={cn("truncate", !waits && "max-w-2/3 shrink-0")}>{project}</span> : null}
             </span>
+            {status === "works" ? null : <Unseen chat={chat} status={status} />}
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1.5">
             <time dateTime={chat.updatedAt} className="text-small text-muted-foreground tabular-nums">
               {shortAgo(chat.updatedAt, now)}
             </time>
-            <Marks chat={chat} />
+            <span className="flex items-center gap-1">
+              {chat.members.map(({ id, provider }) => (
+                <ProviderMark key={id} provider={provider} className="size-3.5" />
+              ))}
+            </span>
           </span>
         </ChatLink>
         <MoreButton label={text.actions.label(titleOf(chat))} groups={menu} className={shy} />

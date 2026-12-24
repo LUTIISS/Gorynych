@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { changeChat } from "@/api/calls";
+import { changeChat, removeProject } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Chat } from "@/api/types";
 import { Button } from "@/components/ui/button";
@@ -8,11 +8,11 @@ import { Field } from "@/components/ui/field";
 import { placeOf } from "@/lib/chats";
 import { shortName } from "@/lib/names";
 import { type Asked, asked, atWork, erase, eraseAll, removeNow, stopAsking, titleOf } from "@/state/chat-actions";
-import { putChat, useData } from "@/state/data";
+import { dropProject, putChat, useData } from "@/state/data";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
 
-/** Questions about chats, wherever they were asked from: a row, a menu, a header. */
+/** Questions about chats and projects, wherever they were asked from: a row, a menu, a header. */
 export function ChatQuestions() {
   const question = useStore(asked, (value) => value);
   const inTrash = useData((data) => data.chats.filter((chat) => placeOf(chat) === "trash").length);
@@ -22,7 +22,8 @@ export function ChatQuestions() {
     if (question) setKept(question);
   }, [question]);
   const shown = question ?? kept;
-  const chat = shown && shown.kind !== "empty" ? shown.chat : undefined;
+  const chat = shown && "chat" in shown ? shown.chat : undefined;
+  const project = shown?.kind === "project" ? shown.project : undefined;
   const words = text.actions;
   const isOpen = (kind: Asked["kind"]) => question?.kind === kind;
 
@@ -54,6 +55,18 @@ export function ChatQuestions() {
         text={words.emptyText(inTrash)}
         action={words.emptyAction}
         onConfirm={eraseAll}
+      />
+      <Confirm
+        open={isOpen("project")}
+        onClose={stopAsking}
+        title={project ? text.projects.removeTitle(project.name) : ""}
+        text={text.projects.removeText}
+        action={text.projects.remove}
+        onConfirm={async () => {
+          if (!project) return;
+          await removeProject(project.id);
+          dropProject(project.id);
+        }}
       />
     </>
   );

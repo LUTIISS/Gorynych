@@ -6,14 +6,14 @@ import { ChatSettingsDialog } from "@/dialogs/chat-settings";
 import { DeviceLinkDialog } from "@/dialogs/device-link";
 import { FoldersDialog } from "@/dialogs/folders";
 import { SignInDialog } from "@/dialogs/sign-in";
-import { isSearchShortcut } from "@/lib/keys";
 import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { SearchDialog } from "@/search/search-dialog";
+import { isCovered, useShortcut } from "@/state/shortcuts";
 
 /** All dialogs that have an address. Any page can open them, for example a new chat opens the sign-in. */
 export function Overlays() {
   const overlay = useOverlay();
-  const { name, close, open, replace } = overlay;
+  const { name, close, leave, open, replace } = overlay;
   const [, inPage] = useRoute("/chat/:id");
   const [, alone] = useRoute("/w/:id");
   const chat = inPage ?? alone;
@@ -26,17 +26,11 @@ export function Overlays() {
     [replace],
   );
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isSearchShortcut(event)) return;
-      event.preventDefault();
-      if (name === "search") close();
-      // Another dialog is open, maybe with something typed in it. It is finished first.
-      else if (!document.querySelector("[role=dialog][data-state=open], [role=alertdialog][data-state=open]")) open("search");
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [name, open, close]);
+  useShortcut("search", () => {
+    if (name === "search") close();
+    // Another dialog is open, maybe with something typed in it. It is finished first.
+    else if (!isCovered()) open("search");
+  });
   const signIn = useSubject(name === "sign-in", overlay.subject);
   const provider = useSubject(name === "add-account", overlay.subject);
   const is = (wanted: OverlayName) => name === wanted;
@@ -52,7 +46,7 @@ export function Overlays() {
       <FoldersDialog open={is("folders")} onClose={close} />
       <DeviceLinkDialog open={is("device-link")} onClose={close} />
       <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
-      <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} />
+      <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
       <ChatQuestions />
     </>
   );

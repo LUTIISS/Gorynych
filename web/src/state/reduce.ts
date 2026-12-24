@@ -23,6 +23,8 @@ export interface Data {
   /** Changed here and on their way to the Mac. They count at once. */
   wanted: Settings;
   voice: Voice;
+  /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
+  devicesAsOf: number;
   /** What each member is writing or doing right now, by member. */
   live: Record<string, Live>;
   /** Only chats that have been opened. */
@@ -44,6 +46,7 @@ export const emptyData: Data = {
   settings: {},
   wanted: {},
   voice: { ready: false, size: 0 },
+  devicesAsOf: 0,
   live: {},
   history: {},
   outbox: [],
@@ -88,6 +91,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, settings: push.settings });
     case "voice":
       return whole({ ...data, voice: push.voice });
+    case "devices":
+      return whole({ ...data, devicesAsOf: data.devicesAsOf + 1 });
     default:
       // A newer core may send what this page does not know yet.
       return whole(data);
@@ -110,6 +115,8 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     // On a reconnect the events between the cursor and `lastSeq` are still on their way.
     // Moving the cursor here would lose them if the connection broke again before they came.
     cursor: data.cursor === null || replaced ? push.lastSeq : data.cursor,
+    // Whoever has come or gone while the connection was missing has come unheard.
+    devicesAsOf: data.ready ? data.devicesAsOf + 1 : data.devicesAsOf,
     liveAsOf: push.lastSeq,
   };
 }

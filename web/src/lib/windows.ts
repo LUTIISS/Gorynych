@@ -3,11 +3,14 @@ import { text } from "@/text";
 
 const SHAPE = "popup,width=560,height=780";
 
-/**
- * The page is shown by the app on the Mac. Only this one mark is looked at: what follows it is the key of the window,
- * and it must not be shown, kept or sent anywhere.
- */
-export const inApp = (userAgent = navigator.userAgent) => userAgent.includes(" Fugue/");
+/** The page is in a window of the app on the Mac. The service writes this mark into the page (docs/api.md). */
+export const inApp = () => document.documentElement.dataset.app !== undefined;
+
+/** The height of the strip at the upper edge of the app that belongs to macOS, as in `index.css`. */
+const STRIP = 28;
+
+/** How far everything that floats stays from the edges of the window: this much, and in the app also off that strip. */
+export const keepOff = (gap: number) => (inApp() ? { top: STRIP + gap, right: gap, bottom: gap, left: gap } : gap);
 
 /** The address of a chat, at a certain message when it is known. `alone` is the chat in a window of its own. */
 export function chatAddress(chatId: string, at?: number, alone = false): string {

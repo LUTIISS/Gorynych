@@ -31,4 +31,7 @@ export const putProject = (project: Project) =>
 export const dropLogin = (loginId: string) =>
   change(({ logins }) => ({ logins: logins.filter(({ id }) => id !== loginId) }));
 
+export const dropProject = (projectId: string) =>
+  change(({ projects }) => ({ projects: projects.filter(({ id }) => id !== projectId) }));
+
 export const dropChat = (chatId: string) => data.set(withoutChat(data.get(), chatId));

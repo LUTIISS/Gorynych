@@ -21,6 +21,31 @@ test("a permission is given with one press, and the card becomes a quiet line", 
   await expect(page.getByRole("button", { name: /ждёт ответа/ })).toHaveCount(0);
 });
 
+test("what the mode allows by itself leaves no trace but the action", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  const lane = lanes(page, "Claude");
+  await expect(lane).toContainText("Обрыв не случайный");
+  // Everything that this chat ever shows, also for a blink.
+  await page.evaluate(() => {
+    const watched = window as unknown as { asked: boolean };
+    watched.asked = false;
+    const look = () => {
+      if (document.querySelector("[data-open-ask]") || document.body.innerText.includes("Разрешено")) watched.asked = true;
+    };
+    new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  const claude = core.actor("video");
+  const command = { tool: "Команда", title: "pnpm test", detail: "pnpm test" };
+  const letGo = claude.askTheMode(command);
+  await page.waitForTimeout(200);
+  letGo();
+  claude.tool("Команда", "pnpm test");
+  await expect(lane).toContainText("Команда pnpm test");
+  expect(await page.evaluate(() => (window as unknown as { asked: boolean }).asked)).toBe(false);
+  await expect(page.getByRole("button", { name: /ждёт ответа/ })).toHaveCount(0);
+  await expect(page).toHaveTitle(/^\(1\) /);
+});
+
 test("a refusal goes with an explanation", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/order`);
   await page.getByRole("button", { name: "Добавить пояснение" }).click();

@@ -1,9 +1,17 @@
 import { Dialog } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useRoute } from "wouter";
+import type { Chat } from "@/api/types";
+import { useFocusReturn } from "@/components/ui/dialog";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
+import { chatAddress } from "@/lib/windows";
 import { Rail, Sidebar } from "@/shell/sidebar";
 import { TabBar } from "@/shell/tab-bar";
+import { showNotice } from "@/state/notice";
+import { useShortcut } from "@/state/shortcuts";
+import { collapsed, toggleSidebar } from "@/state/sidebar";
+import { useStore } from "@/state/store";
+import { neighbour, nextNeeding } from "@/state/walk";
 import { text } from "@/text";
 
 /** The frame around every page. On a phone a chat takes the whole screen, and the tabs stay with the lists. */
@@ -11,7 +19,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const wide = useMedia(WIDE);
   const roomy = useMedia(ROOMY);
   const [path] = useLocation();
-  const [collapsed, setCollapsed] = useState(false);
+  const folded = useStore(collapsed, (value) => value);
   const inside = path.startsWith("/chat/") || path === "/new";
 
   // The chat alone: no sidebar, no tabs, no way to other places.
@@ -25,13 +33,10 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="fixed inset-x-0 top-app-top isolate flex h-app">
+      <Keyboard roomy={roomy} />
       {wide ? (
         <div className="shrink-0 border-e bg-sidebar ps-safe-left">
-          {roomy && !collapsed ? (
-            <Sidebar onCollapse={() => setCollapsed(true)} />
-          ) : (
-            <FoldedSidebar onExpand={roomy ? () => setCollapsed(false) : undefined} />
-          )}
+          {roomy && !folded ? <Sidebar onCollapse={toggleSidebar} /> : <FoldedSidebar onExpand={roomy ? toggleSidebar : undefined} />}
         </div>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col">
@@ -42,11 +47,31 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+/** The keys that lead from one chat to another, and the one that makes room for a chat. */
+function Keyboard({ roomy }: { roomy: boolean }) {
+  const [, navigate] = useLocation();
+  const [, open] = useRoute("/chat/:id");
+  const go = (chat: Chat | undefined) => {
+    if (chat) navigate(chatAddress(chat.id));
+    else showNotice(text.keys.nobodyWaits);
+  };
+  const walk = (by: 1 | -1) => () => {
+    const chat = neighbour(open?.id, by);
+    if (chat) go(chat);
+  };
+  useShortcut("needs-me", () => go(nextNeeding(open?.id)));
+  useShortcut("next-chat", walk(1));
+  useShortcut("previous-chat", walk(-1));
+  useShortcut("sidebar", roomy ? toggleSidebar : undefined);
+  return null;
+}
+
 /** Where the whole sidebar would leave too little for the chat, it slides over it for a moment. */
 function FoldedSidebar({ onExpand }: { onExpand?: () => void }) {
   const [open, setOpen] = useState(false);
   const [path] = useLocation();
   useEffect(() => setOpen(false), [path]);
+  useShortcut("sidebar", onExpand ? undefined : () => setOpen((now) => !now));
 
   return (
     <>
@@ -54,16 +79,25 @@ function FoldedSidebar({ onExpand }: { onExpand?: () => void }) {
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-x-0 top-app-top flex h-app bg-veil data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in">
-            <Dialog.Content
-              aria-describedby={undefined}
-              className="h-full border-e shadow-soft outline-none data-[state=closed]:animate-drawer-out data-[state=open]:animate-drawer-in"
-            >
-              <Dialog.Title className="sr-only">{text.nav.label}</Dialog.Title>
-              <Sidebar onCollapse={() => setOpen(false)} />
-            </Dialog.Content>
+            <Drawer onClose={() => setOpen(false)} />
           </Dialog.Overlay>
         </Dialog.Portal>
       </Dialog.Root>
     </>
+  );
+}
+
+function Drawer({ onClose }: { onClose(): void }) {
+  const returnFocus = useFocusReturn();
+  return (
+    <Dialog.Content
+      data-drawer
+      aria-describedby={undefined}
+      onCloseAutoFocus={returnFocus}
+      className="h-full border-e shadow-soft outline-none data-[state=closed]:animate-drawer-out data-[state=open]:animate-drawer-in"
+    >
+      <Dialog.Title className="sr-only">{text.nav.label}</Dialog.Title>
+      <Sidebar onCollapse={onClose} />
+    </Dialog.Content>
   );
 }

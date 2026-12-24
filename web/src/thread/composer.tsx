@@ -1,5 +1,5 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { useSearchParams } from "wouter";
 import { stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -8,13 +8,16 @@ import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
+import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
-import { keepDraft, readDraft } from "@/state/drafts";
+import { keepDraft, readDraft, whenTaken } from "@/state/drafts";
 import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
 import { showNotice } from "@/state/notice";
 import { sendMessage } from "@/state/send";
+import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { Dock } from "@/thread/dock";
 import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
@@ -29,10 +32,14 @@ export function Composer() {
   const [leftOut, setLeftOut] = useState<string[]>([]);
   const at = useSearchParams()[0].get("at");
   const modeOf = useModeOf();
+  const backTab = useKeysOf()("mode") === BACK_TAB;
   const hint = useId();
 
   const to = members.filter(({ id }) => !leftOut.includes(id)).map(({ id }) => id);
   const ready = to.length > 0 && words.trim() !== "";
+
+  // The chat has been taken out into a window, and the words went along.
+  useEffect(() => whenTaken((chatId) => chatId === chat.id && setWords("")), [chat.id]);
 
   const write = (next: string) => {
     setWords(next);
@@ -49,6 +56,13 @@ export function Composer() {
   const toggle = (id: string) =>
     setLeftOut(leftOut.includes(id) ? leftOut.filter((other) => other !== id) : [...leftOut, id]);
 
+  // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
+  const subjects = to.length > 0 ? members.filter(({ id }) => to.includes(id)) : members;
+  const mode = commonMode(subjects.map(modeOf));
+  const goRound = to.length > 0 ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined;
+  useShortcut("mode", goRound);
+  useShortcut("stop", atWork(chat).length > 0 ? () => stopAll(chat) : undefined);
+
   if (members.length === 0) {
     return (
       <Dock>
@@ -63,9 +77,6 @@ export function Composer() {
   }
 
   const several = members.length > 1;
-  // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
-  const subjects = to.length > 0 ? members.filter(({ id }) => to.includes(id)) : members;
-  const mode = commonMode(subjects.map(modeOf));
   const later = subjects.filter((member) => member.later).map((member) => name(member.id));
   const [only] = members;
 
@@ -77,18 +88,18 @@ export function Composer() {
       ) : null}
       <form
         onSubmit={send}
-        className="@container rounded-2xl border border-input bg-card transition-colors duration-150 focus-within:border-ring"
+        className="@container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
       >
         <MessageBox
           name="message"
           aria-label={text.composer.label}
-          aria-describedby={hint}
+          aria-describedby={backTab ? hint : undefined}
           placeholder={placeholderFor(to.map(name), members.length)}
           value={words}
           onChange={write}
           onSubmit={send}
           waits={at !== null}
-          onShiftTab={to.length > 0 ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined}
+          onShiftTab={backTab ? goRound : undefined}
           enterKeyHint="enter"
           autoComplete="off"
           className="px-3.5 pt-3 pb-2 md:px-4"

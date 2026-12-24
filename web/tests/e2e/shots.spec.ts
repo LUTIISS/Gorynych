@@ -1,6 +1,6 @@
 import { type Page, type TestInfo, test as base } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
-import { bigDiff, manyProjects, world } from "../mock/world.ts";
+import { bigDiff, busy, manyProjects, world } from "../mock/world.ts";
 import { expect, test } from "./setup.ts";
 
 // Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at.
@@ -11,6 +11,8 @@ interface Scene {
   /** Brings the page into the state worth a picture. */
   act?(page: Page, core: MockCore): Promise<void>;
   only?: "phone" | "desktop";
+  /** What the Mac has before the page is opened. */
+  before?(core: MockCore): void;
   /** For a window that is not as large as the screen. */
   size?: { width: number; height: number };
 }
@@ -32,6 +34,62 @@ const partOfCodex = `Согласен с Claude про измерение, но 
 Этого хватает, чтобы`;
 
 const scenes: Scene[] = [
+  { name: "busy", path: "/chat/safari", before: busy },
+  { name: "busy-chats", path: "/chats", before: busy },
+  ...["plum", "sand", "night"].map(
+    (palette): Scene => ({
+      name: `busy-${palette}`,
+      path: "/chat/order",
+      before(core) {
+        busy(core);
+        core.state.settings = { ...core.state.settings, palette };
+      },
+    }),
+  ),
+  {
+    name: "app",
+    path: "/chat/safari",
+    only: "desktop",
+    before(core) {
+      busy(core);
+      core.app = { atLogin: false, notices: true };
+    },
+  },
+  {
+    name: "app-window",
+    path: "/w/order",
+    only: "desktop",
+    size: { width: 560, height: 780 },
+    before(core) {
+      core.app = { atLogin: false };
+    },
+  },
+  {
+    name: "project-actions",
+    path: "/chat/safari",
+    only: "desktop",
+    before: busy,
+    act: async (page) => {
+      await page.getByRole("button", { name: "Действия с проектом fugue" }).click();
+      await expect(page.getByRole("menu")).toBeVisible();
+    },
+  },
+  { name: "settings-page", path: "/settings" },
+  {
+    name: "settings-keys",
+    path: "/settings#keys",
+    only: "desktop",
+    before(core) {
+      core.app = { atLogin: true, notices: false };
+    },
+  },
+  {
+    name: "search-actions",
+    path: "/chat/video?open=search&for=чат",
+    act: async (page) => {
+      await expect(page.getByRole("group", { name: "Действия" })).toBeVisible();
+    },
+  },
   { name: "chats", path: "/chats" },
   { name: "chats-filtered", path: "/chats?state=free&account=antigravity%2Fown" },
   {
@@ -251,6 +309,7 @@ for (const scheme of ["dark", "light"] as const) {
           only(info);
           await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
           await page.setViewportSize(scene.size ?? { width, height });
+          scene.before?.(core);
           await page.goto(core.url + scene.path);
           await expect(page.getByRole("status", { name: "Загружаю" })).toHaveCount(0);
           await scene.act?.(page, core);

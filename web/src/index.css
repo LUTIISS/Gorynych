@@ -3,66 +3,176 @@
 @import "@fontsource-variable/geist/wght-italic.css";
 @import "@fontsource-variable/geist-mono/index.css";
 
-/* ------------------------------------------------------------------ values */
+/* ------------------------------------------------------------------ palettes */
 
+/*
+ * One line for a token, `light-dark()` has both themes in it, and `color-scheme` decides. The service writes
+ * `data-theme` and `data-palette` into <html>, src/state/look.ts keeps them in step with the settings.
+ *
+ * The interface has no colour of its own: a colour means a program, a warning, a mistake or a success. A palette changes
+ * the grounds, the letters and the main button, and leaves the meaning alone. It has to name every token of the first
+ * block, because the pictures of palettes in the settings lie inside a page that has another one.
+ * src/palettes.test.ts reads this file and checks that everything can be read in all of them.
+ */
 :root {
   color-scheme: light dark;
+}
 
-  /* Grounds, from the lowest to the highest */
-  --sidebar: #ebe9e5;
-  --background: #f5f4f1;
-  --card: #fdfcfb;
-  --raised: #e9e6e1;
-  --sunken: #efedea;
-  /* The chosen one among others in the sidebar: lifted towards the light in both themes */
-  --selected: #fdfcfb;
-  --hover: #1f1c1a0d;
-  --veil: #1f1c1a59;
+:root[data-theme="light"] {
+  color-scheme: light;
+}
 
-  --border: #dfdbd5;
-  --input: #b9b2a9;
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
 
-  --foreground: #1f1c1a;
-  --soft-foreground: #4a4540;
-  --muted-foreground: #69625b;
+:root,
+[data-palette="graphite"] {
+  /* Grounds. The first is also the ground of the window on the Mac: apps/mac/src/sheet.rs */
+  --background: light-dark(#fbfbfc, #17171a);
+  --sidebar: light-dark(#f1f1f3, #101013);
+  --card: light-dark(#ffffff, #1d1d21);
+  --raised: light-dark(#ececef, #27272c);
+  --sunken: light-dark(#f4f4f6, #121215);
+  /* The chosen one among others: lifted towards the light in both themes */
+  --selected: light-dark(#ffffff, #27272c);
 
-  --primary: #7b48a8;
-  --primary-hover: #6c3d96;
-  --primary-foreground: #ffffff;
-  --primary-text: #6f3f9b;
-  --primary-tint: #eadff3;
-  --ring: #8f5cbd;
+  --border: light-dark(#e2e2e6, #2b2b31);
+  --input: light-dark(#c2c2c9, #4a4a53);
+  --track: light-dark(#e0e0e5, #2f2f36);
+  --bar: light-dark(#85858f, #8e8e99);
 
-  /* Meaning */
-  --danger: #a83023;
-  --danger-tint: #f8e0dc;
-  --warning: #7a4f00;
-  --warning-tint: #f5e8c9;
-  --success: #23663a;
-  --success-tint: #dcefe1;
-  --info: #285392;
-  --info-tint: #dfe9f7;
+  --foreground: light-dark(#17171a, #f3f3f5);
+  --soft-foreground: light-dark(#3d3d45, #cacad1);
+  --muted-foreground: light-dark(#666670, #9c9ca6);
 
-  /* Limits */
-  --track: #dcd8d2;
-  --bar: #8f5cbd;
-  --bar-warning: #c58612;
-  --bar-danger: #d44b39;
+  --primary: light-dark(#1c1c20, #f1f1f4);
+  --primary-hover: light-dark(#34343b, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #17171a);
+  /* The main colour as letters, and as a quiet ground */
+  --primary-text: light-dark(#17171a, #f3f3f5);
+  --primary-tint: light-dark(#e6e6eb, #303037);
+  --ring: light-dark(#5f5f6b, #a6a6b2);
+}
 
-  /* One hue per provider, always next to its shape and its name */
-  --claude: #7c3aed;
-  --codex: #0a7d72;
-  --antigravity: #0b6fbd;
+/* The first one there was */
+[data-palette="plum"] {
+  --background: light-dark(#f5f4f1, #1c1a19);
+  --sidebar: light-dark(#ebe9e5, #13110f);
+  --card: light-dark(#fdfcfb, #211f1d);
+  --raised: light-dark(#e9e6e1, #2a2725);
+  --sunken: light-dark(#efedea, #161412);
+  --selected: light-dark(#fdfcfb, #2a2725);
 
-  --lift: 0 1px 2px #1f1c1a0f, 0 12px 32px #1f1c1a24;
+  --border: light-dark(#dfdbd5, #2f2b29);
+  --input: light-dark(#b9b2a9, #4d4742);
+  --track: light-dark(#dcd8d2, #2e2b28);
+  --bar: light-dark(#8f5cbd, #9c6ac6);
 
-  /* Sizes that change with the way the page is used */
+  --foreground: light-dark(#1f1c1a, #f4f2ef);
+  --soft-foreground: light-dark(#4a4540, #cbc7c1);
+  --muted-foreground: light-dark(#69625b, #a09a93);
+
+  --primary: light-dark(#7b48a8, #8b5db3);
+  --primary-hover: light-dark(#6c3d96, #8f62b7);
+  --primary-foreground: light-dark(#ffffff, #ffffff);
+  --primary-text: light-dark(#6f3f9b, #c9a6e6);
+  --primary-tint: light-dark(#eadff3, #33293c);
+  --ring: light-dark(#8f5cbd, #b98fdc);
+}
+
+/* Warm paper and ink */
+[data-palette="sand"] {
+  --background: light-dark(#f7f3ea, #1b1813);
+  --sidebar: light-dark(#efe9dc, #13110d);
+  --card: light-dark(#fdfaf3, #221e18);
+  --raised: light-dark(#eae2d3, #2d2820);
+  --sunken: light-dark(#f2ecdf, #15130f);
+  --selected: light-dark(#fdfaf3, #2d2820);
+
+  --border: light-dark(#e2d9c7, #322c23);
+  --input: light-dark(#c0b49c, #554c3d);
+  --track: light-dark(#ded4c1, #352f25);
+  --bar: light-dark(#8b7f67, #a09378);
+
+  --foreground: light-dark(#211c14, #f5efe2);
+  --soft-foreground: light-dark(#4b4335, #d0c8b7);
+  --muted-foreground: light-dark(#695f4d, #a59b88);
+
+  --primary: light-dark(#1d1912, #f3ecdc);
+  --primary-hover: light-dark(#373023, #ffffff);
+  --primary-foreground: light-dark(#fdfaf3, #1b1813);
+  --primary-text: light-dark(#211c14, #f5efe2);
+  --primary-tint: light-dark(#e6dcc8, #352f25);
+  --ring: light-dark(#6f6450, #b0a48d);
+}
+
+/* Deep blue at night, cool paper by day */
+[data-palette="night"] {
+  --background: light-dark(#f6f8fc, #0d1322);
+  --sidebar: light-dark(#e9edf5, #080d18);
+  --card: light-dark(#ffffff, #121a2c);
+  --raised: light-dark(#e2e8f2, #1c2740);
+  --sunken: light-dark(#eef2f8, #0a0f1c);
+  --selected: light-dark(#ffffff, #1c2740);
+
+  --border: light-dark(#d8dfeb, #222e49);
+  --input: light-dark(#aab6c9, #405274);
+  --track: light-dark(#d5ddea, #23304c);
+  --bar: light-dark(#6f80a0, #7f92b8);
+
+  --foreground: light-dark(#131a29, #eef2fb);
+  --soft-foreground: light-dark(#36415a, #c1cbe0);
+  --muted-foreground: light-dark(#57637d, #93a0bc);
+
+  --primary: light-dark(#1b2a4a, #e8eefb);
+  --primary-hover: light-dark(#2b3f6b, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #0d1322);
+  --primary-text: light-dark(#1b2a4a, #eef2fb);
+  --primary-tint: light-dark(#dbe4f3, #22304f);
+  --ring: light-dark(#5a7099, #8fa6d1);
+}
+
+/* ------------------------------------------------------------------ meaning */
+
+:root {
+  /* Letters, a quiet ground for them, and a mark: a dot, a bar, the edge of a card */
+  --danger: light-dark(#a92c20, #f59a8f);
+  --danger-tint: light-dark(#fbe4e1, #3b2223);
+  --danger-mark: light-dark(#cf3a2c, #ee6a5b);
+  /* Amber: something waits for the person, or soon will not be all right */
+  --warning: light-dark(#7a4e00, #ebc067);
+  --warning-tint: light-dark(#fbedcd, #372f1b);
+  --warning-mark: light-dark(#c26a00, #f0b23f);
+  --warning-mark-foreground: light-dark(#1d1400, #1d1400);
+  --success: light-dark(#1f6839, #9bd3aa);
+  --success-tint: light-dark(#dcf0e2, #1d3025);
+  /* Words that were looked for, as with a marker on paper */
+  --found: light-dark(#ffe08a, #5d4914);
+
+  /* The hues of the mark of the app, one for each program, always next to its shape and its name */
+  --claude: light-dark(#b04f27, #e58c63);
+  --codex: light-dark(#0a7663, #2fc6a6);
+  --antigravity: light-dark(#1f66c9, #4f9dff);
+
+  --veil: light-dark(#17171a59, #060608a6);
+  --lift: 0 1px 2px light-dark(#17171a0f, #00000052), 0 12px 36px light-dark(#17171a24, #00000073);
+}
+
+/* ------------------------------------------------------------------ sizes */
+
+:root {
+  /* Sizes that change with the way the page is used, and with the size of the text in the settings */
   --control: 2.25rem;
-  --type-body: 0.9375rem;
-  --type-body-line: 1.5rem;
-  --type-small: 0.8125rem;
-  --type-small-line: 1.125rem;
-  --type-label: 0.6875rem;
+  /* A line in the sidebar, where the number of lines counts */
+  --row: 2rem;
+  --header: 3.5rem;
+  --type: 1;
+  --type-body: calc(0.9375rem * var(--type));
+  --type-body-line: calc(1.5rem * var(--type));
+  --type-small: calc(0.8125rem * var(--type));
+  --type-small-line: calc(1.125rem * var(--type));
+  --type-label: calc(0.6875rem * var(--type));
 
   /* Kept by src/lib/viewport.ts: what is left of the screen above the keyboard */
   --app-height: 100dvh;
@@ -74,50 +184,26 @@
   --safe-left: env(safe-area-inset-left, 0px);
 }
 
-@media (prefers-color-scheme: dark) {
+:root[data-text="small"] {
+  --type: 0.93;
+}
+
+:root[data-text="large"] {
+  --type: 1.13;
+}
+
+/*
+ * In a window of the app the page reaches to its upper edge, and a strip there belongs to macOS: three buttons lie on it,
+ * and it moves the window. Colours go up to the edge, everything that can be pressed or read begins below.
+ */
+:root[data-app] {
+  --safe-top: 1.75rem;
+  --header: 3.25rem;
+}
+
+@media (width >= 48rem) {
   :root {
-    --sidebar: #13110f;
-    --background: #1c1a19;
-    --card: #211f1d;
-    --raised: #2a2725;
-    --sunken: #161412;
-    --selected: #2a2725;
-    --hover: #f4f2ef0d;
-    --veil: #0b0a09a6;
-
-    --border: #2f2b29;
-    --input: #4d4742;
-
-    --foreground: #f4f2ef;
-    --soft-foreground: #cbc7c1;
-    --muted-foreground: #a09a93;
-
-    --primary: #8b5db3;
-    --primary-hover: #9569bd;
-    --primary-foreground: #ffffff;
-    --primary-text: #c9a6e6;
-    --primary-tint: #33293c;
-    --ring: #b98fdc;
-
-    --danger: #f3998e;
-    --danger-tint: #3a2220;
-    --warning: #e5bb60;
-    --warning-tint: #382e17;
-    --success: #9fd0ab;
-    --success-tint: #1f2f24;
-    --info: #a9c4ef;
-    --info-tint: #1f2a3d;
-
-    --track: #2e2b28;
-    --bar: #9c6ac6;
-    --bar-warning: #dfa939;
-    --bar-danger: #ef7668;
-
-    --claude: #a37dff;
-    --codex: #1fc4b0;
-    --antigravity: #3fb0f7;
-
-    --lift: 0 1px 2px #00000052, 0 16px 40px #00000073;
+    --header: 4rem;
   }
 }
 
@@ -125,11 +211,12 @@
 @media (pointer: coarse), (width < 48rem) {
   :root {
     --control: 2.75rem;
-    --type-body: 1rem;
-    --type-body-line: 1.5625rem;
-    --type-small: 0.875rem;
-    --type-small-line: 1.1875rem;
-    --type-label: 0.75rem;
+    --row: 2.75rem;
+    --type-body: calc(1rem * var(--type));
+    --type-body-line: calc(1.5625rem * var(--type));
+    --type-small: calc(0.875rem * var(--type));
+    --type-small-line: calc(1.1875rem * var(--type));
+    --type-label: calc(0.75rem * var(--type));
   }
 }
 
@@ -167,7 +254,7 @@
   --text-display--line-height: 2.125rem;
   --text-display--letter-spacing: -0.022em;
   /* Never below 16 px: see the note on touch above */
-  --text-field: 1rem;
+  --text-field: max(1rem, calc(1rem * var(--type)));
   --text-field--line-height: 1.5rem;
 
   --spacing-sidebar: 17.5rem;
@@ -189,6 +276,7 @@
 
   --animate-turn: turn 2.6s linear infinite;
   --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-voice: voice 1.3s ease-in-out infinite;
   --animate-fade-in: fade-in 140ms var(--ease-out);
   --animate-fade-out: fade-out 110ms ease-in forwards;
   --animate-sheet-in: sheet-in 220ms var(--ease-out);
@@ -205,6 +293,12 @@
   @keyframes breathe {
     50% {
       opacity: 0.3;
+    }
+  }
+  /* From the bottom, like a level of sound */
+  @keyframes voice {
+    50% {
+      transform: scaleY(0.35);
     }
   }
   @keyframes fade-in {
@@ -259,7 +353,7 @@
   --color-raised: var(--raised);
   --color-sunken: var(--sunken);
   --color-selected: var(--selected);
-  --color-hover: var(--hover);
+  --color-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
   --color-veil: var(--veil);
 
   --color-border: var(--border);
@@ -278,17 +372,17 @@
 
   --color-danger: var(--danger);
   --color-danger-tint: var(--danger-tint);
+  --color-danger-mark: var(--danger-mark);
   --color-warning: var(--warning);
   --color-warning-tint: var(--warning-tint);
+  --color-warning-mark: var(--warning-mark);
+  --color-warning-mark-foreground: var(--warning-mark-foreground);
   --color-success: var(--success);
   --color-success-tint: var(--success-tint);
-  --color-info: var(--info);
-  --color-info-tint: var(--info-tint);
+  --color-found: var(--found);
 
   --color-track: var(--track);
   --color-bar: var(--bar);
-  --color-bar-warning: var(--bar-warning);
-  --color-bar-danger: var(--bar-danger);
 
   --color-claude: var(--claude);
   --color-codex: var(--codex);
@@ -296,7 +390,7 @@
 
   /* A QR code is read by a camera, not by a person: it stays dark on light in both themes */
   --color-qr-paper: #ffffff;
-  --color-qr-ink: #13110f;
+  --color-qr-ink: #101013;
 
   /* The mark of the app has the colours of its icon, in both themes */
   --color-mark-sheet: #242428;
@@ -307,6 +401,8 @@
   --shadow-soft: var(--lift);
 
   --spacing-control: var(--control);
+  --spacing-row: var(--row);
+  --spacing-header: var(--header);
   --spacing-safe-top: var(--safe-top);
   --spacing-safe-right: var(--safe-right);
   --spacing-safe-bottom: var(--safe-bottom);
@@ -314,6 +410,8 @@
   --spacing-app: var(--app-height);
   --spacing-composer: calc(var(--app-height) * 0.4);
   --spacing-app-top: var(--app-top);
+  /* Above a dialog in the middle of the screen */
+  --spacing-dialog-top: calc(var(--safe-top) + 1.5rem);
 
   --text-body: var(--type-body);
   --text-body--line-height: var(--type-body-line);
@@ -387,11 +485,11 @@
 
   /* Words that have been searched for, for a moment (src/thread/find-words.ts) */
   ::highlight(found) {
-    background-color: color-mix(in oklab, var(--primary) 42%, transparent);
+    background-color: var(--found);
   }
 
   ::selection {
-    background: color-mix(in oklab, var(--primary) 34%, transparent);
+    background: color-mix(in oklab, var(--ring) 38%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -446,6 +544,15 @@
 /* More rows below the edge: the last visible ones fade out */
 @utility fade-below {
   mask-image: linear-gradient(to bottom, black calc(100% - 2rem), transparent);
+}
+
+/* The same for a panel, whose own edge must not fade: a shade says that there is more, and at the end it is covered */
+@utility shade-below {
+  background:
+    linear-gradient(to top, var(--card) 50%, transparent) bottom / 100% 3rem no-repeat local,
+    linear-gradient(to top, color-mix(in oklab, var(--veil) 45%, transparent), transparent) bottom / 100% 1.25rem
+      no-repeat scroll,
+    var(--card);
 }
 
 /* The same for a row that scrolls sideways. The room at its end keeps the last one clear of the fade. */
@@ -525,8 +632,8 @@
       padding-inline-start: 0;
     }
 
+    /* The colour of the text: a link is told by its line */
     a {
-      color: var(--primary-text);
       text-decoration: underline;
       text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
       text-underline-offset: 0.18em;
