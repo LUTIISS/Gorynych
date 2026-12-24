@@ -1,7 +1,7 @@
 //! ChatGPT through Codex, the official program. `codex app-server` speaks JSON-RPC, one message per line.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -14,6 +14,8 @@ pub struct Codex {
     folder: PathBuf,
     open: Value,
     resuming: bool,
+    /// With a copy of the conversation, not with the one itself.
+    copies: bool,
     /// The conversation goes on with whatever the program is configured for.
     as_configured: bool,
     next: u64,
@@ -79,6 +81,7 @@ impl Codex {
             folder: launch.folder.clone(),
             open,
             resuming: launch.session.is_some(),
+            copies: launch.copies,
             as_configured: launch.mode == Mode::Program,
             next: 0,
             waiting: HashMap::new(),
@@ -149,7 +152,11 @@ impl Codex {
     }
 
     fn open(&mut self, io: &mut Io) {
-        let method = if self.resuming { "thread/resume" } else { "thread/start" };
+        let method = match (self.resuming, self.copies) {
+            (true, true) => "thread/fork",
+            (true, false) => "thread/resume",
+            _ => "thread/start",
+        };
         self.call(method, self.open.clone(), Request::Open, io);
     }
 
@@ -174,7 +181,7 @@ impl Codex {
     fn item(&mut self, item: &Value, done: bool, io: &mut Io) {
         let id = item["id"].as_str().unwrap_or_default().to_owned();
         let failed = item["status"] == "failed" || item["status"] == "declined";
-        let (name, title, detail) = match item["type"].as_str() {
+        match item["type"].as_str() {
             Some("agentMessage") => {
                 if done {
                     let text = item["text"].as_str().unwrap_or_default();
@@ -190,42 +197,24 @@ impl Codex {
                 return;
             }
             Some("commandExecution") => {
-                let command = whole_command(item);
                 if done {
                     self.commands.remove(&id);
-                } else if let Some(command) = command {
+                } else if let Some(command) = whole_command(item) {
                     self.commands.insert(id.clone(), (command.to_owned(), item["cwd"].as_str().map(PathBuf::from)));
                 }
-                (
-                    "Команда",
-                    command.unwrap_or_default().to_owned(),
-                    item["aggregatedOutput"].as_str().map(str::to_owned),
-                )
             }
             Some("fileChange") => {
-                let changes = item["changes"].as_array().into_iter().flatten();
-                // A file that is moved has two places.
-                let places = changes.clone().flat_map(|change| [&change["path"], &change["kind"]["move_path"]]);
-                let whole: Vec<&str> = places.filter_map(Value::as_str).collect();
-                let paths =
-                    whole.iter().map(|path| tools::short_path(path, &self.folder)).collect::<Vec<_>>().join(", ");
-                let diffs = changes.filter_map(|change| change["diff"].as_str()).collect::<Vec<_>>().join("\n");
                 if done {
                     self.patches.remove(&id);
                 } else {
-                    let whole = whole.into_iter().map(str::to_owned).collect();
-                    self.patches.insert(id.clone(), (whole, format!("{paths}\n\n{diffs}")));
+                    let what = describe(item, &self.folder);
+                    let what = what.map(|(_, paths, diffs)| format!("{paths}\n\n{}", diffs.unwrap_or_default()));
+                    self.patches.insert(id.clone(), (places_of(item), what.unwrap_or_default()));
                 }
-                ("Правка", paths, Some(diffs))
             }
-            Some("mcpToolCall") => {
-                let of = |key: &str| item[key].as_str().unwrap_or_default();
-                let result = tools::result_text(&item["result"]["content"]);
-                ("Инструмент", format!("{}: {}", of("server"), of("tool")), Some(result))
-            }
-            Some("webSearch") => ("Поиск в сети", item["query"].as_str().unwrap_or_default().to_owned(), None),
-            _ => return,
-        };
+            _ => {}
+        }
+        let Some((name, title, detail)) = describe(item, &self.folder) else { return };
         if done {
             let failed = failed || item["exitCode"].as_i64().is_some_and(|code| code != 0);
             io.out.push(Out::ToolEnd { id, detail: detail.as_deref().and_then(tools::detail), failed });
@@ -427,6 +416,37 @@ impl Protocol for Codex {
     }
 }
 
+/// The files that a change is about. One that is moved has two places.
+fn places_of(item: &Value) -> Vec<String> {
+    let changes = item["changes"].as_array().into_iter().flatten();
+    let places = changes.flat_map(|change| [&change["path"], &change["kind"]["move_path"]]);
+    places.filter_map(Value::as_str).map(str::to_owned).collect()
+}
+
+/// What an action is called, what it is about, and what came of it.
+pub(crate) fn describe(item: &Value, folder: &Path) -> Option<(&'static str, String, Option<String>)> {
+    let of = |key: &str| item[key].as_str().unwrap_or_default().to_owned();
+    Some(match item["type"].as_str()? {
+        "commandExecution" => (
+            "Команда",
+            whole_command(item).unwrap_or_default().to_owned(),
+            item["aggregatedOutput"].as_str().map(str::to_owned),
+        ),
+        "fileChange" => {
+            let paths: Vec<String> = places_of(item).iter().map(|path| tools::short_path(path, folder)).collect();
+            let changes = item["changes"].as_array().into_iter().flatten();
+            let diffs: Vec<&str> = changes.filter_map(|change| change["diff"].as_str()).collect();
+            ("Правка", paths.join(", "), Some(diffs.join("\n")))
+        }
+        "mcpToolCall" => {
+            let result = tools::result_text(&item["result"]["content"]);
+            ("Инструмент", format!("{}: {}", of("server"), of("tool")), Some(result))
+        }
+        "webSearch" => ("Поиск в сети", of("query"), None),
+        _ => return None,
+    })
+}
+
 /// Only an action that Codex could not read is the whole of the command. The others are picked out for display: a part
 /// that writes, like `| tee file`, is not among them.
 fn whole_command(of: &Value) -> Option<&str> {
@@ -487,6 +507,7 @@ mod tests {
             session: session.map(str::to_owned),
             running: Default::default(),
             suggests: false,
+            copies: false,
             is_bare: false,
             more: Vec::new(),
         }

@@ -312,6 +312,7 @@ impl Core {
             mode: Mode::Ask,
             session: None,
             suggests: false,
+            copies: false,
             is_bare: true,
             running: self.running(),
         };

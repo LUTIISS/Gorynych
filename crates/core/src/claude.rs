@@ -188,6 +188,9 @@ impl Protocol for Claude {
             // Named by us, so the conversation can be found even if the program dies before its first word.
             None => add("--session-id", &Uuid::new_v4().to_string()),
         }
+        if launch.copies {
+            arguments.push("--fork-session".into());
+        }
         arguments
     }
 
@@ -445,6 +448,7 @@ mod tests {
             session: session.map(str::to_owned),
             running: Default::default(),
             suggests: false,
+            copies: false,
             is_bare: false,
             more: Vec::new(),
         }

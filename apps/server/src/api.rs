@@ -16,6 +16,7 @@ use fugue_core::model::{
 };
 use fugue_core::notes::NoteRow;
 use fugue_core::provider::Provider;
+use fugue_core::sessions::{OpenSession, Sessions};
 use fugue_core::skills::Skill;
 use fugue_core::tasks::Tasks;
 use fugue_core::trees::Tree;
@@ -100,6 +101,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/chats/{id}/members", post(add_member))
         .route("/members/{id}", patch(change_member).delete(remove_member))
         .route("/members/{id}/stop", post(stop))
+        .route("/members/{id}/terminal", get(for_terminal))
+        .route("/sessions", get(sessions))
+        .route("/sessions/open", post(open_session))
         .route("/asks/{id}", post(answer))
         .route("/projects", post(add_project))
         .route("/projects/{id}", delete(remove_project))
@@ -195,6 +199,24 @@ async fn erase_chat(State(server): Shared, Path(id): Path<String>) -> Answer<Val
 async fn empty_trash(State(server): Shared) -> Answer<Value> {
     server.core.empty_trash()?;
     Ok(done())
+}
+
+#[derive(Deserialize)]
+struct Of {
+    project: Option<String>,
+}
+
+async fn sessions(State(server): Shared, Query(at): Query<Of>) -> Answer<Sessions> {
+    Ok(Json(server.core.sessions(at.project.as_deref()).await?))
+}
+
+async fn open_session(State(server): Shared, Json(asked): Json<OpenSession>) -> Answer<Chat> {
+    Ok(Json(server.core.open_session(&asked).await?))
+}
+
+async fn for_terminal(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    let command = server.core.command_for_terminal(&id)?;
+    Ok(Json(command.map_or(json!({}), |command| json!({ "command": command }))))
 }
 
 #[derive(Deserialize)]

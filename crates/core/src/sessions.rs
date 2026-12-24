@@ -1,0 +1,680 @@
+//! Conversations that were begun without Fugue, in a terminal or in another app of the same programs. They are opened as a
+//! chat: everything that was said is in it, and the agent goes on with its whole memory. What the programs keep is only
+//! read, and one that is open in a terminal at this moment is left to the terminal: here a copy of it goes on.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+use anyhow::{Context as _, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::accounts::AccountRef;
+use crate::core::Core;
+use crate::model::{Body, Chat, Mode, NewMember, Project, Push, TurnStatus};
+use crate::program::Program;
+use crate::provider::Provider;
+use crate::store::Imported;
+use crate::transcript::{self, Head, Said};
+use crate::{antigravity, codex, risk, tools};
+
+/// Of each subscription.
+const MOST: usize = 100;
+/// Of a very long one the last part is kept. The agent remembers the rest by itself.
+const MOST_SAID: usize = 2000;
+const PATIENCE: Duration = Duration::from_secs(60);
+const WATCH_EVERY: Duration = Duration::from_secs(4);
+/// The program gets a copy of its conversation, and the first one stays as it is.
+pub(crate) const COPY_OF: &str = "copy-of:";
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    pub provider: Provider,
+    pub account_id: String,
+    pub id: String,
+    pub title: String,
+    pub folder: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    pub at: String,
+    /// It is open in a terminal at this moment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<Live>,
+    /// It has been opened here, and goes on in this chat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Live {
+    Idle,
+    Working,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Silent {
+    pub provider: Provider,
+    pub problem: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Sessions {
+    pub sessions: Vec<Session>,
+    /// Who could not be asked, and why.
+    pub problems: Vec<Silent>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenSession {
+    pub provider: Provider,
+    pub account_id: String,
+    pub id: String,
+    /// Who goes on. Nobody named: the subscription that it was begun with.
+    #[serde(default)]
+    pub members: Vec<NewMember>,
+}
+
+/// A conversation as it was read.
+struct Story {
+    title: String,
+    folder: String,
+    at: String,
+    said: Vec<Said>,
+}
+
+/// What was found in the files of Claude Code. They are large, and most of them never change again.
+pub(crate) type Heads = Mutex<HashMap<PathBuf, (SystemTime, Head)>>;
+/// What the others have answered. Each time they are started for it, and that takes seconds.
+pub(crate) type Listed = Mutex<HashMap<AccountRef, (Instant, Vec<Session>)>>;
+const FRESH: Duration = Duration::from_secs(20);
+
+fn rfc(seconds: i64) -> String {
+    jiff::Timestamp::from_second(seconds).map(|at| at.to_string()).unwrap_or_default()
+}
+
+/// Which conversations are open in a terminal: Claude Code keeps a note about every one of its running processes.
+fn live_of_claude(root: &Path) -> HashMap<String, Live> {
+    let notes = std::fs::read_dir(root.join("sessions")).into_iter().flatten().flatten().map(|entry| entry.path());
+    let notes = notes.filter(|path| path.extension().is_some_and(|end| end == "json"));
+    let read = |path: PathBuf| serde_json::from_slice::<Value>(&std::fs::read(path).ok()?).ok();
+    notes
+        .filter_map(read)
+        .filter(|note| note["kind"] == "interactive" && is_running(&note["pid"]))
+        .filter_map(|note| {
+            let live = if note["status"] == "idle" { Live::Idle } else { Live::Working };
+            Some((note["sessionId"].as_str()?.to_owned(), live))
+        })
+        .collect()
+}
+
+fn is_running(pid: &Value) -> bool {
+    let Some(pid) = pid.as_i64().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 0) else { return false };
+    // SAFETY: signal 0 only asks whether the process is there.
+    let answer = unsafe { libc::kill(pid, 0) };
+    answer == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Where Claude Code keeps the conversations that were begun in a folder.
+fn drawer_of_claude(root: &Path, folder: &str) -> PathBuf {
+    let name =
+        folder.chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '-' }).collect::<String>();
+    root.join("projects").join(name)
+}
+
+fn files_of_claude(root: &Path) -> Vec<(SystemTime, PathBuf)> {
+    let inside = |path: &Path| std::fs::read_dir(path).into_iter().flatten().flatten().map(|entry| entry.path());
+    let files = inside(&root.join("projects")).filter(|path| path.is_dir()).flat_map(|drawer| inside(&drawer));
+    let files = files.filter(|path| path.extension().is_some_and(|end| end == "jsonl"));
+    let mut files: Vec<_> = files.filter_map(|path| Some((path.metadata().ok()?.modified().ok()?, path))).collect();
+    files.sort_by_key(|(changed, _)| std::cmp::Reverse(*changed));
+    files
+}
+
+fn of_claude(root: &Path, account: &str, heads: &Heads) -> Vec<Session> {
+    let live = live_of_claude(root);
+    let known = |path: &Path, changed: SystemTime| {
+        let kept = heads.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(path).cloned();
+        if let Some((when, head)) = kept.filter(|(when, _)| *when == changed) {
+            return Some((when, head));
+        }
+        let head = (changed, transcript::head(path).ok()?);
+        heads.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(path.to_owned(), head.clone());
+        Some(head)
+    };
+    let files = files_of_claude(root).into_iter();
+    let read = files.filter_map(|(changed, path)| {
+        let id = path.file_stem()?.to_str()?.to_owned();
+        let (_, head) = known(&path, changed)?;
+        // One that was opened and left without a word has nothing to go on with.
+        let is_ours_to_show = !head.is_script && !head.title.is_empty() && !head.folder.is_empty();
+        is_ours_to_show.then(|| Session {
+            provider: Provider::Claude,
+            account_id: account.to_owned(),
+            live: live.get(&id).copied(),
+            id,
+            title: head.title,
+            folder: head.folder,
+            project_id: None,
+            at: jiff::Timestamp::try_from(changed).map(|at| at.to_string()).unwrap_or_default(),
+            chat_id: None,
+        })
+    });
+    read.take(MOST).collect()
+}
+
+/// A program that is asked one thing after another, as `codex app-server` and `agy acp` want it.
+struct Dialogue {
+    program: Program,
+    asked: u64,
+}
+
+impl Dialogue {
+    async fn open(core: &Core, account: &AccountRef) -> Result<Self> {
+        let mut run = core.command(account)?;
+        match account.provider {
+            Provider::Codex => run.args(["app-server", "-c", "check_for_update_on_startup=false"]),
+            _ => run.arg("acp"),
+        };
+        run.current_dir(core.quiet_folder());
+        let mut talk = Self { program: Program::start(run)?, asked: 0 };
+        match account.provider {
+            Provider::Codex => {
+                talk.ask("initialize", codex::hello()).await?;
+                talk.program.send(&json!({ "jsonrpc": "2.0", "method": "initialized" }));
+            }
+            _ => drop(talk.ask("initialize", antigravity::hello()).await?),
+        }
+        Ok(talk)
+    }
+
+    /// The answer, and everything that was told on the way to it.
+    async fn ask(&mut self, method: &str, params: Value) -> Result<(Value, Vec<Value>)> {
+        self.asked += 1;
+        self.program.send(&json!({ "jsonrpc": "2.0", "id": self.asked, "method": method, "params": params }));
+        let mut told = Vec::new();
+        let answer = tokio::time::timeout(PATIENCE, async {
+            while let Some(line) = self.program.line().await {
+                let Ok(mut message) = serde_json::from_str::<Value>(&line) else { continue };
+                if message["method"].is_string() {
+                    told.push(message);
+                } else if message["id"] == self.asked {
+                    return Some(message.take());
+                }
+            }
+            None
+        });
+        let answer = answer.await.context("Программа не отвечает")?;
+        let Some(mut answer) = answer else { bail!("{}", self.program.last_words().await) };
+        if let Some(problem) = answer["error"]["message"].as_str() {
+            bail!("{problem}");
+        }
+        Ok((answer["result"].take(), told))
+    }
+
+    async fn close(self) {
+        self.program.close(Duration::from_secs(5)).await;
+    }
+}
+
+fn of_codex(listed: &Value, account: &str) -> Vec<Session> {
+    let text = |thread: &Value, key: &str| thread[key].as_str().unwrap_or_default().trim().to_owned();
+    let threads = listed["data"].as_array().into_iter().flatten();
+    let threads = threads.filter_map(|thread| {
+        let title =
+            Some(text(thread, "name")).filter(|name| !name.is_empty()).unwrap_or_else(|| text(thread, "preview"));
+        Some(Session {
+            provider: Provider::Codex,
+            account_id: account.to_owned(),
+            id: thread["id"].as_str()?.to_owned(),
+            title: tools::title(&title),
+            folder: text(thread, "cwd"),
+            project_id: None,
+            at: rfc(thread["updatedAt"].as_i64()?),
+            live: None,
+            chat_id: None,
+        })
+    });
+    threads.filter(|session| !session.title.is_empty()).collect()
+}
+
+fn of_antigravity(listed: &Value, account: &str) -> Vec<Session> {
+    let sessions = listed["sessions"].as_array().into_iter().flatten();
+    let sessions = sessions.filter_map(|session| {
+        let text = |key: &str| session[key].as_str().unwrap_or_default().trim().to_owned();
+        Some(Session {
+            provider: Provider::Antigravity,
+            account_id: account.to_owned(),
+            id: session["sessionId"].as_str()?.to_owned(),
+            title: tools::title(&text("title")),
+            folder: text("cwd"),
+            project_id: None,
+            at: text("updatedAt"),
+            live: None,
+            chat_id: None,
+        })
+    });
+    let mut sessions: Vec<Session> = sessions.filter(|session| !session.title.is_empty()).collect();
+    sessions.sort_by(|a, b| b.at.cmp(&a.at));
+    sessions.truncate(MOST);
+    sessions
+}
+
+/// The turns of `thread/read`.
+fn story_of_codex(thread: &Value) -> Vec<Said> {
+    let folder = Path::new(thread["cwd"].as_str().unwrap_or_default());
+    let mut said = Vec::new();
+    for turn in thread["turns"].as_array().into_iter().flatten() {
+        let begun = turn["startedAt"].as_i64().or(thread["createdAt"].as_i64()).unwrap_or_default();
+        let at = rfc(begun);
+        for item in turn["items"].as_array().into_iter().flatten() {
+            let body = match item["type"].as_str() {
+                Some("userMessage") => {
+                    let parts = item["content"].as_array().into_iter().flatten();
+                    let words = parts.filter_map(|part| match part["type"].as_str() {
+                        Some("text") => part["text"].as_str().map(str::to_owned),
+                        Some("image" | "localImage") => Some("[картинка]".into()),
+                        _ => None,
+                    });
+                    let text = words.collect::<Vec<_>>().join("\n").trim().to_owned();
+                    // What the program tells the model in the name of the person.
+                    if text.is_empty() || text.starts_with('<') {
+                        continue;
+                    }
+                    Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false }
+                }
+                Some("agentMessage") => match item["text"].as_str().filter(|text| !text.trim().is_empty()) {
+                    Some(text) => Body::Answer { text: text.to_owned() },
+                    None => continue,
+                },
+                _ => match codex::describe(item, folder) {
+                    Some((name, title, _)) => Body::Tool {
+                        id: item["id"].as_str().unwrap_or_default().to_owned(),
+                        name: name.to_owned(),
+                        title: tools::title(&title),
+                        detail: None,
+                        failed: item["status"] == "failed" || item["status"] == "declined",
+                    },
+                    None => continue,
+                },
+            };
+            said.push((at.clone(), body));
+        }
+        let status = match turn["status"].as_str() {
+            Some("interrupted") => TurnStatus::Stopped,
+            Some("failed") => TurnStatus::Failed,
+            _ => TurnStatus::Done,
+        };
+        said.push((turn["completedAt"].as_i64().map_or(at, rfc), Body::Turn { status, problem: None }));
+    }
+    said
+}
+
+/// What `session/load` tells again. It does not say when, so everything gets the time of the last word.
+fn story_of_antigravity(told: &[Value], folder: &Path, at: &str) -> Vec<Said> {
+    let mut said: Vec<Body> = Vec::new();
+    let mut message = String::new();
+    let end = |said: &mut Vec<Body>| {
+        if matches!(said.last(), Some(Body::Answer { .. } | Body::Tool { .. })) {
+            said.push(Body::Turn { status: TurnStatus::Done, problem: None });
+        }
+    };
+    for update in told.iter().map(|message| &message["params"]["update"]) {
+        let words = update["content"]["text"].as_str().unwrap_or_default();
+        match update["sessionUpdate"].as_str() {
+            Some("user_message_chunk") => match said.last_mut() {
+                Some(Body::User { text, .. }) => text.push_str(words),
+                _ => {
+                    end(&mut said);
+                    said.push(Body::User {
+                        text: words.to_owned(),
+                        to: Vec::new(),
+                        files: Vec::new(),
+                        repeated: false,
+                    });
+                }
+            },
+            Some("agent_message_chunk") if !words.is_empty() => {
+                let of = update["messageId"].as_str().unwrap_or_default();
+                match said.last_mut() {
+                    Some(Body::Answer { text }) if message == of => text.push_str(words),
+                    _ => said.push(Body::Answer { text: words.to_owned() }),
+                }
+                message = of.to_owned();
+            }
+            Some("tool_call") => {
+                let (name, title) = antigravity::describe(update, folder);
+                let id = update["toolCallId"].as_str().unwrap_or_default().to_owned();
+                said.push(Body::Tool { id, name, title, detail: None, failed: update["status"] == "failed" });
+            }
+            _ => {}
+        }
+    }
+    end(&mut said);
+    said.into_iter().map(|body| (at.to_owned(), body)).collect()
+}
+
+impl Core {
+    fn root_of_claude(&self, account: &AccountRef) -> PathBuf {
+        self.accounts().folder(account).unwrap_or_else(|| self.home().join(".claude"))
+    }
+
+    /// `project`: only those that were begun in its folder or in one of its working copies.
+    pub async fn sessions(self: &Arc<Self>, project: Option<&str>) -> Result<Sessions> {
+        let accounts = self.accounts().list().into_iter();
+        let asked = accounts.map(|account| {
+            let core = self.clone();
+            tokio::spawn(async move { (account.provider, core.sessions_of(&account).await) })
+        });
+        let (mut sessions, mut problems) = (Vec::new(), Vec::new());
+        for one in asked.collect::<Vec<_>>() {
+            match one.await? {
+                (_, Ok(found)) => sessions.extend(found),
+                (provider, Err(problem)) => problems.push(Silent { provider, problem: format!("{problem:#}") }),
+            }
+        }
+        let sessions = self.with_places(sessions)?;
+        let is_wanted = |session: &Session| project.is_none_or(|wanted| session.project_id.as_deref() == Some(wanted));
+        let mut sessions: Vec<Session> = sessions.into_iter().filter(is_wanted).collect();
+        sessions.sort_by(|a, b| b.at.cmp(&a.at));
+        Ok(Sessions { sessions, problems })
+    }
+
+    async fn sessions_of(self: &Arc<Self>, account: &AccountRef) -> Result<Vec<Session>> {
+        let id = account.id();
+        if account.provider == Provider::Claude {
+            let (core, root) = (self.clone(), self.root_of_claude(account));
+            return Ok(tokio::task::spawn_blocking(move || of_claude(&root, &id, core.heads())).await?);
+        }
+        // Whoever is not there has nothing to tell, and that is no problem.
+        if crate::program::find(account.provider.program()).is_none() {
+            return Ok(Vec::new());
+        }
+        let kept =
+            self.listed().get(account).filter(|(when, _)| when.elapsed() < FRESH).map(|(_, found)| found.clone());
+        if let Some(found) = kept {
+            return Ok(found);
+        }
+        let _at_work = self.at_work();
+        let mut talk = Dialogue::open(self, account).await?;
+        let listed = match account.provider {
+            Provider::Codex => {
+                let wanted = json!({ "limit": MOST, "sortKey": "updated_at" });
+                talk.ask("thread/list", wanted).await.map(|(listed, _)| of_codex(&listed, &id))
+            }
+            _ => talk.ask("session/list", json!({})).await.map(|(listed, _)| of_antigravity(&listed, &id)),
+        };
+        talk.close().await;
+        let listed = listed?;
+        self.listed().insert(account.clone(), (Instant::now(), listed.clone()));
+        Ok(listed)
+    }
+
+    /// Where each of them belongs, and which are here already. What Fugue has begun by itself is left out.
+    fn with_places(&self, sessions: Vec<Session>) -> Result<Vec<Session>> {
+        let inner = self.lock();
+        let projects = inner.store.projects()?;
+        let ours = inner.store.sessions()?;
+        let mut left = Vec::new();
+        for mut session in sessions {
+            let origin = origin(session.provider, &session.id);
+            let opened = inner.store.own(&origin)?.and_then(|chat| String::from_utf8(chat).ok());
+            // A chat that was erased or thrown away does not keep its conversation.
+            session.chat_id = match opened {
+                Some(chat) if inner.store.chat(&chat)?.is_some_and(|chat| chat.deleted.is_none()) => Some(chat),
+                Some(_) => None,
+                None if ours.contains(&session.id) => continue,
+                None => None,
+            };
+            session.project_id = project_of(&projects, Path::new(&session.folder)).map(|project| project.id.clone());
+            left.push(session);
+        }
+        Ok(left)
+    }
+
+    /// Those that are open in a terminal at this moment.
+    pub(crate) fn live_sessions(&self) -> Result<Vec<Session>> {
+        let claudes = self.accounts().list().into_iter().filter(|account| account.provider == Provider::Claude);
+        let mut found = Vec::new();
+        for account in claudes {
+            let root = self.root_of_claude(&account);
+            // Without a running process there is no need to look at the files.
+            if !live_of_claude(&root).is_empty() {
+                found
+                    .extend(of_claude(&root, &account.id(), self.heads()).into_iter().filter(|one| one.live.is_some()));
+            }
+        }
+        self.with_places(found)
+    }
+
+    /// Tells the pages when something begins or ends in a terminal, as long as one is open.
+    pub fn watch_terminals(self: &Arc<Self>) {
+        let core = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(WATCH_EVERY).await;
+                let Some(core) = core.upgrade() else { return };
+                if !core.somebody_looks() {
+                    continue;
+                }
+                let looked = core.clone();
+                let Ok(Ok(sessions)) = tokio::task::spawn_blocking(move || looked.live_sessions()).await else {
+                    continue;
+                };
+                core.tell_terminal(sessions);
+            }
+        });
+    }
+
+    async fn story(self: &Arc<Self>, account: &AccountRef, id: &str) -> Result<Story> {
+        if account.provider == Provider::Claude {
+            let root = self.root_of_claude(account);
+            let id = id.to_owned();
+            return tokio::task::spawn_blocking(move || story_of_claude(&root, &id)).await?;
+        }
+        let _at_work = self.at_work();
+        let mut talk = Dialogue::open(self, account).await?;
+        let story = match account.provider {
+            Provider::Codex => {
+                let asked = talk.ask("thread/read", json!({ "threadId": id, "includeTurns": true })).await;
+                asked.map(|(mut answer, _)| {
+                    let thread = answer["thread"].take();
+                    let known = of_codex(&json!({ "data": [thread] }), "").pop();
+                    let (title, folder, at) =
+                        known.map(|known| (known.title, known.folder, known.at)).unwrap_or_default();
+                    Story { title, folder, at, said: story_of_codex(&thread) }
+                })
+            }
+            _ => story_from_antigravity(&mut talk, id).await,
+        };
+        talk.close().await;
+        story
+    }
+
+    /// Opens it as a chat. One that is here already is not opened twice.
+    pub async fn open_session(self: &Arc<Self>, asked: &OpenSession) -> Result<Chat> {
+        let account = AccountRef::parse(&asked.account_id)?;
+        if account.provider != asked.provider || !self.accounts().exists(&account) {
+            bail!("Такой подписки больше нет");
+        }
+        let origin = origin(asked.provider, &asked.id);
+        let known = {
+            let inner = self.lock();
+            let known = inner.store.own(&origin)?.and_then(|chat| String::from_utf8(chat).ok());
+            let known = known.filter(|_| asked.members.is_empty());
+            match known
+                .map(|chat| inner.store.chat(&chat).map(|row| row.filter(|row| row.deleted.is_none()).map(|_| chat)))
+            {
+                Some(found) => found?,
+                None => None,
+            }
+        };
+        if let Some(chat) = known {
+            return self.lock().chat(&chat);
+        }
+        let story = self.story(&account, &asked.id).await?;
+        let folder = PathBuf::from(&story.folder);
+        if !folder.is_dir() {
+            bail!("Папки {} больше нет, а разговор живёт в ней", folder.display());
+        }
+        let is_live = account.provider == Provider::Claude
+            && live_of_claude(&self.root_of_claude(&account)).contains_key(&asked.id);
+        let project = {
+            let projects = self.lock().store.projects()?;
+            match project_of(&projects, &folder) {
+                Some(project) => project.clone(),
+                None => self.add_project(&story.folder)?,
+            }
+        };
+        let the_same = NewMember { account_id: account.id(), model: None, mode: Mode::Program, role: None };
+        let members = if asked.members.is_empty() { vec![the_same] } else { asked.members.clone() };
+        // Several who go on with the same memory would write into one conversation.
+        let mut is_taken = is_live;
+        let mut with_memory = Vec::new();
+        for member in &members {
+            let its = AccountRef::parse(&member.account_id)?;
+            let session = (its.provider == account.provider).then(|| {
+                let is_copy = std::mem::replace(&mut is_taken, true);
+                if is_copy { format!("{COPY_OF}{}", asked.id) } else { asked.id.clone() }
+            });
+            if session.is_some() && its != account {
+                self.hand_over(&account, &its, &asked.id, &story.folder)?;
+            }
+            with_memory.push(session);
+        }
+        self.import(story, &project, &account, &members, with_memory, &origin)
+    }
+
+    /// Another subscription of the same program goes on with it. Only Claude Code has several, each with files of its own.
+    fn hand_over(&self, from: &AccountRef, to: &AccountRef, id: &str, folder: &str) -> Result<()> {
+        if from.provider != Provider::Claude {
+            bail!("Этот разговор может продолжить только подписка, на которой он начат");
+        }
+        let file = file_of_claude(&self.root_of_claude(from), id)?;
+        let drawer = drawer_of_claude(&self.root_of_claude(to), folder);
+        std::fs::create_dir_all(&drawer)?;
+        let there = drawer.join(format!("{id}.jsonl"));
+        if !there.exists() {
+            std::fs::copy(file, there).context("Разговор не скопировался")?;
+        }
+        Ok(())
+    }
+
+    fn import(
+        self: &Arc<Self>,
+        story: Story,
+        project: &Project,
+        account: &AccountRef,
+        members: &[NewMember],
+        with_memory: Vec<Option<String>>,
+        origin: &str,
+    ) -> Result<Chat> {
+        let Story { title, folder, at, mut said } = story;
+        let id = Uuid::new_v4().to_string();
+        let left = said.len().saturating_sub(MOST_SAID);
+        if left > 0 {
+            said.drain(..left);
+            let text = format!(
+                "Начало разговора осталось за пределами этого чата, сам агент его помнит. Записей до этого места: {left}"
+            );
+            let first = said.first().map(|(at, _)| at.clone()).unwrap_or_default();
+            said.insert(0, (first, Body::Note { text }));
+        }
+        let inner = self.lock();
+        // The folder of the conversation, also inside of a project: only there the program finds it again.
+        let own_folder = (folder != project.path).then_some(folder.as_str());
+        inner.store.add_chat(&id, &project.id, &title, own_folder)?;
+        let mut ids = Vec::new();
+        for (member, session) in members.iter().zip(&with_memory) {
+            let member = inner.add_member(&id, member, 0)?;
+            if let Some(session) = session {
+                inner.store.set_session(&member, Some(session))?;
+            }
+            ids.push(member);
+        }
+        // Whoever has said all of this keeps the name, also when another one goes on.
+        let speaker = ids.iter().zip(&with_memory).find(|(_, session)| session.is_some()).map(|(id, _)| id.clone());
+        let speaker = match speaker {
+            Some(speaker) => speaker,
+            None => {
+                let gone = NewMember { account_id: account.id(), model: None, mode: Mode::Program, role: None };
+                let gone = inner.add_member(&id, &gone, 0)?;
+                inner.store.remove_member(&gone)?;
+                gone
+            }
+        };
+        let last = inner.store.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said })?;
+        for (member, session) in ids.iter().zip(&with_memory) {
+            // With its memory it knows everything. The others are told in words with the next message.
+            if session.is_some() {
+                inner.store.knows(member, last)?;
+            }
+        }
+        inner.store.look(&id, last)?;
+        inner.store.keep_own(origin, id.as_bytes())?;
+        let chat = inner.chat(&id)?;
+        self.send(Push::Chat { chat: chat.clone() });
+        Ok(chat)
+    }
+
+    /// How to go on with the conversation of a member in a terminal.
+    pub fn command_for_terminal(&self, member: &str) -> Result<Option<String>> {
+        let inner = self.lock();
+        let row = inner.store.member(member)?.context("Такого участника нет")?;
+        let folder = inner.store.folder_of(&row.chat)?.context("Такого проекта нет")?;
+        let Some(session) = row.session.filter(|session| !session.starts_with(COPY_OF)) else { return Ok(None) };
+        let quoted = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
+        let way = match row.account.provider {
+            Provider::Claude => format!("claude --resume {session}"),
+            Provider::Codex => format!("codex resume {session}"),
+            Provider::Antigravity => format!("agy --conversation {session}"),
+        };
+        let of_account = self.accounts().environment(&row.account);
+        let of_account = of_account.map(|(name, value)| format!("{name}={} ", quoted(&value.to_string_lossy())));
+        Ok(Some(format!("cd {} && {}{way}", quoted(&folder), of_account.unwrap_or_default())))
+    }
+}
+
+fn origin(provider: Provider, id: &str) -> String {
+    format!("session {} {id}", provider.key())
+}
+
+/// The nearest project around a folder, or the one that it is a working copy of.
+fn project_of<'a>(projects: &'a [Project], folder: &Path) -> Option<&'a Project> {
+    let around = projects.iter().filter(|project| folder.starts_with(&project.path));
+    around.max_by_key(|project| project.path.len()).or_else(|| {
+        let repository = risk::repository_of(folder)?;
+        projects.iter().find(|project| risk::repository_of(Path::new(&project.path)).as_ref() == Some(&repository))
+    })
+}
+
+fn file_of_claude(root: &Path, id: &str) -> Result<PathBuf> {
+    // The id comes from the page and becomes a part of a path.
+    Uuid::parse_str(id).ok().context("Такого разговора нет")?;
+    let name = format!("{id}.jsonl");
+    let drawers = std::fs::read_dir(root.join("projects")).into_iter().flatten().flatten();
+    let found = drawers.map(|drawer| drawer.path().join(&name)).find(|file| file.exists());
+    found.context("Такого разговора больше нет")
+}
+
+fn story_of_claude(root: &Path, id: &str) -> Result<Story> {
+    let file = file_of_claude(root, id)?;
+    let head = transcript::head(&file)?;
+    let said = transcript::read(&file, Path::new(&head.folder))?;
+    let at = said.last().map(|(at, _)| at.clone()).unwrap_or_default();
+    Ok(Story { title: head.title, folder: head.folder, at, said })
+}
+
+async fn story_from_antigravity(talk: &mut Dialogue, id: &str) -> Result<Story> {
+    let (listed, _) = talk.ask("session/list", json!({})).await?;
+    let known = of_antigravity(&listed, "").into_iter().find(|session| session.id == id);
+    let Session { title, folder, at, .. } = known.context("Такого разговора больше нет")?;
+    let (_, told) = talk.ask("session/load", json!({ "sessionId": id, "cwd": folder, "mcpServers": [] })).await?;
+    let said = story_of_antigravity(&told, Path::new(&folder), &at);
+    Ok(Story { title, folder, at, said })
+}

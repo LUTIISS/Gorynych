@@ -1,6 +1,7 @@
 //! What outlives the core: chats, their events, projects and connected devices, in one SQLite file. The programs keep
 //! their own side of every conversation; the events here are what the person sees.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
@@ -68,6 +69,16 @@ pub struct Presence {
 
 pub fn seconds() -> i64 {
     jiff::Timestamp::now().as_second()
+}
+
+/// A conversation from elsewhere, with the times it had there.
+pub struct Imported<'a> {
+    pub chat: &'a str,
+    /// Who has said everything that the person has not.
+    pub member: &'a str,
+    /// Its last word.
+    pub at: &'a str,
+    pub said: &'a [(String, Body)],
 }
 
 pub struct OpenAsk {
@@ -663,6 +674,49 @@ impl Store {
         self.db.execute("UPDATE chat SET updated = ? WHERE id = ?", [&at, chat])?;
         change.commit()?;
         Ok(ChatEvent { seq, chat_id: chat.into(), member_id: member.map(str::to_owned), at, body: body.clone() })
+    }
+
+    /// Gives the number of the last event.
+    pub fn import(&self, from: &Imported) -> Result<i64> {
+        let Imported { chat, member, at: last, said } = from;
+        let change = self.db.unchecked_transaction()?;
+        for (at, body) in *said {
+            let at = if at.is_empty() { last } else { at.as_str() };
+            let mut body = body.clone();
+            let is_of_the_person = matches!(body, Body::User { .. });
+            if let Body::User { to, .. } = &mut body {
+                *to = vec![(*member).to_owned()];
+            }
+            let value = serde_json::to_value(&body)?;
+            let kind = value["kind"].as_str().unwrap_or_default();
+            self.db.execute(
+                "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
+                params![chat, (!is_of_the_person).then_some(member), at, kind, value.to_string()],
+            )?;
+            if let Some(text) = words_of(&body) {
+                self.db.execute(INDEX, params![self.db.last_insert_rowid(), fold(text), chat])?;
+            }
+        }
+        let first = said.first().map(|(at, _)| at.as_str()).filter(|at| !at.is_empty()).unwrap_or(last);
+        if !last.is_empty() {
+            self.db.execute("UPDATE chat SET created = ?, updated = ? WHERE id = ?", [first, last, chat])?;
+        }
+        change.commit()?;
+        self.last_seq()
+    }
+
+    /// The conversation of this member knows everything up to here.
+    pub fn knows(&self, member: &str, seq: i64) -> Result<()> {
+        self.db.execute("UPDATE member SET seen = ?1, told = ?1 WHERE id = ?2", params![seq, member])?;
+        Ok(())
+    }
+
+    /// Every conversation that somebody here goes on with.
+    pub fn sessions(&self) -> Result<HashSet<String>> {
+        Ok(self
+            .all("SELECT session FROM member WHERE session IS NOT NULL", [], |row| row.get(0))?
+            .into_iter()
+            .collect())
     }
 
     pub fn last_seq(&self) -> Result<i64> {

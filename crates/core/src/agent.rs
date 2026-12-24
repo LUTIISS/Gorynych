@@ -41,6 +41,8 @@ pub struct Launch {
     pub mode: Mode,
     /// The conversation to go on with.
     pub session: Option<String>,
+    /// Only with a copy of it: somebody else is still talking there.
+    pub copies: bool,
     /// This version of the program can say what the person could say next.
     pub suggests: bool,
     /// For a single question: without tools, without the settings of the person, and nothing of it is kept.

@@ -1,0 +1,238 @@
+//! Conversations from a terminal: the files of Claude Code in a home of our own, and answers of Codex and Antigravity in
+//! the shapes that were recorded with codex 0.178.0 and agy 1.6.4 on 2026-12-24.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{Desk, member};
+use fugue_core::model::*;
+use fugue_core::provider::Provider;
+use fugue_core::sessions::{Live, OpenSession, Session};
+use serde_json::{Value, json};
+use tokio::test;
+
+const FIRST: &str = "11111111-1111-4111-8111-111111111111";
+
+/// Where the pretended programs keep what belongs to the account of this Mac.
+fn stand_in_home(program: &str) -> PathBuf {
+    let home = PathBuf::from(std::env::var_os("STAND_IN_HOME").unwrap()).join(program);
+    std::fs::create_dir_all(&home).unwrap();
+    home
+}
+
+impl Desk {
+    fn claude(&self) -> PathBuf {
+        self.data.join("home/.claude")
+    }
+
+    /// A conversation in a terminal, as Claude Code writes it down. The stand-in knows it too.
+    fn talk(&self, id: &str, folder: &Path, words: &[(&str, &str)], more: &[Value]) {
+        let mut lines = Vec::new();
+        let mut parent = Value::Null;
+        for (n, (who, text)) in words.iter().enumerate() {
+            let at = format!("2026-12-20T10:00:{n:02}Z");
+            let own = format!("{id}-{n}");
+            let content = if *who == "assistant" { json!([{"type":"text","text":text}]) } else { json!(text) };
+            lines.push(json!({"type":who,"uuid":own,"parentUuid":parent,"isSidechain":false,"timestamp":at,"cwd":folder,"entrypoint":"cli",
+                "sessionId":id,"message":{"role":who,"content":content}}));
+            parent = json!(own);
+        }
+        lines.extend(more.iter().cloned());
+        let drawer = self.claude().join("projects/-some-folder");
+        std::fs::create_dir_all(&drawer).unwrap();
+        let text = lines.iter().map(|line| line.to_string() + "\n").collect::<String>();
+        std::fs::write(drawer.join(format!("{id}.jsonl")), text).unwrap();
+        std::fs::write(stand_in_home("claude").join(format!("talk-{id}")), "x\nx\n").unwrap();
+    }
+
+    /// Without what other tests have laid down for the programs that they all share.
+    async fn listed(&self) -> Vec<Session> {
+        let around = self.folder.parent().unwrap();
+        let all = self.core.sessions(None).await.unwrap().sessions;
+        all.into_iter().filter(|session| Path::new(&session.folder).starts_with(around)).collect()
+    }
+
+    fn shown(&self, chat: &Chat) -> Vec<String> {
+        let (events, _) = self.core.events(&chat.id, None, 100).unwrap();
+        let shown = |event: ChatEvent| match event.body {
+            Body::User { text, .. } => format!("я: {text}"),
+            Body::Answer { text } => format!("он: {text}"),
+            Body::Tool { name, title, .. } => format!("{name}: {title}"),
+            Body::Turn { status, .. } => format!("{status:?}"),
+            other => format!("{other:?}"),
+        };
+        events.into_iter().map(shown).collect()
+    }
+}
+
+fn open(session: &Session, members: Vec<NewMember>) -> OpenSession {
+    let Session { provider, account_id, id, .. } = session.clone();
+    OpenSession { provider, account_id, id, members }
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_conversation_from_a_terminal_is_a_chat_and_goes_on_with_its_memory() {
+    let mut desk = Desk::new().await;
+    let folder = desk.folder.clone();
+    desk.talk(
+        FIRST,
+        &folder,
+        &[("user", "Почини вход"), ("assistant", "Готово")],
+        &[json!({"type":"ai-title","aiTitle":"Вход"})],
+    );
+    // A script, and one that was left without a word.
+    let script = "22222222-2222-4222-8222-222222222222";
+    desk.talk(script, &folder, &[("user", "сборка")], &[]);
+    let file = desk.claude().join(format!("projects/-some-folder/{script}.jsonl"));
+    std::fs::write(&file, std::fs::read_to_string(&file).unwrap().replace("\"cli\"", "\"sdk-cli\"")).unwrap();
+    desk.talk("33333333-3333-4333-8333-333333333333", &folder, &[], &[json!({"type":"mode","cwd":folder})]);
+
+    let listed = desk.listed().await;
+    let [session] = listed.as_slice() else { panic!("{listed:?}") };
+    assert_eq!((session.title.as_str(), session.project_id.as_deref()), ("Вход", Some(desk.project.as_str())));
+    assert_eq!((session.live, &session.chat_id), (None, &None));
+
+    let chat = desk.core.open_session(&open(session, vec![])).await.unwrap();
+    assert_eq!((chat.title.as_str(), chat.updated_at.as_str(), chat.unread), ("Вход", "2026-12-20T10:00:01Z", false));
+    assert_eq!(desk.shown(&chat), ["я: Почини вход", "он: Готово", "Done"]);
+    assert_eq!(desk.core.find("почини").unwrap().hits.len(), 1, "what was said there is found here");
+    // Opened again it is the same chat, and the list knows where it is.
+    assert_eq!(desk.core.open_session(&open(session, vec![])).await.unwrap().id, chat.id);
+    assert_eq!(desk.listed().await[0].chat_id.as_ref(), Some(&chat.id));
+
+    // The stand-in had two messages in this conversation before.
+    let id = chat.members[0].id.clone();
+    desk.say(&chat, "который раз");
+    desk.turns(&[&id]).await;
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "раз 3");
+    let back = desk.core.command_for_terminal(&id).unwrap().unwrap();
+    assert_eq!(back, format!("cd '{}' && claude --resume {FIRST}", folder.display()));
+
+    // Thrown away, it can be opened anew.
+    desk.core.change_chat(&chat.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
+    assert_eq!(desk.listed().await[0].chat_id, None);
+    assert_ne!(desk.core.open_session(&open(session, vec![])).await.unwrap().id, chat.id);
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_a_terminal_is_using_is_left_to_it_and_a_copy_goes_on_here() {
+    let mut desk = Desk::new().await;
+    let id = "44444444-4444-4444-8444-444444444444";
+    desk.talk(id, &desk.folder.clone(), &[("user", "Раз"), ("assistant", "Раз")], &[]);
+    let notes = desk.claude().join("sessions");
+    std::fs::create_dir_all(&notes).unwrap();
+    let note = |pid: u32, status: &str| {
+        json!({"pid":pid,"sessionId":id,"kind":"interactive","entrypoint":"cli","status":status}).to_string()
+    };
+    std::fs::write(notes.join("1.json"), note(std::process::id(), "busy")).unwrap();
+    assert_eq!(desk.listed().await[0].live, Some(Live::Working));
+    std::fs::write(notes.join("1.json"), note(std::process::id(), "idle")).unwrap();
+    let session = desk.listed().await.remove(0);
+    assert_eq!(session.live, Some(Live::Idle));
+
+    let chat = desk.core.open_session(&open(&session, vec![])).await.unwrap();
+    let mine = chat.members[0].id.clone();
+    assert_eq!(desk.core.command_for_terminal(&mine).unwrap(), None, "there is no copy yet");
+    desk.say(&chat, "среда");
+    desk.turns(&[&mine]).await;
+    let said = desk.said(&chat, &mine).pop().unwrap();
+    assert!(said.contains(&format!("--resume {id} --fork-session")), "{said}");
+    desk.say(&chat, "который раз");
+    desk.turns(&[&mine]).await;
+    assert_eq!(desk.said(&chat, &mine).pop().unwrap(), "раз 4", "the copy knows what the first one knew");
+    assert!(desk.core.command_for_terminal(&mine).unwrap().unwrap().contains("-copy"));
+    // The terminal was closed without saying so.
+    std::fs::write(notes.join("1.json"), note(999_999, "busy")).unwrap();
+    assert_eq!(desk.listed().await[0].live, None);
+}
+
+#[test(flavor = "multi_thread")]
+async fn any_subscription_goes_on_with_it_by_its_memory_or_in_words() {
+    let mut desk = Desk::new().await;
+    let id = "55555555-5555-4555-8555-555555555555";
+    // In a folder of its own, that is no project yet.
+    let folder = desk.folder.with_file_name("Другой");
+    std::fs::create_dir(&folder).unwrap();
+    desk.talk(id, &folder, &[("user", "Придумай имя"), ("assistant", "Фуга")], &[]);
+    let work = desk.core.create_account(Provider::Claude, "Работа").unwrap();
+    let session = desk.listed().await.remove(0);
+    assert_eq!(session.project_id, None);
+
+    let asked = open(&session, vec![member(&work.id), member("codex/own")]);
+    let chat = desk.core.open_session(&asked).await.unwrap();
+    let project =
+        desk.core.state().unwrap().projects.into_iter().find(|project| project.id == chat.project_id).unwrap();
+    assert_eq!(project.name, "Другой");
+    // The files of the other subscription are its own, and the conversation is there now.
+    let copy = desk.data.join("accounts/claude/Работа/projects");
+    let drawer = std::fs::read_dir(copy).unwrap().next().unwrap().unwrap().path();
+    assert!(drawer.join(format!("{id}.jsonl")).exists());
+    std::fs::write(desk.data.join(format!("accounts/claude/Работа/talk-{id}")), "x\n").unwrap();
+
+    let ids: Vec<String> = chat.members.iter().map(|member| member.id.clone()).collect();
+    desk.say(&chat, "что слышал");
+    desk.turns(&[&ids[0], &ids[1]]).await;
+    let [claude, codex] = [0, 1].map(|n| desk.said(&chat, &ids[n]).pop().unwrap());
+    assert!(!claude.contains("Фуга"), "it remembers that by itself: {claude}");
+    assert!(codex.contains("[The person, to Claude]\n> Придумай имя") && codex.contains("> Фуга"), "{codex}");
+    // The one who has said it keeps the name when nobody of the same program goes on.
+    let alone = desk.core.open_session(&open(&session, vec![member("codex/own")])).await.unwrap();
+    assert_eq!(alone.former.iter().map(|gone| gone.account_name.as_str()).collect::<Vec<_>>(), ["Основная"]);
+    assert_eq!(desk.shown(&alone), ["я: Придумай имя", "он: Фуга", "Done"]);
+}
+
+#[test(flavor = "multi_thread")]
+async fn codex_and_antigravity_tell_their_conversations_themselves() {
+    let mut desk = Desk::new().await;
+    let folder = desk.folder.to_str().unwrap().to_owned();
+    let codex = stand_in_home("codex");
+    let thread = json!({"id":"thread-old","sessionId":"thread-old","name":null,"preview":"Собери меню\nбыстро","cwd":folder,"createdAt":1_798_000_000,"updatedAt":1_798_000_300,
+        "source":"cli","status":{"type":"notLoaded"},"modelProvider":"openai","ephemeral":false,"cliVersion":"0.178.0","turns":[]});
+    std::fs::write(codex.join("thread-list.json"), json!({"data":[thread],"nextCursor":null}).to_string()).unwrap();
+    let mut whole = thread.clone();
+    whole["turns"] = json!([{"id":"t","status":"completed","startedAt":1_798_000_000,"completedAt":1_798_000_300,"items":[
+        {"type":"userMessage","id":"1","content":[{"type":"text","text":"<environment_context>x</environment_context>"}]},
+        {"type":"userMessage","id":"2","content":[{"type":"text","text":"Собери меню"},{"type":"localImage","path":"/a.png"}]},
+        {"type":"reasoning","id":"3","summary":[],"content":[]},
+        {"type":"commandExecution","id":"4","command":"/bin/zsh -lc 'pnpm test'","cwd":folder,"commandActions":[{"type":"unknown","command":"pnpm test"}],"status":"completed","exitCode":0},
+        {"type":"agentMessage","id":"5","text":"Собрал."}]}]);
+    std::fs::write(codex.join("thread-read.json"), json!({"thread":whole}).to_string()).unwrap();
+    std::fs::write(codex.join("talk-thread-old"), "x\n").unwrap();
+    let agy = stand_in_home("agy");
+    let listed = json!({"sessions":[{"sessionId":"session-old","cwd":folder,"title":"Цвет меню","updatedAt":"2026-12-24T10:29:19Z"},
+        {"sessionId":"session-empty","cwd":folder,"title":"","updatedAt":"2026-12-24T10:29:20Z"}]});
+    std::fs::write(agy.join("session-list.json"), listed.to_string()).unwrap();
+    let chunk = |kind: &str, id: &str, text: &str| json!({"sessionUpdate":kind,"messageId":id,"content":{"type":"text","text":text}});
+    let told = json!([
+        chunk("user_message_chunk", "", "Какого цвета "), chunk("user_message_chunk", "", "меню?"),
+        chunk("agent_thought_chunk", "step-1", "хм"),
+        {"sessionUpdate":"tool_call","toolCallId":"c","kind":"read","status":"completed","title":"File menu.css","locations":[{"path":format!("{folder}/menu.css")}]},
+        chunk("agent_message_chunk", "step-3", "Си"), chunk("agent_message_chunk", "step-3", "нее"),
+        chunk("user_message_chunk", "", "Спасибо"),
+    ]);
+    std::fs::write(agy.join("session-load.json"), told.to_string()).unwrap();
+    std::fs::write(agy.join("talk-session-old"), "x\nx\nx\n").unwrap();
+
+    let listed = desk.listed().await;
+    let names: Vec<(&str, Provider)> = listed.iter().map(|one| (one.title.as_str(), one.provider)).collect();
+    assert_eq!(names, [("Цвет меню", Provider::Antigravity), ("Собери меню быстро", Provider::Codex)]);
+    let [menu, codex] = [0, 1].map(|n| open(&listed[n], vec![]));
+    let menu = desk.core.open_session(&menu).await.unwrap();
+    assert_eq!(desk.shown(&menu), ["я: Какого цвета меню?", "Чтение: menu.css", "он: Синее", "Done", "я: Спасибо"]);
+    let codex = desk.core.open_session(&codex).await.unwrap();
+    assert_eq!(desk.shown(&codex), ["я: Собери меню\n[картинка]", "Команда: pnpm test", "он: Собрал.", "Done"]);
+    assert_eq!(codex.created_at, "2026-12-23T04:26:40Z");
+    for (chat, times) in [(menu, "раз 4"), (codex, "раз 2")] {
+        let id = chat.members[0].id.clone();
+        desk.say(&chat, "который раз");
+        desk.turns(&[&id]).await;
+        assert_eq!(desk.said(&chat, &id).pop().unwrap(), times);
+    }
+    // One that is not there any more, and a name that would lead somewhere else.
+    for id in ["66666666-6666-4666-8666-666666666666", "../../secret"] {
+        let asked =
+            OpenSession { provider: Provider::Claude, account_id: "claude/own".into(), id: id.into(), members: vec![] };
+        assert!(desk.core.open_session(&asked).await.unwrap_err().to_string().contains("Такого разговора"));
+    }
+}

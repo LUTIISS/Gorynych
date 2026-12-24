@@ -183,6 +183,7 @@ impl Service {
         let port = home.port;
         let core = Core::open(paths)?;
         core.watch_accounts();
+        core.watch_terminals();
         core.keep_tidy();
         core.follow_the_clock();
         let server = Server::new(core, port, None);

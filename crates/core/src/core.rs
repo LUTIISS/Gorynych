@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use tokio::sync::{broadcast, mpsc};
@@ -22,6 +22,7 @@ use crate::program;
 use crate::provider::Provider;
 use crate::roles;
 use crate::search;
+use crate::sessions::{self, COPY_OF};
 use crate::skills::{self, Called};
 pub use crate::store::Presence;
 use crate::store::{self, MemberRow, OpenAsk, PushTo, Store, now};
@@ -96,6 +97,8 @@ pub struct Core {
     hearing: tokio::sync::Mutex<()>,
     heard: Mutex<skills::Heard>,
     heard_tasks: Mutex<tasks::Heard>,
+    heads: sessions::Heads,
+    listed: sessions::Listed,
     shelf: Mutex<notes::Shelf>,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
@@ -114,6 +117,8 @@ pub(crate) struct Inner {
     live: HashMap<String, Now>,
     tasks: HashMap<String, mpsc::UnboundedSender<Order>>,
     awake: Awake,
+    /// Conversations that are open in a terminal, as the pages know it.
+    terminal: Vec<sessions::Session>,
     rev: AtomicU64,
 }
 
@@ -171,6 +176,7 @@ impl Core {
             live: HashMap::new(),
             tasks: HashMap::new(),
             awake: Awake::default(),
+            terminal: Vec::new(),
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),
         };
@@ -187,6 +193,8 @@ impl Core {
             hearing: tokio::sync::Mutex::new(()),
             heard: Mutex::default(),
             heard_tasks: Mutex::default(),
+            heads: Mutex::default(),
+            listed: Mutex::default(),
             shelf: Mutex::default(),
             making: Mutex::default(),
             home: paths.home.clone(),
@@ -232,6 +240,23 @@ impl Core {
 
     pub(crate) fn heard_tasks(&self) -> MutexGuard<'_, tasks::Heard> {
         self.heard_tasks.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn heads(&self) -> &sessions::Heads {
+        &self.heads
+    }
+
+    pub(crate) fn listed(&self) -> MutexGuard<'_, HashMap<AccountRef, (Instant, Vec<sessions::Session>)>> {
+        self.listed.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Only when something has changed.
+    pub(crate) fn tell_terminal(&self, sessions: Vec<sessions::Session>) {
+        let mut inner = self.lock();
+        if inner.terminal != sessions {
+            inner.terminal.clone_from(&sessions);
+            self.send(Push::Terminal { sessions });
+        }
     }
 
     pub(crate) fn shelf(&self) -> MutexGuard<'_, notes::Shelf> {
@@ -961,7 +986,9 @@ impl Core {
         let run = self.command(&member.account)?;
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
-        Ok(Launch { provider, run, folder, more, model, mode, session, suggests, is_bare: false, running })
+        let copied = session.as_ref().and_then(|session| session.strip_prefix(COPY_OF)).map(str::to_owned);
+        let (copies, session) = (copied.is_some(), copied.or(session));
+        Ok(Launch { provider, run, folder, more, model, mode, session, copies, suggests, is_bare: false, running })
     }
 
     /// The program of an account, ready to be given its arguments.
@@ -1251,6 +1278,7 @@ impl Inner {
             voice,
             roles: self.store.roles()?,
             repeats: self.store.repeats()?,
+            terminal: self.terminal.clone(),
         })
     }
 
@@ -1331,7 +1359,7 @@ impl Inner {
         })
     }
 
-    fn add_member(&self, chat: &str, new: &NewMember, seen: i64) -> Result<String> {
+    pub(crate) fn add_member(&self, chat: &str, new: &NewMember, seen: i64) -> Result<String> {
         self.store.chat(chat)?.context("Такого чата нет")?;
         let account = AccountRef::parse(&new.account_id)?;
         let id = Uuid::new_v4().to_string();

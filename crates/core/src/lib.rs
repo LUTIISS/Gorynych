@@ -25,12 +25,14 @@ pub mod repeats;
 pub mod risk;
 pub mod roles;
 mod search;
+pub mod sessions;
 mod shell;
 pub mod skills;
 mod store;
 mod talk;
 pub mod tasks;
 mod tools;
+mod transcript;
 pub mod trees;
 mod voice;
 

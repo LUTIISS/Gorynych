@@ -945,7 +945,7 @@ fn is_history(whole: &Path) -> bool {
 }
 
 /// The `.git` that a path belongs to. A working copy (`git worktree`) has only a file there, which leads to the real one.
-fn repository_of(whole: &Path) -> Option<PathBuf> {
+pub(crate) fn repository_of(whole: &Path) -> Option<PathBuf> {
     let mark = whole.ancestors().map(|folder| folder.join(".git")).find(|mark| mark.exists())?;
     if mark.is_dir() {
         return Some(mark);

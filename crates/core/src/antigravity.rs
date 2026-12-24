@@ -16,6 +16,8 @@ pub struct Antigravity {
     model: Option<String>,
     mode: Mode,
     old_session: Option<String>,
+    /// With a copy of the conversation, not with the one itself.
+    copies: bool,
     next: u64,
     waiting: HashMap<u64, Request>,
     session: Option<String>,
@@ -65,6 +67,7 @@ impl Antigravity {
             model: launch.model.clone(),
             mode: launch.mode,
             old_session: launch.session.clone(),
+            copies: launch.copies,
             next: 0,
             waiting: HashMap::new(),
             session: None,
@@ -126,7 +129,8 @@ impl Antigravity {
                     // Resuming does not repeat what was said, unlike loading.
                     Some(session) => {
                         params["sessionId"] = json!(session);
-                        self.call("session/resume", params, Request::Open, io);
+                        let method = if self.copies { "session/fork" } else { "session/resume" };
+                        self.call(method, params, Request::Open, io);
                     }
                     None => self.call("session/new", params, Request::Open, io),
                 }
@@ -208,19 +212,7 @@ impl Antigravity {
     }
 
     fn describe(&self, call: &Value) -> (String, String) {
-        let name = match call["kind"].as_str() {
-            Some("execute") => "Команда",
-            Some("read") => "Чтение",
-            Some("edit") => "Правка",
-            Some("delete") => "Удаление",
-            Some("move") => "Перенос",
-            Some("search") => "Поиск",
-            Some("fetch") => "Страница",
-            _ => "Инструмент",
-        };
-        let path = call["locations"][0]["path"].as_str().map(|path| tools::short_path(path, &self.folder));
-        let title = path.unwrap_or_else(|| call["title"].as_str().unwrap_or_default().to_owned());
-        (name.to_owned(), tools::title(&title))
+        describe(call, &self.folder)
     }
 
     fn asked(&mut self, message: &Value, io: &mut Io) {
@@ -238,6 +230,23 @@ impl Antigravity {
         self.asks.insert(id.clone(), (message["id"].clone(), message["params"]["options"].clone()));
         io.out.push(Out::Ask { id, tool, title, detail, questions: None, need: need(call) });
     }
+}
+
+/// What an action is called, and what it is about.
+pub(crate) fn describe(call: &Value, folder: &std::path::Path) -> (String, String) {
+    let name = match call["kind"].as_str() {
+        Some("execute") => "Команда",
+        Some("read") => "Чтение",
+        Some("edit") => "Правка",
+        Some("delete") => "Удаление",
+        Some("move") => "Перенос",
+        Some("search") => "Поиск",
+        Some("fetch") => "Страница",
+        _ => "Инструмент",
+    };
+    let path = call["locations"][0]["path"].as_str().map(|path| tools::short_path(path, folder));
+    let title = path.unwrap_or_else(|| call["title"].as_str().unwrap_or_default().to_owned());
+    (name.to_owned(), tools::title(&title))
 }
 
 fn need(call: &Value) -> Need {
@@ -344,6 +353,7 @@ mod tests {
             session: session.map(str::to_owned),
             running: Default::default(),
             suggests: false,
+            copies: false,
             is_bare: false,
             more: Vec::new(),
         }

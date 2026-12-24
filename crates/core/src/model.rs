@@ -401,6 +401,8 @@ pub struct State {
     pub voice: crate::voice::Voice,
     pub roles: Vec<Role>,
     pub repeats: Vec<Repeat>,
+    /// Conversations that are open in a terminal at this moment.
+    pub terminal: Vec<crate::sessions::Session>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -463,6 +465,10 @@ pub enum Push {
     Digest {
         project_id: String,
         digest: crate::digest::Digest,
+    },
+    /// All that are open in a terminal now.
+    Terminal {
+        sessions: Vec<crate::sessions::Session>,
     },
 }
 

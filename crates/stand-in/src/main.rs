@@ -19,7 +19,9 @@
 //! A file `refuse` in its folder makes it refuse to open a conversation, a file `slow` makes it think before it says who
 //! is signed in, and save something when it has. A file `refuse-mode` names the mode it refuses, an empty one means all.
 //!
-//! Conversations and logins are files in the folder of the account, as with the real programs.
+//! Conversations and logins are files in the folder of the account, as with the real programs. What Codex and Antigravity
+//! answer about old conversations lies there as well, under the name of the request: `thread-list.json`,
+//! `thread-read.json`, `session-list.json`, `session-load.json`.
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
@@ -255,6 +257,12 @@ fn from_base64(data: &Value) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(data.as_str()?).ok()
 }
 
+/// What a test has laid down as the answer to a request, or a usual one.
+fn laid_down(home: &Path, name: &str, or: Value) -> Value {
+    let said = std::fs::read(home.join(format!("{name}.json"))).ok();
+    said.map_or(or, |said| serde_json::from_slice(&said).unwrap())
+}
+
 fn say(wire: &mut dyn Wire, text: &str) {
     for word in text.split_inclusive(' ') {
         wire.piece(word);
@@ -451,7 +459,12 @@ impl Claude {
     fn start(home: PathBuf, words: &[&str]) -> Self {
         let after = |name: &str| words.iter().position(|word| *word == name).map(|place| words[place + 1].to_owned());
         let old = after("--resume");
-        let session = old.clone().or(after("--session-id")).unwrap_or_else(|| "quiet".into());
+        let mut session = old.clone().or(after("--session-id")).unwrap_or_else(|| "quiet".into());
+        if words.contains(&"--fork-session") {
+            let first = home.join(format!("talk-{session}"));
+            session.push_str("-copy");
+            let _ = std::fs::copy(first, home.join(format!("talk-{session}")));
+        }
         let claude = Self {
             heard: listen(),
             home,
@@ -463,7 +476,7 @@ impl Claude {
             suggests: after("--prompt-suggestions").as_deref() == Some("true"),
         };
         if old.is_some() && !claude.memory().exists() {
-            let said = format!("No conversation found with session ID: {}", claude.session);
+            let said = format!("No conversation found with session ID: {}", claude.session.trim_end_matches("-copy"));
             write(json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]}));
             std::process::exit(1);
         }
@@ -696,6 +709,17 @@ impl Codex {
                 self.take_rights(params);
                 reply(json!({"thread":{"id":self.thread}}));
             }
+            Some("thread/list") => reply(laid_down(&self.home, "thread-list", json!({"data":[]}))),
+            Some("thread/read") => reply(laid_down(&self.home, "thread-read", Value::Null)),
+            // Everything that the first one knows, under a new name.
+            Some("thread/fork") => {
+                self.thread = params["threadId"].as_str().unwrap().to_owned();
+                let first = self.memory();
+                self.thread.push_str("-copy");
+                std::fs::copy(first, self.memory()).unwrap();
+                self.take_rights(params);
+                reply(json!({"thread":{"id":self.thread}}));
+            }
             Some("thread/resume") => {
                 self.thread = params["threadId"].as_str().unwrap().to_owned();
                 if self.memory().exists() {
@@ -869,6 +893,13 @@ impl Acp {
                 self.session = format!("session-{}", std::process::id());
                 std::fs::write(self.memory(), "").unwrap();
                 reply(json!({"sessionId":self.session}));
+            }
+            Some("session/list") => reply(laid_down(&self.home, "session-list", json!({"sessions":[]}))),
+            Some("session/load") => {
+                for update in laid_down(&self.home, "session-load", json!([])).as_array().unwrap() {
+                    self.update(update.clone());
+                }
+                reply(json!({}));
             }
             Some("session/resume") => {
                 self.session = message["params"]["sessionId"].as_str().unwrap().to_owned();
