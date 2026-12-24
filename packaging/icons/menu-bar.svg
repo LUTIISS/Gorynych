@@ -1,4 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36">
-  <!-- 18 points for a sharp screen. macOS paints it itself, only the shape counts. -->
-  <path d="M6.5 6H32v5H6.5a2.5 2.5 0 0 1 0-5zM13.5 15H32v5H13.5a2.5 2.5 0 0 1 0-5zM20.5 24H32v5H20.5a2.5 2.5 0 0 1 0-5z" />
+  <!-- 18 points for a sharp screen, every edge on a pixel. macOS paints it itself, only the shape counts. -->
+  <path fill-rule="evenodd" d="M16 33V16Q16 12 12 12H12V11H14V10H10V11H8V13H3V15H8V16H4V17H11V16H11Q12 16 12 17V33ZM11 13V14H9V13Z" />
+  <path fill-rule="evenodd" d="M16 33V10Q16 6 20 6H24V5H22V4H26V5H28V7H33V9H28V10H32V11H25V10H21Q20 10 20 11V33ZM25 7V8H27V7Z" />
+  <path fill-rule="evenodd" d="M20 33V22Q20 18 24 18H24V17H22V16H26V17H28V19H33V21H28V22H32V23H25V22H25Q24 22 24 23V33ZM25 19V20H27V19Z" />
+  <!-- Over the two seams, for other sizes than this one. -->
+  <path d="M15 17H17V33H15ZM19 23H21V33H19Z" />
 </svg>

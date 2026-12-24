@@ -8,8 +8,8 @@ draw() { rsvg-convert -w "$2" -h "$2" "$1" -o "$3"; }
 
 mkdir "$work/icon.iconset"
 for size in 16 32 128 256 512; do
-    from=$([ $size -le 32 ] && echo app-small.svg || echo app.svg)
-    double=$([ $size -le 16 ] && echo app-small.svg || echo app.svg)
+    from=$([ $size -le 32 ] && echo mark-small.svg || echo mark.svg)
+    double=$([ $size -le 16 ] && echo mark-small.svg || echo mark.svg)
     draw "$from" $size "$work/icon.iconset/icon_${size}x${size}.png"
     draw "$double" $((size * 2)) "$work/icon.iconset/icon_${size}x${size}@2x.png"
 done

@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- mark-small.svg on a sheet without a margin. -->
   <clipPath id="sheet"><rect width="32" height="32" rx="7" /></clipPath>
-  <g clip-path="url(#sheet)">
+  <g clip-path="url(#sheet)" fill-rule="evenodd">
     <rect width="32" height="32" fill="#242428" />
-    <rect x="6" y="6" width="40" height="4" rx="2" fill="#e58c63" />
-    <rect x="12" y="14" width="40" height="4" rx="2" fill="#2fc6a6" />
-    <rect x="18" y="22" width="40" height="4" rx="2" fill="#4f9dff" />
+    <path fill="#e58c63" d="M14 32V13Q14 10 11 10H11V9H13V8H10V9H8V11H4V13H5V14H9Q10 14 10 15V32ZM10 11V12H9V11Z" />
+    <path fill="#2fc6a6" d="M14 32V9Q14 6 17 6H21V5H19V4H22V5H24V7H28V9H27V10H19Q18 10 18 11V32ZM22 7V8H23V7Z" />
+    <path fill="#4f9dff" d="M18 32V19Q18 16 21 16H21V15H19V14H22V15H24V17H28V19H27V20H23Q22 20 22 21V32ZM22 17V18H23V17Z" />
   </g>
 </svg>
