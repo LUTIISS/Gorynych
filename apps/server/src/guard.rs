@@ -154,7 +154,8 @@ pub async fn from_our_page(
     }
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
-    headers.insert(header::CONTENT_SECURITY_POLICY, RULES.clone());
+    // What is foreign brings stricter rules of its own (papers.rs).
+    headers.entry(header::CONTENT_SECURITY_POLICY).or_insert_with(|| RULES.clone());
     if door == Door::Outside {
         // There is no other way to it, and "Continue" under a warning of Safari then leads to nobody else.
         headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
@@ -165,10 +166,7 @@ pub async fn from_our_page(
         ("cross-origin-opener-policy", "same-origin"),
         ("cross-origin-resource-policy", "same-origin"),
     ] {
-        // What is foreign brings a stricter one of its own (papers.rs).
-        if name != "content-security-policy" || !headers.contains_key(name) {
-            headers.insert(name, HeaderValue::from_static(value));
-        }
+        headers.insert(name, HeaderValue::from_static(value));
     }
     response
 }
