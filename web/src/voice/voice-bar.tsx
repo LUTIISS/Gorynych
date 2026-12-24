@@ -31,7 +31,11 @@ export function VoiceBar({ voice, children, className }: VoiceBarProps) {
       <span role="status" className="sr-only">
         {written === "" ? null : text.voice.written(written)}
       </span>
-      <Mute isListening={name === "starting" || name === "recording"} />
+      {/* Over the row, so that what one presses there stays where it was. */}
+      <div className="row-start-1 px-3.5 text-small md:px-4">
+        <Mute isListening={name === "starting" || name === "recording"} />
+        {name === "recording" || name === "writing" ? <Understood voice={voice} /> : null}
+      </div>
       <div inert={!isUsual} className={cn(className, "row-start-2", !isUsual && "invisible")}>
         {children}
       </div>
@@ -44,14 +48,30 @@ export function VoiceBar({ voice, children, className }: VoiceBarProps) {
   );
 }
 
-/** Nothing comes from the microphone. It is said over the row, so that what one presses there stays where it was. */
+/** Nothing comes from the microphone. */
 function Mute({ isListening }: { isListening: boolean }) {
   const { name, isMute } = useStore(listening, (now) => now);
   const words = text.voice.microphone;
   return (
-    <p role="status" className="row-start-1 px-3.5 text-small text-warning not-empty:pb-2 md:px-4">
+    <p role="status" className="text-warning not-empty:pb-2">
       {isListening && isMute ? words.mute(name || words.title) : null}
     </p>
+  );
+}
+
+/**
+ * What the Mac has understood so far. When there is more of it than fits, the end is seen. It still changes, so it is not read
+ * aloud: the whole text is, when it is there.
+ */
+function Understood({ voice: { dictation } }: { voice: Voice }) {
+  const words = useStore(dictation.draft, (now) => now.words);
+  if (words === "") return null;
+  return (
+    <div aria-hidden="true" data-understood className="pb-2">
+      <p className="flex max-h-10 flex-col justify-end overflow-hidden text-soft-foreground">
+        <span>{words}</span>
+      </p>
+    </div>
   );
 }
 
@@ -65,6 +85,7 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
 function SpeakingRow({ voice: { dictation, phase } }: { voice: Voice }) {
   const isSlow = useSlow(phase.name === "starting");
   const { name: microphone, isMute } = useStore(listening, (now) => now);
+  const isLoading = useStore(dictation.draft, (now) => now.isLoading);
   const words = text.voice;
   const finish = () => void dictation.finish();
 
@@ -122,7 +143,7 @@ function SpeakingRow({ voice: { dictation, phase } }: { voice: Voice }) {
         {isWriting || (!isRecording && isSlow && !isMute) ? (
           <>
             <span className="size-1.5 shrink-0 animate-breathe rounded-full bg-current" />
-            {isWriting ? words.writing : words.starting}
+            {!isWriting ? words.starting : isLoading ? words.loading : words.writing}
           </>
         ) : null}
       </p>

@@ -115,7 +115,15 @@ const speaking = async (page: Page) => {
 };
 
 export const voiceScenes: Scene[] = [
-  { name: "voice", path: "/chat/order", act: speaking },
+  {
+    name: "voice",
+    path: "/chat/order",
+    act: async (page, core) => {
+      core.ears.along = () => word("Открой страницу настроек, убери лишние кнопки и проверь, что на телефоне ничего не съезжает. Потом", "Open the settings page, remove the buttons that nobody needs, and check that nothing moves on a phone. Then");
+      await speaking(page);
+      await expect(page.locator("[data-understood]")).toBeVisible();
+    },
+  },
   { name: "voice-new-chat", path: "/new", act: speaking },
   {
     name: "voice-microphones",
@@ -132,7 +140,7 @@ export const voiceScenes: Scene[] = [
     path: "/chat/order",
     act: async (page, core) => {
       await speaking(page);
-      core.hold("POST /api/voice?");
+      core.hold("last=true");
       await finishButton(page).click();
       await expect(page.getByText(word("Распознаю", "Writing it down"))).toBeVisible();
     },
@@ -142,7 +150,7 @@ export const voiceScenes: Scene[] = [
     path: "/chat/order",
     act: async (page, core) => {
       await speaking(page);
-      core.failures.push({ request: "POST /api/voice", how: "drop" });
+      core.failures.push({ request: "POST /api/voice", how: "refuse", problem: word("Не получилось распознать речь.", "The speech could not be turned into text."), times: 2 });
       await finishButton(page).click();
       await expect(page.getByRole("button", { name: word("Ещё раз", "Try again") })).toBeVisible();
     },

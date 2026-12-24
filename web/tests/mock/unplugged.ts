@@ -8,6 +8,8 @@ export interface Unplugged {
   volume?: number;
   /** Whoever begins to listen ends the one before, as a phone may do it. */
   oneAtATime?: boolean;
+  /** Instead of one long tone: numbers that the stand-in for Whisper understands (`crates/stand-in/src/sound.rs`). */
+  says?: number[];
 }
 
 /** What a test does with them while the page is there. */
@@ -26,7 +28,7 @@ export interface Desk {
  * used, and their ids are others at every start. Runs in the page before anything of its own does, so nothing from outside is at
  * hand in here.
  */
-export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 0.2, oneAtATime = false }: Unplugged) {
+export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 0.2, oneAtATime = false, says }: Unplugged) {
   const RATE = 48_000;
   /** A context like this knows from the beginning how long it will be. No test speaks for so long. */
   const SECONDS = 60;
@@ -43,6 +45,19 @@ export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 
   let all = names.map(make);
   let areNamed = false;
   const heard: { microphone: Microphone; loudness: AudioParam }[] = [];
+
+  /** A tone of its own for each number, a quarter of a second long, and a breath behind every fifth. Then only its own hiss. */
+  const spoken = (numbers: number[]) => {
+    const WORD = 4096 * 3;
+    const sound = new Float32Array(RATE * SECONDS).map(() => (Math.random() - 0.5) / 5000);
+    let from = 0;
+    for (const number of numbers) {
+      const half = (10 + number) * 3;
+      for (let at = 0; at < WORD; at += 1) sound[from + at] = Math.floor(at / half) % 2 === 0 ? 1 : -1;
+      from += WORD + RATE * (number % 5 === 0 ? 0.4 : 0.1);
+    }
+    return sound;
+  };
 
   class Track extends EventTarget {
     kind = "audio";
@@ -92,7 +107,13 @@ export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 
       const loudness = new GainNode(this, { gain: 0 });
       loudness.gain.setValueAtTime(microphone.volume, this.currentTime + late);
       heard.push({ microphone, loudness: loudness.gain });
-      const voice = new OscillatorNode(this, { frequency: 200 });
+      let voice: AudioScheduledSourceNode = new OscillatorNode(this, { frequency: 200 });
+      if (says) {
+        const sound = spoken(says);
+        const buffer = this.createBuffer(1, sound.length, RATE);
+        buffer.copyToChannel(sound, 0);
+        voice = new AudioBufferSourceNode(this, { buffer });
+      }
       voice.connect(loudness);
       voice.start();
       if (!this.#isRunning) void this.#keepTime();

@@ -30,6 +30,7 @@ use crate::roles;
 use crate::search;
 use crate::sessions::{self, COPY_OF};
 use crate::skills::{self, Called};
+use crate::speaking::Speakers;
 pub use crate::store::Presence;
 use crate::store::{self, MemberRow, OpenAsk, PushTo, Store, now};
 use crate::talk::{self, Voice};
@@ -126,6 +127,7 @@ pub struct Core {
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
     hearing: Mutex<Option<Ear>>,
+    speakers: Speakers,
     heard: Mutex<skills::Heard>,
     heard_tasks: Mutex<tasks::Heard>,
     heads: sessions::Heads,
@@ -250,6 +252,7 @@ impl Core {
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
             hearing: Mutex::default(),
+            speakers: Mutex::default(),
             heard: Mutex::default(),
             heard_tasks: Mutex::default(),
             heads: Mutex::default(),
@@ -303,6 +306,10 @@ impl Core {
 
     pub(crate) fn hearing(&self) -> MutexGuard<'_, Option<Ear>> {
         self.hearing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn speakers(&self) -> &Speakers {
+        &self.speakers
     }
 
     pub(crate) fn heard(&self) -> MutexGuard<'_, skills::Heard> {

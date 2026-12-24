@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createResampler, isNothing, levelOf, louder, RATE, to16Bits, wavOf } from "./sound";
+import { createResampler, isNothing, levelOf, RATE, to16Bits } from "./sound";
 
 /** A second of one tone. */
 const tone = (hertz: number, rate: number, volume = 0.5, seconds = 1) =>
@@ -61,63 +61,9 @@ describe("a sound at another rate", () => {
   });
 });
 
-describe("the WAV file", () => {
-  it("says what the Mac expects, and has every sample", async () => {
-    const file = wavOf([Int16Array.of(0, 1, -1), Int16Array.of(32_767, -32_768)]);
-    expect(file.type).toBe("audio/wav");
-    const bytes = await file.arrayBuffer();
-    const view = new DataView(bytes);
-    const word = (at: number) => String.fromCharCode(...new Uint8Array(bytes, at, 4));
-    expect([word(0), word(8), word(12), word(36)]).toEqual(["RIFF", "WAVE", "fmt ", "data"]);
-    // Plain samples, one channel, 16 000 a second, two bytes each.
-    expect([view.getUint16(20, true), view.getUint16(22, true), view.getUint16(34, true)]).toEqual([1, 1, 16]);
-    expect([view.getUint32(24, true), view.getUint32(28, true)]).toEqual([16_000, 32_000]);
-    expect([view.getUint32(4, true), view.getUint32(40, true)]).toEqual([bytes.byteLength - 8, 10]);
-    expect([44, 46, 48, 50, 52].map((at) => view.getInt16(at, true))).toEqual([0, 1, -1, 32_767, -32_768]);
-  });
-
-  it("does not turn over when it is too loud", () => {
+describe("16 bits", () => {
+  it("do not turn over when it is too loud", () => {
     expect([...to16Bits(Float32Array.of(0, 1, -1, 1.7, -3, 0.5))]).toEqual([0, 32_767, -32_768, 32_767, -32_768, 16_384]);
-  });
-});
-
-describe("a quiet voice", () => {
-  const PIECE = RATE / 20;
-  /** Pieces as the recorder keeps them, each of its own volume. */
-  const pieces = (volumes: number[]) => volumes.map((volume) => to16Bits(tone(200, RATE, volume, 1 / 20)));
-  const peak = (sound: Int16Array[]) =>
-    Math.max(0, ...sound.map((piece) => piece.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0))) / 0x8000;
-  const seconds = (count: number, volume: number) => Array<number>(count * 20).fill(volume);
-
-  it("is raised to what speech should be, and a loud one stays as it is", () => {
-    for (const volume of [0.003, 0.01, 0.05]) expect(peak(louder(pieces(seconds(2, volume)))), `${volume}`).toBeCloseTo(0.14, 1);
-    const loud = pieces(seconds(2, 0.6));
-    expect(louder(pieces(seconds(2, 0.6)))).toEqual(loud);
-  });
-
-  it("is not kept down by a knock on the table, and that does not turn over", () => {
-    const knocked = louder(pieces([1, ...seconds(3, 0.005), 1, 1]));
-    expect(peak(knocked.slice(1, -2))).toBeCloseTo(0.14, 1);
-    expect(peak(knocked)).toBeLessThanOrEqual(1);
-    expect(Math.sign(knocked[0]![10]!)).toBe(1);
-  });
-
-  it("counts by the words, however long the pauses are", () => {
-    const spoken = louder(pieces([...seconds(9, 0.00005), ...seconds(1, 0.02)]));
-    expect(peak(spoken)).toBeGreaterThan(0.1);
-    expect(peak(spoken)).toBeLessThan(0.3);
-  });
-
-  it("does not raise the hiss of a silent room to a voice", () => {
-    expect(peak(louder(pieces(seconds(3, 0.0002))))).toBeLessThan(0.02);
-    expect(louder([new Int16Array(PIECE)])).toEqual([new Int16Array(PIECE)]);
-  });
-
-  it("does not depend on a piece with nothing in it", () => {
-    const nothing = new Int16Array(0);
-    expect(peak(louder([nothing, ...pieces(seconds(0.2, 0.01)), nothing]))).toBeCloseTo(0.14, 1);
-    expect(louder([])).toEqual([]);
-    expect(louder([nothing])).toEqual([nothing]);
   });
 });
 

@@ -781,6 +781,39 @@ async fn a_setting_a_look_and_speech_go_through() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_somebody_says_comes_in_pieces_and_goes_back_as_text() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let send = async |method: &str, path: &str, sound: Vec<u8>| {
+        let request = Request::builder().method(method).uri(path).header("host", HOST);
+        let request = request.header("cookie", &cookie).header("x-gorynych", "1");
+        desk.send(request.body(Body::from(sound)).unwrap()).await.body
+    };
+    let sound: Vec<u8> =
+        gorynych_stand_in::sound::say(1..=7).into_iter().flat_map(|sample| sample.to_le_bytes()).collect();
+    let refused = send("POST", "/api/voice/a?at=0&last=true&language=ru", sound.clone()).await;
+    assert!(refused["problem"].as_str().unwrap().contains("скачай модель"), "{refused}");
+
+    let models = desk.dir.path().join("data/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::write(models.join("ggml-large-v3-turbo-q5_0.bin"), "weights").unwrap();
+    let (first, second) = sound.split_at(20_000);
+    let taken = send("POST", "/api/voice/a?at=0&language=ru&words=Gorynych", first.to_vec()).await;
+    assert_eq!(taken["have"], 10_000);
+    let taken = send("POST", "/api/voice/a?at=10000&last=true", second.to_vec()).await;
+    assert_eq!((&taken["text"], &taken["done"]), (&json!("1 2 3 4 5. 6 7."), &json!(true)));
+    assert_eq!(send("DELETE", "/api/voice/a", Vec::new()).await, json!({}));
+    assert_eq!(send("POST", "/api/voice/a?at=10000", second.to_vec()).await["have"], 0, "it is forgotten");
+
+    // From a phone it comes in a quarter of the size: a silence of a second.
+    let small = [vec![0, 0, 0, 1], vec![0; 8000]].concat();
+    let taken = send("POST", "/api/voice/b?at=0&last=true&small=true", small).await;
+    assert_eq!((&taken["have"], &taken["text"]), (&json!(16_000), &json!("")));
+    let refused = send("POST", "/api/voice/c?at=0&small=true", vec![0, 0]).await;
+    assert_eq!(refused["problem"], "Это не запись голоса");
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_picture_goes_in_with_a_message_and_comes_back_as_nothing_but_a_picture() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;

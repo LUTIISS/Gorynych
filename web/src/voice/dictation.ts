@@ -20,12 +20,26 @@ export interface Why {
   inSettings?: boolean;
 }
 
+/** What the Mac has understood of it so far. */
+export interface Draft {
+  /** The last words. They may still change. */
+  words: string;
+  /** Nothing yet, because it is still reading its model. */
+  isLoading: boolean;
+}
+
+/** Hears not only from the microphone. */
+export interface Follower extends Listener {
+  /** From the Mac, a few times a second. */
+  understood(draft: Draft): void;
+}
+
 /** What a dictation needs from outside, so that tests can stand in for the microphone and the Mac. */
 export interface Wires {
-  /** Switches the microphone on. Called off, it lets it go. */
-  record(listener: Listener, calledOff: AbortSignal): Promise<Finish>;
-  /** The Mac writes the sound down. An empty text when there was nothing but silence. */
-  hear(sound: Blob, calledOff: AbortSignal): Promise<string>;
+  /** Switches the microphone on, and sends what is said to the Mac. Called off, it lets go of both. */
+  record(follower: Follower, calledOff: AbortSignal): Promise<Finish>;
+  /** The words that the Mac has written down. None when there was nothing but silence. Can be asked for again after a problem. */
+  hear(calledOff: AbortSignal): Promise<string>;
   /** Here are the words. */
   write(words: string): void;
   reason(error: unknown): Why;
@@ -34,13 +48,14 @@ export interface Wires {
 
 export interface Dictation {
   phase: Store<Phase>;
+  draft: Store<Draft>;
   /** Switches the microphone on. */
   begin(): Promise<void>;
   /** Switches it off, and has the words written down. */
   finish(): Promise<void>;
   /** Throws away what was said. */
   cancel(): void;
-  /** After a problem. What was recorded is not lost with it, only the way to the words is gone once more. */
+  /** After a problem. What was said is not lost with it, only the way to the words is gone once more. */
   again(): Promise<void>;
   /** Something is being said, or was said and is not written down. */
   isHolding(): boolean;
@@ -53,15 +68,17 @@ const SHORTEST = 0.3;
 const SILENCE_IS_SAID_FOR = 4000;
 
 const IDLE: Phase = { name: "idle" };
+const NOTHING: Draft = { words: "", isLoading: false };
 
 /** From a press to words in the field. Every turn has a signal of its own: called off, nothing of it happens any more. */
 export function createDictation({ record, hear, write, reason, heard }: Wires): Dictation {
   const phase = createStore<Phase>(IDLE);
+  const draft = createStore(NOTHING);
   let turn = new AbortController();
   let end: Finish | undefined;
   let seconds = 0;
-  /** Kept until it is written down. */
-  let sound: Blob | undefined;
+  /** Something was said, and its words are not here yet. */
+  let isOwed = false;
   let fading: ReturnType<typeof setTimeout> | undefined;
 
   const show = (next: Phase) => {
@@ -73,7 +90,7 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
   const cancel = () => {
     turn.abort();
     end = undefined;
-    sound = undefined;
+    isOwed = false;
     show(IDLE);
   };
 
@@ -81,10 +98,11 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
     if (isGoingOn(phase.get())) return;
     turn = new AbortController();
     const { signal } = turn;
-    sound = undefined;
+    isOwed = false;
     seconds = 0;
     show({ name: "starting" });
-    const listener: Listener = {
+    draft.set(NOTHING);
+    const follower: Follower = {
       heard(level, now) {
         if (signal.aborted) return;
         seconds = now;
@@ -92,9 +110,12 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
         if (now >= LONGEST) void finish();
       },
       lost: () => void finish(),
+      understood(next) {
+        if (!signal.aborted) draft.set(next);
+      },
     };
     try {
-      const recorded = await record(listener, signal);
+      const recorded = await record(follower, signal);
       if (signal.aborted) return;
       end = recorded;
       show({ name: "recording" });
@@ -108,40 +129,41 @@ export function createDictation({ record, hear, write, reason, heard }: Wires): 
     // The microphone was not even on: there is nothing to write down.
     if (name === "starting") return cancel();
     if (name !== "recording" || !end) return;
-    const recorded = end;
+    const switchOff = end;
     end = undefined;
-    await writeDown(recorded, turn.signal);
+    isOwed = true;
+    await writeDown(turn.signal, switchOff);
   };
 
-  const writeDown = async (take: Finish, signal: AbortSignal) => {
+  const writeDown = async (signal: AbortSignal, switchOff?: Finish) => {
     show({ name: "writing" });
     let words = "";
     try {
-      sound = await take();
+      await switchOff?.();
       signal.throwIfAborted();
-      if (seconds >= SHORTEST) words = (await hear(sound, signal)).trim();
+      if (seconds >= SHORTEST) words = (await hear(signal)).trim();
       signal.throwIfAborted();
     } catch (error) {
       if (!signal.aborted) show({ name: "problem", ...reason(error) });
       return;
     }
-    sound = undefined;
+    isOwed = false;
     show(words === "" ? { name: "silent" } : IDLE);
     if (words !== "") write(words);
   };
 
   return {
     phase,
+    draft,
     begin,
     finish,
     cancel,
     async again() {
       if (phase.get().name !== "problem") return;
-      const kept = sound;
-      if (kept) await writeDown(async () => kept, turn.signal);
+      if (isOwed) await writeDown(turn.signal);
       else await begin();
     },
-    isHolding: () => sound !== undefined || isGoingOn(phase.get()),
+    isHolding: () => isOwed || isGoingOn(phase.get()),
   };
 }
 

@@ -31,8 +31,12 @@ export class Desk {
     mkdirSync(skill, { recursive: true });
     writeFileSync(join(skill, "SKILL.md"), "---\nname: walk\ndescription: Пройти по всем экранам\n---\nОткрой каждый.\n");
     mkdirSync(place("programs"));
-    for (const name of ["claude", "codex", "agy"]) copyFileSync(this.#built.standIn, place("programs", name));
+    for (const name of ["claude", "codex", "agy", "gorynych-ear"]) copyFileSync(this.#built.standIn, place("programs", name));
     copyFileSync(this.#built.draw, place("programs", "gorynych-draw"));
+    // The models for speech. Nobody looks into them.
+    writeFileSync(place("programs", "ggml-silero-v5.1.2.bin"), "");
+    mkdirSync(place("data", "models"), { recursive: true });
+    writeFileSync(place("data", "models", "ggml-large-v3-turbo-q5_0.bin"), "");
     const tunnel = fileURLToPath(new URL("tunnel.mjs", import.meta.url));
     writeFileSync(place("programs", "gorynych-tunnel"), `#!/bin/sh\nexec "${process.execPath}" "${tunnel}" "$@"\n`);
     chmodSync(place("programs", "gorynych-tunnel"), 0o755);

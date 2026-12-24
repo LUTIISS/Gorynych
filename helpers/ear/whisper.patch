@@ -1,22 +1,23 @@
 The language is found out from the same sound that is written down right after it. The encoder is most of the work, and it has
-looked at that sound already: it need not do it again.
+looked at that sound already: it need not do it again. That it looks at less than half a minute (audio_ctx) holds for both.
 
 --- a/src/whisper.cpp
 +++ b/src/whisper.cpp
-@@ -908,6 +908,8 @@ struct whisper_state {
+@@ -908,6 +908,9 @@ struct whisper_state {
      // [EXPERIMENTAL] speed-up techniques
      int32_t exp_n_audio_ctx = 0; // 0 - use default
  
-+    int32_t encoded = -1; // the offset that the encoder has looked at last
++    int32_t encoded       = -1; // the offset that the encoder has looked at last, and exp_n_audio_ctx at that time
++    int32_t encoded_n_ctx = 0;
 +
      whisper_vad_context * vad_context = nullptr;
  
      struct vad_segment_info {
-@@ -2407,6 +2409,11 @@ static bool whisper_encode_internal(
+@@ -2407,6 +2410,11 @@ static bool whisper_encode_internal(
                const int   n_threads,
      ggml_abort_callback   abort_callback,
                     void * abort_callback_data) {
-+    if (wstate.encoded == mel_offset) {
++    if (wstate.encoded == mel_offset && wstate.encoded_n_ctx == wstate.exp_n_audio_ctx) {
 +        return true;
 +    }
 +    wstate.encoded = -1;
@@ -24,15 +25,16 @@ looked at that sound already: it need not do it again.
      const int64_t t_start_us = ggml_time_us();
  
      // conv
-@@ -2515,6 +2522,7 @@ static bool whisper_encode_internal(
+@@ -2515,6 +2523,8 @@ static bool whisper_encode_internal(
  
      wstate.t_encode_us += ggml_time_us() - t_start_us;
      wstate.n_encode++;
 +    wstate.encoded = mel_offset;
++    wstate.encoded_n_ctx = wstate.exp_n_audio_ctx;
  
      return !(abort_callback && abort_callback(abort_callback_data));
  }
-@@ -4014,6 +4022,7 @@ void whisper_free_params(struct whisper_full_params * params) {
+@@ -4014,6 +4024,7 @@ void whisper_free_params(struct whisper_full_params * params) {
  }
  
  int whisper_pcm_to_mel_with_state(struct whisper_context * ctx, struct whisper_state * state, const float * samples, int n_samples, int n_threads) {
@@ -40,3 +42,13 @@ looked at that sound already: it need not do it again.
      if (!log_mel_spectrogram(*state, samples, n_samples, WHISPER_SAMPLE_RATE, WHISPER_N_FFT, WHISPER_HOP_LENGTH, ctx->model.filters.n_mel, n_threads, ctx->model.filters, false, state->mel)) {
          WHISPER_LOG_ERROR("%s: failed to compute mel spectrogram\n", __func__);
          return -1;
+@@ -7000,6 +7011,9 @@ int whisper_full_with_state(
+         }
+     }
+ 
++    // the language is found out by the same look
++    state->exp_n_audio_ctx = std::min(params.audio_ctx, whisper_n_audio_ctx(ctx));
++
+     // auto-detect language if not specified
+     if (params.language == nullptr || strlen(params.language) == 0 || strcmp(params.language, "auto") == 0 || params.detect_language) {
+         std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);

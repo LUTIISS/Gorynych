@@ -26,6 +26,10 @@ const GOES_ON: f32 = 0.35;
 const SHORTEST: usize = windows(190);
 /// Quiet for so long is a pause. It has begun a little earlier: the end of a word is only believed after a moment.
 const PAUSE: usize = windows(230);
+/// Whoever speaks for so long without a pause is read at the next breath, or there would be much left to do at the end. It may be
+/// the middle of a word. Like everything else, what is written then is only believed when the same words come again.
+const BREATHLESS: usize = windows(8000);
+const BREATH: usize = windows(100);
 /// Kept of a silence are its beginning and its end, a second together: the last word fades out, and the next one often begins
 /// softly. The rest is left out, because Whisper hears words in it.
 const AFTER: usize = windows(700);
@@ -41,7 +45,11 @@ const LONGEST: usize = windows(5 * 60_000);
 const MISSED: usize = windows(500);
 /// By so much the times of Whisper may be wrong.
 const BLUR: usize = windows(250);
-/// How much of the text before it a passage is given, in letters.
+/// What is shorter needs only half a look, which takes half the time.
+const HALF: usize = 13 * RATE;
+/// So many letters a second nobody says.
+const FASTEST: f64 = 40.0;
+/// How much of a text its last words are, in letters.
 const TAIL: usize = 200;
 
 #[derive(Default)]
@@ -60,6 +68,8 @@ pub struct Dictation {
     settled: usize,
     /// up to here it was read,
     read: usize,
+    /// here was the last pause,
+    paused: usize,
     /// and here the speech ends for now.
     spoken: usize,
     /// For good.
@@ -68,15 +78,48 @@ pub struct Dictation {
     drafts: Vec<(usize, String)>,
 }
 
+/// From which second of a passage and to which it was said, roughly, and the words.
+pub type Sentence = (f64, f64, String);
+
 /// To be read at once.
 #[derive(PartialEq, Debug)]
 pub struct Passage {
     windows: Range<usize>,
     /// Something comes after it that has been said already.
     is_cut: bool,
+    /// Nothing comes after it any more.
+    is_last: bool,
     pub sound: Vec<i16>,
     /// What was said right before it.
     pub after: String,
+}
+
+impl Passage {
+    /// Half a look is enough.
+    pub fn is_short(&self) -> bool {
+        self.sound.len() < HALF
+    }
+
+    /// Half a look now and then adds a sentence that nobody has said: the last one once more, or one from under the films that
+    /// Whisper has learned from. It has hardly any time for it, or ends long after the sound. What was only repeated is left
+    /// out. Whatever else may be wrong needs a whole look, and then the answer is no.
+    pub fn is_right(&self, said: &mut Vec<Sentence>) -> bool {
+        let length = self.sound.len() as f64 / RATE as f64;
+        let can_be_said =
+            |(from, to, words): &Sentence| words.chars().count() as f64 <= FASTEST * (to.min(length) - from);
+        while let Some((last, before)) = said.split_last()
+            && !can_be_said(last)
+            && words_of(before).ends_with(&words_of(std::slice::from_ref(last)))
+        {
+            said.pop();
+        }
+        let words = words_of(said);
+        let ends_twice = (1..=words.len() / 2).any(|count| {
+            let (before, last) = words.split_at(words.len() - count);
+            before.ends_with(last)
+        });
+        said.iter().all(can_be_said) && !ends_twice
+    }
 }
 
 impl Dictation {
@@ -93,7 +136,7 @@ impl Dictation {
     pub fn judge(&mut self, speech: &[f32]) {
         let fresh = std::mem::take(&mut self.fresh);
         for (window, &likely) in fresh.chunks(WINDOW).zip(speech) {
-            let quiet = self.speech.len() - self.spoken;
+            let quiet = self.quiet();
             let speaks = self.spoken > 0 && quiet < PAUSE;
             if likely >= if speaks { GOES_ON } else { BEGINS } {
                 for (window, likely) in std::mem::take(&mut self.silence) {
@@ -109,7 +152,20 @@ impl Dictation {
                     self.silence.pop_front();
                 }
             }
+            // It may be over again before anybody asks for a passage.
+            if self.quiet() == PAUSE || (self.quiet() == BREATH && self.is_breathless()) {
+                self.paused = self.speech.len();
+            }
         }
+    }
+
+    /// For how long nobody has spoken.
+    fn quiet(&self) -> usize {
+        self.speech.len() - self.spoken
+    }
+
+    fn is_breathless(&self) -> bool {
+        self.words_in(self.read..self.spoken) > BREATHLESS && self.speech.len() < self.settled + TOO_MUCH
     }
 
     fn keep(&mut self, window: &[i16], likely: f32) {
@@ -117,28 +173,29 @@ impl Dictation {
         self.speech.push(likely);
     }
 
-    /// What can be read now: in a pause, or when nothing more comes. Nothing if all that was said is read.
+    /// What can be read now: up to the last pause, or everything when nothing more comes. Nothing if that is read already.
     pub fn passage(&self, is_over: bool) -> Option<Passage> {
-        let is_pause = is_over || self.speech.len() - self.spoken >= PAUSE;
-        if !is_pause || self.words_in(self.read..self.spoken) < SHORTEST {
+        let mut end = if is_over { self.speech.len().min(self.spoken + PAUSE) } else { self.paused };
+        if self.words_in(self.read..end) < SHORTEST {
             return None;
         }
         let longest = self.settled + LONGEST;
-        let is_cut = self.spoken > longest;
-        let end = if is_cut {
+        let is_cut = end > longest;
+        if is_cut {
             // The longest pause is most likely the end of a sentence.
             let pauses = self.pauses(self.settled + LONGEST / 2..longest);
-            pauses.max_by_key(ExactSizeIterator::len).map_or(longest, |pause| middle(&pause))
-        } else {
-            self.speech.len().min(self.spoken + PAUSE)
-        };
+            end = pauses.max_by_key(ExactSizeIterator::len).map_or(longest, |pause| middle(&pause));
+        }
         let windows = self.settled..end;
         let sound = self.loudness.raise(&self.sound[windows.start * WINDOW..windows.end * WINDOW]);
-        Some(Passage { windows, is_cut, sound, after: tail(self.written.trim()).to_owned() })
+        let after = tail(self.written.trim()).to_owned();
+        Some(Passage { windows, is_cut, is_last: is_over && !is_cut, sound, after })
     }
 
-    /// What was said in a passage. `heard` is the second in which its last word ends, roughly.
-    pub fn write(&mut self, passage: &Passage, text: &str, heard: f64) {
+    /// What was said in a passage.
+    pub fn write(&mut self, passage: &Passage, said: &[Sentence]) {
+        let text = &said.iter().map(|(_, _, words)| words.as_str()).collect::<String>();
+        let heard = said.last().map_or(0.0, |(_, to, _)| *to);
         let Range { start, end } = passage.windows;
         // It sometimes stops in the middle. Then it begins anew from there.
         let heard = (start + (heard * RATE as f64) as usize / WINDOW).min(end);
@@ -158,9 +215,11 @@ impl Dictation {
             self.settle(&before, at);
             self.drafts.push((end, rest));
         } else if length > TOO_MUCH
-            && let Some((at, before)) = self.drafts.pop()
+            && !passage.is_last
+            && let Some(place) = self.drafts.iter().rposition(|(at, _)| self.is_in_a_pause(*at))
         {
             // The words have changed since the pauses before, or it is one endless sentence. What comes after is read again.
+            let (at, before) = self.drafts.swap_remove(place);
             return self.settle(&before, at);
         } else {
             self.drafts.push((end, text.to_owned()));
@@ -183,6 +242,14 @@ impl Dictation {
     /// How much is spoken there, in windows.
     fn words_in(&self, range: Range<usize>) -> usize {
         self.speech[range.start.min(range.end)..range.end].iter().filter(|likely| **likely >= GOES_ON).count()
+    }
+
+    /// Not only in a breath.
+    fn is_in_a_pause(&self, at: usize) -> bool {
+        let speaks = |window: &usize| self.speech[*window] >= GOES_ON;
+        let from = (0..at).rev().find(speaks).map_or(0, |last| last + 1);
+        let to = (at..self.speech.len()).find(speaks).unwrap_or(self.speech.len());
+        to - from >= PAUSE
     }
 
     /// Wherever nobody speaks for more than a window. A single one may be a "t".
@@ -208,10 +275,19 @@ fn middle(pause: &Range<usize>) -> usize {
     usize::midpoint(pause.start, pause.end)
 }
 
+/// A word without anything around it.
+fn bare(word: &str) -> String {
+    word.chars().filter(|letter| letter.is_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+fn words_of(said: &[Sentence]) -> Vec<String> {
+    let words = said.iter().flat_map(|(_, _, words)| words.split_whitespace()).map(bare);
+    words.filter(|word| !word.is_empty()).collect()
+}
+
 /// What follows in a text behind the words of an earlier one: only when they are the same words, a sentence ends with them, and
 /// something does follow.
 fn behind<'a>(text: &'a str, before: &str) -> Option<&'a str> {
-    let bare = |word: &str| word.chars().filter(|letter| letter.is_alphanumeric()).collect::<String>().to_lowercase();
     let mut rest = text;
     let mut is_end = false;
     for expected in before.split_whitespace().map(bare).filter(|word| !word.is_empty()) {
@@ -240,13 +316,13 @@ fn ends_a_sentence(text: &str) -> bool {
 }
 
 /// The last words of a text.
-fn tail(text: &str) -> &str {
+pub fn tail(text: &str) -> &str {
     let from = text.char_indices().rev().nth(TAIL - 1);
     from.map_or(text, |(at, _)| text[at..].split_once(' ').map_or("", |(_, rest)| rest))
 }
 
-/// Raises what is too quiet, or Whisper takes it for silence. The page does the same with a recording that it sends as a whole
-/// (`louder` in `web/src/voice/sound.ts`). Here the rest is still to come, so it goes by what was the loudest until now.
+/// Raises what is too quiet, or Whisper takes it for silence: said from afar, or into a microphone that is turned down. How loud
+/// the speech is, its loudest windows tell. The rest is still to come, so it goes by those that were there until now.
 #[derive(Default)]
 struct Loudness {
     /// The loudest windows, in decibels under the loudest there can be, and how many there were in all.
@@ -301,8 +377,7 @@ mod tests {
 
         fn read(&mut self, is_over: bool) {
             while let Some(passage) = self.said.passage(is_over) {
-                let (text, heard) = sound::written(&passage.sound, self.stops);
-                self.said.write(&passage, &text, heard);
+                self.said.write(&passage, &sound::written(&passage.sound, self.stops));
                 self.read.push(passage.sound.len());
                 assert!(self.read.len() < 200, "it never ends");
             }
@@ -358,6 +433,34 @@ mod tests {
         assert_eq!(room.said.text(), text(1..=10), "it is there before anybody presses");
         let (written, read) = room.end();
         assert_eq!((written, read.len()), (text(1..=10), before));
+    }
+
+    #[test]
+    fn a_pause_is_noticed_although_somebody_speaks_again() {
+        // The way was slow, and all of it comes at once.
+        let mut room = Room::default();
+        room.hear(&say(1..=7));
+        room.read(false);
+        assert_eq!((room.said.text(), room.read.len()), (text(1..=5), 1));
+        assert_eq!(room.end().0, text(1..=7));
+    }
+
+    #[test]
+    fn whoever_makes_no_pause_does_not_wait_for_all_of_it_at_the_end() {
+        // Words without an end, with nothing but a breath between them: for twenty seconds, and for more than half a minute
+        // with a pause after most of them.
+        let endless: Vec<usize> = (1..=130).filter(|number| number % 5 != 0).collect();
+        for (first, others) in [(56, 0), (90, 14)] {
+            let mut room = Room::default();
+            room.live(&say(endless[..first].iter().copied()));
+            let before = room.said.text();
+            assert!(before.split(' ').count() > 25, "much of it is there already: {before}");
+            room.live(&silence(if others > 0 { 0.4 } else { 0.0 }));
+            room.live(&say(endless[first..first + others].iter().copied()));
+            let (written, read) = room.end();
+            assert_eq!(written, text(endless[..first + others].iter().copied()), "a breath is no full stop");
+            assert!(read.len() < 4, "it is not read again and again: {read:?}");
+        }
     }
 
     #[test]
@@ -432,7 +535,11 @@ mod tests {
         let sentence = endless.chunks(7).flat_map(|words| [say(words.iter().copied()), silence(0.4)].concat());
         let mut live = Room::default();
         live.live(&sentence.collect::<Vec<_>>());
+        live.live(&say([201, 202]));
+        let before = live.read.len();
         let (written, read) = live.end();
+        assert_eq!(read.len(), before + 1, "at the end nothing has to be cut any more");
+        let endless = [endless, vec![201, 202]].concat();
         let words: Vec<usize> =
             written.replace('.', "").split(' ').map(|word| word.parse().expect("a whole word")).collect();
         assert_eq!(words, endless);
@@ -451,8 +558,16 @@ mod tests {
         room.live(&quiet(say(1..=12)));
         assert_eq!(room.end().0, text(1..=12));
 
+        // The words count, however long the pauses are.
+        let mut room = Room::default();
+        room.live(&quiet([silence(60.0), say(1..=2), silence(20.0), say(3..=5)].concat()));
+        assert_eq!(room.end().0, text(1..=5));
+
         let mut room = Room::default();
         room.live(&[quiet(silence(0.5)), vec![30_000; 2 * WINDOW], quiet(silence(1.0)), quiet(say(1..=40))].concat());
+        assert!(
+            room.said.sound.contains(&30_000) && room.said.loudness.raise(&[30_000, -30_000]) == [i16::MAX, i16::MIN]
+        );
         assert!(room.end().0.ends_with(&text(30..=40)), "the knock is forgotten after a while");
 
         let loud = say(1..=3);
@@ -478,6 +593,59 @@ mod tests {
         assert_eq!(behind("— Да. Нет", "Да."), Some(" Нет"));
         assert_eq!(behind("Он сказал: «Нет.» И ушёл", "Он сказал нет."), Some(" И ушёл"));
         assert_eq!((behind(text, ""), behind("", "Да."), behind("Да", "Да. Нет.")), (None, None, None));
+    }
+
+    /// Nine seconds, what was written after them and whether that is right.
+    fn after_half_a_look(said: &[(f64, f64, &str)]) -> (String, bool) {
+        let mut room = Room::default();
+        room.hear(&say(1..=21));
+        let passage = room.said.passage(true).unwrap();
+        assert!((8.0..10.0).contains(&seconds(passage.sound.len())));
+        let mut said = said.iter().map(|(from, to, words)| (*from, *to, (*words).to_owned())).collect();
+        let is_right = passage.is_right(&mut said);
+        (said.into_iter().map(|(_, _, words)| words).collect(), is_right)
+    }
+
+    #[test]
+    fn what_nobody_has_said_does_not_stand_there() {
+        // As Whisper has written it, with one more try of our own at the end.
+        for (said, text) in [
+            (&[(0.0, 2.56, " Запусти сервер на порту 8800."), (2.56, 2.56, " Запусти сервер на порту 8800.")][..], 1),
+            (&[(0.0, 2.92, " Запусти сервер на порту 8800."), (2.92, 2.96, " Запусти сервер на порту 8800.")], 1),
+            (
+                &[
+                    (0.0, 5.2, " И ещё."),
+                    (5.86, 8.6, " Там текст почти не видно."),
+                    (8.6, 24.4, " Текст почти не видно."),
+                ],
+                2,
+            ),
+            (&[(0.0, 1.0, " Стоп."), (1.0, 1.0, " Стоп!"), (1.0, 1.0, " Стоп.")], 1),
+        ] {
+            let text = said[..text].iter().map(|(_, _, words)| *words).collect();
+            assert_eq!(after_half_a_look(said), (text, true));
+        }
+        // Only a whole look can tell whether somebody has said these.
+        for said in [
+            &[(0.0, 2.56, " Запусти сервер на порту 8800."), (2.56, 2.8, " Субтитры создавал DimaTorzok")][..],
+            &[(0.0, 1.0, " Да."), (1.0, 1.2, " Продолжение следует..."), (1.2, 2.4, " Нет.")],
+            &[(0.0, 1.2, " Да нет."), (1.2, 2.4, " Да нет.")],
+            &[(0.0, 2.4, " И вот. да нет, да нет")],
+            &[(0.0, 1.0, " Стоп. Стоп.")],
+        ] {
+            let all: String = said.iter().map(|(_, _, words)| *words).collect();
+            assert_eq!(after_half_a_look(said), (all, false));
+        }
+        // And these are nothing special.
+        for said in [
+            &[][..],
+            &[(0.0, 0.2, " Да.")],
+            &[(0.0, 2.0, " Раз два три."), (2.0, 24.0, " Раз два четыре.")],
+            &[(0.0, 2.0, " Стоп! Стоп. Подожди.")],
+        ] {
+            let all: String = said.iter().map(|(_, _, words)| *words).collect();
+            assert_eq!(after_half_a_look(said), (all, true));
+        }
     }
 
     #[test]

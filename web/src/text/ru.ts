@@ -1383,6 +1383,8 @@ const text = {
     starting: "Включаю микрофон",
     recording: "Идёт запись",
     writing: "Распознаю",
+    /** It has just been started. After a new version of the app that can take a quarter of a minute. */
+    loading: "Загружаю модель, это только в начале",
     /** For those who listen: the words have gone into the field without a sound. */
     written: (words: string) => `Записано: ${words}`,
     silent: "Ничего не услышал",

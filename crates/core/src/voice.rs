@@ -117,8 +117,14 @@ fn in_words(Gone(why): &Gone) -> anyhow::Error {
     anyhow::anyhow!(say!("Не получилось распознать речь. {}", "The speech could not be turned into text. {}", why))
 }
 
+/// It comes from a page and goes to a program.
+pub fn check_language(language: &str) -> Result<()> {
+    ensure!(language.len() <= 5 && language.chars().all(|letter| letter.is_ascii_lowercase()), "bad language");
+    Ok(())
+}
+
 /// Goes with what somebody has said to the program, and comes back with the words.
-struct Scribe<'a> {
+pub struct Scribe<'a> {
     core: &'a Core,
     /// The program remembers the voice under it.
     name: String,
@@ -130,14 +136,14 @@ struct Scribe<'a> {
 }
 
 impl<'a> Scribe<'a> {
-    fn new(core: &'a Core, language: &'a str, words: &str) -> Self {
+    pub fn new(core: &'a Core, language: &'a str, words: &str) -> Self {
         let words: String = words.chars().filter(|letter| !letter.is_control()).take(600).collect();
         // Whisper goes on in the style of what it is told. Behind a list without an end it writes no full stops either.
         let words = if words.trim().is_empty() { String::new() } else { format!("{}. ", words.trim()) };
         Self { core, name: Uuid::new_v4().to_string(), language, last: None, words, said: Dictation::default() }
     }
 
-    async fn hear(&mut self, sound: &[i16]) -> Result<()> {
+    pub async fn hear(&mut self, sound: &[i16]) -> Result<()> {
         // Half an hour in one question would be eighty megabytes.
         for piece in sound.chunks(30 * RATE) {
             let fresh = self.said.hear(piece);
@@ -150,19 +156,27 @@ impl<'a> Scribe<'a> {
     }
 
     /// Reads what there is to read, and says whether there was something.
-    async fn read(&mut self, is_over: bool) -> Result<bool> {
+    pub async fn read(&mut self, is_over: bool) -> Result<bool> {
         let Some(passage) = self.said.passage(is_over) else { return Ok(false) };
         let words = format!("{}{}", self.words, passage.after);
         // Out of a single word many languages can be heard. The app speaks the first two, and the third was spoken before.
         let likely = ["ru", "en", self.last.as_deref().unwrap_or("ru")];
-        let question = ear::write(&passage.sound, self.language, &likely, words.trim());
-        let Written { language, text, heard } = self.core.ask_ear(question).await?;
-        self.said.write(&passage, &text, heard);
-        self.last = Some(language);
+        let question = |half| ear::write(&passage.sound, self.language, half, &likely, words.trim());
+        let mut written: Written = self.core.ask_ear(question(passage.is_short())).await?;
+        if passage.is_short() && !passage.is_right(&mut written.said) {
+            written = self.core.ask_ear(question(false)).await?;
+        }
+        self.said.write(&passage, &written.said);
+        self.last = Some(written.language);
         Ok(true)
     }
 
-    async fn finish(mut self) -> Result<String> {
+    /// What was understood so far.
+    pub fn text(&self) -> String {
+        self.said.text()
+    }
+
+    pub async fn finish(mut self) -> Result<String> {
         // What did not fill a window yet.
         self.hear(&[0; WINDOW]).await?;
         while self.read(true).await? {}
@@ -226,7 +240,7 @@ impl Core {
             sound.len() <= LONGEST,
             word!("Запись слишком длинная, больше получаса", "The recording is too long, more than half an hour")
         );
-        ensure!(language.len() <= 5 && language.chars().all(|letter| letter.is_ascii_lowercase()), "bad language");
+        check_language(language)?;
         // The model is read while the sound is still looked at.
         self.ear()?;
         let sound = samples_of(sound).context(word!("Это не запись голоса", "That is not a recording of a voice"))?;

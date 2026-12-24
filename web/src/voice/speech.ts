@@ -1,6 +1,7 @@
-import { getReadyToHear, hear } from "@/api/calls";
+import { dropSpeech, getReadyToHear, type Spoken, sendSpeech } from "@/api/calls";
 import { guessDeviceName } from "@/lib/device";
 import { TOUCH } from "@/lib/hooks";
+import { newKey } from "@/lib/key";
 import { language } from "@/lib/language";
 import { inApp } from "@/lib/windows";
 import { data } from "@/state/data";
@@ -11,10 +12,11 @@ import { showNotice } from "@/state/notice";
 import { oneOf, setting, words as written } from "@/state/settings";
 import { createStore } from "@/state/store";
 import { text } from "@/text";
-import { createDictation, type Dictation, type Why } from "./dictation";
+import { createDictation, type Dictation, type Draft, type Why } from "./dictation";
 import { wantedMicrophone } from "./microphones";
 import { isRefusal, reasonOf } from "./reason";
 import { canRecord, record, type Watcher } from "./recorder";
+import { createSender, type Sender } from "./sender";
 import { namesToHear, withWords } from "./words";
 
 export const languages = ["ru", "en", "auto"] as const;
@@ -60,19 +62,19 @@ holdsBack(() => [...dictations.values()].some((dictation) => dictation.isHolding
 export function dictationOf(place: string): Dictation {
   const known = dictations.get(place);
   if (known) return known;
+  let sender: Sender | undefined;
   const dictation = createDictation({
-    record(listener, calledOff) {
+    record(follower, calledOff) {
       sound.set({ level: 0, seconds: 0 });
       listening.set({ name: "", isMute: false });
-      // The Mac loads the model while the person speaks. If it does not, the words only come later.
+      // The Mac loads the model before the first word. If it does not, the words only come later.
       getReadyToHear().catch(() => {});
-      return record({ ...listener, ...watcher }, { get: wantedMicrophone, subscribe: data.subscribe }, calledOff);
+      const words = namesToHear(setting("voiceWords", written()), names.get(place) ?? []);
+      sender = toTheMac({ language: setting("voiceLanguage", readLanguage), words }, follower.understood, calledOff);
+      const wanted = { get: wantedMicrophone, subscribe: data.subscribe };
+      return record({ ...follower, ...watcher, said: sender.push }, wanted, calledOff);
     },
-    async hear(recorded, calledOff) {
-      const spoken = setting("voiceLanguage", readLanguage);
-      const said = namesToHear(setting("voiceWords", written()), names.get(place) ?? []);
-      return (await hear(recorded, spoken, said, calledOff)).text;
-    },
+    hear: (calledOff) => sender!.finish(calledOff),
     write: (words) => deliver(place, words),
     reason: whyNot,
     heard: (level, seconds) => sound.set({ level, seconds }),
@@ -85,6 +87,17 @@ export const whyNot = (error: unknown): Why => ({
   problem: reasonOf(error, { app: inApp(), mac: guessDeviceName(navigator) === text.deviceNames.mac }),
   inSettings: inApp() && isRefusal(error),
 });
+
+/** All pieces of one dictation go there under one name. */
+function toTheMac(spoken: Spoken, understood: (draft: Draft) => void, calledOff: AbortSignal): Sender {
+  const dictation = newKey();
+  calledOff.addEventListener("abort", () => void dropSpeech(dictation).catch(() => {}));
+  return createSender(
+    (piece, signal) => sendSpeech(dictation, piece, spoken, signal),
+    ({ text, loading = false }) => understood({ words: text, isLoading: loading }),
+    calledOff,
+  );
+}
 
 /** Whoever has gone to another chat finds the words in the draft of this one. */
 function deliver(place: string, words: string) {

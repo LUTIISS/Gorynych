@@ -32,6 +32,9 @@ export async function pretend(page: Page, special?: Unplugged) {
   });
 }
 
+/** With this in its address the last piece of what was said comes to the Mac, and asks for the whole text. */
+export const LAST_PIECE = "last=true";
+
 /** The microphone does not answer, and this is why. */
 export const refuseMicrophone = (page: Page, name: string) =>
   page.addInitScript((why) => {

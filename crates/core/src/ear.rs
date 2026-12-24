@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
+use crate::dictation::Sentence;
 use crate::program::{self, Program};
 use crate::word;
 
@@ -53,9 +54,7 @@ pub struct Heard {
 #[derive(Deserialize)]
 pub struct Written {
     pub language: String,
-    pub text: String,
-    /// The second in which the last word ends, roughly.
-    pub heard: f64,
+    pub said: Vec<Sentence>,
 }
 
 impl Ear {
@@ -82,7 +81,11 @@ impl Ear {
         &self.model
     }
 
-    /// Until the model is in memory, and the next answer takes no longer than any other.
+    /// The model is in memory, and the next answer takes no longer than any other.
+    pub fn is_ready(&self) -> bool {
+        *self.is_ready.borrow()
+    }
+
     pub async fn get_ready(&mut self) -> Result<(), Gone> {
         self.is_ready.wait_for(|yes| *yes).await.map(drop).map_err(|_| Gone(String::new()))
     }
@@ -107,9 +110,10 @@ pub fn listen(name: &str, sound: &[i16]) -> Value {
     json!({ "listen": name, "sound": in_base64(sound) })
 }
 
-/// What was said. `language` may be `auto`. The answer is [`Written`].
-pub fn write(sound: &[i16], language: &str, likely: &[&str], words: &str) -> Value {
-    json!({ "write": language, "likely": likely, "words": words, "sound": in_base64(sound) })
+/// What was said. `language` may be `auto`. With `half` a look it takes half the time (`helpers/ear/main.cpp`). The answer is
+/// [`Written`].
+pub fn write(sound: &[i16], language: &str, half: bool, likely: &[&str], words: &str) -> Value {
+    json!({ "write": language, "half": half, "likely": likely, "words": words, "sound": in_base64(sound) })
 }
 
 fn in_base64(sound: &[i16]) -> String {
@@ -218,10 +222,10 @@ mod tests {
         let (model, silence) = (folder.path().join("model"), program.with_file_name("ggml-silero-v5.1.2.bin"));
         let ear = Ear::start(&program, &model, &silence).unwrap();
         let (answer, answered) = oneshot::channel();
-        ear.questions.send((write(&gorynych_stand_in::sound::word(7), "en", &[], ""), answer)).unwrap();
+        ear.questions.send((write(&gorynych_stand_in::sound::word(7), "en", true, &[], ""), answer)).unwrap();
         // The model has changed, and the core has let this one go.
         drop(ear);
         let said: Written = serde_json::from_str(&answered.await.unwrap().unwrap()).unwrap();
-        assert_eq!((said.language.as_str(), said.text.as_str()), ("en", " 7."));
+        assert_eq!((said.language.as_str(), said.said[0].2.as_str()), ("en", " 7."));
     }
 }

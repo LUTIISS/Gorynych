@@ -153,7 +153,9 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `PATCH /api/settings` | `{ name: value }` | `{}`; changes what is named, `null` forgets it. Everybody hears `settings` |
 | `POST /api/voice/model` | | `Voice`; begins to fetch the model, 574 MB. How far it is comes as `voice` |
 | `POST /api/voice/ready` | | `{}`, once the model is in memory: a second or two, the very first time up to 15. Sent when the person begins to speak, so that the words come soon after the last one |
-| `POST /api/voice?language=ru&words=NAMES` | sound | `{ text }`, see "Speech" |
+| `POST /api/voice/:id?at=SAMPLE` | sound | `{ have, text, done?, loading? }`; a piece of what somebody is saying, see "Speech" |
+| `DELETE /api/voice/:id` | | `{}`; nobody wants to have it written down any more |
+| `POST /api/voice?language=ru&words=NAMES` | a WAV file | `{ text }`; a recording as a whole, up to half an hour. A page that was opened before the app was renewed still sends that |
 | `POST /api/devices/link?here=true` | | `{ url, expiresAt }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac |
 | `POST /api/push` | what `PushSubscription.toJSON()` gives | `{}`; news come to this device from now on |
 | `DELETE /api/push` | | `{}` |
@@ -429,9 +431,20 @@ project itself is the plan of its overview when the project has none of its own.
 ## Speech
 
 The page records, and Whisper on the Mac writes down what was said. The sound does not leave the Mac, is not kept and is never
-written into a file. The body is a WAV file: one channel, 16 bits, 16 000 times a second, up to 60 MB, which is half an hour.
-`language` is two letters or `auto`. `words` are names that are likely to be said, up to 600 characters. Silence gives an
-empty text.
+written into a file.
+
+**While one speaks**, the sound comes in pieces, so after the last word little is left to do. Every dictation has a random `id`
+of its own. `at` is the sample that a piece begins with, `last=true` says that nothing more comes. Sound is 16 000 samples a
+second of 16 bits, one channel, as they are, or with `small=true` in a quarter of the size for the way from a phone
+(`crates/core/src/small.rs`). The first piece brings `language`, two letters or `auto`, and `words`, names that are likely to
+be said, up to 600 characters. Half an hour is the most.
+
+`have` is how many samples have arrived without a gap: the next piece begins there. What comes twice is not taken twice, and
+behind a gap nothing is. A dictation that is not known, because the app was started anew or nothing came for three minutes, has
+`have: 0`, and the page sends all of it once more, so it keeps everything until it has the text. `text` is the end of what was
+understood so far, and may still change. The last piece waits up to 8 seconds for the whole text, which comes with `done`; if it
+is not there by then the page asks again with an empty piece. Silence gives an empty text. `loading` says that the model is
+still being read.
 
 `Voice` is `{ ready, borrowed?, fetched?, problem?, size }`. `ready` says whether that works. Without it the model has to be
 fetched first. When Echo, another app, has one, that is used where it lies, and `borrowed` says so: ours needs a third of the
@@ -443,8 +456,9 @@ sentence. It begins with the first word that somebody says, serves everybody who
 has spoken for five minutes: it holds 750 MB until then. With the model of Echo it is two gigabytes, and one minute. It has no
 port and no file, and ends with the app. When it ends too early, the core starts another one and asks once more.
 
-A long silence is left out before Whisper hears it, a quiet voice is raised, and more than five minutes are read in passages
-that end in a pause (`crates/core/src/dictation.rs`).
+In every pause Whisper reads what was said since the last finished sentence, together with the end of the text before it. A
+sentence is written down for good when it was read twice with the same words and others follow. A long silence is left out
+before Whisper hears it, and a quiet voice is raised (`crates/core/src/dictation.rs`).
 
 The page asks for the microphone without echo cancellation: with it WebKit ties the microphone and all speakers of the Mac
 together, which takes seconds. Which microphone the person wants is kept by its name, an id lives as long as a page:

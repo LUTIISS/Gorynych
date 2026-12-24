@@ -25,7 +25,7 @@ use gorynych_core::skills::Skill;
 use gorynych_core::tasks::Tasks;
 use gorynych_core::trees::Tree;
 use gorynych_core::word;
-use gorynych_core::{LONGEST_VOICE, Source, Voice};
+use gorynych_core::{LONGEST_VOICE, Piece, Source, Taken, Voice};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -99,6 +99,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/voice", post(hear).layer(DefaultBodyLimit::max(LONGEST_VOICE)))
         .route("/voice/model", post(fetch_model))
         .route("/voice/ready", post(get_ready_to_hear))
+        .route("/voice/{id}", post(hear_on).delete(hear_no_more))
         .route("/folders/find", get(find_folders))
         .route("/folders/choose", post(choose_folder))
         .route("/folders/which", post(which_folder))
@@ -716,6 +717,39 @@ async fn hear(State(server): Shared, Query(speech): Query<Speech>, sound: Bytes)
     let language = speech.language.as_deref().unwrap_or("ru");
     let text = server.core.hear(&sound, language, speech.words.as_deref().unwrap_or_default()).await?;
     Ok(Json(json!({ "text": text })))
+}
+
+#[derive(Deserialize)]
+struct Spoken {
+    /// Which sample of the dictation it begins with.
+    at: usize,
+    #[serde(default)]
+    last: bool,
+    #[serde(default)]
+    small: bool,
+    language: Option<String>,
+    words: Option<String>,
+}
+
+async fn hear_on(
+    State(server): Shared,
+    Path(id): Path<String>,
+    Query(spoken): Query<Spoken>,
+    sound: Bytes,
+) -> Answer<Taken> {
+    let piece = Piece {
+        at: spoken.at,
+        sound: Piece::samples(&sound, spoken.small)?,
+        is_last: spoken.last,
+        language: spoken.language.unwrap_or_else(|| "ru".into()),
+        words: spoken.words.unwrap_or_default(),
+    };
+    Ok(Json(server.core.hear_on(&id, piece).await?))
+}
+
+async fn hear_no_more(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    server.core.hear_no_more(&id);
+    Ok(done())
 }
 
 async fn get_ready_to_hear(State(server): Shared) -> Answer<Value> {

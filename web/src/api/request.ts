@@ -25,8 +25,8 @@ type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 interface Options {
   body?: unknown;
-  /** Instead of a body: what was recorded, as it is. */
-  sound?: Blob;
+  /** Instead of a body: a piece of what is said, as it is. */
+  sound?: ArrayBufferView<ArrayBuffer>;
   /** Instead of a body: a file, as it is. It may take minutes and is given up only when nothing moves any more. */
   file?: Blob;
   /** How much of the file has gone, from 0 to 1. */
@@ -88,7 +88,7 @@ async function send(
     const response = await fetch(path, {
       method,
       headers:
-        method === "GET" ? undefined : { "Content-Type": sound ? "audio/wav" : "application/json", "X-Gorynych": "1" },
+        method === "GET" ? undefined : { "Content-Type": sound ? "application/octet-stream" : "application/json", "X-Gorynych": "1" },
       body: sound ?? (body === undefined ? undefined : JSON.stringify(body)),
       cache: "no-store",
       keepalive: farewell,

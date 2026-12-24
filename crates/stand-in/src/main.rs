@@ -81,8 +81,9 @@ fn main() {
 }
 
 /// Understands the numbers of `sound.rs`. It tells in the file `ear-heard` beside its model what it was asked. Other files there
-/// are orders to it: `ear-fails`, for once or for `always`, `ear-slow` with milliseconds for every answer, and `ear-stops` with
-/// the number behind which it writes nothing more.
+/// are orders to it: `ear-fails`, for once or for `always`, `ear-slow` with milliseconds for every answer, `ear-stops` with the
+/// number behind which it writes nothing more, and `ear-echoes`: with half a look it writes the last sentence twice, the second
+/// one with no time for it, or as if somebody had said it when there is anything in that file.
 fn ear(model: &Path, silence: &Path) {
     use gorynych_stand_in::sound;
     assert!(silence.exists(), "without it every silence becomes words");
@@ -134,10 +135,22 @@ fn ear(model: &Path, silence: &Path) {
             std::process::exit(1);
         }
         let stops = order("ear-stops").and_then(|number| number.trim().parse().ok());
-        let (text, heard) = sound::written(&samples, stops);
+        let mut said = sound::written(&samples, stops);
+        let text: String = said.iter().map(|(_, _, words)| words.as_str()).collect();
         tell(&format!("{language} {} {}:{text}", question["likely"], question["words"]));
+        let is_half = question["half"] == true;
+        assert!(!is_half || samples.len() < 13 * 16_000, "more than half a look can see");
+        if let Some(how) = order("ear-echoes").filter(|_| is_half)
+            && let Some((from, to, words)) = said.pop()
+        {
+            if how.is_empty() {
+                said.extend([(from, to, words.clone()), (to, to, words)]);
+            } else {
+                said.push((from, to, words.repeat(2)));
+            }
+        }
         let language = if language == "auto" { "ru" } else { language };
-        write(json!({ "language": language, "text": text, "heard": heard }));
+        write(json!({ "language": language, "said": said }));
     }
 }
 

@@ -36,22 +36,31 @@ pub fn is_speech(window: &[i16]) -> f32 {
     if sum > 500 * window.len() as i64 { 0.98 } else { 0.01 }
 }
 
-/// What Whisper would write, and in which second it ends. Like the real one it puts a full stop at the end of whatever it is
-/// given, is not quite sure of the time, and now and then writes nothing more behind some word (`stops`).
-pub fn written(sound: &[i16], stops: Option<usize>) -> (String, f64) {
-    let mut text = String::new();
-    let mut heard = 0.0;
+/// What Whisper would write, sentence by sentence, with the seconds from which and to which. Like the real one it puts a full stop
+/// at the end of whatever it is given, is not quite sure of the time, and now and then writes nothing more behind some word
+/// (`stops`).
+pub fn written(sound: &[i16], stops: Option<usize>) -> Vec<(f64, f64, String)> {
+    let mut said: Vec<(f64, f64, String)> = Vec::new();
     for (place, number) in numbers(sound) {
-        text += &number.map_or(" cut".into(), |number| format!(" {number}{}", if ends(number) { "." } else { "" }));
-        heard = place.end as f64 / 16_000.0 + 0.1;
+        let (from, to) = (place.start as f64 / 16_000.0, place.end as f64 / 16_000.0 + 0.1);
+        let word = number.map_or(" cut".into(), |number| format!(" {number}{}", if ends(number) { "." } else { "" }));
+        match said.last_mut() {
+            Some((_, end, words)) if !words.ends_with('.') => {
+                *end = to;
+                *words += &word;
+            }
+            _ => said.push((from, to, word)),
+        }
         if number.is_some() && number == stops {
             break;
         }
     }
-    if !text.is_empty() && !text.ends_with('.') {
-        text += ".";
+    if let Some((_, _, words)) = said.last_mut()
+        && !words.ends_with('.')
+    {
+        *words += ".";
     }
-    (text, heard)
+    said
 }
 
 /// The text of `say` with the same numbers, when nothing went wrong.
@@ -61,23 +70,28 @@ pub fn text(numbers: impl IntoIterator<Item = usize>) -> String {
     if text.is_empty() || text.ends_with('.') { text } else { text + "." }
 }
 
-/// What was said and where, without a number where a word is cut through.
+/// What was said and where, without a number where a word is cut through. The sound may have come a long way and be a little
+/// blurred by it.
 pub fn numbers(sound: &[i16]) -> Vec<(Range<usize>, Option<usize>)> {
+    // Between two words nothing is loud for longer than while a tone turns over.
+    const TURN: usize = 100;
+    let loud = |at: &usize| sound[*at].unsigned_abs() > 500;
     let mut found = Vec::new();
-    let mut from = None;
-    for at in 0..=sound.len() {
-        let is_loud = sound.get(at).is_some_and(|sample| sample.unsigned_abs() > 500);
-        match from {
-            None if is_loud => from = Some(at),
-            Some(first) if !is_loud => {
-                from = None;
-                let word = &sound[first..at];
-                let turns: Vec<usize> = (1..word.len()).filter(|at| (word[*at] > 0) != (word[at - 1] > 0)).collect();
-                let half = turns.windows(2).next().map(|two| two[1] - two[0]);
-                found.push((first..at, half.filter(|_| word.len() == WORD).map(|half| half - 10)));
-            }
-            _ => {}
+    let mut at = 0;
+    while let Some(first) = (at..sound.len()).find(loud) {
+        let mut last = first;
+        while let Some(next) = (last + 1..sound.len().min(last + TURN)).find(loud) {
+            last = next;
         }
+        at = last + 1;
+        let word = &sound[first..at];
+        let turns: Vec<usize> = (1..word.len()).filter(|at| (word[*at] > 0) != (word[at - 1] > 0)).collect();
+        let half = match turns[..] {
+            [first, .., last] => Some((last - first + (turns.len() - 1) / 2) / (turns.len() - 1)),
+            _ => None,
+        };
+        let is_whole = word.len().abs_diff(WORD) < TURN;
+        found.push((first..at, half.filter(|_| is_whole).and_then(|half| half.checked_sub(10))));
     }
     found
 }

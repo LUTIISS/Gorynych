@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use common::{Desk, PATIENCE};
-use gorynych_core::Source;
 use gorynych_core::model::Push;
+use gorynych_core::{Piece, Source, Taken};
 use gorynych_stand_in::sound::{say, silence, text};
 use tokio::test;
 
@@ -197,6 +197,24 @@ async fn what_whisper_leaves_out_is_read_once_more() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_half_a_look_has_written_twice_stands_there_once() {
+    let desk = Desk::with_a_model().await;
+    assert_eq!(desk.hears(1..=7).await, "1 2 3 4 5. 6 7.");
+    let looks = |desk: &Desk| asked(&desk.models()).iter().filter(|line| line.starts_with("ru")).count();
+    assert_eq!(looks(&desk), 1);
+    let echoes = desk.models().join("ear-echoes");
+    std::fs::write(&echoes, "").unwrap();
+    assert_eq!(desk.hears(1..=7).await, "1 2 3 4 5. 6 7.");
+    assert_eq!(looks(&desk), 2, "nobody can have said it in no time");
+    std::fs::write(&echoes, "as if somebody had said it").unwrap();
+    assert_eq!(desk.hears(1..=7).await, "1 2 3 4 5. 6 7.");
+    assert_eq!(looks(&desk), 4, "it was looked at once more, and as a whole");
+    // What is longer gets a whole look at once.
+    assert_eq!(desk.hears(1..=40).await, text(1..=40));
+    assert_eq!(looks(&desk), 5);
+}
+
+#[test(flavor = "multi_thread")]
 async fn the_model_of_another_app_is_used_until_there_is_our_own_smaller_one() {
     let mut desk = Desk::new().await;
     let echo = desk.data.join("other-apps/Echo/models");
@@ -222,4 +240,131 @@ async fn the_model_of_another_app_is_used_until_there_is_our_own_smaller_one() {
     assert!(!desk.core.voice().ready);
     let refused = desk.core.hear(&wav(&say(1..=2)), "ru", "").await.unwrap_err();
     assert!(refused.to_string().contains("скачай"), "{refused}");
+}
+
+/// Says a piece of a dictation, as the page does.
+impl Desk {
+    async fn says(&self, id: &str, at: usize, sound: &[i16], is_last: bool) -> anyhow::Result<Taken> {
+        // Only the first one tells the language and the names.
+        let (language, words) = if at == 0 { ("ru", "Gorynych") } else { ("en", "") };
+        let piece = Piece { at, sound: sound.to_vec(), is_last, language: language.into(), words: words.into() };
+        self.core.hear_on(id, piece).await
+    }
+
+    /// Speaks at the speed of the test, a quarter of a second at a time, and tells what was written down after each.
+    async fn speaks(&self, id: &str, sound: &[i16]) -> Vec<Taken> {
+        let mut taken = Vec::new();
+        for (number, piece) in sound.chunks(4000).enumerate() {
+            taken.push(self.says(id, number * 4000, piece, false).await.unwrap());
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        taken
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn the_words_come_while_somebody_speaks_and_the_rest_right_after_the_last_one() {
+    let desk = Desk::with_a_model().await;
+    let sound = say(1..=120);
+    let along = desk.speaks("a", &sound).await;
+    assert!(along.iter().enumerate().all(|(number, taken)| taken.have == ((number + 1) * 4000).min(sound.len())));
+    assert!(along.iter().all(|taken| !taken.done));
+    let early = &along[along.len() / 2].text;
+    assert!(early.ends_with('.') && text(1..=120).contains(early.trim_end_matches('.')), "{early}");
+    assert!(
+        along.iter().all(|taken| taken.text.len() <= 200),
+        "an answer to every piece must not grow with the dictation"
+    );
+    let end = desk.says("a", sound.len(), &[], true).await.unwrap();
+    assert_eq!(end, Taken { have: sound.len(), text: text(1..=120), done: true, loading: false });
+    // The answer was lost on the way.
+    assert_eq!(desk.says("a", sound.len(), &[], true).await.unwrap(), end);
+    let questions = asked(&desk.models()).into_iter().filter(|line| line.starts_with("ru")).collect::<Vec<_>>();
+    let (before, words) = questions.last().unwrap().split_once("\":").unwrap();
+    assert!(before.contains("\"Gorynych. ") && before.ends_with('.'), "{before}");
+    assert!(words.split(' ').count() < 45, "only the end was read at the end: {words}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_comes_twice_is_taken_once_and_behind_a_gap_nothing_is() {
+    let desk = Desk::with_a_model().await;
+    let sound = say(1..=20);
+    let (half, rest) = sound.split_at(sound.len() / 2);
+    assert_eq!(desk.says("a", 0, half, false).await.unwrap().have, half.len());
+    // It had arrived, and only the answer was lost.
+    assert_eq!(desk.says("a", 0, &sound[..half.len() + 100], false).await.unwrap().have, half.len() + 100);
+    // Something in between is missing.
+    let taken = desk.says("a", half.len() + 5000, &rest[5000..], true).await.unwrap();
+    assert_eq!((taken.have, taken.done), (half.len() + 100, false));
+    // The first one again: it was on its way for long.
+    assert_eq!(desk.says("a", 0, half, false).await.unwrap().have, half.len() + 100);
+    let taken = desk.says("a", half.len() + 100, &rest[100..], true).await.unwrap();
+    assert_eq!((taken.text, taken.done), (text(1..=20), true));
+
+    // It may even come after the last one, while that is still being read.
+    std::fs::write(desk.models().join("ear-slow"), "300").unwrap();
+    desk.says("b", 0, half, false).await.unwrap();
+    let late = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        desk.says("b", 0, half, false).await.unwrap()
+    };
+    let (taken, late) = tokio::join!(desk.says("b", half.len(), rest, true), late);
+    assert_eq!((taken.unwrap().text, late.have), (text(1..=20), sound.len()));
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_new_start_of_the_app_costs_nobody_a_word() {
+    let mut desk = Desk::with_a_model().await;
+    let sound = say(1..=20);
+    desk.speaks("a", &sound).await;
+    desk.restart();
+    let unknown = desk.says("a", sound.len(), &[], true).await.unwrap();
+    assert_eq!((unknown.have, unknown.done), (0, false), "the page sends it once more");
+    assert_eq!(desk.says("a", 0, &sound, true).await.unwrap().text, text(1..=20));
+    let question = asked(&desk.models()).into_iter().rfind(|line| line.contains(':')).unwrap();
+    assert!(
+        question.starts_with("ru ") && question.contains("\"Gorynych."),
+        "in the language of the person: {question}"
+    );
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_fails_is_told_and_begins_anew_when_the_person_tries_again() {
+    let desk = Desk::with_a_model().await;
+    let fails = desk.models().join("ear-fails");
+    std::fs::write(&fails, "always").unwrap();
+    let sound = say(1..=8);
+    let problem = desk.says("a", 0, &sound, true).await.unwrap_err().to_string();
+    assert_eq!(problem, "Не получилось распознать речь. the graphics card is gone");
+    std::fs::remove_file(&fails).unwrap();
+    assert_eq!(desk.says("a", sound.len(), &[], true).await.unwrap().have, 0);
+    assert_eq!(desk.says("a", 0, &sound, true).await.unwrap().text, text(1..=8));
+
+    let piece = Piece { at: 0, sound, is_last: false, language: "ru; rm".into(), words: String::new() };
+    assert!(desk.core.hear_on("b", piece).await.is_err());
+    let problem = desk.says("c", 0, &vec![0; 33 * 60 * 16_000], false).await.unwrap_err().to_string();
+    assert!(problem.contains("больше получаса"), "{problem}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn the_page_knows_whether_the_model_is_still_being_read() {
+    let desk = Desk::with_a_model().await;
+    std::fs::write(desk.models().join("ear-slow"), "300").unwrap();
+    let sound = say(1..=2);
+    let taken = desk.says("a", 0, &sound, false).await.unwrap();
+    assert!(taken.loading && taken.text.is_empty(), "{taken:?}");
+    let taken = desk.says("a", sound.len(), &[], true).await.unwrap();
+    assert_eq!((taken.text.as_str(), taken.loading), ("1 2.", false));
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_the_person_throws_away_is_written_down_by_nobody() {
+    let desk = Desk::with_a_model().await;
+    let sound = say(1..=20);
+    desk.says("a", 0, &sound, false).await.unwrap();
+    until(&desk.models(), "somebody listens", |models| count(models, "begins") == 1).await;
+    desk.core.hear_no_more("a");
+    desk.core.hear_no_more("never heard of");
+    assert_eq!(desk.says("a", sound.len(), &sound, false).await.unwrap().have, 0);
+    until(&desk.models(), "the voice is forgotten", |models| count(models, "forgets") == 1).await;
 }

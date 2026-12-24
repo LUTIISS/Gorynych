@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { arrived, attach, isDrawn, paper, picture } from "../e2e/file-steps.ts";
 import { folderDialog, openFolder } from "../e2e/folder-steps.ts";
+import { finishButton, microphone, pretend } from "../e2e/voice-steps.ts";
 import { expect, test } from "./desk.ts";
 import { begin, connect, lane, say } from "./steps.ts";
 
@@ -407,4 +408,26 @@ test.describe("on a Mac in English", () => {
     await expect(answers.first().getByText(/^Command rm -rf dist/)).toBeVisible();
     await expect(answers.last().getByText(/^Команда rm -rf dist/)).toBeVisible();
   });
+});
+
+test("what is said into the page is written down, every word once, also when the app is started anew in the middle", async ({
+  page,
+  desk,
+}) => {
+  // Somebody speaks for ten seconds, and on a busy Mac for longer.
+  test.setTimeout(120_000);
+  await pretend(page, { volume: 0.25, says: Array.from({ length: 24 }, (_, at) => at + 1) });
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "который раз");
+  await microphone(page).click();
+  // The words are there while one speaks.
+  const understood = page.locator("[data-understood]");
+  await expect(understood).toContainText("1 2 3 4 5.");
+  await desk.stop("SIGKILL");
+  await desk.start();
+  await expect(understood).toContainText("22 23 24.", { timeout: 60_000 });
+  await finishButton(page).click();
+  const box = page.getByRole("textbox", { name: "Сообщение" });
+  await expect(box).toHaveValue("1 2 3 4 5. 6 7 8 9 10. 11 12 13 14 15. 16 17 18 19 20. 21 22 23 24.");
+  await expect(understood).toHaveCount(0);
 });

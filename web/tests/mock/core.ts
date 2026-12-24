@@ -42,7 +42,7 @@ import { Refusal } from "./refusal.ts";
 import { Replies } from "./replies.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
-import { type Heard, listen } from "./voice.ts";
+import { Ears, type Heard } from "./voice.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const COOKIE = "gorynych";
@@ -137,6 +137,7 @@ export class MockCore {
   dropped: string[] = [];
   /** What the person takes in the window of macOS. Nothing when it is closed. */
   chosenInMac: string | null = null;
+  readonly ears = new Ears();
   /** What the Mac writes down. Silence is an empty text, as with the real one. */
   onVoice: (heard: Heard) => string = ({ peak }) => (peak < 0.01 ? "" : word("Проверь, пожалуйста, вход.", "Check the sign-in."));
   /** What can be called with a slash, in every project. */
@@ -544,10 +545,10 @@ export class MockCore {
     const method = request.method ?? "GET";
     const sent = await read(request);
     const path = url.pathname;
-    const isSound = path === "/api/voice";
+    const isSound = path.startsWith("/api/voice/") && url.searchParams.has("at");
     const isFile = path.startsWith("/api/files");
     const told = () => (sent.length > 0 ? JSON.parse(sent.toString("utf8")) : undefined);
-    const body = isSound ? listen(sent, url.searchParams) : isFile ? { bytes: sent.length } : told();
+    const body = isSound ? sent : isFile ? { bytes: sent.length } : told();
     this.requests.push({ method, path: path + url.search, body });
 
     const held = this.holds.find(({ request: part }) => decodeURIComponent(`${method} ${path}${url.search}`).includes(part));
@@ -564,7 +565,7 @@ export class MockCore {
     }
 
     const changes = method !== "GET";
-    const kind = isSound ? "audio/wav" : isFile && method === "POST" ? "application/octet-stream" : "application/json";
+    const kind = isSound || (isFile && method === "POST") ? "application/octet-stream" : "application/json";
     if (changes && (request.headers["x-gorynych"] !== "1" || request.headers["content-type"] !== kind)) {
       return json(response, { code: "foreign_page", problem: word("Этот запрос пришёл не со страницы Горыныча", "This request did not come from the page of Gorynych") }, 403);
     }
@@ -822,12 +823,17 @@ export class MockCore {
         if (id === "which") return { paths: this.dropped.filter((path) => path.endsWith(`/${body.name}`)) };
         if (!this.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
         return { path: this.chosenInMac };
-      case "POST voice":
-        if (!this.state.voice.ready) throw new Refusal(word("Сначала скачай модель для голоса", "Download the model for speech first"));
-        return { text: this.onVoice(body) };
       case "POST voice/:id":
-        if (id === "model") this.setVoice({ fetched: 0, problem: undefined });
-        return id === "model" ? this.state.voice : {};
+        if (id === "ready") return {};
+        if (id === "model") {
+          this.setVoice({ fetched: 0, problem: undefined });
+          return this.state.voice;
+        }
+        if (!this.state.voice.ready) throw new Refusal(word("Сначала скачай модель для голоса", "Download the model for speech first"));
+        return this.ears.take(id, body, url.searchParams, this.onVoice);
+      case "DELETE voice/:id":
+        this.ears.forget(id);
+        return {};
       case "GET projects/:id/skills":
         return this.skills;
       case "POST roles":

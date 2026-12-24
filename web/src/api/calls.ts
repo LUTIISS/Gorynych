@@ -46,6 +46,9 @@ import type {
   Tree,
   Voice,
 } from "@/api/types";
+import { onThisMac } from "@/lib/link";
+import type { Piece, Taken } from "@/voice/sender";
+import { smaller } from "@/voice/small";
 
 /** Ids may contain a slash, as in "claude/own". */
 const id = encodeURIComponent;
@@ -383,12 +386,32 @@ export const fetchVoiceModel = () => request<Voice>("POST", "/api/voice/model");
 /** Loads the model while the person begins to speak. */
 export const getReadyToHear = () => request("POST", "/api/voice/ready", { timeout: 60_000 });
 
-export const hear = (sound: Blob, language: string, words: string, signal?: AbortSignal) =>
-  request<{ text: string }>("POST", `/api/voice?language=${id(language)}&words=${id(words)}`, {
-    sound,
-    signal,
-    timeout: 200_000,
-  });
+/** What the Mac has to know before it writes down what somebody says. */
+export interface Spoken {
+  /** Two letters or `auto`. */
+  language: string;
+  /** Names that are likely to be said. */
+  words: string;
+}
+
+/**
+ * A piece of what somebody is saying. `dictation` is any name for all pieces that belong together. The last one is answered when
+ * everything is written down, or after 8 seconds.
+ */
+export const sendSpeech = (dictation: string, { at, sound, isLast }: Piece, spoken: Spoken, signal: AbortSignal) => {
+  const asked = new URLSearchParams({ at: `${at}` });
+  if (at === 0) for (const [name, value] of Object.entries(spoken)) asked.set(name, value);
+  if (isLast) asked.set("last", "true");
+  // On the Mac itself nothing is won with less.
+  const isSmall = !onThisMac();
+  if (isSmall) asked.set("small", "true");
+  const path = `/api/voice/${id(dictation)}?${asked}`;
+  // Whoever goes from one network to another has a way that is silent and not broken. It is not waited for long.
+  return request<Taken>("POST", path, { sound: isSmall ? smaller(sound) : sound, signal, timeout: 15_000 });
+};
+
+/** Nobody wants it any more. */
+export const dropSpeech = (dictation: string) => request("DELETE", `/api/voice/${id(dictation)}`);
 
 interface Sending {
   /** How large the picture is, when this browser could draw it. */

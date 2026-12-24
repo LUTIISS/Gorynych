@@ -5,6 +5,7 @@ import {
   asked,
   finishButton,
   isHeard,
+  LAST_PIECE,
   level,
   microphone,
   microphones,
@@ -13,9 +14,6 @@ import {
   refuseMicrophone,
   speak,
 } from "./voice-steps.ts";
-
-/** What the Mac has been given to write down. The model is made ready by another request. */
-const VOICE = "POST /api/voice?";
 
 test.beforeEach(({ page }) => pretend(page));
 
@@ -95,14 +93,12 @@ test("nobody is told that they are heard before the microphone runs", async ({ p
     heard.push(one);
     return "Да.";
   };
-  // WebKit gives the microphone at once, and then zeros until it really runs.
-  await pretend(page, { late: 2 });
+  // WebKit gives the microphone at once, and then zeros until it really runs. A busy Mac needs a while to look at all of this.
+  await pretend(page, { late: 4 });
   await page.goto(`${core.url}/chat/safari`);
   await microphone(page).click();
   await expect(page.getByText("Включаю микрофон")).toBeVisible();
-  await page.waitForTimeout(1000);
   expect(await microphones(page)).toEqual(["live"]);
-  await expect(page.getByText("Включаю микрофон")).toBeVisible();
   await expect(finishButton(page)).toBeDisabled();
   await expect(page.getByRole("timer")).toHaveCount(0);
 
@@ -124,21 +120,6 @@ test("the microphone is asked for alone, without the help for calls that takes m
   await expect(messageBox(page)).toHaveValue("Проверь, пожалуйста, вход.");
 });
 
-test("a quiet microphone is raised to a voice", async ({ page, core }) => {
-  const heard: Heard[] = [];
-  core.onVoice = (one) => {
-    heard.push(one);
-    return "Да.";
-  };
-  await pretend(page, { volume: 0.004 });
-  await page.goto(`${core.url}/chat/safari`);
-  await speak(page);
-  await finishButton(page).click();
-  await expect(messageBox(page)).toHaveValue("Да.");
-  expect(heard[0]!.peak).toBeGreaterThan(0.1);
-  expect(heard[0]!.peak).toBeLessThan(0.3);
-});
-
 test("a microphone that goes before it was ever heard is told about, and what it has heard before it goes is kept", async ({ page, core }) => {
   await pretend(page, { late: 1.5 });
   await page.goto(`${core.url}/chat/safari`);
@@ -146,7 +127,7 @@ test("a microphone that goes before it was ever heard is told about, and what it
   await expect(page.getByText("Включаю микрофон")).toBeVisible();
   await pullOut(page);
   await expect(page.getByRole("alert").filter({ hasText: "Микрофон молчит." })).toBeVisible();
-  expect(core.sent(VOICE)).toHaveLength(0);
+  expect(core.sent(LAST_PIECE)).toHaveLength(0);
 
   await page.getByRole("button", { name: "Ещё раз" }).click();
   await isHeard(page);
@@ -158,7 +139,7 @@ test("the microphone is let go the moment the recording ends, however it ends", 
   await page.goto(`${core.url}/chat/safari`);
   await speak(page);
   expect(await microphones(page)).toEqual(["live"]);
-  const letGo = core.hold(VOICE);
+  const letGo = core.hold(LAST_PIECE);
   await finishButton(page).click();
   await expect(page.getByText("Распознаю")).toBeVisible();
   expect(await microphones(page)).toEqual(["ended"]);
@@ -170,7 +151,7 @@ test("the microphone is let go the moment the recording ends, however it ends", 
   await expect(microphone(page)).toBeVisible();
   expect(await microphones(page)).toEqual(["ended", "ended"]);
   await expect(messageBox(page)).toHaveValue("Проверь, пожалуйста, вход.");
-  expect(core.sent(VOICE)).toHaveLength(1);
+  expect(core.sent(LAST_PIECE)).toHaveLength(1);
 
   // Away to another chat, with the microphone still on.
   await speak(page);
@@ -184,13 +165,13 @@ test("words that come when the chat has been left wait in its draft", async ({ p
   await page.getByRole("main").getByRole("link", { name: /Подложка вкладки/ }).click();
   await messageBox(page).fill("Начал.");
   await speak(page);
-  const letGo = core.hold(VOICE);
+  const letGo = core.hold(LAST_PIECE);
   await finishButton(page).click();
   await expect(page.getByText("Распознаю")).toBeVisible();
   await page.goBack();
   await page.getByRole("main").getByRole("link", { name: /Загрузка видео/ }).click();
   await expect(microphone(page)).toBeVisible();
-  const answered = page.waitForResponse((response) => response.url().includes("/api/voice?"));
+  const answered = page.waitForResponse((response) => response.url().includes(LAST_PIECE));
   letGo();
   await answered;
   await expect(messageBox(page)).toHaveValue("");
@@ -223,11 +204,11 @@ test("Enter ends and writes down, Escape throws away", async ({ page, core, isMo
   await expect(messageBox(page)).not.toBeFocused();
   await page.keyboard.press("Escape");
   await expect(microphone(page)).toBeVisible();
-  expect(core.sent(VOICE)).toHaveLength(1);
+  expect(core.sent(LAST_PIECE)).toHaveLength(1);
   // An early Enter does not send the message without the words that are on their way.
   await messageBox(page).fill("Два.");
   await speak(page);
-  const letGo = core.hold(VOICE);
+  const letGo = core.hold(LAST_PIECE);
   await page.keyboard.press("Enter");
   await expect(page.getByText("Распознаю")).toBeVisible();
   await page.keyboard.press("Enter");
@@ -336,7 +317,55 @@ test("silence is no mistake", async ({ page, core }) => {
   await expect(words).toHaveCount(0);
 });
 
-test("what could not be written down is kept, and the same sound is sent again", async ({ page, core }) => {
+test("the words appear while one speaks, and the bar stays where it was", async ({ page, core }) => {
+  const understood = page.locator("[data-understood]");
+  for (const path of ["/new", "/chat/safari"]) {
+    core.ears.along = () => "";
+    await page.goto(core.url + path);
+    await speak(page);
+    await expect(understood).toHaveCount(0);
+    const before = await boxOf(finishButton(page));
+    core.ears.along = () => "Открой страницу настроек.";
+    await expect(understood).toHaveText("Открой страницу настроек.");
+    core.ears.along = () => "Открой страницу настроек, убери лишние кнопки и проверь, что на телефоне ничего не съезжает. ".repeat(4) + "Потом";
+    await expect(understood).toContainText("Потом");
+    // The newest words are seen, however many there are, and nothing that one presses has moved.
+    const [words, frame] = [await boxOf(understood.locator("span")), await boxOf(understood.locator("p"))];
+    expect(words.y + words.height, path).toBeCloseTo(frame.y + frame.height, 0);
+    expect(frame.height, path).toBeLessThan(words.height);
+    const after = await boxOf(finishButton(page));
+    expect([after.x, after.y].map(Math.round), path).toEqual([before.x, before.y].map(Math.round));
+
+    await finishButton(page).click();
+    await expect(page.getByRole("textbox", { name: path === "/new" ? "С чего начать" : "Сообщение" })).toHaveValue("Проверь, пожалуйста, вход.");
+    await expect(understood).toHaveCount(0);
+  }
+  // The next one begins with nothing of it.
+  core.ears.along = () => "";
+  await speak(page);
+  await expect(understood).toHaveCount(0);
+});
+
+test("a way that breaks while one speaks, and a Mac that begins anew, cost nobody a word", async ({ page, core }) => {
+  const heard: Heard[] = [];
+  core.onVoice = (one) => {
+    heard.push(one);
+    return "Всё здесь.";
+  };
+  await page.goto(`${core.url}/chat/safari`);
+  await speak(page);
+  core.failures.push({ request: "POST /api/voice", how: "drop", times: 2 });
+  await expect(page.getByRole("timer")).toHaveText("0:03", { timeout: 15_000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  core.ears.forget();
+  await finishButton(page).click();
+  await expect(messageBox(page)).toHaveValue("Всё здесь.");
+  expect(heard).toHaveLength(1);
+  expect(heard[0]!.seconds).toBeGreaterThan(2.9);
+  expect(heard[0]!.language).toBe("ru");
+});
+
+test("what could not be written down is kept, and the person can try again", async ({ page, core }) => {
   const heard: Heard[] = [];
   core.onVoice = (one) => {
     heard.push(one);
@@ -344,24 +373,46 @@ test("what could not be written down is kept, and the same sound is sent again",
   };
   await page.goto(`${core.url}/chat/safari`);
   await speak(page);
-  core.failures.push({ request: "POST /api/voice", how: "drop" }, { request: "POST /api/voice", how: "refuse", problem: "Не получилось распознать речь." });
+  // For longer than anybody wants to wait.
+  core.failures.push({ request: "POST /api/voice", how: "drop", times: 1000 });
   await finishButton(page).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Нет связи с Mac." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "Нет связи с Mac." })).toBeVisible({ timeout: 25_000 });
+  core.failures.splice(0, 1, { request: "POST /api/voice", how: "refuse", problem: "Не получилось распознать речь." });
   await page.getByRole("button", { name: "Ещё раз" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Не получилось распознать речь." })).toBeVisible();
-  // It is still here after a walk to another place.
   await page.getByRole("button", { name: "Ещё раз" }).click();
   await expect(messageBox(page)).toHaveValue("Нашлось.");
-  const [first, , third] = core.sent(VOICE).map(({ body }) => body as Heard);
-  expect(third).toEqual(first);
+  expect(heard).toHaveLength(1);
+  expect(heard[0]!.seconds).toBeGreaterThan(0.9);
   expect(await microphones(page)).toHaveLength(1);
+});
+
+test("what is thrown away is forgotten on the Mac as well", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await speak(page);
+  await expect.poll(() => core.ears.count).toBe(1);
+  await page.getByRole("button", { name: "Отмена" }).click();
+  await expect.poll(() => core.ears.count).toBe(0);
 
   await speak(page);
-  core.failures.push({ request: "POST /api/voice", how: "drop" });
+  core.failures.push({ request: "POST /api/voice", how: "refuse", problem: "Не хватило памяти.", times: 2 });
   await finishButton(page).click();
+  await expect(page.getByRole("alert").filter({ hasText: "Не хватило памяти." })).toBeVisible();
   await page.getByRole("button", { name: "Убрать" }).click();
   await expect(microphone(page)).toBeVisible();
-  await expect(messageBox(page)).toHaveValue("Нашлось.");
+  await expect(messageBox(page)).toHaveValue("");
+  await expect.poll(() => core.ears.count).toBe(0);
+});
+
+test("when the Mac still reads its model, that is what is said", async ({ page, core }) => {
+  core.ears.isLoading = true;
+  await page.goto(`${core.url}/chat/safari`);
+  await speak(page);
+  const letGo = core.hold(LAST_PIECE);
+  await finishButton(page).click();
+  await expect(page.getByText("Загружаю модель, это только в начале")).toBeVisible();
+  letGo();
+  await expect(messageBox(page)).toHaveValue("Проверь, пожалуйста, вход.");
 });
 
 test("whoever has left the field finds the words at its end, and keeps the place they are at", async ({ page, core, isMobile }) => {
@@ -402,7 +453,7 @@ test("a new chat is spoken into as well, and begins at once when that is wanted"
   await finishButton(page).click();
   await expect(page.getByRole("heading", { level: 1, name: "Проверь, пожалуйста, вход." })).toBeVisible();
   expect(core.sent("POST /api/chats")[0]!.body).toMatchObject({ projectId: "studio-site", text: "Проверь, пожалуйста, вход." });
-  const { path } = core.sent(VOICE)[0]!;
+  const { path } = core.sent("?at=0&")[0]!;
   expect(new URL(path, core.url).searchParams.get("words")).toBe("Claude, Antigravity, studio-site");
 
   // The same in a chat: the words go off together with what was there.

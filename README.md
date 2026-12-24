@@ -172,8 +172,9 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   links to the ones in the home folder. The login and the conversations are not.
 - **Speech is written down on this Mac** by Whisper. The model is fetched on demand and checked, the sound is not kept. A program
   of its own holds the model in memory while somebody dictates and a few minutes longer: to read it for every sentence took
-  longer than the sentence itself. Parakeet, another model, is seven times faster and breaks the English words in Russian
-  speech, without which nobody talks to an agent.
+  longer than the sentence itself. It writes in every pause, each time from the last finished sentence on: so no word is cut in
+  two, and after the last one there is little left to wait for. Parakeet, another model, is seven times faster and breaks the
+  English words in Russian speech, without which nobody talks to an agent.
 - **Settings live on the Mac, not in a browser**, so every device has the same ones.
 - **The window is a browser window.** The app shows the same page a phone will get, so there is one interface. The page has
   no way into the app, because agents write what is shown on it.

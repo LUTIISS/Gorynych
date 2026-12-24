@@ -9,6 +9,7 @@ import {
   chooser,
   finishButton,
   isHeard,
+  LAST_PIECE,
   level,
   listening,
   microphone,
@@ -141,7 +142,7 @@ test("where only one microphone can listen at a time, the recording goes on with
   expect(await listening(page)).toBe(RAZER);
   await finishButton(page).click();
   await expect(messageBox(page)).toHaveValue("Проверь, пожалуйста, вход.");
-  expect(core.sent("POST /api/voice?")).toHaveLength(1);
+  expect(core.sent(LAST_PIECE)).toHaveLength(1);
 });
 
 test("pulled out in the middle, the one of the system gives way to the next, and a chosen one ends with what was said", async ({ page, core }) => {
@@ -158,7 +159,7 @@ test("pulled out in the middle, the one of the system gives way to the next, and
   await expect(chooser(page)).toHaveAccessibleName(`Микрофон: ${RAZER}`);
   await plugIn(page, [BUILT_IN]);
   await expect(messageBox(page)).toHaveValue("Проверь, пожалуйста, вход.");
-  expect(core.sent("POST /api/voice?")).toHaveLength(1);
+  expect(core.sent(LAST_PIECE)).toHaveLength(1);
 });
 
 test("nobody listens to a mute microphone forever", async ({ page, core }) => {

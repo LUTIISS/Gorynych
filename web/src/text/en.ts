@@ -1295,6 +1295,7 @@ export const en: Words = {
       starting: "Turning the microphone on",
       recording: "Recording",
       writing: "Writing it down",
+      loading: "Loading the model, only this first time",
       written: (words) => `Written down: ${words}`,
       silent: "Nothing was heard",
       done: "Done",

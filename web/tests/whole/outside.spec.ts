@@ -1,4 +1,5 @@
 import { type Browser, devices, type Page } from "@playwright/test";
+import { finishButton, microphone, pretend } from "../e2e/voice-steps.ts";
 import { type Desk, expect, test } from "./desk.ts";
 import { linkForPhone } from "./steps.ts";
 
@@ -157,4 +158,29 @@ test("strangers outside get the page and nothing else", async ({ page, desk, bro
   const other = await context.request.get(`${address}/api/hello`, { headers: { host: "gorynych.localhost:8800" } });
   expect(other.status()).toBe(421);
   await context.close();
+});
+
+test("what is said into a phone far away goes over in a quarter of its size, and is written down word by word", async ({
+  page,
+  desk,
+  browser,
+}) => {
+  const link = await linkForPhone(page, desk);
+  const far = await phone(browser);
+  await pretend(far, { volume: 0.25, says: [11, 12, 13, 14, 15, 16, 17] });
+  await comeIn(far, link);
+  await far.goto(new URL(await beginOnMac(page, desk, "который раз"), link).href);
+  let [bytes, samples] = [0, 0];
+  far.on("requestfinished", async (request) => {
+    if (!request.url().includes("/api/voice/") || !request.url().includes("at=")) return;
+    bytes += request.postDataBuffer()?.length ?? 0;
+    samples = Math.max(samples, ((await (await request.response())!.json()) as { have: number }).have);
+  });
+  await microphone(far).click();
+  await expect(far.locator("[data-understood]")).toContainText("16 17.", { timeout: 30_000 });
+  await finishButton(far).click();
+  await expect(far.getByRole("textbox", { name: "Сообщение" })).toHaveValue("11 12 13 14 15. 16 17.");
+  // Three seconds at least, and as they are each sample has two bytes.
+  await expect.poll(() => samples).toBeGreaterThan(40_000);
+  expect(bytes / samples).toBeLessThan(0.6);
 });

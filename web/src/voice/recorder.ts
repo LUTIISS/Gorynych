@@ -2,7 +2,7 @@ import { stayAwake } from "@/lib/awake";
 import type { Store } from "@/state/store";
 import { isThere, letGo, nameOf, openMicrophone, trackOf } from "./microphones";
 import { createSilence } from "./silence";
-import { createResampler, isNothing, levelOf, louder, to16Bits, wavOf } from "./sound";
+import { createResampler, isNothing, levelOf, to16Bits } from "./sound";
 import type { FromTaker } from "./taker.worklet";
 import takerUrl from "./taker.worklet.ts?worker&url";
 
@@ -22,8 +22,14 @@ export interface Watcher {
   refused(name: string, instead: string): void;
 }
 
-/** Switches the microphone off and gives what was said as a WAV file. */
-export type Finish = () => Promise<Blob>;
+/** Whoever passes on what is said, while it is being said. */
+export interface Taker {
+  /** Everything comes here piece by piece, as Whisper wants it, in order and without a gap. */
+  said(sound: Int16Array): void;
+}
+
+/** Switches the microphone off. When that is done, the last sound has been passed on too. */
+export type Finish = () => Promise<void>;
 
 /** A browser gives the microphone only to a page over https and to one from this very Mac. */
 export const canRecord = () => navigator.mediaDevices?.getUserMedia !== undefined && typeof AudioWorkletNode !== "undefined";
@@ -44,7 +50,7 @@ const TO_END = 500;
  * `wanted` is the name of the microphone, empty for the one of the system. When it changes, the new one goes on listening.
  */
 export async function record(
-  { heard, lost, listens, mute, refused }: Listener & Watcher,
+  { heard, lost, said, listens, mute, refused }: Listener & Taker & Watcher,
   wanted: Pick<Store<string>, "get" | "subscribe">,
   calledOff: AbortSignal,
 ): Promise<Finish> {
@@ -82,9 +88,6 @@ export async function record(
 
     const taker = new AudioWorkletNode(context, "taker", { numberOfOutputs: 0 });
     const resampler = createResampler(context.sampleRate);
-    const pieces: Int16Array<ArrayBuffer>[] = [];
-    /** All that is said goes through here piece by piece, as Whisper wants it, in order and without a gap. */
-    const keep = (sound: Int16Array<ArrayBuffer>) => void pieces.push(sound);
     const [first, last] = [gate(), gate()];
     let count = 0;
     taker.port.onmessage = ({ data }: MessageEvent<FromTaker>) => {
@@ -94,7 +97,7 @@ export async function record(
       if (count === 0 && !isSound) return;
       first.open();
       count += data.length;
-      keep(to16Bits(resampler.push(data)));
+      said(to16Bits(resampler.push(data)));
       heard(levelOf(data), count / context.sampleRate);
     };
 
@@ -147,8 +150,7 @@ export async function record(
       setTimeout(last.open, TO_END);
       await last.passed;
       close();
-      keep(to16Bits(resampler.end()));
-      return wavOf(louder(pieces));
+      said(to16Bits(resampler.end()));
     };
   } catch (error) {
     close();
