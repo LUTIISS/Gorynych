@@ -679,9 +679,12 @@ impl Store {
     }
 
     pub fn import(&self, from: &Imported) -> Result<Vec<ChatEvent>> {
+        self.all_or_nothing(|| self.write_down(from))
+    }
+
+    fn write_down(&self, from: &Imported) -> Result<Vec<ChatEvent>> {
         let Imported { chat, member, at: last, said, is_first } = from;
         let mut events = Vec::new();
-        let change = self.db.unchecked_transaction()?;
         for (at, body) in *said {
             let at = if at.is_empty() { last } else { at.as_str() };
             let mut body = body.clone();
@@ -702,6 +705,10 @@ impl Store {
             }
             events.push(ChatEvent { seq, chat_id: (*chat).to_owned(), member_id, at: at.to_owned(), body });
         }
+        // Together with the words: without it the old messages in them would wait for an answer once more.
+        if let Some(ChatEvent { seq, .. }) = events.last() {
+            if *is_first { self.knows(member, *seq)? } else { self.pass(member, *seq)? }
+        }
         let first = said.first().map(|(at, _)| at.as_str()).filter(|at| !at.is_empty()).unwrap_or(last);
         if !last.is_empty() {
             if *is_first {
@@ -711,8 +718,17 @@ impl Store {
             let sql = "UPDATE chat SET updated = CASE WHEN ?1 THEN ?2 ELSE max(updated, ?2) END WHERE id = ?3";
             self.db.execute(sql, params![is_first, last, chat])?;
         }
-        change.commit()?;
         Ok(events)
+    }
+
+    /// Everything that is written in it is there afterwards, or nothing. One may be inside of another.
+    pub fn all_or_nothing<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.db.execute_batch("SAVEPOINT whole")?;
+        let done = write().and_then(|done| Ok(self.db.execute_batch("RELEASE whole").map(|()| done)?));
+        if done.is_err() {
+            self.db.execute_batch("ROLLBACK TO whole; RELEASE whole")?;
+        }
+        done
     }
 
     /// These messages are not for this member any more: its conversation knows them. What the others have said meanwhile it

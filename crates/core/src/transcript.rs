@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::model::{Body, TurnStatus};
-use crate::tools;
+use crate::{talk, tools};
 
 /// How much of the beginning and of the end is read to know what a conversation is about.
 const GLANCE: u64 = 256 * 1024;
@@ -47,6 +47,18 @@ struct Line {
     entrypoint: Option<String>,
     origin: Option<Origin>,
     message: Option<Message>,
+    attachment: Option<Attached>,
+}
+
+/// What is put into a conversation beside the words. Of all that only one thing was said by the person: what was typed while
+/// the program was at work.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Attached {
+    #[serde(rename = "type")]
+    kind: String,
+    prompt: Option<Content>,
+    origin: Option<Origin>,
 }
 
 impl Line {
@@ -106,7 +118,8 @@ struct Step {
 
 /// What the person has typed, or nothing if a program has written it in the name of the person.
 fn typed(text: &str, is_human: bool) -> Option<String> {
-    let text = text.trim();
+    // It may have gone on in a chat here before.
+    let text = talk::without_ours(text);
     let tag = |name: &str| {
         let rest = text.split_once(&format!("<{name}>"))?.1;
         Some(rest.split_once(&format!("</{name}>"))?.0.trim().to_owned())
@@ -120,12 +133,23 @@ fn typed(text: &str, is_human: bool) -> Option<String> {
 }
 
 fn by_the_person(line: &Line) -> Option<String> {
-    let is_human = line.origin.as_ref().is_some_and(|origin| origin.kind.as_deref() == Some("human"));
-    let is_foreign = line.origin.as_ref().is_some_and(|origin| origin.kind.is_some()) && !is_human;
-    if line.kind != "user" || line.is_meta || line.is_compact_summary || is_foreign {
+    let of = |origin: &Option<Origin>| origin.as_ref().and_then(|origin| origin.kind.clone());
+    let typed_meanwhile =
+        line.attachment.as_ref().filter(|it| line.kind == "attachment" && it.kind == "queued_command");
+    if let Some(it) = typed_meanwhile {
+        let is_human = of(&it.origin).as_deref() == Some("human");
+        return words_of(it.prompt.as_ref().filter(|_| is_human)?, is_human);
+    }
+    let origin = of(&line.origin);
+    let is_human = origin.as_deref() == Some("human");
+    if line.kind != "user" || line.is_meta || line.is_compact_summary || (origin.is_some() && !is_human) {
         return None;
     }
-    match line.message.as_ref()?.content.as_ref()? {
+    words_of(line.message.as_ref()?.content.as_ref()?, is_human)
+}
+
+fn words_of(content: &Content, is_human: bool) -> Option<String> {
+    match content {
         Content::Text(text) => typed(text, is_human),
         Content::Parts(parts) => {
             let words = parts.iter().filter_map(|part| if let Part::Text { text } = part { Some(text) } else { None });
@@ -154,10 +178,11 @@ pub fn head(path: &Path) -> Result<Head> {
     };
     let (start, end) = (lines(&start), lines(&end));
     let mut head = Head::default();
-    // By its beginning: one from a terminal that has gone on here stays what it is.
-    let first = start.iter().find_map(|line| line["entrypoint"].as_str());
+    // By its beginning: one from a terminal that has gone on here stays what it is. A picture may be longer than a glance, and
+    // then only the end can tell.
+    let first = start.iter().chain(&end).find_map(|line| line["entrypoint"].as_str());
     head.is_script = first.is_some_and(|way| way.starts_with("sdk"));
-    for line in &start {
+    for line in start.iter().chain(&end) {
         let text = |key: &str| line[key].as_str().unwrap_or_default().to_owned();
         if head.folder.is_empty() {
             head.folder = text("cwd");
@@ -206,7 +231,8 @@ pub fn has_news(path: &Path, moment: &str) -> Result<bool> {
     file.read_to_end(&mut end)?;
     for line in end.split(|byte| *byte == b'\n').rev() {
         let Ok(line) = serde_json::from_slice::<Line>(line) else { continue };
-        if !line.is_sidechain && line.uuid.is_some() && matches!(line.kind.as_str(), "user" | "assistant") {
+        let is_said = matches!(line.kind.as_str(), "user" | "assistant") || by_the_person(&line).is_some();
+        if !line.is_sidechain && line.uuid.is_some() && is_said {
             return Ok(!line.is_of_a_program() && line.timestamp.is_some_and(|at| at.as_str() > moment));
         }
     }
@@ -255,7 +281,7 @@ fn way(path: &Path, folder: &Path) -> Result<(Vec<Step>, HashMap<String, bool>)>
                 }
             }
         }
-        if line.kind == "user" || line.kind == "assistant" {
+        if line.kind == "user" || line.kind == "assistant" || !said.is_empty() {
             last = Some(id.clone());
         }
         let parent = line.parent_uuid.or(line.logical_parent_uuid);
@@ -426,6 +452,24 @@ mod tests {
             .person("9", Some("8"), "Три")
             .line("user", "10", Some("9"), json!({"isSidechain":true,"message":{"content":"помощнику"}}));
         assert_eq!(talk.read(), ["я: Раз", "он: Раз", "Done", "я: Два", "он: Два", "Done", "я: Три"]);
+    }
+
+    #[test]
+    fn what_was_typed_while_the_program_worked_is_there_and_what_it_was_told_by_others_is_not() {
+        let mut talk = Talk(Vec::new());
+        // As Claude Code 2.1.332 writes them, with words of our own.
+        let meanwhile = |from: &str, prompt: Value| json!({"attachment":{"type":"queued_command","prompt":prompt,"commandMode":"prompt","origin":{"kind":from},"timestamp":"x"}});
+        talk.person("1", None, "Почини вход")
+            .claude("2", "1", text("Смотрю"))
+            .line("attachment", "3", Some("2"), meanwhile("human", json!("И тесты тоже")))
+            .line("attachment", "4", Some("3"), meanwhile("peer", json!("<agent-message>готово</agent-message>")))
+            .claude("5", "4", text("И тесты"))
+            .line("attachment", "6", Some("5"), meanwhile("human", json!([{"type":"text","text":"<div> мигает"}])));
+        assert_eq!(
+            talk.read(),
+            ["я: Почини вход", "он: Смотрю", "Done", "я: И тесты тоже", "он: И тесты", "Done", "я: <div> мигает"]
+        );
+        assert!(has_news(talk.keep().path(), "2026-12-24T09:00:04Z").unwrap());
     }
 
     #[test]

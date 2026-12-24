@@ -3,6 +3,7 @@
 //! read, and one that is open in a terminal at this moment is left to the terminal: here a copy of it goes on.
 
 use std::collections::{HashMap, HashSet};
+use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -20,7 +21,7 @@ use crate::program::Program;
 use crate::provider::Provider;
 use crate::store::{Imported, MemberRow, Store};
 use crate::transcript::{self, Head, Said};
-use crate::{antigravity, codex, risk, tools};
+use crate::{antigravity, codex, risk, talk, tools};
 
 /// Of each subscription.
 const MOST: usize = 100;
@@ -115,7 +116,7 @@ fn live_of_claude(root: &Path) -> HashMap<String, Live> {
     let read = |path: PathBuf| serde_json::from_slice::<Value>(&std::fs::read(path).ok()?).ok();
     notes
         .filter_map(read)
-        .filter(|note| note["kind"] == "interactive" && is_running(&note["pid"]))
+        .filter(|note| note["kind"] == "interactive" && is_running(&note["pid"], &note["startedAt"]))
         .filter(|note| !note["entrypoint"].as_str().is_some_and(|way| way.starts_with("sdk")))
         .filter_map(|note| {
             // `shell`: it waits for the person, and a command of its own goes on in the background.
@@ -126,11 +127,30 @@ fn live_of_claude(root: &Path) -> HashMap<String, Live> {
         .collect()
 }
 
-fn is_running(pid: &Value) -> bool {
+/// `noted`: when the note was written, in milliseconds. A process that has begun later has only got the same number.
+fn is_running(pid: &Value, noted: &Value) -> bool {
     let Some(pid) = pid.as_i64().and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 0) else { return false };
     // SAFETY: signal 0 only asks whether the process is there.
     let answer = unsafe { libc::kill(pid, 0) };
-    answer == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    let is_there = answer == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
+    let is_another = noted.as_u64().zip(begun(pid)).is_some_and(|(noted, begun)| begun > noted / 1000 + 5);
+    is_there && !is_another
+}
+
+/// In seconds since 1970, if the system tells.
+#[cfg(target_os = "macos")]
+fn begun(pid: i32) -> Option<u64> {
+    let mut about = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    // SAFETY: the place is as large as is said, and is only read when all of it was written.
+    let written = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, about.as_mut_ptr().cast(), size) };
+    // SAFETY: as above.
+    (written == size).then(|| unsafe { about.assume_init() }.pbi_start_tvsec)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn begun(_pid: i32) -> Option<u64> {
+    None
 }
 
 /// Where Claude Code keeps the conversations that were begun in a folder.
@@ -310,6 +330,23 @@ fn of_antigravity(listed: &Value, account: &str) -> Vec<Session> {
     sessions.filter(|session| !session.title.is_empty()).collect()
 }
 
+/// What the program tells the model in the name of the person.
+fn is_told_by_codex(text: &str) -> bool {
+    const TOLD: &[&str] = &[
+        "<environment_context>",
+        "<user_instructions>",
+        "<INSTRUCTIONS>",
+        "# AGENTS.md instructions",
+        "<turn_aborted>",
+        "<user_shell_command>",
+        "<subagent_notification>",
+        "<skill>",
+        "<permissions instructions>",
+        "<collaboration_mode>",
+    ];
+    TOLD.iter().any(|beginning| text.starts_with(beginning))
+}
+
 /// The turns of `thread/read`.
 fn story_of_codex(thread: &Value) -> Vec<Said> {
     let folder = Path::new(thread["cwd"].as_str().unwrap_or_default());
@@ -326,9 +363,9 @@ fn story_of_codex(thread: &Value) -> Vec<Said> {
                         Some("image" | "localImage") => Some("[картинка]".into()),
                         _ => None,
                     });
-                    let text = words.collect::<Vec<_>>().join("\n").trim().to_owned();
-                    // What the program tells the model in the name of the person.
-                    if text.is_empty() || text.starts_with('<') {
+                    let text = words.collect::<Vec<_>>().join("\n");
+                    let text = talk::without_ours(&text).to_owned();
+                    if text.is_empty() || is_told_by_codex(&text) {
                         continue;
                     }
                     Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false }
@@ -401,6 +438,11 @@ fn story_of_antigravity(told: &[Value], folder: &Path, at: &str) -> Vec<Said> {
         }
     }
     end(&mut said);
+    for body in &mut said {
+        if let Body::User { text, .. } = body {
+            *text = talk::without_ours(text).to_owned();
+        }
+    }
     said.into_iter().map(|body| (at.to_owned(), body)).collect()
 }
 
@@ -607,6 +649,11 @@ impl Core {
             }
         };
         let mode = asked.mode.unwrap_or(Mode::Program);
+        for member in &asked.members {
+            if !self.accounts().exists(&AccountRef::parse(&member.account_id)?) {
+                bail!("Такой подписки больше нет");
+            }
+        }
         let the_same = NewMember { account_id: account.id(), model: None, mode, role: None };
         let members = if asked.members.is_empty() { vec![the_same] } else { asked.members.clone() };
         // Two who go on with the same memory would write into one conversation. The first may also be in another chat, or in
@@ -639,8 +686,11 @@ impl Core {
         let file = file_of_claude(&self.root_of_claude(from), id)?;
         let drawer = drawer_of_claude(&self.root_of_claude(to), folder);
         std::fs::create_dir_all(&drawer)?;
-        // Always the newest: nobody there goes on in this file, only in copies of it.
-        std::fs::copy(file, drawer.join(format!("{id}.jsonl"))).context("Разговор не скопировался")?;
+        let there = drawer.join(format!("{id}.jsonl"));
+        // What lies there may be the one that has gone on. Only an older state of the same one is replaced.
+        if !there.exists() || goes_on_from(&file, &there)? {
+            std::fs::copy(&file, &there).context("Разговор не скопировался")?;
+        }
         Ok(())
     }
 
@@ -665,40 +715,43 @@ impl Core {
             said.insert(0, (first, Body::Note { text }));
         }
         let inner = self.lock();
-        // The folder of the conversation, also inside of a project: only there the program finds it again.
-        let own_folder = (folder != project.path).then_some(folder.as_str());
-        inner.store.add_chat(&id, &project.id, &title, own_folder)?;
-        let mut ids = Vec::new();
-        for (member, session) in members.iter().zip(&with_memory) {
-            let member = inner.add_member(&id, member, 0)?;
-            if let Some(session) = session {
-                inner.store.set_session(&member, Some(session))?;
+        // A chat without its words, or with old messages that seem to wait for an answer, would be worse than none.
+        inner.store.all_or_nothing(|| {
+            // The folder of the conversation, also inside of a project: only there the program finds it again.
+            let own_folder = (folder != project.path).then_some(folder.as_str());
+            inner.store.add_chat(&id, &project.id, &title, own_folder)?;
+            let mut ids = Vec::new();
+            for (member, session) in members.iter().zip(&with_memory) {
+                let member = inner.add_member(&id, member, 0)?;
+                if let Some(session) = session {
+                    inner.store.set_session(&member, Some(session))?;
+                }
+                ids.push(member);
             }
-            ids.push(member);
-        }
-        // Whoever has said all of this keeps the name, also when another one goes on.
-        let speaker = ids.iter().zip(&with_memory).find(|(_, session)| session.is_some()).map(|(id, _)| id.clone());
-        let speaker = match speaker {
-            Some(speaker) => speaker,
-            None => {
-                let gone = NewMember { account_id: account.id(), model: None, mode: Mode::Program, role: None };
-                let gone = inner.add_member(&id, &gone, 0)?;
-                inner.store.remove_member(&gone)?;
-                gone
+            // Whoever has said all of this keeps the name, also when another one goes on.
+            let speaker = ids.iter().zip(&with_memory).find(|(_, session)| session.is_some()).map(|(id, _)| id.clone());
+            let speaker = match speaker {
+                Some(speaker) => speaker,
+                None => {
+                    let gone = NewMember { account_id: account.id(), model: None, mode: Mode::Program, role: None };
+                    let gone = inner.add_member(&id, &gone, 0)?;
+                    inner.store.remove_member(&gone)?;
+                    gone
+                }
+            };
+            let told =
+                inner.store.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said, is_first: true })?;
+            let last = told.last().map_or(0, |event| event.seq);
+            for (member, session) in ids.iter().zip(&with_memory) {
+                // With its memory it knows everything. The others are told in words with the next message.
+                if session.is_some() {
+                    inner.store.knows(member, last)?;
+                    Mark { at: at.clone(), seq: last }.keep(&inner.store, member)?;
+                }
             }
-        };
-        let told =
-            inner.store.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said, is_first: true })?;
-        let last = told.last().map_or(0, |event| event.seq);
-        for (member, session) in ids.iter().zip(&with_memory) {
-            // With its memory it knows everything. The others are told in words with the next message.
-            if session.is_some() {
-                inner.store.knows(member, last)?;
-                Mark { at: at.clone(), seq: last }.keep(&inner.store, member)?;
-            }
-        }
-        inner.store.look(&id, last)?;
-        inner.store.keep_own(origin, id.as_bytes())?;
+            inner.store.look(&id, last)?;
+            inner.store.keep_own(origin, id.as_bytes())
+        })?;
         let chat = inner.chat(&id)?;
         self.send(Push::Chat { chat: chat.clone() });
         Ok(chat)
@@ -760,14 +813,16 @@ impl Core {
             let first = said.first().map(|(at, _)| at.clone()).unwrap_or_default();
             said.insert(0, (first, Body::Note { text: "Дальше в терминале".into() }));
         }
-        let events = inner.store.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
-        let seq = events.last().map_or(0, |event| event.seq);
-        inner.store.pass(id, seq)?;
-        Mark { at, seq }.keep(&inner.store, id)?;
-        if was_read {
-            // The person has said it, or sat before it.
-            inner.store.look(chat, seq)?;
-        }
+        let events = inner.store.all_or_nothing(|| {
+            let events = inner.store.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
+            let seq = events.last().map_or(0, |event| event.seq);
+            Mark { at: at.clone(), seq }.keep(&inner.store, id)?;
+            if was_read {
+                // The person has said it, or sat before it.
+                inner.store.look(chat, seq)?;
+            }
+            Ok(events)
+        })?;
         events.into_iter().for_each(|event| self.send(Push::Event { event }));
         self.send(Push::Chat { chat: inner.chat(chat)? });
         drop(inner);
@@ -827,6 +882,29 @@ fn project_of<'a>(projects: &'a [Project], folder: &Path) -> Option<&'a Project>
         let repository = risk::repository_of(folder)?;
         projects.iter().find(|project| risk::repository_of(Path::new(&project.path)).as_ref() == Some(&repository))
     })
+}
+
+/// The longer file begins with everything that is in the shorter one. They may have hundreds of megabytes.
+fn goes_on_from(longer: &Path, shorter: &Path) -> Result<bool> {
+    let [longer, shorter] = [longer, shorter].map(std::fs::File::open);
+    let (longer, shorter) = (longer?, shorter?);
+    let size = shorter.metadata()?.len();
+    if longer.metadata()?.len() < size {
+        return Ok(false);
+    }
+    let [mut longer, mut shorter] = [longer, shorter].map(|file| BufReader::with_capacity(1 << 20, file));
+    let mut left = size;
+    while left > 0 {
+        let (one, two) = (longer.fill_buf()?, shorter.fill_buf()?);
+        let part = one.len().min(two.len());
+        if part == 0 || one[..part] != two[..part] {
+            return Ok(false);
+        }
+        longer.consume(part);
+        shorter.consume(part);
+        left = left.saturating_sub(part as u64);
+    }
+    Ok(true)
 }
 
 fn file_of_claude(root: &Path, id: &str) -> Result<PathBuf> {

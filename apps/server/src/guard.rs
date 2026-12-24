@@ -243,7 +243,8 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
 fn opens_wider(request: &Request) -> bool {
     let path = request.uri().path().trim_start_matches("/api");
     match *request.method() {
-        Method::POST => path == "/devices/link" || path == "/projects" || path == "/accounts",
+        // A conversation from a terminal can bring a new project along.
+        Method::POST => ["/devices/link", "/projects", "/accounts", "/sessions/open"].contains(&path),
         Method::DELETE => path.starts_with("/accounts/"),
         _ => false,
     }

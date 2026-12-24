@@ -19,6 +19,7 @@ sha2 = "0.10"
 similar = "3"
 tempfile.workspace = true
 tokio.workspace = true
+unicode-normalization = "0.1"
 uuid.workspace = true
 
 [dev-dependencies]

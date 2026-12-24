@@ -15,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use similar::{ChangeTag, TextDiff, TextDiffConfig};
+use unicode_normalization::UnicodeNormalization as _;
 
 use crate::core::Core;
-use crate::model::Push;
+use crate::model::{Project, Push};
 use crate::provider::Provider;
 use crate::{search, skills};
 
@@ -26,7 +27,10 @@ const MAIN: &str = "SKILL.md";
 const LONGEST_TEXT: usize = 400_000;
 /// A skill is words, and maybe small scripts and pictures. What is larger, or was only built from them, is not kept.
 const LARGEST_FILE: u64 = 2 * 1024 * 1024;
+const LARGEST_SKILL: usize = 16 * 1024 * 1024;
 const MOST_FILES: usize = 1000;
+/// Some skills keep data in their folder, which changes all the time. So much of it is remembered.
+const LARGEST_HISTORY: i64 = 64 * 1024 * 1024;
 const BUILT: &[&str] = &["node_modules", ".venv", "__pycache__", ".DS_Store"];
 /// It has a history of its own.
 const REPOSITORY: &str = ".git";
@@ -154,6 +158,9 @@ struct Shelf {
     folder: PathBuf,
     programs: BTreeSet<Provider>,
     of_commands: bool,
+    /// One of the folders that a program reads by itself. Any other belongs to the person, and a program was only told to
+    /// read it: nothing is taken out of it.
+    is_usual: bool,
 }
 
 fn shelves_of_the_person(home: &Path) -> Vec<Shelf> {
@@ -162,6 +169,7 @@ fn shelves_of_the_person(home: &Path) -> Vec<Shelf> {
         folder: home.join(folder),
         programs: programs.iter().copied().collect(),
         of_commands,
+        is_usual: true,
     };
     let mut shelves = vec![
         shelf(".claude/skills", &[Claude], false),
@@ -181,6 +189,7 @@ fn shelves_of_the_person(home: &Path) -> Vec<Shelf> {
         folder,
         programs: BTreeSet::from([Antigravity]),
         of_commands: false,
+        is_usual: false,
     }));
     merged(shelves)
 }
@@ -191,6 +200,7 @@ fn shelves_of_a_project(folder: &Path) -> Vec<Shelf> {
         folder: folder.join(name),
         programs: programs.iter().copied().collect(),
         of_commands,
+        is_usual: true,
     };
     merged(vec![
         shelf(".claude/skills", &[Claude], false),
@@ -212,15 +222,19 @@ fn merged(shelves: Vec<Shelf>) -> Vec<Shelf> {
     known.into_iter().map(|(_, shelf)| shelf).collect()
 }
 
-/// The shelves on which these programs find a skill, and no others do.
-fn shelves_for<'a>(shelves: &'a [Shelf], programs: &[Provider]) -> Result<Vec<&'a Path>> {
-    let mut covered: BTreeSet<Provider> = BTreeSet::new();
+/// The shelves on which these programs find a skill, and no others do. `covered`: those who know it already.
+fn shelves_for<'a>(
+    shelves: &'a [Shelf],
+    programs: &[Provider],
+    mut covered: BTreeSet<Provider>,
+) -> Result<Vec<&'a Path>> {
     let mut chosen = Vec::new();
     for program in programs {
         if covered.contains(program) {
             continue;
         }
-        let its = shelves.iter().filter(|shelf| !shelf.of_commands && shelf.programs.contains(program));
+        let usual = shelves.iter().filter(|shelf| shelf.is_usual && !shelf.of_commands);
+        let its = usual.filter(|shelf| shelf.programs.contains(program));
         let fit = its.filter(|shelf| shelf.programs.iter().all(|reader| programs.contains(reader)));
         // One place for two programs is better than two places.
         let best = fit.min_by_key(|shelf| Reverse(shelf.programs.len()));
@@ -238,8 +252,31 @@ fn shelves_for<'a>(shelves: &'a [Shelf], programs: &[Provider]) -> Result<Vec<&'
 
 // What lies on them
 
-/// By their paths inside of the skill.
-type Files = BTreeMap<String, Vec<u8>>;
+/// By their paths inside of the skill, spelled in one way: for a disk of a Mac "й" of one piece and of two is the same.
+type Files = BTreeMap<String, Content>;
+
+#[derive(Clone, Debug)]
+struct Content {
+    bytes: Vec<u8>,
+    /// It can be started. Remembered, but to change it is no change of a skill.
+    runs: bool,
+}
+
+impl PartialEq for Content {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes == other.bytes
+    }
+}
+
+impl From<&str> for Content {
+    fn from(text: &str) -> Self {
+        Self { bytes: text.as_bytes().to_vec(), runs: false }
+    }
+}
+
+fn spelled(name: &str) -> String {
+    name.nfc().collect()
+}
 
 struct Spot {
     /// The folder of the skill, or the file of a command.
@@ -248,6 +285,7 @@ struct Spot {
     /// Links on the shelves that lead here.
     links: Vec<PathBuf>,
     programs: BTreeSet<Provider>,
+    is_usual: bool,
     files: Files,
     /// When the last of its files was changed.
     changed: SystemTime,
@@ -286,54 +324,80 @@ fn words_of(place: &Path) -> PathBuf {
 }
 
 /// The files of a skill and when the last one was changed. `None` when there is no skill.
+///
+/// A skill may have come from the net, and a link in it may lead to a key of the person. Nothing is read through a link that
+/// leaves the skill, and nothing is written through one.
 fn read(place: &Path) -> Option<(Files, SystemTime)> {
+    let root = place.canonicalize().ok()?;
     let words = words_of(place);
     let mut changed = words.metadata().ok()?.modified().ok()?;
-    let mut files = Files::from([(MAIN.to_owned(), small(&words)?)]);
-    let mut folders = if is_command(place) { Vec::new() } else { vec![String::new()] };
-    while let Some(inside) = folders.pop() {
-        for (name, path) in entries(&place.join(&inside)) {
-            if files.len() >= MOST_FILES {
-                break;
-            }
+    let main = small(&words).filter(|_| stays_in(&words, &root))?;
+    let is_main = |path: &Path| identity(path).is_ok_and(|one| identity(&words).is_ok_and(|main| one == main));
+    let mut size = main.bytes.len();
+    let mut files = Files::from([(MAIN.to_owned(), main)]);
+    let mut folders = if is_command(place) { Vec::new() } else { vec![(String::new(), root.clone())] };
+    while let Some((inside, folder)) = folders.pop() {
+        for (name, path) in entries(&folder) {
             let own = if inside.is_empty() { name.clone() } else { format!("{inside}/{name}") };
+            if BUILT.contains(&name.as_str()) || files.len() >= MOST_FILES {
+                continue;
+            }
             // A folder behind a link may be anything, and is no part of the skill.
             if path.is_dir() && !path.is_symlink() {
-                if name != REPOSITORY && !BUILT.contains(&name.as_str()) {
-                    folders.push(own);
+                if name != REPOSITORY {
+                    folders.push((own, path));
                 }
-            } else if !BUILT.contains(&name.as_str())
-                && let Some(bytes) = small(&path)
+            } else if stays_in(&path, &root)
+                && !is_main(&path)
+                && let Some(content) = small(&path)
+                && size + content.bytes.len() <= LARGEST_SKILL
             {
+                size += content.bytes.len();
                 changed = path.metadata().and_then(|about| about.modified()).map_or(changed, |at| changed.max(at));
-                files.insert(own, bytes);
+                files.insert(own, content);
             }
         }
     }
     Some((files, changed))
 }
 
-fn small(file: &Path) -> Option<Vec<u8>> {
-    let about = file.metadata().ok()?;
-    (about.is_file() && about.len() <= LARGEST_FILE).then(|| std::fs::read(file).ok()).flatten()
+fn stays_in(path: &Path, root: &Path) -> bool {
+    !path.is_symlink() || path.canonicalize().is_ok_and(|real| real.starts_with(root))
 }
 
-/// Always in the same order.
+fn small(file: &Path) -> Option<Content> {
+    let about = file.metadata().ok()?;
+    let is_small = about.is_file() && about.len() <= LARGEST_FILE;
+    let bytes = is_small.then(|| std::fs::read(file).ok()).flatten()?;
+    Some(Content { bytes, runs: about.permissions().mode() & 0o111 != 0 })
+}
+
+/// Always in the same order. The name in our spelling, and the path as it is.
 fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
     let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
     let mut entries: Vec<_> =
-        entries.filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path()))).collect();
+        entries.filter_map(|entry| Some((spelled(entry.file_name().to_str()?), entry.path()))).collect();
     entries.sort();
     entries
 }
 
 fn id_of(project: Option<&str>, folder: &str) -> String {
     // For a Mac two names that differ only in capitals are one.
-    format!("{}:{}", project.unwrap_or("yours"), folder.to_lowercase())
+    format!("{}:{}", project.unwrap_or("yours"), spelled(folder).to_lowercase())
 }
 
-fn look_at(shelves: &[Shelf], project: Option<&str>) -> Vec<Found> {
+/// Everything that lies on these shelves, and the ids of what lies there and cannot be read.
+struct Seen {
+    skills: Vec<Found>,
+    unread: HashSet<String>,
+}
+
+/// `project`: its id and its folder. What is only linked into a project from outside is not its own.
+fn look_at(shelves: &[Shelf], project: Option<(&str, &Path)>) -> Seen {
     let mut found: BTreeMap<String, Found> = BTreeMap::new();
+    let mut unread = HashSet::new();
+    let within = project.and_then(|(_, folder)| folder.canonicalize().ok());
+    let project = project.map(|(id, _)| id);
     for shelf in shelves {
         for (folder, path) in entries(&shelf.folder) {
             if folder.starts_with('.') || is_command(&path) != shelf.of_commands {
@@ -341,51 +405,95 @@ fn look_at(shelves: &[Shelf], project: Option<&str>) -> Vec<Found> {
             }
             let id = id_of(project, &folder);
             let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if within.as_ref().is_some_and(|within| !real.starts_with(within)) {
+                continue;
+            }
             let known = found.get_mut(&id).and_then(|skill| skill.spots.iter_mut().find(|spot| spot.real == real));
             if let Some(spot) = known {
                 spot.programs.extend(&shelf.programs);
                 // The folder itself stands for the place, not a link to it.
                 let is_link = path.is_symlink();
+                if !is_link {
+                    spot.is_usual = shelf.is_usual;
+                }
                 spot.links.push(if is_link { path } else { std::mem::replace(&mut spot.path, path) });
             } else if let Some((files, changed)) = read(&path) {
                 let programs = shelf.programs.clone();
                 let project = project.map(str::to_owned);
                 let skill = || Found { id: id.clone(), folder, project, spots: Vec::new() };
                 let spots = &mut found.entry(id.clone()).or_insert_with(skill).spots;
-                spots.push(Spot { path, real, links: Vec::new(), programs, files, changed });
+                let is_usual = shelf.is_usual;
+                spots.push(Spot { path, real, links: Vec::new(), programs, is_usual, files, changed });
+            } else if is_there(&words_of(&path)) {
+                unread.insert(id);
             }
         }
     }
-    found.into_values().collect()
+    Seen { skills: found.into_values().collect(), unread }
 }
 
 // Changing what lies there
 
-/// Makes the files there the same as these. What the library does not keep stays as it is.
+/// Makes the files there the same as these. What the library does not keep is not touched, and where it is in the way, nothing
+/// is: nobody else has it.
 fn lay_down(files: &Files, there: &Path) -> Result<()> {
     let words = files.get(MAIN).context("Без SKILL.md это не скилл")?;
     if is_command(there) {
         return write(there, words);
     }
     let known = read(there).map(|(files, _)| files).unwrap_or_default();
-    let mut written = HashSet::new();
-    for (path, bytes) in files {
-        let to = there.join(path);
-        if known.get(path) != Some(bytes) {
-            write(&to, bytes)?;
+    let root = there.canonicalize().unwrap_or_else(|_| there.to_owned());
+    let of_it: HashSet<(u64, u64)> = known.keys().filter_map(|path| identity(&root.join(path)).ok()).collect();
+    for path in files.keys() {
+        is_free(&root, path, &of_it)?;
+    }
+    let new: Vec<(&String, &Content)> =
+        files.iter().filter(|(path, content)| known.get(*path) != Some(*content)).collect();
+    // Everything lies ready beside the skill before anything in it changes. A full disk is found out here.
+    let shelf = root.parent().context("a skill without a shelf")?;
+    std::fs::create_dir_all(shelf)?;
+    let desk = tempfile::Builder::new().prefix(".new-").tempdir_in(shelf)?;
+    let ready = |n: usize| desk.path().join(n.to_string());
+    for (n, (path, content)) in new.iter().enumerate() {
+        std::fs::write(ready(n), &content.bytes).with_context(|| format!("Не записалось: {path}"))?;
+        if content.runs || content.bytes.starts_with(b"#!") {
+            std::fs::set_permissions(ready(n), std::fs::Permissions::from_mode(0o755))?;
         }
-        written.insert(identity(&to)?);
     }
     for path in known.keys().filter(|path| !files.contains_key(*path)) {
-        let old = there.join(path);
-        // Two spellings of one name are one file on a Mac.
-        if written.contains(&identity(&old)?) {
-            continue;
-        }
+        let old = root.join(path);
         std::fs::remove_file(&old)?;
         // An empty folder is no part of a skill.
-        for folder in old.ancestors().skip(1).take_while(|folder| *folder != there) {
+        for folder in old.ancestors().skip(1).take_while(|folder| *folder != root) {
             let _ = std::fs::remove_dir(folder);
+        }
+    }
+    for (n, (path, _)) in new.iter().enumerate() {
+        let to = root.join(path);
+        std::fs::create_dir_all(to.parent().context("a file without a folder")?)?;
+        std::fs::rename(ready(n), &to).with_context(|| format!("Не записалось: {}", to.display()))?;
+    }
+    Ok(())
+}
+
+/// Whether a file can lie there: no link on the way leaves the skill, and what is there now is known to the library.
+fn is_free(root: &Path, path: &str, of_it: &HashSet<(u64, u64)>) -> Result<()> {
+    let is_known = |at: &Path| identity(at).is_ok_and(|one| of_it.contains(&one));
+    let to = root.join(path);
+    for step in to.ancestors().take_while(|step| *step != root) {
+        ensure!(stays_in(step, root), "Ссылка {} ведёт за пределы скилла, через неё я не пишу", step.display());
+        let is_in_the_way = is_there(step) && !step.is_dir() && !is_known(step);
+        ensure!(!is_in_the_way, "Файла {} нет в истории. Убери его, и попробуй ещё раз", step.display());
+    }
+    // A folder where a file has to be goes only with nothing unknown in it.
+    let mut folders = if to.is_dir() { vec![to] } else { Vec::new() };
+    while let Some(folder) = folders.pop() {
+        for (_, inside) in entries(&folder) {
+            if inside.is_dir() && !inside.is_symlink() {
+                folders.push(inside);
+            } else {
+                ensure!(is_known(&inside), "Файла {} нет в истории. Убери его, и попробуй ещё раз", inside.display());
+            }
         }
     }
     Ok(())
@@ -396,13 +504,19 @@ fn identity(file: &Path) -> Result<(u64, u64)> {
     Ok((about.dev(), about.ino()))
 }
 
-fn write(file: &Path, bytes: &[u8]) -> Result<()> {
-    std::fs::create_dir_all(file.parent().context("a file without a folder")?)?;
-    let is_new = !file.exists();
-    std::fs::write(file, bytes).with_context(|| format!("Не записалось: {}", file.display()))?;
-    if is_new && bytes.starts_with(b"#!") {
-        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755))?;
-    }
+/// One file, whole or not at all: it is written beside the old one and then takes its place.
+fn write(file: &Path, content: &Content) -> Result<()> {
+    // A link stays a link: the file that it leads to gets the words.
+    let file = file.canonicalize().unwrap_or_else(|_| file.to_owned());
+    let folder = file.parent().context("a file without a folder")?;
+    std::fs::create_dir_all(folder)?;
+    let words = || format!("Не записалось: {}", file.display());
+    let mut new = tempfile::Builder::new().prefix(".new-").tempfile_in(folder).with_context(words)?;
+    std::io::Write::write_all(&mut new, &content.bytes).with_context(words)?;
+    let usual = if content.runs { 0o755 } else { 0o644 };
+    let mode = file.metadata().map_or(usual, |about| about.permissions().mode() & 0o777);
+    new.as_file().set_permissions(std::fs::Permissions::from_mode(mode))?;
+    new.persist(&file).with_context(words)?;
     Ok(())
 }
 
@@ -460,8 +574,8 @@ fn take_away(place: &Path) -> Result<()> {
 
 // The versions
 
-const VERSION: i64 = 1;
-const TABLES: &str = "
+const VERSION: i64 = 2;
+const FIRST: &str = "
 CREATE TABLE skill(id TEXT PRIMARY KEY, folder TEXT NOT NULL, project TEXT, spots TEXT NOT NULL, gone INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE version(id INTEGER PRIMARY KEY AUTOINCREMENT, skill TEXT NOT NULL, place TEXT, at TEXT NOT NULL, kept TEXT NOT NULL,
     by TEXT NOT NULL, note TEXT, added INTEGER NOT NULL, removed INTEGER NOT NULL);
@@ -469,6 +583,8 @@ CREATE INDEX version_skill ON version(skill, id);
 CREATE TABLE file(version INTEGER NOT NULL, path TEXT NOT NULL, sum BLOB NOT NULL, PRIMARY KEY(version, path)) WITHOUT ROWID;
 CREATE TABLE piece(sum BLOB PRIMARY KEY, bytes BLOB NOT NULL) WITHOUT ROWID;
 ";
+/// Which files can be started.
+const SECOND: &str = "ALTER TABLE file ADD COLUMN runs INTEGER NOT NULL DEFAULT 0;";
 
 pub(crate) struct Archive {
     db: Connection,
@@ -531,7 +647,10 @@ impl Archive {
         ensure!(known <= VERSION, "Историю скиллов вёл более новый Fugue. Обнови приложение");
         if known < VERSION {
             let change = db.unchecked_transaction()?;
-            change.execute_batch(TABLES)?;
+            if known < 1 {
+                change.execute_batch(FIRST)?;
+            }
+            change.execute_batch(SECOND)?;
             change.pragma_update(None, "user_version", VERSION)?;
             change.commit()?;
         }
@@ -588,9 +707,10 @@ impl Archive {
     }
 
     fn files(&self, version: i64) -> Result<Files> {
-        let sql = "SELECT path, bytes FROM file JOIN piece USING(sum) WHERE version = ? ORDER BY path";
+        let sql = "SELECT path, bytes, runs FROM file JOIN piece USING(sum) WHERE version = ? ORDER BY path";
         let mut query = self.db.prepare_cached(sql)?;
-        Ok(query.query_map([version], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+        let file = |row: &Row| Ok((row.get(0)?, Content { bytes: row.get(1)?, runs: row.get(2)? }));
+        Ok(query.query_map([version], file)?.collect::<rusqlite::Result<_>>()?)
     }
 
     fn sums(&self, version: i64) -> Result<BTreeMap<String, Vec<u8>>> {
@@ -600,7 +720,8 @@ impl Archive {
 
     /// Writes it down as the newest version of this place. Gives false when it is the one already.
     fn keep(&self, id: &str, place: Option<&str>, files: &Files, change: &Change) -> Result<bool> {
-        let sums: BTreeMap<String, Vec<u8>> = files.iter().map(|(path, bytes)| (path.clone(), sum_of(bytes))).collect();
+        let sums: BTreeMap<String, Vec<u8>> =
+            files.iter().map(|(path, content)| (path.clone(), sum_of(&content.bytes))).collect();
         // What a copy has when it goes its own way is compared with the main place.
         let last = match self.last(id, place, i64::MAX)? {
             None => self.last(id, None, i64::MAX)?.map(|last| (last, place.is_none())),
@@ -611,7 +732,15 @@ impl Archive {
         {
             return Ok(false);
         }
-        let before = last.map(|(last, _)| self.files(last)).transpose()?.unwrap_or_default();
+        let mut before = last.map(|(last, _)| last);
+        if change.by == By::Outside
+            && let Some((last, true)) = last
+            && self.is_only_data(last, &sums)?
+        {
+            before = self.last(id, place, last)?;
+            self.forget(last)?;
+        }
+        let before = before.map(|before| self.files(before)).transpose()?.unwrap_or_default();
         let (added, removed) = lines(&before, files);
         let now = SystemTime::now();
         let after = "SELECT coalesce(max(at), '') FROM version WHERE skill = ? AND place IS ?";
@@ -623,12 +752,45 @@ impl Archive {
             "INSERT INTO version(skill, place, at, kept, by, note, added, removed) VALUES(?, ?, ?, ?, ?, ?, ?, ?)";
         self.db.execute(sql, params![id, place, at, stamp(now), by.as_str(), note, added, removed])?;
         let version = self.db.last_insert_rowid();
-        for (path, bytes) in files {
+        for (path, content) in files {
             let sum = &sums[path];
-            self.db.execute("INSERT OR IGNORE INTO piece(sum, bytes) VALUES(?, ?)", params![sum, bytes])?;
-            self.db.execute("INSERT INTO file(version, path, sum) VALUES(?, ?, ?)", params![version, path, sum])?;
+            self.db.execute("INSERT OR IGNORE INTO piece(sum, bytes) VALUES(?, ?)", params![sum, content.bytes])?;
+            let sql = "INSERT INTO file(version, path, sum, runs) VALUES(?, ?, ?, ?)";
+            self.db.execute(sql, params![version, path, sum, content.runs])?;
         }
+        self.thin_out(id)?;
         Ok(true)
+    }
+
+    /// Whoever keeps data in a skill changes it all the time. Of such changes one an hour is enough: this new one takes the
+    /// place of the last, if that came from outside too, less than an hour ago, and the words were the same.
+    fn is_only_data(&self, last: i64, sums: &BTreeMap<String, Vec<u8>>) -> Result<bool> {
+        let sql = "SELECT by = 'outside' AND note IS NULL AND kept > ? FROM version WHERE id = ?";
+        let hour_ago = stamp(SystemTime::now() - Duration::from_secs(3600));
+        let is_recent: bool = self.db.query_row(sql, params![hour_ago, last], |row| row.get(0))?;
+        Ok(is_recent && self.sums(last)?.get(MAIN) == sums.get(MAIN))
+    }
+
+    fn forget(&self, version: i64) -> Result<()> {
+        self.db.execute("DELETE FROM file WHERE version = ?", [version])?;
+        self.db.execute("DELETE FROM version WHERE id = ?", [version])?;
+        self.db.execute("DELETE FROM piece WHERE sum NOT IN (SELECT sum FROM file)", [])?;
+        Ok(())
+    }
+
+    /// The oldest changes from outside go when the history of a skill has become too large. What the person has done here stays,
+    /// and so do the first version and the newest ones.
+    fn thin_out(&self, id: &str) -> Result<()> {
+        const NEWEST: usize = 10;
+        let size = "SELECT coalesce(sum(length(bytes)), 0) FROM piece WHERE sum IN
+            (SELECT sum FROM file JOIN version ON version.id = file.version WHERE skill = ?)";
+        while self.db.query_row(size, [id], |row| row.get::<_, i64>(0))? > LARGEST_HISTORY {
+            let versions = self.versions(id)?;
+            let old = versions.iter().skip(NEWEST).rfind(|version| version.by == By::Outside);
+            let Some(old) = old else { break };
+            self.forget(old.id.parse()?)?;
+        }
+        Ok(())
     }
 
     fn since(&self) -> Result<Option<String>> {
@@ -666,12 +828,12 @@ impl Archive {
 }
 
 fn text_of(files: &Files) -> String {
-    files.get(MAIN).map(|bytes| String::from_utf8_lossy(bytes).into_owned()).unwrap_or_default()
+    files.get(MAIN).map(|content| String::from_utf8_lossy(&content.bytes).into_owned()).unwrap_or_default()
 }
 
 /// `None` for a picture and the like.
-fn as_text(bytes: Option<&Vec<u8>>) -> Option<&str> {
-    let bytes = bytes.map(Vec::as_slice).unwrap_or_default();
+fn as_text(content: Option<&Content>) -> Option<&str> {
+    let bytes = content.map(|content| content.bytes.as_slice()).unwrap_or_default();
     std::str::from_utf8(bytes).ok().filter(|text| !text.contains('\0'))
 }
 
@@ -752,13 +914,17 @@ impl Core {
 
     /// Everything as it is now, with a version for whatever has changed since the last look.
     fn look_at_skills(&self, archive: &Archive, mine: Mine) -> Result<Vec<Found>> {
-        let mut found = look_at(&shelves_of_the_person(self.home()), None);
+        let Seen { skills: mut found, mut unread } = look_at(&shelves_of_the_person(self.home()), None);
         let mut seen = HashSet::from([None]);
-        for project in self.lock().store.projects()? {
+        // Not while the store is held: a disk that sleeps takes seconds to answer, and no chat should wait for it.
+        let projects = self.lock().store.projects()?;
+        for project in projects {
             let folder = Path::new(&project.path);
             // The home folder as a project has the same shelves. A folder on a disk that is not there has not lost anything.
             if folder != self.home() && folder.is_dir() {
-                found.extend(look_at(&shelves_of_a_project(folder), Some(&project.id)));
+                let its = look_at(&shelves_of_a_project(folder), Some((&project.id, folder)));
+                found.extend(its.skills);
+                unread.extend(its.unread);
                 seen.insert(Some(project.id));
             }
         }
@@ -783,7 +949,8 @@ impl Core {
         }
         let there: HashSet<&str> = found.iter().map(|skill| skill.id.as_str()).collect();
         for card in archive.cards()? {
-            if !card.gone && seen.contains(&card.project) && !there.contains(card.id.as_str()) {
+            let is_there = there.contains(card.id.as_str()) || unread.contains(&card.id);
+            if !card.gone && seen.contains(&card.project) && !is_there {
                 archive.lose(&card.id)?;
                 is_new = true;
             }
@@ -843,7 +1010,7 @@ impl Core {
                 return Err(Changed.into());
             }
             for one in skill.spots.iter().filter(|one| one.files == spot.files) {
-                write(&words_of(&one.path), save.text.as_bytes())?;
+                write(&words_of(&one.path), &save.text.as_str().into())?;
             }
             let found = self.look_at_skills(archive, Some((id, By::You, save.note.as_deref())))?;
             opened(archive, &found, id, save.place.as_deref())
@@ -874,6 +1041,10 @@ impl Core {
                 Ok(skill) => skill.together().try_for_each(|spot| lay_down(&files, &spot.path))?,
                 Err(_) => {
                     for spot in &card.spots {
+                        // What it led to is gone as well.
+                        if spot.path.is_symlink() && !spot.path.exists() {
+                            std::fs::remove_file(&spot.path)?;
+                        }
                         lay_down(&files, &spot.path)?;
                         spot.links.iter().try_for_each(|other| link(&spot.path, other))?;
                     }
@@ -914,9 +1085,11 @@ impl Core {
             let shelves = shelves_of_the_person(self.home());
             let is_taken = shelves.iter().any(|shelf| is_there(&shelf.folder.join(name)));
             ensure!(!is_taken, "Скилл с таким именем уже есть");
-            let places: Vec<PathBuf> =
-                shelves_for(&shelves, &new.programs)?.into_iter().map(|folder| folder.join(name)).collect();
-            lay_down(&Files::from([(MAIN.to_owned(), text.clone().into_bytes())]), &places[0])?;
+            let places: Vec<PathBuf> = shelves_for(&shelves, &new.programs, BTreeSet::new())?
+                .into_iter()
+                .map(|folder| folder.join(name))
+                .collect();
+            lay_down(&Files::from([(MAIN.to_owned(), text.as_str().into())]), &places[0])?;
             places[1..].iter().try_for_each(|other| link(&places[0], other))?;
             let found = self.look_at_skills(archive, Some((&id, By::You, None)))?;
             opened(archive, &found, &id, None)
@@ -933,15 +1106,43 @@ impl Core {
             ensure!(!is_command(&skill.main().path), "Это команда в одном файле, другие программы таких не читают");
             ensure!(!skill.is_apart(), "Сначала выбери, какая из разошедшихся копий верная");
             let shelves = shelves_of_the_person(self.home());
-            let wanted: Vec<PathBuf> =
-                shelves_for(&shelves, programs)?.into_iter().map(|folder| folder.join(&skill.folder)).collect();
-            let all = shelves.iter().filter(|shelf| !shelf.of_commands).map(|shelf| shelf.folder.join(&skill.folder));
-            let leaving: Vec<PathBuf> = all.filter(|place| is_there(place) && !wanted.contains(place)).collect();
+            // In a folder of the person it stays, whoever reads that. The others get links to it.
+            let mut covered = BTreeSet::new();
+            if !skill.main().is_usual {
+                let folder = skill.main().path.parent();
+                covered = shelves
+                    .iter()
+                    .filter(|shelf| Some(shelf.folder.as_path()) == folder)
+                    .fold(covered, |all, one| all.union(&one.programs).copied().collect());
+                if let Some(reader) = covered.iter().find(|reader| !programs.contains(reader)) {
+                    bail!(
+                        "{} читает твою папку, в которой лежит этот скилл. Так записано в его настройках",
+                        reader.title()
+                    );
+                }
+            }
+            let wanted: Vec<PathBuf> = shelves_for(&shelves, programs, covered)?
+                .into_iter()
+                .map(|folder| folder.join(&skill.folder))
+                .collect();
             let is_real = |place: &&PathBuf| place.is_dir() && !place.is_symlink();
-            let main = wanted.iter().find(is_real);
+            let real = |place: &Path| place.canonicalize().unwrap_or_else(|_| place.to_owned());
+            // Something else may have that name there, or nothing but an empty folder.
+            for place in wanted.iter().filter(is_real) {
+                let is_of_it = skill.spots.iter().any(|spot| spot.real == real(place));
+                if !is_of_it && std::fs::remove_dir(place).is_err() {
+                    bail!("В {} лежит что-то другое. Убери это, и скилл встанет туда", place.display());
+                }
+            }
+            let all = shelves.iter().filter(|shelf| shelf.is_usual && !shelf.of_commands);
+            let all = all.map(|shelf| shelf.folder.join(&skill.folder));
+            let leaving: Vec<PathBuf> = all.filter(|place| is_there(place) && !wanted.contains(place)).collect();
+            let from = &skill.main().path;
+            let stays = (!skill.main().is_usual).then_some(from);
+            let main = stays.or(wanted.iter().find(is_real));
             // The one that moves takes everything with it. Of the others nothing may be lost.
-            let moves = main.is_none().then(|| skill.main().path.clone());
-            leaving.iter().filter(|place| Some(*place) != moves.as_ref()).try_for_each(|place| may_go(place))?;
+            let moves = main.is_none().then(|| real(from));
+            leaving.iter().filter(|place| Some(real(place)) != moves).try_for_each(|place| may_go(place))?;
             let main = match main {
                 Some(main) => main,
                 None => {
@@ -950,7 +1151,6 @@ impl Core {
                     if first.is_symlink() {
                         std::fs::remove_file(first)?;
                     }
-                    let from = &skill.main().path;
                     if from.is_symlink() {
                         symlink(&skill.main().real, first)?
                     } else {
@@ -971,6 +1171,9 @@ impl Core {
         self.at_the_shelves(|archive| {
             let found = self.look_at_skills(archive, None)?;
             let skill = the(&found, id)?;
+            if let Some(spot) = skill.spots.iter().find(|spot| !spot.is_usual) {
+                bail!("Он лежит в твоей папке {}, её я не трогаю. Убери его там сам", spot.path.display());
+            }
             skill.spots.iter().try_for_each(|spot| may_go(&spot.path))?;
             for spot in &skill.spots {
                 spot.links.iter().try_for_each(|other| take_away(other))?;
@@ -987,11 +1190,18 @@ impl Core {
         self.at_the_shelves(|archive| {
             let found = self.look_at_skills(archive, None)?;
             let projects = self.lock().store.projects()?;
+            // Two projects may have the same name.
+            let folder_of = |project: &Project| {
+                let namesakes = projects.iter().filter(|one| one.name.to_lowercase() == project.name.to_lowercase());
+                let number = namesakes.take_while(|one| one.id != project.id).count() + 1;
+                let name = project.name.replace('/', " ");
+                Path::new("Проекты").join(if number > 1 { format!("{name} {number}") } else { name })
+            };
             for card in archive.cards()? {
                 let project = projects.iter().find(|one| Some(&one.id) == card.project.as_ref());
                 let of = match (&card.project, project) {
                     (None, _) => PathBuf::from("Мои"),
-                    (Some(_), Some(project)) => Path::new("Проекты").join(project.name.replace('/', " ")),
+                    (Some(_), Some(project)) => folder_of(project),
                     // Its project is not here any more.
                     (Some(_), None) => continue,
                 };
@@ -1003,12 +1213,13 @@ impl Core {
                     let files = archive.files(version.id.parse()?)?;
                     let known = before.get(&version.place).cloned().unwrap_or_default();
                     // Only what this version has changed.
-                    let new = files.iter().filter(|(path, bytes)| known.get(*path) != Some(*bytes));
-                    let new: Files = new.map(|(path, bytes)| (path.clone(), bytes.clone())).collect();
+                    let new = files.iter().filter(|(path, content)| known.get(*path) != Some(*content));
                     let moment = version.at.split('.').next().unwrap_or_default().replace(':', "-").replace('T', " ");
                     let name = format!("{} {}", moment.trim_end_matches('Z'), version.id);
                     let there = root.join("История").join(&of).join(&card.folder).join(name);
-                    new.iter().try_for_each(|(path, bytes)| write(&there.join(path), bytes))?;
+                    for (path, content) in new {
+                        write(&there.join(path), content)?;
+                    }
                     before.insert(version.place, files);
                 }
             }
@@ -1069,7 +1280,7 @@ fn opened(archive: &Archive, found: &[Found], id: &str, place: Option<&str>) -> 
     Ok(Opened {
         skill: archive.kept(&card, skill)?,
         text: text_of(&files),
-        files: files.iter().map(|(path, bytes)| KeptFile { path: path.clone(), size: bytes.len() }).collect(),
+        files: files.iter().map(|(path, one)| KeptFile { path: path.clone(), size: one.bytes.len() }).collect(),
         version: newest.map(|newest| newest.id.clone()).unwrap_or_default(),
         versions,
     })

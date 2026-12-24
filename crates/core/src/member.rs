@@ -65,6 +65,7 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             tools: HashMap::new(),
             asks: Vec::new(),
             said: None,
+            outgrown: false,
         };
         work.run(inbox).await;
     });
@@ -98,6 +99,8 @@ struct Work {
     asks: Vec<OpenAsk>,
     /// The message being answered, to say it again to a new conversation when the old one is lost.
     said: Option<i64>,
+    /// The running program does not know what its conversation has heard elsewhere.
+    outgrown: bool,
 }
 
 impl Work {
@@ -120,7 +123,7 @@ impl Work {
                     },
                     Some(Order::Answer { id, allow, note, answers }) => self.answered(&id, allow, note, answers, false),
                     Some(Order::Changed) => self.changed(),
-                    Some(Order::Outgrown) => if !self.busy { self.close() },
+                    Some(Order::Outgrown) => self.outgrown = true,
                     Some(Order::Leave) | None => {
                         self.core.end_block(&self.id);
                         self.close();
@@ -189,7 +192,8 @@ impl Work {
         let Some(Next { seq, text, files, settings, told }) = self.core.next_message(&self.id) else { return false };
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
-        if self.agent.is_some() && (self.settings != settings || self.core.is_taken_over(&self.id)) {
+        let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);
+        if self.agent.is_some() && (self.settings != settings || is_outgrown) {
             self.close();
         }
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };

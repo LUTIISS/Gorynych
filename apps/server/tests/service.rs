@@ -986,3 +986,27 @@ impl Stream {
         }
     }
 }
+
+/// A new project needs a face that was shown just now (docs/api.md, "The face"), and
+/// this request makes one of any folder in which somebody has ever talked to an agent, the whole home folder too.
+#[test(flavor = "multi_thread")]
+async fn a_conversation_from_a_terminal_does_not_make_a_project_without_a_face() {
+    let desk = Desk::new().await;
+    let cookie = desk.phone(&Phone::new(1)).await;
+    desk.later("proven = proven - 400");
+    let elsewhere = desk.dir.path().canonicalize().unwrap().join("Личное");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let id = "a0000000-0000-4000-8000-000000000009";
+    let drawer = desk.dir.path().join("data/home/.claude/projects/-some-folder");
+    std::fs::create_dir_all(&drawer).unwrap();
+    let line = json!({"type":"user","uuid":"1","parentUuid":null,"isSidechain":false,"timestamp":"2026-12-20T10:00:01.000Z","cwd":elsewhere,
+        "entrypoint":"cli","origin":{"kind":"human"},"message":{"role":"user","content":"Раз"}});
+    std::fs::write(drawer.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
+    let before = desk.core.state().unwrap().projects.len();
+    let refused = desk.outside(&cookie, "/api/projects", json!({ "path": elsewhere })).await;
+    assert_eq!(refused.body["code"], "show_face", "the usual way");
+    let wish = json!({ "provider": "claude", "accountId": "claude/own", "id": id, "mode": "full" });
+    let said = desk.outside(&cookie, "/api/sessions/open", wish).await;
+    let after = desk.core.state().unwrap().projects.len();
+    assert_eq!((said.body["code"].as_str(), after), (Some("show_face"), before), "{}", said.status);
+}

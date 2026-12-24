@@ -63,7 +63,7 @@ pub struct Updates {
     /// Where new versions are made ready: a folder of our own.
     bench: PathBuf,
     /// A build that was no good. It is not tried again and again.
-    refused: Option<(PathBuf, Option<SystemTime>)>,
+    refused: Vec<(PathBuf, Option<SystemTime>)>,
     releases: String,
     asked: Option<Instant>,
     /// A release that was no good.
@@ -114,7 +114,7 @@ impl Updates {
     fn new(app: &Path, current: &str, shelf: &Path, bench: &Path) -> Option<Self> {
         let current = Version::read(current)?;
         let releases = std::env::var(OTHER_RELEASES).unwrap_or(RELEASES.into());
-        let (refused, asked, refused_release) = (None, None, None);
+        let (refused, asked, refused_release) = (Vec::new(), None, None);
         Some(Self {
             app: app.into(),
             current,
@@ -138,7 +138,12 @@ impl Updates {
 
     /// Looks for a newer build and makes it ready, which takes some seconds. `may_ask`: also in the net.
     pub fn look(&mut self, may_ask: bool) -> Option<Result<Ready, Refused>> {
-        self.look_on_the_shelf().or_else(|| if may_ask { self.look_at_the_releases() } else { None })
+        // A bad build on the shelf, where anybody may lay one, does not keep the good ones away.
+        let on_the_shelf = self.look_on_the_shelf();
+        if matches!(on_the_shelf, Some(Ok(_))) || !may_ask {
+            return on_the_shelf;
+        }
+        self.look_at_the_releases().or(on_the_shelf)
     }
 
     /// Without a net there is nothing to say: it is asked again soon.
@@ -164,11 +169,8 @@ impl Updates {
                 self.current = version;
                 Some(Ok(ready))
             }
-            // It has not come. That is no fault of the build, and the next time it may.
-            Err(problem) if problem.is::<NotCome>() => {
-                self.asked = None;
-                None
-            }
+            // It has not come whole. That is no fault of the build, and in some hours it may.
+            Err(problem) if problem.is::<NotCome>() => None,
             Err(problem) => {
                 self.refused_release = Some(version);
                 Some(Err(Refused { version: version.to_string(), problem }))
@@ -188,14 +190,18 @@ impl Updates {
     }
 
     fn look_on_the_shelf(&mut self) -> Option<Result<Ready, Refused>> {
-        let (version, build) = newest(&self.shelf)?;
-        let changed = build.metadata().and_then(|about| about.modified()).ok();
-        let is_known = self.refused.as_ref().is_some_and(|known| *known == (build.clone(), changed));
-        if version <= self.current || is_known {
-            return None;
-        }
+        let changed = |build: &Path| build.metadata().and_then(|about| about.modified()).ok();
+        let newer = builds(&self.shelf).into_iter().filter(|(version, _)| *version > self.current);
+        // Those that were not looked at yet come first, however often a bad one is laid there anew.
+        let is_known = |build: &PathBuf| self.refused.iter().any(|(known, _)| known == build);
+        let is_the_same = |build: &PathBuf| self.refused.contains(&(build.clone(), changed(build)));
+        let mut newer: Vec<_> = newer.filter(|(_, build)| !is_the_same(build)).collect();
+        newer.sort_by_key(|(_, build)| is_known(build));
+        let (version, build) = newer.into_iter().next()?;
+        let changed = changed(&build);
         let ready = self.prepare(&build).map_err(|problem| {
-            self.refused = Some((build, changed));
+            self.refused.retain(|(known, _)| *known != build);
+            self.refused.push((build, changed));
             Refused { version: version.to_string(), problem }
         });
         // The same one is not made ready twice.
@@ -206,6 +212,14 @@ impl Updates {
     }
 
     fn prepare(&self, build: &Path) -> Result<Ready> {
+        let ready = self.try_out(build);
+        if ready.is_err() {
+            let _ = std::fs::remove_dir_all(self.bench.join("making"));
+        }
+        ready
+    }
+
+    fn try_out(&self, build: &Path) -> Result<Ready> {
         ensure!(!self.app.to_string_lossy().contains("/AppTranslocation/"), "Перенеси Fugue в папку «Программы»");
         let making = self.bench.join("making");
         if making.exists() {
@@ -218,6 +232,9 @@ impl Updates {
         let name = name_in(&copy)?;
         run("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), copy.as_ref(), making.as_ref()])
             .context("Сборка не распаковалась")?;
+        // What the list of an archive says is not always what is in it, and beside the app will lie its data for the try.
+        let mut lies_there = std::fs::read_dir(&making)?.flatten().map(|one| one.file_name());
+        ensure!(lies_there.all(|one| one == *name || one == "build.zip"), "В сборке лишнее");
         let new = making.join(&name);
         let has_new_id = is_ours(&new, &self.app)?;
         ensure!(has_new_id || self.app.ends_with(&name), "Приложение в сборке называется иначе");
@@ -241,6 +258,10 @@ impl Ready {
     /// Both apps change their places at once, so there is never a moment without one. The running one goes on: its files
     /// are only somewhere else now.
     pub fn take_over(&self) -> Result<()> {
+        // It may have waited for days. Meanwhile somebody can have put a newer one there by hand.
+        if let (Ok(there), Some(ready)) = (version_of(&self.app), Version::read(&self.version)) {
+            ensure!(there < ready, "Там уже лежит версия {there}");
+        }
         let [new, app] = [&self.new, &self.app].map(|path| CString::new(path.as_os_str().as_bytes()));
         let (new, app) = (new?, app?);
         // SAFETY: two paths that end with a zero and live until the call is over.
@@ -341,14 +362,18 @@ fn fetch(url: &str, into: Option<&Path>) -> Result<Vec<u8>> {
     Ok(said.stdout)
 }
 
-/// Builds are called `Fugue-0.3.0.zip`, and the next name of the app is known already.
-fn newest(shelf: &Path) -> Option<(Version, PathBuf)> {
-    let files = std::fs::read_dir(shelf).ok()?.flatten().map(|entry| entry.path());
+/// The newest first. Builds are called `Fugue-0.3.0.zip`, and the next name of the app is known already.
+fn builds(shelf: &Path) -> Vec<(Version, PathBuf)> {
+    // Only files: a pipe would keep whoever opens it for ever.
+    let files = std::fs::read_dir(shelf).into_iter().flatten().flatten();
+    let files = files.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file())).map(|entry| entry.path());
     let version_in = |path: &Path| {
         let (name, version) = path.file_name()?.to_str()?.strip_suffix(".zip")?.split_once('-')?;
         ["Fugue", "Gorynych"].contains(&name).then(|| Version::read(version))?
     };
-    files.filter_map(|path| Some((version_in(&path)?, path))).max_by_key(|(version, _)| *version)
+    let mut found: Vec<_> = files.filter_map(|path| Some((version_in(&path)?, path))).collect();
+    found.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
+    found
 }
 
 fn run(program: &str, words: &[&OsStr]) -> Result<String> {
@@ -440,15 +465,16 @@ mod tests {
     #[test]
     fn the_newest_build_on_the_shelf_is_found_by_its_number() {
         let shelf = tempfile::tempdir().unwrap();
-        assert!(newest(shelf.path()).is_none() && newest(Path::new("/nowhere/at/all")).is_none());
+        let newest = || builds(shelf.path()).into_iter().next();
+        assert!(newest().is_none() && builds(Path::new("/nowhere/at/all")).is_empty());
         for name in ["Fugue-0.9.0.zip", "Fugue-0.10.0.zip", "Fugue-0.10.zip", "Fugue-9.9.9.zip.part", "Shtab-8.0.0.zip"]
         {
             std::fs::write(shelf.path().join(name), "").unwrap();
         }
-        let (version, build) = newest(shelf.path()).unwrap();
+        let (version, build) = newest().unwrap();
         assert_eq!((version.to_string().as_str(), build), ("0.10.0", shelf.path().join("Fugue-0.10.0.zip")));
         std::fs::write(shelf.path().join("Gorynych-0.11.0.zip"), "").unwrap();
-        assert_eq!(newest(shelf.path()).unwrap().1, shelf.path().join("Gorynych-0.11.0.zip"));
+        assert_eq!(newest().unwrap().1, shelf.path().join("Gorynych-0.11.0.zip"));
     }
 
     /// An app of two files that says it works, or that it does not. `sign`: with this certificate of the test.
@@ -554,12 +580,13 @@ mod tests {
         let mut updates = begin(&latest);
         assert!(updates.look(true).is_none() && updates.look(true).is_none());
         assert_eq!(count(), 1, "the same version, and not asked again for hours");
-        // What has not come whole is fetched again.
+        // What has not come whole is fetched again, but not again and again.
         publish("0.3.0", "0000");
         let mut updates = begin(&latest);
         assert!(updates.look(true).is_none() && updates.look(true).is_none());
-        assert_eq!(count(), 4);
+        assert_eq!(count(), 2);
         // It has come, and is not signed as we are.
+        updates.asked = None;
         publish("0.3.0", sum.split(' ').next().unwrap());
         let refused = updates.look(true).unwrap().unwrap_err();
         assert!(refused.version == "0.3.0" && refused.problem.to_string().contains("signed"), "{refused:?}");
@@ -681,5 +708,103 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(shows_its_page(&app(dir.path(), "0.3.0", true), dir.path()).is_ok());
         assert!(shows_its_page(&app(dir.path(), "0.3.0", false), dir.path()).is_err());
+    }
+
+    /// `unzip` reads the names in the list at the end of an archive, `ditto` those at the entries themselves. With two names
+    /// for one entry a genuine newer app passes, and beside it lies whatever somebody has put there. The app is then tried
+    /// with `FUGUE_DATA=making/data`: chats in `data/shtab.db` whose messages still wait are given to the agents at once.
+    #[test]
+    fn a_build_cannot_bring_the_data_that_the_new_app_is_tried_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let [made, bench] = ["made", "bench"].map(|name| dir.path().join(name));
+        std::fs::create_dir(&made).unwrap();
+        std::fs::write(app(&made, "0.3.0", true).join("abc"), "a chat with a message that waits").unwrap();
+        let build = dir.path().join("Fugue-0.3.0.zip");
+        pack(&made, &build);
+        let mut bytes = std::fs::read(&build).unwrap();
+        let at = bytes.windows(13).position(|name| name == b"Fugue.app/abc").unwrap();
+        bytes[at..at + 13].copy_from_slice(b"data/shtab.db");
+        std::fs::write(&build, bytes).unwrap();
+
+        let ours = app(dir.path(), "0.2.0", true);
+        let updates = Updates::new(&ours, "0.2.0", &dir.path().join("shelf"), &bench).unwrap();
+        let refused = name_in(&build).is_err();
+        // Nobody here has a certificate, so it ends at the signature. By then everything is unpacked, and nothing between
+        // the signature and `shows_its_page` looks at this folder.
+        let _ = updates.prepare(&build);
+        let there = bench.join("making/data/shtab.db").exists();
+        assert!(refused || !there, "the archive has filled the folder that becomes FUGUE_DATA");
+    }
+
+    #[test]
+    fn a_refused_build_leaves_nothing_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let [shelf, bench] = ["shelf", "bench"].map(|name| dir.path().join(name));
+        std::fs::create_dir(&shelf).unwrap();
+        let made = tempfile::tempdir().unwrap();
+        let large = std::fs::File::create(app(made.path(), "0.3.0", true).join("Contents/large")).unwrap();
+        large.set_len(200 << 20).unwrap();
+        pack(made.path(), &shelf.join("Fugue-0.3.0.zip"));
+        let packed = shelf.join("Fugue-0.3.0.zip").metadata().unwrap().len();
+        let ours = app(dir.path(), "0.2.0", true);
+        let mut updates = Updates::new(&ours, "0.2.0", &shelf, &bench).unwrap();
+        assert!(updates.look(true).unwrap().is_err());
+        let left = run("/usr/bin/du", &["-sm".as_ref(), bench.as_ref()]).unwrap();
+        let left: u64 = left.split_whitespace().next().unwrap().parse().unwrap();
+        assert!(left < 10, "{} KB on the shelf, and {left} MB of it stay in the data of the person", packed >> 10);
+    }
+
+    #[test]
+    fn a_pipe_on_the_shelf_does_not_end_the_search_for_ever() {
+        let dir = tempfile::tempdir().unwrap();
+        let shelf = dir.path().join("shelf");
+        std::fs::create_dir(&shelf).unwrap();
+        run("/usr/bin/mkfifo", &[shelf.join("Fugue-9.9.9.zip").as_ref()]).unwrap();
+        let ours = app(dir.path(), "0.2.0", true);
+        let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
+        let (done, is_done) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            updates.look(true);
+            let _ = done.send(());
+        });
+        assert!(is_done.recv_timeout(Duration::from_secs(5)).is_ok(), "nobody will ever hear of a new version again");
+    }
+
+    /// Whoever can write to the shelf can keep everybody on an old version.
+    #[test]
+    fn a_bad_build_on_the_shelf_does_not_hide_a_good_one_or_the_releases() {
+        let dir = tempfile::tempdir().unwrap();
+        let [net, shelf] = ["net", "shelf"].map(|name| dir.path().join(name));
+        for folder in [&net, &shelf] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let (address, asked) = releases_in(net);
+        let ours = app(dir.path(), "0.2.0", true);
+        let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
+        updates.releases = format!("{address}/latest");
+        put_on(&shelf, "0.3.0");
+        let bad = shelf.join("Fugue-99.0.0.zip");
+        let mut seen = Vec::new();
+        for n in 0..4 {
+            // It only has to be touched now and then.
+            std::fs::write(&bad, format!("no archive {n}")).unwrap();
+            std::fs::File::open(&bad).unwrap().set_modified(SystemTime::now() + Duration::from_secs(n)).unwrap();
+            seen.extend(updates.look(true).and_then(Result::err).map(|refused| refused.version));
+        }
+        let asked = asked.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(seen.contains(&"0.3.0".to_owned()) && asked > 0, "looked at: {seen:?}, releases asked: {asked} times");
+    }
+
+    /// It has waited for days, and meanwhile the person has put a newer one there, or another user of this Mac.
+    #[test]
+    fn a_version_that_has_waited_does_not_take_the_place_of_a_newer_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let [there, waits] = [("a", "0.7.0"), ("b", "0.6.0")].map(|(folder, version)| {
+            std::fs::create_dir(dir.path().join(folder)).unwrap();
+            app(&dir.path().join(folder), version, true)
+        });
+        let ready = Ready { version: "0.6.0".into(), new: waits, app: there.clone(), has_new_id: false };
+        let _ = ready.take_over();
+        assert_eq!(version_of(&there).unwrap().to_string(), "0.7.0");
     }
 }

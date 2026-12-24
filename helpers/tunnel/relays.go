@@ -33,10 +33,11 @@ func openRelays() (*url.URL, error) {
 	proxy := &url.URL{Scheme: "http", User: url.UserPassword("fugue", password), Host: door.Addr().String()}
 	usual := httpproxy.FromEnvironment().ProxyFunc()
 	return proxy, tshttpproxy.SetProxyFunc(func(there *url.URL) (*url.URL, error) {
-		if isRelay(there.Hostname()) {
-			return proxy, nil
+		// Where everything has to go through a proxy of the house, this does, too.
+		if house, err := usual(there); house != nil || err != nil || !isRelay(there.Hostname()) {
+			return house, err
 		}
-		return usual(there)
+		return proxy, nil
 	})
 }
 
