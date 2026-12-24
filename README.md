@@ -23,6 +23,13 @@ The data is in `~/Library/Application Support/Shtab`: the chats, and a folder wi
 was added in the app. The folder has the name from before the app was called Fugue, and so do the id of the app and its
 certificate: with other ones macOS and the app would begin anew.
 
+## Conversations from a terminal
+
+What was begun with `claude`, `codex` or `agy` in a terminal is found and goes on here, with everything that was said: what is
+open at this moment stands among the chats of its project, all the rest under «Из терминала». The same agent goes on with its
+memory, another subscription of Claude Code too, any other agent is told in words. While it is open in a terminal, the terminal
+keeps it and a copy goes on here. The menu of a chat has the way back: the command that opens it in a terminal.
+
 ## A project from above
 
 The panel beside a chat, and a window of its own, says what has happened, how far the plan is, what comes next and what must
@@ -77,6 +84,7 @@ a new version by hand: the repository is private, and an app that can read it wo
 cargo test --workspace      # the core, the service and the app, with programs that only pretend
 cd web && pnpm test && pnpm e2e   # the page with a pretend core, in Chrome and on the engine of an iPhone
 pnpm whole                  # the real page with the real service
+cd helpers/tunnel && go test ./...   # the way from outside
 ```
 
 `tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. All of it is
@@ -108,12 +116,13 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 - **The core listens on the Mac itself only.** Other devices come through a connection that the Mac opens: a small program
   keeps a public address in the network of Tailscale (Funnel) and hands over what comes to it. No port is opened, nothing
   is installed on the phone, the VPN of the Mac stays as it is, and TLS ends on the Mac, so nobody on the way can read
-  anything. Browsers here use `fugue.localhost` and not `localhost`, whose cookies go to every other local server as well.
+  anything. The helper opens its connections to the relays itself, IPv4 first: some VPNs hand out an IPv6 that leads nowhere,
+  and the library would take it (`helpers/tunnel/relays.go`). Browsers here use `fugue.localhost` and not `localhost`, whose cookies go to every other local server as well.
 - **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
 - **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
   From outside the person shows a face as well (`apps/server/src/face.rs`).
 
 ## Not there yet
 
-- Pictures and files beside a message: the core has them, the page does not.
+- What was said in a terminal after a chat was opened here is known to the agent, but not shown in the chat.
 - The sign-in to Tailscale ends after half a year. Only «Устройства» says so then.

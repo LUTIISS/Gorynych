@@ -35,6 +35,21 @@ jobs:
       # All of them, also when some fail: a run on another system is worth reading to the end.
       - run: cargo test --workspace --no-fail-fast
 
+  tunnel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: helpers/tunnel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: helpers/tunnel/go.mod
+          cache-dependency-path: helpers/tunnel/go.sum
+      - run: go vet ./...
+      - run: go test ./...
+
   page:
     runs-on: ubuntu-latest
     timeout-minutes: 30
