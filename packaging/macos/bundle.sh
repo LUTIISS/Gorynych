@@ -28,6 +28,7 @@ cp "$voice/whisper-cli" "$app/Contents/Helpers/"
 cp "$voice"/ggml-silero-*.bin "$app/Contents/Resources/"
 cp "$tunnel/fugue-tunnel" "$app/Contents/Helpers/"
 cp "$tunnel/licenses.txt" "$app/Contents/Resources/TUNNEL-LICENSES.txt"
+node packaging/licenses.ts > "$app/Contents/Resources/LICENSES.txt"
 for language in ru en; do
     mkdir -p "$app/Contents/Resources/$language.lproj"
     printf '"CFBundleDisplayName" = "Fugue";\n"CFBundleName" = "Fugue";\n' > "$app/Contents/Resources/$language.lproj/InfoPlist.strings"

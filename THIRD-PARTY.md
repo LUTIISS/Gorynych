@@ -1,5 +1,8 @@
 # What comes from others
 
+The app is built from many crates and packages. Their names and licenses lie in it as `LICENSES.txt`
+(`packaging/licenses.ts`). Here is what is more than that.
+
 ## Luna
 
 https://github.com/nrubinmosin/luna, version 0.31.0, used under the MIT license.
