@@ -233,14 +233,15 @@ fn ground(theme: Theme) -> Color {
     if theme == Theme::Dark { (0x17, 0x17, 0x1a, 255) } else { (0xfb, 0xfb, 0xfc, 255) }
 }
 
-/// Light or dark, whatever macOS is. `None` follows it. The page in the windows follows them.
-pub fn dress_all(theme: Option<Theme>) {
-    let Some(main) = MainThreadMarker::new() else { return };
+/// Light or dark, whatever macOS is. `None` follows it. The page in the windows follows them. Tells what it is now.
+pub fn dress_all(theme: Option<Theme>) -> Option<Theme> {
+    let app = NSApplication::sharedApplication(MainThreadMarker::new()?);
     // SAFETY: names that the system gives.
-    let name = theme
-        .map(|theme| unsafe { if theme == Theme::Dark { NSAppearanceNameDarkAqua } else { NSAppearanceNameAqua } });
-    let appearance = name.and_then(NSAppearance::appearanceNamed);
-    NSApplication::sharedApplication(main).setAppearance(appearance.as_deref());
+    let [light, dark] = unsafe { [NSAppearanceNameAqua, NSAppearanceNameDarkAqua] };
+    let name = theme.map(|theme| if theme == Theme::Dark { dark } else { light });
+    app.setAppearance(name.and_then(NSAppearance::appearanceNamed).as_deref());
+    let now = app.effectiveAppearance().bestMatchFromAppearancesWithNames(&NSArray::from_slice(&[light, dark]))?;
+    Some(if &*now == dark { Theme::Dark } else { Theme::Light })
 }
 
 fn is_ours(url: &str, origin: &str) -> bool {

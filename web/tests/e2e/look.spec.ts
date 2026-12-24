@@ -92,6 +92,12 @@ test("in a window of the app nothing lies on the strip that belongs to macOS, an
     });
   }
 
+  // The three buttons lie on one ground, also where the sidebar is only a strip of icons.
+  const BUTTONS = 70;
+  await page.setViewportSize({ width: 820, height: 700 });
+  await page.goto(`${core.url}/chat/order`);
+  expect((await page.getByRole("complementary").boundingBox())!.width).toBeGreaterThan(BUTTONS);
+
   await page.setViewportSize(viewport!);
   await page.goto(`${core.url}/chat/order`);
   await expect(page.getByRole("complementary")).toBeVisible();

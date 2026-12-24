@@ -199,6 +199,8 @@
 :root[data-app] {
   --safe-top: 1.75rem;
   --header: 3.25rem;
+  /* The strip of icons is as wide as the three buttons above it. */
+  --spacing-rail: 4.875rem;
 }
 
 @media (width >= 48rem) {

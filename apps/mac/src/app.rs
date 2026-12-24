@@ -176,7 +176,7 @@ impl Desk {
                     }
                 }
                 Event::UserEvent(Wish::News(words)) => self.news(words),
-                Event::UserEvent(Wish::Dress(theme)) => dress_all(theme),
+                Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
                 Event::UserEvent(Wish::Reply(reply)) => self.reply(reply, core),
                 Event::UserEvent(Wish::Keep) => {
                     self.keep_windows();
@@ -234,7 +234,7 @@ impl Desk {
         self.notices = Notices::new(move |reply| {
             let _ = replies.send_event(Wish::Reply(reply));
         });
-        dress_all(theme_of(core.setting("theme").as_ref()));
+        self.dress(theme_of(core.setting("theme").as_ref()));
         let Ok((first, mut pushes)) = core.subscribe(None) else { return };
         let (wishes, mut watch) = (self.wishes.clone(), Watch::default());
         runtime.spawn(async move {
@@ -257,6 +257,13 @@ impl Desk {
                 }
             }
         });
+    }
+
+    /// macOS tells only about a theme that was changed in its own settings.
+    fn dress(&self, theme: Option<Theme>) {
+        if let Some(now) = dress_all(theme) {
+            self.chats.values().chain([&self.main]).for_each(|sheet| sheet.dress(now));
+        }
     }
 
     fn news(&self, words: Vec<Word>) {
