@@ -29,8 +29,8 @@ describe("spoken words in a text", () => {
 
 describe("names that are likely to be said", () => {
   it("are those written down and those of the chat, each once", () => {
-    expect(namesToHear("Студия карт, Kartograf\n\n  Марина   Б. ;", ["Claude", "kartograf", "site"])).toBe(
-      "Студия карт, Kartograf, Марина Б., Claude, site",
+    expect(namesToHear("Большой маяк, Lumenta\n\n  Полина   Б. ;", ["Claude", "lumenta", "site"])).toBe(
+      "Большой маяк, Lumenta, Полина Б., Claude, site",
     );
     expect(namesToHear("", [])).toBe("");
   });

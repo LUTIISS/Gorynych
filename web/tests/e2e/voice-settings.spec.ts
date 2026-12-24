@@ -30,22 +30,22 @@ test("the voice is set up in one place, and everything is kept on the Mac", asyn
 test("names are kept when the typing stops, and what the Mac has refused stays in the field", async ({ page, core }) => {
   await page.goto(`${core.url}/${PAGE}`);
   const names = page.getByRole("textbox", { name: "Имена и названия, которые часто звучат" });
-  await names.pressSequentially("Студия карт", { delay: 15 });
+  await names.pressSequentially("Большой маяк", { delay: 15 });
   await names.press("Enter");
-  await names.pressSequentially("Kartograf", { delay: 15 });
-  await expect.poll(() => core.state.settings.voiceWords).toBe("Студия карт\nKartograf");
+  await names.pressSequentially("Lumenta", { delay: 15 });
+  await expect.poll(() => core.state.settings.voiceWords).toBe("Большой маяк\nLumenta");
   expect(core.sent("PATCH /api/settings")).toHaveLength(1);
 
   // The same setting on another device.
   await names.blur();
-  core.state.settings = { voiceWords: "Марина" };
+  core.state.settings = { voiceWords: "Полина" };
   core.push({ type: "settings", settings: core.state.settings });
-  await expect(names).toHaveValue("Марина");
+  await expect(names).toHaveValue("Полина");
 
   core.failures.push({ request: "PATCH /api/settings", how: "refuse", problem: "Хранилище занято." });
-  await names.fill("Марина\nПолина");
+  await names.fill("Полина\nМарина");
   await expect(page.getByRole("alert")).toContainText("Настройка не сохранилась. Хранилище занято.");
-  await expect(names).toHaveValue("Марина\nПолина");
+  await expect(names).toHaveValue("Полина\nМарина");
 });
 
 test("the model is fetched from the settings as well", async ({ page, core }) => {

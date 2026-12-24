@@ -34,7 +34,7 @@ test("what is said becomes text at the cursor, and Command+Z takes it out in one
 });
 
 test("the Mac gets the sound as it wants it, the language and the names that are likely to be said", async ({ page, core }) => {
-  core.state.settings = { voiceLanguage: "auto", voiceWords: "Студия карт\nKartograf, Марина" };
+  core.state.settings = { voiceLanguage: "auto", voiceWords: "Большой маяк\nLumenta, Полина" };
   const heard: Heard[] = [];
   core.onVoice = (one) => {
     heard.push(one);
@@ -53,7 +53,7 @@ test("the Mac gets the sound as it wants it, the language and the names that are
   expect(seconds).toBeLessThan(10);
   expect(peak).toBeGreaterThan(0.05);
   expect(language).toBe("auto");
-  expect(words).toBe("Студия карт, Kartograf, Марина, Claude, Codex, fugue");
+  expect(words).toBe("Большой маяк, Lumenta, Полина, Claude, Codex, fugue");
 });
 
 test("while one speaks, the level moves with the sound, and the message can still be edited", async ({ page, core }) => {
