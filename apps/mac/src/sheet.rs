@@ -197,6 +197,12 @@ impl Sheet {
         url.splitn(4, '/').nth(3).map(|path| format!("/{path}")).unwrap_or_default()
     }
 
+    /// Whether the window can be taken hold of there, in points from its upper left corner.
+    pub fn is_free_at(&self, x: f64, y: f64, say: impl Fn(bool) + Send + 'static) {
+        let ask = format!("{}({}, {})", include_str!("grip.js").trim_end(), x / self.size, y / self.size);
+        let _ = self.page.evaluate_script_with_callback(&ask, move |said| say(said == "true"));
+    }
+
     /// In the words of macOS, which also know the screen.
     pub fn frame(&self) -> String {
         self.native().stringWithSavedFrame().to_string()

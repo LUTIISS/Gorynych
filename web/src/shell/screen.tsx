@@ -86,6 +86,7 @@ export function ScreenHeader({
   usePageTitle(title, asksHere);
   return (
     <header
+      data-head
       className={cn(
         "shrink-0 border-b bg-background pt-safe-top",
         column.gutter,

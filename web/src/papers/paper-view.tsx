@@ -56,7 +56,7 @@ function OnePaper({ chatId, paper, title, onClose, children }: OnePaperProps) {
   const { sight } = seen;
   return (
     <>
-      <header data-grip className="shrink-0 border-b pt-(--paper-top,var(--safe-top)) ps-4 pe-1.5">
+      <header data-grip data-head className="shrink-0 border-b pt-(--paper-top,var(--safe-top)) ps-4 pe-1.5">
         <div className="flex min-h-header items-center">
           <div className="min-w-0 flex-1 py-1" title={path}>
             {title(<MiddleName name={name} />)}

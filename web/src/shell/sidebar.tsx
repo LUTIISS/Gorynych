@@ -75,7 +75,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
       aria-label={text.nav.sidebar}
       className="flex h-full w-sidebar flex-col bg-sidebar pt-safe-top pb-safe-bottom"
     >
-      <div className="flex h-header shrink-0 items-center gap-1 ps-4 pe-2.5">
+      <div data-head className="flex h-header shrink-0 items-center gap-1 ps-4 pe-2.5">
         <Link
           href="/"
           className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-title font-semibold pointer-coarse:min-h-control"

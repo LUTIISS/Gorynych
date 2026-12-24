@@ -200,14 +200,20 @@
 }
 
 /*
- * In a window of the app the page reaches to its upper edge, and a strip there belongs to macOS: three buttons lie on it,
- * and it moves the window. Colours go up to the edge, everything that can be pressed or read begins below.
+ * In a window of the app the page reaches to its upper edge, where the three buttons of macOS lie on it. Colours go up to the
+ * edge, everything that can be pressed or read begins below. The window is moved by this strip and by its heads
+ * (apps/mac/src/grip.rs), so nothing in them is marked by a hand that only wants to move it.
  */
 :root[data-app] {
   --safe-top: 1.75rem;
   --header: 3.25rem;
   /* The strip of icons is as wide as the three buttons above it. */
   --spacing-rail: 4.875rem;
+
+  & [data-head] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 @media (width >= 48rem) {

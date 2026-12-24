@@ -21,7 +21,7 @@ interface OverviewHeadProps {
 /** The name of it, how fresh it is, and what can be done with it. As high as the head of the chat beside it. */
 export function OverviewHead({ project, title, before, children }: OverviewHeadProps) {
   return (
-    <header className="shrink-0 border-b pt-safe-top pe-1.5 ps-4 max-md:has-[[data-before]]:ps-1">
+    <header data-head className="shrink-0 border-b pt-safe-top pe-1.5 ps-4 max-md:has-[[data-before]]:ps-1">
       <div className="flex min-h-header items-center">
         {before}
         <div className="min-w-0 flex-1 py-1">

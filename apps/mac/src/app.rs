@@ -25,6 +25,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::broadcast::error::RecvError;
 use tray_icon::menu::MenuEvent;
 
+use crate::grip::{Grip, Question};
 use crate::keep::{Keep, Kept};
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
 use crate::notices::{self, Notices, Reply};
@@ -52,6 +53,10 @@ enum Wish {
     Speak,
     /// Which overviews have windows of their own, by the settings.
     Out(HashSet<String>),
+    /// Somebody has pressed in the upper part of a window: what lies there?
+    Press(Question),
+    /// Whether the window can be taken hold of there, for the press with this number.
+    Free(u64, bool),
     /// The person has done something with a notice.
     Reply(Reply),
     /// A newer version of the app waits for its moment.
@@ -121,6 +126,8 @@ struct Desk {
     notices: Option<Notices>,
     /// The question about leaving is on the screen, or the app is leaving already.
     asking: bool,
+    /// By the head of a window it can be moved.
+    grip: Grip,
     /// The version that takes the place of this one when the app is closed.
     ready: Option<Ready>,
     /// It is closed only to be opened again as the newer one.
@@ -153,6 +160,7 @@ impl Desk {
             wishes,
             notices: None,
             asking: false,
+            grip: Grip::default(),
             ready: None,
             renews: false,
             check,
@@ -187,6 +195,10 @@ impl Desk {
                         eprintln!("{problem:#}");
                     }
                     kept = Some((menu, icon));
+                    let presses = self.wishes.clone();
+                    self.grip = Grip::new(move |question| {
+                        let _ = presses.send_event(Wish::Press(question));
+                    });
                     self.open_again(target, core);
                     self.main.show();
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
@@ -222,6 +234,8 @@ impl Desk {
                     }
                 }
                 Event::UserEvent(Wish::Out(out)) => self.call_back(out, core),
+                Event::UserEvent(Wish::Press(question)) => self.look_under(&question),
+                Event::UserEvent(Wish::Free(turn, is_free)) => self.grip.hear(turn, is_free),
                 Event::UserEvent(Wish::Reply(reply)) => self.reply(reply, core),
                 Event::UserEvent(Wish::Keep) => {
                     self.keep_windows();
@@ -451,6 +465,17 @@ impl Desk {
 
     fn sheet(&self, id: WindowId) -> &Sheet {
         self.chats.get(&id).unwrap_or(&self.main)
+    }
+
+    fn look_under(&self, question: &Question) {
+        let all = std::iter::once(&self.main).chain(self.chats.values());
+        let Some(sheet) = all.into_iter().find(|sheet| sheet.native().windowNumber() == question.window) else {
+            return;
+        };
+        let (turn, wishes) = (question.turn, self.wishes.clone());
+        sheet.is_free_at(question.x, question.y, move |is_free| {
+            let _ = wishes.send_event(Wish::Free(turn, is_free));
+        });
     }
 
     /// The window that the person works in.
