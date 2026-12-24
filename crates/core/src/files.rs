@@ -1,0 +1,272 @@
+//! What the person puts beside the words of a message: pictures and other files. The page brings them, maybe from a
+//! phone, so they are copied into the data of the app: `files/ID/NAME`, with what is known about it in `files/ID.json` and
+//! a smaller copy of a large picture in `files/ID.jpg`. An agent sees a picture together with the message and is told
+//! where everything lies.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use anyhow::{Context as _, Result, bail, ensure};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::agent::Picture;
+use crate::core::Core;
+use crate::model::{Attachment, Extent};
+
+pub const LARGEST: usize = 30 * 1024 * 1024;
+/// A message with more would be too much for the programs, which send all of it to their makers.
+const MOST: usize = 10;
+/// A picture up to this size is shown as it is. Of a larger one the page makes a smaller copy, because the programs refuse
+/// or shrink it, and a phone would load it for long.
+const FITS: usize = 1_500_000;
+const FITS_ACROSS: u32 = 2000;
+pub const LARGEST_COPY: usize = 3 * 1024 * 1024;
+/// What was chosen and never sent.
+const UNSENT: Duration = Duration::from_secs(24 * 3600);
+
+#[derive(Serialize, Deserialize)]
+struct About {
+    #[serde(flatten)]
+    file: Attachment,
+    /// The chat it was sent in. With that it stays until the chat is erased.
+    #[serde(default)]
+    chat: Option<String>,
+}
+
+/// To be handed to a page.
+pub struct Kept {
+    pub path: PathBuf,
+    pub name: String,
+    /// Only of a picture that every browser shows. Anything else is a file to be saved.
+    pub media: Option<&'static str>,
+}
+
+const KINDS: [(&str, &str); 4] =
+    [("image/png", "png"), ("image/jpeg", "jpg"), ("image/gif", "gif"), ("image/webp", "webp")];
+
+/// By the first bytes: a name can say anything.
+fn media(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// Safe as the name of a file and between the words for an agent.
+fn plain(name: &str) -> String {
+    let is_bad = |letter: char| letter.is_control() || "/\\:<>\"".contains(letter);
+    let name: String = name.chars().map(|letter| if is_bad(letter) { '-' } else { letter }).collect();
+    let name = name.trim().trim_start_matches('.');
+    let (body, end) = match name.rsplit_once('.') {
+        Some((body, end)) if !body.is_empty() && end.chars().count() <= 10 => (body, format!(".{end}")),
+        _ => (name, String::new()),
+    };
+    let body: String = body.chars().take(80).collect();
+    if body.is_empty() { format!("файл{end}") } else { format!("{body}{end}") }
+}
+
+struct Shelf(PathBuf);
+
+impl Shelf {
+    /// Only our own ids lead to a file.
+    fn at(&self, id: &str) -> Result<PathBuf> {
+        let id = Uuid::parse_str(id).ok().context("Такого файла нет")?;
+        Ok(self.0.join(id.to_string()))
+    }
+
+    fn about(&self, id: &str) -> Result<About> {
+        let said = std::fs::read(self.at(id)?.with_extension("json")).ok().context("Такого файла больше нет")?;
+        Ok(serde_json::from_slice(&said)?)
+    }
+
+    fn write(&self, about: &About) -> Result<()> {
+        Ok(std::fs::write(self.at(&about.file.id)?.with_extension("json"), serde_json::to_vec(about)?)?)
+    }
+
+    fn path(&self, file: &Attachment) -> Result<PathBuf> {
+        Ok(self.at(&file.id)?.join(&file.name))
+    }
+
+    /// Its end says what it is, because Codex is given the path and may look at nothing else.
+    fn copies(&self, id: &str) -> Result<impl Iterator<Item = PathBuf>> {
+        let place = self.at(id)?;
+        Ok(KINDS.into_iter().map(move |(_, end)| place.with_extension(end)))
+    }
+
+    fn drop(&self, id: &str) -> Result<()> {
+        let place = self.at(id)?;
+        let _ = std::fs::remove_dir_all(&place);
+        for copy in self.copies(id)? {
+            let _ = std::fs::remove_file(copy);
+        }
+        // The last, so that what is left after a failure is found again.
+        let _ = std::fs::remove_file(place.with_extension("json"));
+        Ok(())
+    }
+
+    /// The bytes to be shown, or nothing if it is no picture.
+    fn shown(&self, file: &Attachment) -> Option<(PathBuf, Vec<u8>, &'static str)> {
+        file.picture?;
+        let copy = self.copies(&file.id).ok()?.find(|copy| copy.exists());
+        let path = copy.or_else(|| self.path(file).ok())?;
+        let bytes = std::fs::read(&path).ok()?;
+        let media = media(&bytes)?;
+        Some((path, bytes, media))
+    }
+}
+
+impl Core {
+    fn files(&self) -> Shelf {
+        Shelf(self.data().join("files"))
+    }
+
+    /// Keeps a copy. `picture`: how large it is when a browser could draw it. If the answer has no `picture` all the same, a
+    /// smaller copy is wanted (`keep_copy`).
+    pub fn keep_file(&self, name: &str, bytes: &[u8], picture: Option<Extent>) -> Result<Attachment> {
+        ensure!(!bytes.is_empty(), "Файл пустой");
+        ensure!(bytes.len() <= LARGEST, "Файл больше 30 МБ. Напиши путь к нему, если он лежит на этом Mac");
+        let files = self.files();
+        let fits = |extent: &Extent| extent.width.max(extent.height) <= FITS_ACROSS && extent.is_real();
+        let picture = picture.filter(|extent| fits(extent) && bytes.len() <= FITS && media(bytes).is_some());
+        let id = Uuid::new_v4().to_string();
+        let file = Attachment { id: id.clone(), name: plain(name), size: bytes.len() as u64, picture };
+        let about = About { file, chat: None };
+        let keep = || -> Result<()> {
+            std::fs::create_dir_all(files.at(&id)?)?;
+            files.write(&about)?;
+            Ok(std::fs::write(files.path(&about.file)?, bytes)?)
+        };
+        if let Err(problem) = keep() {
+            files.drop(&id)?;
+            return Err(problem.context("Файл не сохранился"));
+        }
+        Ok(about.file)
+    }
+
+    /// A smaller copy of a picture, made by a browser, for the page and for the programs.
+    pub fn keep_copy(&self, id: &str, bytes: &[u8], extent: Extent) -> Result<Attachment> {
+        let end = media(bytes).and_then(|media| KINDS.into_iter().find(|(name, _)| *name == media)).map(|(_, end)| end);
+        let end = end.filter(|_| bytes.len() <= LARGEST_COPY && extent.is_real()).context("Это не картинка")?;
+        let files = self.files();
+        let mut about = files.about(id)?;
+        ensure!(about.chat.is_none(), "Этот файл уже отправлен");
+        std::fs::write(files.at(id)?.with_extension(end), bytes).context("Файл не сохранился")?;
+        about.file.picture = Some(extent);
+        files.write(&about)?;
+        Ok(about.file)
+    }
+
+    /// The person has taken it back before it was sent.
+    pub fn drop_file(&self, id: &str) -> Result<()> {
+        let files = self.files();
+        if files.about(id).is_ok_and(|about| about.chat.is_some()) {
+            bail!("Этот файл уже отправлен");
+        }
+        files.drop(id)
+    }
+
+    /// `small`: what is shown in the chat. Otherwise the file as it came.
+    pub fn kept_file(&self, id: &str, small: bool) -> Result<Kept> {
+        let files = self.files();
+        let file = files.about(id)?.file;
+        if small && let Some((path, _, media)) = files.shown(&file) {
+            return Ok(Kept { path, name: file.name, media: Some(media) });
+        }
+        let path = files.path(&file)?;
+        let mut first = [0; 16];
+        let mut open = std::fs::File::open(&path).ok().context("Такого файла больше нет")?;
+        let read = std::io::Read::read(&mut open, &mut first)?;
+        Ok(Kept { path, name: file.name, media: media(&first[..read]) })
+    }
+
+    /// Before anything is made of a message: whether it can have these files.
+    pub(crate) fn look_at_files(&self, ids: &[String]) -> Result<()> {
+        ensure!(ids.len() <= MOST, "К сообщению можно приложить до {MOST} файлов");
+        ids.iter().try_for_each(|id| self.files().about(id).map(|_| ()))
+    }
+
+    /// From now on they belong to the chat.
+    pub(crate) fn give_files(&self, ids: &[String], chat: &str) -> Result<Vec<Attachment>> {
+        self.look_at_files(ids)?;
+        let files = self.files();
+        let give = |id: &String| {
+            let mut about = files.about(id)?;
+            // A message that was not delivered is sent again, with the same files.
+            ensure!(about.chat.as_deref().is_none_or(|known| known == chat), "Этот файл уже в другом чате");
+            about.chat = Some(chat.to_owned());
+            files.write(&about)?;
+            Ok(about.file)
+        };
+        ids.iter().map(give).collect()
+    }
+
+    /// Where the files of a message lie, for the words to an agent.
+    pub(crate) fn paths_of(&self, files: &[Attachment]) -> Vec<PathBuf> {
+        files.iter().filter_map(|file| self.files().path(file).ok()).collect()
+    }
+
+    /// What an agent sees by itself.
+    pub(crate) fn pictures_of(&self, files: &[Attachment]) -> Vec<Picture> {
+        let see = |(path, bytes, media)| Picture { path, media, data: BASE64.encode::<Vec<u8>>(bytes) };
+        files.iter().filter_map(|file| self.files().shown(file)).map(see).collect()
+    }
+
+    /// Those of chats that are gone, and those that were never sent.
+    pub(crate) fn tidy_files(&self, is_there: impl Fn(&str) -> bool) {
+        let files = self.files();
+        let Ok(all) = std::fs::read_dir(&files.0) else { return };
+        let is_old = |path: &Path| {
+            let changed = path.metadata().and_then(|about| about.modified()).unwrap_or(SystemTime::now());
+            changed.elapsed().is_ok_and(|age| age > UNSENT)
+        };
+        for path in
+            all.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|end| end == "json"))
+        {
+            let Some(id) = path.file_stem().and_then(|name| name.to_str()) else { continue };
+            let is_wanted = match files.about(id) {
+                Ok(About { chat: Some(chat), .. }) => is_there(&chat),
+                _ => !is_old(&path),
+            };
+            if !is_wanted {
+                let _ = files.drop(id);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_leads_nowhere_and_ends_as_it_did() {
+        for (given, kept) in [
+            ("Снимок экрана 2026-12-24 в 10.00.00.png", "Снимок экрана 2026-12-24 в 10.00.00.png"),
+            ("../../.ssh/config", "-..-.ssh-config"),
+            ("a\n</attached>.txt", "a---attached-.txt"),
+            (".env", "env"),
+            ("...", "файл"),
+            ("", "файл"),
+        ] {
+            assert_eq!(plain(given), kept, "{given:?}");
+        }
+        let long = plain(&format!("{}.jpeg", "я".repeat(300)));
+        assert!(long.ends_with(".jpeg") && long.chars().count() < 100, "{long}");
+    }
+
+    #[test]
+    fn a_picture_is_known_by_its_bytes() {
+        assert_eq!(media(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(media(b"\xff\xd8\xff\xe0...."), Some("image/jpeg"));
+        assert_eq!(media(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        for other in [&b"<svg onload=alert(1)>"[..], b"<html>", b"RIFF\0\0\0\0WAVEfmt ", b"%PDF-1.7", b""] {
+            assert_eq!(media(other), None);
+        }
+    }
+}

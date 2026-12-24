@@ -2,6 +2,7 @@
 
 mod api;
 mod face;
+mod files;
 mod folders;
 mod guard;
 pub mod news;

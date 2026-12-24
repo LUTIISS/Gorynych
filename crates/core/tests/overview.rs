@@ -74,7 +74,7 @@ async fn agents_work_in_a_copy_of_the_project_and_it_goes_when_it_is_clean() {
     let is_tree = desk.core.is_tree(&desk.project, &tree.path).await.unwrap();
     assert!(desk.core.is_tree(&desk.project, "/tmp").await.is_err());
     assert_eq!(desk.core.is_tree(&desk.project, desk.folder.to_str().unwrap()).await.unwrap(), None);
-    let chat = desk.core.create_chat_in(&desk.project, is_tree.as_deref(), &[member("claude/own")], None).unwrap();
+    let chat = desk.core.create_chat_in(&desk.project, is_tree.as_deref(), &[member("claude/own")], None, &[]).unwrap();
     assert_eq!(chat.folder.as_deref(), Some(tree.path.as_str()));
     desk.say(&chat, "среда");
     desk.turns(&[&chat.members[0].id]).await;

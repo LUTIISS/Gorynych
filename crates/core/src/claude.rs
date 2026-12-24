@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::agent::{Io, Launch, Out, Protocol};
+use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::{Need, is_secret};
 use crate::tools;
@@ -263,11 +263,16 @@ impl Protocol for Claude {
         }
     }
 
-    fn say(&mut self, text: &str, io: &mut Io) {
+    fn say(&mut self, Message { text, pictures }: Message, io: &mut Io) {
+        let source = |Picture { media, data, .. }| json!({ "type": "base64", "media_type": media, "data": data });
+        let mut content: Vec<Value> =
+            pictures.into_iter().map(|picture| json!({ "type": "image", "source": source(picture) })).collect();
+        // The last: only there a slash calls a command.
+        content.push(json!({ "type": "text", "text": text }));
         io.write.push(json!({
             "type": "user",
             "uuid": Uuid::new_v4().to_string(),
-            "message": { "role": "user", "content": [{ "type": "text", "text": text }] }
+            "message": { "role": "user", "content": content }
         }));
     }
 

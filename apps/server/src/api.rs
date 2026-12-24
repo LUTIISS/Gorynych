@@ -24,6 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::files;
 use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
@@ -113,6 +114,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/devices/{id}", delete(remove_device))
         .route("/push", get(push).post(take_push).delete(drop_push))
         .route("/outside", get(outside).post(open_outside).delete(forget_outside))
+        .merge(files::routes())
 }
 
 type Answer<T> = Result<Json<T>, Refused>;
@@ -148,6 +150,8 @@ struct CreateChat {
     project_id: String,
     members: Vec<NewMember>,
     text: Option<String>,
+    #[serde(default)]
+    files: Vec<String>,
     /// A working copy of the project.
     folder: Option<String>,
 }
@@ -158,20 +162,25 @@ async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Resu
         Some(folder) => core.is_tree(&new.project_id, folder).await?,
         None => None,
     };
-    let make = || core.create_chat_in(&new.project_id, folder.as_deref(), &new.members, new.text.as_deref());
+    let CreateChat { project_id, members, text, files, .. } = &new;
+    let make = || core.create_chat_in(project_id, folder.as_deref(), members, text.as_deref(), files);
     Ok(stored(core.once(&new.key, make)?))
 }
 
 #[derive(Deserialize)]
 struct Say {
     key: String,
+    #[serde(default)]
     text: String,
+    #[serde(default)]
+    files: Vec<String>,
     to: Vec<String>,
 }
 
 async fn say(State(server): Shared, Path(id): Path<String>, Json(say): Json<Say>) -> Result<Response, Refused> {
     let core = &server.core;
-    Ok(stored(core.once(&say.key, || Ok(json!({ "seq": core.say(&id, &say.text, &say.to)? })))?))
+    let Say { key, text, files, to } = &say;
+    Ok(stored(core.once(key, || Ok(json!({ "seq": core.say_with(&id, text, files, to)? })))?))
 }
 
 async fn change_chat(State(server): Shared, Path(id): Path<String>, Json(new): Json<ChatChange>) -> Answer<Chat> {

@@ -13,6 +13,7 @@ mod claude;
 mod codex;
 pub mod core;
 pub mod digest;
+mod files;
 mod login;
 mod member;
 pub mod model;
@@ -34,6 +35,7 @@ pub mod trees;
 mod voice;
 
 pub use crate::core::{Core, Hold, Looking, Paths};
+pub use crate::files::{Kept, LARGEST as LARGEST_FILE, LARGEST_COPY};
 pub use crate::program::helper;
 pub use crate::store::PushTo;
 pub use crate::voice::{LONGEST as LONGEST_VOICE, Source, Voice};

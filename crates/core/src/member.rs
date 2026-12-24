@@ -10,9 +10,9 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::agent::{self, Agent, In, Out};
+use crate::agent::{self, Agent, In, Message, Out};
 use crate::core::Core;
-use crate::model::{Answers, Body, LiveTool, MemberState, Mode, TurnStatus};
+use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
 use crate::risk::{self, Need};
 
 pub enum Order {
@@ -34,6 +34,7 @@ pub enum Order {
 pub struct Next {
     pub seq: i64,
     pub text: String,
+    pub files: Vec<Attachment>,
     pub settings: Settings,
     /// What the conversation knows about its part from now on. `None`: this one tells nothing, it is only a command.
     pub told: Option<Option<String>>,
@@ -176,7 +177,7 @@ impl Work {
 
     /// Takes the next message of the queue. `false` when there is none.
     fn next(&mut self) -> bool {
-        let Some(Next { seq, text, settings, told }) = self.core.next_message(&self.id) else { return false };
+        let Some(Next { seq, text, files, settings, told }) = self.core.next_message(&self.id) else { return false };
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         if self.agent.is_some() && self.settings != settings {
@@ -189,11 +190,11 @@ impl Work {
         }
         self.busy = true;
         self.said = Some(seq);
-        self.say(text);
+        self.say(text, &files);
         true
     }
 
-    fn say(&mut self, text: String) {
+    fn say(&mut self, text: String, files: &[Attachment]) {
         if self.agent.is_none() {
             match self.core.launch(&self.id) {
                 Ok(launch) => {
@@ -205,7 +206,7 @@ impl Work {
                 Err(problem) => return self.finish(TurnStatus::Failed, Some(format!("{problem:#}"))),
             }
         }
-        self.tell(In::Say(text));
+        self.tell(In::Say(Message { text, pictures: self.core.pictures_of(files) }));
     }
 
     fn answered(&mut self, name: &str, allow: bool, note: Option<String>, answers: Answers, auto: bool) {
@@ -241,14 +242,14 @@ impl Work {
                     return self.finish(TurnStatus::Stopped, None);
                 }
                 match self.said.and_then(|seq| core.whole_story(&id, seq)) {
-                    Some(text) => {
+                    Some((text, files)) => {
                         core.emit(
                             &id,
                             Body::Note {
                                 text: "Прежний разговор не нашёлся, продолжаю по записи этого чата".into()
                             },
                         );
-                        self.say(text);
+                        self.say(text, &files);
                     }
                     None => self.finish(TurnStatus::Failed, Some("Прежний разговор не нашёлся".into())),
                 }

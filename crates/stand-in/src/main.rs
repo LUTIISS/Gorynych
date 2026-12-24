@@ -5,6 +5,7 @@
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
 //! - `</check>`, `</fix>`: the core has given it the word; it checks or corrects
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
+//! - `что видишь`: which pictures have come with the message, by their first bytes
 //! - `который раз`: how many messages this conversation has had, to see that it is the same one
 //! - `ошибка`: fails politely;  `упади`: dies in the middle;  `лимит`: tells that 93% is spent
 //! - `план`: shows a plan and, when it is approved, goes on in another mode by itself
@@ -229,6 +230,27 @@ fn talk(wire: &mut dyn Wire) {
     }
 }
 
+/// The words of a message, and for `что видишь` a line about every picture before them.
+fn words_of(parts: &Value, see: impl Fn(&Value) -> Option<Vec<u8>>) -> String {
+    let parts = parts.as_array().unwrap();
+    let text = parts.last().unwrap()["text"].as_str().expect("the words come last").to_owned();
+    let seen = parts[..parts.len() - 1].iter().map(|part| {
+        let bytes = see(part).unwrap_or_else(|| panic!("no picture: {part}"));
+        format!("{} {}", String::from_utf8_lossy(&bytes[1..4]), bytes.len())
+    });
+    let seen = seen.collect::<Vec<_>>();
+    if text.lines().any(|line| line == "что видишь") {
+        format!("Вижу: {}\nвижу", seen.join(", "))
+    } else {
+        text
+    }
+}
+
+fn from_base64(data: &Value) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.decode(data.as_str()?).ok()
+}
+
 fn say(wire: &mut dyn Wire, text: &str) {
     for word in text.split_inclusive(' ') {
         wire.piece(word);
@@ -242,7 +264,8 @@ fn answer(wire: &mut dyn Wire, text: &str) {
     // The real programs make their folder when it is not there.
     std::fs::create_dir_all(memory.parent().unwrap()).unwrap();
     std::fs::write(&memory, "x\n".repeat(times)).unwrap();
-    let order = text.lines().last().unwrap_or_default().trim().to_owned();
+    // Where the files of the message lie is told after the words of the person.
+    let order = text.split("\n\n<attached>").next().unwrap().lines().last().unwrap_or_default().trim().to_owned();
     let (order, number) = match order.rsplit_once(' ') {
         Some((word, number)) if number.parse::<u32>().is_ok() => (word.to_owned(), number.parse().unwrap()),
         _ => (order, 20),
@@ -332,6 +355,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             say(wire, &format!("{} папка={} слова={words}", names.map(seen).join(" "), here.display()));
         }
         "что слышал" => say(wire, text),
+        "вижу" => say(wire, text.lines().next().unwrap()),
         "который раз" => say(wire, &format!("раз {times}")),
         "лимит" => {
             wire.limit();
@@ -468,7 +492,11 @@ impl Wire for Claude {
         Some(match message["type"].as_str() {
             Some("user") => {
                 write(json!({"type":"system","subtype":"init","session_id":self.session}));
-                Heard::Said(message["message"]["content"][0]["text"].as_str().unwrap().to_owned())
+                Heard::Said(words_of(&message["message"]["content"], |part| {
+                    let source = &part["source"];
+                    (part["type"] == "image" && source["type"] == "base64" && source["media_type"] == "image/png")
+                        .then(|| from_base64(&source["data"]))?
+                }))
             }
             Some("control_request") => {
                 let answer = match message["request"]["subtype"].as_str() {
@@ -669,7 +697,9 @@ impl Codex {
             Some("turn/start") => {
                 reply(json!({"turn":{"id":"turn"}}));
                 self.note("turn/started", json!({"turn":{"id":"turn"}}));
-                return Heard::Said(params["input"][0]["text"].as_str().unwrap().to_owned());
+                return Heard::Said(words_of(&params["input"], |part| {
+                    (part["type"] == "localImage").then(|| std::fs::read(part["path"].as_str()?).ok())?
+                }));
             }
             Some("thread/compact/start") => {
                 reply(json!({}));
@@ -838,7 +868,9 @@ impl Acp {
             }
             Some("session/prompt") => {
                 self.turn = id;
-                return Heard::Said(message["params"]["prompt"][0]["text"].as_str().unwrap().to_owned());
+                return Heard::Said(words_of(&message["params"]["prompt"], |part| {
+                    (part["type"] == "image" && part["mimeType"] == "image/png").then(|| from_base64(&part["data"]))?
+                }));
             }
             Some("session/cancel") => return Heard::Stop,
             _ => reply(json!({})),

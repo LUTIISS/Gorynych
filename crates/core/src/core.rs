@@ -483,7 +483,7 @@ impl Core {
     }
 
     pub fn create_chat(self: &Arc<Self>, project: &str, members: &[NewMember], text: Option<&str>) -> Result<Chat> {
-        self.create_chat_in(project, None, members, text)
+        self.create_chat_in(project, None, members, text, &[])
     }
 
     /// `folder`: a working copy of the project, already looked at by `is_tree`.
@@ -493,12 +493,14 @@ impl Core {
         folder: Option<&str>,
         members: &[NewMember],
         text: Option<&str>,
+        files: &[String],
     ) -> Result<Chat> {
         if members.is_empty() {
             bail!("Выбери хотя бы одну подписку");
         }
         // Before anything is made: a refused text must not leave an empty chat behind.
         text.map_or(Ok(()), fits)?;
+        self.look_at_files(files)?;
         let id = Uuid::new_v4().to_string();
         {
             let inner = self.lock();
@@ -512,9 +514,10 @@ impl Core {
             }
             self.send(Push::Chat { chat: inner.chat(&id)? });
         }
-        if let Some(text) = text.map(str::trim).filter(|text| !text.is_empty()) {
+        let text = text.unwrap_or_default().trim();
+        if !text.is_empty() || !files.is_empty() {
             let everyone: Vec<String> = self.lock().chat(&id)?.members.into_iter().map(|member| member.id).collect();
-            self.say(&id, text, &everyone)?;
+            self.say_with(&id, text, files, &everyone)?;
         }
         self.lock().chat(&id)
     }
@@ -589,7 +592,14 @@ impl Core {
         if inner.store.chat(id)?.context("Такого чата нет")?.deleted.is_none() {
             bail!("Сначала убери чат в корзину");
         }
-        inner.erase(self, id)
+        inner.erase(self, id)?;
+        self.forget_files(&inner);
+        Ok(())
+    }
+
+    /// Those of chats that are gone. When it cannot be known, nothing is thrown away.
+    fn forget_files(&self, inner: &Inner) {
+        self.tidy_files(|chat| inner.store.chat(chat).map_or(true, |chat| chat.is_some()));
     }
 
     pub fn empty_trash(&self) -> Result<()> {
@@ -597,6 +607,7 @@ impl Core {
         for id in inner.store.trash(None)? {
             inner.erase(self, &id)?;
         }
+        self.forget_files(&inner);
         Ok(())
     }
 
@@ -620,6 +631,7 @@ impl Core {
         for id in inner.store.trash(Some(&before))? {
             inner.erase(self, &id)?;
         }
+        self.forget_files(&inner);
         Ok(())
     }
 
@@ -647,13 +659,25 @@ impl Core {
     }
 
     pub fn say(self: &Arc<Self>, chat: &str, text: &str, to: &[String]) -> Result<i64> {
-        self.say_as(chat, text, to, false)
+        self.say_with(chat, text, &[], to)
+    }
+
+    /// `files`: what `keep_file` has given for them. With files a message needs no words.
+    pub fn say_with(self: &Arc<Self>, chat: &str, text: &str, files: &[String], to: &[String]) -> Result<i64> {
+        self.say_as(chat, text, files, to, false)
     }
 
     /// `repeated`: by the clock. Then nobody has read anything.
-    pub(crate) fn say_as(self: &Arc<Self>, chat: &str, text: &str, to: &[String], repeated: bool) -> Result<i64> {
+    pub(crate) fn say_as(
+        self: &Arc<Self>,
+        chat: &str,
+        text: &str,
+        files: &[String],
+        to: &[String],
+        repeated: bool,
+    ) -> Result<i64> {
         let text = text.trim();
-        if text.is_empty() {
+        if text.is_empty() && files.is_empty() {
             bail!("Пустое сообщение");
         }
         fits(text)?;
@@ -668,10 +692,13 @@ impl Core {
             if to.is_empty() || !to.iter().all(|id| known.members.iter().any(|member| member.id == *id)) {
                 bail!("Выбери, кому отвечать");
             }
+            let files = self.give_files(files, chat)?;
             if known.title == "Новый чат" {
-                inner.store.change_chat(chat, Some(&title_of(text)), None)?;
+                let about = files.first().filter(|_| text.is_empty()).map_or(text, |file| &file.name);
+                inner.store.change_chat(chat, Some(&title_of(about)), None)?;
             }
-            let event = inner.store.add_event(chat, None, &Body::User { text: text.to_owned(), to, repeated })?;
+            let event =
+                inner.store.add_event(chat, None, &Body::User { text: text.to_owned(), to, files, repeated })?;
             let seq = event.seq;
             if !repeated {
                 // Whoever writes has read.
@@ -811,7 +838,8 @@ impl Core {
         let next = inner.store.queue(&member).ok()?.into_iter().next()?;
         // Without a conversation there is nothing that it could remember.
         let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none()).ok()?;
-        Some(Next { seq: next.seq, text, settings: member::Settings { model: member.model, mode: member.mode }, told })
+        let settings = member::Settings { model: member.model, mode: member.mode };
+        Some(Next { seq: next.seq, text, files: files_of(next.body), settings, told })
     }
 
     /// The message with everything that this conversation does not know yet: its part, and what the others have said.
@@ -822,16 +850,17 @@ impl Core {
         message: &ChatEvent,
         anew: bool,
     ) -> Result<(String, Option<Option<String>>)> {
-        let (text, is_of_the_person) = match &message.body {
-            Body::User { text, .. } => (text, true),
-            Body::Relay { text, .. } => (text, false),
+        let (text, files, is_of_the_person) = match &message.body {
+            Body::User { text, files, .. } => (text, files.as_slice(), true),
+            Body::Relay { text, .. } => (text, &[][..], false),
             _ => bail!("not a message"),
         };
+        let paths = |files: &[Attachment]| self.paths_of(files);
         let names = inner.names(&member.chat)?;
         let voices: Vec<Voice> = names.iter().map(|(id, name)| Voice { member: id, name }).collect();
         let missed = inner.store.between(&member.chat, if anew { 0 } else { member.told }, message.seq)?;
-        let news =
-            if anew { talk::story(&member.id, &voices, &missed) } else { talk::news(&member.id, &voices, &missed) };
+        let tell = if anew { talk::story } else { talk::news };
+        let news = tell(&member.id, &voices, &missed, &paths);
         let role = member.role.as_ref().map(|id| inner.store.role(id)).transpose()?.flatten();
         let project = inner.store.chat(&member.chat)?.context("no chat")?.project;
         let part =
@@ -846,13 +875,14 @@ impl Core {
             let folder = inner.store.folder_of(&member.chat).ok().flatten().unwrap_or_default();
             skills::call(text, member.account.provider, &self.skills_now(Path::new(&folder)))
         });
-        Ok(match called.flatten() {
-            Some(Called::Bare) => (text.clone(), None),
+        let words = match called.flatten() {
+            Some(Called::Bare) => return Ok((text.clone(), None)),
             // The program looks for a slash at the very beginning only.
-            Some(Called::AsItIs) => (join(text, &before), Some(part.told)),
-            Some(Called::Told(words)) => (join(&before, &words), Some(part.told)),
-            None => (join(&before, text), Some(part.told)),
-        })
+            Some(Called::AsItIs) => join(text, &before),
+            Some(Called::Told(words)) => join(&before, &words),
+            None => join(&before, text),
+        };
+        Ok((join(&words, &talk::beside(files, &paths).unwrap_or_default()), Some(part.told)))
     }
 
     pub(crate) fn settings(&self, id: &str) -> Option<(Provider, member::Settings)> {
@@ -885,11 +915,11 @@ impl Core {
     }
 
     /// The same message for a new conversation that has to be told everything.
-    pub(crate) fn whole_story(&self, id: &str, seq: i64) -> Option<String> {
+    pub(crate) fn whole_story(&self, id: &str, seq: i64) -> Option<(String, Vec<Attachment>)> {
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
         let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
-        Some(self.words_for(&inner, &member, &said, true).ok()?.0)
+        Some((self.words_for(&inner, &member, &said, true).ok()?.0, files_of(said.body)))
     }
 
     pub(crate) fn launch(&self, id: &str) -> Result<Launch> {
@@ -1118,6 +1148,10 @@ impl Core {
     pub fn keep_own(&self, name: &str, value: &[u8]) -> Result<()> {
         self.lock().store.keep_own(name, value)
     }
+}
+
+fn files_of(message: Body) -> Vec<Attachment> {
+    if let Body::User { files, .. } = message { files } else { Vec::new() }
 }
 
 fn fits(text: &str) -> Result<()> {

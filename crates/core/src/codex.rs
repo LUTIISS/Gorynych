@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::agent::{Io, Launch, Out, Protocol};
+use crate::agent::{Io, Launch, Message, Out, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -21,7 +21,7 @@ pub struct Codex {
     thread: Option<String>,
     turn: Option<String>,
     /// Said before the conversation was open.
-    held: Vec<String>,
+    held: Vec<Message>,
     /// How much of a message has come in pieces.
     written: HashMap<String, usize>,
     asks: HashMap<String, (Value, String, Value)>,
@@ -126,8 +126,8 @@ impl Codex {
                     self.held.clear();
                     io.out.push(Out::Turn(TurnStatus::Stopped, None));
                 }
-                for text in std::mem::take(&mut self.held) {
-                    self.say(&text, io);
+                for message in std::mem::take(&mut self.held) {
+                    self.say(message, io);
                 }
             }
             (Request::Open, Some(said)) if self.resuming && said.contains("no rollout found") => {
@@ -383,16 +383,20 @@ impl Protocol for Codex {
         }
     }
 
-    fn say(&mut self, text: &str, io: &mut Io) {
+    fn say(&mut self, message: Message, io: &mut Io) {
         let Some(thread) = &self.thread else {
-            self.held.push(text.to_owned());
+            self.held.push(message);
             return;
         };
+        let Message { text, pictures } = message;
         if text.trim() == "/compact" {
             // As a message it would only be a word. The answer is a turn like any other.
             return self.call("thread/compact/start", json!({ "threadId": thread }), Request::Turn, io);
         }
-        let params = json!({ "threadId": thread, "input": [{ "type": "text", "text": text }] });
+        let mut input: Vec<Value> =
+            pictures.iter().map(|picture| json!({ "type": "localImage", "path": picture.path })).collect();
+        input.push(json!({ "type": "text", "text": text }));
+        let params = json!({ "threadId": thread, "input": input });
         self.call("turn/start", params, Request::Turn, io);
     }
 
@@ -496,7 +500,7 @@ mod tests {
         let mut io = Io::default();
         codex.hello(&launch(None, mode), &mut io);
         codex.read(&json!({"id": 1, "result": {}}), &mut io);
-        codex.say("задание", &mut io);
+        codex.say("задание".to_owned().into(), &mut io);
         let (mut out, mut wrote) = (Vec::new(), Vec::new());
         for line in std::fs::read_to_string(path).unwrap().lines() {
             let record: Value = serde_json::from_str(line).unwrap();
@@ -601,7 +605,7 @@ mod tests {
         let mut codex = Codex::new(&launch(None, Mode::Edits));
         let mut io = Io::default();
         codex.hello(&launch(None, Mode::Edits), &mut io);
-        codex.say("рано", &mut io);
+        codex.say("рано".to_owned().into(), &mut io);
         codex.read(&json!({"id":1,"result":{}}), &mut io);
         codex.read(&json!({"id":2,"result":{"thread":{"id":"t"}}}), &mut io);
         let methods: Vec<&str> = io.write.iter().filter_map(|sent| sent["method"].as_str()).collect();
@@ -662,7 +666,7 @@ mod tests {
         codex.hello(&launch, &mut io);
         codex.read(&json!({"id":1,"result":{}}), &mut io);
         codex.read(&json!({"id":2,"result":{"thread":{"id":"main"}}}), &mut io);
-        codex.say("задание", &mut io);
+        codex.say("задание".to_owned().into(), &mut io);
         codex.read(&json!({"id":3,"result":{"turn":{"id":"turn-main"}}}), &mut io);
         codex
     }

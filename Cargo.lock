@@ -933,6 +933,7 @@ name = "fugue-core"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "fugue-stand-in",
  "jiff",
  "libc",
@@ -973,6 +974,7 @@ dependencies = [
 name = "fugue-stand-in"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "serde_json",
 ]
 

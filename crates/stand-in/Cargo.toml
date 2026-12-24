@@ -12,4 +12,5 @@ name = "stand-in"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 serde_json.workspace = true

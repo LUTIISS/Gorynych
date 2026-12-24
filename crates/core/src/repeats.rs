@@ -148,7 +148,7 @@ impl Core {
             bail!("nobody is left");
         }
         if !free.is_empty() {
-            self.say_as(&repeat.chat_id, &repeat.text, &free, true)?;
+            self.say_as(&repeat.chat_id, &repeat.text, &[], &free, true)?;
         }
         Ok(())
     }

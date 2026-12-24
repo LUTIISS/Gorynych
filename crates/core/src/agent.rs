@@ -49,9 +49,31 @@ pub struct Launch {
     pub running: Arc<AtomicUsize>,
 }
 
+/// The words of a message, with everything that the program has to be told besides, and the pictures beside them.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Message {
+    pub text: String,
+    pub pictures: Vec<Picture>,
+}
+
+impl From<String> for Message {
+    fn from(text: String) -> Self {
+        Self { text, pictures: Vec::new() }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Picture {
+    pub path: PathBuf,
+    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    pub media: &'static str,
+    /// The same as base64: two of the programs want it so.
+    pub data: String,
+}
+
 #[derive(Debug)]
 pub enum In {
-    Say(String),
+    Say(Message),
     Stop,
     Answer {
         id: String,
@@ -117,7 +139,7 @@ pub trait Protocol: Send {
     fn arguments(&self, launch: &Launch) -> Vec<String>;
     fn hello(&mut self, launch: &Launch, io: &mut Io);
     fn read(&mut self, message: &Value, io: &mut Io);
-    fn say(&mut self, text: &str, io: &mut Io);
+    fn say(&mut self, message: Message, io: &mut Io);
     fn stop(&mut self, io: &mut Io);
     /// Only for programs that can change it while they run (`Provider::takes_mode`).
     fn mode(&mut self, _mode: Mode, _io: &mut Io) {}
@@ -190,9 +212,9 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 }
             },
             order = orders.recv() => match order {
-                Some(In::Say(text)) => {
+                Some(In::Say(message)) => {
                     give_up = None;
-                    protocol.say(&text, &mut io);
+                    protocol.say(message, &mut io);
                 }
                 Some(In::Stop) => {
                     protocol.stop(&mut io);

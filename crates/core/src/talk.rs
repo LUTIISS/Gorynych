@@ -1,7 +1,9 @@
 //! What a member is told about the others. Every member has a conversation of its own with its program, so what the
 //! others said has to be passed on: in one block at the top of the next message, and nothing when there is nothing.
 
-use crate::model::{Body, ChatEvent};
+use std::path::{Path, PathBuf};
+
+use crate::model::{Attachment, Body, ChatEvent};
 
 /// One voice should not fill the memory of all the others.
 const LONGEST: usize = 12_000;
@@ -13,29 +15,58 @@ pub struct Voice<'a> {
     pub name: &'a str,
 }
 
+/// Where the files of a message lie.
+pub type Paths<'a> = &'a dyn Fn(&[Attachment]) -> Vec<PathBuf>;
+
 /// What the others have said. `missed` are the events that the conversation does not know; `me` is who is going to read it.
-pub fn news(me: &str, voices: &[Voice], missed: &[ChatEvent]) -> Option<String> {
+pub fn news(me: &str, voices: &[Voice], missed: &[ChatEvent], paths: Paths) -> Option<String> {
     let news = missed.iter().filter(|event| match &event.body {
         Body::User { to, .. } => !to.iter().any(|id| id == me),
         _ => event.member_id.as_deref() != Some(me),
     });
-    block(me, voices, news, false)
+    block(me, voices, news, false, paths)
 }
 
 /// For a member that remembers nothing, because it is new here or its program has lost the conversation: everything that
 /// was said, its own words included.
-pub fn story(me: &str, voices: &[Voice], before: &[ChatEvent]) -> Option<String> {
-    block(me, voices, before.iter(), true)
+pub fn story(me: &str, voices: &[Voice], before: &[ChatEvent], paths: Paths) -> Option<String> {
+    block(me, voices, before.iter(), true, paths)
 }
 
-fn block<'a>(me: &str, voices: &[Voice], news: impl Iterator<Item = &'a ChatEvent>, first: bool) -> Option<String> {
+/// Beside the words of a message lie files. The pictures among them are shown to the agent in the same order.
+pub fn beside(files: &[Attachment], paths: Paths) -> Option<String> {
+    let mut pictures = 0;
+    let line = |(file, path): (&Attachment, &Path)| {
+        pictures += usize::from(file.picture.is_some());
+        let shown = file.picture.map(|_| format!(" (picture {pictures} of this message)")).unwrap_or_default();
+        format!("- {}{shown}", path.display())
+    };
+    let lines: Vec<String> = files.iter().zip(paths(files).iter().map(PathBuf::as_path)).map(line).collect();
+    (!lines.is_empty()).then(|| {
+        format!(
+            "<attached>\nThe person has put files beside this message. They lie outside the project: copy what has to \
+             stay in it.\n{}\n</attached>",
+            lines.join("\n")
+        )
+    })
+}
+
+fn block<'a>(
+    me: &str,
+    voices: &[Voice],
+    news: impl Iterator<Item = &'a ChatEvent>,
+    first: bool,
+    paths: Paths,
+) -> Option<String> {
     let name = |id: &str| voices.iter().find(|voice| voice.member == id).map_or("Another agent", |voice| voice.name);
     let mut lines = Vec::new();
     for event in news {
         match &event.body {
-            Body::User { text, to, .. } => {
+            Body::User { text, to, files, .. } => {
                 let to = to.iter().map(|id| if id == me { "you" } else { name(id) }).collect::<Vec<_>>().join(", ");
-                lines.push(format!("[The person, to {to}]\n{}", quoted(text)));
+                let beside = paths(files).iter().map(|path| format!("(file: {})", path.display())).collect::<Vec<_>>();
+                let said = [vec![text.clone()], beside].concat().join("\n");
+                lines.push(format!("[The person, to {to}]\n{}", quoted(&said)));
             }
             Body::Answer { text } => {
                 let who = event.member_id.as_deref().unwrap_or_default();
@@ -74,12 +105,23 @@ fn quoted(text: &str) -> String {
 mod tests {
     use super::*;
 
+    fn nowhere(files: &[Attachment]) -> Vec<PathBuf> {
+        files.iter().map(|file| Path::new("/kept").join(&file.name)).collect()
+    }
+
+    /// Words of the person, and the names of the files beside them.
+    fn asked(text: &str, to: &[&str], files: &[&str]) -> ChatEvent {
+        let file = |name: &&str| Attachment { id: "f".into(), name: name.to_string(), size: 1, picture: None };
+        let to = to.iter().map(|id| id.to_string()).collect();
+        event(None, Body::User { text: text.into(), to, files: files.iter().map(file).collect(), repeated: false })
+    }
+
     fn compose(text: &str, me: &str, voices: &[Voice], missed: &[ChatEvent]) -> String {
-        news(me, voices, missed).map_or(text.to_owned(), |block| format!("{block}\n\n{text}"))
+        news(me, voices, missed, &nowhere).map_or(text.to_owned(), |block| format!("{block}\n\n{text}"))
     }
 
     fn retell(text: &str, me: &str, voices: &[Voice], before: &[ChatEvent]) -> String {
-        story(me, voices, before).map_or(text.to_owned(), |block| format!("{block}\n\n{text}"))
+        story(me, voices, before, &nowhere).map_or(text.to_owned(), |block| format!("{block}\n\n{text}"))
     }
 
     const VOICES: [Voice; 2] = [Voice { member: "c", name: "Claude" }, Voice { member: "x", name: "Codex" }];
@@ -107,7 +149,7 @@ mod tests {
 
     #[test]
     fn everybody_hears_what_the_others_were_asked_and_said() {
-        let asked = event(None, Body::User { text: "только Codex".into(), to: vec!["x".into()], repeated: false });
+        let asked = asked("только Codex", &["x"], &[]);
         let told = compose("а ты?", "c", &VOICES, &[asked, answer("x", "мой ответ"), answer("c", "моё же")]);
         assert!(told.contains("[The person, to Codex]\n> только Codex\n\n[Codex]\n> мой ответ"), "{told}");
         assert!(!told.contains("моё же"));
@@ -115,9 +157,7 @@ mod tests {
 
     #[test]
     fn a_message_to_this_member_is_not_repeated_as_news() {
-        let to_both =
-            event(None, Body::User { text: "обоим".into(), to: vec!["c".into(), "x".into()], repeated: false });
-        assert_eq!(compose("обоим", "c", &VOICES, &[to_both]), "обоим");
+        assert_eq!(compose("обоим", "c", &VOICES, &[asked("обоим", &["c", "x"], &[])]), "обоим");
     }
 
     #[test]
@@ -130,10 +170,29 @@ mod tests {
 
     #[test]
     fn a_lost_conversation_is_told_again_with_its_own_words() {
-        let asked = event(None, Body::User { text: "вопрос".into(), to: vec!["c".into()], repeated: false });
+        let asked = asked("вопрос", &["c"], &[]);
         let told = retell("дальше", "c", &VOICES[..1], &[asked, answer("c", "ответ")]);
         assert!(told.contains("[The person, to you]\n> вопрос\n\n[You, earlier]\n> ответ"), "{told}");
         assert!(told.ends_with("\n\nдальше"));
+    }
+
+    #[test]
+    fn whoever_was_not_asked_hears_which_files_there_were() {
+        let told = compose("а ты?", "c", &VOICES, &[asked("вот макет", &["x"], &["макет.png", "тексты.pdf"])]);
+        assert!(told.contains("> вот макет\n> (file: /kept/макет.png)\n> (file: /kept/тексты.pdf)\n"), "{told}");
+    }
+
+    #[test]
+    fn an_agent_is_told_where_the_files_lie_and_which_of_them_it_sees() {
+        let file = |name: &str, picture| Attachment { id: "f".into(), name: name.into(), size: 1, picture };
+        let seen = Some(crate::model::Extent { width: 1, height: 1 });
+        let files = [file("а.png", seen), file("б.pdf", None), file("в.png", seen)];
+        let told = beside(&files, &nowhere).unwrap();
+        assert!(
+            told.contains("- /kept/а.png (picture 1 of this message)\n- /kept/б.pdf\n- /kept/в.png (picture 2"),
+            "{told}"
+        );
+        assert_eq!(beside(&[], &nowhere), None);
     }
 
     #[test]

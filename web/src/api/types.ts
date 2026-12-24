@@ -110,9 +110,19 @@ export interface Question {
   options: { label: string; description?: string }[];
 }
 
+/** A file beside the words of a message. See "Pictures and files" in docs/api.md. */
+export interface Attachment {
+  id: string;
+  name: string;
+  /** In bytes. */
+  size: number;
+  /** It can be drawn, and this is how large it is. */
+  picture?: { width: number; height: number };
+}
+
 export type EventBody =
   /** `repeated`: said by the clock, not by the person. */
-  | { kind: "user"; text: string; to: string[]; repeated?: boolean }
+  | { kind: "user"; text: string; to: string[]; files?: Attachment[]; repeated?: boolean }
   | Relay
   | { kind: "answer"; text: string }
   | { kind: "tool"; id: string; name: string; title: string; detail?: string; failed: boolean }

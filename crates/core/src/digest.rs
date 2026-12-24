@@ -316,7 +316,7 @@ impl Core {
             running: self.running(),
         };
         let mut agent = agent::start(launch);
-        let _ = agent.input.send(In::Say(text.to_owned()));
+        let _ = agent.input.send(In::Say(text.to_owned().into()));
         let answer = async {
             let mut said = String::new();
             while let Some(out) = agent.output.recv().await {

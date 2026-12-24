@@ -244,12 +244,39 @@ pub enum Relayed {
     Fix,
 }
 
+/// How large a picture is, in pixels.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Extent {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Extent {
+    pub fn is_real(&self) -> bool {
+        (1..100_000).contains(&self.width) && (1..100_000).contains(&self.height)
+    }
+}
+
+/// A file beside the words of a message.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Attachment {
+    pub id: String,
+    pub name: String,
+    /// In bytes.
+    pub size: u64,
+    /// It can be shown, and the agents see it together with the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Extent>,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Body {
     User {
         text: String,
         to: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<Attachment>,
         /// Said by the clock, not by the person.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repeated: bool,

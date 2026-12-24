@@ -893,7 +893,13 @@ mod tests {
             store.db.pragma_update(None, "max_page_count", pages + room).unwrap();
             let refused = (0..2000).find(|n| {
                 let text = format!("сообщение номер {n} с какими-то словами {}", n * 7919);
-                store.add_event("c", None, &Body::User { text, to: vec!["m".into()], repeated: false }).is_err()
+                store
+                    .add_event(
+                        "c",
+                        None,
+                        &Body::User { text, to: vec!["m".into()], files: Vec::new(), repeated: false },
+                    )
+                    .is_err()
             });
             let stored = store.page("c", i64::MAX, 5000).unwrap().len();
             assert_eq!(Some(stored), refused, "the one that was refused is there all the same");

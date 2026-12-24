@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::agent::{Io, Launch, Out, Protocol};
+use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::model::{Answers, Mode, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -19,7 +19,7 @@ pub struct Antigravity {
     next: u64,
     waiting: HashMap<u64, Request>,
     session: Option<String>,
-    held: Vec<String>,
+    held: Vec<Message>,
     /// The message that is being written.
     writing: Option<String>,
     tools: HashSet<String>,
@@ -111,8 +111,8 @@ impl Antigravity {
             self.held.clear();
             io.out.push(Out::Turn(TurnStatus::Stopped, None));
         }
-        for text in std::mem::take(&mut self.held) {
-            self.say(&text, io);
+        for message in std::mem::take(&mut self.held) {
+            self.say(message, io);
         }
     }
 
@@ -283,12 +283,16 @@ impl Protocol for Antigravity {
         }
     }
 
-    fn say(&mut self, text: &str, io: &mut Io) {
+    fn say(&mut self, message: Message, io: &mut Io) {
         let Some(session) = self.session.as_ref().filter(|_| self.ready) else {
-            self.held.push(text.to_owned());
+            self.held.push(message);
             return;
         };
-        let params = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": text }] });
+        let Message { text, pictures } = message;
+        let picture = |Picture { media, data, .. }| json!({ "type": "image", "mimeType": media, "data": data });
+        let mut prompt: Vec<Value> = pictures.into_iter().map(picture).collect();
+        prompt.push(json!({ "type": "text", "text": text }));
+        let params = json!({ "sessionId": session, "prompt": prompt });
         self.call("session/prompt", params, Request::Turn, io);
     }
 
@@ -351,7 +355,7 @@ mod tests {
         agent.hello(&launch(None), &mut io);
         agent.read(&json!({"id":1,"result":{"protocolVersion":1}}), &mut io);
         agent.read(&json!({"id":2,"result":{"sessionId":"s","models":{}}}), &mut io);
-        agent.say("до режима", &mut io);
+        agent.say("до режима".to_owned().into(), &mut io);
         assert!(!io.write.iter().any(|sent| sent["method"] == "session/prompt"), "said before the mode was there");
         agent.held.clear();
         agent.read(&json!({"id":3,"result":{}}), &mut io);
@@ -386,7 +390,7 @@ mod tests {
         let chunk = |id: &str, text: &str| {
             update(json!({"sessionUpdate":"agent_message_chunk","messageId":id,"content":{"type":"text","text":text}}))
         };
-        agent.say("давай", &mut io);
+        agent.say("давай".to_owned().into(), &mut io);
         for message in [
             chunk("a", "Сей"),
             chunk("a", "час"),
@@ -436,7 +440,7 @@ mod tests {
     fn a_stop_answers_what_was_asked_and_calls_the_turn_off() {
         let (mut agent, _) = open();
         let mut io = Io::default();
-        agent.say("давай", &mut io);
+        agent.say("давай".to_owned().into(), &mut io);
         agent.read(&json!({"id":77,"method":"session/request_permission","params":{"toolCall":command("pending"),"options":[]}}), &mut io);
         io.write.clear();
         agent.stop(&mut io);

@@ -631,6 +631,52 @@ async fn a_setting_a_look_and_speech_go_through() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_picture_goes_in_with_a_message_and_comes_back_as_nothing_but_a_picture() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let send = async |path: &str, bytes: &[u8]| {
+        let request = Request::post(path).header("host", HOST).header("cookie", &cookie).header("x-fugue", "1");
+        desk.send(request.body(Body::from(bytes.to_vec())).unwrap()).await
+    };
+    let png = b"\x89PNG\r\n\x1a\n and what it shows";
+    let picture = send("/api/files?name=%D0%BC%D0%B0%D0%BA%D0%B5%D1%82.png&width=80&height=60", png).await.body;
+    assert_eq!((&picture["name"], &picture["picture"]), (&json!("макет.png"), &json!({ "width": 80, "height": 60 })));
+    let page = send("/api/files?name=a.html&width=10&height=10", b"<script>alert(1)</script>").await.body;
+    assert_eq!(page["picture"], Value::Null);
+    let too_much = send("/api/files?name=film.mov", &vec![0; 30 * 1024 * 1024 + 1]).await;
+    assert!(too_much.body["problem"].as_str().unwrap().contains("больше 30 МБ"), "{}", too_much.body);
+    let photo = send("/api/files?name=photo.heic&width=4032&height=3024", &[1; 5000]).await.body;
+    let copy = format!("/api/files/{}/copy?width=2000&height=1500", photo["id"].as_str().unwrap());
+    assert_eq!(send(&copy, png).await.body["picture"]["width"], 2000);
+
+    let files = json!([picture["id"], page["id"], photo["id"]]);
+    let new =
+        json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "files": files });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body;
+    assert_eq!(chat["title"], "макет.png");
+    let events = desk.get(&cookie, &format!("/api/chats/{}/events", chat["id"].as_str().unwrap())).await.body;
+    assert_eq!(events["events"][0]["body"]["files"].as_array().unwrap().len(), 3);
+
+    let look = async |file: &Value, how: &str| {
+        desk.get(&cookie, &format!("/api/files/{}{how}", file["id"].as_str().unwrap())).await.headers
+    };
+    let shown = look(&picture, "").await;
+    assert_eq!(
+        (&shown["content-type"], &shown["cache-control"]),
+        (&"image/png".parse().unwrap(), &"private, max-age=3600".parse().unwrap())
+    );
+    assert_eq!(shown["content-disposition"], "inline; filename*=UTF-8''%D0%BC%D0%B0%D0%BA%D0%B5%D1%82.png");
+    // It would run as a page of ours.
+    let kept = look(&page, "").await;
+    assert_eq!(kept["content-type"], "application/octet-stream");
+    assert!(kept["content-disposition"].to_str().unwrap().starts_with("attachment;"));
+    assert_eq!(look(&photo, "?small=true").await["content-type"], "image/png");
+    assert_eq!(look(&photo, "").await["content-type"], "application/octet-stream");
+    let stranger = desk.get("", &format!("/api/files/{}", picture["id"].as_str().unwrap())).await;
+    assert_eq!(stranger.status, StatusCode::UNAUTHORIZED);
+}
+
+#[test(flavor = "multi_thread")]
 async fn from_outside_a_link_is_not_enough() {
     let desk = Desk::new().await;
     let said = desk.outside("", "/api/pair", json!({ "code": desk.code(), "name": "iPhone" })).await;

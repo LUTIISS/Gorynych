@@ -65,6 +65,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/outside` | `Outside`, see "From outside" |
 | `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
 | `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
+| `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
 | `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
 
 ## Live
@@ -89,11 +90,14 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, folder? }` | `Chat`; `text` goes to all members |
+| `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, files?, folder? }` | `Chat`; `text` and `files` go to all members |
 | `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
-| `POST /api/chats/:id/messages` | `{ key, text, to: string[] }` | `{ seq }` |
+| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[] }` | `{ seq }`; words, files or both |
+| `POST /api/files?name=NAME&width=W&height=H` | bytes, up to 30 MB | `Attachment`, see "Pictures and files" |
+| `POST /api/files/:id/copy?width=W&height=H` | bytes of a picture, up to 3 MB | `Attachment` |
+| `DELETE /api/files/:id` | | `{}`; only before it was sent |
 | `POST /api/chats/:id/members` | `NewMember` | `Member` |
 | `PATCH /api/members/:id` | `{ model?, mode?, role? }` | `Member`; a mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
 | `DELETE /api/members/:id` | | `{}`; what it said stays in the chat, and its name in `Chat.former` |
@@ -186,6 +190,23 @@ said once; in a chat that is archived or in the trash a repeat switches itself o
 `{ type: "repeats", repeats }`.
 
 **The board.** `Chat.stage` is where the person has put the chat, in words of the page, up to 40 characters.
+
+## Pictures and files
+
+A message may have up to 10 files beside its words, also without any words. The page sends each file as it is chosen, and
+the ids of all of them go with the message. A `user` event then has `files: Attachment[]`, `{ id, name, size, picture?: { width,
+height } }`. `name` is made safe and may differ a little from what was sent.
+
+- A file with `picture` can be drawn: `GET /api/files/:id?small=true`. The agents see it together with the message, in the
+  order of the files. `width` and `height` are there before the picture is, so that nothing jumps.
+- The page says how large a picture is when the browser could draw it. When the answer has no `picture` all the same, the
+  file is too large for the programs or of a kind that they cannot read (HEIC, TIFF). Then the page draws a copy of at most
+  2000 pixels on the longer side as JPEG or PNG and sends it to `/copy`. The file itself stays as it came.
+- Without `small` the file comes as it was sent. What is not PNG, JPEG, GIF or WebP by its first bytes comes as
+  `Content-Disposition: attachment`: a page or an SVG that somebody has sent to the person would run as one of ours.
+- Every agent is told where the files lie, also those that were not asked. They are copies in the data of the app: an agent
+  that needs one in the project copies it there.
+- Files are erased with their chat, and after a day when they were never sent. One file belongs to one chat.
 
 ## A project from above
 
