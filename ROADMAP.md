@@ -18,6 +18,7 @@ In the order in which it is likely to come. What is done stands in the [releases
 - [ ] Heads that show who thinks, who writes and who waits for you, and a small companion that can be sent away
 - [ ] Icons to choose from, and themes to play with
 - [ ] A mode for whoever wants to see the code
+- [ ] Conversations that run somewhere else, in the same list: the Gorynych of another account or another Mac, sessions in the cloud
 
 ## Later
 

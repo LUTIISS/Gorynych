@@ -11,9 +11,9 @@ test("from a link to two subscriptions that answer at once, and a crash of the M
   desk,
 }) => {
   await connect(page, desk);
-  await begin(page, desk, ["Claude Основная", "Codex Основная"], "который раз");
-  // Without them the row would only be poorer, and nobody would hear why.
+  // Without them the row would only be poorer, and nobody would hear why. They can be there before the chat is.
   const replies = page.waitForResponse((answer) => /\/api\/chats\/[^/]+\/replies$/.test(answer.url()));
+  await begin(page, desk, ["Claude Основная", "Codex Основная"], "который раз");
   await expect(lane(page, "Claude")).toContainText("раз 1");
   await expect(lane(page, "Codex")).toContainText("раз 1");
   expect(await (await replies).json()).toEqual([]);
@@ -275,7 +275,7 @@ test("a folder with calls is connected, an agent reads there without a word, and
   await expect(lane(page, "Claude").last()).toContainText("Ответ был: да");
   await say(page, `выполни: echo x > '${calls}/new.md'`);
   await page.getByRole("button", { name: "Отказать" }).click();
-  await expect(lane(page, "Claude").last()).toContainText("Ответ был: нет");
+  await expect(lane(page, "Claude").last()).toContainText("Ответ был: The person said no");
   await page.goBack();
   await expect(folder.getByRole("link", { name: /^Claude читал/ })).toHaveAttribute("href", new URL(chat).pathname);
 });
