@@ -798,7 +798,10 @@ impl Core {
     pub fn library(&self) -> Result<Library> {
         self.at_the_shelves(|archive| {
             let found = self.look_at_skills(archive, None)?;
-            let projects: HashSet<String> = self.lock().store.projects()?.into_iter().map(|one| one.id).collect();
+            // Neither those of a project that was taken out, nor those of one whose folder is away for now.
+            let projects = self.lock().store.projects()?.into_iter();
+            let projects: HashSet<String> =
+                projects.filter(|one| Path::new(&one.path).is_dir()).map(|one| one.id).collect();
             let mut skills = Vec::new();
             for card in archive.cards()? {
                 if card.project.as_ref().is_none_or(|project| projects.contains(project)) {

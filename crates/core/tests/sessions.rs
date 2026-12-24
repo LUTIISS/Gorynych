@@ -239,10 +239,16 @@ async fn a_chat_shows_what_is_said_in_the_terminal_until_it_goes_its_own_way() {
     let now = desk.core.state().unwrap().chats.remove(0);
     assert_eq!((now.updated_at.as_str(), now.unread, now.members[0].queued), ("2026-12-20T12:00:00Z", false, 0));
 
+    // The last words come also when the terminal is closed right after them.
+    desk.talk_on(id, 13, &[("user", "Пока"), ("assistant", "Пока")]);
+    desk.open_there(id, None);
+    desk.hears(&mine, "Пока").await;
+    desk.open_there(id, Some("idle"));
+
     // The first message here makes a copy, and from then on they are two.
     desk.say(&chat, "среда");
     assert!(desk.hears(&mine, "папка=").await.contains(&format!("--resume {id} --fork-session")));
-    desk.talk_on(id, 13, &[("user", "Три"), ("assistant", "Три")]);
+    desk.talk_on(id, 14, &[("user", "Три"), ("assistant", "Три")]);
     desk.core.follow(&chat.id).unwrap();
     assert!(!desk.shown(&chat).iter().any(|line| line.contains("Три")));
 }
@@ -277,11 +283,18 @@ async fn a_conversation_that_went_back_to_the_terminal_brings_its_words_along() 
     let heard = desk.hears(&codex, "что слышал").await;
     assert!(heard.contains("> Из терминала") && heard.contains("> Слышу"), "{heard}");
 
-    // While it is open there, a new program goes on here with a copy, also if one is still running.
-    desk.open_there(id, Some("idle"));
+    // The program that ran here did not know those words. Another one has begun, and it is still there.
+    let number = |said: &str| said.split_once("номер=").unwrap().1.split(' ').next().unwrap().to_owned();
     say(&desk, "среда", &claude);
     let second = desk.hears(&claude, "папка=").await;
-    assert!(second.contains(&format!("--resume {id} --fork-session")), "{second}");
+    assert_ne!(number(&first), number(&second));
+    assert!(second.contains(&format!("--resume {id}")) && !second.contains("--fork-session"), "{second}");
+
+    // While it is open there, a new program goes on here with a copy.
+    desk.open_there(id, Some("idle"));
+    say(&desk, "среда", &claude);
+    let third = desk.hears(&claude, "папка=").await;
+    assert!(third.contains(&format!("--resume {id} --fork-session")), "{third}");
     desk.open_there(id, None);
     desk.talk_on(id, 12, &[("user", "Потом"), ("assistant", "Да")]);
     desk.core.follow(&chat.id).unwrap();

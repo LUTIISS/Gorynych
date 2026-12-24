@@ -71,6 +71,7 @@ async fn a_skill_is_one_wherever_it_lies() {
     desk.write(".claude/commands/pickup.md", "Подними работу");
     // No skills: what a program keeps for itself, a folder without words, a file beside the folders.
     desk.write(".codex/skills/.system/imagegen/SKILL.md", &text("imagegen", ""));
+    desk.write(".claude/skills/.old/SKILL.md", &text("old", ""));
     desk.write(".claude/skills/synced/one/SKILL.md", &text("one", ""));
     desk.write(".claude/skills/README.md", "О скиллах");
     std::fs::create_dir_all(desk.folder.join(".claude/skills/deploy")).unwrap();
@@ -336,7 +337,7 @@ async fn a_project_that_is_away_has_not_lost_its_skills() {
     assert!(desk.core.give_skill_to(&id, &[Claude]).is_err(), "the project lays out its skills itself");
     let away = desk.folder.with_file_name("away");
     std::fs::rename(&desk.folder, &away).unwrap();
-    desk.core.library().unwrap();
+    assert!(desk.core.library().unwrap().skills.is_empty(), "it is neither there nor gone");
     desk.restart();
     std::fs::rename(&away, &desk.folder).unwrap();
     let again = desk.open(&id);

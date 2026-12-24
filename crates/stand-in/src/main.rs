@@ -373,7 +373,8 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             ];
             let here = std::env::current_dir().unwrap();
             let words = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
-            say(wire, &format!("{} папка={} слова={words}", names.map(seen).join(" "), here.display()));
+            let me = std::process::id();
+            say(wire, &format!("{} папка={} номер={me} слова={words}", names.map(seen).join(" "), here.display()));
         }
         "что слышал" => say(wire, text),
         "вижу" => say(wire, text.lines().next().unwrap()),
