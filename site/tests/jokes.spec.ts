@@ -379,6 +379,20 @@ test.describe("the camp at the end", () => {
     expect((await faces(page)).map(({ lid }) => lid > -0.25)).toEqual([false, false, false]);
   });
 
+  test("whoever asks something wakes one of them, each time another one", async ({ page }) => {
+    await openByHand(page);
+    await goByHand(page, moments.yours, 1500);
+    const awake = async () => (await faces(page)).map(({ lid }) => lid > 0.5);
+    expect(await awake()).toEqual([false, false, false]);
+    for (const [place, seen] of [[true, false, false], [false, true, false]].entries()) {
+      await page.locator(".asked summary").nth(place).evaluate((one: HTMLElement) => one.click());
+      await page.clock.runFor(300);
+      expect(await awake()).toEqual(seen);
+      await page.clock.runFor(1500);
+      expect(await awake(), "and it goes on sleeping").toEqual([false, false, false]);
+    }
+  });
+
   test("pulled over the end of the page they are pushed together, and grumble", async ({ page }) => {
     await openByHand(page);
     await goByHand(page, moments.yours, 3000);

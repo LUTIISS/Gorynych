@@ -134,6 +134,17 @@ function start() {
     });
   }
 
+  // Whoever asks a question at the end wakes one of the sleepers above it, each time another one.
+  let asked = 0;
+  const wakeUp = ({ target }: Event) => {
+    if (!(target as HTMLDetailsElement).open) return;
+    dragon.look((asked % 3) as Bar, performance.now());
+    asked += 1;
+    wake();
+  };
+  // This event does not go up through the page by itself.
+  document.addEventListener("toggle", wakeUp, { capture: true });
+
   addEventListener("scroll", goAlong, { passive: true });
   measure();
   void document.fonts.ready.then(measure);
