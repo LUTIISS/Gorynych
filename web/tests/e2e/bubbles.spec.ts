@@ -31,6 +31,14 @@ test("what could be said next stands over the empty field, and goes with the fir
   expect(core.sent("/messages")).toHaveLength(0);
 });
 
+test("a word about somebody who cannot answer is not covered by what is offered", async ({ page, core }) => {
+  core.state.accounts.find(({ id }) => id === "codex/own")!.status = "signed_out";
+  await page.goto(`${core.url}/chat/safari`);
+  const [note, offered] = [await boxOf(page.getByText("Codex: вход закончился")), await boxOf(row(page))];
+  expect(offered.y + offered.height).toBeLessThanOrEqual(note.y);
+  await expect(page.getByRole("main").getByRole("button", { name: "Войти" })).toBeInViewport({ ratio: 1 });
+});
+
 test("the arrow of a bubble sends at once, and nothing is offered while somebody works", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await row(page).getByRole("button", { name: "Отправить: Что осталось?" }).click();

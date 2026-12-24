@@ -133,82 +133,85 @@ export function Composer() {
 
   return (
     <Dock>
-      <SignedOut members={members} />
-      {later.length > 0 ? (
-        <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
-      ) : null}
-      {slash.skill && able.length < chosen.length ? (
-        <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
-      ) : null}
-      <div className="relative">
+      {/* What is offered lies above all of this, or it would cover a word about somebody who cannot answer */}
+      <div className="relative flex flex-col gap-2">
         {next.list}
-        {slash.list}
-        <form
-          onSubmit={send}
-          className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
-        >
-          <MessageBox
-            {...slash.field}
-            id={voice.id}
-            name="message"
-            aria-label={text.composer.label}
-            aria-describedby={backTab || next.isShown ? hint : undefined}
-            placeholder={placeholderFor(to.map(name), members.length)}
-            value={words}
-            onChange={(typed, cursor) => {
-              write(typed);
-              slash.follow(typed, cursor);
-            }}
-            onKey={onKey}
+        <SignedOut members={members} />
+        {later.length > 0 ? (
+          <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
+        ) : null}
+        {slash.skill && able.length < chosen.length ? (
+          <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
+        ) : null}
+        <div className="relative">
+          {slash.list}
+          <form
             onSubmit={send}
-            waits={at !== null}
-            onShiftTab={backTab ? goRound : undefined}
-            enterKeyHint="enter"
-            autoComplete="off"
-            className={cn("px-3.5 pt-3 pb-2 md:px-4", words === "" && ROOM_FOR_SLASH)}
-          />
-          <SlashButton slash={slash} isEmpty={words === ""} />
-          <span id={hint} hidden>
-            {backTab ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}
-          </span>
-          <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0">
-            <ModeButton
-              mode={mode}
-              onChoose={(next) => chooseMode(to, next)}
-              onEach={() => overlay.open("settings")}
-              disabled={to.length === 0}
-              crowded={several}
+            className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
+          >
+            <MessageBox
+              {...slash.field}
+              id={voice.id}
+              name="message"
+              aria-label={text.composer.label}
+              aria-describedby={backTab || next.isShown ? hint : undefined}
+              placeholder={placeholderFor(to.map(name), members.length)}
+              value={words}
+              onChange={(typed, cursor) => {
+                write(typed);
+                slash.follow(typed, cursor);
+              }}
+              onKey={onKey}
+              onSubmit={send}
+              waits={at !== null}
+              onShiftTab={backTab ? goRound : undefined}
+              enterKeyHint="enter"
+              autoComplete="off"
+              className={cn("px-3.5 pt-3 pb-2 md:px-4", words === "" && ROOM_FOR_SLASH)}
             />
-            <ModeAnnouncer mode={mode} />
-            {several ? (
-              <div
-                role="group"
-                aria-label={text.composer.to}
-                className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain"
-              >
-                {members.map((member) => (
-                  <MemberChip
-                    key={member.id}
-                    member={member}
-                    name={name(member.id)}
-                    chosen={to.includes(member.id)}
-                    checks={member.id === checker}
-                    onToggle={() => setRecipients(toggle(recipients, member.id, idsOf(members), checker))}
-                  />
-                ))}
-              </div>
-            ) : (
-              <span className="flex-1" />
-            )}
-            {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
-            <VoiceButton voice={voice} />
-            <WithContextMenu groups={ready ? [[repeat]] : []}>
-              <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
-                <ArrowUp />
-              </Button>
-            </WithContextMenu>
-          </VoiceBar>
-        </form>
+            <SlashButton slash={slash} isEmpty={words === ""} />
+            <span id={hint} hidden>
+              {backTab ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}
+            </span>
+            <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0">
+              <ModeButton
+                mode={mode}
+                onChoose={(next) => chooseMode(to, next)}
+                onEach={() => overlay.open("settings")}
+                disabled={to.length === 0}
+                crowded={several}
+              />
+              <ModeAnnouncer mode={mode} />
+              {several ? (
+                <div
+                  role="group"
+                  aria-label={text.composer.to}
+                  className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain"
+                >
+                  {members.map((member) => (
+                    <MemberChip
+                      key={member.id}
+                      member={member}
+                      name={name(member.id)}
+                      chosen={to.includes(member.id)}
+                      checks={member.id === checker}
+                      onToggle={() => setRecipients(toggle(recipients, member.id, idsOf(members), checker))}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <span className="flex-1" />
+              )}
+              {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
+              <VoiceButton voice={voice} />
+              <WithContextMenu groups={ready ? [[repeat]] : []}>
+                <Button type="submit" variant="primary" size="icon" className="rounded-full" disabled={!ready} aria-label={text.composer.send}>
+                  <ArrowUp />
+                </Button>
+              </WithContextMenu>
+            </VoiceBar>
+          </form>
+        </div>
       </div>
     </Dock>
   );
