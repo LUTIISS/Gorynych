@@ -78,8 +78,9 @@ test("a subscription that runs out of its limit coughs once at its place, and it
 });
 
 test("an answer that broke off at the limit goes on with another subscription, with one press", async ({ page, core }) => {
+  const second = word("claude/Работа", "claude/Work");
   spend(core, "claude/own", 100);
-  spend(core, "claude/work", 41);
+  spend(core, second, 41);
   const [claude] = core.chat("safari").members;
   await page.goto(`${core.url}/chat/safari`);
   core.store("safari", { kind: "user", text: "Почини вкладку", to: [claude!.id] });
@@ -88,8 +89,8 @@ test("an answer that broke off at the limit goes on with another subscription, w
   await expect(main).toContainText(word("Лимит кончился: 5 часов", "Out of its limit: 5 hours"));
 
   await main.getByRole("button", { name: word("Продолжить с Claude Работа", "Go on with Claude Work") }).click();
-  await expect.poll(() => core.chat("safari").members.map(({ accountId }) => accountId)).toContain("claude/work");
-  const next = core.chat("safari").members.find(({ accountId }) => accountId === "claude/work")!;
+  await expect.poll(() => core.chat("safari").members.map(({ accountId }) => accountId)).toContain(second);
+  const next = core.chat("safari").members.find(({ accountId }) => accountId === second)!;
   await expect.poll(() => core.sent("POST /api/chats/safari/messages").at(-1)?.body).toMatchObject({ to: [next.id] });
   await expect(main).toContainText(word("у него кончился лимит", "its limit has run out"));
 });
