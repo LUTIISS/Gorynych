@@ -5,7 +5,7 @@ set -euo pipefail
 setopt extended_glob
 cd "${0:A:h}/../../helpers/tunnel"
 
-made="${CARGO_TARGET_DIR:-$HOME/Library/Caches/fugue-build}/tunnel-$(cat main.go go.sum | shasum -a 256 | cut -c1-12)"
+made="${CARGO_TARGET_DIR:-$HOME/Library/Caches/fugue-build}/tunnel-$(cat *.go go.sum | shasum -a 256 | cut -c1-12)"
 if [ ! -f "$made/licenses.txt" ]; then
     # Not needed here, and some of it would be unwelcome: opening ports on the router, sending logs, updating itself.
     without=(

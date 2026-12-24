@@ -44,7 +44,7 @@ pub enum Outside {
     /// get through before that, because names are remembered in different places.
     Opening {
         address: String,
-        /// `certificate`, `name`, `silence` or `refused`: what is still missing.
+        /// `certificate`, `relay`, `name`, `silence` or `refused`: what is still missing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         why: Option<String>,
         /// The same in the words of the program.

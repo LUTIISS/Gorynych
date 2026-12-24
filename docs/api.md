@@ -364,7 +364,7 @@ of the address becomes public, so the link and the face are what protects.
 | `sign_in` | The person signs in to Tailscale at `url`, once in half a year |
 | `approve` | The Mac waits to be let into the network of a company, at `url` |
 | `allow` | Signed in, and has to allow a public address at `url`, once |
-| `opening` | `address` is known and does not answer yet, as far as this Mac can see: a minute, the first time up to ten. `why` is what is missing: `certificate`, `name`, `silence` or `refused`, `problem` the same in the words of the program. Links lead to the address already, because a phone may see it before the Mac does; the first guest who gets through makes it `open` |
+| `opening` | `address` is known and does not answer yet, as far as this Mac can see: a minute, the first time up to ten. `why` is what is missing: `certificate`, `relay` (this Mac cannot connect to a relay of Tailscale), `name`, `silence` or `refused`, `problem` the same in the words of the program. Links lead to the address already, because a phone may see it before the Mac does, unless a certificate or a relay is missing: then nobody gets through; the first guest who gets through makes it `open` |
 | `open` | A phone gets in at `address` |
 | `broken` | `problem` in the words of the program, English. It is tried again by itself |
 

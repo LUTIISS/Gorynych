@@ -19,6 +19,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,7 +36,7 @@ type said struct {
 	Step    string `json:"step"`
 	URL     string `json:"url,omitempty"`
 	Address string `json:"address,omitempty"`
-	// Why the address does not answer yet: "certificate", "name", "silence" or "refused".
+	// Why the address does not answer yet: "certificate", "relay", "name", "silence" or "refused".
 	Why     string `json:"why,omitempty"`
 	Problem string `json:"problem,omitempty"`
 }
@@ -63,6 +64,10 @@ func main() {
 	log.SetOutput(io.Discard)
 	// It would also go around the VPN of this Mac, straight to the network card. Follow the ways of the system.
 	netns.SetEnabled(false)
+	if _, err := openRelays(); err != nil {
+		say(said{Step: "broken", Problem: err.Error()})
+		os.Exit(1)
+	}
 
 	nothing := func(string, ...any) {}
 	node := &tsnet.Server{Dir: os.Args[1], Hostname: "fugue", Logf: nothing, UserLogf: nothing}
@@ -212,6 +217,14 @@ func look(ctx context.Context, client *local.Client, name, address string) (stri
 	// Kept once it is there. Without it nobody gets through, and everybody who tries waits for it here.
 	if _, _, err := client.CertPair(ctx, name); err != nil {
 		return "certificate", err
+	}
+	// The world outside comes through a relay, and only this Mac knows whether it has one.
+	if status, err := client.StatusWithoutPeers(ctx); err == nil {
+		for _, trouble := range status.Health {
+			if strings.Contains(trouble, "relay server") {
+				return "relay", errors.New(trouble)
+			}
+		}
 	}
 	browser := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	request, err := http.NewRequestWithContext(ctx, "GET", address+"/api/hello", nil)

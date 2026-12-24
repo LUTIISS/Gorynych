@@ -198,6 +198,15 @@ test("an address that the Mac cannot see yet says what it waits for, and a phone
   await expect(steps(page).last()).toContainText("Ждём сертификат");
   await expect(steps(page).last()).toContainText("Причина: acme: rate limited");
   await expect(attempt).toHaveCount(0);
+  // Nor without a relay, and a code from the button above would only lead to a silent address.
+  core.setOutside({ step: "opening", address: ADDRESS, why: "relay", problem: "could not connect to the 'Helsinki' relay server" });
+  await expect(steps(page).last()).toContainText("Чаще всего мешает VPN");
+  await expect(attempt).toHaveCount(0);
+  await page.getByRole("button", { name: "Подключить устройство" }).click();
+  await expect(link(page)).toContainText("Доступ снаружи ещё готовится");
+  await expect(link(page).getByRole("img", { name: /QR-код/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(link(page)).toHaveCount(0);
   core.setOutside({ step: "opening", address: ADDRESS, why: "name", problem: "lookup fugue.tail1a2b3c.ts.net: no such host" });
   await expect(steps(page).last()).toContainText("Этот Mac пока не находит адрес");
   await expect(steps(page).last()).not.toContainText("no such host");

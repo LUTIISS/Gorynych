@@ -11,6 +11,7 @@ import { MoreButton } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
 import { Switch } from "@/components/ui/switch";
 import { onThisMac } from "@/lib/link";
+import { mayGetThrough } from "@/outside/use-outside";
 import { useOverlay } from "@/lib/overlay";
 import { showNotice } from "@/state/notice";
 import { askOutside } from "@/state/outside";
@@ -262,9 +263,7 @@ function Missing({ way }: { way: Extract<Outside, { step: "opening" }> }) {
         <p>{words.openingWhy[way.why]}</p>
         {way.problem && way.why !== "name" ? <p className="mt-1 wrap-anywhere">{words.because(way.problem)}</p> : null}
       </div>
-      {way.why === "certificate" ? null : (
-        <Button onClick={() => overlay.open("device-link")}>{words.tryPhone}</Button>
-      )}
+      {mayGetThrough(way) ? <Button onClick={() => overlay.open("device-link")}>{words.tryPhone}</Button> : null}
     </div>
   );
 }

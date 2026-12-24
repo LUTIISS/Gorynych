@@ -10,7 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useNow } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { countdown } from "@/lib/time";
-import { useOutside } from "@/outside/use-outside";
+import { mayGetThrough, useOutside } from "@/outside/use-outside";
 import { useData } from "@/state/data";
 import { askOutside } from "@/state/outside";
 import { text } from "@/text";
@@ -62,7 +62,7 @@ function Choice({ onClose }: { onClose(): void }) {
   }
   return (
     <div className="flex flex-col gap-4">
-      {kind === "phone" && atHome && way?.step !== "open" && way?.step !== "opening" ? (
+      {kind === "phone" && atHome && !mayGetThrough(way) ? (
         <FirstOutside way={way} onClose={onClose} />
       ) : (
         <Link key={kind} kind={kind} link={links[kind]} onMade={(made) => setLinks({ ...links, [kind]: made })} />

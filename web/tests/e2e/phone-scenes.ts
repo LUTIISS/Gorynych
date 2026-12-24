@@ -75,6 +75,7 @@ export const phoneScenes: PhoneScene[] = [
   way("approve", { step: "approve", url: "https://login.tailscale.com/admin/machines" }),
   way("opening", { step: "opening", address: ADDRESS }),
   way("opening-name", { step: "opening", address: ADDRESS, why: "name", problem: "no such host" }),
+  way("opening-relay", { step: "opening", address: ADDRESS, why: "relay", problem: "Tailscale could not connect to the 'Helsinki' relay server." }),
   way("opening-certificate", { step: "opening", address: ADDRESS, why: "certificate", problem: "429 urn:ietf:params:acme:error:rateLimited" }),
   way("open", { step: "open", address: ADDRESS }),
   way("broken", { step: "broken", problem: 'Get "http://local-tailscaled.sock/localapi/v0/status": context deadline exceeded' }),
