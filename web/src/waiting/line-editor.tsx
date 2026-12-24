@@ -58,7 +58,7 @@ export function LineEditor({ chatId, editing, hasFiles, onDone }: LineEditorProp
 
   return (
     <div className="flex min-w-0 flex-1 items-end gap-0.5">
-      <div className="my-0.5 flex min-w-0 flex-1 rounded-lg border bg-card focus-within:border-input">
+      <div className="my-0.5 flex min-w-0 flex-1 rounded-md border bg-card focus-within:border-input">
         <MessageBox
           id={field}
           name="waiting"
@@ -79,13 +79,28 @@ export function LineEditor({ chatId, editing, hasFiles, onDone }: LineEditorProp
           onSubmit={() => void keep()}
           enterKeyHint="done"
           autoComplete="off"
-          className="max-h-32 px-2.5 py-1.5 pointer-fine:text-small"
+          className="max-h-32 px-2 py-1.5 pointer-fine:text-small"
         />
       </div>
-      <Button variant="ghost" size="icon" disabled={isEmpty} onClick={() => void keep()} aria-label={text.line.save} title={text.line.save}>
+      <Button
+        variant="ghost"
+        size="icon"
+        disabled={isEmpty}
+        onClick={() => void keep()}
+        aria-label={text.line.save}
+        title={text.line.save}
+        className="[&_svg]:size-4"
+      >
         <Check />
       </Button>
-      <Button variant="ghost" size="icon" onClick={leave} aria-label={text.line.leaveIt} title={text.line.leaveIt}>
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={leave}
+        aria-label={text.line.leaveIt}
+        title={text.line.leaveIt}
+        className="text-muted-foreground [&_svg]:size-4"
+      >
         <X />
       </Button>
     </div>

@@ -51,8 +51,13 @@ export const keepWords = (chatId: string, id: string, words: string) =>
     (line) => line.map((one) => (one.id === id ? { ...one, text: words, editing: undefined } : one)),
   );
 
-/** Nobody is stopped for it: whoever is at work reads it in the middle. */
-export const sayAtOnce = (chatId: string, id: string) => attempt(chatId, () => sayNow(id));
+/** Nobody is stopped for it: whoever is at work reads it in the middle. `isGiven`: nobody is free to begin with it. */
+export const sayAtOnce = (chatId: string, id: string, isGiven: boolean) =>
+  attempt(
+    chatId,
+    () => sayNow(id),
+    (line) => (isGiven ? moved(line.map((one) => (one.id === id ? { ...one, now: "given" } : one)), id, 0) : line),
+  );
 
 /** Whoever is at work is stopped for it. */
 export const stopFor = (chatId: string, id: string) => attempt(chatId, () => beginWith(id));

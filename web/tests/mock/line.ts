@@ -71,7 +71,7 @@ export class Line {
       chat.line = chat.line!.filter((one) => one !== message);
       const { text, to, files } = message;
       const { seq } = this.core.store(chat.id, { kind: "user", text, to, files });
-      this.core.store(chat.id, { kind: "read", of: seq }, memberId);
+      this.core.store(chat.id, { kind: "read", of: seq, during: this.core.answering(memberId) }, memberId);
     }
     this.core.pushChat(chat.id);
   }

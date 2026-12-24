@@ -393,7 +393,8 @@ fn events(desk: &Desk, chat: &Chat) -> Vec<String> {
         Body::User { text, .. } => format!("> {text}"),
         Body::Answer { text } if text.starts_with("кусок") => "куски".into(),
         Body::Answer { text } => text.clone(),
-        Body::Read { of } => format!("читает {}", place(*of)),
+        Body::Read { of, during: Some(during) } => format!("читает {} посреди {}", place(*of), place(*during)),
+        Body::Read { of, during: None } => format!("начинает с {}", place(*of)),
         Body::Tool { title, .. } => format!("$ {title}"),
         Body::Turn { status, .. } => format!("{status:?}"),
         other => format!("{other:?}"),
@@ -433,7 +434,7 @@ async fn what_is_said_into_the_work_is_read_in_the_middle_and_stops_nothing() {
                 "> медленно 30",
                 "куски",
                 "> и ещё тест",
-                "читает 2",
+                "читает 2 посреди 0",
                 "Учёл: и ещё тест и файл",
                 "куски",
                 "Done",
@@ -514,7 +515,7 @@ async fn what_comes_too_late_for_an_answer_begins_the_next_one_and_is_answered_o
     }
     assert_eq!(
         events(&desk, &chat)[1..],
-        ["куски", "Done", "> два", "читает 3", "Ты сказал: два", "Done", "> раз", "Ты сказал: раз", "Done"]
+        ["куски", "Done", "> два", "начинает с 3", "Ты сказал: два", "Done", "> раз", "Ты сказал: раз", "Done"]
     );
     assert_eq!(now(&desk, &chat).members[0].queued, 0);
 }

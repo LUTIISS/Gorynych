@@ -372,7 +372,7 @@ impl Work {
                 self.given.retain(|other| *other != name);
                 // What it has written until now stands before the message, and what follows after it.
                 core.end_block(&id);
-                let seq = core.has_read(&id, &name);
+                let seq = core.has_read(&id, &name, self.said.filter(|_| self.busy));
                 if !self.busy {
                     self.busy = true;
                     self.said = seq;

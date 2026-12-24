@@ -758,6 +758,16 @@
 }
 
 /* The same for a row that scrolls sideways. The room at its end keeps the last one clear of the fade. */
+/* The same at both ends, for a list on a lower ground: there is more above, or below */
+@utility shade-around {
+  --edge: color-mix(in oklab, var(--veil) 35%, transparent);
+  background:
+    linear-gradient(to bottom, var(--sunken) 50%, transparent) top / 100% 1.5rem no-repeat local,
+    linear-gradient(to top, var(--sunken) 50%, transparent) bottom / 100% 1.5rem no-repeat local,
+    linear-gradient(to bottom, var(--edge), transparent) top / 100% 0.625rem no-repeat scroll,
+    linear-gradient(to top, var(--edge), transparent) bottom / 100% 0.625rem no-repeat scroll,
+    var(--sunken);
+}
 @utility fade-aside {
   padding-inline-end: 1.25rem;
   mask-image: linear-gradient(to right, black calc(100% - 1.25rem), transparent);

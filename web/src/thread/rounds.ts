@@ -105,8 +105,11 @@ export function buildThread(events: ChatEvent[]): Thread {
       // Further up than what has been loaded: it goes on where it was.
       const round = rounds.get(body.of);
       if (!round) continue;
-      if (member.open) laneOf(member.open, memberId).goesOn = true;
-      Object.assign(member, { open: round, last: round, waiting: member.waiting.filter((other) => other !== round) });
+      // It may not have said a word yet to the message that it was answering.
+      const before = body.during === undefined ? undefined : (member.open ?? rounds.get(body.during));
+      if (before) laneOf(before, memberId).goesOn = true;
+      const waiting = member.waiting.filter((other) => other !== round && other !== before);
+      Object.assign(member, { open: round, last: round, waiting });
       continue;
     }
     const round = member.open ?? member.waiting.shift() ?? member.last ?? beforeAll();

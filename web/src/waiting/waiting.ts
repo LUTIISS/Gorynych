@@ -55,6 +55,10 @@ export type Reason =
 
 const idsOf = (members: Member[]) => members.map(({ id }) => id);
 
+/** Whether one of them could begin at once. */
+export const isAnyFree = ({ members }: Chat, to: string[]): boolean =>
+  members.some((member) => to.includes(member.id) && isFree(member));
+
 /** Those who are at work with something else. With a check on, everybody works for the same thing. */
 export function inTheWay(chat: Chat, to: string[]): Member[] {
   const checked = isChecked(chat);
@@ -63,7 +67,7 @@ export function inTheWay(chat: Chat, to: string[]): Member[] {
 
 /** `first`: the message whose turn it is. */
 export function reasonOf(chat: Chat, first: Pick<Waiting, "to" | "editing" | "first" | "now">): Reason {
-  const { members, held } = chat;
+  const { held } = chat;
   if (held) {
     const { by, until, goesOn = false } = held;
     return until ? { why: "limit", members: held.members, until, goesOn } : { why: by, members: held.members };
@@ -75,7 +79,7 @@ export function reasonOf(chat: Chat, first: Pick<Waiting, "to" | "editing" | "fi
   const asking = busy.filter(({ state }) => state === "waiting");
   if (asking.length > 0 && asking.length === busy.length) return { why: "ask", members: idsOf(asking) };
   if (checked) return { why: "check" };
-  if (members.some((member) => first.to.includes(member.id) && isFree(member))) {
+  if (isAnyFree(chat, first.to)) {
     return { why: first.editing ? "editing" : "nothing" };
   }
   return { why: "work", members: idsOf(busy) };

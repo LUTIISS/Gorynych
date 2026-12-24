@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { way } from "@/files/files";
 import { cn } from "@/lib/cn";
 import { TOUCH, useNow } from "@/lib/hooks";
-import { span } from "@/lib/time";
+import { clock, moment, span } from "@/lib/time";
 import type { Outgoing } from "@/state/outbox";
 import { discard, sendAgain } from "@/state/send";
 import { setSettings, useSetting } from "@/state/settings";
@@ -13,12 +13,12 @@ import { useStore } from "@/state/store";
 import { usePeople } from "@/thread/people";
 import { text } from "@/text";
 import { goOn, keepWords, moveTo, sayAtOnce, stopFor, takeAway } from "./actions";
-import { edit, useEditing } from "./editing";
+import { type Editing, edit, useEditing } from "./editing";
 import { LineEditor } from "./line-editor";
-import { HeldBackRow, LineRow, type Shown } from "./line-row";
+import { HeldBackRow, LineRow, Place, type Shown } from "./line-row";
 import { useOutgoing } from "./use-outgoing";
 import { useSort } from "./use-sort";
-import { asMessages, inTheWay, type Reason, reasonOf } from "./waiting";
+import { asMessages, inTheWay, isAnyFree, type Reason, reasonOf } from "./waiting";
 
 const NONE: Waiting[] = [];
 
@@ -26,13 +26,16 @@ const NONE: Waiting[] = [];
 const TOGETHER = "together";
 const isTogether = (value: unknown) => value === TOGETHER;
 
-const rowsOf = (list: HTMLElement | null) => [...(list?.querySelectorAll<HTMLElement>("[data-words]") ?? [])];
+/** Those that are on the Mac already. With the others nothing can be done yet. */
+const rowsOf = (list: HTMLElement | null) => [...(list?.querySelectorAll<HTMLElement>("[data-waiting] [data-row]") ?? [])];
 
 /** What was sent while somebody is at work, over the field. `onLeave`: the field gets the focus back. */
 export function useLine(onLeave: () => void) {
   const { chat } = usePeople();
   const { inLine } = useOutgoing(chat);
   const line = chat.line ?? NONE;
+  // Here and not in the card, which goes with the last message: what was being written for that one is not lost then.
+  const editing = useEditing(chat.id, line);
   const list = useRef<HTMLOListElement>(null);
   const isShown = line.length + inLine.length > 0;
   return {
@@ -44,7 +47,7 @@ export function useLine(onLeave: () => void) {
         <p role="status" className="sr-only">
           {isShown ? text.line.count(line.length + inLine.length) : null}
         </p>
-        {isShown ? <LineCard line={line} coming={inLine} list={list} onLeave={onLeave} /> : null}
+        {isShown ? <LineCard line={line} coming={inLine} editing={editing} list={list} onLeave={onLeave} /> : null}
       </>
     ),
     /** An arrow up from the empty field leads to the last one. True when the key has done that. */
@@ -63,14 +66,15 @@ interface LineCardProps {
   line: Waiting[];
   /** On their way to the Mac. They come after the others. */
   coming: Outgoing[];
+  /** One of them, on this page. */
+  editing?: Editing;
   list: RefObject<HTMLOListElement | null>;
   onLeave(): void;
 }
 
-function LineCard({ line, coming, list, onLeave }: LineCardProps) {
+function LineCard({ line, coming, editing, list, onLeave }: LineCardProps) {
   const { chat } = usePeople();
   const together = useSetting("line", isTogether);
-  const editing = useEditing(chat.id, line);
   const [current, setCurrent] = useState<string>();
   const [told, setTold] = useState("");
   const { carried, grab } = useSort(list, line.map(({ id }) => id).join(), (id, place) => void moveTo(chat.id, id, place));
@@ -104,7 +108,7 @@ function LineCard({ line, coming, list, onLeave }: LineCardProps) {
     void takeAway(chat.id, id);
     setCurrent(next?.id);
     requestAnimationFrame(() => {
-      const row = list.current?.querySelector<HTMLElement>(`[data-waiting="${next?.id}"] [data-words]`);
+      const row = list.current?.querySelector<HTMLElement>(`[data-waiting="${next?.id}"] [data-row]`);
       if (row) row.focus();
       else onLeave();
     });
@@ -149,7 +153,9 @@ function LineCard({ line, coming, list, onLeave }: LineCardProps) {
       <ol
         ref={list}
         className={cn(
-          "quiet-scrollbar relative flex flex-col overflow-y-auto overscroll-contain",
+          "quiet-scrollbar shade-around relative flex flex-col overflow-y-auto overscroll-contain",
+          // The ring of what has the focus would be cut at the edge.
+          "[&_:focus-visible]:-outline-offset-2",
           editing ? "max-h-composer" : "max-h-28 md:max-h-36 keyboard:max-h-14",
         )}
       >
@@ -167,7 +173,11 @@ function LineCard({ line, coming, list, onLeave }: LineCardProps) {
               )}
             >
               {editing?.id === id ? (
-                <LineEditor chatId={chat.id} editing={editing} hasFiles={(message.files?.length ?? 0) > 0} onDone={closed} />
+                <>
+                  {/* The words stay where they were */}
+                  {all.length > 1 ? <Place at={place + 1} isJoined={isJoined(place)} /> : null}
+                  <LineEditor chatId={chat.id} editing={editing} hasFiles={(message.files?.length ?? 0) > 0} onDone={closed} />
+                </>
               ) : (
                 <LineRow
                   message={message}
@@ -177,7 +187,7 @@ function LineCard({ line, coming, list, onLeave }: LineCardProps) {
                   isCurrent={reached === id}
                   isInTheWay={inTheWay(chat, message.to).length > 0}
                   isComing={false}
-                  onNow={() => void sayAtOnce(chat.id, id)}
+                  onNow={() => void sayAtOnce(chat.id, id, !isAnyFree(chat, message.to))}
                   onStop={() => void stopFor(chat.id, id)}
                   onEdit={() => open(message)}
                   onMove={(to) => move(id, to)}
@@ -208,9 +218,9 @@ function LineCard({ line, coming, list, onLeave }: LineCardProps) {
   );
 }
 
-/** The newest is the one that the person has just sent. */
+/** What the person has just sent is seen. Whoever opens the chat sees whose turn it is. */
 function useNewestInSight(list: RefObject<HTMLElement | null>, count: number) {
-  const before = useRef(0);
+  const before = useRef(count);
   useLayoutEffect(() => {
     if (count > before.current) list.current?.scrollTo({ top: list.current.scrollHeight });
     before.current = count;
@@ -252,15 +262,15 @@ function Head({ first, isComing, isStuck, count, together, goAsOne, isEdited }: 
         {isStill ? (
           // Before the limit is back the next try would only end as the last one.
           <Button variant={reason.why === "limit" ? "ghost" : "secondary"} size="compact" onClick={() => void goOn(chat.id)}>
-            {text.line.goOn}
+            {reason.why === "limit" ? text.line.goOnNow : text.line.goOn}
           </Button>
         ) : null}
         {reason.why === "limit" ? (
           <Button variant={reason.goesOn ? "ghost" : "secondary"} size="compact" onClick={() => void goOn(chat.id, true)}>
-            {reason.goesOn ? text.line.callOff : text.line.whenBack}
+            {reason.goesOn ? text.line.callOff : goOnWhen(reason.until, now)}
           </Button>
         ) : null}
-        {count > 1 ? (
+        {count > 1 && reason.why !== "limit" ? (
           <Button
             variant="ghost"
             size="compact"
@@ -277,6 +287,12 @@ function Head({ first, isComing, isStuck, count, together, goAsOne, isEdited }: 
     </div>
   );
 }
+
+/** So far ahead the time of the day says enough. */
+const SOON = 20 * 3_600_000;
+
+const goOnWhen = (until: string, now: number) =>
+  Date.parse(until) - now < SOON ? text.line.goOnAt(clock(until)) : text.line.goOnThen(moment(until, now));
 
 function headOf(reason: Reason, how: "one" | "inTurn" | "asOne", names: (ids: string[]) => string[], now: number): string {
   const { line } = text;

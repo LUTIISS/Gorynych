@@ -3,7 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf, commandKey, lanes, leftBelow, messageBox, messages, send, sendButton } from "./steps.ts";
-import { card, editor, remove, row, rows, rowMenu, sayNow, wait, words } from "./waiting-steps.ts";
+import { arrived, card, editor, remove, row, rows, rowMenu, sayNow, wait, words } from "./waiting-steps.ts";
 
 /** Claude is at work in this chat, and is alone in it. */
 const CHAT = "video";
@@ -12,18 +12,18 @@ const open = (page: Page, core: MockCore, id = CHAT) => page.goto(`${core.url}/c
 test("what is sent while somebody works stands over the field, and comes into the chat when its turn comes", async ({ page, core }) => {
   await open(page, core);
   const claude = core.actor(CHAT);
-  const before = await messages(page).count();
+  await expect(messages(page)).toHaveCount(1);
   await send(page, "Первое");
   await expect(card(page)).toContainText("Уйдёт, когда Claude закончит");
   await send(page, "Второе");
   await expect(card(page)).toContainText("Уйдут по очереди, когда Claude закончит");
-  expect(await words(page)).toEqual(["Первое", "Второе"]);
+  await expect.poll(() => words(page)).toEqual(["Первое", "Второе"]);
   await expect(messageBox(page)).toHaveValue("");
-  await expect(messages(page)).toHaveCount(before);
+  await expect(messages(page)).toHaveCount(1);
 
   claude.finish();
   await expect(messages(page).last()).toContainText("Первое");
-  expect(await words(page)).toEqual(["Второе"]);
+  await expect.poll(() => words(page)).toEqual(["Второе"]);
   claude.say("Ответ на первое.");
   await expect(lanes(page, "Claude").last()).toContainText("Ответ на первое.");
   claude.finish();
@@ -53,7 +53,7 @@ test("nothing jumps: the message stands in its place before the Mac has answered
   arrive();
   await expect.poll(() => core.chat(CHAT).line?.length).toBe(1);
   await send(page, "Второе");
-  await expect(row(page, "Второе")).toBeEnabled();
+  await arrived(page, "Второе");
   const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   expect(seen, "each of them once, and never away").toEqual(["Первое", "Первое,Второе"]);
   expect(await boxOf(messageBox(page))).toEqual(field);
@@ -73,7 +73,7 @@ test("a message is changed where it stands, and the line waits for that", async 
   expect(core.chat(CHAT).line).toHaveLength(2);
   await card(page).getByRole("button", { name: "Сохранить" }).click();
   await expect(messages(page).last()).toContainText("Первое, но лучше");
-  expect(await words(page)).toEqual(["Второе"]);
+  await expect.poll(() => words(page)).toEqual(["Второе"]);
 });
 
 test("Escape leaves it as it was, and nobody waits any longer", async ({ page, core, isMobile }) => {
@@ -83,7 +83,7 @@ test("Escape leaves it as it was, and nobody waits any longer", async ({ page, c
   await row(page, "Первое").click();
   await editor(page).fill("Совсем другое");
   await page.keyboard.press("Escape");
-  expect(await words(page)).toEqual(["Первое"]);
+  await expect.poll(() => words(page)).toEqual(["Первое"]);
   await expect(messageBox(page)).toBeFocused();
   await expect.poll(() => core.chat(CHAT).line![0]!.editing).toBe(undefined);
 });
@@ -116,7 +116,7 @@ test("one that was taken away can be brought back to its place", async ({ page, 
   await wait(page, "Первое", "Второе", "Третье");
   await remove(page, "Второе");
   await expect.poll(() => words(page)).toEqual(["Первое", "Третье"]);
-  await page.getByRole("button", { name: "Вернуть" }).click();
+  await page.getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect.poll(() => words(page)).toEqual(["Первое", "Второе", "Третье"]);
 });
 
@@ -155,7 +155,9 @@ test("the keyboard removes one and goes on to the next, and a letter goes into t
   test.skip(isMobile, "there is no such keyboard");
   await open(page, core);
   await wait(page, "Первое", "Второе");
+  await messageBox(page).click();
   await page.keyboard.press("ArrowUp");
+  await expect(row(page, "Второе")).toBeFocused();
   await page.keyboard.press("Delete");
   await expect(row(page, "Первое")).toBeFocused();
   await page.keyboard.press("Enter");
@@ -164,8 +166,9 @@ test("the keyboard removes one and goes on to the next, and a letter goes into t
   await page.keyboard.press("Enter");
   await expect.poll(() => words(page)).toEqual(["Первое и ещё"]);
   await page.keyboard.press("ArrowUp");
-  await page.keyboard.type("Но");
-  await expect(messageBox(page)).toHaveValue("Но");
+  await expect(row(page, "Первое и ещё")).toBeFocused();
+  await page.keyboard.type("no");
+  await expect(messageBox(page)).toHaveValue("no");
   await expect(messageBox(page)).toBeFocused();
 });
 
@@ -175,7 +178,7 @@ test("the work is stopped for one of them, and the others keep their order", asy
   await rowMenu(page, "Срочное", "Остановить и начать с этого");
   await expect(messages(page).last()).toContainText("Срочное");
   await expect(lanes(page, "Claude").nth(-2)).toContainText("Остановлено");
-  expect(await words(page)).toEqual(["Первое", "Второе"]);
+  await expect.poll(() => words(page)).toEqual(["Первое", "Второе"]);
 });
 
 test("said now it goes into the running work, nobody is stopped, and it stands where it was read", async ({ page, core }) => {
@@ -184,7 +187,7 @@ test("said now it goes into the running work, nobody is stopped, and it stands w
   const claude = core.actor(CHAT);
   claude.say("Начал.");
   await sayNow(page, "Второе").click();
-  expect(await words(page)).toEqual(["Второе", "Первое"]);
+  await expect.poll(() => words(page)).toEqual(["Второе", "Первое"]);
   await expect(rows(page).first()).toContainText("Прочтёт, как закончит этот шаг");
   // What the agent has already is not the person's any more.
   await expect(rows(page).first().getByRole("button", { name: /^(Изменить|Убрать|Сейчас)/ })).toHaveCount(0);
@@ -194,7 +197,7 @@ test("said now it goes into the running work, nobody is stopped, and it stands w
   await expect(lanes(page, "Claude").last()).toContainText("Учёл второе.");
   await expect(lanes(page, "Claude").nth(-2)).toContainText("Начал.");
   await expect(lanes(page, "Claude").nth(-2)).not.toContainText("Остановлено");
-  expect(await words(page)).toEqual(["Первое"]);
+  await expect.poll(() => words(page)).toEqual(["Первое"]);
   claude.finish();
   await expect(messages(page).last()).toContainText("Первое");
 });
@@ -217,7 +220,7 @@ test("a program that takes nothing in the middle leaves it first in the line, an
   await wait(page, "Первое", "Второе");
   await sayNow(page, "Второе").click();
   await expect(rows(page).first()).toContainText("Посреди ответа не берёт, уйдёт первым");
-  expect(await words(page)).toEqual(["Второе", "Первое"]);
+  await expect.poll(() => words(page)).toEqual(["Второе", "Первое"]);
   await rowMenu(page, "Второе", "Остановить и начать с этого");
   await expect(messages(page).last()).toContainText("Второе");
 });
@@ -228,11 +231,11 @@ test("Command with Enter says it at once, Enter puts it into the line, and the t
   const command = await commandKey(page);
   await messageBox(page).fill("В очередь");
   await page.keyboard.press("Enter");
-  await expect(row(page, "В очередь")).toBeEnabled();
+  await arrived(page, "В очередь");
   await messageBox(page).fill("Сразу");
   await page.keyboard.press(`${command}+Enter`);
   await expect(rows(page).first()).toContainText("Прочтёт, как закончит этот шаг");
-  expect(await words(page)).toEqual(["Сразу", "В очередь"]);
+  await expect.poll(() => words(page)).toEqual(["Сразу", "В очередь"]);
   core.actor(CHAT).reads();
   await expect(messages(page).last()).toContainText("Сразу");
 
@@ -264,7 +267,7 @@ test("after a mistake nothing goes by itself, and one press takes up the answer 
   claude.say("Начал.");
   claude.finish("failed", "Связь прервалась");
   await expect(card(page)).toContainText("Claude не закончил ответ, очередь ждёт");
-  expect(await words(page)).toEqual(["Первое", "Второе"]);
+  await expect.poll(() => words(page)).toEqual(["Первое", "Второе"]);
   await card(page).getByRole("button", { name: "Продолжить" }).click();
   await expect(card(page)).toContainText("Уйдут по очереди, когда Claude закончит");
   claude.say("Закончил.");
@@ -281,11 +284,11 @@ test("what is typed after a stop goes at once, and one of the line can go before
   await expect(card(page)).toContainText("Claude остановлен, очередь ждёт");
   await sayNow(page, "Второе").click();
   await expect(messages(page).last()).toContainText("Второе");
-  expect(await words(page)).toEqual(["Первое"]);
+  await expect.poll(() => words(page)).toEqual(["Первое"]);
   claude.finish("stopped");
   await send(page, "Стоп, не то");
   await expect(messages(page).last()).toContainText("Стоп, не то");
-  expect(await words(page)).toEqual(["Первое"]);
+  await expect.poll(() => words(page)).toEqual(["Первое"]);
 });
 
 test("when the limit has run out it is said when it comes back, and the line can wait for that", async ({ page, core }) => {
@@ -294,7 +297,7 @@ test("when the limit has run out it is said when it comes back, and the line can
   core.actor(CHAT).finish("failed", "Лимит закончился");
   core.line.setBack(CHAT, new Date(Date.now() + 2.5 * 3_600_000).toISOString());
   await expect(card(page)).toContainText(/Лимит Claude вернётся через 2 ч (29|30) мин, очередь ждёт/);
-  await card(page).getByRole("button", { name: "Когда вернётся лимит" }).click();
+  await card(page).getByRole("button", { name: /^Продолжить в \d\d:\d\d$/ }).click();
   await expect(card(page)).toContainText(/Очередь пойдёт сама через 2 ч (29|30) мин/);
   await card(page).getByRole("button", { name: "Отменить" }).click();
   await expect(card(page)).toContainText("очередь ждёт");
@@ -360,7 +363,7 @@ test("without a connection it stands in the line all the same and says that it h
   await expect(card(page)).toContainText("Не отправлено. Mac не отвечает");
   await expect(messageBox(page)).toHaveValue("");
   await card(page).getByRole("button", { name: "Отправить ещё раз" }).click();
-  await expect(row(page, "Первое")).toBeEnabled();
+  await arrived(page, "Первое");
   await expect(card(page)).not.toContainText("Не отправлено");
   expect(core.chat(CHAT).line).toHaveLength(1);
 });
@@ -369,7 +372,7 @@ test("a message whose answer was lost on the way is not told as undelivered", as
   await open(page, core);
   core.failures.push({ request: "/messages", how: "lose" });
   await send(page, "Первое");
-  await expect(row(page, "Первое")).toBeEnabled();
+  await arrived(page, "Первое");
   await expect(card(page)).not.toContainText("Не отправлено");
   await expect(rows(page)).toHaveCount(1);
 });

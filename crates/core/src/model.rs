@@ -399,6 +399,9 @@ pub enum Body {
     Read {
         /// The message, by its number.
         of: i64,
+        /// The one whose answer this was. Missing when it has begun a new answer with it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        during: Option<i64>,
     },
     Turn {
         status: TurnStatus,

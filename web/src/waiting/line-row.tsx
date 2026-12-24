@@ -78,18 +78,21 @@ export function LineRow(props: LineRowProps) {
         {all > 1 ? <Place at={place + 1} isJoined={isJoined} onGrab={props.onGrab} /> : null}
         <button
           type="button"
-          data-words
+          data-row
           tabIndex={tabIndex}
           aria-disabled={isGiven || undefined}
           aria-description={isGiven ? undefined : text.line.howTo}
           onClick={isGiven ? undefined : props.onEdit}
           onKeyDown={props.onKeyDown}
-          className={cn("min-w-0 flex-1 rounded-md px-1.5 py-1.5 text-start", isGiven && "cursor-default text-soft-foreground")}
+          className={cn(
+            "flex min-h-control min-w-0 flex-1 flex-col justify-center rounded-md px-1.5 py-1 text-start",
+            isGiven && "cursor-default text-soft-foreground",
+          )}
         >
-          <span className="line-clamp-2 wrap-anywhere">
+          <span data-words className="line-clamp-2 wrap-anywhere">
             <Words words={words} />
           </span>
-          {note ? <span className="block text-muted-foreground">{note}</span> : null}
+          {note ? <span className="text-muted-foreground">{note}</span> : null}
         </button>
         <About message={message} />
         {message.now || (isInTheWay && !goesInto) ? null : (
@@ -100,6 +103,8 @@ export function LineRow(props: LineRowProps) {
             onClick={props.onNow}
             aria-label={called(text.line.now)}
             title={isInTheWay ? text.line.nowText : undefined}
+            // On a phone the words of the message need the room.
+            className="@max-md:px-2"
           >
             {text.line.now}
           </Button>
@@ -158,11 +163,11 @@ function Words({ words }: { words: string }) {
 }
 
 /** Which one it is, and under a mouse the grip that carries it. Those that go as one message share a line. */
-function Place({ at, isJoined, onGrab }: { at: number; isJoined: boolean; onGrab?(event: PointerEvent<HTMLElement>): void }) {
+export function Place({ at, isJoined, onGrab }: { at: number; isJoined: boolean; onGrab?(event: PointerEvent<HTMLElement>): void }) {
   return (
-    <span className="relative flex w-5 shrink-0 items-center justify-center self-stretch text-muted-foreground tabular-nums">
+    <span className="relative flex w-5 shrink-0 @max-md:w-4 items-center justify-center self-stretch text-muted-foreground tabular-nums">
       {isJoined ? (
-        <span aria-hidden="true" className="absolute inset-y-0 w-0.5 rounded-full bg-input group-hover/row:pointer-fine:opacity-0" />
+        <span aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-input group-hover/row:pointer-fine:opacity-0" />
       ) : (
         <span aria-hidden="true" className="group-hover/row:pointer-fine:opacity-0">
           {at}

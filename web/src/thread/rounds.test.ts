@@ -187,7 +187,8 @@ describe("open asks", () => {
 });
 
 describe("a message that was read in the middle of an answer", () => {
-  const mark = (memberId: string, of: ChatEvent) => add({ kind: "read", of: of.seq }, memberId);
+  const mark = (memberId: string, of: ChatEvent, during?: ChatEvent) =>
+    add({ kind: "read", of: of.seq, during: during?.seq }, memberId);
   const lanesOf = (events: ChatEvent[]) =>
     buildThread(events).parts.flatMap((part) =>
       part.type === "round" ? [part.lanes.map(({ events, goesOn }) => [events.map(({ body }) => (body.kind === "answer" ? body.text : body.kind)), goesOn])] : [],
@@ -195,10 +196,17 @@ describe("a message that was read in the middle of an answer", () => {
 
   it("has everything that comes after it, and the answer above ends there", () => {
     const [first, second] = [say("Раз", "a"), say("Два", "a")];
-    const events = [first, answer("a", "Начал"), second, mark("a", second), answer("a", "Учёл"), end("a")];
+    const events = [first, answer("a", "Начал"), second, mark("a", second, first), answer("a", "Учёл"), end("a")];
     expect(lanesOf(events)).toEqual([[[["Начал"], true]], [[["Учёл", "turn"], undefined]]]);
     const { at, queue } = buildThread(events.slice(0, -1));
     expect([at.a?.question?.seq, queue.a]).toEqual([second.seq, []]);
+  });
+
+  it("comes after an answer that had not said a word yet, and that one waits for nothing more", () => {
+    const [first, second] = [say("Раз", "a"), say("Два", "a")];
+    const { parts, queue } = buildThread([first, second, mark("a", second, first)]);
+    expect(parts.map((part) => part.type === "round" && part.lanes[0]!.goesOn)).toEqual([true, undefined]);
+    expect(queue.a).toEqual([]);
   });
 
   it("does not take the place of an earlier one that still waits, and a new answer can begin with it", () => {

@@ -372,6 +372,9 @@ export class MockCore {
     this.onTurn(new Actor(this, id), "</go_on>");
   }
 
+  /** The number of the message that a member is answering. */
+  answering = (memberId: string): number | undefined => this.said.get(memberId)?.seq;
+
   actorOf = (memberId: string): Actor => new Actor(this, memberId);
 
   /** The member of a chat, to speak and act for it. */

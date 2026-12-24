@@ -76,7 +76,7 @@ fn together(rows: &[LineRow]) -> Body {
 }
 
 impl Inner {
-    fn read(&mut self, core: &Core, member: &str, name: &str) -> Result<Option<i64>> {
+    fn read(&mut self, core: &Core, member: &str, name: &str, during: Option<i64>) -> Result<Option<i64>> {
         let Some(given) = self.given.get_mut(name) else { return Ok(None) };
         given.waits.retain(|other| other != member);
         let (chat, said_as, is_over) = (given.chat.clone(), given.seq, given.waits.is_empty());
@@ -97,7 +97,7 @@ impl Inner {
         if is_over {
             self.given.remove(name);
         }
-        let event = self.store.add_event(&chat, Some(member), &Body::Read { of: seq })?;
+        let event = self.store.add_event(&chat, Some(member), &Body::Read { of: seq, during })?;
         core.send(Push::Event { event });
         core.send(Push::Chat { chat: self.chat(&chat)? });
         Ok(Some(seq))
@@ -501,10 +501,11 @@ impl Core {
         Some((whole, files))
     }
 
-    /// A member has read it, and from here on its words are about that one as well. Gives the number that it has in the chat.
-    pub(crate) fn has_read(&self, member: &str, name: &str) -> Option<i64> {
+    /// A member has read it, and from here on its words are about that one as well. `during`: the message that it was
+    /// answering. Gives the number that it has in the chat.
+    pub(crate) fn has_read(&self, member: &str, name: &str, during: Option<i64>) -> Option<i64> {
         let mut inner = self.lock();
-        let read = inner.read(self, member, name);
+        let read = inner.read(self, member, name, during);
         read.unwrap_or_else(|problem| {
             eprintln!("a message was read and could not be put into the chat: {problem:#}");
             None

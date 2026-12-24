@@ -11,13 +11,16 @@ export const row = (page: Page, words: string) => card(page).getByRole("button",
 export const words = (page: Page) => card(page).locator("[data-words]").allInnerTexts();
 export const editor = (page: Page) => card(page).getByRole("textbox", { name: word("Правка сообщения в очереди", "Edit the message in the queue") });
 
-/** Sends them while somebody works, and sees each of them there. */
+/** Sends them while somebody works, and sees that the Mac has each of them. Before that nothing can be done with it. */
 export async function wait(page: Page, ...all: string[]) {
   for (const one of all) {
     await send(page, one);
-    await expect(row(page, one)).toBeEnabled();
+    await arrived(page, one);
   }
 }
+
+export const arrived = (page: Page, words: string) =>
+  expect(card(page).locator("[data-waiting]").getByText(words, { exact: true })).toBeVisible();
 
 /** Beside every message, on a phone too. */
 export const sayNow = (page: Page, words: string) =>

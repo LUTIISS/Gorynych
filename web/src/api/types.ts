@@ -343,7 +343,12 @@ export type EventBody =
       auto?: boolean;
     }
   /** This member has read a message in the middle of its answer. What it says from here on is about that one as well. */
-  | { kind: "read"; of: number }
+  | {
+      kind: "read";
+      of: number;
+      /** The message whose answer this was. Missing when it has begun a new answer with it. */
+      during?: number;
+    }
   | { kind: "turn"; status: TurnStatus; problem?: string }
   | { kind: "note"; text: string };
 

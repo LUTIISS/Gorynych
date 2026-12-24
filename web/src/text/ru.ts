@@ -1269,7 +1269,10 @@ const text = {
     waitsForEdit: "Очередь ждёт конца правки",
     editedElsewhere: "Правят на другом устройстве",
     goOn: "Продолжить",
-    whenBack: "Когда вернётся лимит",
+    /** Beside the other way: when the limit is back. */
+    goOnNow: "Продолжить сейчас",
+    goOnAt: (time: string) => `Продолжить в ${time}`,
+    goOnThen: (moment: string) => `Продолжить ${moment}`,
     callOff: "Отменить",
     together: "Вместе",
     togetherText: "Всё уйдёт одним сообщением",
