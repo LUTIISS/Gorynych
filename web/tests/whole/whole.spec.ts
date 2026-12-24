@@ -18,8 +18,8 @@ async function connect(page: Page, desk: Desk) {
   expect((await page.request.patch(`${desk.url}/api/settings`, settings)).ok()).toBe(true);
 }
 
-/** Begins a chat in the only project there is, and adds that project first if need be. */
-async function begin(page: Page, desk: Desk, members: string[], words: string) {
+/** Begins a chat in the only project there is, and adds that project first if need be. `checks`: who looks at the work. */
+async function begin(page: Page, desk: Desk, members: string[], words: string, checks?: string) {
   await page.goto(`${desk.url}/new`);
   const choice = page.getByRole("checkbox");
   await expect(choice.first()).toBeVisible();
@@ -32,6 +32,11 @@ async function begin(page: Page, desk: Desk, members: string[], words: string) {
   await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("Мой проект");
   for (const box of await choice.all()) await box.uncheck();
   for (const name of members) await page.getByRole("checkbox", { name }).check();
+  if (checks) {
+    await page.getByRole("combobox", { name: `Роль: ${checks}` }).click();
+    await page.getByRole("option", { name: "Проверяющий" }).click();
+    await page.getByRole("switch", { name: "Проверять остальных" }).click();
+  }
   await page.getByRole("textbox", { name: "С чего начать" }).fill(words);
   await page.getByRole("button", { name: "Начать чат" }).click();
   await expect(page).toHaveURL(/\/chat\//);
@@ -158,6 +163,45 @@ for (const [member, account] of [
     await expect(page.getByText("git push").first()).toBeVisible();
     await page.getByRole("button", { name: "Отказать" }).click();
     await expect(page.getByRole("button", { name: "Отказать" })).toHaveCount(0);
+  });
+}
+
+test("one does the work, the other checks it and sends it back once, and nobody has to say so", async ({ page, desk }) => {
+  await connect(page, desk);
+  // The stand-in takes its verdicts out of the task.
+  const task = "Почини вход, вердикты: Доработать, Принято\nпривет";
+  await begin(page, desk, ["Claude Основная", "Codex Основная"], task, "Codex Основная");
+  await expect(page.getByRole("button", { name: "Claude закончил, Codex проверяет", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Codex вернул на доработку, круг 2 из 2" })).toBeVisible();
+  await expect(lane(page, "Claude").last()).toContainText("Исправил.");
+  await expect(page.getByRole("button", { name: "Claude закончил, Codex проверяет, круг 2 из 2" })).toBeVisible();
+  await expect(lane(page, "Codex").first()).toContainText("Доработать");
+  await expect(lane(page, "Codex").last()).toContainText("Принято");
+  // Quiet again: the next word belongs to the person, and goes to the one who works.
+  await say(page, "который раз");
+  await expect(lane(page, "Claude").last()).toContainText("раз 3");
+});
+
+for (const [member, given] of [
+  // It knows its skills by their names.
+  ["Claude", "/walk все"],
+  // It is told where the words of the skill are.
+  ["Codex", "skills/walk/SKILL.md"],
+] as const) {
+  test(`a skill of the project is found after a slash, and ${member} gets it in its own way`, async ({ page, desk }) => {
+    await connect(page, desk);
+    await begin(page, desk, [`${member} Основная`], "привет");
+    await expect(lane(page, member)).toContainText("Ты сказал");
+    const field = page.getByRole("textbox", { name: "Сообщение" });
+    await field.click();
+    await page.keyboard.type("/wa");
+    const found = page.getByRole("listbox", { name: "Скиллы и команды" }).getByRole("option", { name: /walk/ });
+    await expect(found).toContainText("Пройти по всем экранам");
+    await found.click();
+    await expect(field).toHaveValue("/walk ");
+    // The stand-in repeats what it was given.
+    await say(page, "/walk все\nчто слышал");
+    await expect(lane(page, member).last()).toContainText(given);
   });
 }
 

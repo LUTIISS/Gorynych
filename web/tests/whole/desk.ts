@@ -22,6 +22,9 @@ export class Desk {
     this.#byNumber = `http://127.0.0.1:${port}`;
     const place = (...names: string[]) => join(this.#dir, ...names);
     mkdirSync(place("home", "Мой проект", ".git"), { recursive: true });
+    const skill = place("home", "Мой проект", ".claude", "skills", "walk");
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, "SKILL.md"), "---\nname: walk\ndescription: Пройти по всем экранам\n---\nОткрой каждый.\n");
     mkdirSync(place("programs"));
     for (const name of ["claude", "codex", "agy"]) copyFileSync(this.#built.standIn, place("programs", name));
     const tunnel = fileURLToPath(new URL("tunnel.mjs", import.meta.url));
