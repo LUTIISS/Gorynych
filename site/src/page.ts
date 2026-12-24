@@ -170,9 +170,7 @@ ${stage(text, ready)}
 ${later.join("\n")}
 </main>
 <footer class="end">
-<ul>
-${text.notes.map((note) => `<li>${escape(note)}</li>`).join("\n")}
-</ul>
+${asked(text.asked)}
 <p class="apart">${escape(text.apart)}</p>
 ${others(language, up)}
 </footer>
@@ -181,6 +179,29 @@ ${others(language, up)}
 </html>
 `;
 }
+
+/**
+ * Two columns with an end of their own, so that an answer moves only what is below it. The answer has the name and not the
+ * question: a browser opens what an address like /#delete leads into.
+ */
+const asked = ({ title, questions }: Words["asked"]) => {
+  const half = Math.ceil(questions.length / 2);
+  const column = (some: typeof questions) => `<div>
+${some
+  .map(
+    ({ id, ask, answer }) => `<details>
+<summary>${escape(ask)}</summary>
+<p id="${id}">${escape(answer).replace(/`(.+?)`/g, "<code>$1</code>")}</p>
+</details>`,
+  )
+  .join("\n")}
+</div>`;
+  return `<h2 id="ask">${escape(title)}</h2>
+<div class="asked">
+${column(questions.slice(0, half))}
+${column(questions.slice(half))}
+</div>`;
+};
 
 /** What GitHub Pages shows where nothing is. It may be asked for from any depth, so it knows its way by itself. */
 export const missing = ({ styles }: Pick<Ready, "styles">) => `<!doctype html>

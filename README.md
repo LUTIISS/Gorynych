@@ -55,6 +55,12 @@ memory, another subscription of Claude Code too, any other agent is told in word
 keeps it and a copy goes on here with the first message; until then the chat shows what goes on there. The menu of a chat has
 the way back: the command that opens it in a terminal. What is said there with Claude Code then comes into the chat as well.
 
+**Nothing is lost on the way.** The programs keep their conversations as they were. While nobody has one open in a terminal, it is the same
+conversation in both places, so going back to the terminal finds everything that was said here. What is said there with Codex or Antigravity
+is known to the agent, but not shown here yet. Deleting the app leaves the chats in the folder above, and a new installation finds them;
+only a cleaner that deletes this folder as well takes them along, together with the sign-ins of further subscriptions. More questions are
+answered at the end of [gorynych.dev](https://gorynych.dev/en/).
+
 ## A project from above
 
 The panel beside a chat, and a window of its own, says what has happened, how far the plan is, what comes next and what must

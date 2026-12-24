@@ -60,12 +60,71 @@ const ru = {
   },
 
   full: "Исходный код на GitHub",
-  notes: [
-    "Для Mac с Apple silicon и macOS 14 или новее. Claude Code, Codex и Antigravity ставятся отдельно, хватит и одной головы.",
-    "macOS змеев побаивается и при первом запуске скажет, что не знает разработчика. Открой «Системные настройки», «Конфиденциальность и безопасность» и нажми «Всё равно открыть».",
-    "Для телефона на Mac один раз включается бесплатный Tailscale.",
-    "Научил одну голову, умеют все три: скиллы лежат в одном списке, и хранится каждая версия.",
-  ],
+  asked: {
+    title: "Спроси Змея",
+    questions: [
+      {
+        id: "start",
+        ask: "Что нужно, чтобы он заработал?",
+        answer:
+          `Mac с Apple silicon, macOS 14 или новее и хотя бы одна из программ: Claude Code, Codex или Antigravity. Хватит и одной головы. Агенты работают на твоих подписках, сам ${product.name} бесплатный, код открыт.`,
+      },
+      {
+        id: "macos",
+        ask: "macOS пишет, что не знает разработчика. Что делать?",
+        answer:
+          "macOS змеев побаивается: у сборки нет платной подписи Apple. Открой «Системные настройки», «Конфиденциальность и безопасность» и нажми «Всё равно открыть». Это нужно один раз.",
+      },
+      {
+        id: "terminal",
+        ask: "Что станет с моими разговорами в терминале?",
+        answer:
+          "Ничего, они останутся у Claude Code, Codex и Antigravity. Здесь откроется тот же разговор. Если он прямо сейчас идёт в терминале, тут продолжится копия, чтобы двое не писали в один файл.",
+      },
+      {
+        id: "back",
+        ask: "Можно начать здесь, а продолжить в терминале?",
+        answer:
+          "Да. В меню чата есть «Продолжить в терминале»: команда откроет разговор со всем, что сказано здесь. Слова, сказанные потом в терминале с Claude Code, появятся и в чате. Codex и Antigravity их запомнят, но в чате они пока не видны.",
+      },
+      {
+        id: "delete",
+        ask: "Если удалить приложение, чаты пропадут?",
+        answer:
+          `Нет. Они лежат в папке \`~/Library/Application Support/${product.latin}\`, и новая установка найдёт их на месте. Осторожно с чистильщиками: они удаляют и эту папку, а с ней чаты и входы в дополнительные подписки. Разговоры основных подписок хранятся у самих программ и останутся в любом случае.`,
+      },
+      {
+        id: "where",
+        ask: "Куда уходит то, что я пишу?",
+        answer:
+          "Создателям моделей, как и из терминала, и больше никуда. Нашего сервера нет, телеметрии нет, а речь превращается в текст прямо на Mac.",
+      },
+      {
+        id: "keys",
+        ask: `${product.name} видит мои пароли и ключи?`,
+        answer:
+          `Входа в подписки он не читает и не хранит, его делают сами программы. Если агент потянется к файлу с ключами, ${product.name} в обычном режиме сначала спросит тебя.`,
+      },
+      {
+        id: "phone",
+        ask: "Как открыть его на iPhone?",
+        answer:
+          "На Mac включи «Доступ снаружи», один раз понадобится бесплатный аккаунт Tailscale. Потом наведи камеру iPhone на код и подтверди вход лицом. Ни приложения, ни VPN на телефон ставить не нужно, и портов наружу Mac не открывает.",
+      },
+      {
+        id: "safe",
+        ask: "Агент может что-нибудь сломать?",
+        answer:
+          "Правки, тесты и коммиты идут сами. Перед тем, что нельзя отменить или что уходит с Mac, он спросит: push, публикация, удаление за пределами проекта. Режим выбираешь ты. Это защита от ошибок, а не стена: команды идут с твоими правами.",
+      },
+      {
+        id: "skills",
+        ask: "Скиллы придётся держать для каждой программы отдельно?",
+        answer:
+          "Нет, они лежат в одном списке. Научил одну голову, умеют все три. Хранится каждая версия, и любую можно вернуть.",
+      },
+    ],
+  },
   apart: "Проект не связан с Anthropic, OpenAI и Google. Ни один змей не пострадал.",
 
   /** For those who listen: the window is a picture for them, only the prepared questions can be used. */
@@ -151,12 +210,71 @@ const en: Words = {
   },
 
   full: "Source code on GitHub",
-  notes: [
-    "For a Mac with Apple silicon and macOS 14 or newer. Claude Code, Codex and Antigravity are installed separately, and one head is enough.",
-    "macOS is wary of dragons. At the first start it will say that it does not know the developer. Open System Settings, Privacy & Security, and press Open Anyway.",
-    "For the phone a free Tailscale account is set up once on the Mac.",
-    "Teach one head and all three know it: the skills lie in one list, and every version is kept.",
-  ],
+  asked: {
+    title: "Ask the dragon",
+    questions: [
+      {
+        id: "start",
+        ask: "What does it need to run?",
+        answer:
+          `A Mac with Apple silicon, macOS 14 or newer, and at least one of Claude Code, Codex and Antigravity. One head is enough. The agents work on your subscriptions. ${product.latin} itself is free and open source.`,
+      },
+      {
+        id: "macos",
+        ask: "macOS says it does not know the developer. What now?",
+        answer:
+          "macOS is wary of dragons: the build has no paid signature from Apple. Open System Settings, Privacy & Security, and press Open Anyway. You do this once.",
+      },
+      {
+        id: "terminal",
+        ask: "What happens to my conversations in the terminal?",
+        answer:
+          "Nothing, they stay with Claude Code, Codex and Antigravity. The same conversation opens here. If it is running in a terminal at that moment, a copy goes on here, so that two never write into one file.",
+      },
+      {
+        id: "back",
+        ask: "Can I start here and go on in the terminal?",
+        answer:
+          "Yes. The menu of a chat has “Continue in the terminal”: the command opens the conversation with everything that was said here. What you then say to Claude Code in the terminal comes into the chat as well. Codex and Antigravity remember it, but the chat does not show it yet.",
+      },
+      {
+        id: "delete",
+        ask: "If I delete the app, are my chats gone?",
+        answer:
+          `No. They are in \`~/Library/Application Support/${product.latin}\`, and a new installation finds them there. Be careful with cleaners: they delete that folder too, and with it the chats and the sign-ins of further subscriptions. The conversations of your main subscriptions are kept by the programs themselves and stay in any case.`,
+      },
+      {
+        id: "where",
+        ask: "Where does what I write go?",
+        answer:
+          "To the makers of the models, as from a terminal, and nowhere else. There is no server of ours and no telemetry, and speech becomes text right on your Mac.",
+      },
+      {
+        id: "keys",
+        ask: `Does ${product.latin} see my passwords and keys?`,
+        answer:
+          `It does not read or keep the sign-ins of your subscriptions, the programs do that themselves. When an agent reaches for a file with keys, ${product.latin} asks you first in its usual mode.`,
+      },
+      {
+        id: "phone",
+        ask: "How do I open it on my iPhone?",
+        answer:
+          "Turn on “Access from anywhere” on the Mac, which needs a free Tailscale account once. Then point the camera of the iPhone at the code and confirm with your face. There is no app and no VPN to install on the phone, and the Mac opens no ports.",
+      },
+      {
+        id: "safe",
+        ask: "Can an agent break something?",
+        answer:
+          "Edits, tests and commits go on by themselves. It asks before what cannot be undone or leaves your Mac: a push, a publish, a deletion outside of the project. You choose the mode. This helps against mistakes and is no wall: commands run with your rights.",
+      },
+      {
+        id: "skills",
+        ask: "Do I have to keep skills for every program?",
+        answer:
+          "No, they are in one list. Teach one head and all three know it. Every version is kept, and any of them can come back.",
+      },
+    ],
+  },
   apart: "Not affiliated with Anthropic, OpenAI or Google. No dragon was harmed.",
 
   ready: "Prepared questions that all three will answer",

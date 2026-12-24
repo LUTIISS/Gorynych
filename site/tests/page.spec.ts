@@ -230,7 +230,7 @@ test("the Tab key leads from the download over the prepared questions to the end
   await open(page);
   await expect(page.getByRole("button", { name: "Напиши тест" })).toBeVisible();
   const way: string[] = [];
-  for (let press = 0; press < 10; press += 1) {
+  for (let press = 0; press < 10 + text.asked.questions.length; press += 1) {
     await page.keyboard.press("Tab");
     way.push(
       await page.evaluate(() => {
@@ -250,6 +250,7 @@ test("the Tab key leads from the download over the prepared questions to the end
     "Что ещё сломается?",
     text.download,
     text.full,
+    ...text.asked.questions.map(({ ask }) => ask),
     texts.en.language,
   ]);
 });
@@ -374,6 +375,21 @@ test("whoever does not read the language of the page finds the way to the other 
     await expect(page.locator(".end").getByRole("link", { name: texts[here].language })).toHaveAttribute("lang", here);
     await page.close();
   }
+});
+
+test("a question is answered where it stands, and a link leads right into an answer", async ({ page }) => {
+  const { questions } = text.asked;
+  const answer = (id: string) => page.locator(`.end #${id}`);
+  await open(page);
+  await expect(answer("terminal")).toBeHidden();
+  await page.locator(".end summary", { hasText: questions.find(({ id }) => id === "terminal")!.ask }).press("Enter");
+  await expect(answer("terminal")).toBeVisible();
+  await expect(answer("back")).toBeHidden();
+  // The names of the answers are in links that are out in the world.
+  expect(questions.map(({ id }) => id)).toEqual(texts.en.asked.questions.map(({ id }) => id));
+  await page.goto("about:blank");
+  await page.goto("/#delete");
+  await expect(answer("delete")).toBeInViewport();
 });
 
 test("nobody is kept out: axe finds nothing in any scene, nor on the page without motion", async ({ page, browser }) => {
