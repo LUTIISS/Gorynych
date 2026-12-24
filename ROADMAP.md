@@ -4,19 +4,18 @@ In the order in which it is likely to come. What is done stands in the [releases
 
 ## Being built
 
-- [ ] Several messages in a line: change, move and take back what has not gone yet, or say it right into the running work
-- [ ] Copy, edit, send again and branch: what one knows from other chats, for three agents at once
+- [ ] Edit, send again and branch: what one knows from other chats, for three agents at once
 - [ ] An overview of each task, not only of the project
 - [ ] Files and working copies in the sidebar, and moving a chat to another project
-- [ ] The tasks of GitHub that are assigned to you, in the columns of your own board
-- [ ] All conversations of the terminal at once, and copies of everything that is worth keeping
+- [ ] The board of your team from GitHub, with its own columns
+- [ ] Copies of everything that is worth keeping, by itself
 - [ ] A page that says what runs, what it costs and where everything lies
 - [ ] After an update the agents go on by themselves
 
 ## Being drawn
 
-- [ ] Heads that show who thinks, who writes and who waits for you, and a small companion that can be sent away
-- [ ] Icons to choose from, and themes to play with
+- [ ] A first meeting that shows what this is in a minute
+- [ ] A chronicle of what you have done with it, that opens new themes and heroes
 - [ ] A mode for whoever wants to see the code
 - [ ] Conversations that run somewhere else, in the same list: the Gorynych of another account or another Mac, sessions in the cloud
 
