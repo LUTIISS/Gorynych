@@ -1,0 +1,126 @@
+// Works while no page is open: shows what the Mac has to tell, and keeps the page itself for the time when the Mac sleeps.
+// The browser runs this file as it lies here, nothing builds it. The other half is in src/news.
+
+/** The page and the files it is built of. Never an answer of the Mac: those are nobody else's business. */
+const PAGE = "fugue-page";
+/** Where a touched notice leads, until the page has read it. */
+const WISH = "fugue-wish";
+/** After so many milliseconds without an answer the kept page is better than nothing. */
+const PATIENCE = 4000;
+
+self.addEventListener("install", (event) => {
+  // The page that has brought us here was loaded past us, so it is fetched once more. News work without it, too.
+  const kept = fetch("/", { cache: "no-cache" }).then(keep);
+  event.waitUntil(kept.catch(() => {}).then(() => self.skipWaiting()));
+});
+
+self.addEventListener("activate", (event) => {
+  // The browser asks the Mac for a page at once, and does not wait until this file has been started for it.
+  const preload = self.registration.navigationPreload?.enable();
+  event.waitUntil(Promise.all([preload, self.clients.claim()]));
+});
+
+self.addEventListener("fetch", (event) => {
+  const { request } = event;
+  const { origin, pathname } = new URL(request.url);
+  if (request.method !== "GET" || origin !== self.location.origin || pathname.startsWith("/api/")) return;
+  if (request.mode === "navigate") {
+    const fresh = Promise.resolve(event.preloadResponse).then((answer) => answer ?? fetch(request));
+    // Copied before anybody reads it, and kept also when it comes too late for this time.
+    const copy = fresh.then((answer) => answer.clone());
+    event.waitUntil(copy.then(keep).catch(() => {}));
+    event.respondWith(page(fresh));
+  } else {
+    event.respondWith(file(request, pathname));
+  }
+});
+
+/** The Mac comes first, so that a new version is there at the next opening. */
+async function page(fresh) {
+  const late = new Promise((resolve) => setTimeout(resolve, PATIENCE));
+  const answer = await Promise.race([fresh.catch(() => undefined), late]);
+  if (answer?.ok) return answer;
+  return (await caches.match("/", { cacheName: PAGE })) ?? answer ?? fresh;
+}
+
+/** Everything the page needs before the page itself, so that what is kept is never half of a version. */
+async function keep(answer) {
+  if (!answer.ok) return;
+  const html = await answer.clone().text();
+  const cache = await caches.open(PAGE);
+  const files = [...html.matchAll(/"(\/[^"]+\.\w+)"/g)].map(([, name]) => name);
+  const have = await Promise.all(files.map((name) => cache.match(name)));
+  await cache.addAll(files.filter((_, place) => !have[place]));
+  await cache.put("/", answer);
+  for (const { url } of await cache.keys()) {
+    const { pathname } = new URL(url);
+    if (/^\/assets\/.+\.(js|css)$/.test(pathname) && !files.includes(pathname)) await cache.delete(url);
+  }
+}
+
+async function file(request, pathname) {
+  const kept = await caches.match(request, { cacheName: PAGE });
+  // The name of a built file changes with what is in it.
+  if (kept && pathname.startsWith("/assets/")) return kept;
+  try {
+    const answer = await fetch(request);
+    if (answer.status === 200) await (await caches.open(PAGE)).put(request, answer.clone());
+    return answer;
+  } catch (error) {
+    if (kept) return kept;
+    throw error;
+  }
+}
+
+self.addEventListener("push", (event) => {
+  // A declarative push is shown by iOS itself, and a touch on it leads to the right place without us.
+  if (event.notification) return;
+  const news = read(event.data);
+  event.waitUntil(Promise.all([show(news), count(news.count)]));
+});
+
+function read(data) {
+  try {
+    return data.json();
+  } catch {
+    return {};
+  }
+}
+
+/** Whatever has come, something is shown: iOS takes the permission away from a page that is woken up and says nothing. */
+function show({ title = "Fugue", body = "Есть новое", chat, tag }) {
+  return self.registration.showNotification(title, {
+    body,
+    tag,
+    // The next one about the same is news again. Without a name it is an error to ask for that.
+    renotify: Boolean(tag),
+    icon: "/icons/icon-192.png",
+    lang: "ru",
+    data: { chat },
+  });
+}
+
+/** The number on the icon: how many chats have something for the person. */
+async function count(chats) {
+  if (chats) await self.navigator.setAppBadge?.(chats).catch(() => {});
+}
+
+self.addEventListener("notificationclick", (event) => {
+  const { chat } = event.notification.data ?? {};
+  event.notification.close();
+  event.waitUntil(open(chat ? `/chat/${encodeURIComponent(chat)}` : "/"));
+});
+
+async function open(path) {
+  // Written down before anything else. iOS may bring the app to the front without a word to the page, or begin it at its
+  // first page (WebKit bugs 263687 and 268797), so the page looks here whenever it comes to the front.
+  const wish = new Response(JSON.stringify({ path, at: Date.now() }));
+  await (await caches.open(WISH)).put("/wish", wish);
+  const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  // Not a window with a single chat: nothing leads from there to another one.
+  const whole = pages.filter(({ url }) => !new URL(url).pathname.startsWith("/w/"));
+  const page = whole.find(({ visibilityState }) => visibilityState === "visible") ?? whole[0];
+  if (!page) return self.clients.openWindow(path);
+  page.postMessage("wish");
+  await page.focus();
+}

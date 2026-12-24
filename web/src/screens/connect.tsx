@@ -1,13 +1,17 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { hello, pair } from "@/api/calls";
-import { Problem, problemText } from "@/api/request";
+import { isRefusal, problemText } from "@/api/request";
+import type { Needs } from "@/api/types";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { guessDeviceName } from "@/lib/device";
+import { knowsKeys } from "@/face/keys";
+import { guessDeviceName, kindOf } from "@/lib/device";
 import { codeOfLink } from "@/lib/link";
 import { Calm } from "@/screens/calm";
-import { connectSession } from "@/state/session";
+import { allSteps } from "@/screens/new-key";
+import { arrive } from "@/state/session";
 import { text } from "@/text";
 
 type Stage = "looking" | "form" | "already" | "bad";
@@ -17,6 +21,8 @@ export function ConnectScreen() {
   const [, navigate] = useLocation();
   const [code, setCode] = useState(() => codeOfLink(window.location.hash));
   const [stage, setStage] = useState<Stage>("looking");
+  /** Not null from outside. There the link is only the first step. */
+  const [needs, setNeeds] = useState<Needs | null>(null);
   const [name, setName] = useState(() => guessDeviceName(navigator));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -34,13 +40,17 @@ export function ConnectScreen() {
 
   useEffect(() => {
     hello().then(
-      ({ connected }) => setStage(connected ? "already" : "form"),
+      ({ connected, needs }) => {
+        setNeeds(needs);
+        // Only the face is missing, and it is asked for where the chats are.
+        setStage(connected || needs === "show_face" ? "already" : "form");
+      },
       () => setStage("form"),
     );
   }, []);
 
-  const enter = useCallback(() => {
-    connectSession();
+  const enter = useCallback(async () => {
+    await arrive();
     // Takes the place of the link in the history, so the code is not left behind.
     navigate("/", { replace: true });
   }, [navigate]);
@@ -52,9 +62,9 @@ export function ConnectScreen() {
     setProblem(undefined);
     try {
       await pair(code, name.trim());
-      enter();
+      await enter();
     } catch (error) {
-      if (error instanceof Problem && error.code !== "no_connection") {
+      if (isRefusal(error)) {
         window.history.replaceState(null, "", "/connect");
         setStage("bad");
       }
@@ -67,9 +77,15 @@ export function ConnectScreen() {
   if (stage === "already") {
     return (
       <Calm title={text.connect.already} lead={text.connect.alreadyText}>
-        <Button variant="primary" className="self-start" onClick={enter}>
-          {text.chat.toChats}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" onClick={() => void enter()}>
+            {text.chat.toChats}
+          </Button>
+          {/* The key may be lost, and then the link is the only way */}
+          {needs === "show_face" && code ? (
+            <Button onClick={() => setStage("form")}>{text.connect.anew}</Button>
+          ) : null}
+        </div>
       </Calm>
     );
   }
@@ -83,8 +99,21 @@ export function ConnectScreen() {
     );
   }
   if (!code) return <Calm title={text.connect.noCode} lead={text.connect.noCodeText} />;
+  // Said before the link is spent: a browser inside another app could not take the next step.
+  if (needs !== null && !knowsKeys()) {
+    const title = text.connect.otherBrowser[kindOf(navigator) === "other" ? "other" : "apple"];
+    return (
+      <Calm title={title} lead={text.connect.otherBrowserText}>
+        <CopyButton value={window.location.href} label={text.connect.copyLink} worded className="self-start" />
+      </Calm>
+    );
+  }
   return (
-    <Calm title={text.connect.title} lead={text.connect.text}>
+    <Calm
+      step={needs === null ? undefined : text.connect.step(1, allSteps())}
+      title={text.connect.title}
+      lead={text.connect.text}
+    >
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field
           label={text.connect.name}

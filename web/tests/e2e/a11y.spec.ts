@@ -1,7 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
+import { hindrances } from "./checks.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, test } from "./setup.ts";
 import { togetherPlaces } from "./together-places.ts";
@@ -240,16 +240,8 @@ for (const colorScheme of ["dark", "light"] as const) {
     // Every screen there is, one after another, and the machines of GitHub are several times slower than any Mac.
     test.setTimeout(process.env.CI ? 900_000 : 180_000);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    const check = async (name: string, part = "html") => {
-      // Dialogs fade in, and half-faded text has no contrast.
-      await page.waitForTimeout(200);
-      const { violations } = await new AxeBuilder({ page }).include(part).analyze();
-      const serious = violations.filter(({ impact }) => impact === "serious" || impact === "critical");
-      const found = serious.flatMap(({ id, nodes }) =>
-        nodes.map(({ target, failureSummary }) => `${id}: ${target.join(" ")} ${failureSummary?.split("\n").at(-1)?.trim()}`),
-      );
-      expect.soft(found, name).toEqual([]);
-    };
+    const check = async (name: string, part?: string) =>
+      expect.soft(await hindrances(page, part), name).toEqual([]);
 
     for (const place of places) {
       await test.step(place.name, async () => {

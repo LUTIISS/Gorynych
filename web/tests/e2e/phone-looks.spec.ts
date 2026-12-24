@@ -1,0 +1,27 @@
+import { hindrances, pastTheEdge, tooSmall } from "./checks.ts";
+import { test } from "./face-steps.ts";
+import { phoneScenes } from "./phone-scenes.ts";
+import { expect } from "./setup.ts";
+
+for (const scene of phoneScenes) {
+  test(`${scene.name} can be read and reached by everyone, on any screen and in both themes`, async ({
+    page,
+    context,
+    core,
+    phone,
+    isMobile,
+  }) => {
+    test.skip(!isMobile && scene.onlyTouch === true, "only on an iPhone or an iPad");
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+    await scene.go({ page, context, core, phone });
+    expect.soft(await hindrances(page), "dark").toEqual([]);
+    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+    expect.soft(await hindrances(page), "light").toEqual([]);
+    if (isMobile) expect.soft(await tooSmall(page), "for a finger").toEqual([]);
+    for (const width of isMobile ? [320, 360, 390, 834] : [768, 1280]) {
+      await page.setViewportSize({ width, height: 780 });
+      await page.waitForTimeout(50);
+      expect.soft(await pastTheEdge(page), `${width} px`).toEqual({ past: [], sideways: [] });
+    }
+  });
+}

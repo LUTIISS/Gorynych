@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createDeviceLink, type DeviceLink, readDevices } from "@/api/calls";
+import { createDeviceLink, type DeviceLink, openOutside, readDevices } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Device } from "@/api/types";
+import type { Device, Outside } from "@/api/types";
 import { CopyButton } from "@/components/copy-button";
 import { QrCode } from "@/components/qr";
 import { Failure } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useNow } from "@/lib/hooks";
-import { isOnlyForThisMac } from "@/lib/link";
+import { onThisMac } from "@/lib/link";
 import { countdown } from "@/lib/time";
+import { useOutside } from "@/outside/use-outside";
 import { useData } from "@/state/data";
+import { askOutside } from "@/state/outside";
 import { text } from "@/text";
 
 interface DeviceLinkDialogProps {
@@ -21,40 +23,36 @@ interface DeviceLinkDialogProps {
 export function DeviceLinkDialog({ open, onClose }: DeviceLinkDialogProps) {
   return (
     <Dialog open={open} onClose={onClose} title={text.devices.linkTitle}>
-      <Link onClose={onClose} />
+      <Choice onClose={onClose} />
     </Dialog>
   );
 }
 
-function Link({ onClose }: { onClose(): void }) {
-  const [link, setLink] = useState<DeviceLink & { since: number }>();
-  const [problem, setProblem] = useState<string>();
-  const now = useNow(1000);
+/** A link and the moment it has come, by the clock of this page. */
+type Made = DeviceLink & { since: number };
+
+/** "phone" leads to the address outside, "here" to this very Mac. */
+type Kind = "phone" | "here";
+
+function Choice({ onClose }: { onClose(): void }) {
+  const words = text.devices;
+  const way = useOutside();
   const joined = useNewDevice();
-  const begun = useRef(false);
+  // Each link opens the door once, so there must not be a spare one: going back and forth shows the same two.
+  const [links, setLinks] = useState<Partial<Record<Kind, Made>>>({});
+  const [wished, setWished] = useState<Kind>("phone");
+  const atHome = onThisMac();
+  if (!way && atHome) return <Loading />;
 
-  const create = useCallback(async () => {
-    setProblem(undefined);
-    try {
-      setLink({ ...(await createDeviceLink()), since: Date.now() });
-    } catch (error) {
-      setProblem(problemText(error));
-    }
-  }, []);
-
-  // Each link opens the door once, so there must not be a spare one.
-  useEffect(() => {
-    if (begun.current) return;
-    begun.current = true;
-    void create();
-  }, [create]);
-
+  const canOpen = way !== undefined && way.step !== "missing";
+  const kind = atHome && !canOpen ? "here" : wished;
   if (joined) {
+    const isDone = kind === "here";
     return (
       <div role="status" className="flex flex-col items-start gap-4">
         <div>
-          <p className="font-medium">{text.devices.joined(joined.name)}</p>
-          <p className="mt-1 text-soft-foreground">{text.devices.joinedText}</p>
+          <p className="font-medium">{isDone ? words.joined(joined.name) : words.joining(joined.name)}</p>
+          <p className="mt-1 text-soft-foreground">{isDone ? words.joinedText : words.joiningText}</p>
         </div>
         <Button variant="primary" onClick={onClose}>
           {text.common.ready}
@@ -62,44 +60,117 @@ function Link({ onClose }: { onClose(): void }) {
       </div>
     );
   }
-  if (problem !== undefined) {
-    return <Failure title={text.devices.linkFailed} problem={problem} onRetry={() => void create()} />;
-  }
+  return (
+    <div className="flex flex-col gap-4">
+      {kind === "phone" && atHome && way?.step !== "open" ? (
+        <FirstOutside way={way} onClose={onClose} />
+      ) : (
+        <Link key={kind} kind={kind} link={links[kind]} onMade={(made) => setLinks({ ...links, [kind]: made })} />
+      )}
+      {atHome && canOpen ? (
+        <Button variant="ghost" className="-mb-2 self-center" onClick={() => setWished(kind === "phone" ? "here" : "phone")}>
+          {kind === "phone" ? words.here : words.phone}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
 
-  if (!link) {
-    return <div role="status" aria-label={text.common.loading} className="skeleton mx-auto aspect-square w-full max-w-popup" />;
+const Loading = () => (
+  <div role="status" aria-label={text.common.loading} className="skeleton mx-auto aspect-square w-full max-w-popup" />
+);
+
+/** A phone cannot come in yet. A code that leads nowhere would only cost its owner time. */
+function FirstOutside({ way, onClose }: { way: Outside | undefined; onClose(): void }) {
+  const words = text.devices;
+  const [problem, setProblem] = useState<string>();
+  const isOff = way?.step === "off";
+  const go = async () => {
+    try {
+      if (isOff) await askOutside(() => openOutside(true));
+      // What is left to do stands on the page underneath.
+      onClose();
+    } catch (error) {
+      setProblem(problemText(error));
+    }
+  };
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <div>
+        <p className="font-medium">{isOff ? words.firstTitle : words.notYetTitle}</p>
+        <p className="mt-1 text-soft-foreground">{isOff ? words.firstText : words.notYetText}</p>
+      </div>
+      <Button variant="primary" onClick={() => void go()}>
+        {isOff ? words.firstAction : words.notYetAction}
+      </Button>
+      {problem === undefined ? null : (
+        <p role="alert" className="text-small text-danger">
+          {text.outside.failed(problem)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMade(link: Made): void }) {
+  const words = text.devices;
+  const [problem, setProblem] = useState<string>();
+  const now = useNow(1000);
+  const begun = useRef(link !== undefined);
+  const made = useRef(onMade);
+  useEffect(() => {
+    made.current = onMade;
+  });
+
+  const create = useCallback(async () => {
+    setProblem(undefined);
+    try {
+      made.current({ ...(await createDeviceLink(kind === "here")), since: Date.now() });
+    } catch (error) {
+      setProblem(problemText(error));
+    }
+  }, [kind]);
+
+  useEffect(() => {
+    if (begun.current) return;
+    begun.current = true;
+    void create();
+  }, [create]);
+
+  if (problem !== undefined) {
+    return <Failure title={words.linkFailed} problem={problem} onRetry={() => void create()} />;
   }
+  if (!link) return <Loading />;
 
   // The clock on this page ticks once a second, so right after the answer it is still a little behind.
   const left = Date.parse(link.expiresAt) - Math.max(now, link.since);
-  // Other devices cannot reach such an address, so a code for their camera would only lead them astray.
-  const onlyHere = isOnlyForThisMac(link.url);
   if (left <= 0) {
     return (
       <div className="flex flex-col items-start gap-4">
         <p role="alert" className="font-medium">
-          {text.devices.expired}
+          {words.expired}
         </p>
         <Button variant="primary" onClick={() => void create()}>
-          {text.devices.newLink}
+          {words.newLink}
         </Button>
       </div>
     );
   }
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-soft-foreground">{onlyHere ? text.devices.onlyHere : text.devices.linkText}</p>
-      {onlyHere ? null : (
+    <>
+      <p className="text-soft-foreground">{kind === "here" ? words.hereText : words.linkText}</p>
+      {/* Other devices cannot reach the address of this Mac, so a code for their camera would only lead them astray */}
+      {kind === "here" ? null : (
         <div className="mx-auto aspect-square w-full max-w-popup">
           <QrCode value={link.url} />
         </div>
       )}
       <div className="flex items-center gap-1 rounded-lg border bg-sunken py-0.5 ps-3.5 pe-0.5">
         <code className="min-w-0 flex-1 truncate font-mono text-small select-all">{link.url}</code>
-        <CopyButton value={link.url} label={text.devices.copyLink} />
+        <CopyButton value={link.url} label={words.copyLink} />
       </div>
-      <p className="text-small text-muted-foreground tabular-nums">{text.devices.validFor(countdown(left))}</p>
-    </div>
+      <p className="text-small text-muted-foreground tabular-nums">{words.validFor(countdown(left))}</p>
+    </>
   );
 }
 

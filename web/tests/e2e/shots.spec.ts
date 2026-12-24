@@ -1,6 +1,8 @@
 import { type Page, type TestInfo, test as base } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
 import { bigDiff, busy, manyProjects, world } from "../mock/world.ts";
+import { pretendPhone } from "./face-steps.ts";
+import { phoneScenes } from "./phone-scenes.ts";
 import { expect, PORT, test } from "./setup.ts";
 import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
 import { togetherScenes } from "./shots-together.ts";
@@ -274,13 +276,21 @@ const scenes: Scene[] = [
   {
     name: "device-link-here",
     path: "/devices",
-    act: async (page, core) => {
-      core.address = "http://localhost:8800";
+    act: async (page) => {
       await page.getByRole("button", { name: "Подключить устройство" }).click();
-      await expect(page.getByText("Пока подключить можно только")).toBeVisible();
+      await page.getByRole("button", { name: "Подключить браузер на этом Mac" }).click();
+      await expect(page.getByText("Открой эту ссылку в нужном браузере")).toBeVisible();
     },
   },
   { name: "settings", path: "/chat/safari?open=settings" },
+  ...phoneScenes.map(
+    ({ name, onlyTouch, go }): Scene => ({
+      name,
+      path: "/",
+      only: onlyTouch ? "phone" : undefined,
+      act: async (page, core) => go({ page, context: page.context(), core, phone: await pretendPhone(page.context()) }),
+    }),
+  ),
 ];
 
 const sizes = {

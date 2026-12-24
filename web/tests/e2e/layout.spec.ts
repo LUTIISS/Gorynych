@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
+import { pastTheEdge, tooSmall } from "./checks.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { togetherPlaces } from "./together-places.ts";
@@ -117,24 +118,7 @@ for (const width of [320, 390, 834, 1280]) {
     for (const place of places) {
       await test.step(place.name, async () => {
         await open(page, core, place);
-        const wide = await page.evaluate(() => {
-          const scrolls = (one: Element) => /auto|scroll/.test(getComputedStyle(one).overflowX);
-          const past: string[] = [];
-          for (const one of document.querySelectorAll<HTMLElement>("body *")) {
-            const { left, right, width } = one.getBoundingClientRect();
-            // One pixel wide are the words that are only for listening.
-            if (width <= 1 || (left >= -0.5 && right <= innerWidth + 0.5)) continue;
-            // Tables, code and the row of members scroll inside themselves, and a long name ends with an ellipsis.
-            let around = one.parentElement;
-            while (around && !scrolls(around) && getComputedStyle(around).textOverflow !== "ellipsis") around = around.parentElement;
-            if (around && around.getBoundingClientRect().right <= innerWidth + 0.5) continue;
-            past.push(`${one.tagName} ${one.className.toString().slice(0, 60)} ${Math.round(left)}..${Math.round(right)}`);
-          }
-          const pages = [document.documentElement, ...document.querySelectorAll(".scroller")];
-          const sideways = pages.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.className);
-          return { past: past.slice(0, 5), sideways };
-        });
-        expect(wide, place.name).toEqual({ past: [], sideways: [] });
+        expect(await pastTheEdge(page), place.name).toEqual({ past: [], sideways: [] });
       });
     }
   });
@@ -146,23 +130,7 @@ test("everything that can be pressed on a phone is at least 44 px", async ({ pag
   for (const place of places) {
     await test.step(place.name, async () => {
       await open(page, core, place);
-      const small = await page.evaluate(() => {
-        const found: string[] = [];
-        const scope = document.querySelector("[role=dialog]") ?? document.body;
-        for (const one of scope.querySelectorAll<HTMLElement>("a, button, input, textarea, [role=combobox], [role=tab]")) {
-          // Links inside a text are as tall as the text. A checkbox is pressed together with its whole row.
-          if (one.closest(".prose")) continue;
-          const target = one.closest("label") ?? one;
-          const { width, height } = target.getBoundingClientRect();
-          if (width === 0 || height === 0) continue;
-          if (width < 43.5 || height < 43.5) {
-            const words = one.getAttribute("aria-label") ?? one.innerText;
-            found.push(`${words.slice(0, 40)}: ${Math.round(width)} x ${Math.round(height)}`);
-          }
-        }
-        return found;
-      });
-      expect(small, place.name).toEqual([]);
+      expect(await tooSmall(page), place.name).toEqual([]);
     });
   }
 });

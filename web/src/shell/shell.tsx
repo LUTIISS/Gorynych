@@ -25,7 +25,7 @@ export function Shell({ children }: { children: ReactNode }) {
   // The chat alone: no sidebar, no tabs, no way to other places.
   if (path.startsWith("/w/")) {
     return (
-      <div className="fixed inset-x-0 top-app-top isolate flex h-app flex-col">
+      <div className="fixed inset-x-0 top-app-top isolate flex h-app flex-col ps-safe-left pe-safe-right">
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
       </div>
     );
@@ -39,7 +39,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {roomy && !folded ? <Sidebar onCollapse={toggleSidebar} /> : <FoldedSidebar onExpand={roomy ? toggleSidebar : undefined} />}
         </div>
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col pe-safe-right">
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
         {wide || inside ? null : <TabBar />}
       </div>

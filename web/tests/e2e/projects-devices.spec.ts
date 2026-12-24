@@ -54,24 +54,11 @@ test("a link for a new device is shown as a code, counts down, and tells when it
   await page.waitForTimeout(300);
   core.devices.push(device("watch", "iPad в сумке"));
   core.push({ type: "devices" });
-  await expect(dialog.getByText("Подключено: iPad в сумке")).toBeVisible();
+  // From outside the link is only the beginning.
+  await expect(dialog.getByText("Подключается: iPad в сумке")).toBeVisible();
+  await expect(dialog).toContainText("Закончи на нём: осталось подтвердить, что это ты.");
   await dialog.getByRole("button", { name: "Готово" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "iPad в сумке" })).toBeVisible();
-});
-
-test("while other devices cannot reach the Mac, the link is only for a browser on it, without a code for a camera", async ({
-  page,
-  core,
-}) => {
-  core.address = core.url;
-  await page.goto(`${core.url}/devices?open=device-link`);
-  const dialog = page.getByRole("dialog", { name: "Подключить устройство" });
-  await expect(dialog).toContainText("Пока подключить можно только браузер на этом Mac");
-  await expect(dialog.getByText(`${core.url}/connect#`)).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Скопировать ссылку" })).toBeVisible();
-  await expect(dialog.getByText(/^Действует ещё 4:\d\d$/)).toBeVisible();
-  await expect(dialog.getByRole("img")).toHaveCount(0);
-  await expect(dialog).not.toContainText("камеру");
 });
 
 test("an old link is replaced by a new one", async ({ page, core }) => {
@@ -108,6 +95,7 @@ test("a device is disconnected after a question, and this one goes to the calm s
   await expect(page.getByRole("listitem").filter({ hasText: "Mac" })).toContainText("Это устройство");
   await expect(page.getByRole("listitem").filter({ hasText: "iPad на кухне" })).toContainText("На связи вчера");
   await page.getByRole("button", { name: "Отключить iPad на кухне" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("и в Safari, и на экране «Домой»");
   await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
   await expect(page.getByText("iPad на кухне")).toHaveCount(0);
 

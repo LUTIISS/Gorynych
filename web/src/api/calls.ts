@@ -7,12 +7,19 @@ import type {
   ChatEvent,
   Check,
   Device,
+  Face,
+  FaceQuestion,
   FolderList,
   Found,
+  Hello,
+  KeyQuestion,
   Login,
   Member,
   Mode,
+  NewKey,
   NewMember,
+  NewsHere,
+  Outside,
   Project,
   Provider,
   Repeat,
@@ -25,9 +32,32 @@ import type {
 /** Ids may contain a slash, as in "claude/own". */
 const id = encodeURIComponent;
 
-export const hello = (timeout?: number) => request<{ connected: boolean }>("GET", "/api/hello", { timeout });
+export const hello = (timeout?: number) => request<Hello>("GET", "/api/hello", { timeout });
 
 export const pair = (code: string, name: string) => request("POST", "/api/pair", { body: { code, name } });
+
+/** Right after the link. The key has to be made within ten minutes. */
+export const askForKey = () => request<KeyQuestion>("POST", "/api/face/new");
+
+export const handKey = (key: NewKey) => request("POST", "/api/face/new/done", { body: key });
+
+export const askForFace = () => request<FaceQuestion>("POST", "/api/face");
+
+/** Brings a new cookie. The old one is dead from that moment on, and so are the streams that were opened with it. */
+export const handFace = (face: Face) => request("POST", "/api/face/done", { body: face });
+
+export const readOutside = () => request<Outside>("GET", "/api/outside");
+
+export const openOutside = (on: boolean) => request<Outside>("POST", "/api/outside", { body: { on } });
+
+/** Gives the address back. The next one will be another. */
+export const forgetOutside = () => request<Outside>("DELETE", "/api/outside");
+
+export const readNewsHere = () => request<NewsHere>("GET", "/api/push");
+
+export const sendNewsHere = (to: PushSubscriptionJSON) => request("POST", "/api/push", { body: to });
+
+export const stopNewsHere = () => request("DELETE", "/api/push");
 
 export const readEvents = (chatId: string, limit: number, before?: number) =>
   request<{ events: ChatEvent[]; more: boolean }>(
@@ -165,6 +195,8 @@ export interface DeviceLink {
   url: string;
   expiresAt: string;
 }
-export const createDeviceLink = () => request<DeviceLink>("POST", "/api/devices/link");
+/** `here`: for a browser on this very Mac, though there is an address for others. */
+export const createDeviceLink = (here = false) =>
+  request<DeviceLink>("POST", here ? "/api/devices/link?here=true" : "/api/devices/link");
 
 export const removeDevice = (deviceId: string) => request("DELETE", `/api/devices/${id(deviceId)}`);

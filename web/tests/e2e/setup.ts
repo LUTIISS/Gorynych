@@ -50,8 +50,11 @@ export const test = base.extend<Fixtures>({
         if (message.type() !== "error" && message.type() !== "warning") return;
         const words = message.text();
         // Tests break the connection and refuse requests on purpose, and every browser tells about it in its own way.
-        const isNetwork = /failed to load resource|ERR_|network connection was lost|could not connect|due to access control|EventSource/i;
-        if (!isNetwork.test(words)) complaints.push(words);
+        const isNetwork =
+          /failed to load resource|ERR_|network connection was lost|could not connect|due to access control|EventSource|respondWith received an error: TypeError: Load failed|Cannot load http/i;
+        // The Mac reads one kind of keys, and Chrome would like to hear of two.
+        const isAdvice = /pubKeyCredParams is missing/;
+        if (!isNetwork.test(words) && !isAdvice.test(words)) complaints.push(words);
       });
       await use(complaints);
       expect(complaints, "nothing unexpected in the console").toEqual([]);

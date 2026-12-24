@@ -16,7 +16,7 @@ const veil = cn(
 /** On a phone it comes from below, where the thumb is. On a larger screen it stands in the middle. */
 const panel = cn(
   "flex max-h-full w-full min-w-0 flex-col border-t bg-card text-body shadow-soft outline-none",
-  "rounded-t-2xl pb-safe-bottom keyboard:pb-0 md:rounded-2xl md:border md:pb-0",
+  "rounded-t-2xl md:rounded-2xl md:border",
   "data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out",
 );
 
@@ -78,13 +78,13 @@ function DialogContent({ title, description, children, footer, roomy }: Omit<Dia
           </Button>
         </Radix.Close>
       </div>
-      <div className="scroller min-h-0 flex-1 px-5 pt-1 pb-5">
+      <div className={cn("scroller min-h-0 flex-1 px-5 pt-1", footer ? "pb-5" : "sheet-end")}>
         {description ? (
           <Radix.Description className="mb-4 text-soft-foreground">{description}</Radix.Description>
         ) : null}
         {children}
       </div>
-      {footer ? <div className="border-t px-5 py-3">{footer}</div> : null}
+      {footer ? <div className="border-t px-5 pt-3 above-home-bar">{footer}</div> : null}
     </Radix.Content>
   );
 }

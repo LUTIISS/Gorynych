@@ -1,18 +1,18 @@
-import type { Push } from "@/api/types";
+import type { Hello, Needs, Push } from "@/api/types";
 
 /** Everything the connection needs from outside, so that tests can stand in for the browser and the Mac. */
 export interface Wires {
   /** Opens the stream and returns the way to close it. */
   open(url: string, on: { message(data: string): void; error(): void }): () => void;
-  /** Whether the Mac knows this device. Rejects when the Mac does not answer. */
-  hello(): Promise<boolean>;
+  /** Whether the Mac lets this device in, and what it wants first. Rejects when the Mac does not answer. */
+  hello(): Promise<Hello>;
   apply(push: Push): { gap: boolean };
   /** The last stored event the page has, or null before the first snapshot. */
   cursor(): number | null;
   /** The connection has been missing long enough for a person to notice, or is back. */
   onLost(lost: boolean): void;
-  /** The Mac does not know this device, or has disconnected it. */
-  onStranger(): void;
+  /** The Mac does not let this device in. `null`: it does not know it, or has disconnected it. */
+  onShut(needs: Needs | null): void;
 }
 
 export interface Connection {
@@ -30,13 +30,22 @@ const PATIENCE = 1500;
 const SILENCE = 20_000;
 /** A stream that lived this long was a good one, and the next break starts from the shortest pause. */
 const STEADY = 5000;
+/**
+ * A face brings a new cookie to all pages of a browser at once, and for a moment the old one is dead already while the
+ * new one is still on its way. So a page that was let in before asks once more, before it takes itself for a stranger.
+ */
+export const DOUBT = 700;
 
 type Timer = ReturnType<typeof setTimeout> | undefined;
+
+/** A device that only has to show a face is known. Anybody else is shut out for good. */
+export const isStranger = ({ connected, needs }: Hello) => !connected && (needs === null || needs === "link_or_face");
 
 export function createConnection(wires: Wires): Connection {
   // Answers that belong to an earlier attempt are recognised by its number and dropped.
   let attempt = 0;
   let failures = 0;
+  let doubted = false;
   let close = () => {};
   let retry: Timer;
   let patience: Timer;
@@ -75,19 +84,24 @@ export function createConnection(wires: Wires): Connection {
   async function greet() {
     const mine = begin();
     missing();
-    let known: boolean;
+    let said: Hello;
     try {
-      known = await wires.hello();
+      said = await wires.hello();
     } catch {
       if (mine === attempt) again();
       return;
     }
     if (mine !== attempt) return;
-    if (known) {
+    if (said.connected) {
+      doubted = false;
       listen();
+    } else if (isStranger(said) && wires.cursor() !== null && !doubted) {
+      doubted = true;
+      retry = setTimeout(greet, DOUBT);
     } else {
+      doubted = false;
       stop();
-      wires.onStranger();
+      wires.onShut(said.needs);
     }
   }
 
@@ -119,9 +133,9 @@ export function createConnection(wires: Wires): Connection {
     clearTimeout(silence);
     silence = setTimeout(async () => {
       const mine = attempt;
-      const known = await wires.hello().catch(() => false);
+      const said = await wires.hello().catch(() => undefined);
       if (mine !== attempt) return;
-      if (known) heard();
+      if (said?.connected) heard();
       else again();
     }, SILENCE);
   }

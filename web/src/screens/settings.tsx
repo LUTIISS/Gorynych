@@ -6,8 +6,10 @@ import { BubblesSettings } from "@/bubbles/bubbles-settings";
 import { RepeatsSettings } from "@/clock/repeats-settings";
 import { ModeWords } from "@/components/mode-button";
 import { cn } from "@/lib/cn";
+import { onThisMac } from "@/lib/link";
 import { allModes } from "@/lib/modes";
 import { inApp } from "@/lib/windows";
+import { NewsHere } from "@/news/news-here";
 import { AppSettings, useApp } from "@/settings/app-settings";
 import { KeySettings } from "@/settings/key-settings";
 import { LookSettings } from "@/settings/look-settings";
@@ -139,14 +141,18 @@ type NoticeKind = (typeof noticeKinds)[number];
 function Notices({ shown, known }: { shown: boolean | undefined; known: boolean }) {
   const kind = useSetting("notices", oneOf(noticeKinds, "all"));
   const words = text.setup;
+  const atHome = onThisMac();
+  const hint = !atHome ? text.news.everywhere : inApp() ? undefined : words.noticesOnMac;
   return (
     <>
+      {/* The app on the Mac has notices of its own */}
+      {atHome ? null : <NewsHere />}
       {known && shown === false && kind !== "none" ? (
         <p className="rounded-lg bg-warning-tint px-3 py-2 text-small text-warning">{words.noticesOff}</p>
       ) : null}
       <Choice<NoticeKind>
         label={words.noticesAbout}
-        hint={inApp() ? (known && shown === undefined ? words.noticesUnasked : undefined) : words.noticesOnMac}
+        hint={known && shown === undefined ? words.noticesUnasked : hint}
         value={kind}
         options={noticeKinds}
         nameOf={(one) => words.noticeKinds[one]}

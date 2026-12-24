@@ -542,6 +542,16 @@
   }
 }
 
+/* The end of a sheet: some air, and the home bar of a phone, which the keyboard covers. What scrolls goes on under it. */
+@utility sheet-end {
+  padding-bottom: 1.25rem;
+  @media (width < 48rem) {
+    :root:not([data-keyboard="open"]) & {
+      padding-bottom: calc(1.25rem + var(--safe-bottom));
+    }
+  }
+}
+
 /* The icon of a square button ends where the text above and below it ends */
 @utility flush-end {
   margin-inline-end: calc((1rem - var(--control)) / 2);

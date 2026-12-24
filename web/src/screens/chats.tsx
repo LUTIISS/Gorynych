@@ -22,6 +22,7 @@ import { cn } from "@/lib/cn";
 import { useMedia, useNow, WIDE } from "@/lib/hooks";
 import { accountLabel } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
+import { NewsOffer } from "@/news/news-offer";
 import { ChatList } from "@/shell/chat-list";
 import { ChatRow, TrashRow } from "@/shell/chat-row";
 import { Screen } from "@/shell/screen";
@@ -82,6 +83,7 @@ export function ChatsScreen() {
         )
       }
     >
+      {ready ? <NewsOffer /> : null}
       {!ready ? (
         <SkeletonRows count={7} />
       ) : chats.length === 0 ? (

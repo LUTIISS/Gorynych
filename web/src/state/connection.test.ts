@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Push } from "@/api/types";
+import type { Hello, Push } from "@/api/types";
 import { createConnection, type Wires } from "./connection";
 
 interface Line {
@@ -8,6 +8,8 @@ interface Line {
   send(push: Push): void;
   fail(): void;
 }
+
+const letIn: Hello = { connected: true, needs: null };
 
 const snapshot = (lastSeq: number): Push => ({
   type: "snapshot",
@@ -27,7 +29,7 @@ const snapshot = (lastSeq: number): Push => ({
 
 function setUp(options: { cursor?: number | null; gap?: () => boolean } = {}) {
   const lines: Line[] = [];
-  const mac = { cursor: options.cursor ?? null, hello: async () => true };
+  const mac = { cursor: options.cursor ?? null, hello: async () => letIn };
   const wires = {
     open: (url, on) => {
       const line: Line = {
@@ -45,7 +47,7 @@ function setUp(options: { cursor?: number | null; gap?: () => boolean } = {}) {
     apply: vi.fn(() => ({ gap: options.gap?.() ?? false })),
     cursor: () => mac.cursor,
     onLost: vi.fn(),
-    onStranger: vi.fn(),
+    onShut: vi.fn(),
   } satisfies Wires;
   return { connection: createConnection(wires), wires, lines, mac, last: () => lines.at(-1)! };
 }
@@ -63,14 +65,17 @@ describe("connecting", () => {
     expect(last().url).toBe("/api/stream");
   });
 
-  it("does not open the stream on a device the Mac does not know", async () => {
-    const { connection, lines, mac, wires } = setUp();
-    mac.hello = async () => false;
-    connection.start();
-    await pass(60_000);
-    expect(wires.onStranger).toHaveBeenCalledTimes(1);
-    expect(wires.onLost).not.toHaveBeenCalledWith(true);
-    expect(lines).toHaveLength(0);
+  it("does not open the stream while the Mac wants something first, and says what", async () => {
+    for (const needs of [null, "link_or_face", "make_key", "show_face"] as const) {
+      const { connection, lines, mac, wires } = setUp();
+      mac.hello = async () => ({ connected: false, needs });
+      connection.start();
+      await pass(60_000);
+      expect(wires.onShut.mock.calls).toEqual([[needs]]);
+      expect(wires.hello).toHaveBeenCalledTimes(1);
+      expect(wires.onLost).not.toHaveBeenCalledWith(true);
+      expect(lines).toHaveLength(0);
+    }
   });
 
   it("keeps trying while the Mac does not answer, with growing pauses", async () => {
@@ -81,7 +86,7 @@ describe("connecting", () => {
     expect(wires.hello.mock.calls.length).toBeGreaterThanOrEqual(5);
     expect(wires.hello.mock.calls.length).toBeLessThanOrEqual(7);
     expect(lines).toHaveLength(0);
-    mac.hello = async () => true;
+    mac.hello = async () => letIn;
     await pass(8000);
     expect(lines).toHaveLength(1);
   });
@@ -115,7 +120,7 @@ describe("a broken stream", () => {
     expect(wires.onLost).not.toHaveBeenCalledWith(true);
     await pass(200);
     expect(wires.onLost).toHaveBeenLastCalledWith(true);
-    mac.hello = async () => true;
+    mac.hello = async () => letIn;
     await pass(8000);
     last().send(snapshot(9));
     expect(wires.onLost).toHaveBeenLastCalledWith(false);
@@ -126,11 +131,41 @@ describe("a broken stream", () => {
     connection.start();
     await pass(0);
     last().send(snapshot(7));
-    mac.hello = async () => false;
+    mac.cursor = 7;
+    mac.hello = async () => ({ connected: false, needs: null });
     last().fail();
     await pass(60_000);
-    expect(wires.onStranger).toHaveBeenCalledTimes(1);
+    expect(wires.onShut.mock.calls).toEqual([[null]]);
     expect(lines).toHaveLength(1);
+  });
+
+  it("does not take the page for a stranger while the cookie of the browser is just being changed", async () => {
+    const { connection, lines, last, mac, wires } = setUp();
+    connection.start();
+    await pass(0);
+    last().send(snapshot(7));
+    mac.cursor = 7;
+    // Another page has shown a face: its new cookie is not here yet, and the old one is dead.
+    mac.hello = async () => ({ connected: false, needs: "link_or_face" });
+    last().fail();
+    await pass(300);
+    mac.hello = async () => letIn;
+    await pass(1000);
+    expect(wires.onShut).not.toHaveBeenCalled();
+    expect(lines).toHaveLength(2);
+    expect(last().url).toBe("/api/stream?after=7");
+  });
+
+  it("asks for the face at once when that is all that is missing", async () => {
+    const { connection, last, mac, wires } = setUp();
+    connection.start();
+    await pass(0);
+    last().send(snapshot(7));
+    mac.cursor = 7;
+    mac.hello = async () => ({ connected: false, needs: "show_face" });
+    last().fail();
+    await pass(0);
+    expect(wires.onShut.mock.calls).toEqual([["show_face"]]);
   });
 
   it("hears nothing more from the line it has left", async () => {

@@ -5,13 +5,18 @@ import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Overlays } from "@/dialogs/overlays";
+import { Confirming } from "@/face/confirming";
+import { Lock, Splash } from "@/face/lock";
 import { ROOMY, useMedia } from "@/lib/hooks";
+import { onThisMac } from "@/lib/link";
 import { AccountsScreen } from "@/screens/accounts";
 import { ChatScreen } from "@/screens/chat";
 import { ChatsScreen } from "@/screens/chats";
 import { ConnectScreen } from "@/screens/connect";
 import { DevicesScreen } from "@/screens/devices";
+import { HomeScreenStep } from "@/screens/home-screen";
 import { NewChatScreen } from "@/screens/new-chat";
+import { NewKeyScreen } from "@/screens/new-key";
 import { ProjectsScreen } from "@/screens/projects";
 import { SettingsScreen } from "@/screens/settings";
 import { StrangerScreen } from "@/screens/stranger";
@@ -19,7 +24,9 @@ import { Notices } from "@/shell/notices";
 import { Screen } from "@/shell/screen";
 import { Shell } from "@/shell/shell";
 import { useData } from "@/state/data";
-import { connectSession, tryNow, useSession } from "@/state/session";
+import { beginSession, tryNow, useSession } from "@/state/session";
+import { useStore } from "@/state/store";
+import { welcome } from "@/state/welcome";
 import { text } from "@/text";
 
 export function App() {
@@ -32,9 +39,13 @@ function Connected({ path }: { path: string }) {
   const phase = useSession((session) => session.phase);
   const unreachable = useSession((session) => session.lost);
   const ready = useData((data) => data.ready);
-  useEffect(connectSession, []);
+  const isNew = useStore(welcome, (value) => value);
+  useEffect(beginSession, []);
 
-  if (phase === "stranger") return <StrangerScreen />;
+  if (phase === "stranger" || phase === "link_or_face") return <StrangerScreen />;
+  if (phase === "make_key") return <NewKeyScreen />;
+  if (phase === "unknown" && !unreachable) return <Splash />;
+  if (phase === "connected" && isNew) return <HomeScreenStep />;
   return (
     <TooltipProvider>
       <Shell>
@@ -42,6 +53,8 @@ function Connected({ path }: { path: string }) {
       </Shell>
       <Overlays />
       <Notices />
+      <Confirming />
+      <Lock />
     </TooltipProvider>
   );
 }
@@ -81,10 +94,16 @@ function Home() {
 
 /** There was no answer from the very beginning, so there is nothing to keep on the screen. */
 function Unreachable() {
+  const words = text.connection;
+  const [title, why] = onThisMac()
+    ? [words.neverTitle, words.neverText]
+    : navigator.onLine
+      ? [words.asleepTitle, words.asleepText]
+      : [words.noNetworkTitle, words.noNetworkText];
   return (
     <Screen title={text.app.name}>
-      <Message title={text.connection.neverTitle} action={<Button onClick={tryNow}>{text.connection.tryNow}</Button>}>
-        {text.connection.neverText}
+      <Message title={title} action={<Button onClick={() => void tryNow()}>{words.tryNow}</Button>}>
+        {why}
       </Message>
     </Screen>
   );

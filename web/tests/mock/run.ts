@@ -33,3 +33,5 @@ async function answer(member: Actor, text: string) {
 await core.start(port);
 core.codes.add(code);
 console.log(`${core.url}/connect#${code}`);
+// The code is good for one of them.
+console.log(`${core.phoneUrl}/connect#${code}   as a phone sees it from outside`);

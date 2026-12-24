@@ -1,9 +1,10 @@
 import { ExternalLink } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { cancelLogin, sendLoginCode, startLogin } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Login } from "@/api/types";
 import { CopyButton } from "@/components/copy-button";
+import { Step } from "@/components/step";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -182,23 +183,6 @@ function PageLink({ url }: { url: string }) {
       </div>
       <p className="text-small text-muted-foreground">{text.signIn.anyDevice}</p>
     </div>
-  );
-}
-
-function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span
-        aria-hidden="true"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-raised text-small font-medium text-soft-foreground tabular-nums"
-      >
-        {number}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <p className="font-medium">{title}</p>
-        {children}
-      </div>
-    </li>
   );
 }
 

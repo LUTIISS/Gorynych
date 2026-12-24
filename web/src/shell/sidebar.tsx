@@ -219,7 +219,8 @@ export function Rail({ onExpand }: { onExpand(): void }) {
       aria-label={text.nav.sidebar}
       className="flex h-full w-rail flex-col items-center bg-sidebar pt-safe-top pb-safe-bottom"
     >
-      <nav aria-label={text.nav.label} className="flex flex-1 flex-col items-center gap-1 py-3">
+      {/* A phone on its side is lower than the strip is long */}
+      <nav aria-label={text.nav.label} className="scroller no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 py-3 *:shrink-0">
         <Link href="/" aria-label={text.nav.home} className="mb-1 rounded-full">
           <Logo />
         </Link>

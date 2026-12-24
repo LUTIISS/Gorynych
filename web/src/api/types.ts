@@ -165,6 +165,57 @@ export interface Device {
   current: boolean;
 }
 
+// The way from outside. See "From outside" and "Notices" in docs/api.md.
+
+/** What stands between this page and the Mac. */
+export type Needs = "make_key" | "show_face" | "link_or_face";
+
+export interface Hello {
+  connected: boolean;
+  /** Always null on the Mac itself, also for a device that it does not know. */
+  needs: Needs | null;
+}
+
+/** To be signed with a key that this device has. Bytes are base64url without padding, here and below. */
+export interface FaceQuestion {
+  challenge: string;
+  /** The name that the key belongs to. */
+  host: string;
+}
+
+/** To be answered with a key that is made for it. */
+export interface KeyQuestion extends FaceQuestion {
+  user: string;
+}
+
+export interface NewKey {
+  client: string;
+  attestation: string;
+}
+
+export interface Face {
+  id: string;
+  client: string;
+  data: string;
+  signature: string;
+  /** What this device will be called if the Mac does not know it yet. */
+  name: string;
+}
+
+export type Outside =
+  | { step: "missing" | "off" | "starting" }
+  | { step: "sign_in" | "approve" | "allow"; url: string }
+  | { step: "opening" | "open"; address: string }
+  /** In the words of a program, English. */
+  | { step: "broken"; problem: string };
+
+/** Whether news come to this device while its page is closed. */
+export interface NewsHere {
+  /** What `applicationServerKey` has to be. */
+  key: string;
+  on: boolean;
+}
+
 export type LoginStep = "starting" | "open_link" | "show_code" | "done" | "failed";
 
 export interface Login {
@@ -226,6 +277,7 @@ export type Push =
   /** All of them, after a change. */
   | { type: "settings"; settings: Settings }
   | { type: "voice"; voice: Voice }
+  | { type: "outside"; outside: Outside }
   /** One has come or gone: `GET /api/devices` has the new list. */
   | { type: "devices" }
   | { type: "update"; update: Update };

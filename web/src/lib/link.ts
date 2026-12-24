@@ -1,7 +1,10 @@
-/** An address that every machine takes for itself: on a phone it leads to the phone, not to the Mac. */
-export function isOnlyForThisMac(link: string): boolean {
-  const { hostname } = new URL(link);
-  return hostname.endsWith(".localhost") || ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
+/** The names under which the service lets its own Mac in, as in apps/server/src/guard.rs. From outside one comes by https. */
+const HOME = ["fugue.localhost", "localhost", "127.0.0.1", "[::1]"];
+
+/** The page is open on the Mac itself. There nobody is asked for a face, and the app shows the news. */
+export function onThisMac(): boolean {
+  const { protocol, hostname } = globalThis.location ?? {};
+  return protocol === "http:" && HOME.includes(hostname);
 }
 
 /** The code of a connection link, from the whole link or from its end. */

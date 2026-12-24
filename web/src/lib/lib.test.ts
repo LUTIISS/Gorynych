@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { guessDeviceName } from "./device";
+import { describe, expect, it, vi } from "vitest";
+import { guessDeviceName, kindOf } from "./device";
 import { type Hands, type KeyPress, sendsMessage } from "./keys";
-import { codeOfLink, isOnlyForThisMac } from "./link";
+import { codeOfLink, onThisMac } from "./link";
 import { shortName } from "./names";
 import { shortPath } from "./path";
 import { plural } from "./plural";
@@ -79,6 +79,31 @@ describe("the name of the device", () => {
   });
 });
 
+describe("the kind of the device", () => {
+  const kind = (userAgent: string, maxTouchPoints = 0) => kindOf({ userAgent, maxTouchPoints });
+
+  it("is told apart also where an iPad pretends to be a Mac", () => {
+    expect(kind("Mozilla/5.0 (iPhone; CPU iPhone OS 27_2 like Mac OS X)", 5)).toBe("iphone");
+    expect(kind("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 5)).toBe("ipad");
+    expect(kind("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("other");
+    expect(kind("Mozilla/5.0 (Linux; Android 16) Mobile", 5)).toBe("other");
+  });
+});
+
+describe("the page on the Mac itself", () => {
+  it("is known by the names that the service has there, and by no other", () => {
+    const at = (address: string) => {
+      vi.stubGlobal("location", new URL(address));
+      return onThisMac();
+    };
+    for (const name of ["fugue.localhost", "localhost", "127.0.0.1", "[::1]"]) expect(at(`http://${name}:8800/`), name).toBe(true);
+    for (const address of ["https://fugue.tail1a2b3c.ts.net/", "https://localhost:8443/", "http://192.168.1.20:8800/", "http://mac.local/"]) {
+      expect(at(address), address).toBe(false);
+    }
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("the short name of a member", () => {
   const personal = { provider: "claude", accountName: "Личный" } as const;
   const work = { provider: "claude", accountName: "Работа" } as const;
@@ -152,21 +177,6 @@ describe("a connection link", () => {
     expect(codeOfLink(" https://hq.example.com/connect#a1b2c3d4e5f6 \n")).toBe("a1b2c3d4e5f6");
     expect(codeOfLink("#a1b2c3d4e5f6")).toBe("a1b2c3d4e5f6");
     expect(codeOfLink("a1b2c3d4e5f6")).toBe("a1b2c3d4e5f6");
-  });
-
-  it("is good only on this Mac when it names no machine", () => {
-    const only = (address: string) => isOnlyForThisMac(`${address}/connect#a1b2c3d4e5f6`);
-    expect(["http://fugue.localhost:8800", "http://localhost:8800", "http://127.0.0.1:8800", "http://[::1]:8800"].map(only)).toEqual([
-      true,
-      true,
-      true,
-      true,
-    ]);
-    expect(["https://hq.example.com", "http://192.168.1.20:8800", "http://mac.local:8800"].map(only)).toEqual([
-      false,
-      false,
-      false,
-    ]);
   });
 
   it("is told from other words", () => {

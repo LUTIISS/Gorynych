@@ -8,8 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
 import { useNow } from "@/lib/hooks";
+import { onThisMac } from "@/lib/link";
 import { useOverlay } from "@/lib/overlay";
 import { ago, day } from "@/lib/time";
+import { OutsideBlock } from "@/outside/outside-block";
+import { useOutside } from "@/outside/use-outside";
 import { Screen } from "@/shell/screen";
 import { useData } from "@/state/data";
 import { text } from "@/text";
@@ -17,6 +20,9 @@ import { text } from "@/text";
 export function DevicesScreen() {
   const overlay = useOverlay();
   const now = useNow();
+  const way = useOutside();
+  // On the Mac the next step to a phone stands in the block below, and a page has one main button.
+  const isMain = !onThisMac() || way?.step === "missing";
   const [devices, setDevices] = useState<Device[]>();
   const [problem, setProblem] = useState<string>();
 
@@ -38,11 +44,12 @@ export function DevicesScreen() {
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-soft-foreground">{text.devices.lead}</p>
-          <Button variant="primary" onClick={() => overlay.open("device-link")}>
+          <Button variant={isMain ? "primary" : "secondary"} onClick={() => overlay.open("device-link")}>
             <MonitorSmartphone />
             {text.devices.add}
           </Button>
         </div>
+        {way ? <OutsideBlock way={way} /> : null}
         {problem !== undefined ? (
           <Failure title={text.devices.loadFailed} problem={problem} onRetry={() => void load()} />
         ) : !devices ? (
@@ -68,6 +75,11 @@ function iconOf(name: string): LucideIcon {
   if (/iphone|телефон|android/i.test(name)) return Smartphone;
   if (/ipad|планшет/i.test(name)) return Tablet;
   return Laptop;
+}
+
+function leavingText({ current, name }: Device): string {
+  if (current) return text.devices.disconnectSelfText;
+  return /iphone|ipad/i.test(name) ? text.devices.disconnectPhoneText : text.devices.disconnectText;
 }
 
 function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGone(): void }) {
@@ -99,7 +111,7 @@ function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGon
         open={leaving}
         onClose={() => setLeaving(false)}
         title={text.devices.disconnectTitle(device.name)}
-        text={device.current ? text.devices.disconnectSelfText : text.devices.disconnectText}
+        text={leavingText(device)}
         action={text.devices.disconnect}
         onConfirm={async () => {
           await removeDevice(device.id);

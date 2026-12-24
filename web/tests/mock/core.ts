@@ -19,6 +19,7 @@ import type {
   Member,
   Mode,
   NewMember,
+  Outside,
   Project,
   Push,
   Question,
@@ -30,6 +31,8 @@ import type {
   Voice,
 } from "../../src/api/types.ts";
 import { findFolders, lookInto } from "./folders.ts";
+import { Guard, OUTSIDE, type Visit } from "./guard.ts";
+import { Refusal } from "./refusal.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { type Heard, listen } from "./voice.ts";
 
@@ -37,6 +40,8 @@ const DIST = join(import.meta.dirname, "../../dist");
 const COOKIE = "fugue";
 /** The name of the ask that wants a plan to be approved. */
 const PLAN = "План";
+/** Of a real pair of keys, whose secret half is known to nobody. A browser takes nothing else. */
+const NEWS_KEY = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
 
 /** The same as the real core sends, so that a page that breaks under it breaks here first. */
 const SAFETY = {
@@ -78,17 +83,6 @@ interface World {
   settings: Settings;
 }
 
-class Refusal extends Error {
-  readonly status: number;
-  readonly code: string;
-
-  constructor(problem: string, status = 422, code = "refused") {
-    super(problem);
-    this.status = status;
-    this.code = code;
-  }
-}
-
 /** Speaks the contract of docs/api.md and does nothing by itself: a test says what every member does. */
 export class MockCore {
   readonly requests: Recorded[] = [];
@@ -102,8 +96,13 @@ export class MockCore {
   /** Codes of links that have not been used yet. */
   codes = new Set<string>();
   linkLives = 5 * 60_000;
-  /** Where links lead. By default the address by which other devices would see this Mac. */
-  address = "https://hq.example.com";
+  /** The way for other devices. Links lead there when it is open. */
+  outside: Outside = { step: "open", address: "https://hq.example.com" };
+  /** Whom news are sent to, by device. */
+  readonly news = new Map<string, PushSubscriptionJSON>();
+  readonly guard = new Guard(() => this.devices);
+  /** How long the answer to a face is on its way. The cookie from before is dead from the moment the face has come. */
+  slowness = 60;
   /** The page is in a window of the app, which is set up like this. */
   app: AppSetup | undefined;
   update: Update | undefined;
@@ -126,7 +125,7 @@ export class MockCore {
   private readonly blocks = new Map<string, number>();
   private readonly modesBeforePlans = new Map<string, Mode>();
   private readonly done = new Map<string, unknown>();
-  private readonly streams = new Set<ServerResponse>();
+  private readonly streams = new Map<ServerResponse, Visit>();
   private readonly sockets = new Set<Socket>();
   private readonly holds: { request: string; over: Promise<void> }[] = [];
   private server: Server | undefined;
@@ -154,9 +153,27 @@ export class MockCore {
     return `http://localhost:${this.port}`;
   }
 
+  /** The same service as a phone sees it from outside. */
+  get phoneUrl(): string {
+    return `http://${OUTSIDE}:${this.port}`;
+  }
+
   /** The cookie of a connected device. */
   get cookie() {
     return { name: COOKIE, value: this.devices[0]!.id, url: this.url, httpOnly: true };
+  }
+
+  /** The cookie of the phone, for the address outside. It has shown its face a moment ago. */
+  phoneCookie(id = "iphone", passkey = "key-of-the-phone") {
+    Object.assign(this.guard.of(id), { passkey, proven: Date.now(), used: Date.now() });
+    return { name: COOKIE, value: id, url: this.phoneUrl, httpOnly: true };
+  }
+
+  /** Nobody has touched any device for so long. */
+  pass(minutes: number) {
+    for (const presence of this.guard.presence.values()) {
+      for (const moment of ["born", "proven", "used"] as const) presence[moment] -= minutes * 60_000;
+    }
   }
 
   async start(port: number) {
@@ -189,9 +206,12 @@ export class MockCore {
   }
 
   /** Only the live streams break, as when iOS puts the page to sleep. */
-  dropStreams() {
-    for (const stream of this.streams) stream.destroy();
-    this.streams.clear();
+  dropStreams(whose: (visit: Visit) => boolean = () => true) {
+    for (const [stream, visit] of this.streams) {
+      if (!whose(visit)) continue;
+      stream.destroy();
+      this.streams.delete(stream);
+    }
   }
 
   get listeners(): number {
@@ -220,7 +240,7 @@ export class MockCore {
 
   push(push: Push) {
     const event = push.type === "event" ? `id: ${push.event.seq}\n` : "";
-    for (const stream of this.streams) stream.write(`${event}data: ${JSON.stringify(push)}\n\n`);
+    for (const stream of this.streams.keys()) stream.write(`${event}data: ${JSON.stringify(push)}\n\n`);
   }
 
   get lastSeq(): number {
@@ -255,6 +275,12 @@ export class MockCore {
   setVoice(voice: Partial<Voice>) {
     this.state.voice = { ...this.state.voice, ...voice };
     this.push({ type: "voice", voice: this.state.voice });
+  }
+
+  setOutside(outside: Outside): Outside {
+    this.outside = outside;
+    this.push({ type: "outside", outside });
+    return outside;
   }
 
   /** The member of a chat, to speak and act for it. */
@@ -463,16 +489,16 @@ export class MockCore {
     if (changes && (request.headers["x-fugue"] !== "1" || request.headers["content-type"] !== kind)) {
       return json(response, { code: "foreign_page", problem: "Этот запрос пришёл не со страницы Fugue" }, 403);
     }
-    const token = tokenOf(request);
-    const known = this.devices.some(({ id }) => id === token);
-    if (path === "/api/hello") return json(response, { connected: known });
+    const visit = this.guard.visit(request);
+    if (path === "/api/hello") return json(response, this.guard.hello(visit));
     if (path === "/api/pair") return this.pair(body, response);
-    if (!known) return json(response, { code: "not_connected", problem: "Это устройство не подключено" }, 401);
-    if (path === "/api/stream") return this.stream(url, response);
 
     try {
+      if (path.startsWith("/api/face")) return await this.face(path, body, visit, response);
+      const device = this.guard.letIn(visit, method, path);
+      if (path === "/api/stream") return this.stream(url, visit, response);
       // As it is at this moment: by the time it is sent, things may have moved on.
-      const answer = structuredClone(this.answer(method, path, url, body, token!));
+      const answer = structuredClone(this.answer(method, path, url, body, device, visit.outside));
       if (failure?.how === "lose") return void request.socket.destroy();
       // A member may begin before this answer is read. Here it always does, so that the page has to cope with it.
       if (method === "POST" && path === "/api/chats") await pause(120);
@@ -483,7 +509,7 @@ export class MockCore {
     }
   }
 
-  private stream(url: URL, response: ServerResponse) {
+  private stream(url: URL, visit: Visit, response: ServerResponse) {
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", ...SAFETY });
     const write = (push: Push) => {
       const id = push.type === "event" ? `id: ${push.event.seq}\n` : "";
@@ -496,8 +522,27 @@ export class MockCore {
     if (after !== null) {
       for (const event of this.events) if (event.seq > Number(after)) write({ type: "event", event });
     }
-    this.streams.add(response);
+    this.streams.set(response, visit);
     response.on("close", () => this.streams.delete(response));
+  }
+
+  private async face(path: string, body: any, visit: Visit, response: ServerResponse) {
+    if (path === "/api/face") return json(response, this.guard.askForFace(visit));
+    if (path === "/api/face/new") return json(response, this.guard.askForKey(visit));
+    if (path === "/api/face/new/done") {
+      this.guard.keepKey(visit, body);
+      this.push({ type: "devices" });
+      await pause(this.slowness);
+      return json(response, {});
+    }
+    const { token, added } = this.guard.showFace(visit, body);
+    if (added) this.devices.push(device(added.id, added.name));
+    this.dropStreams((other) => other.token !== undefined && other.token === visit.token);
+    this.push({ type: "devices" });
+    // The end of a stream and this answer are on their way at the same time, and the answer may well come last.
+    await pause(this.slowness);
+    response.setHeader("set-cookie", `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict`);
+    json(response, {});
   }
 
   private pair({ code, name }: { code: string; name: string }, response: ServerResponse) {
@@ -521,7 +566,7 @@ export class MockCore {
     return this.done.get(key) as T;
   }
 
-  private answer(method: string, path: string, url: URL, body: any, token: string): unknown {
+  private answer(method: string, path: string, url: URL, body: any, device: string, fromOutside: boolean): unknown {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
@@ -753,14 +798,34 @@ export class MockCore {
         this.push({ type: "login_gone", id });
         return {};
       case "GET devices":
-        return this.devices.map((one) => ({ ...one, current: one.id === token }));
+        return this.devices.map((one) => ({ ...one, current: one.id === device }));
       case "POST devices/link": {
         const code = randomUUID().replaceAll("-", "");
         this.codes.add(code);
-        return { url: `${this.address}/connect#${code}`, expiresAt: new Date(Date.now() + this.linkLives).toISOString() };
+        const isHere = url.searchParams.get("here") === "true" || !("address" in this.outside);
+        const address = isHere ? this.url : (this.outside as { address: string }).address;
+        return { url: `${address}/connect#${code}`, expiresAt: new Date(Date.now() + this.linkLives).toISOString() };
       }
+      case "GET outside":
+        return this.outside;
+      case "POST outside":
+      case "DELETE outside":
+        if (fromOutside) throw new Refusal("Это можно только на самом Mac");
+        return this.setOutside({ step: method === "POST" && body.on ? "starting" : "off" });
+      case "GET push":
+        return { key: NEWS_KEY, on: this.news.has(device) };
+      case "POST push":
+        if (!new URL(body.endpoint).host.endsWith("push.apple.com")) throw new Refusal("Такой службы уведомлений я не знаю");
+        this.news.set(device, body);
+        return {};
+      case "DELETE push":
+        this.news.delete(device);
+        return {};
       case "DELETE devices/:id":
-        this.devices = this.devices.filter((one) => one.id !== id);
+        for (const gone of this.guard.goneWith(id)) {
+          this.devices = this.devices.filter((one) => one.id !== gone);
+          this.news.delete(gone);
+        }
         this.push({ type: "devices" });
         // The one that is cut off hears nothing more. The others come back at once.
         this.dropStreams();
@@ -795,7 +860,7 @@ export class MockCore {
 
   /** As `dressed` in apps/server/src/page.rs: the look is there from the first frame on, for those who are connected. */
   private dressed(page: string, request: IncomingMessage): string {
-    if (!this.devices.some(({ id }) => id === tokenOf(request))) return page;
+    if (this.guard.pass(this.guard.visit(request)) !== "yes") return page;
     const { settings } = this.state;
     const marks = ["palette", "theme"]
       .filter((name) => typeof settings[name] === "string" && /^[a-z]{1,20}$/.test(settings[name]))
@@ -817,7 +882,11 @@ export class MockCore {
     const name = kind ? normalize(path) : "index.html";
     try {
       const file = await readFile(join(this.dist, name));
-      response.writeHead(200, { "content-type": kinds[kind || ".html"] ?? "application/octet-stream", ...SAFETY });
+      response.writeHead(200, {
+        "content-type": kinds[kind || ".html"] ?? "application/octet-stream",
+        "cache-control": name.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache",
+        ...SAFETY,
+      });
       response.end(kind ? file : this.dressed(file.toString("utf8"), request));
     } catch {
       response.writeHead(404).end();
@@ -936,8 +1005,6 @@ export function device(id: string, name: string, more: Partial<Device> = {}): De
   const now = new Date().toISOString();
   return { id, name, createdAt: now, seenAt: now, current: false, ...more };
 }
-
-const tokenOf = (request: IncomingMessage) => /(?:^|;\s*)fugue=([^;]+)/.exec(request.headers.cookie ?? "")?.[1];
 
 async function read(request: IncomingMessage): Promise<Buffer> {
   const parts: Buffer[] = [];

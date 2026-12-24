@@ -1,0 +1,186 @@
+import type { Page } from "@playwright/test";
+import { letIn, test } from "./face-steps.ts";
+import { expect } from "./setup.ts";
+
+const ADDRESS = "https://fugue.tail1a2b3c.ts.net";
+
+const block = (page: Page) => page.getByRole("region", { name: /Доступ снаружи/ });
+const steps = (page: Page) => block(page).getByRole("list", { name: "Что осталось" }).getByRole("listitem");
+const link = (page: Page) => page.getByRole("dialog", { name: "Подключить устройство" });
+
+test("the way from outside is opened in three steps that are seen from the beginning, and the page goes on by itself", async ({
+  page,
+  core,
+}) => {
+  core.outside = { step: "off" };
+  await page.goto(`${core.url}/devices`);
+  await expect(block(page).getByRole("heading")).toContainText("Открывай Fugue на iPhone где угодно");
+  await expect(block(page).getByRole("listitem").filter({ visible: true })).toHaveText([
+    "На телефон ничего ставить не нужно.",
+    "Mac не открывает ни одного порта.",
+    "Кто не показал лицо, не увидит ничего.",
+  ]);
+  await block(page).getByText("Как это устроено").click();
+  await expect(block(page)).toContainText("Само имя адреса видно всем.");
+  await block(page).getByRole("button", { name: "Включить" }).click();
+  await expect(steps(page)).toHaveText([/Войди в Tailscale.*Готовлю страницу входа/, /Разрешение/, /Адрес/]);
+  expect(core.sent("POST /api/outside")[0]!.body).toEqual({ on: true });
+
+  core.setOutside({ step: "sign_in", url: "https://login.tailscale.com/a/1a2b" });
+  const signIn = block(page).getByRole("link", { name: "Открыть страницу входа" });
+  await expect(signIn).toHaveAttribute("href", "https://login.tailscale.com/a/1a2b");
+  // In a new page: this one goes on by itself when the person is back.
+  await expect(signIn).toHaveAttribute("target", "_blank");
+  await expect(steps(page).first()).toContainText("Один раз, дальше само");
+
+  core.setOutside({ step: "allow", url: "https://login.tailscale.com/f/funnel" });
+  await expect(steps(page)).toHaveText([/Вход в Tailscale.*Готово/, /Разреши этому Mac публичный адрес/, /Адрес/]);
+  await expect(block(page).getByRole("link")).toHaveAttribute("href", "https://login.tailscale.com/f/funnel");
+
+  core.setOutside({ step: "opening", address: ADDRESS });
+  await expect(steps(page).last()).toContainText("В первый раз это до 10 минут, страницу можно закрыть.");
+  await expect(block(page).getByRole("status")).toHaveText("Адрес готовится");
+
+  core.setOutside({ step: "open", address: ADDRESS });
+  await expect(steps(page)).toHaveCount(0);
+  await expect(block(page).getByText(ADDRESS)).toBeVisible();
+  await expect(block(page).getByRole("status")).toHaveText("Доступ снаружи: Открыт");
+  await block(page).getByRole("button", { name: "Подключить iPhone" }).click();
+  await expect(link(page).getByText(`${ADDRESS}/connect#`)).toBeVisible();
+  await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
+});
+
+test("news that overtake the answer to a press are not taken back by it", async ({ page, core }) => {
+  core.outside = { step: "off" };
+  await page.goto(`${core.url}/devices`);
+  const signIn = block(page).getByRole("link", { name: "Открыть страницу входа" });
+  await page.route("**/api/outside", async (route) => {
+    const answer = await route.fetch();
+    core.setOutside({ step: "sign_in", url: "https://login.tailscale.com/a/1a2b" });
+    await expect(signIn).toBeVisible();
+    await route.fulfill({ response: answer });
+  });
+  const answered = page.waitForResponse("**/api/outside");
+  await block(page).getByRole("button", { name: "Включить" }).click();
+  await (await answered).finished();
+  await page.waitForTimeout(100);
+  await expect(signIn).toBeVisible();
+});
+
+test("in the network of a company it says who has to let the Mac in", async ({ page, core }) => {
+  core.outside = { step: "approve", url: "https://login.tailscale.com/admin/machines" };
+  await page.goto(`${core.url}/devices`);
+  await expect(steps(page).nth(1)).toContainText("Новый компьютер в ней подтверждает администратор.");
+  await expect(block(page).getByRole("link")).toHaveAttribute("href", core.outside.url);
+});
+
+test("a break says why, small, and that it is tried again by itself", async ({ page, core }) => {
+  core.outside = { step: "open", address: ADDRESS };
+  await page.goto(`${core.url}/devices`);
+  await expect(block(page)).toContainText("Открыт");
+  core.setOutside({ step: "broken", problem: "the relay is gone" });
+  await expect(block(page).getByText("Доступ прервался, пробую снова сам.").first()).toBeVisible();
+  await expect(block(page)).toContainText("Причина: the relay is gone");
+  await expect(block(page).getByRole("button", { name: "Подключить iPhone" })).toHaveCount(0);
+  core.setOutside({ step: "open", address: ADDRESS });
+  await expect(block(page).getByText(ADDRESS)).toBeVisible();
+});
+
+test("what happened while the connection was missing is asked for", async ({ page, core }) => {
+  core.outside = { step: "opening", address: ADDRESS };
+  await page.goto(`${core.url}/devices`);
+  await expect(steps(page)).toHaveCount(3);
+  await core.stop();
+  await expect(page.getByText("Нет связи с Mac, переподключаюсь")).toBeVisible();
+  core.outside = { step: "open", address: ADDRESS };
+  await core.wakeUp();
+  await expect(block(page).getByText(ADDRESS)).toBeVisible();
+  await expect(steps(page)).toHaveCount(0);
+});
+
+test("the access is closed with a press, and the address is given up only after a question", async ({ page, core }) => {
+  core.outside = { step: "open", address: ADDRESS };
+  await page.goto(`${core.url}/devices`);
+  await block(page).getByRole("button", { name: "Закрыть доступ" }).click();
+  await expect(block(page).getByRole("button", { name: "Включить" })).toBeVisible();
+  expect(core.sent("POST /api/outside")[0]!.body).toEqual({ on: false });
+  await expect(page.getByText("Доступ закрыт. Адрес остался за этим Mac.")).toBeVisible();
+
+  core.setOutside({ step: "open", address: ADDRESS });
+  await block(page).getByRole("button", { name: "Ещё о доступе снаружи" }).click();
+  await page.getByRole("menuitem", { name: "Отказаться от адреса" }).click();
+  const question = page.getByRole("alertdialog", { name: "Отказаться от адреса?" });
+  await expect(question).toContainText("Каждый телефон придётся подключить заново");
+  expect(core.sent("DELETE /api/outside")).toHaveLength(0);
+  await question.getByRole("button", { name: "Отказаться" }).click();
+  await expect(question).toHaveCount(0);
+  expect(core.sent("DELETE /api/outside")).toHaveLength(1);
+  await expect(block(page).getByRole("button", { name: "Включить" })).toBeVisible();
+});
+
+test("a refusal is told next to the button, and the button can be pressed again", async ({ page, core }) => {
+  core.outside = { step: "off" };
+  core.failures.push({ request: "POST /api/outside", how: "refuse", problem: "Не запустилась программа, которая держит адрес" });
+  await page.goto(`${core.url}/devices`);
+  await block(page).getByRole("button", { name: "Включить" }).click();
+  await expect(block(page).getByRole("alert")).toHaveText("Не получилось. Не запустилась программа, которая держит адрес");
+  await block(page).getByRole("button", { name: "Включить" }).click();
+  await expect(steps(page)).toHaveCount(3);
+  await expect(block(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("a build that cannot do it does not speak of it, and a phone only sees how things are", async ({ page, context, core, phone }) => {
+  core.outside = { step: "missing" };
+  await page.goto(`${core.url}/devices`);
+  await expect(page.getByText("iPad на кухне")).toBeVisible();
+  await expect(block(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Подключить устройство" }).click();
+  // Without a way for a phone there is nothing to choose from.
+  await expect(link(page).getByText(`${core.url}/connect#`)).toBeVisible();
+  await expect(link(page).getByRole("button", { name: "Подключить телефон" })).toHaveCount(0);
+
+  core.outside = { step: "open", address: ADDRESS };
+  await letIn(context, core, phone);
+  await page.goto(`${core.phoneUrl}/devices`);
+  await expect(block(page)).toContainText(ADDRESS);
+  await expect(block(page)).toContainText("Открыть и закрыть доступ можно только на самом Mac.");
+  await expect(block(page).getByRole("button")).toHaveCount(0);
+});
+
+test("a phone needs the way from outside first, and the dialog with the link opens it", async ({ page, core }) => {
+  core.outside = { step: "off" };
+  await page.goto(`${core.url}/devices`);
+  await page.getByRole("button", { name: "Подключить устройство" }).click();
+  await expect(link(page)).toContainText("Телефону нужен доступ снаружи");
+  // A code would lead nowhere yet, and a link that nobody needs is a door that stands open.
+  await expect(link(page).getByRole("img")).toHaveCount(0);
+  expect(core.sent("POST /api/devices/link")).toHaveLength(0);
+  await link(page).getByRole("button", { name: "Включить доступ снаружи" }).click();
+  await expect(link(page)).toHaveCount(0);
+  await expect(steps(page)).toHaveCount(3);
+
+  core.setOutside({ step: "opening", address: ADDRESS });
+  await page.getByRole("button", { name: "Подключить устройство" }).click();
+  await expect(link(page)).toContainText("Доступ снаружи ещё готовится");
+  // Whoever waits here sees the code the moment it is good for something.
+  core.setOutside({ step: "open", address: ADDRESS });
+  await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
+});
+
+test("a browser on this Mac gets a link of its own, and going back and forth makes no spare ones", async ({ page, core }) => {
+  core.outside = { step: "open", address: ADDRESS };
+  await page.goto(`${core.url}/devices?open=device-link`);
+  await expect(link(page).getByText(`${ADDRESS}/connect#`)).toBeVisible();
+  await link(page).getByRole("button", { name: "Подключить браузер на этом Mac" }).click();
+  await expect(link(page).getByText(`${core.url}/connect#`)).toBeVisible();
+  await expect(link(page)).toContainText("Открой эту ссылку в нужном браузере на этом Mac");
+  await expect(link(page).getByRole("img")).toHaveCount(0);
+  await link(page).getByRole("button", { name: "Подключить телефон" }).click();
+  await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
+  await link(page).getByRole("button", { name: "Подключить браузер на этом Mac" }).click();
+  await expect(link(page).getByText(`${core.url}/connect#`)).toBeVisible();
+  expect(core.sent("POST /api/devices/link").map(({ path }) => path)).toEqual([
+    "/api/devices/link",
+    "/api/devices/link?here=true",
+  ]);
+});

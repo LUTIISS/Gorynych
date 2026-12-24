@@ -1,0 +1,242 @@
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const source = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+const HOME = "https://hq.example.com";
+const pathOf = (request: string | { url: string }) => new URL(typeof request === "string" ? request : request.url, HOME).pathname;
+
+interface Page {
+  url: string;
+  visibilityState: string;
+  postMessage: ReturnType<typeof vi.fn>;
+  focus: ReturnType<typeof vi.fn>;
+}
+
+/** The file as a browser would run it, with a browser that only pretends. Nothing is shown and nothing is fetched. */
+function start() {
+  const listeners = new Map<string, (event: unknown) => void>();
+  const stores = new Map<string, Map<string, Response>>();
+  /** What the Mac serves. Missing is a Mac that does not answer. */
+  const files = new Map<string, string>();
+  const fetch = vi.fn(async (request: string | { url: string }) => {
+    const text = files.get(pathOf(request));
+    if (text === undefined) throw new TypeError("Load failed");
+    return new Response(text);
+  });
+  const cacheOf = (name: string) => {
+    const store = stores.get(name) ?? new Map<string, Response>();
+    stores.set(name, store);
+    const cache = {
+      match: async (request: string | { url: string }) => store.get(pathOf(request))?.clone(),
+      put: async (request: string | { url: string }, answer: Response) => void store.set(pathOf(request), answer),
+      addAll: async (names: string[]) => {
+        const answers = await Promise.all(names.map((name) => fetch(name)));
+        names.forEach((name, place) => store.set(name, answers[place]!));
+      },
+      keys: async () => [...store.keys()].map((path) => ({ url: HOME + path })),
+      delete: async (request: string) => store.delete(pathOf(request)),
+    };
+    return cache;
+  };
+  const caches = {
+    open: async (name: string) => cacheOf(name),
+    match: (request: string | { url: string }, { cacheName }: { cacheName: string }) => cacheOf(cacheName).match(request),
+  };
+  const pages: Page[] = [];
+  const self = {
+    addEventListener: (kind: string, listener: (event: unknown) => void) => listeners.set(kind, listener),
+    location: { origin: HOME },
+    skipWaiting: vi.fn(),
+    clients: { claim: vi.fn(), matchAll: async () => pages, openWindow: vi.fn() },
+    registration: { showNotification: vi.fn(async (_title: string, _options: Record<string, unknown>) => {}) },
+    navigator: { setAppBadge: vi.fn(async (_count: number) => {}) },
+  };
+  new Function("self", "caches", "fetch", source)(self, caches, fetch);
+
+  /** Everything the browser would wait for before it ends the worker. */
+  const send = async (kind: string, event: object = {}) => {
+    const waits: Promise<unknown>[] = [];
+    let answer: Promise<Response> | undefined;
+    listeners.get(kind)!({
+      ...event,
+      waitUntil: (work: Promise<unknown>) => waits.push(work),
+      respondWith: (response: Promise<Response>) => {
+        answer = response;
+      },
+    });
+    const said = await answer;
+    await Promise.all(waits);
+    return said;
+  };
+  const get = (path: string, mode = "cors", method = "GET") => send("fetch", { request: { url: HOME + path, mode, method } });
+  const kept = () => [...(stores.get("fugue-page")?.keys() ?? [])].toSorted();
+  const push = (said: unknown) => send("push", { data: { json: () => JSON.parse(said as string) } });
+  const shown = () => self.registration.showNotification.mock.calls;
+  return { self, files, fetch, pages, stores, send, get, kept, push, shown };
+}
+
+const page = (url: string, visibilityState = "hidden"): Page => ({ url: HOME + url, visibilityState, postMessage: vi.fn(), focus: vi.fn() });
+
+const version = (n: number) => `<script src="/assets/index-${n}.js"></script><link href="/assets/index-${n}.css">`;
+function serve(files: Map<string, string>, n: number) {
+  files.clear();
+  files.set("/", version(n));
+  files.set("/chat/c1", version(n));
+  files.set(`/assets/index-${n}.js`, `code ${n}`);
+  files.set(`/assets/index-${n}.css`, `styles ${n}`);
+}
+
+describe("a push", () => {
+  const news = { title: "Порядок лимитов", body: "Codex просит разрешение\npnpm add sharp", chat: "c1", tag: "ask:7", count: 3 };
+
+  it("is shown with its words, and the number stands on the icon", async () => {
+    const { push, shown, self } = start();
+    await push(JSON.stringify(news));
+    expect(shown()).toEqual([
+      ["Порядок лимитов", expect.objectContaining({ body: news.body, tag: "ask:7", renotify: true, icon: "/icons/icon-192.png", data: { chat: "c1" } })],
+    ]);
+    expect(self.navigator.setAppBadge).toHaveBeenCalledWith(3);
+  });
+
+  it("is never swallowed, or iOS would take the permission away: also one that cannot be read is shown", async () => {
+    for (const said of ["", "{", "{}"]) {
+      const { push, shown } = start();
+      await push(said);
+      expect(shown()).toEqual([["Fugue", expect.objectContaining({ body: "Есть новое", renotify: false })]]);
+    }
+  });
+
+  it("is left to the system when the system has understood it by itself", async () => {
+    const { send, shown } = start();
+    await send("push", { notification: {}, data: { json: () => news } });
+    expect(shown()).toEqual([]);
+  });
+});
+
+describe("a touch on a notice", () => {
+  const touch = (one: ReturnType<typeof start>, chat?: string) => {
+    const notification = { data: { chat }, close: vi.fn() };
+    return one.send("notificationclick", { notification }).then(() => notification);
+  };
+  const wish = async ({ stores }: ReturnType<typeof start>) => (await stores.get("fugue-wish")!.get("/wish")!.clone().json()).path;
+
+  it("tells the open page where to go and brings it to the front, so that nothing typed there is lost", async () => {
+    const one = start();
+    const [window, behind, inFront] = [page("/w/c9", "visible"), page("/settings"), page("/chat/c2", "visible")];
+    one.pages.push(window, behind, inFront);
+    const notification = await touch(one, "c1");
+    expect(await wish(one)).toBe("/chat/c1");
+    expect(inFront.postMessage).toHaveBeenCalledWith("wish");
+    expect(inFront.focus).toHaveBeenCalled();
+    expect(window.postMessage).not.toHaveBeenCalled();
+    expect(behind.focus).not.toHaveBeenCalled();
+    expect(one.self.clients.openWindow).not.toHaveBeenCalled();
+    expect(notification.close).toHaveBeenCalled();
+  });
+
+  it("opens a new page when there is none, and writes the way down, because iOS may lose it", async () => {
+    const one = start();
+    await touch(one, "a/b");
+    expect(one.self.clients.openWindow).toHaveBeenCalledWith("/chat/a%2Fb");
+    expect(await wish(one)).toBe("/chat/a%2Fb");
+  });
+
+  it("leads to the first page when it does not say where", async () => {
+    const one = start();
+    await touch(one);
+    expect(one.self.clients.openWindow).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("the page itself", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const settle = async <T>(work: Promise<T>, ms = 0) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    return work;
+  };
+
+  it("is kept from the first visit on, with everything it is built of", async () => {
+    const { files, send, kept, self } = start();
+    serve(files, 1);
+    await settle(send("install"));
+    expect(kept()).toEqual(["/", "/assets/index-1.css", "/assets/index-1.js"]);
+    expect(self.skipWaiting).toHaveBeenCalled();
+  });
+
+  it("does not stand in the way of news when it could not be kept", async () => {
+    const { send, self } = start();
+    await settle(send("install"));
+    expect(self.skipWaiting).toHaveBeenCalled();
+  });
+
+  it("is a new one at the next opening, and nothing is left of the old one but the fonts", async () => {
+    const { files, send, get, kept } = start();
+    serve(files, 1);
+    files.set("/assets/geist-1.woff2", "font");
+    await settle(send("install"));
+    await settle(get("/assets/geist-1.woff2"));
+    serve(files, 2);
+    const answer = await settle(get("/chat/c1", "navigate"));
+    expect(await answer!.text()).toBe(version(2));
+    expect(kept()).toEqual(["/", "/assets/geist-1.woff2", "/assets/index-2.css", "/assets/index-2.js"]);
+  });
+
+  it("stays as it was when a file of the new version did not come: half a page is worse than an old one", async () => {
+    const { files, send, get, kept } = start();
+    serve(files, 1);
+    await settle(send("install"));
+    serve(files, 2);
+    files.delete("/assets/index-2.css");
+    await settle(get("/", "navigate"));
+    expect(kept()).toEqual(["/", "/assets/index-1.css", "/assets/index-1.js"]);
+  });
+
+  it("opens at any address while the Mac sleeps", async () => {
+    const { files, send, get } = start();
+    serve(files, 1);
+    await settle(send("install"));
+    files.clear();
+    expect(await (await settle(get("/chat/c1", "navigate")))!.text()).toBe(version(1));
+    expect(await (await settle(get("/assets/index-1.js")))!.text()).toBe("code 1");
+  });
+
+  it("does not wait longer than four seconds, and what comes later is there the next time", async () => {
+    const { files, send, get, fetch, stores } = start();
+    serve(files, 1);
+    await settle(send("install"));
+    serve(files, 2);
+    const slowly = (ms: number) => {
+      const real = fetch.getMockImplementation()!;
+      fetch.mockImplementationOnce(async (request) => {
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        return real(request);
+      });
+    };
+    slowly(3000);
+    expect(await (await settle(get("/", "navigate"), 3000))!.text()).toBe(version(2));
+    serve(files, 3);
+    slowly(9000);
+    expect(await (await settle(get("/", "navigate"), 9000))!.text()).toBe(version(2));
+    expect(await stores.get("fugue-page")!.get("/")!.clone().text()).toBe(version(3));
+  });
+
+  it("asks the Mac for nothing that has not changed", async () => {
+    const { files, send, get, fetch } = start();
+    serve(files, 1);
+    await settle(send("install"));
+    fetch.mockClear();
+    await settle(get("/assets/index-1.js"));
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is all that is kept: answers of the Mac and changes go past it", async () => {
+    const { get, fetch, kept } = start();
+    expect(await get("/api/state")).toBeUndefined();
+    expect(await get("/api/chats/c1/events?limit=100")).toBeUndefined();
+    expect(await get("/", "navigate", "POST")).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(kept()).toEqual([]);
+  });
+});

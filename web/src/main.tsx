@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@/app";
 import { watchOpeners } from "@/lib/opener";
 import { watchViewport } from "@/lib/viewport";
+import { watchNews } from "@/news/watch";
 import { watchLook } from "@/state/look";
 import { watchPage } from "@/state/session";
 import { watchShortcuts } from "@/state/shortcuts";
@@ -12,6 +13,7 @@ watchViewport();
 watchLook();
 watchOpeners();
 watchPage();
+watchNews();
 watchShortcuts();
 
 createRoot(document.getElementById("root")!).render(
