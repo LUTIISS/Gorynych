@@ -38,6 +38,8 @@ export class Desk {
       PATH: process.env.PATH ?? "",
       HOME: place("home"),
       GORYNYCH_PORT: String(port),
+      // New data follow the Mac, and nobody knows what this one speaks.
+      GORYNYCH_LANGUAGE: "ru",
       GORYNYCH_DATA: place("data"),
       GORYNYCH_PROGRAMS: place("programs"),
       STAND_IN_HOME: place("stand-in-home"),

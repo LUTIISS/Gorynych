@@ -21,7 +21,7 @@ this app is about.
 - **The limits of all subscriptions** in sight, and how they were used over time.
 - **Speaking instead of typing.** Whisper writes it down on your Mac.
 
-The interface speaks English and Russian, and follows the language of your Mac.
+The interface of 0.7 is Russian. The next version speaks English too, and follows the language of your Mac.
 
 ## Install
 
@@ -122,7 +122,7 @@ cd helpers/tunnel && go test ./...   # the way from outside
 ```
 
 `tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. All of it is
-run on the Mac before every version. GitHub runs it by hand (Actions, Tests, Run workflow), because its minutes are counted.
+run on the Mac before every version. GitHub runs it after every push.
 `bundle.sh` opens the page of the built app in a window that nobody sees, and stops when it does not work.
 
 Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
