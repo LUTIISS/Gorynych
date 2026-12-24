@@ -770,6 +770,8 @@ mod tests {
             unread: false,
             outcome: None,
             check: None,
+            line: Vec::new(),
+            held: None,
             stage: None,
             folder: None,
             place: None,
