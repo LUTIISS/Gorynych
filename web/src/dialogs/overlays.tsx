@@ -10,6 +10,7 @@ import { SignInDialog } from "@/dialogs/sign-in";
 import { PictureViewer } from "@/files/viewer";
 import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { OverviewDrawer } from "@/overview/panel";
+import { PaperPreview } from "@/papers/preview";
 import { PaperSheet } from "@/papers/sheet";
 import { SearchDialog } from "@/search/search-dialog";
 import { BringDialog } from "@/sessions/bring/bring-dialog";
@@ -68,6 +69,7 @@ export function Overlays() {
       <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
       <OverviewDrawer />
       <PaperSheet />
+      <PaperPreview />
       <CommandDialog />
       <ChatQuestions />
       <RepeatDialog />

@@ -12,6 +12,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use gorynych_core::inside::Inside;
 use gorynych_core::papers::{Paper, Sight, Whole, Words};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,10 +29,13 @@ type Answer<T> = Result<Json<T>, Refused>;
 
 pub fn routes() -> Router<Arc<Server>> {
     Router::new()
-        .route("/chats/{id}/papers", post(papers))
+        .route("/chats/{id}/papers", get(of_chat).post(papers))
         .route("/chats/{id}/papers/look", get(look))
         .route("/chats/{id}/papers/page", get(page))
         .route("/chats/{id}/papers/text", get(text))
+        .route("/chats/{id}/papers/table", get(table))
+        .route("/chats/{id}/papers/inside", get(inside))
+        .route("/chats/{id}/papers/locked", get(locked))
         .route("/chats/{id}/papers/file", get(file))
         .route("/chats/{id}/papers/open", post(open))
 }
@@ -39,6 +43,11 @@ pub fn routes() -> Router<Arc<Server>> {
 /// Nothing runs, nothing is loaded, nobody is asked. Also when somebody opens the address by itself.
 const LOCKED: HeaderValue =
     HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+/// The same for a page in HTML. It has pictures and styles in itself, and stands in a frame of ours and nowhere else. The browser
+/// does not even look up the addresses in it.
+const LOCKED_PAGE: HeaderValue = HeaderValue::from_static(
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; frame-ancestors 'self'; sandbox",
+);
 /// The address of a drawing has the version of the file in it. A phone that is lost should not keep it for long.
 const FOR_AN_HOUR: HeaderValue = HeaderValue::from_static("private, max-age=3600");
 
@@ -64,6 +73,42 @@ async fn look(State(server): Shared, Path(chat): Path<String>, Query(which): Que
 
 async fn text(State(server): Shared, Path(chat): Path<String>, Query(which): Query<Which>) -> Answer<Words> {
     Ok(Json(server.core.paper_text(&chat, &which.path).await?))
+}
+
+/// What was made, changed or given in this chat.
+async fn of_chat(State(server): Shared, Path(chat): Path<String>) -> Answer<Value> {
+    Ok(Json(json!({ "papers": server.core.papers_of_chat(&chat).await? })))
+}
+
+async fn inside(State(server): Shared, Path(chat): Path<String>, Query(which): Query<Which>) -> Answer<Inside> {
+    Ok(Json(server.core.inside_paper(&chat, &which.path).await?))
+}
+
+#[derive(Deserialize)]
+struct Sheet {
+    path: String,
+    #[serde(default)]
+    sheet: usize,
+}
+
+async fn table(State(server): Shared, Path(chat): Path<String>, Query(which): Query<Sheet>) -> Answer<Value> {
+    Ok(Json(server.core.paper_table(&chat, &which.path, which.sheet).await?))
+}
+
+/// Only for a locked frame (docs/api.md).
+async fn locked(
+    State(server): Shared,
+    Path(chat): Path<String>,
+    Query(which): Query<Which>,
+) -> Result<Response, Refused> {
+    let page = server.core.locked_page(&chat, &which.path).await?;
+    let headers = [
+        (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
+        (header::CONTENT_SECURITY_POLICY, LOCKED_PAGE),
+        (header::X_DNS_PREFETCH_CONTROL, HeaderValue::from_static("off")),
+        (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
+    ];
+    Ok((headers, page).into_response())
 }
 
 #[derive(Deserialize)]
@@ -106,7 +151,7 @@ struct How {
     save: bool,
 }
 
-/// The file as it is. Only a picture is shown, everything else is handed over to be saved.
+/// The file as it is. Only pictures, sounds and films are shown, everything else is handed over to be saved.
 async fn file(
     State(server): Shared,
     Path(chat): Path<String>,

@@ -1,5 +1,5 @@
-import { Copy, Download, FolderSearch, Share, SquareArrowOutUpRight, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { AppWindow, Copy, Download, FolderSearch, Share, SquareArrowOutUpRight, X } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { openPaperOnMac } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Sight } from "@/api/types";
@@ -8,20 +8,25 @@ import { type MenuGroups, MoreButton } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { copyWithWord } from "@/lib/copy";
-import { useNow } from "@/lib/hooks";
+import { TOUCH, useNow } from "@/lib/hooks";
 import { sizeText } from "@/lib/size";
 import { ago } from "@/lib/time";
-import { inApp } from "@/lib/windows";
+import { inApp, isPaperAlone, openPaperWindow } from "@/lib/windows";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
-import { choose, type Desk, keepPlace, type OpenPaper, type Place, putAway } from "./desk";
+import { Contents } from "./contents";
+import { choose, type Desk, keepPlace, type OpenPaper, paperAt, type Place, putAway } from "./desk";
+import { type About, RemarkContext } from "./foot";
 import { KindIcon } from "./kinds";
 import { MiddleName } from "./middle-name";
 import { Pages } from "./pages";
 import { PaperPicture } from "./picture";
+import { Playing } from "./playing";
 import { canShare, savePaper, useShare } from "./share";
-import { Coming, NotShown } from "./states";
+import { Coming, NotShown, waitFor } from "./states";
+import { TableView } from "./table";
 import { type Seen, useSight } from "./use-sight";
+import { WebPage } from "./web-page";
 import { Written } from "./written";
 
 interface PaperViewProps {
@@ -29,16 +34,19 @@ interface PaperViewProps {
   desk: Desk;
   /** The heading: in a sheet it is also the name of the dialog. */
   title(name: ReactNode): ReactNode;
-  onClose(): void;
+  /** A window of its own has a way to be closed already. */
+  onClose?(): void;
+  /** Takes words about the file to the chat, and to whoever has made it. Without it there is nobody to say something to. */
+  onSay?(words: string, to?: string): void;
 }
 
 /** One file, with its name, what can be done with it, and the way to the others that are at hand. */
-export function PaperView({ chatId, desk, title, onClose }: PaperViewProps) {
+export function PaperView({ chatId, desk, ...around }: PaperViewProps) {
   const paper = desk.papers.find(({ path }) => path === desk.active) ?? desk.papers[0]!;
   return (
     <>
       {/* The key begins every file anew, and a place in one is no place in another */}
-      <OnePaper key={paper.path} chatId={chatId} paper={paper} title={title} onClose={onClose}>
+      <OnePaper key={paper.path} chatId={chatId} paper={paper} {...around}>
         {desk.papers.length > 1 ? <Tabs chatId={chatId} desk={desk} /> : null}
       </OnePaper>
     </>
@@ -50,10 +58,13 @@ interface OnePaperProps extends Omit<PaperViewProps, "desk"> {
   children: ReactNode;
 }
 
-function OnePaper({ chatId, paper, title, onClose, children }: OnePaperProps) {
+function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperProps) {
   const { path, name } = paper;
   const seen = useSight(chatId, path);
   const { sight } = seen;
+  const by = sight?.by ?? paper.by;
+  // The person goes on right behind it.
+  const say = useMemo(() => onSay && ((about: About) => onSay(`${text.papers.about(name, about)} `, by)), [onSay, name, by]);
   return (
     <>
       <header data-grip data-head className="shrink-0 border-b pt-(--paper-top,var(--safe-top)) ps-4 pe-1.5">
@@ -64,15 +75,19 @@ function OnePaper({ chatId, paper, title, onClose, children }: OnePaperProps) {
           </div>
           <SaveButton chatId={chatId} path={path} name={name} disabled={!sight} />
           <MoreButton label={text.papers.more(name)} groups={actionsFor(chatId, path, sight)} />
-          <Tip label={text.papers.close}>
-            <Button variant="ghost" size="icon" aria-label={text.papers.close} onClick={onClose} className="md:[&_svg]:size-4">
-              <X />
-            </Button>
-          </Tip>
+          {onClose ? (
+            <Tip label={text.papers.close}>
+              <Button variant="ghost" size="icon" aria-label={text.papers.close} onClick={onClose} className="md:[&_svg]:size-4">
+                <X />
+              </Button>
+            </Tip>
+          ) : null}
         </div>
       </header>
       {children}
-      <Body chatId={chatId} paper={paper} seen={seen} />
+      <RemarkContext value={say ?? null}>
+        <Body chatId={chatId} paper={paper} seen={seen} />
+      </RemarkContext>
     </>
   );
 }
@@ -102,7 +117,7 @@ function Facts({ seen: { sight, renewedAt } }: { seen: Seen }) {
       {isNew || !sight ? null : (
         <p className="flex gap-2.5 overflow-hidden whitespace-nowrap">
           <span>{text.papers.kinds[sight.kind]}</span>
-          <span>{sizeText(sight.size)}</span>
+          {sight.kind === "folder" ? null : <span>{sizeText(sight.size)}</span>}
           <span className="truncate">{ago(sight.changed, now)}</span>
         </p>
       )}
@@ -150,8 +165,17 @@ function actionsFor(chatId: string, path: string, sight: Sight | undefined): Men
   };
   // Only the app can do it, on the screen of the Mac itself. A program that would run the file is not asked.
   const isRead = sight && !["code", "archive", "folder", "other"].includes(sight.kind);
+  // On a touch screen there are no windows. What moves there leaves its place beside the chat.
+  const canMove = !isPaperAlone() && !matchMedia(TOUCH).matches;
+  const move = () => {
+    openPaperWindow(chatId, path, paperAt(chatId, path)?.place?.chosen);
+    putAway(chatId, path);
+  };
   return [
-    [{ label: words.copyPath, icon: Copy, run: () => void copyWithWord(path) }],
+    [
+      { label: words.copyPath, icon: Copy, run: () => void copyWithWord(path) },
+      ...(canMove ? [{ label: text.windows.open, icon: AppWindow, run: move }] : []),
+    ],
     inApp()
       ? [
           ...(isRead ? [{ label: words.inProgram, icon: SquareArrowOutUpRight, run: () => onMac(false) }] : []),
@@ -161,9 +185,9 @@ function actionsFor(chatId: string, path: string, sight: Sight | undefined): Men
   ];
 }
 
-function Body({ chatId, paper: { path, place, goal }, seen: { sight, why } }: { chatId: string; paper: OpenPaper; seen: Seen }) {
+function Body({ chatId, paper: { path, kind, place, goal }, seen: { sight, why } }: { chatId: string; paper: OpenPaper; seen: Seen }) {
   if (why) return <NotShown why={why} />;
-  if (!sight) return <Coming />;
+  if (!sight) return <Coming words={waitFor(kind)} />;
   const save = <SaveInWords chatId={chatId} sight={sight} />;
   if (sight.but) return <NotShown why={sight.but} action={save} />;
   const onPlace = (place: Place) => keepPlace(chatId, path, place);
@@ -178,14 +202,35 @@ function Body({ chatId, paper: { path, place, goal }, seen: { sight, why } }: { 
         sizes={sizes}
         start={place}
         onPlace={onPlace}
+        note={noteOf(sight)}
       />
     );
   }
-  if (sight.picture) return <PaperPicture chatId={chatId} sight={sight} picture={sight.picture} />;
-  if (["markdown", "text", "code", "page"].includes(sight.kind) || /\.[ct]sv$/i.test(sight.name)) {
-    return <Written chatId={chatId} sight={sight} goal={goal} start={place} onPlace={onPlace} />;
+  if (sight.picture) return <PaperPicture chatId={chatId} sight={sight} picture={sight.picture} note={noteOf(sight)} />;
+  const reading = { start: place, onPlace };
+  switch (sight.kind) {
+    case "markdown":
+    case "text":
+    case "code":
+      return <Written chatId={chatId} sight={sight} goal={goal} {...reading} />;
+    case "page":
+      return <WebPage chatId={chatId} sight={sight} goal={goal} {...reading} />;
+    case "table":
+      return <TableView chatId={chatId} sight={sight} {...reading} />;
+    case "sound":
+    case "film":
+      return <Playing chatId={chatId} sight={sight} save={save} />;
+    case "archive":
+    case "folder":
+      return <Contents chatId={chatId} sight={sight} {...reading} />;
   }
   return <NotShown why="not_drawn" action={save} />;
+}
+
+/** What was drawn without the program that has made it may look a little different there. */
+function noteOf({ kind, onlyFirst }: Sight): string | undefined {
+  if (onlyFirst) return text.papers.onlyFirst;
+  return kind === "document" || kind === "slides" ? text.papers.drawnHere[kind] : undefined;
 }
 
 function SaveInWords({ chatId, sight: { path, name } }: { chatId: string; sight: Sight }) {

@@ -1,11 +1,12 @@
 import { Dialog } from "radix-ui";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { Broken } from "@/components/broken";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { BESIDE, useMedia } from "@/lib/hooks";
-import { useOverlay } from "@/lib/overlay";
+import { overlayNow, useOverlay } from "@/lib/overlay";
+import { intoField, useHasField } from "@/state/field";
 import { letNoticeBe } from "@/state/notice";
-import { type Desk, lay, putAway, useDesk } from "./desk";
+import { choose, type Desk, lay, putAway, useDesk } from "./desk";
 import { useChatHere } from "./here";
 import { PaperView } from "./paper-view";
 import { type MayPull, PullContext } from "./pull";
@@ -18,7 +19,7 @@ const nameOf = (path: string) => path.split("/").at(-1)!;
  */
 export function PaperSheet() {
   const overlay = useOverlay();
-  const { name, subject, close, open: show } = overlay;
+  const { name, subject, close, leave, open: show } = overlay;
   const chatId = useChatHere();
   const hasRoom = useMedia(BESIDE);
   const isWanted = name === "paper" && subject !== null && chatId !== undefined;
@@ -26,9 +27,13 @@ export function PaperSheet() {
 
   // From a link, or after the page was loaded again: nothing is known of it but its path.
   const isKnown = desk?.papers.some(({ path }) => path === subject);
+  const isActive = desk?.active === subject;
   useEffect(() => {
-    if (isWanted && !isKnown) lay(chatId, { path: subject, name: nameOf(subject), kind: "other" });
-  }, [isWanted, isKnown, chatId, subject]);
+    if (!isWanted) return;
+    if (!isKnown) lay(chatId, { path: subject, name: nameOf(subject), kind: "other" });
+    // A step back has led from a file to the folder that it was opened from.
+    else if (!isActive) choose(chatId, subject);
+  }, [isWanted, isKnown, isActive, chatId, subject]);
 
   // The window has become wider, or a tablet was laid on its side: the file goes beside the chat, and comes back over it.
   useEffect(() => {
@@ -46,15 +51,31 @@ export function PaperSheet() {
     <Dialog.Root open={isOpen} onOpenChange={(next) => !next && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-x-0 top-app-top flex h-app flex-col bg-veil pt-sheet-top data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in">
-          {chatId !== undefined && desk ? <Content chatId={chatId} desk={desk} onClose={close} /> : null}
+          {chatId !== undefined && desk ? <Content chatId={chatId} desk={desk} onClose={close} onLeave={leave} /> : null}
         </Dialog.Overlay>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function Content({ chatId, desk, onClose }: { chatId: string; desk: Desk; onClose(): void }) {
+interface ContentProps {
+  chatId: string;
+  desk: Desk;
+  onClose(): void;
+  onLeave(then: () => void): void;
+}
+
+function Content({ chatId, desk, onClose, onLeave }: ContentProps) {
   const returnFocus = useFocusReturn();
+  const hasField = useHasField();
+  // The field lies under the sheet, and maybe under the list that it was opened from. It comes into sight first.
+  const say = useCallback(
+    (words: string, to?: string) => {
+      const tell = () => (overlayNow() === null ? intoField(words, to) : onLeave(tell));
+      onLeave(tell);
+    },
+    [onLeave],
+  );
   const sheet = useRef<HTMLDivElement>(null);
   const mayPull: MayPull = useRef(null);
   usePull(sheet, mayPull, onClose);
@@ -83,6 +104,7 @@ function Content({ chatId, desk, onClose }: { chatId: string; desk: Desk; onClos
               onClose();
               putAway(chatId, desk.active);
             }}
+            onSay={hasField ? say : undefined}
           />
         </Broken>
       </PullContext>

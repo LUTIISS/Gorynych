@@ -6,6 +6,7 @@ import { Markdown } from "@/thread/markdown";
 import { text as words } from "@/text";
 import { CodeView } from "./code";
 import type { OpenPaper } from "./desk";
+import { Foot, Note, useSelectedIn } from "./foot";
 import { useMayPull } from "./pull";
 import { Coming, NotShown } from "./states";
 import { type ReadPlace, useReadPlace } from "./use-read-place";
@@ -14,6 +15,8 @@ interface WrittenProps extends ReadPlace {
   chatId: string;
   sight: Sight;
   goal: OpenPaper["goal"];
+  /** What else stands in the foot. */
+  foot?: ReactNode;
 }
 
 type Read = { version: string } & ({ said: PaperText } | { why: Why | "no_connection" });
@@ -23,7 +26,7 @@ const lately = new Map<string, PaperText>();
 const MOST = 12;
 
 /** What is written in a file: a text as it is read, a program with its colours and lines. */
-export function Written({ chatId, sight, goal, ...reading }: WrittenProps) {
+export function Written({ chatId, sight, goal, foot, ...reading }: WrittenProps) {
   const { path, name, kind, version } = sight;
   const [read, setRead] = useState<Read | undefined>(() => {
     const said = lately.get(`${chatId} ${path} ${version}`);
@@ -59,9 +62,9 @@ export function Written({ chatId, sight, goal, ...reading }: WrittenProps) {
           {kind === "markdown" ? <Markdown source={text} /> : <div className="whitespace-pre-wrap wrap-anywhere">{text}</div>}
         </Prose>
       ) : (
-        <CodeView name={name} text={laidOut(name, text)} goal={goal} {...reading} />
+        <CodeView name={name} text={laidOut(name, text)} goal={goal} foot={foot} {...reading} />
       )}
-      {cut ? <p className="shrink-0 border-t px-5 py-2.5 text-small text-muted-foreground">{words.papers.cut}</p> : null}
+      {cut ? <Note>{words.papers.cut}</Note> : null}
     </>
   );
 }
@@ -84,16 +87,20 @@ function Prose({ name, children, ...reading }: ReadPlace & { name: string; child
   const box = useRef<HTMLDivElement>(null);
   useMayPull(() => (box.current?.scrollTop ?? 0) <= 0);
   useReadPlace(box, reading);
+  const about = useSelectedIn(box);
   return (
-    <div
-      ref={box}
-      role="region"
-      aria-label={name}
-      tabIndex={0}
-      className="scroller quiet-scrollbar min-h-0 flex-1 bg-card px-5 pt-5 pb-10 -outline-offset-2"
-    >
-      <div className="mx-auto max-w-read">{children}</div>
-    </div>
+    <>
+      <div
+        ref={box}
+        role="region"
+        aria-label={name}
+        tabIndex={0}
+        className="scroller quiet-scrollbar min-h-0 flex-1 bg-card px-5 pt-5 pb-10 -outline-offset-2"
+      >
+        <div className="mx-auto max-w-read">{children}</div>
+      </div>
+      <Foot about={about} />
+    </>
   );
 }
 

@@ -25,8 +25,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const isCrowded = useIsCrowded();
   const inside = path.startsWith("/chat/") || path === "/new" || path.startsWith("/skills/");
 
-  // A chat or an overview alone: no sidebar, no tabs, no way to other places.
-  if (path.startsWith("/w/") || path.startsWith("/o/")) {
+  // A chat, an overview or a file alone: no sidebar, no tabs, no way to other places.
+  if (/^\/[wof]\//.test(path)) {
     return (
       <div className="fixed inset-x-0 top-app-top isolate flex h-app ps-safe-left pe-safe-right">
         <main className="flex min-w-0 flex-1 flex-col">{children}</main>

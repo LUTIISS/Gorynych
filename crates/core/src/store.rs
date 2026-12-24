@@ -246,6 +246,11 @@ const CHAT: &str = "SELECT id, project, title, created, updated, archived, delet
     (SELECT path FROM project WHERE project.id = chat.project AND project.gone = 1) FROM chat";
 const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told FROM member";
 
+/// Words as they are written in the table.
+fn as_stored(words: &str) -> Result<String> {
+    Ok(serde_json::to_string(words)?.trim_matches('"').to_owned())
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path)
@@ -947,11 +952,38 @@ impl Store {
     }
 
     /// Events of a chat that have these letters in them, the newest first.
-    pub fn with_words(&self, chat: &str, words: &str) -> Result<Vec<ChatEvent>> {
-        // As they are written in the table.
-        let words = serde_json::to_string(words)?;
-        let sql = format!("{EVENT} WHERE chat = ? AND instr(body, ?) > 0 ORDER BY seq DESC LIMIT 1000");
-        self.all(&sql, [chat, words.trim_matches('"')], event)
+    pub fn with_words(&self, chat: &str, words: &str, after: i64) -> Result<Vec<ChatEvent>> {
+        let sql = format!("{EVENT} WHERE chat = ? AND seq > ? AND instr(body, ?) > 0 ORDER BY seq DESC LIMIT 1000");
+        self.all(&sql, params![chat, after, as_stored(words)?], event)
+    }
+
+    /// The same for any of these words, and only as far back as it goes at once. What programs have done and printed can be as long
+    /// as it likes: of that nothing is looked through before `near`.
+    pub fn with_any(&self, chat: &str, words: &[String], after: i64, near: i64) -> Result<Vec<ChatEvent>> {
+        /// In bytes.
+        const MOST: usize = 8_000_000;
+        let sql = format!("{EVENT} WHERE chat = ? AND seq > ? AND (kind <> 'tool' OR seq > ?) ORDER BY seq DESC");
+        let words = words.iter().map(|words| as_stored(words)).collect::<Result<Vec<_>>>()?;
+        let finders: Vec<_> = words.iter().map(memchr::memmem::Finder::new).collect();
+        let mut query = self.db.prepare_cached(&sql)?;
+        let mut rows = query.query(params![chat, after, near])?;
+        let (mut found, mut read) = (Vec::new(), 0);
+        while read < MOST
+            && let Some(row) = rows.next()?
+        {
+            let body = row.get_ref(4)?.as_bytes().unwrap_or_default();
+            read += body.len();
+            if finders.iter().any(|finder| finder.find(body).is_some()) {
+                found.push(event(row)?);
+            }
+        }
+        Ok(found)
+    }
+
+    /// What has come into a chat after an event, the oldest first.
+    pub fn after(&self, chat: &str, seq: i64, most: usize) -> Result<Vec<ChatEvent>> {
+        let sql = format!("{EVENT} WHERE chat = ? AND seq > ? ORDER BY seq LIMIT ?");
+        self.all(&sql, params![chat, seq, most as i64], event)
     }
 
     /// Actions with one of these names in a chat, after an event.

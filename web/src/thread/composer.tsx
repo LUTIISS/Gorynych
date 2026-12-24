@@ -99,8 +99,9 @@ export function Composer() {
   };
 
   const field = () => document.getElementById(voice.id) as HTMLTextAreaElement | null;
-  // A line of the overview, the address of a task: it goes under what stands here already.
-  const takeUnder = (more: string) => {
+  // A line of the overview, the address of a task, a page of a file: it goes under what stands here already.
+  const takeUnder = (more: string, whom?: string) => {
+    if (members.length > 1 && members.some(({ id }) => id === whom)) setRecipients({ ...recipients, once: [whom!] });
     const box = field();
     const { length } = words.trimEnd();
     if (box) typeInto(box, length > 0 ? `\n${more}` : more, { from: length, to: words.length }, write);

@@ -17,6 +17,7 @@ import { showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
 import { inApp, openChatWindow, projectAddress } from "@/lib/windows";
 import { OverviewButton } from "@/overview/button";
+import { PapersButton } from "@/papers/of-chat";
 import { erasedWhen } from "@/shell/chat-row";
 import { Screen, ScreenHeader } from "@/shell/screen";
 import { archive, restore, titleOf } from "@/state/chat-actions";
@@ -225,6 +226,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
               <SlidersHorizontal className="max-md:size-5" />
             </HeaderButton>
           )}
+          <PapersButton chatId={chat.id} />
           {project ? <OverviewButton project={project} /> : null}
         </div>
       }

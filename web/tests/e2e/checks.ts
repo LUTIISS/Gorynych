@@ -5,7 +5,8 @@ import type { Page } from "@playwright/test";
 export async function hindrances(page: Page, part = "html"): Promise<string[]> {
   // Dialogs fade in, and half-faded text has no contrast.
   await page.waitForTimeout(200);
-  const { violations } = await new AxeBuilder({ page }).include(part).analyze();
+  // Nothing runs in a locked frame, so nobody can look into it from there, and the browser would wait for an answer.
+  const { violations } = await new AxeBuilder({ page }).include(part).exclude("iframe[sandbox]").analyze();
   const serious = violations.filter(({ impact }) => impact === "serious" || impact === "critical");
   return serious.flatMap(({ id, nodes }) =>
     nodes.map(({ target, failureSummary }) => `${id}: ${target.join(" ")} ${failureSummary?.split("\n").at(-1)?.trim()}`),

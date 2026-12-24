@@ -160,7 +160,7 @@ function Item({ item, isPast, children }: ItemProps) {
 function contentOf(item: Exclude<LaneItem, { type: "turn" }>) {
   switch (item.type) {
     case "answer":
-      return <Answer chatId={item.event.chatId} seq={item.event.seq} source={item.event.body.text} />;
+      return <Answer chatId={item.event.chatId} seq={item.event.seq} by={item.event.memberId} source={item.event.body.text} />;
     case "actions":
       return <Actions {...item} />;
     case "ask":
@@ -171,11 +171,11 @@ function contentOf(item: Exclude<LaneItem, { type: "turn" }>) {
 }
 
 /** What was said, with the files in it that can be opened. */
-function Answer({ chatId, seq, source }: { chatId: string; seq: number; source: string }) {
+function Answer({ chatId, seq, by, source }: { chatId: string; seq: number; by?: string; source: string }) {
   const { place, papers } = useNamed(chatId, seq, source);
   return (
     <div ref={place}>
-      <NamedPapers chatId={chatId} papers={papers}>
+      <NamedPapers chatId={chatId} papers={papers} by={by}>
         <Markdown source={source} papers={papers} />
       </NamedPapers>
     </div>

@@ -1,3 +1,4 @@
+import { toBytes, toText } from "@/lib/bytes";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
 
@@ -5,7 +6,7 @@ import { text } from "@/text";
 export const inApp = () => document.documentElement.dataset.app !== undefined;
 
 /** The height of the strip at the upper edge of the app that belongs to macOS, as in `index.css`. */
-const STRIP = 28;
+export const STRIP = 28;
 
 /** How far everything that floats stays from the edges of the window: this much, and in the app also off that strip. */
 export const keepOff = (gap: number) => (inApp() ? { top: STRIP + gap, right: gap, bottom: gap, left: gap } : gap);
@@ -32,6 +33,7 @@ interface Shape {
 
 const CHAT: Shape = { width: 560, height: 780 };
 const OVERVIEW: Shape = { width: 420, height: 780 };
+const FILE: Shape = { width: 860, height: 760 };
 
 const opened = new Map<string, Window>();
 
@@ -57,5 +59,25 @@ export const openChatWindow = (chatId: string, at?: number) =>
 export const openOverviewWindow = (projectId: string) =>
   openWindow(`overview-${projectId}`, `/o/${encodeURIComponent(projectId)}`, OVERVIEW);
 
-/** This page is itself such a window: a chat or an overview, and nothing leads from it to other places. */
-export const isAlone = () => /^\/[wo]\//.test(window.location.pathname);
+/** A file that a chat speaks of. Its path is a piece of the address, in letters that no address and no window minds. */
+export const paperWindowAddress = (chatId: string, path: string, page?: number) =>
+  `/f/${chatId}/${toText(new TextEncoder().encode(path).buffer)}${page === undefined ? "" : `?at=${page}`}`;
+
+/** The path in such an address. */
+export function paperOf(file: string): string | undefined {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(toBytes(file));
+  } catch {
+    return undefined;
+  }
+}
+
+/** One window per file. */
+export const openPaperWindow = (chatId: string, path: string, page?: number) =>
+  openWindow(`file-${chatId}-${path}`, paperWindowAddress(chatId, path, page), FILE, page !== undefined);
+
+/** This page is itself such a window: a chat, an overview or a file, and nothing leads from it to other places. */
+export const isAlone = () => /^\/[wof]\//.test(window.location.pathname);
+
+/** The window of a file has no chat in it. */
+export const isPaperAlone = () => window.location.pathname.startsWith("/f/");

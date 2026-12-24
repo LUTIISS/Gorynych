@@ -39,6 +39,7 @@ use crate::{alert, login, panel};
 const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
 const CHAT_SIZE: (f64, f64) = (560.0, 780.0);
 const OVERVIEW_SIZE: (f64, f64) = (420.0, 780.0);
+const FILE_SIZE: (f64, f64) = (860.0, 760.0);
 
 enum Wish {
     Pick(Pick),
@@ -536,7 +537,11 @@ impl Desk {
     }
 
     fn add(&mut self, target: &EventLoopWindowTarget<Wish>, path: &str) -> Option<WindowId> {
-        let size = if path.starts_with("/o/") { OVERVIEW_SIZE } else { CHAT_SIZE };
+        let size = match path.get(..3) {
+            Some("/o/") => OVERVIEW_SIZE,
+            Some("/f/") => FILE_SIZE,
+            _ => CHAT_SIZE,
+        };
         let kind = Kind { path, size, check: false };
         match Sheet::new(target, &self.origin, &self.key, &kind, passed_on(&self.wishes)) {
             Ok(sheet) => {

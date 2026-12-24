@@ -930,6 +930,67 @@ async fn a_file_that_an_agent_names_is_shown_and_nothing_of_it_runs() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_page_a_table_a_sound_and_a_folder_are_shown_and_what_is_foreign_in_them_stays_locked_in() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let folder = desk.dir.path().canonicalize().unwrap().join("Проект");
+    let put = |name: &str, bytes: &[u8]| std::fs::write(folder.join(name), bytes).unwrap();
+    put("страница.html", "<h1>Привет</h1><script>alert(1)</script><img src=https://example.com/a.png>".as_bytes());
+    put("смета.csv", "Работа;Часы\nШапка;12,5\n".as_bytes());
+    let sound = b"RIFF\x24\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\0\0\0\0";
+    put("запись.wav", sound);
+    let whole = |name: &str| folder.join(name).to_str().unwrap().to_owned();
+    let new = json!({
+        "key": "k1",
+        "projectId": desk.project,
+        "members": [{ "accountId": "claude/own" }],
+        "text": format!("Смета: {}", whole("смета.csv")),
+    });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
+    let at = |what: &str, path: &str| {
+        let path: String = path.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        format!("/api/chats/{chat}/papers/{what}?path={path}")
+    };
+    let page = desk.get(&cookie, &at("locked", &whole("страница.html"))).await;
+    assert_eq!((page.status, &page.body), (StatusCode::OK, &json!("<h1>Привет</h1><img>")));
+    assert_eq!(page.headers["content-type"], "text/html; charset=utf-8");
+    // Also when somebody opens the address by itself, nothing runs and nothing is loaded.
+    let rules = page.headers["content-security-policy"].to_str().unwrap();
+    assert!(
+        rules.starts_with("default-src 'none';") && rules.ends_with("; frame-ancestors 'self'; sandbox"),
+        "{rules}"
+    );
+    assert_eq!(
+        (&page.headers["x-dns-prefetch-control"], &page.headers["cache-control"]),
+        (&"off".parse().unwrap(), &"no-store".parse().unwrap())
+    );
+
+    let table = desk.get(&cookie, &at("table", &whole("смета.csv"))).await.body;
+    assert_eq!(table, json!({ "sheets": [], "rows": [["Работа", "Часы"], ["Шапка", "12,5"]] }));
+    let sound = desk.get(&cookie, &at("file", &whole("запись.wav"))).await.headers;
+    assert_eq!(
+        (&sound["content-type"], &sound["accept-ranges"]),
+        (&"audio/wav".parse().unwrap(), &"bytes".parse().unwrap())
+    );
+    assert!(sound["content-disposition"].to_str().unwrap().starts_with("inline;"));
+
+    let inside = desk.get(&cookie, &at("inside", folder.to_str().unwrap())).await.body;
+    let first = json!({ "name": "запись.wav", "kind": "sound", "size": 44, "path": whole("запись.wav") });
+    assert_eq!((&inside["entries"][0], inside["entries"].as_array().unwrap().len()), (&first, 3));
+    let all = desk.get(&cookie, &format!("/api/chats/{chat}/papers")).await.body;
+    let given = &all["papers"][0];
+    assert_eq!(
+        (&given["name"], &given["kind"], &given["how"]),
+        (&json!("смета.csv"), &json!("table"), &json!("given"))
+    );
+    assert_eq!((all["papers"].as_array().unwrap().len(), given.get("memberId")), (1, None));
+    for path in ["locked", "table", "inside"].map(|what| at(what, &whole("смета.csv"))) {
+        assert_eq!(desk.get("", &path).await.status, StatusCode::UNAUTHORIZED, "a stranger");
+    }
+    assert_eq!(desk.get("", &format!("/api/chats/{chat}/papers")).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[test(flavor = "multi_thread")]
 async fn only_on_the_mac_itself_a_file_opens_in_its_program() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;

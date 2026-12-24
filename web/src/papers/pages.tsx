@@ -4,11 +4,11 @@ import { flushSync } from "react-dom";
 import { pageAddress } from "@/api/calls";
 import type { Extent } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { Tip } from "@/components/ui/tooltip";
 import type { Point } from "@/files/zoom";
 import { cn } from "@/lib/cn";
 import { text } from "@/text";
 import type { Place } from "./desk";
+import { Foot, FootButton, Note } from "./foot";
 import { GAP, type Layout, layOut, nearby, placeAt, seenPage, topOf, widthFor } from "./layout";
 import { useHands } from "./use-hands";
 import { useMayPull } from "./pull";
@@ -22,6 +22,7 @@ interface PagesProps {
   /** Where it was read the last time, or where it is to be opened. */
   start: Place | undefined;
   onPlace(place: Place): void;
+  note?: string;
 }
 
 /** Wider than this a page does not become by itself: nobody reads a line of a metre. */
@@ -41,11 +42,13 @@ interface Anchor {
   at: Point;
 }
 
+const onlyWithRoom = "max-md:hidden @max-md:hidden";
+
 const sideOf = (layout: Layout, room: number) => Math.max(0, (room - layout.width) / 2);
 const pageOf = (layout: Layout, { page }: Place) => layout.pages[Math.min(page, layout.pages.length) - 1]!;
 
 /** Pages under one another, as wide as there is room, drawn by the Mac as they come into sight. */
-export function Pages({ chatId, path, name, version, sizes, start, onPlace }: PagesProps) {
+export function Pages({ chatId, path, name, version, sizes, start, onPlace, note }: PagesProps) {
   const box = useRef<HTMLDivElement>(null);
   const room = useRoom(box);
   const [zoom, setZoom] = useState(1);
@@ -183,11 +186,16 @@ export function Pages({ chatId, path, name, version, sizes, start, onPlace }: Pa
   useLayoutEffect(() => {
     latest.current = (number) => {
       chooseOne(number);
-      if (layout && box.current) keep(layout, box.current.scrollTop);
+      if (!layout || !box.current) return;
+      keep(layout, box.current.scrollTop);
+      // Whoever has pressed a page may take the file somewhere else right away.
+      save();
     };
   });
   const press = useCallback((number: number) => latest.current(number), []);
 
+  const words = text.papers;
+  const isOne = sizes.length === 1;
   const pixels = globalThis.devicePixelRatio || 1;
   const drawn = layout?.pages.slice(first, last + 1) ?? [];
   return (
@@ -225,9 +233,31 @@ export function Pages({ chatId, path, name, version, sizes, start, onPlace }: Pa
         ) : null}
       </div>
       <p role="status" className="sr-only">
-        {text.papers.page(page, sizes.length)}
+        {words.page(page, sizes.length)}
       </p>
-      <Foot page={page} all={sizes.length} onStep={(by) => goTo(page + by)} onZoom={(by) => zoomBy(by, centre())} zoom={zoom} />
+      {note ? <Note>{note}</Note> : null}
+      <Foot about={isOne ? {} : { page }}>
+        {isOne ? null : (
+          <>
+            <FootButton label={words.previous} disabled={page <= 1} onPress={() => goTo(page - 1)} className="max-md:hidden">
+              <ChevronLeft />
+            </FootButton>
+            <span className="min-w-16 text-center text-small text-soft-foreground tabular-nums max-md:ps-2.5 max-md:text-start">
+              {words.place(page, sizes.length)}
+            </span>
+            <FootButton label={words.next} disabled={page >= sizes.length} onPress={() => goTo(page + 1)} className="max-md:hidden">
+              <ChevronRight />
+            </FootButton>
+          </>
+        )}
+        {/* Two fingers, two presses and the keys do the same */}
+        <FootButton label={words.smaller} disabled={zoom <= 1} onPress={() => zoomBy(0.8, centre())} className={onlyWithRoom}>
+          <Minus />
+        </FootButton>
+        <FootButton label={words.larger} disabled={zoom >= MOST} onPress={() => zoomBy(1.25, centre())} className={onlyWithRoom}>
+          <Plus />
+        </FootButton>
+      </Foot>
     </div>
   );
 }
@@ -288,73 +318,6 @@ const Page = memo(function Page({ top, left, width, height, number, all, isChose
   );
 });
 
-interface FootProps {
-  page: number;
-  all: number;
-  zoom: number;
-  onStep(by: 1 | -1): void;
-  onZoom(by: number): void;
-}
-
-/** Which page it is, and the way to the next one. On a phone only the number, and only while somebody leafs. */
-function Foot({ page, all, zoom, onStep, onZoom }: FootProps) {
-  const isMoving = useMoving(page);
-  const words = text.papers;
-  const isOne = all === 1;
-  return (
-    <>
-      <div
-        aria-hidden="true"
-        hidden={isOne}
-        className={cn(
-          "pointer-events-none absolute inset-x-0 bottom-3 flex justify-center transition-opacity duration-300 md:hidden",
-          !isMoving && "opacity-0",
-        )}
-      >
-        <span className="rounded-full border bg-card px-3 py-1.5 text-small shadow-soft tabular-nums">{words.place(page, all)}</span>
-      </div>
-      <div className="flex shrink-0 items-center gap-0.5 border-t px-1.5 py-1 max-md:hidden">
-        {isOne ? null : (
-          <>
-            <FootButton label={words.previous} disabled={page <= 1} onPress={() => onStep(-1)}>
-              <ChevronLeft />
-            </FootButton>
-            <span className="min-w-16 text-center text-small text-soft-foreground tabular-nums">{words.place(page, all)}</span>
-            <FootButton label={words.next} disabled={page >= all} onPress={() => onStep(1)}>
-              <ChevronRight />
-            </FootButton>
-          </>
-        )}
-        <span className="flex-1" />
-        <FootButton label={words.smaller} disabled={zoom <= 1} onPress={() => onZoom(0.8)}>
-          <Minus />
-        </FootButton>
-        <FootButton label={words.larger} disabled={zoom >= MOST} onPress={() => onZoom(1.25)}>
-          <Plus />
-        </FootButton>
-      </div>
-    </>
-  );
-}
-
-interface FootButtonProps {
-  label: string;
-  disabled: boolean;
-  onPress(): void;
-  children: React.ReactNode;
-}
-
-export function FootButton({ label, disabled, onPress, children }: FootButtonProps) {
-  return (
-    <Tip label={label} side="top">
-      {/* It stays in the row of the keyboard: the focus must not fall out of the file at its last page */}
-      <Button variant="ghost" size="icon" aria-label={label} aria-disabled={disabled} onClick={() => !disabled && onPress()} className="[&_svg]:size-4">
-        {children}
-      </Button>
-    </Tip>
-  );
-}
-
 /** How much room there is, as soon as it is known. */
 export function useRoom(box: RefObject<HTMLElement | null>): Extent | undefined {
   const [room, setRoom] = useState<Extent>();
@@ -381,15 +344,4 @@ export function useSettled(value: number): number {
     return () => clearTimeout(timer);
   }, [value]);
   return settled;
-}
-
-/** True for a moment after every change, and when it is seen for the first time. */
-function useMoving(value: number): boolean {
-  const [isMoving, setMoving] = useState(true);
-  useEffect(() => {
-    setMoving(true);
-    const timer = setTimeout(() => setMoving(false), 1600);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return isMoving;
 }

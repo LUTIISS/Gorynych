@@ -116,14 +116,15 @@ test("nothing in a file runs, and nothing of it reaches the net", async ({ page,
     await isDrawn(seenIn(page).getByRole("img", { name: "знак.svg" }));
     await close(page);
     await nameIn(page, "страница.html").click();
-    await expect(seenIn(page).locator('[data-line="1"]')).toContainText("<h1>Привет</h1>");
+    const frame = seenIn(page).locator("iframe").contentFrame();
+    await expect(frame.getByRole("heading", { name: "Привет" })).toBeVisible();
     await close(page);
     await nameIn(page, "план.md").click();
     await expect(seenIn(page).getByRole("heading", { name: "План", exact: true })).toBeVisible();
     // As a page of its own as well, for whoever is given its address.
     const chat = new URL(page.url()).pathname.split("/").at(-1);
-    for (const path of [picture, html]) {
-      const address = `${desk.url}/api/chats/${chat}/papers/file?${new URLSearchParams({ path })}`;
+    for (const [what, path] of [["file", picture], ["file", html], ["locked", html]] as const) {
+      const address = `${desk.url}/api/chats/${chat}/papers/${what}?${new URLSearchParams({ path })}`;
       // What a browser does not show it saves, and then there is no page at all.
       await page.goto(address).catch(() => undefined);
       await page.waitForTimeout(300);
@@ -133,4 +134,46 @@ test("nothing in a file runs, and nothing of it reaches the net", async ({ page,
   } finally {
     listener.close();
   }
+});
+
+test("a deck of PowerPoint, a table of Excel and a page of the web are seen without the programs that have made them", async ({ page, desk }) => {
+  test.skip(process.platform !== "darwin", "macOS lays them out");
+  const deck = desk.put("Рабочий стол/Обзор недели.pptx", fixture("deck.pptx"));
+  const table = desk.put("Рабочий стол/Смета.xlsx", fixture("table.xlsx"));
+  desk.put("Мой проект/сайт/index.html", '<link rel="stylesheet" href="style.css"><h1>Привет</h1>');
+  desk.put("Мой проект/сайт/style.css", "h1 { color: rgb(1, 2, 3) }");
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], `Готово: ${deck}, ${table} и папка сайт/`);
+
+  await nameIn(page, "Обзор недели.pptx").click();
+  const seen = seenIn(page);
+  await expect(seen.getByRole("status").filter({ hasText: "Страница 1 из 3" })).toBeAttached();
+  await isDrawn(seen.getByRole("img", { name: "Страница 1 из 3" }));
+  await expect(seen).toContainText("Нарисовано без PowerPoint.");
+  await close(page);
+
+  await nameIn(page, "Смета.xlsx").click();
+  await expect(seen.getByRole("cell", { name: "25,6%" })).toBeVisible();
+  await expect(seen.getByRole("cell", { name: "Статья" })).toHaveCSS("background-color", "rgb(31, 56, 100)");
+  await seen.getByRole("button", { name: "Люди" }).click();
+  await expect(seen.getByRole("cell", { name: "Антон" })).toBeVisible();
+  await close(page);
+
+  await nameIn(page, "сайт").click();
+  await seen.getByRole("button", { name: "index.html" }).click();
+  await expect(seen.locator("iframe").contentFrame().getByRole("heading", { name: "Привет" })).toHaveCSS("color", "rgb(1, 2, 3)");
+});
+
+test("the head of a chat has everything that was made or given there", async ({ page, desk }) => {
+  const brief = desk.put("Рабочий стол/бриф.md", "# Бриф\n");
+  desk.put("Рабочий стол/чужое.md", "Личное\n");
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], `Бриф: ${brief}`);
+  await expect(nameIn(page, "бриф.md")).toBeVisible();
+  await page.getByRole("button", { name: "Файлы чата" }).click();
+  const list = page.getByRole("dialog", { name: "Файлы чата" });
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.getByRole("listitem")).toContainText("бриф.md");
+  await list.getByRole("button", { name: /бриф\.md/ }).click();
+  await expect(seenIn(page).getByRole("heading", { name: "Бриф", exact: true })).toBeVisible();
 });

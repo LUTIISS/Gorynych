@@ -4,6 +4,7 @@ import { Side } from "@/components/side";
 import { OverviewPanel } from "@/overview/panel";
 import { text } from "@/text";
 import { byKeyboard } from "@/lib/opener";
+import { intoField, useHasField } from "@/state/field";
 import { type Desk, putAway } from "./desk";
 import { LEAST, useBeside, usePaperWidth } from "./here";
 import { PaperView } from "./paper-view";
@@ -17,6 +18,7 @@ export function BesideChat() {
 
 function PaperPanel({ chatId, desk }: { chatId: string; desk: Desk }) {
   const { width, most, keep } = usePaperWidth();
+  const hasField = useHasField();
   const box = useRef<HTMLDivElement>(null);
 
   // Whoever has opened it with a key reads on with the keys: the arrows lead from page to page at once.
@@ -44,6 +46,7 @@ function PaperPanel({ chatId, desk }: { chatId: string; desk: Desk }) {
             desk={desk}
             title={(name) => <h2 className="text-title font-semibold">{name}</h2>}
             onClose={close}
+            onSay={hasField ? intoField : undefined}
           />
         </Broken>
       </div>

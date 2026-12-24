@@ -72,6 +72,11 @@ pub fn opens_in_its_program(name: &str) -> bool {
     !end_of(name).is_empty() && (is_read(kind) || is_seen(kind))
 }
 
+/// A folder that every program shows as one file.
+pub fn is_package(name: &str) -> bool {
+    ["key", "numbers", "pages", "rtfd"].contains(&end_of(name).as_str())
+}
+
 /// What the first bytes say, where they say something. `None`: the name knows it better.
 pub fn by_bytes(first: &[u8]) -> Option<Kind> {
     // Some programs write a few bytes of their own before the mark.
@@ -110,6 +115,47 @@ pub fn is_text(first: &[u8]) -> bool {
     }
 }
 
+/// As what a browser takes a sound or a film. `None`: it knows no such thing, or the file is not what it is called.
+pub fn plays(kind: Kind, name: &str, first: &[u8]) -> Option<&'static str> {
+    let end = end_of(name);
+    let is_film = match kind {
+        Kind::Film => true,
+        Kind::Sound => false,
+        _ => return None,
+    };
+    Some(match first {
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] if end == "mov" => "video/quicktime",
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => {
+            if is_film {
+                "video/mp4"
+            } else {
+                "audio/mp4"
+            }
+        }
+        // Older films of QuickTime begin with what is in them.
+        [_, _, _, _, b'm', b'o', b'o', b'v', ..]
+        | [_, _, _, _, b'm', b'd', b'a', b't', ..]
+        | [_, _, _, _, b'w', b'i', b'd', b'e', ..] => "video/quicktime",
+        [0x1a, 0x45, 0xdf, 0xa3, ..] => "video/webm",
+        [b'O', b'g', b'g', b'S', ..] => {
+            if is_film {
+                "video/ogg"
+            } else {
+                "audio/ogg"
+            }
+        }
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'A', b'V', b'E', ..] => "audio/wav",
+        [b'F', b'O', b'R', b'M', _, _, _, _, b'A', b'I', b'F', ..] => "audio/aiff",
+        [b'f', b'L', b'a', b'C', ..] => "audio/flac",
+        [b'c', b'a', b'f', b'f', ..] => "audio/x-caf",
+        [b'I', b'D', b'3', ..] => "audio/mpeg",
+        [0xff, second, ..] if end == "aac" && second & 0xf0 == 0xf0 => "audio/aac",
+        [0xff, second, ..] if second & 0xe0 == 0xe0 => "audio/mpeg",
+        [0, 0, 1, 0xb3 | 0xba, ..] => "video/mpeg",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,11 +178,30 @@ mod tests {
     }
 
     #[test]
+    fn a_film_is_what_is_in_it_and_nothing_else_plays() {
+        for (name, first, media) in [
+            ("a.mp4", &b"\0\0\0\x20ftypisom"[..], Some("video/mp4")),
+            ("a.mov", b"\0\0\0\x14ftypqt  ", Some("video/quicktime")),
+            ("a.m4a", b"\0\0\0\x20ftypM4A ", Some("audio/mp4")),
+            ("a.mp3", b"ID3\x04\0\0", Some("audio/mpeg")),
+            ("a.mp3", b"\xff\xfb\x90\x64", Some("audio/mpeg")),
+            ("a.wav", b"RIFF\x24\0\0\0WAVEfmt ", Some("audio/wav")),
+            ("a.webm", b"\x1a\x45\xdf\xa3", Some("video/webm")),
+            // Called a film, and a page of the web.
+            ("a.mp4", b"<!doctype html><script>", None),
+            ("a.html", b"\0\0\0\x20ftypisom", None),
+        ] {
+            assert_eq!(plays(by_name(name), name, first), media, "{name}");
+        }
+    }
+
+    #[test]
     fn nothing_that_runs_is_opened_in_its_program() {
         for name in ["Отчёт.pdf", "макет.psd", "Смета.xlsx", "заметка.txt", "ролик.mov", "index.html"]
         {
             assert!(opens_in_its_program(name), "{name}");
         }
+        assert!(is_package("Доклад.key") && !is_package("Доклад.pdf"));
         for name in [
             "a.command",
             "a.sh",

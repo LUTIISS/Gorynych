@@ -5,6 +5,7 @@ import type { LanguageChoice } from "@/lib/language";
 import { plural } from "@/lib/plural";
 import type { Order } from "@/library/find";
 import type { BlockId } from "@/overview/arrangement";
+import type { About } from "@/papers/foot";
 import type { TaskState } from "@/project/tasks";
 import type { Whose } from "@/project/whose";
 import type { Palette, TextSize, Theme } from "@/state/look";
@@ -1435,8 +1436,36 @@ const text = {
       folder: "Папка",
       other: "Файл",
     } satisfies Record<PaperKind, string>,
-    /** On a name between words, after the whole path. */
-    line: (n: number) => `строка ${n}`,
+    /** Leads from a file to the field of the message. */
+    say: ({ page, lines, quote, cell, at }: About) => {
+      if (page !== undefined) return `Написать о странице ${page}`;
+      if (cell) return `Написать о ячейке ${cell}`;
+      if (at) return `Написать о месте ${at}`;
+      if (lines) return lines[0] === lines[1] ? `Написать о строке ${lines[0]}` : `Написать о строках ${lines[0]}–${lines[1]}`;
+      return quote ? "Написать о выделенном" : "Написать о файле";
+    },
+    /** This then stands in the field, and the person goes on behind it. */
+    about: (name: string, { page, lines, quote, cell, sheet, at }: About) => {
+      if (page !== undefined) return `«${name}», стр. ${page}:`;
+      if (cell) return `«${name}»${sheet ? `, лист «${sheet}»` : ""}, ячейка ${cell}:`;
+      if (at) return `«${name}», ${at}:`;
+      if (lines) return `«${name}», ${lines[0] === lines[1] ? `строка ${lines[0]}` : `строки ${lines[0]}–${lines[1]}`}:`;
+      return quote ? `«${name}», «${quote}»:` : `«${name}»:`;
+    },
+    /** From a window of its own, where there is no field of the message. */
+    remark: {
+      to: (names: string[]) => `Сообщение для ${names.join(", ")}`,
+      sent: (names: string[]) => `Сообщение ушло в чат: ${names.join(", ")}`,
+    },
+    /** All files of a chat, from its head. */
+    ofChat: {
+      title: "Файлы чата",
+      none: "Здесь собираются файлы, которые агенты сделали или изменили, и те, что дал им ты.",
+      failed: "Список файлов не загрузился",
+      made: (name: string) => `${name} сделал`,
+      changed: (name: string) => `${name} изменил`,
+      fromYou: "От тебя",
+    },
     panel: "Открытый файл",
     tabs: "Открытые файлы",
     width: "Ширина файла",
@@ -1444,6 +1473,7 @@ const text = {
     closeOne: (name: string) => `Закрыть: ${name}`,
     more: (name: string) => `Что сделать с файлом ${name}`,
     coming: "Открываю файл",
+    preview: (name: string) => `Предпросмотр: ${name}`,
     /** An agent has written it anew while it was open. */
     renewed: "Обновился только что",
     place: (page: number, all: number) => `${page} из ${all}`,
@@ -1455,6 +1485,32 @@ const text = {
     pageFailed: "Страница не нарисовалась",
     pictureFailed: "Картинка не открылась",
     again: "Ещё раз",
+    /** A page in HTML. */
+    web: {
+      as: "Как показывать",
+      look: "Вид",
+      code: "Код",
+      locked: "Скрипты и всё, что приходит из сети, здесь выключены.",
+    },
+    /** A folder, or an archive. */
+    inside: {
+      title: "Что внутри",
+      empty: "Внутри пусто",
+      more: (n: number) => `И ещё ${n}`,
+    },
+    laying: "macOS собирает страницы. Первый раз это занимает несколько секунд.",
+    drawnHere: {
+      document: "Нарисовано без Word. Строки и страницы там могут лечь иначе.",
+      slides: "Нарисовано без PowerPoint. Шрифты и отступы там могут отличаться.",
+    },
+    onlyFirst: "Видна только первая страница. Остальные открывает программа, в которой файл сделан.",
+    table: {
+      /** Over the numbers of the rows. */
+      number: "Номер строки",
+      sheets: "Листы",
+      empty: "На этом листе пусто",
+      more: (rows: number) => `Ещё ${rows} ${plural(rows, "строка", "строки", "строк")}. Целиком таблицу можно сохранить.`,
+    },
     cut: "Это начало файла, дальше он слишком длинный. Целиком его можно сохранить.",
     nothing: "В файле пусто",
     share: "Поделиться",
@@ -1477,6 +1533,10 @@ const text = {
       asks: [
         "macOS спрашивает на Mac",
         "На его экране вопрос, можно ли Горынычу смотреть в эту папку. Ответь там, и файл откроется здесь сам. Если вопроса нет, диск ещё просыпается или файл едет из iCloud.",
+      ],
+      wide: [
+        "Эту папку целиком не показываю",
+        "Она слишком общая, и в ней много такого, чего чат не касается. Файл отсюда откроется, если назвать его в чате.",
       ],
       locked: ["Нужен пароль", "Файл защищён паролем. На Mac он откроется в своей программе."],
       broken: ["Файл не читается", "Он повреждён, или агент его ещё пишет. Тогда он скоро откроется сам."],

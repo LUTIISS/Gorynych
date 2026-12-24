@@ -195,6 +195,8 @@ export type Why =
   | "secret"
   /** macOS does not let the app in there. */
   | "closed"
+  /** A folder as large as the home folder or the desktop: what lies there was never meant for a chat. */
+  | "wide"
   /** macOS asks about it at this moment, on the screen of the Mac. */
   | "asks"
   | "locked"
@@ -217,6 +219,15 @@ export interface Paper {
   but?: Why;
 }
 
+/** A file that agents have made or changed in a chat, or that they were given there. */
+export interface PaperOfChat extends Omit<Paper, "said" | "line"> {
+  how: "made" | "changed" | "given";
+  /** The last time. */
+  at: string;
+  /** Who it was. Without it the person has given it. */
+  memberId?: string;
+}
+
 /** What has to be known of a file before it is shown. */
 export interface Sight {
   path: string;
@@ -227,12 +238,42 @@ export interface Sight {
   changed: string;
   /** Another one as soon as the file is another one. */
   version: string;
+  /** The member of this chat that has made it or changed it last. */
+  by?: string;
   /** Of every page, in points. */
   sizes?: [width: number, height: number][];
   /** `plain`: this browser can show the file itself. */
   picture?: Extent & { plain: boolean };
+  /** There is more of it than the first page, and only the program that has made it can show that. */
+  onlyFirst?: boolean;
   /** It is there and may be opened, and still cannot be shown. */
   but?: Why;
+}
+
+/** What stands in a table: only words, or words as they look there. `ink` is the colour of the letters on a coloured ground. */
+export type Cell = string | { text: string; bold?: boolean; fill?: string; ink?: string; end?: boolean };
+
+/** One sheet of a table. */
+export interface PaperTable {
+  /** The names of all of them. A file of plain text has none. */
+  sheets: string[];
+  rows: Cell[][];
+  /** Rows that are there as well. Nobody reads so many. */
+  more?: number;
+}
+
+/** What lies in a folder or in an archive. */
+export interface PaperInside {
+  entries: {
+    /** With the folders before it, in an archive. */
+    name: string;
+    kind: PaperKind;
+    size?: number;
+    /** With this it can be opened. What is in an archive has none. */
+    path?: string;
+  }[];
+  /** So many are there as well. */
+  more?: number;
 }
 
 /** What is written in a file. */

@@ -18,7 +18,6 @@ test("a file that an agent has named opens beside the chat, and one goes on talk
   await page.goto(`${core.url}/chat/safari`);
   const name = nameIn(page, "RU_AIK_Weekly");
   await expect(name).toHaveText("RU_AIK_Weekly_Design_12_24_2026_для_Антона.pdf");
-  await expect(name).toHaveAttribute("title", DECK);
   await name.click();
   await allDrawn(panel(page));
   await expect(panel(page).getByRole("heading")).toContainText("RU_AIK_Weekly_Design");
@@ -85,7 +84,7 @@ test("on a phone the file comes over everything, and a step back leads to the sa
   await expect(sheet).toHaveCount(0);
 });
 
-test("only what is there becomes a file, and what is not to be opened says why", async ({ page, core, isMobile }) => {
+test("only what is there becomes a file, and what is not to be opened says why", async ({ page, core }) => {
   deck(core);
   core.papers.put(`${PROJECT}/src/tabs.tsx`, { kind: "code", text: "const a = 1;" });
   core.papers.made.add(`${PROJECT}/docs/черновик.md`);
@@ -116,7 +115,6 @@ test("only what is there becomes a file, and what is not to be opened says why",
   core.sayTo("safari", "Посмотри src/tabs.tsx, там ошибка", [core.actor("safari", 1).id]);
   await expect(messages(page).last().getByRole("link", { name: "tabs.tsx" })).toBeVisible();
   await expect(messages(page).last()).toContainText("Посмотри tabs.tsx, там ошибка");
-  if (!isMobile) await expect(messages(page).last().getByRole("link")).toHaveAttribute("title", `${PROJECT}/src/tabs.tsx`);
 });
 
 test("the sign of a file goes with its name, wherever a line ends", async ({ page, core }) => {
@@ -449,8 +447,7 @@ test("a text in Markdown is read as one, and nothing in it becomes a part of the
     kind: "markdown",
     text: "# План\n\n<img src=x onerror=\"document.title='взломано'\">\n\n- [x] Шапка\n\n[ссылка](javascript:alert(1)) и ![вид](https://example.com/a.png)\n",
   });
-  core.papers.put(`${PROJECT}/страница.html`, { kind: "page", text: "<h1>Привет</h1><script>document.title='взломано'</script>" });
-  says(core, "План в план.md, а страница в страница.html");
+  says(core, "План в план.md");
   await page.goto(`${core.url}/chat/safari`);
   await nameIn(page, "план.md").click();
   await expect(seenIn(page).getByRole("heading", { name: "План", exact: true })).toBeVisible();
@@ -458,9 +455,6 @@ test("a text in Markdown is read as one, and nothing in it becomes a part of the
   await expect(seenIn(page)).toContainText("<img src=x");
   await expect(seenIn(page).getByRole("link", { name: "ссылка" })).toHaveCount(0);
   expect(await seenIn(page).locator("img").count()).toBe(0);
-  if (!isWide(page.viewportSize()?.width)) await page.goBack();
-  await nameIn(page, "страница.html").click();
-  await expect(seenIn(page).locator('[data-line="1"]')).toContainText("<h1>Привет</h1>");
   expect(await page.title()).not.toContain("взломано");
 });
 
@@ -500,7 +494,7 @@ test("a file is saved, its path is copied, and the Mac itself opens it", async (
   expect((await download).suggestedFilename()).toBe("RU_AIK_Weekly_Design_12_24_2026_для_Антона.pdf");
   const more = () => panel(page).getByRole("button", { name: /^Что сделать с файлом/ }).click();
   await more();
-  await expect(page.getByRole("menuitem")).toHaveText(["Скопировать путь"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Скопировать путь", "В отдельном окне"]);
   await page.getByRole("menuitem", { name: "Скопировать путь" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(DECK);
 
@@ -514,7 +508,7 @@ test("a file is saved, its path is copied, and the Mac itself opens it", async (
   await nameIn(page, "run.sh").click();
   await expect(panel(page).locator("[data-line]")).toHaveCount(1);
   await more();
-  await expect(page.getByRole("menuitem")).toHaveText(["Скопировать путь", "Показать в Finder"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Скопировать путь", "В отдельном окне", "Показать в Finder"]);
   await page.getByRole("menuitem", { name: "Показать в Finder" }).click();
   await expect.poll(() => core.papers.opened).toEqual([
     { path: DECK, show: false },

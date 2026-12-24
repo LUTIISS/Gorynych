@@ -28,6 +28,26 @@ export function deck(core: MockCore, path = DECK, count = 14) {
   return path;
 }
 
+/** Some seconds of silence, as WAV: every browser knows it, and nobody hears it. */
+export function silence(seconds = 2): Buffer {
+  const rate = 8000;
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0, "latin1");
+  head.writeUInt32LE(36 + rate * seconds, 4);
+  head.write("WAVEfmt ", 8, "latin1");
+  head.writeUInt32LE(16, 16);
+  // Plain samples, one ear, eight bits each.
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write("data", 36, "latin1");
+  head.writeUInt32LE(rate * seconds, 40);
+  return Buffer.concat([head, Buffer.alloc(rate * seconds, 0x80)]);
+}
+
 /** Claude says it in the chat about Safari, and is done. */
 export function says(core: MockCore, words: string, chatId = "safari") {
   const claude = core.actor(chatId);

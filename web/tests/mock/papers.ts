@@ -1,4 +1,4 @@
-import type { Extent, Paper, PaperKind, Sight, Why } from "../../src/api/types.ts";
+import type { Cell, Extent, Paper, PaperInside, PaperKind, PaperOfChat, PaperTable, Sight, Why } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
@@ -11,7 +11,17 @@ export interface OnDisk {
   /** Of every page, in points. */
   pages?: [number, number][];
   picture?: Extent & { plain: boolean };
+  /** What a folder or an archive has in it. */
+  inside?: PaperInside["entries"];
+  /** As a browser takes it, for a sound or a film. */
+  media?: { type: string; bytes: Buffer };
+  /** Only the first of its pages is known here. */
+  onlyFirst?: boolean;
+  /** By the name of the sheet. A name of nothing is a file of plain text. */
+  sheets?: Record<string, Cell[][]>;
   size?: number;
+  /** The member of the chat that has made it. */
+  by?: string;
   /** It is there, and cannot be shown. */
   but?: Why;
 }
@@ -67,7 +77,8 @@ export class Papers {
     const file = this.disk.get(path);
     const name = path.split("/").at(-1)!;
     const but = this.closed.get(path) ?? (file ? undefined : "gone");
-    return { path, name, kind: file?.kind ?? "other", size: file?.size ?? file?.text?.length ?? 1200, changed: file?.changed, but };
+    const size = file?.kind === "folder" ? undefined : (file?.size ?? file?.text?.length ?? 1200);
+    return { path, name, kind: file?.kind ?? "other", size, changed: file?.changed, but };
   }
 
   /** Every way in which a path of this Mac may be written in a chat. What stands in a block of code names nothing. */
@@ -78,7 +89,11 @@ export class Papers {
     const paths = [...new Set([...this.disk.keys(), ...this.closed.keys(), ...this.made])];
     const ways = paths.flatMap((path) => {
       const inside = project && path.startsWith(`${project}/`) ? [path.slice(project.length + 1)] : [];
-      return [path, path.replace(HOME, "~"), ...inside].map((said) => ({ path, said }));
+      const all = [path, path.replace(HOME, "~"), ...inside];
+      // Any word can be the name of some folder. With a sign of a path in it one is meant.
+      const isFolder = this.disk.get(path)?.kind === "folder";
+      const said = isFolder ? all.flatMap((one) => [`${one}/`, one]).filter((one) => one.includes("/")) : all;
+      return said.map((said) => ({ path, said }));
     });
     const found = new Map<string, Paper & { at: number }>();
     // The longest first, and what it has taken belongs to no other.
@@ -99,9 +114,28 @@ export class Papers {
     return this.disk.get(path)!;
   }
 
+  /** What was made or changed by agents in a chat, and what the person has named there. The newest first. */
+  private ofChat(chatId: string): PaperOfChat[] {
+    const found = new Map<string, PaperOfChat>();
+    for (const { at, memberId, body, chatId: of } of this.core.events) {
+      if (of !== chatId || !("text" in body)) continue;
+      for (const { said: _said, line: _line, ...paper } of this.namedIn(chatId, body.text)) {
+        if (paper.but || paper.kind === "folder") continue;
+        const by = this.disk.get(paper.path)?.by ?? memberId;
+        if (by === undefined && found.has(paper.path)) continue;
+        const how = by === undefined ? "given" : found.get(paper.path)?.memberId ? "changed" : "made";
+        // Behind all that came before.
+        found.delete(paper.path);
+        found.set(paper.path, { ...paper, how, at, memberId: by });
+      }
+    }
+    return [...found.values()].toReversed();
+  }
+
   /** Bytes, or something to be sent as JSON. */
   answer(method: string, chatId: string, what: string, asked: URLSearchParams, body: any): object | { bytes: Buffer; headers: Record<string, string> } {
     this.core.chat(chatId);
+    if (`${method} ${what}` === "GET ") return { papers: this.ofChat(chatId) };
     if (`${method} ${what}` === "POST ") {
       const events = this.core.events.filter((event) => event.chatId === chatId && body.seqs.includes(event.seq));
       const said = events.map(({ seq, body }) => [seq, "text" in body ? this.namedIn(chatId, body.text) : []]);
@@ -114,14 +148,28 @@ export class Papers {
       return {};
     }
     const path = asked.get("path") ?? "";
-    const { kind, text, pages, picture, size, but, changed, version } = this.open(path);
+    const file = this.open(path);
+    const { kind, text, pages, picture, sheets, size, by, but, changed, version } = file;
     const name = path.split("/").at(-1)!;
     switch (what) {
       case "look":
-        return { path, name, kind, size: size ?? text?.length ?? 1200, changed, version: `v${version}`, sizes: pages, picture, but } satisfies Sight;
+        return { path, name, kind, size: size ?? text?.length ?? 1200, changed, version: `v${version}`, by, sizes: pages, picture, onlyFirst: file.onlyFirst, but } satisfies Sight;
       case "text":
         if (text === undefined) throw new Refusal("not_drawn", 422, "not_drawn");
         return { text };
+      case "inside":
+        if (kind === "folder" && !file.inside) throw new Refusal("wide", 422, "wide");
+        return { entries: file.inside ?? [] } satisfies PaperInside;
+      case "locked":
+        // The real one takes much more out of it.
+        return { bytes: Buffer.from((text ?? "").replace(/<script[\s\S]*?<\/script>/g, "")), headers: { ...shown, "content-type": "text/html; charset=utf-8", "content-security-policy": LOCKED_PAGE } };
+      case "table": {
+        const names = Object.keys(sheets ?? {});
+        const rows = sheets?.[names[Number(asked.get("sheet"))]!];
+        if (!rows) throw new Refusal("not_drawn", 422, "not_drawn");
+        const isLong = rows.length > 5000;
+        return { sheets: names.filter(Boolean), rows: rows.slice(0, 5000), ...(isLong && { more: rows.length - 5000 }) } satisfies PaperTable;
+      }
       case "page": {
         if (but) throw new Refusal(but, 422, but);
         const wanted = Number(asked.get("width"));
@@ -130,6 +178,9 @@ export class Papers {
         return { bytes: this.draw(Number(asked.get("page")), across, Math.round((across * height) / width)), headers: shown };
       }
       case "file": {
+        if (file.media && asked.get("save") !== "true") {
+          return { bytes: file.media.bytes, headers: { "content-type": file.media.type, "cache-control": "no-store" } };
+        }
         if (asked.get("save") !== "true" && picture) return { bytes: this.draw(1, picture.width, picture.height), headers: shown };
         const way = `attachment; filename*=UTF-8''${encodeURIComponent(name)}`;
         return { bytes: Buffer.from(text ?? "x".repeat(size ?? 1200)), headers: { "content-type": "application/octet-stream", "content-disposition": way } };
@@ -139,6 +190,9 @@ export class Papers {
     }
   }
 }
+
+/** As the real one: nothing runs, nothing is loaded, and it stands in no page but ours. */
+const LOCKED_PAGE = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; frame-ancestors 'self'; sandbox";
 
 const shown = {
   "content-type": "image/png",

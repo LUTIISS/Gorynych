@@ -31,6 +31,9 @@ import type {
   OpenedSkill,
   Outside,
   Paper,
+  PaperInside,
+  PaperOfChat,
+  PaperTable,
   PaperText,
   Pauses,
   Project,
@@ -462,11 +465,25 @@ const papers = (chatId: string, what = "") => `/api/chats/${id(chatId)}/papers${
 export const readPapers = (chatId: string, seqs: number[]) =>
   request<{ papers: Record<string, Paper[]> }>("POST", papers(chatId), { body: { seqs } });
 
+/** What was made, changed or given in a chat, the newest first. */
+export const readPapersOfChat = (chatId: string) => request<{ papers: PaperOfChat[] }>("GET", papers(chatId));
+
 export const lookAtPaper = (chatId: string, path: string, signal?: AbortSignal) =>
   request<Sight>("GET", papers(chatId, `/look?path=${id(path)}`), { signal });
 
 export const readPaperText = (chatId: string, path: string, signal?: AbortSignal) =>
   request<PaperText>("GET", papers(chatId, `/text?path=${id(path)}`), { signal });
+
+export const readPaperTable = (chatId: string, path: string, sheet: number, signal?: AbortSignal) =>
+  request<PaperTable>("GET", papers(chatId, `/table?path=${id(path)}&sheet=${sheet}`), { signal });
+
+/** What lies in a folder or in an archive. */
+export const lookInside = (chatId: string, path: string, signal?: AbortSignal) =>
+  request<PaperInside>("GET", papers(chatId, `/inside?path=${id(path)}`), { signal });
+
+/** A page in HTML, for a locked frame and nothing else. */
+export const lockedPageAddress = (chatId: string, path: string, version: string) =>
+  papers(chatId, `/locked?${new URLSearchParams({ path, v: version })}`);
 
 /** A page, or a whole picture, drawn by the Mac. `version` makes another address of another file. */
 export const pageAddress = (chatId: string, path: string, version: string, width: number, page = 1) =>

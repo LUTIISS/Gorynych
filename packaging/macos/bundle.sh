@@ -29,7 +29,7 @@ if [ -n "${GORYNYCH_REPLACES:-}" ]; then
     plutil -insert ReplacesBundleIdentifier -string "$GORYNYCH_REPLACES" "$app/Contents/Info.plist"
 fi
 cp packaging/macos/icon.icns LICENSE THIRD-PARTY.md "$app/Contents/Resources/"
-cp "$CARGO_TARGET_DIR/release/gorynych-draw" "$app/Contents/Helpers/"
+cp "$CARGO_TARGET_DIR/release/gorynych-draw" "$CARGO_TARGET_DIR/release/gorynych-lay" "$app/Contents/Helpers/"
 cp "$ear/gorynych-ear" "$app/Contents/Helpers/"
 cp "$ear"/ggml-silero-*.bin "$app/Contents/Resources/"
 cp "$tunnel/gorynych-tunnel" "$app/Contents/Helpers/"
@@ -58,6 +58,7 @@ else
     echo "No certificate in $signing: signing ad hoc. macOS will ask for all permissions again after this build."
 fi
 "${sign[@]}" --identifier dev.gorynych.app.draw "$app/Contents/Helpers/gorynych-draw"
+"${sign[@]}" --identifier dev.gorynych.app.lay "$app/Contents/Helpers/gorynych-lay"
 "${sign[@]}" --identifier dev.gorynych.app.ear "$app/Contents/Helpers/gorynych-ear"
 "${sign[@]}" --identifier dev.gorynych.app.tunnel "$app/Contents/Helpers/gorynych-tunnel"
 "${sign[@]}" --identifier dev.gorynych.app "$app"

@@ -67,8 +67,9 @@ export const test = base.extend<Options & Fixtures>({
         // Tests break the connection and refuse requests on purpose, and every browser tells about it in its own way.
         const isNetwork =
           /failed to load resource|ERR_|network connection was lost|could not connect|due to access control|EventSource|respondWith received an error: TypeError: Load failed|Cannot load http/i;
-        // The Mac reads one kind of keys, and Chrome would like to hear of two.
-        const isAdvice = /pubKeyCredParams is missing/;
+        // The Mac reads one kind of keys, and Chrome would like to hear of two. And a test that looks into the locked frame of a
+        // foreign page would run a script there, and is not let either.
+        const isAdvice = /pubKeyCredParams is missing|^Blocked script execution/;
         if (!isNetwork.test(words) && !isAdvice.test(words)) complaints.push(words);
       });
       await use(complaints);

@@ -2,6 +2,7 @@ import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useS
 import { cn } from "@/lib/cn";
 import type { Piece, Tone } from "./colours";
 import type { OpenPaper } from "./desk";
+import { Foot, useSelectedIn } from "./foot";
 import { useMayPull } from "./pull";
 import { useColours } from "./use-colours";
 import { type ReadPlace, useReadPlace } from "./use-read-place";
@@ -26,10 +27,11 @@ interface CodeViewProps extends ReadPlace {
   name: string;
   text: string;
   goal: OpenPaper["goal"];
+  foot?: ReactNode;
 }
 
 /** A program with its colours and the numbers of its lines. A line is never broken: it scrolls sideways. */
-export function CodeView({ name, text, goal, ...reading }: CodeViewProps) {
+export function CodeView({ name, text, goal, foot, ...reading }: CodeViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const plain = useMemo(() => text.replace(/\n$/, "").split(/\r?\n/), [text]);
   const coloured = useColours(name, text);
@@ -50,32 +52,36 @@ export function CodeView({ name, text, goal, ...reading }: CodeViewProps) {
   }, [goal, plain]);
 
   const parts = Array.from({ length: Math.ceil(plain.length / TOGETHER) }, (_, part) => part * TOGETHER);
+  const about = useSelectedIn(box);
   return (
-    <div
-      ref={box}
-      role="region"
-      aria-label={name}
-      tabIndex={0}
-      className="scroller-both quiet-scrollbar min-h-0 flex-1 bg-card py-3 font-mono text-small -outline-offset-2"
-    >
-      <div style={{ minWidth: `calc(${longest + digits}ch + 3.5rem)` }}>
-        {parts.map((from) => (
-          <Lines key={from} count={Math.min(TOGETHER, plain.length - from)}>
-            {() =>
-              plain.slice(from, from + TOGETHER).map((line, place) => (
-                <Line
-                  key={place}
-                  number={from + place + 1}
-                  digits={digits}
-                  isMeant={goal?.line === from + place + 1}
-                  pieces={line.length > LONGEST_LINE ? [`${line.slice(0, LONGEST_LINE)}…`] : (coloured?.[from + place] ?? [line])}
-                />
-              ))
-            }
-          </Lines>
-        ))}
+    <>
+      <div
+        ref={box}
+        role="region"
+        aria-label={name}
+        tabIndex={0}
+        className="scroller-both quiet-scrollbar min-h-0 flex-1 bg-card py-3 font-mono text-small -outline-offset-2"
+      >
+        <div style={{ minWidth: `calc(${longest + digits}ch + 3.5rem)` }}>
+          {parts.map((from) => (
+            <Lines key={from} count={Math.min(TOGETHER, plain.length - from)}>
+              {() =>
+                plain.slice(from, from + TOGETHER).map((line, place) => (
+                  <Line
+                    key={place}
+                    number={from + place + 1}
+                    digits={digits}
+                    isMeant={goal?.line === from + place + 1}
+                    pieces={line.length > LONGEST_LINE ? [`${line.slice(0, LONGEST_LINE)}…`] : (coloured?.[from + place] ?? [line])}
+                  />
+                ))
+              }
+            </Lines>
+          ))}
+        </div>
       </div>
-    </div>
+      <Foot about={about.lines ? about : goal ? { lines: [goal.line, goal.line] } : {}}>{foot}</Foot>
+    </>
   );
 }
 

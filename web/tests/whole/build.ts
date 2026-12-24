@@ -11,6 +11,8 @@ export interface Built {
   standIn: string;
   /** Draws the files of a chat. Here it is the real one. */
   draw: string;
+  /** And this one lays out those of Office. */
+  lay: string;
   /** Of the pretended address outside. */
   certificate: string;
   key: string;
@@ -41,7 +43,7 @@ export default function build() {
     const { executable, target } = JSON.parse(line) as { executable?: string; target?: { name: string } };
     if (executable && target) programs.set(target.name, executable);
   }
-  const [gorynych, standIn, draw] = ["gorynych", "stand-in", "gorynych-draw"].map((name) => programs.get(name)!);
-  const built = { gorynych: gorynych!, standIn: standIn!, draw: draw!, ...makeCertificate() };
+  const [gorynych, standIn, draw, lay] = ["gorynych", "stand-in", "gorynych-draw", "gorynych-lay"].map((name) => programs.get(name)!);
+  const built = { gorynych: gorynych!, standIn: standIn!, draw: draw!, lay: lay!, ...makeCertificate() };
   process.env[BUILT] = JSON.stringify(built satisfies Built);
 }

@@ -1,4 +1,5 @@
 import type { Paper, PaperKind } from "@/api/types";
+import { BESIDE } from "@/lib/hooks";
 import { takesAlong } from "@/state/luggage";
 import { createStore, useStore } from "@/state/store";
 
@@ -19,6 +20,7 @@ export interface OpenPaper {
   place?: Place;
   /** The line that was meant. A new object is a new wish, even for the same line. */
   goal?: { line: number };
+  by?: string;
 }
 
 /** The files that are at hand beside a chat, in the order in which they were opened. */
@@ -46,14 +48,19 @@ const put = (chatId: string, desk: Desk | undefined) => {
   desks.set(desk ? { ...others, [chatId]: desk } : others);
 };
 
-export type Wanted = Pick<Paper, "path" | "name" | "kind" | "line"> & { page?: number };
+export type Wanted = Pick<Paper, "path" | "name" | "kind" | "line"> & {
+  page?: number;
+  /** The member of the chat that has made it, or has named it where it was pressed. */
+  by?: string;
+};
 
 /** In front of the others. One that is open already stays where it was read, unless another place is wanted. */
-export function lay(chatId: string, { path, name, kind, line, page }: Wanted) {
+export function lay(chatId: string, { path, name, kind, line, page, by }: Wanted) {
   const { papers } = desks.get()[chatId] ?? { papers: [] };
   const known = papers.find((paper) => paper.path === path);
   const paper: OpenPaper = {
     ...(known ?? { path, name, kind }),
+    ...(by !== undefined && { by }),
     ...(page !== undefined && { place: { page, part: 0, chosen: page } }),
     ...(line !== undefined && { goal: { line }, place: undefined }),
   };
@@ -88,6 +95,12 @@ export function keepPlace(chatId: string, path: string, place: Place) {
   const desk = desks.get()[chatId];
   if (!desk) return;
   put(chatId, { ...desk, papers: desk.papers.map((paper) => (paper.path === path ? { ...paper, place } : paper)) });
+}
+
+/** Whether it stands beside the chat at this moment, and in front. */
+export function isInFront(chatId: string, path: string): boolean {
+  const desk = desks.get()[chatId];
+  return desk?.active === path && !desk.folded && matchMedia(BESIDE).matches;
 }
 
 export const paperAt = (chatId: string, path: string): OpenPaper | undefined =>

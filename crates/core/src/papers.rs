@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::Result;
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use tokio::task::JoinSet;
@@ -27,10 +29,15 @@ use unicode_normalization::UnicodeNormalization as _;
 use crate::core::Core;
 use crate::drawer::Drawer;
 use crate::ground::Ground;
+use crate::inside::{self, Inside};
 use crate::kinds::{self, Kind};
-use crate::model::Body;
+use crate::made::{Maker, Shelf};
+use crate::model::{Body, ChatEvent};
 use crate::names::{self, Place, Reading};
+use crate::office;
 use crate::risk;
+use crate::tables::{self, Table};
+use crate::webpage;
 use crate::word;
 
 /// Why a file is not shown. The page has a sign and a way out for each.
@@ -45,6 +52,8 @@ pub enum Why {
     Secret,
     /// macOS does not let the app in there.
     Closed,
+    /// A folder like the desktop. It was named because something lies there, and not for all the rest.
+    Wide,
     /// macOS asks at this moment whether it may, on the screen of the Mac.
     Asks,
     /// It needs a password.
@@ -80,6 +89,10 @@ impl std::fmt::Display for Why {
             Self::Closed => word!(
                 "macOS не пускает Горыныча в эту папку. Разреши на Mac: Системные настройки, Конфиденциальность и безопасность, Файлы и папки, Горыныч",
                 "macOS does not let Gorynych into this folder. Allow it on the Mac: System Settings, Privacy & Security, Files & Folders, Gorynych"
+            ),
+            Self::Wide => word!(
+                "Эту папку Горыныч целиком не показывает, она слишком общая. Файл отсюда откроется, если назвать его в чате",
+                "Gorynych does not show this folder as a whole, it is too general. A file from here opens when somebody names it in the chat"
             ),
             Self::Asks => word!(
                 "На экране Mac сейчас вопрос macOS: можно ли Горынычу смотреть в эту папку. Ответь там, и файл откроется здесь сам",
@@ -140,11 +153,17 @@ pub struct Sight {
     pub changed: String,
     /// Another one as soon as the file is another one.
     pub version: String,
+    /// The member of the chat that has made it, or changed it last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
     /// Of every page, in points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sizes: Option<Vec<[f64; 2]>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<Look>,
+    /// There is more of it, and only the program that has made it can show that.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub only_first: bool,
     /// It is there and may be opened, and still cannot be shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub but: Option<Why>,
@@ -180,13 +199,13 @@ pub struct Whole {
 }
 
 /// An open file, after everything has been checked.
-struct Open {
-    file: File,
-    about: Metadata,
-    kind: Kind,
-    name: String,
+pub(crate) struct Open {
+    pub file: File,
+    pub about: Metadata,
+    pub kind: Kind,
+    pub name: String,
     /// After all links.
-    real: PathBuf,
+    pub real: PathBuf,
 }
 
 /// How long somebody who is far away waits for a question that stands on the Mac, before that is said.
@@ -206,6 +225,14 @@ const MOST_KNOWN: usize = 4000;
 struct Known {
     /// Paths that somebody has named there.
     named: HashSet<PathBuf>,
+    /// The same by their last piece: once a file was named with its folder, an agent goes on with its name alone.
+    by_name: HashMap<String, PathBuf>,
+    /// Names alone that were looked for in all that was said, up to this event.
+    sought: HashMap<String, i64>,
+    /// Paths that nobody had named up to this event.
+    unnamed: HashMap<PathBuf, i64>,
+    makers: HashMap<PathBuf, Maker>,
+    shelf: Shelf,
     /// Those that agents have made or changed, as far as the events were read.
     written: Arc<HashSet<PathBuf>>,
     read: i64,
@@ -240,8 +267,29 @@ impl Desk {
     fn know(&self, chat: &str, paths: impl Iterator<Item = PathBuf>) {
         self.known(chat, |known| {
             let room = MOST_KNOWN.saturating_sub(known.named.len());
-            known.named.extend(paths.take(room));
+            for path in paths.take(room) {
+                if let Some(name) = path.file_name() {
+                    known.by_name.insert(composed(&name.to_string_lossy()), path.clone());
+                }
+                known.named.insert(path);
+            }
         });
+    }
+
+    pub fn shelf(&self, chat: &str) -> Shelf {
+        self.known(chat, |known| known.shelf.clone())
+    }
+
+    pub fn keep_shelf(&self, chat: &str, shelf: Shelf) {
+        self.known(chat, |known| known.shelf = shelf);
+    }
+
+    pub fn maker(&self, chat: &str, path: &Path) -> Option<Maker> {
+        self.known(chat, |known| known.makers.get(path).cloned())
+    }
+
+    pub fn keep_maker(&self, chat: &str, path: &Path, maker: Maker) {
+        self.known(chat, |known| known.makers.insert(path.to_owned(), maker));
     }
 
     /// The chat is erased.
@@ -252,10 +300,36 @@ impl Desk {
 
 /// What one chat may look at.
 #[derive(Clone, Debug)]
-struct Reach {
-    chat: String,
+pub(crate) struct Reach {
+    pub chat: String,
     ground: Ground,
     data: PathBuf,
+    /// Files that were named here before, by their last piece.
+    by_name: HashMap<String, PathBuf>,
+}
+
+/// Why a chat may look at a path.
+#[derive(Clone, Debug)]
+enum Way {
+    /// This very path stands in its words, so a link may lead from it wherever it leads.
+    Named,
+    /// It lies in a folder that the project knows, and has to lie there really.
+    Ground,
+    /// It lies in a folder that was named, and has to lie there really.
+    Within(PathBuf),
+}
+
+/// The disk may write "й" with two letters where the words have one.
+fn composed(name: &str) -> String {
+    name.nfc().collect()
+}
+
+/// The longest piece of a name that is written in the same way everywhere, with escapes or without, in all of its forms.
+fn forms_of(name: &str) -> HashSet<String> {
+    let is_plain = |letter: char| letter.is_alphanumeric() || "._-".contains(letter);
+    let piece = name.split(|letter: char| !is_plain(letter)).max_by_key(|piece| piece.len()).unwrap_or_default();
+    let forms = [piece.to_owned(), composed(piece), piece.nfd().collect()];
+    forms.into_iter().filter(|form| !form.is_empty()).collect()
 }
 
 /// Without `.` and `..`, by the letter.
@@ -273,7 +347,7 @@ fn plain(path: &Path) -> PathBuf {
 
 impl Reach {
     /// Everything that a path in the words may mean, the likeliest first.
-    fn whole(&self, path: &str) -> Vec<PathBuf> {
+    pub fn whole(&self, path: &str) -> Vec<PathBuf> {
         let Ground { home, folders, .. } = &self.ground;
         if let Some(rest) = path.strip_prefix("~/") {
             return vec![plain(&home.join(rest))];
@@ -281,13 +355,21 @@ impl Reach {
         if path.starts_with('/') {
             return vec![plain(Path::new(path))];
         }
-        folders.iter().map(|folder| plain(&folder.join(path))).collect()
+        let inside = folders.iter().map(|folder| plain(&folder.join(path)));
+        inside.chain(self.by_name.get(&composed(path)).cloned()).collect()
     }
 
     /// The data of the app itself: every chat, and the logins of the programs. Only the files that were sent in this very chat
     /// may be looked at.
     fn is_ours(&self, real: &Path) -> bool {
         real.starts_with(&self.data) && crate::files::chat_of(&self.data, real).as_deref() != Some(&self.chat)
+    }
+}
+
+impl Reach {
+    /// Without links, as the paths are that it is compared with.
+    fn home(&self) -> PathBuf {
+        self.ground.home.canonicalize().unwrap_or_else(|_| self.ground.home.clone())
     }
 }
 
@@ -406,8 +488,7 @@ fn is_same(one: &Metadata, other: &Metadata) -> bool {
 
 impl Reach {
     /// Opens first and asks then: between a look and a second one somebody could put another file there.
-    /// `is_named`: this very path stands in the words of the chat, so a link may lead from it wherever it leads.
-    fn open(&self, path: &Path, is_named: bool) -> Result<Open, Why> {
+    fn open(&self, path: &Path, way: &Way) -> Result<Open, Why> {
         if is_secret(path) {
             return Err(Why::Secret);
         }
@@ -418,8 +499,15 @@ impl Reach {
         let real = path.canonicalize().map_err(|problem| why(&problem))?;
         // The file that is open, and not one that has taken its place meanwhile.
         let is_it = real.symlink_metadata().is_ok_and(|found| is_same(&found, &about));
-        let may = is_it && !self.is_ours(&real) && (is_named || self.ground.really_holds(&real));
-        if !may {
+        let is_wide = |folder: &Path| inside::is_wide(folder, &self.home());
+        let is_allowed = match way {
+            Way::Named => true,
+            Way::Ground => self.ground.really_holds(&real),
+            Way::Within(folder) => {
+                folder.canonicalize().is_ok_and(|folder| real.starts_with(&folder) && !is_wide(&folder))
+            }
+        };
+        if !is_it || self.is_ours(&real) || !is_allowed {
             return Err(Why::Gone);
         }
         // A harmless name may lead to a key.
@@ -428,7 +516,16 @@ impl Reach {
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let kind = about.file_type();
-        if kind.is_fifo() || kind.is_socket() || kind.is_block_device() || kind.is_char_device() || kind.is_dir() {
+        if kind.is_dir() {
+            // Some programs write a folder that everybody takes for a file.
+            let kind = if kinds::is_package(&name) { kinds::by_name(&name) } else { Kind::Folder };
+            // What belongs to the project was meant to be seen, however large it is.
+            if kind == Kind::Folder && is_wide(&real) && !self.ground.really_holds(&real) {
+                return Err(Why::Wide);
+            }
+            return Ok(Open { file, about, kind, name, real });
+        }
+        if kind.is_fifo() || kind.is_socket() || kind.is_block_device() || kind.is_char_device() {
             return Err(Why::NotDrawn);
         }
         let first = beginning(&mut file).map_err(|problem| why(&problem))?;
@@ -462,7 +559,7 @@ fn version_of(real: &Metadata) -> String {
     Sha256::digest(said.as_bytes()).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn moment(about: &Metadata) -> String {
+pub(crate) fn moment(about: &Metadata) -> String {
     let at =
         about.modified().ok().and_then(|at| jiff::Timestamp::try_from(at).ok()).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
     at.round(jiff::Unit::Second).unwrap_or(at).to_string()
@@ -508,7 +605,7 @@ fn cyrillic(bytes: &[u8]) -> String {
 }
 
 /// What an edit is called, in both languages.
-const WRITES: [&str; 4] = ["Правка", "Новый файл", "Edit", "New file"];
+pub(crate) const WRITES: [&str; 4] = ["Правка", "Новый файл", "Edit", "New file"];
 
 /// What is there under a path.
 enum There {
@@ -528,7 +625,7 @@ fn look(reach: &Reach, path: &Path) -> There {
     match path.canonicalize() {
         Ok(real) if is_secret(&real) => There::No(Why::Secret),
         Ok(real) if reach.is_ours(&real) => There::No(Why::Gone),
-        Ok(_) if about.is_file() => There::File(about),
+        Ok(_) if about.is_file() || about.is_dir() => There::File(about),
         Ok(_) => There::No(Why::Gone),
         Err(problem) => There::No(why(&problem)),
     }
@@ -559,13 +656,14 @@ fn found(reach: &Reach, places: &[Place], written: &HashSet<PathBuf>) -> Found {
 
 fn paper(reading: &Reading, path: &Path, about: Option<&Metadata>, but: Option<Why>) -> Paper {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let is_folder = about.is_some_and(Metadata::is_dir) && !kinds::is_package(&name);
     Paper {
         said: reading.said.clone(),
         path: path.to_string_lossy().into_owned(),
-        kind: kinds::by_name(&name),
+        kind: if is_folder { Kind::Folder } else { kinds::by_name(&name) },
         name,
         line: reading.line,
-        size: about.map(Metadata::len),
+        size: about.filter(|about| about.is_file()).map(Metadata::len),
         changed: about.map(moment),
         but,
     }
@@ -573,6 +671,8 @@ fn paper(reading: &Reading, path: &Path, about: Option<&Metadata>, but: Option<W
 
 fn read(reach: &Reach, reading: &Reading) -> Option<Paper> {
     reach.whole(&reading.path).into_iter().find_map(|path| match look(reach, &path) {
+        // One word can always be the name of some folder. With a sign of a path it is meant.
+        There::File(about) if about.is_dir() && !reading.path.contains('/') => None,
         There::File(about) => Some(paper(reading, &path, Some(&about), None)),
         There::No(Why::Closed) => Some(paper(reading, &path, None, Some(Why::Closed))),
         There::No(_) => None,
@@ -593,7 +693,7 @@ fn missing(reach: &Reach, reading: &Reading, written: &HashSet<PathBuf>) -> Opti
 }
 
 /// The places in which something can be named by whoever has said it.
-fn places(body: &Body) -> Vec<Place> {
+pub(crate) fn places(body: &Body) -> Vec<Place> {
     match body {
         Body::Answer { text } | Body::Note { text } | Body::Relay { text, .. } => names::in_answer(text),
         Body::User { text, .. } => names::in_words(text),
@@ -612,8 +712,9 @@ fn places(body: &Body) -> Vec<Place> {
 }
 
 impl Core {
-    fn reach(&self, chat: &str) -> Result<Reach> {
-        Ok(Reach { chat: chat.to_owned(), ground: self.ground_of_chat(chat)?, data: self.data().to_owned() })
+    pub(crate) fn reach(&self, chat: &str) -> Result<Reach> {
+        let by_name = self.desk().known(chat, |known| known.by_name.clone());
+        Ok(Reach { chat: chat.to_owned(), ground: self.ground_of_chat(chat)?, data: self.data().to_owned(), by_name })
     }
 
     /// Runs what asks macOS for a file. `None` when it does not answer: then a question of macOS stands on the screen of the
@@ -650,12 +751,80 @@ impl Core {
     /// and are gone, and those that are never shown. Everything else stays a word.
     pub async fn papers(self: &Arc<Self>, chat: &str, seqs: &[i64]) -> Result<BTreeMap<i64, Vec<Paper>>> {
         const MOST: usize = 200;
-        let reach = Arc::new(self.reach(chat)?);
         let events = self.lock().store.these(chat, &seqs[..seqs.len().min(MOST)])?;
+        let papers = self.named_in(chat, &events).await?;
+        if self.recall(chat, &events, &papers)? { self.named_in(chat, &events).await } else { Ok(papers) }
+    }
+
+    /// Once a file was named with its folder, its name alone is enough, also when that was long ago and nobody has it in sight.
+    /// Looks for names that have led to nothing, and says whether one of them does now.
+    fn recall(&self, chat: &str, events: &[ChatEvent], papers: &BTreeMap<i64, Vec<Paper>>) -> Result<bool> {
+        /// So many names are looked for at once.
+        const MOST: usize = 40;
+        /// What a command has printed is spoken of soon after it.
+        const NEAR: i64 = 150;
+        let read = |event: &ChatEvent| places(&event.body).into_iter().flat_map(|place| place.readings);
+        let mut names: HashSet<String> = HashSet::new();
+        for event in events {
+            let known = papers.get(&event.seq).map(Vec::as_slice).unwrap_or_default();
+            let lost = read(event).filter(|reading| !known.iter().any(|paper| paper.said == reading.said));
+            names.extend(lost.map(|reading| composed(&reading.path)));
+        }
+        names.retain(|name| !name.contains('/') && !kinds::end_of(name).is_empty());
+        let last = self.lock().store.last_of(chat)?;
+        // What was looked through once has nothing new in it.
+        let mut since = last;
+        let mut left: HashSet<String> = self.desk().known(chat, |known| {
+            let new = names.into_iter().filter(|name| !known.by_name.contains_key(name)).take(MOST);
+            let mut is_worth_it = |name: &String| {
+                let before = known.sought.insert(name.clone(), last).unwrap_or_default();
+                since = since.min(before);
+                before < last
+            };
+            new.filter(|name| is_worth_it(name)).collect()
+        });
+        if left.is_empty() {
+            return Ok(false);
+        }
+        let reach = self.reach(chat)?;
+        let words: Vec<String> = left.iter().flat_map(|name| forms_of(name)).collect();
+        let near = events.iter().map(|event| event.seq).min().unwrap_or_default() - NEAR;
+        let said = self.lock().store.with_any(chat, &words, since, near)?;
+        let mut found: Vec<(String, PathBuf)> = Vec::new();
+        for reading in said.iter().flat_map(read) {
+            let path = composed(&reading.path);
+            let name = path.rsplit_once('/').map(|(_, name)| name).unwrap_or_default();
+            if left.remove(name) {
+                found.extend(reach.whole(&reading.path).into_iter().next().map(|path| (name.to_owned(), path)));
+            }
+        }
+        // Nobody may have said where a file lies that was made here.
         let written = self.written(&reach)?;
+        for name in left {
+            let is_it = |path: &&PathBuf| composed(&path.file_name().unwrap_or_default().to_string_lossy()) == name;
+            let own = written.iter().filter(is_it);
+            let mut own = own.filter(|path| reach.ground.folders.first().is_some_and(|first| path.starts_with(first)));
+            // Of two with one name nobody can tell which is meant.
+            if let (Some(path), None) = (own.next(), own.next()) {
+                found.push((name, path.clone()));
+            }
+        }
+        let is_found = !found.is_empty();
+        self.desk().known(chat, |known| known.by_name.extend(found));
+        Ok(is_found)
+    }
+
+    /// The same for events that were read already, with what is known of the chat by now.
+    pub(crate) async fn named_in(
+        self: &Arc<Self>,
+        chat: &str,
+        events: &[ChatEvent],
+    ) -> Result<BTreeMap<i64, Vec<Paper>>> {
+        let reach = &Arc::new(self.reach(chat)?);
+        let written = self.written(reach)?;
         // Each place that macOS may ask about is waited for by itself, or one question would hold up everything.
         let mut areas: BTreeMap<PathBuf, Vec<(i64, Place)>> = BTreeMap::new();
-        for event in &events {
+        for event in events {
             for place in places(&event.body) {
                 let first = place.readings.first().and_then(|reading| reach.whole(&reading.path).into_iter().next());
                 let area = first.map(|path| area(&path, &reach.ground.home)).unwrap_or_default();
@@ -686,7 +855,7 @@ impl Core {
             found.into_iter().map(|(_, paper)| paper).collect::<Vec<_>>()
         };
         let papers: BTreeMap<i64, Vec<Paper>> = papers.into_iter().map(|(seq, found)| (seq, in_order(found))).collect();
-        self.desk().know(chat, papers.values().flatten().map(|paper| PathBuf::from(&paper.path)));
+        self.desk().know(&reach.chat, papers.values().flatten().map(|paper| PathBuf::from(&paper.path)));
         Ok(papers)
     }
 
@@ -709,75 +878,116 @@ impl Core {
     /// Whether somebody has named this very path in the chat.
     fn is_named(&self, path: &Path, reach: &Reach) -> Result<bool> {
         let chat = &reach.chat;
-        if self.desk().known(chat, |known| known.named.contains(path)) {
-            return Ok(true);
+        let last = self.lock().store.last_of(chat)?;
+        let (is_known, since) = self
+            .desk()
+            .known(chat, |known| (known.named.contains(path), known.unnamed.get(path).copied().unwrap_or_default()));
+        if is_known || since == last {
+            return Ok(is_known);
         }
-        // The longest piece of its name that is written in the same way everywhere, with escapes or without. The disk may
-        // write "й" with two letters where the words have one.
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let is_plain = |letter: char| letter.is_alphanumeric() || "._-".contains(letter);
-        let piece = name.split(|letter: char| !is_plain(letter)).max_by_key(|piece| piece.len()).unwrap_or_default();
-        let forms: HashSet<String> = [piece.to_owned(), piece.nfc().collect(), piece.nfd().collect()].into();
-        let find = |words: &str| self.lock().store.with_words(chat, words);
-        let mut events = Vec::new();
-        for form in forms.iter().filter(|form| !form.is_empty()) {
-            events.extend(find(form)?);
-        }
-        if events.is_empty() {
-            // In a link its letters may be written as numbers.
-            events = find("%")?;
-        }
+        let events = self.events_with_name(path, chat, since)?;
         let means = |reading: &Reading| reach.whole(&reading.path).iter().any(|whole| whole == path);
         let is_named =
             events.iter().flat_map(|event| places(&event.body)).any(|place| place.readings.iter().any(means));
         if is_named {
             self.desk().know(chat, [path.to_owned()].into_iter());
+        } else {
+            self.desk().known(chat, |known| {
+                if known.unnamed.len() >= MOST_KNOWN {
+                    known.unnamed.clear();
+                }
+                known.unnamed.insert(path.to_owned(), last)
+            });
         }
         Ok(is_named)
     }
 
+    /// Events after `after` that may name a file, the newest first.
+    pub(crate) fn events_with_name(&self, path: &Path, chat: &str, after: i64) -> Result<Vec<ChatEvent>> {
+        let find = |words: &str| self.lock().store.with_words(chat, words, after);
+        let mut events = Vec::new();
+        for form in forms_of(&path.file_name().unwrap_or_default().to_string_lossy()) {
+            events.extend(find(&form)?);
+        }
+        if events.is_empty() {
+            // In a link its letters may be written as numbers.
+            events = find("%")?;
+        }
+        events.sort_by_key(|event| std::cmp::Reverse(event.seq));
+        events.dedup_by_key(|event| event.seq);
+        Ok(events)
+    }
+
+    /// A folder that somebody has named here, and in which this path lies. One that holds a whole life does not count.
+    fn named_folder(&self, path: &Path, reach: &Reach) -> Result<Option<PathBuf>> {
+        for folder in path.ancestors().skip(1).take_while(|folder| !inside::is_wide(folder, &reach.ground.home)) {
+            if self.is_named(folder, reach)? {
+                return Ok(Some(folder.to_owned()));
+            }
+        }
+        Ok(None)
+    }
+
     /// Opens a file for a page, if this chat may look at it.
-    async fn open_paper(&self, chat: &str, path: &str) -> Result<Open> {
-        let reach = self.reach(chat)?;
+    pub(crate) async fn open_paper(&self, chat: &str, path: &str) -> Result<Open> {
+        self.open_within(&self.reach(chat)?, path).await
+    }
+
+    async fn open_within(&self, reach: &Reach, path: &str) -> Result<Open> {
         let asked = Path::new(path);
         let path = plain(asked);
         if !asked.is_absolute() || path.file_name().is_none() {
             return Err(Why::NotNamed.into());
         }
-        let is_named = self.is_named(&path, &reach)?;
-        // Nothing has been looked at so far, so nothing can be told about it.
-        if !is_named && !reach.ground.holds(&path) {
-            return Err(Why::NotNamed.into());
-        }
+        let way = if self.is_named(&path, reach)? {
+            Way::Named
+        } else if reach.ground.holds(&path) {
+            Way::Ground
+        } else {
+            // Nothing has been looked at so far, so nothing can be told about it.
+            Way::Within(self.named_folder(&path, reach)?.ok_or(Why::NotNamed)?)
+        };
         let area = area(&path, &reach.ground.home);
-        let opened = self.patiently(area, move || reach.open(&path, is_named)).await;
+        let reach = reach.clone();
+        let opened = self.patiently(area, move || reach.open(&path, &way)).await;
         Ok(opened.unwrap_or(Err(Why::Asks))?)
     }
 
     /// What a page has to know before it shows a file.
     pub async fn paper(&self, chat: &str, path: &str) -> Result<Sight> {
-        let Open { mut file, about, kind, name, .. } = self.open_paper(chat, path).await?;
+        let reach = self.reach(chat)?;
+        let Open { mut file, about, kind, name, real } = self.open_within(&reach, path).await?;
         let version = version_of(&about);
+        let path = plain(Path::new(path));
         let mut sight = Sight {
-            path: plain(Path::new(path)).to_string_lossy().into_owned(),
+            by: self.maker(&path, &about, &reach)?,
+            path: path.to_string_lossy().into_owned(),
             kind,
             size: about.len(),
             changed: moment(&about),
             version: version.clone(),
             sizes: None,
             picture: None,
+            only_first: false,
             but: None,
             name,
         };
         let drawer = &self.desk().drawer;
         let facts = match kind {
-            Kind::Pdf => drawer.draw(&version, "pdf.json", &["pdf"], || Ok(file)).await.map(|said| {
-                #[derive(Deserialize)]
-                struct Facts {
-                    sizes: Vec<[f64; 2]>,
-                }
-                sight.sizes = serde_json::from_slice::<Facts>(&said).ok().map(|facts| facts.sizes);
-            }),
+            Kind::Pdf => sizes_of(drawer, &version, file).await.map(|sizes| sight.sizes = sizes),
+            _ if office::is_apples(&sight.name) => match cover(drawer, &version, &real, file).await {
+                Ok(cover) if is_pdf(&cover) => sizes_of(drawer, &version, cover).await.map(|sizes| sight.sizes = sizes),
+                Ok(cover) => drawer.draw(&version, "picture.json", &["measure"], || Ok(cover)).await.map(|said| {
+                    sight.only_first = true;
+                    sight.picture =
+                        serde_json::from_slice::<Look>(&said).ok().map(|look| Look { plain: false, ..look });
+                }),
+                Err(why) => Err(why),
+            },
+            Kind::Document | Kind::Slides => match drawer.office(&version, &sight.name, || Ok(file)).await {
+                Ok(pages) => sizes_of(drawer, &version, pages).await.map(|sizes| sight.sizes = sizes),
+                Err(why) => Err(why),
+            },
             // Every browser draws it by itself, and as a picture nothing in it can run.
             Kind::Picture if is_drawing(&sight.name) => {
                 sight.picture = Some(extent_of_drawing(&mut file));
@@ -801,7 +1011,19 @@ impl Core {
 
     /// One page of it as a picture, or the whole of a picture, at least so many pixels wide.
     pub async fn draw_paper(&self, chat: &str, path: &str, page: u32, width: u32) -> Result<Vec<u8>> {
-        let Open { file, about, kind, .. } = self.open_paper(chat, path).await?;
+        let Open { file, about, kind, name, real } = self.open_paper(chat, path).await?;
+        let version = version_of(&about);
+        let drawer = &self.desk().drawer;
+        // What macOS or the program itself has made of it is drawn, and not the file.
+        let (file, kind) = if office::is_apples(&name) {
+            let cover = cover(drawer, &version, &real, file).await?;
+            let kind = if is_pdf(&cover) { Kind::Pdf } else { Kind::Picture };
+            (cover, kind)
+        } else if matches!(kind, Kind::Document | Kind::Slides) {
+            (drawer.office(&version, &name, || Ok(file)).await?, Kind::Pdf)
+        } else {
+            (file, kind)
+        };
         let width = WIDTHS.into_iter().find(|step| *step >= width).unwrap_or(WIDTHS[WIDTHS.len() - 1]).to_string();
         let page = page.to_string();
         let (name, words) = match kind {
@@ -809,21 +1031,73 @@ impl Core {
             Kind::Picture => (format!("picture-{width}"), vec!["picture", &width]),
             _ => return Err(Why::NotDrawn.into()),
         };
-        Ok(self.desk().drawer.draw(&version_of(&about), &name, &words, || Ok(file)).await?)
+        Ok(drawer.draw(&version, &name, &words, || Ok(file)).await?)
+    }
+
+    /// One sheet of a table, as JSON (docs/api.md): those of Excel are read by the drawer.
+    pub async fn paper_table(&self, chat: &str, path: &str, sheet: usize) -> Result<serde_json::Value> {
+        let Open { file, about, kind, name, .. } = self.open_paper(chat, path).await?;
+        if kind != Kind::Table || office::is_apples(&name) {
+            return Err(Why::NotDrawn.into());
+        }
+        if ["csv", "tsv"].contains(&kinds::end_of(&name).as_str()) {
+            let read = move || -> Result<Table> { Ok(tables::of_text(&name, &words_of(file, &about)?.text)) };
+            return Ok(serde_json::to_value(tokio::task::spawn_blocking(read).await??)?);
+        }
+        let (sheet, language) = (sheet.to_string(), word!("ru", "en"));
+        let words = ["sheet", &sheet, language];
+        let name = format!("sheet-{sheet}-{language}");
+        let said = self.desk().drawer.draw(&version_of(&about), &name, &words, || Ok(file)).await?;
+        serde_json::from_slice(&said).map_err(|_| Why::Broken.into())
+    }
+
+    /// What lies in a folder or in an archive.
+    pub async fn inside_paper(&self, chat: &str, path: &str) -> Result<Inside> {
+        let Open { file, about, kind, real, .. } = self.open_paper(chat, path).await?;
+        match kind {
+            Kind::Folder => {
+                let shown = plain(Path::new(path));
+                let list = tokio::task::spawn_blocking(move || inside::of_folder(&real, &shown)).await?;
+                Ok(list.map_err(|problem| why(&problem))?)
+            }
+            Kind::Archive => {
+                let said = self.desk().drawer.list(&version_of(&about), || Ok(file)).await?;
+                Ok(inside::of_archive(&String::from_utf8_lossy(&said)))
+            }
+            _ => Err(Why::NotDrawn.into()),
+        }
+    }
+
+    /// A page in HTML for a locked frame, with the styles and the pictures that lie beside it and may be looked at.
+    pub async fn locked_page(&self, chat: &str, path: &str) -> Result<String> {
+        /// So many files belong to a page, and so large they are together.
+        const MOST: usize = 40;
+        const LARGEST: u64 = 12_000_000;
+        let Open { file, about, kind, .. } = self.open_paper(chat, path).await?;
+        if kind != Kind::Page {
+            return Err(Why::NotDrawn.into());
+        }
+        let html = tokio::task::spawn_blocking(move || words_of(file, &about)).await??.text;
+        let folder = plain(Path::new(path)).parent().map(Path::to_owned).unwrap_or_default();
+        let mut near = webpage::Near::new();
+        let mut left = LARGEST;
+        for address in webpage::wanted(&html).into_iter().take(MOST) {
+            let beside = plain(&folder.join(names::decoded(&address)));
+            // Whatever may not be opened is only missing in the page.
+            let Ok(open) = self.open_paper(chat, &beside.to_string_lossy()).await else { continue };
+            let Some(rest) = left.checked_sub(open.about.len()) else { continue };
+            if let Ok(Some(read)) = tokio::task::spawn_blocking(move || beside_page(open)).await {
+                left = rest;
+                near.insert(address, read);
+            }
+        }
+        Ok(webpage::locked(&html, &near))
     }
 
     /// What is written in it.
     pub async fn paper_text(&self, chat: &str, path: &str) -> Result<Words> {
-        let Open { mut file, about, .. } = self.open_paper(chat, path).await?;
-        let read = move || -> Result<Words> {
-            if !kinds::is_text(&beginning(&mut file)?) {
-                return Err(Why::NotDrawn.into());
-            }
-            let mut bytes = Vec::new();
-            file.take(LONGEST_TEXT).read_to_end(&mut bytes)?;
-            Ok(Words { text: decoded(&bytes), cut: about.len() > LONGEST_TEXT })
-        };
-        tokio::task::spawn_blocking(read).await?
+        let Open { file, about, .. } = self.open_paper(chat, path).await?;
+        tokio::task::spawn_blocking(move || words_of(file, &about)).await?
     }
 
     /// The file as it is: to be saved, or to be drawn by the browser when it can do no harm there.
@@ -832,6 +1106,7 @@ impl Core {
         let first = beginning(&mut file)?;
         let is_drawing = kind == Kind::Picture && is_drawing(&name);
         let media = if is_drawing { Some("image/svg+xml") } else { crate::files::media(&first) };
+        let media = media.or_else(|| kinds::plays(kind, &name, &first));
         Ok(Whole { file, name, size: about.len(), media })
     }
 }
@@ -850,6 +1125,61 @@ impl Core {
 /// The app asks this once more, right before it hands the file to macOS.
 pub fn opens_in_its_program(file: &Path) -> bool {
     file.is_file() && kinds::opens_in_its_program(&file.file_name().unwrap_or_default().to_string_lossy())
+}
+
+fn words_of(mut file: File, about: &Metadata) -> Result<Words> {
+    if about.is_dir() || !kinds::is_text(&beginning(&mut file)?) {
+        return Err(Why::NotDrawn.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(LONGEST_TEXT).read_to_end(&mut bytes)?;
+    Ok(Words { text: decoded(&bytes), cut: about.len() > LONGEST_TEXT })
+}
+
+/// The size of every page.
+async fn sizes_of(drawer: &Drawer, version: &str, pdf: File) -> Result<Option<Vec<[f64; 2]>>, Why> {
+    #[derive(Deserialize)]
+    struct Facts {
+        sizes: Vec<[f64; 2]>,
+    }
+    let said = drawer.draw(version, "pdf.json", &["pdf"], || Ok(pdf)).await?;
+    Ok(serde_json::from_slice::<Facts>(&said).ok().map(|facts| facts.sizes))
+}
+
+fn is_pdf(mut file: &File) -> bool {
+    let mut first = [0; 5];
+    let is_pdf = file.read_exact(&mut first).is_ok() && first == *b"%PDF-";
+    std::io::Seek::rewind(&mut file).is_ok() && is_pdf
+}
+
+/// What Pages, Numbers and Keynote show of a file to others: a picture of its first page, or all pages in the older ones.
+async fn cover(drawer: &Drawer, version: &str, real: &Path, file: File) -> Result<File, Why> {
+    if real.is_dir() {
+        let inside = ["QuickLook/Preview.pdf", "preview.jpg", "QuickLook/Thumbnail.jpg"];
+        let found = inside.iter().find_map(|name| {
+            // It is a folder of somebody's, and a link in it can lead anywhere.
+            let cover = real.join(name).canonicalize().ok().filter(|cover| cover.starts_with(real))?;
+            File::open(cover).ok()
+        });
+        return found.ok_or(Why::NotDrawn);
+    }
+    drawer.draw(version, "cover", &["cover"], || Ok(file)).await?;
+    File::open(drawer.place(version, "cover")).map_err(|_| Why::NotDrawn)
+}
+
+/// A style or a picture that belongs to a page in HTML.
+fn beside_page(Open { mut file, about, kind, name, .. }: Open) -> Option<webpage::Beside> {
+    if kinds::end_of(&name) == "css" {
+        return words_of(file, &about).ok().map(|words| webpage::Beside::Style(words.text));
+    }
+    let first = beginning(&mut file).ok()?;
+    let media = if is_drawing(&name) { "image/svg+xml" } else { crate::files::media(&first)? };
+    if kind != Kind::Picture {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    Some(webpage::Beside::Picture(format!("data:{media};base64,{}", BASE64.encode(bytes))))
 }
 
 fn is_drawing(name: &str) -> bool {

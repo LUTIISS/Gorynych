@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use tokio::io::AsyncReadExt as _;
 use tokio::process::{Child, Command};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::papers::Why;
 use crate::program;
@@ -95,12 +95,12 @@ async fn too_much(child: Option<u32>, most: u64) {
     }
 }
 
-struct Limits {
-    patience: Duration,
-    memory: u64,
+pub(crate) struct Limits {
+    pub patience: Duration,
+    pub memory: u64,
 }
 
-async fn run(mut command: Command, limits: &Limits) -> Result<Vec<u8>, Why> {
+pub(crate) async fn run(mut command: Command, limits: &Limits) -> Result<Vec<u8>, Why> {
     let mut child: Child = command.spawn().map_err(|_| Why::NotDrawn)?;
     let process = child.id();
     let mut output = child.stdout.take().ok_or(Why::NotDrawn)?.take(LARGEST_DRAWING + 1);
@@ -132,12 +132,38 @@ async fn run(mut command: Command, limits: &Limits) -> Result<Vec<u8>, Why> {
 pub struct Drawer {
     kept: PathBuf,
     few: Semaphore,
+    /// Files of Office take a second and more, and all of a processor.
+    press: Semaphore,
     tidied: std::sync::Mutex<Option<SystemTime>>,
 }
 
 impl Drawer {
     pub fn new(data: &Path) -> Self {
-        Self { kept: data.join("drawn"), few: Semaphore::new(AT_ONCE), tidied: Default::default() }
+        Self {
+            kept: data.join("drawn"),
+            few: Semaphore::new(AT_ONCE),
+            press: Semaphore::new(1),
+            tidied: Default::default(),
+        }
+    }
+
+    pub fn place(&self, version: &str, name: &str) -> PathBuf {
+        self.kept.join(version).join(name)
+    }
+
+    /// Where everything is kept, for whoever has to work there.
+    pub fn folder(&self) -> Result<&Path, Why> {
+        std::fs::create_dir_all(&self.kept).map_err(|_| Why::NotDrawn)?;
+        Ok(&self.kept)
+    }
+
+    pub async fn press(&self) -> Result<SemaphorePermit<'_>, Why> {
+        self.press.acquire().await.map_err(|_| Why::NotDrawn)
+    }
+
+    /// What is in an archive, as `tar` tells it.
+    pub async fn list(&self, version: &str, open: impl FnOnce() -> Result<File, Why>) -> Result<Vec<u8>, Why> {
+        self.by(Some(PathBuf::from("/usr/bin/bsdtar")), version, "list", &["-tvf", "-"], open).await
     }
 
     /// `version` names the file as it is now, `name` the drawing. `open` gives the file, when it is needed after all.
@@ -148,7 +174,19 @@ impl Drawer {
         words: &[&str],
         open: impl FnOnce() -> Result<File, Why>,
     ) -> Result<Vec<u8>, Why> {
-        let place = self.kept.join(version).join(name);
+        let program = program::helper("gorynych-draw").and_then(|program| program.canonicalize().ok());
+        self.by(program, version, name, words, open).await
+    }
+
+    async fn by(
+        &self,
+        program: Option<PathBuf>,
+        version: &str,
+        name: &str,
+        words: &[&str],
+        open: impl FnOnce() -> Result<File, Why>,
+    ) -> Result<Vec<u8>, Why> {
+        let place = self.place(version, name);
         if let Some(drawn) = self.recall(&place).await {
             return Ok(drawn);
         }
@@ -157,7 +195,6 @@ impl Drawer {
         if let Some(drawn) = self.recall(&place).await {
             return Ok(drawn);
         }
-        let program = program::helper("gorynych-draw").and_then(|program| program.canonicalize().ok());
         let program = program.ok_or(Why::NotDrawn)?;
         let limits = Limits { patience: PATIENCE, memory: MOST_MEMORY };
         let drawn = run(boxed(&program, words, open()?), &limits).await?;
@@ -175,7 +212,7 @@ impl Drawer {
     }
 
     /// Without it everything is only slower, so a full disk is no reason to show nothing.
-    async fn keep(&self, place: &Path, drawn: &[u8]) {
+    pub(crate) async fn keep(&self, place: &Path, drawn: &[u8]) {
         let Some(folder) = place.parent() else { return };
         // A half of a drawing would be shown for days.
         let half = place.with_extension("half");
@@ -304,7 +341,8 @@ mod tests {
         tidy(dir.path(), 1_000, 900);
         assert_eq!(left(), ["b", "c"]);
         // Whoever looks at an old one keeps it.
-        let drawer = Drawer { kept: dir.path().to_owned(), few: Semaphore::new(1), tidied: Default::default() };
+        let mut drawer = Drawer::new(dir.path());
+        drawer.kept = dir.path().to_owned();
         let never = || panic!("it was drawn before");
         assert_eq!(drawer.draw("b", "page-1-480", &[], never).await.unwrap().len(), 300);
         tidy(dir.path(), 500, 400);

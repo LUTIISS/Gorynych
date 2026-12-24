@@ -1332,7 +1332,32 @@ export const en: Words = {
         folder: "Folder",
         other: "File",
       },
-      line: (n) => `line ${n}`,
+      say: ({ page, lines, quote, cell, at }) => {
+        if (page !== undefined) return `Write about page ${page}`;
+        if (cell) return `Write about cell ${cell}`;
+        if (at) return `Write about ${at}`;
+        if (lines) return lines[0] === lines[1] ? `Write about line ${lines[0]}` : `Write about lines ${lines[0]}–${lines[1]}`;
+        return quote ? "Write about the selection" : "Write about this file";
+      },
+      about: (name, { page, lines, quote, cell, sheet, at }) => {
+        if (page !== undefined) return `“${name}”, p. ${page}:`;
+        if (cell) return `“${name}”${sheet ? `, sheet “${sheet}”` : ""}, cell ${cell}:`;
+        if (at) return `“${name}”, ${at}:`;
+        if (lines) return `“${name}”, ${lines[0] === lines[1] ? `line ${lines[0]}` : `lines ${lines[0]}–${lines[1]}`}:`;
+        return quote ? `“${name}”, “${quote}”:` : `“${name}”:`;
+      },
+      remark: {
+        to: (names) => `Message ${names.join(", ")}`,
+        sent: (names) => `Sent to the chat: ${names.join(", ")}`,
+      },
+      ofChat: {
+        title: "Files of this chat",
+        none: "Files that the agents make or change, and those you give them, come together here.",
+        failed: "The list of files did not load",
+        made: (name) => `Made by ${name}`,
+        changed: (name) => `Changed by ${name}`,
+        fromYou: "From you",
+      },
       panel: "Open file",
       tabs: "Open files",
       width: "Width of the file",
@@ -1340,6 +1365,7 @@ export const en: Words = {
       closeOne: (name) => `Close: ${name}`,
       more: (name) => `What to do with ${name}`,
       coming: "Opening the file",
+      preview: (name) => `Preview: ${name}`,
       renewed: "Changed just now",
       place: (page, all) => `${page} of ${all}`,
       page: (page, all) => `Page ${page} of ${all}`,
@@ -1350,6 +1376,29 @@ export const en: Words = {
       pageFailed: "The page was not drawn",
       pictureFailed: "The picture did not open",
       again: "Try again",
+      web: {
+        as: "How to show it",
+        look: "Page",
+        code: "Code",
+        locked: "Scripts and everything from the net are turned off here.",
+      },
+      inside: {
+        title: "What is inside",
+        empty: "There is nothing inside",
+        more: (n) => `And ${n} more`,
+      },
+      laying: "macOS is putting the pages together. The first time takes a few seconds.",
+      drawnHere: {
+        document: "Drawn without Word. Lines and pages may fall differently there.",
+        slides: "Drawn without PowerPoint. Fonts and spacing may differ there.",
+      },
+      onlyFirst: "Only the first page is shown. The app that made the file opens the rest.",
+      table: {
+        number: "Number of the row",
+        sheets: "Sheets",
+        empty: "This sheet is empty",
+        more: (rows) => `${rows} more ${rows === 1 ? "row" : "rows"}. You can save the whole table.`,
+      },
       cut: "This is the beginning. The rest is too long to show, but you can save the whole file.",
       nothing: "The file is empty",
       share: "Share",
@@ -1368,9 +1417,13 @@ export const en: Words = {
           "Allow it on the Mac: System Settings, Privacy & Security, Files & Folders, Gorynych.",
         ],
         asks: [
-        "macOS is asking on the Mac",
-        "There is a question on its screen: may Gorynych look into this folder? Answer it there, and the file opens here by itself. If there is none, a drive is still waking up or the file is on its way from iCloud.",
-      ],
+          "macOS is asking on the Mac",
+          "There is a question on its screen: may Gorynych look into this folder? Answer it there, and the file opens here by itself. If there is none, a drive is still waking up or the file is on its way from iCloud.",
+        ],
+        wide: [
+          "This folder is not shown as a whole",
+          "It is too general, and much in it has nothing to do with the chat. A file from here opens when somebody names it in the chat.",
+        ],
         locked: ["It needs a password", "The file is protected. On the Mac it opens in its own app."],
         broken: ["The file cannot be read", "It is damaged, or an agent is still writing it. In that case it opens by itself in a moment."],
         too_much: ["The file is too large", "It cannot be shown here. You can save it or open it on the Mac."],

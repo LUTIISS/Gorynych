@@ -12,6 +12,7 @@ import { ROOMY, useMedia } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { LibraryScreen } from "@/library/library-screen";
 import { OverviewWindow } from "@/overview/window-screen";
+import { PaperWindow } from "@/papers/window-screen";
 import { ProjectScreen } from "@/project/project-screen";
 import { AccountsScreen } from "@/screens/accounts";
 import { ChatScreen } from "@/screens/chat";
@@ -77,6 +78,7 @@ function Pages() {
       <Route path="/chat/:id">{({ id }) => <ChatScreen id={id} />}</Route>
       <Route path="/w/:id">{({ id }) => <ChatScreen id={id} alone />}</Route>
       <Route path="/o/:id">{({ id }) => <OverviewWindow id={id} />}</Route>
+      <Route path="/f/:id/:file">{({ id, file }) => <PaperWindow chatId={id} file={file} />}</Route>
       <Route path="/chats" component={ChatsScreen} />
       <Route path="/sessions" component={SessionsScreen} />
       <Route path="/skills/*?" component={LibraryScreen} />

@@ -590,7 +590,12 @@ export class MockCore {
         const answer = this.papers.answer(method, decodeURIComponent(chatId), what, url.searchParams, body);
         if (!("bytes" in answer)) return json(response, answer);
         const { bytes, headers } = answer as { bytes: Buffer; headers: Record<string, string> };
-        return void response.writeHead(200, { ...SAFETY, ...headers }).end(bytes);
+        // A film is asked for in pieces, and only then a browser can go to any place in it.
+        const part = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");
+        if (!part) return void response.writeHead(200, { ...SAFETY, ...headers, "accept-ranges": "bytes" }).end(bytes);
+        const [from, to] = [Number(part[1]), part[2] ? Number(part[2]) + 1 : bytes.length];
+        const range = { "content-range": `bytes ${from}-${to - 1}/${bytes.length}`, "accept-ranges": "bytes" };
+        return void response.writeHead(206, { ...SAFETY, ...headers, ...range }).end(bytes.subarray(from, to));
       }
       if (path === "/api/library/backup") {
         const name = `attachment; filename*=UTF-8''${encodeURIComponent(word("Скиллы 2026-12-24.zip", "Skills 2026-12-24.zip"))}`;

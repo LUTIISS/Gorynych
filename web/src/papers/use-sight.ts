@@ -25,6 +25,19 @@ function remember(key: string, sight: Sight) {
   if (known.size > MOST) known.delete(known.keys().next().value!);
 }
 
+/** Somebody is about to look at it. Whatever is known by then is there at once. */
+export function prepare(chatId: string, path: string) {
+  const key = `${chatId} ${path}`;
+  if (known.has(key)) return;
+  lookAtPaper(chatId, path).then(
+    (sight) => {
+      if (!known.has(key)) remember(key, sight);
+    },
+    // Whoever really looks is told why.
+    () => {},
+  );
+}
+
 /** On the Mac a look costs nothing, from outside each one goes through the net. */
 const EVERY = onThisMac() ? 2500 : 5000;
 
@@ -40,6 +53,8 @@ export function useSight(chatId: string, path: string): Seen {
   const latest = useRef(seen);
   const brokenSince = useRef<number>(undefined);
   const asking = useRef<AbortController>(undefined);
+  /** Whether the Mac has answered since the file was opened. What is known from before may be old, and that is no news. */
+  const hasLooked = useRef(false);
 
   const put = (next: Seen) => {
     latest.current = next;
@@ -55,6 +70,8 @@ export function useSight(chatId: string, path: string): Seen {
       const sight = await lookAtPaper(chatId, path, asked.signal);
       if (asked.signal.aborted) return;
       const { sight: before, renewedAt } = latest.current;
+      const isNews = before !== undefined && hasLooked.current;
+      hasLooked.current = true;
       if (sight.version === before?.version && sight.but === before.but) {
         if (latest.current.why) put({ sight, renewedAt });
         return;
@@ -65,7 +82,7 @@ export function useSight(chatId: string, path: string): Seen {
       }
       brokenSince.current = undefined;
       remember(key, sight);
-      put({ sight, renewedAt: before ? Date.now() : renewedAt });
+      put({ sight, renewedAt: isNews ? Date.now() : renewedAt });
     } catch (error) {
       if (asked.signal.aborted) return;
       const code = error instanceof Problem ? error.code : "";

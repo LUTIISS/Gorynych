@@ -251,7 +251,7 @@ const ASK: &str = r#"
         window.ipc.postMessage(JSON.stringify(said));
     })()"#;
 
-/// The address of a chat alone, or of the overview of a project. Nothing else of ours opens a window.
+/// The address of a chat alone, of the overview of a project or of a file. Nothing else of ours opens a window.
 fn small_window(url: &str, origin: &str) -> Option<String> {
     let path = url.strip_prefix(origin)?;
     is_small_window(path).then(|| path.to_owned())
@@ -261,14 +261,15 @@ fn small_window(url: &str, origin: &str) -> Option<String> {
 pub fn is_small_window(path: &str) -> bool {
     let is_place = |rest: &str| rest.strip_prefix("at=").is_some_and(|at| at.parse::<u32>().is_ok());
     let (path, place) = path.split_once('?').map_or((path, None), |(path, rest)| (path, Some(rest)));
+    let is_id = |id: &str| !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-');
+    // The path of a file is written in the letters of base64url (web/src/lib/windows.ts).
+    let is_file = |(chat, file): (&str, &str)| is_id(chat) && is_id(&file.replace('_', "-"));
     let id = path.strip_prefix("/w/").or_else(|| path.strip_prefix("/o/"));
-    place.is_none_or(is_place)
-        && id.is_some_and(|id| {
-            !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-')
-        })
+    let file = path.strip_prefix("/f/").and_then(|rest| rest.split_once('/'));
+    place.is_none_or(is_place) && (id.is_some_and(is_id) || file.is_some_and(is_file))
 }
 
-/// One window for a chat, wherever in it somebody looks.
+/// One window for a chat or a file, wherever in it somebody looks.
 pub fn without_place(path: &str) -> &str {
     path.split('?').next().unwrap_or(path)
 }
@@ -409,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_chat_and_an_overview_get_a_window_of_their_own() {
+    fn only_a_chat_an_overview_and_a_file_get_a_window_of_their_own() {
         let origin = "http://127.0.0.1:8800";
         let chat = "http://127.0.0.1:8800/w/0cb70297-10b2-436e-a73f-6b7032b51a1d";
         assert_eq!(small_window(chat, origin).as_deref(), Some("/w/0cb70297-10b2-436e-a73f-6b7032b51a1d"));
@@ -417,6 +418,9 @@ mod tests {
         // A message that was found, in a window of its own.
         assert_eq!(small_window("http://127.0.0.1:8800/w/a-1?at=12", origin).as_deref(), Some("/w/a-1?at=12"));
         assert_eq!(without_place("/w/a-1?at=12"), "/w/a-1");
+        // The ninth page of a file.
+        let file = "/f/a-1/L1VzZXJzL21lL9Ce0YLRh9GR0YIucGRm_-?at=9";
+        assert_eq!(small_window(&format!("{origin}{file}"), origin).as_deref(), Some(file));
         for url in [
             "http://127.0.0.1:8800/devices",
             "http://127.0.0.1:8800/w/",
@@ -424,6 +428,11 @@ mod tests {
             "http://127.0.0.1:8800/w/../devices",
             "http://127.0.0.1:8800/w/a-1?at=1'",
             "http://127.0.0.1:8800/w/a-1?to=1",
+            "http://127.0.0.1:8800/w/a_1",
+            "http://127.0.0.1:8800/f/a-1",
+            "http://127.0.0.1:8800/f/a-1/",
+            "http://127.0.0.1:8800/f/a-1/L1/Vz",
+            "http://127.0.0.1:8800/f/a-1/%2Fetc",
             "https://example.com/w/abc",
         ] {
             assert_eq!(small_window(url, origin), None, "{url}");

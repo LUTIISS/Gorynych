@@ -29,7 +29,8 @@ pub fn install() -> &'static PathBuf {
         let dir = std::env::temp_dir().join(format!("{FOLDER}{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let played = ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh"].map(|name| (name, "stand-in"));
-        for (name, from) in played.into_iter().chain([("gorynych-draw", "gorynych-draw")]) {
+        let real = ["gorynych-draw", "gorynych-lay"].map(|name| (name, name));
+        for (name, from) in played.into_iter().chain(real) {
             let to = dir.join(name);
             let _ = std::fs::remove_file(&to);
             std::fs::copy(named(from), to).unwrap();

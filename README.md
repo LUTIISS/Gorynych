@@ -16,8 +16,8 @@ this app is about.
 - **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
   everything that was said.
 - **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.
-- **What they make opens in the chat.** Press the name of a PDF, a picture, a text or a program in an answer, and it opens beside
-  the conversation, on the phone as well. When an agent writes it anew, you see it anew.
+- **What they make opens in the chat.** Point at the name of a deck, a PDF, a picture, a table or a text in an answer and leaf
+  through it, press it and it opens beside the conversation, on the phone as well. When an agent writes it anew, you see it anew.
 - **What is done, what is next.** An overview of each project, a board of all chats, issues and pull requests, working copies.
 - **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
   when a task needs it. Nothing is copied, and nothing in it changes without your permission.
@@ -84,13 +84,26 @@ The tasks come through `gh`, the program of GitHub, and it keeps the sign-in: `b
 
 ## Files that agents write about
 
-A path in a chat becomes something to press as soon as the Mac has said that the file is there. It opens beside the chat, on a
-phone over it: PDF with all pages, pictures (HEIC, TIFF, PSD and AVIF too), Markdown, texts and programs with their colours, at
-the line that was meant. It can be saved, on an iPhone passed on like any file there, and on the Mac opened in its program.
+A path in a chat becomes something to press as soon as the Mac has said that the file is there. Pointing at it shows the first page,
+and one can leaf right there; with the keyboard it is a space, as in the Finder. Pressed, it opens beside the chat, on a phone over it,
+or in a window of its own for another screen. A button puts the page that you are at into the field of the message, and the remark
+goes to the agent that has made the file. All files of a chat stand in one list, one press from its head.
 
-Only what was named in this chat, or lies in its project or in a folder connected to it, can be asked for. Where a file really
-lies is looked at with every request, and keys and logins are never shown. Nothing of a file runs, and nothing of it reaches the
-net: a small program without a net and without any other files draws its pages on the Mac, and the page gets pictures and words.
+| What | How it is seen |
+| --- | --- |
+| PDF, pictures (HEIC, TIFF, PSD and AVIF too) | All pages, as sharp as one looks close |
+| Word, PowerPoint, RTF, OpenDocument texts | All pages, drawn by macOS without Office. Fonts that the Mac does not have are replaced, so lines may fall differently |
+| Excel, OpenDocument tables, CSV, TSV | As a table with its sheets, formats and colours. Charts are not drawn |
+| Pages, Numbers, Keynote | The first page. The programs keep the rest to themselves; files of old versions have all pages |
+| Markdown, texts, programs, JSON | As they are read, with colours, at the line that was meant |
+| Pages in HTML | As they look without scripts and without the net, and their code |
+| Sound and film | What the browser can play, from any place |
+| Folders and archives | As a list. A file of a folder opens from there |
+
+Only what was named in this chat, or lies in its project, in a folder connected to it or in a folder that was named, can be asked
+for. Where a file really lies is looked at with every request, and keys and logins are never shown. Nothing of a file runs, and
+nothing of it reaches the net: small programs without a net and without any other files read it on the Mac, and the page gets
+pictures and words.
 
 ## The library of skills
 
@@ -120,7 +133,7 @@ app switcher and open it again. “Devices” tells when a phone could not get i
 | Where | What |
 | --- | --- |
 | `crates/core` | Subscriptions, chats, the three programs behind them, the store |
-| `crates/draw` | The program that draws the pages and the pictures of foreign files, shut in by macOS |
+| `crates/draw` | Two programs that macOS shuts in: one draws the pages and the pictures of foreign files, the other lays out those of Office |
 | `crates/stand-in` | One program that plays `claude`, `codex` and `agy` in tests |
 | `apps/server` | The service: requests, live stream, the guard, the page inside the program |
 | `apps/mac` | The app: the service, a window for its page, an icon in the menu bar |
@@ -204,9 +217,12 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   before it ends it closes every line, so an open page asks again at once. Without that every update cost a phone 17 seconds.
 - **Agents give way.** What they start runs a class below the rest (`program::worker`). macOS has a VPN in that very class, and
   beside builds in the usual one a ping through it took 160 ms instead of 40. `nice` made no difference.
-- **What is in a file is foreign.** PDF and pictures are read by a program of their own (`crates/draw`), that macOS shuts in
-  (`sandbox-exec`): no net, no files but the one it was handed, no other programs, twelve seconds and a gigabyte at most. When
-  it breaks, only a page is missing. The page of the chat gets pictures and plain words, never a file as it would like to be.
+- **What is in a file is foreign.** PDF, pictures, tables and archives are read by a program of their own (`crates/draw`), that
+  macOS shuts in (`sandbox-exec`): no net, no files but the one it was handed, no other programs, twelve seconds and a gigabyte at
+  most. When it breaks, only a page is missing. The page of the chat gets pictures and plain words, never a file as it would like to be.
+- **Files of Office are read by macOS.** Quick Look turns them into a page of the web (`qlmanage`, shut in by Apple itself), and a
+  WebKit without a window makes a PDF of that (`crates/core/src/office.rs`). Nothing has to be installed, and it takes a second or
+  two, once for every version of a file.
 - **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
 - **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
   From outside the person shows a face as well (`apps/server/src/face.rs`).

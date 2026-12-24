@@ -74,7 +74,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
 | `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
-| `GET /api/chats/:id/papers/look?path=PATH` | see "Files that a chat speaks of", as all that follow with `papers` |
+| `GET /api/chats/:id/papers` | see "Files that a chat speaks of", as all that follow with `papers` |
 | `GET /api/sessions?project=ID` | see "Conversations from a terminal" |
 | `GET /api/library` | see "The library of skills" |
 | `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
@@ -386,6 +386,8 @@ answer is `{ papers: { [seq]: Paper[] } }` with `Paper = { said, path, name, kin
 
 - `said` is the piece of the text that names the file, letter by letter, in the text as it was written (Markdown in an answer).
   A block of code names nothing. What is not there names nothing either, and stays a word.
+  Once a file was named with its folder, its name alone is enough. A folder is named only with a `/` in it: any word can be the
+  name of some folder.
 - `path` is the whole path. Every other request takes it.
 - `kind` is `"pdf"`, `"picture"`, `"markdown"`, `"code"`, `"text"`, `"table"`, `"document"`, `"slides"`, `"sound"`, `"film"`, `"page"` (HTML),
   `"archive"`, `"folder"` or `"other"`, by the name. `look` knows it better.
@@ -393,21 +395,34 @@ answer is `{ papers: { [seq]: Paper[] } }` with `Paper = { said, path, name, kin
   now it is not there), `secret`, `closed` or `asks`.
 
 **What may be looked at.** A file that was named in this very chat, by an agent, by the person or in what a command has printed;
-one that lies in the folder of the project, in the working copy of the chat or in a folder with context that the project knows (`crates/core/src/ground.rs`
-knows these folders); and one that was sent in this chat. It is decided anew for every request, on the file that was opened: no link leads out of the project, keys and
-logins are never given out (`is_secret` in `papers.rs`), nor is anything of the data of the app.
+one that lies in the folder of the project, in the working copy of the chat or in a folder with context that the project knows
+(`crates/core/src/ground.rs` knows these folders); one that lies in a folder that was named; and one that was sent in this chat. A folder that holds a whole
+life or a whole Mac, like the home folder, the desktop or a drive, opens nothing by being named (`crates/core/src/inside.rs`). It is
+decided anew for every request, on the file that was opened: no link leads out of such a folder, keys and logins are never given
+out (`is_secret` in `papers.rs`), nor is anything of the data of the app.
 
 | Request | Answer |
 | --- | --- |
+| `GET /api/chats/:id/papers` | `{ papers: PaperOfChat[] }`: what was made, changed or given in this chat, the newest first, up to 500 |
 | `GET /api/chats/:id/papers/look?path=PATH` | `Sight` |
-| `GET /api/chats/:id/papers/page?path=PATH&page=1&width=1400&v=VERSION` | a page of a PDF or a picture, as PNG or JPEG, at least so wide if it is not smaller itself. There are five widths, up to 3000 |
+| `GET /api/chats/:id/papers/page?path=PATH&page=1&width=1400&v=VERSION` | a page of a PDF or of a file of Office, or a picture, as PNG or JPEG, at least so wide if it is not smaller itself. There are five widths, up to 3000 |
 | `GET /api/chats/:id/papers/text?path=PATH` | `{ text, cut? }`: up to 1.5 MB of what is written in it, `cut` when there is more |
-| `GET /api/chats/:id/papers/file?path=PATH&save=true` | the file as it is, also in parts (`Range`). Without `save` a PNG, JPEG, GIF, WebP and SVG is shown, everything else is only handed over |
+| `GET /api/chats/:id/papers/table?path=PATH&sheet=0` | `{ sheets, rows, more? }`: one sheet of a table. `sheets` are the names of all, and a file of plain text has none. A cell is a string, or `{ text, bold?, fill?, ink?, end? }` with the colours of its ground and of its letters; `end` stands at the right. Up to 5000 rows, and `more` counts the others |
+| `GET /api/chats/:id/papers/inside?path=PATH` | `{ entries: { name, kind, size?, path? }[], more? }`: what lies in a folder or in an archive, up to 500. With `path` an entry can be opened, what is in an archive has none |
+| `GET /api/chats/:id/papers/locked?path=PATH` | a page in HTML, only for `<iframe sandbox="">`: without scripts, frames and addresses, with the styles and pictures that lie beside it, if this chat may look at them |
+| `GET /api/chats/:id/papers/file?path=PATH&save=true` | the file as it is, also in parts (`Range`). Without `save` a PNG, JPEG, GIF, WebP, SVG, a sound and a film are shown, everything else is only handed over |
 
-`Sight` is `{ path, name, kind, size, changed, version, sizes?, picture?, but? }`. `sizes` are the pages, `[width, height][]` in points.
-`picture` is `{ width, height, plain }`, and `plain` means that a browser can show the file itself and need not have it drawn.
+`Sight` is `{ path, name, kind, size, changed, version, by?, sizes?, picture?, onlyFirst?, but? }`. `sizes` are the pages,
+`[width, height][]` in points. `picture` is `{ width, height, plain }`, and `plain` means that a browser can show the file itself and
+need not have it drawn. `onlyFirst`: there are more pages, and only the program that has made the file knows them (Pages, Numbers and
+Keynote put a picture of the first one into their files, the older ones a PDF of all). `by` is the member who has made the file or
+changed it last: the first one who has spoken of it since it was written.
 `version` is another one as soon as the file is another one: the page asks again and again while a file is open, and puts the
 version into the addresses of drawings, which it may keep for an hour.
+
+`PaperOfChat` is `{ path, name, kind, size, changed, how, at, memberId? }` with `how: "made" | "changed" | "given"`. Programs say which
+file they have edited. Of all others that an agent speaks of, those are meant that have changed since somebody asked for
+something (`crates/core/src/made.rs`). Without `memberId` the person has named the file or sent it.
 
 A file that cannot be shown is refused with one of these codes. Where `Sight` has it as `but`, the file is there and can be saved.
 
@@ -417,13 +432,16 @@ A file that cannot be shown is refused with one of these codes. Where `Sight` ha
 | `gone` | It is not there, or a link leads out of what this chat may look at |
 | `secret` | Keys and logins |
 | `closed` | macOS does not let the app into this folder |
+| `wide` | A folder like the desktop. It is not shown as a whole |
 | `asks` | macOS asks at this moment, on the screen of the Mac. The page says so and asks again |
 | `locked`, `broken`, `too_much`, `too_long`, `not_drawn` | It needs a password; it cannot be read; it is too large; it took too long; nobody can draw such a file |
 
 **Nothing of a file runs, and nothing of it reaches the net.** Pages and pictures are drawn by a program of their own
 (`crates/draw`), one process for each drawing, which is handed the open file and has no other files, no net, 12 seconds and
 1 GB (`crates/core/src/drawer.rs`). What was drawn lies in `drawn` in the data of the app for three days, up to 200 MB. Every answer
-with something foreign in it has a `Content-Security-Policy` that allows nothing.
+with something foreign in it has a `Content-Security-Policy` that allows nothing. Files of Word and PowerPoint become a PDF first
+(`crates/core/src/office.rs`): Quick Look of macOS makes a page of the web of them, and a second program of ours lays it out in a
+WebKit without a window, without scripts and without a net. What a table or an archive has in it is read in the same box.
 
 ## A project from above
 
@@ -529,8 +547,8 @@ its Home Screen, and asks for permission only after a touch.
 
 ## Windows
 
-`/w/:id` is a chat alone, without the list and the sections, `/o/:id` the overview of a project. The page opens them with
-`window.open`: a browser makes a
+`/w/:id` is a chat alone, without the list and the sections, `/o/:id` the overview of a project, `/f/:chat/:file?at=PAGE` a
+file that a chat speaks of, with its whole path in base64url. The page opens them with `window.open`: a browser makes a
 window of it, and so does the app, which opens the same windows again after a restart. For everything else that only the
 app can do the page asks the service, and only a window of the app gets an answer.
 

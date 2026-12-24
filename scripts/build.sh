@@ -7,7 +7,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/Library/Caches/gorynych-build
 (cd web && pnpm install --frozen-lockfile && pnpm build)
 cargo build --release -p gorynych -p gorynych-draw
 mkdir -p dist
-for program in gorynych gorynych-draw; do
+for program in gorynych gorynych-draw gorynych-lay; do
   # Replaced, not overwritten: macOS ends a running program whose file changes under it.
   rm -f "dist/$program"
   cp "$CARGO_TARGET_DIR/release/$program" "dist/$program"

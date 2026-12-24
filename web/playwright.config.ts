@@ -27,7 +27,12 @@ export default defineConfig({
   projects: [
     { name: "desktop", testIgnore: "shots.spec.ts", use: { ...chrome, viewport: { width: 1280, height: 800 } } },
     { name: "iphone", testIgnore: "shots.spec.ts", use: { ...devices["iPhone 15"] } },
-    { name: "shots-wide", testMatch: "shots.spec.ts", use: { ...chrome, deviceScaleFactor: 2 } },
+    {
+      name: "shots-wide",
+      testMatch: "shots.spec.ts",
+      // A locked frame has a process of its own, and there Chrome does not know that the screen is only pretended to be so sharp.
+      use: { ...chrome, launchOptions: { args: [...pretendMicrophone(), "--disable-features=IsolateSandboxedIframes"] }, deviceScaleFactor: 2 },
+    },
     { name: "shots-touch", testMatch: "shots.spec.ts", use: { ...devices["iPhone 15"], deviceScaleFactor: 2 } },
   ],
 });

@@ -1,6 +1,6 @@
 [package]
 name = "gorynych-draw"
-description = "Draws one page or one picture of a foreign file, in a process of its own"
+description = "Draws one page or one picture of a foreign file, and lays out those of Office, each in a process of its own"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,24 @@ publish.workspace = true
 name = "gorynych-draw"
 path = "src/main.rs"
 
+[[bin]]
+name = "gorynych-lay"
+path = "src/lay/main.rs"
+
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+calamine = "0.40"
 libc.workspace = true
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSFontManager", "NSResponder", "NSRunningApplication", "NSView", "objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGAffineTransform", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGImage", "CGPDFDocument", "CGPDFPage"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "objc2", "CGAffineTransform", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGDataConsumer", "CGDataProvider", "CGImage", "CGPDFContext", "CGPDFDocument", "CGPDFPage"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSError", "NSString", "NSURL", "NSValue", "NSURLRequest", "NSURLResponse"] }
 objc2-image-io = { version = "0.3", default-features = false, features = ["std", "objc2", "objc2-core-graphics", "CGImageDestination", "CGImageProperties", "CGImageSource"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-app-kit", "objc2-core-foundation", "WKContentWorld", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKPDFConfiguration", "WKURLSchemeHandler", "WKURLSchemeTask", "WKWebView", "WKWebViewConfiguration", "WKWebpagePreferences", "WKWebsiteDataStore"] }
+serde.workspace = true
+serde_json.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tempfile.workspace = true

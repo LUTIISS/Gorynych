@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { BESIDE } from "@/lib/hooks";
 import { currentOpener } from "@/lib/opener";
 import { useOverlay } from "@/lib/overlay";
+import { isPaperAlone } from "@/lib/windows";
 import { lay, type Wanted } from "./desk";
 
 let opener: HTMLElement | null = null;
@@ -16,7 +17,8 @@ export function useOpenPaper(chatId: string): (paper: Wanted) => void {
     (paper) => {
       opener = currentOpener();
       lay(chatId, paper);
-      if (!matchMedia(BESIDE).matches) open("paper", paper.path);
+      // A window of files has nothing that the file could lie over.
+      if (!isPaperAlone() && !matchMedia(BESIDE).matches) open("paper", paper.path);
     },
     [chatId, open],
   );

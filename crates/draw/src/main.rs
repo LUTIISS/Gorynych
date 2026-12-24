@@ -6,16 +6,25 @@
 //! - `pdf`: how many pages and how large each is, as JSON;
 //! - `page NUMBER WIDTH`: one of them, that many pixels wide, as PNG or JPEG;
 //! - `measure`: how large a picture is and whether it moves, as JSON;
-//! - `picture MOST`: the picture, at most so many pixels on its longer side.
+//! - `picture MOST`: the picture, at most so many pixels on its longer side;
+//! - `sheet NUMBER LANGUAGE`: one sheet of a table of Excel, as JSON;
+//! - `sound`: whether a file of Office may be unpacked at all;
+//! - `cover`: the picture that Pages, Numbers and Keynote put into their files, or the PDF of an older one.
 
 #[cfg(target_os = "macos")]
 mod encode;
 #[cfg(target_os = "macos")]
+mod format;
+#[cfg(target_os = "macos")]
 mod input;
+#[cfg(target_os = "macos")]
+mod pack;
 #[cfg(target_os = "macos")]
 mod pdf;
 #[cfg(target_os = "macos")]
 mod picture;
+#[cfg(target_os = "macos")]
+mod table;
 
 use std::process::ExitCode;
 
@@ -49,6 +58,12 @@ fn draw(words: &[&str]) -> Result<Vec<u8>, No> {
         ["page", page, width] => pdf::page(input::input()?, number(page)?, number(width)?),
         ["measure"] => picture::measure(input::input()?),
         ["picture", most] => picture::draw(input::input()?, number(most)?),
+        ["sheet", place, language] => {
+            let language = if *language == "ru" { format::Language::Ru } else { format::Language::En };
+            table::sheet(input::input()?, number(place)?, language)
+        }
+        ["sound"] => pack::is_sound(input::input()?),
+        ["cover"] => pack::cover(input::input()?),
         _ => Err(No::Unknown),
     }
 }

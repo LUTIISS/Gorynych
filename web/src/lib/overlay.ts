@@ -12,6 +12,7 @@ export type OverlayName =
   | "overview"
   | "picture"
   | "paper"
+  | "papers"
   | "session"
   | "bring"
   | "new-skill";

@@ -37,7 +37,7 @@ impl Ground {
         Self { folders: vec![folder.into()], beside: vec![beside.into()], home: home.into() }
     }
 
-    /// Whether a path lies in a folder that this project knows, by the letter. The home folder can be a project too: what
+    /// Whether a path is or lies in a folder that this project knows, by the letter. The home folder can be a project too: what
     /// programs keep there for themselves is still not a part of it.
     pub fn holds(&self, path: &Path) -> bool {
         let is_of_the_mac = |root: &Path| {
@@ -47,7 +47,7 @@ impl Ground {
             is_hidden && !root.starts_with(self.home.join(first))
         };
         let mut all = self.folders.iter().chain(&self.beside);
-        all.any(|root| path.starts_with(root) && path != root && !is_of_the_mac(root))
+        all.any(|root| path.starts_with(root) && !is_of_the_mac(root))
     }
 
     /// The same for a path without links in it: the folders themselves may be links, and those are followed.
@@ -69,6 +69,7 @@ mod tests {
         let ground = |folder: &str| Ground::new(folder, "/Volumes/Заметки", "/Users/me");
         let home = ground("/Users/me");
         for (path, yes) in [
+            ("/Users/me", true),
             ("/Users/me/Desktop/a.pdf", true),
             ("/Users/me/Library/Caches/a.png", false),
             ("/Users/me/.zshrc", false),

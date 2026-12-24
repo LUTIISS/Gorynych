@@ -37,6 +37,7 @@ export class Desk {
     writeFileSync(place("programs", "ggml-silero-v5.1.2.bin"), "");
     mkdirSync(place("data", "models"), { recursive: true });
     writeFileSync(place("data", "models", "ggml-large-v3-turbo-q5_0.bin"), "");
+    copyFileSync(this.#built.lay, place("programs", "gorynych-lay"));
     const tunnel = fileURLToPath(new URL("tunnel.mjs", import.meta.url));
     writeFileSync(place("programs", "gorynych-tunnel"), `#!/bin/sh\nexec "${process.execPath}" "${tunnel}" "$@"\n`);
     chmodSync(place("programs", "gorynych-tunnel"), 0o755);
