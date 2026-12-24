@@ -1,0 +1,137 @@
+import type { Page } from "@playwright/test";
+import type { MockCore } from "../mock/core.ts";
+import { fromAbove } from "../mock/from-above.ts";
+import { busy, crew } from "../mock/world.ts";
+import { linesOf, openOverview, overview, wordsOf } from "./overview-steps.ts";
+import { expect } from "./setup.ts";
+import { boxOf } from "./steps.ts";
+
+interface Scene {
+  name: string;
+  path: string;
+  before?(core: MockCore): void;
+  only?: "phone" | "desktop";
+  size?: { width: number; height: number };
+  act?(page: Page, core: MockCore): Promise<void>;
+}
+
+/** Beside the chat on a wide screen, and on a phone behind its button. */
+const shown = (core: MockCore) => {
+  fromAbove(core);
+  core.state.settings = { ...core.state.settings, overview: { shown: true } };
+};
+const see = async (page: Page) => {
+  const button = page.getByRole("main").getByRole("button", { name: "Показать сводку" });
+  if (await button.isVisible()) await openOverview(page);
+  await expect(overview(page)).toBeVisible();
+};
+
+/** Weeks of work, with somebody in every column. */
+const full = (core: MockCore) => {
+  busy(core);
+  fromAbove(core);
+  crew(core, true);
+  core.chat("video").folder = "/Users/me/Projects/video-editor-trees/upload";
+};
+const atWork = async (_page: Page, core: MockCore) => {
+  core.actor("video").startTool({ id: "1", name: "Команда", title: "pnpm test upload" });
+  core.actor("more-1").write("Беру тон из первого письма, без восклицаний");
+};
+
+/** Projects from above, the board and the limits over time, for the camera. */
+export const aboveScenes: Scene[] = [
+  { name: "overview", path: "/chat/order", before: shown, act: see },
+  {
+    name: "overview-first",
+    path: "/chat/safari",
+    before: (core) => (core.state.settings = { overview: { shown: true } }),
+    act: see,
+  },
+  {
+    name: "overview-making",
+    path: "/chat/safari",
+    before: (core) => (core.state.settings = { overview: { shown: true } }),
+    act: async (page) => {
+      await see(page);
+      await overview(page).getByRole("button", { name: "Собрать", exact: true }).click();
+      await expect(overview(page).getByText("Собираю сводку")).toBeVisible();
+    },
+  },
+  {
+    name: "overview-problem",
+    path: "/chat/order",
+    before(core) {
+      shown(core);
+      core.above.put("fugue", { problem: "Модель думала слишком долго" });
+    },
+    act: async (page) => {
+      await see(page);
+      await wordsOf(linesOf(page, "Что дальше").nth(1)).click();
+    },
+  },
+  {
+    name: "overview-menu",
+    path: "/chat/order",
+    before: shown,
+    act: async (page) => {
+      await see(page);
+      await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
+    },
+  },
+  { name: "overview-window", path: "/o/fugue", only: "desktop", size: { width: 420, height: 780 }, before: fromAbove },
+  {
+    name: "overview-over",
+    path: "/chat/order?open=overview",
+    only: "desktop",
+    size: { width: 1120, height: 800 },
+    before: fromAbove,
+  },
+  {
+    name: "overview-out",
+    path: "/chat/order",
+    only: "desktop",
+    before(core) {
+      shown(core);
+      core.state.settings["overviewOut:fugue"] = true;
+    },
+  },
+  { name: "project", path: "/project/fugue", before: fromAbove },
+  { name: "project-empty", path: "/project/studio-site" },
+  {
+    name: "project-copies",
+    path: "/project/fugue",
+    before: fromAbove,
+    act: async (page) => {
+      await page.getByRole("button", { name: "Новая копия" }).click();
+      await page.getByRole("region", { name: "Созвоны и заметки" }).scrollIntoViewIfNeeded();
+    },
+  },
+  { name: "new-chat-copy", path: "/new?project=fugue", before: fromAbove },
+  { name: "board", path: "/board", before: full, act: atWork },
+  { name: "board-projects", path: "/board?by=project", only: "desktop", before: full, act: atWork },
+  { name: "board-queue", path: "/board?column=queue", only: "phone", before: full },
+  {
+    name: "board-drag",
+    path: "/board",
+    only: "desktop",
+    before: full,
+    act: async (page, core) => {
+      await atWork(page, core);
+      const [card, done] = [await boxOf(page.locator("[data-column=review] [data-card]").first()), await boxOf(page.locator("[data-column=done]"))];
+      await page.mouse.move(card.x + 40, card.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(done.x + 80, done.y + 180, { steps: 6 });
+    },
+  },
+  {
+    name: "board-in-app",
+    path: "/board",
+    only: "desktop",
+    before(core) {
+      full(core);
+      core.app = { atLogin: false };
+    },
+  },
+  { name: "limits", path: "/accounts", before: fromAbove },
+  { name: "limits-month", path: "/accounts?days=30", before: fromAbove },
+];

@@ -333,6 +333,17 @@ describe("everything else", () => {
     expect(data.repeats).toEqual([repeats[1]]);
   });
 
+  it("keeps the overview of every project apart, the last one that has come", () => {
+    const digest = (text: string) => ({ lately: [{ text }], next: [], remember: [] });
+    const { data } = [
+      { type: "digest", projectId: "a", digest: digest("старое") } as const,
+      { type: "digest", projectId: "b", digest: digest("другое") } as const,
+      { type: "digest", projectId: "a", digest: digest("новое") } as const,
+    ].reduce((held, push) => applyPush(held.data, push), { data: emptyData, gap: false });
+    expect(data.digests.a?.lately[0]?.text).toBe("новое");
+    expect(data.digests.b?.lately[0]?.text).toBe("другое");
+  });
+
   it("does not break on a message from a newer core", () => {
     const data = run(emptyData, snapshot(0));
     expect(applyPush(data, { type: "weather" } as unknown as Push)).toEqual({ data, gap: false });

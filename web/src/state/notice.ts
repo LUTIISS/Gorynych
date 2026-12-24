@@ -21,6 +21,11 @@ export function showNotice(text: string, action?: Notice["action"]) {
   letNoticeGo();
 }
 
+/** For a dialog: a press on a notice that lies over it is no wish to close it. */
+export function letNoticeBe(event: Event) {
+  if (event.target instanceof Element && event.target.closest("[data-notices]")) event.preventDefault();
+}
+
 export function hideNotice() {
   clearTimeout(timer);
   notice.set(null);

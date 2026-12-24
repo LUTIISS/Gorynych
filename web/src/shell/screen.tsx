@@ -60,7 +60,7 @@ interface HeaderProps {
   /** Beside the title. */
   mark?: ReactNode;
   /** Under the title, quieter. */
-  below?: string;
+  below?: ReactNode;
   actions?: ReactNode;
   /** How many questions are open in this very chat. Only for a window of its own. */
   asksHere?: number;
@@ -101,7 +101,7 @@ export function ScreenHeader({ title, back, mark, below, actions, asksHere, colu
  * The quiet line under the title. While the connection is lost it says so, in a place where it covers nothing and
  * moves nothing.
  */
-function Below({ children }: { children?: string }) {
+function Below({ children }: { children?: ReactNode }) {
   const lost = useSession((session) => session.lost);
   return (
     <div className="text-small text-muted-foreground">
@@ -121,12 +121,13 @@ function Below({ children }: { children?: string }) {
 /** A page that is read from top to bottom. */
 export function Screen({ children, ...header }: HeaderProps & { children: ReactNode }) {
   const view = useKeptScroll();
+  const { gutter, width } = header.column ?? pageColumn;
   return (
     <>
       <ScreenHeader {...header} />
       <div ref={view} className="scroller quiet-scrollbar min-h-0 flex-1">
-        <div className={cn("pt-4 pb-10 md:pt-6", pageColumn.gutter)}>
-          <div className={cn("mx-auto", pageColumn.width)}>{children}</div>
+        <div className={cn("pt-4 pb-10 md:pt-6", gutter)}>
+          <div className={cn("mx-auto", width)}>{children}</div>
         </div>
       </div>
     </>

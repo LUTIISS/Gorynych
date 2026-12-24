@@ -1,19 +1,25 @@
 import { KeyRound, Plus, RotateCw, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { refreshAccount, removeAccount } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Account, AccountStatus, Provider } from "@/api/types";
+import type { Account, AccountStatus, Provider, Spent } from "@/api/types";
 import { LimitBars } from "@/components/limit-bars";
 import { ProviderMark } from "@/components/provider-mark";
 import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/dialog";
 import { Pill, type PillTone } from "@/components/ui/pill";
+import { Segmented } from "@/components/ui/segmented";
 import { twinOf } from "@/lib/accounts";
-import { useNow } from "@/lib/hooks";
+import { useAddress } from "@/lib/address";
+import { cn } from "@/lib/cn";
+import { useMedia, useNow, WIDE } from "@/lib/hooks";
 import { signInWarning } from "@/lib/limits";
 import { useOverlay } from "@/lib/overlay";
 import { ago } from "@/lib/time";
+import { peakOf, summaryOf } from "@/limits/history";
+import { type Days, ranges, spent } from "@/limits/shelf";
+import { SpentLine } from "@/limits/spent-line";
 import { Screen } from "@/shell/screen";
 import { change, useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
@@ -25,15 +31,28 @@ export function AccountsScreen() {
   const ready = useData((data) => data.ready);
   const accounts = useData((data) => data.accounts);
   const now = useNow();
+  const { get, set } = useAddress();
+  const days: Days = ranges.find((one) => String(one) === get("days")) ?? 7;
+  const wide = useMedia(WIDE);
+  const choice = accounts.some(({ limits }) => limits.length > 0) ? (
+    <Segmented
+      label={text.spent.range}
+      value={String(days)}
+      options={ranges.map((one) => ({ value: String(one), label: text.spent.days(one) }))}
+      onChange={(value) => set({ days: value === "7" ? undefined : value })}
+    />
+  ) : null;
   return (
-    <Screen title={text.accounts.title}>
+    <Screen title={text.accounts.title} actions={wide ? choice : undefined}>
       {ready ? (
         <div className="flex flex-col gap-8">
+          {wide ? null : choice}
           {providers.map((provider) => (
             <ProviderSection
               key={provider}
               provider={provider}
               accounts={accounts.filter((account) => account.provider === provider)}
+              days={days}
               now={now}
             />
           ))}
@@ -48,10 +67,11 @@ export function AccountsScreen() {
 interface ProviderSectionProps {
   provider: Provider;
   accounts: Account[];
+  days: Days;
   now: number;
 }
 
-function ProviderSection({ provider, accounts, now }: ProviderSectionProps) {
+function ProviderSection({ provider, accounts, days, now }: ProviderSectionProps) {
   const overlay = useOverlay();
   const name = providerNames[provider];
   // The program itself is missing, so there is nothing to sign in with.
@@ -84,7 +104,7 @@ function ProviderSection({ provider, accounts, now }: ProviderSectionProps) {
       ) : (
         <ul className="cards gap-3">
           {accounts.map((account) => (
-            <AccountCard key={account.id} account={account} now={now} />
+            <AccountCard key={account.id} account={account} days={days} now={now} />
           ))}
         </ul>
       )}
@@ -100,7 +120,7 @@ const statusTones: Record<AccountStatus, PillTone> = {
   problem: "danger",
 };
 
-function AccountCard({ account, now }: { account: Account; now: number }) {
+function AccountCard({ account, days, now }: { account: Account; days: Days; now: number }) {
   const overlay = useOverlay();
   const goesOn = useData((data) =>
     data.logins.some(({ accountId, step }) => accountId === account.id && step !== "done" && step !== "failed"),
@@ -126,7 +146,7 @@ function AccountCard({ account, now }: { account: Account; now: number }) {
         <Pill tone={statusTones[status]}>{accountStatusNames[status]}</Pill>
       </div>
 
-      {limits.length > 0 ? <LimitBars limits={limits} now={now} /> : null}
+      {limits.length > 0 ? <Limits account={account} days={days} now={now} /> : null}
       <Explanation account={account} />
       {twin ? <p className="text-small text-muted-foreground">{text.accounts.twin(twin.name)}</p> : null}
       {warning && !signedOut ? (
@@ -171,6 +191,45 @@ function AccountCard({ account, now }: { account: Account; now: number }) {
         }}
       />
     </li>
+  );
+}
+
+/** How much is spent, and how that was over time. */
+function Limits({ account: { id, limits }, days, now }: { account: Account; days: Days; now: number }) {
+  const { value: all } = spent.useOne(String(days));
+  // The last picture stays until the next one has come, so that nothing jumps when the days are changed.
+  const [kept, setKept] = useState<{ all: Spent[]; days: Days; now: number }>();
+  if (all && (kept?.all !== all || kept.days !== days)) setKept({ all, days, now });
+  const series = useMemo(() => kept?.all.filter(({ accountId }) => accountId === id) ?? [], [kept, id]);
+  const range = useMemo(() => {
+    const to = Math.floor((kept?.now ?? 0) / 1000);
+    return { from: to - (kept?.days ?? 7) * 86_400, to };
+  }, [kept]);
+  const summary = summaryOf(series, limits);
+  return (
+    <div className={cn("flex flex-col gap-3 transition-opacity duration-150", kept && kept.days !== days && "opacity-50")}>
+      <LimitBars
+        limits={limits}
+        now={now}
+        className={kept ? "gap-5" : undefined}
+        more={(window) => {
+          const points = series.find(({ key }) => key === window.key)?.points ?? [];
+          const peak = peakOf(points);
+          if (!kept || !peak || points.length < 2) return undefined;
+          return {
+            // What the dot in the picture says.
+            beside: text.spent.upTo(Math.round(peak[1])),
+            below: <SpentLine window={window} points={points} range={range} days={kept.days} />,
+          };
+        }}
+      />
+      {kept ? (
+        // With one window, or none that was filled, the lines above have said it already to those who see them.
+        <p className={cn("text-small text-soft-foreground", summary && !summary.tightest && "sr-only")}>
+          {summary ? text.spent.summary(kept.days, summary.peak, summary.tightest?.label) : text.spent.none}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

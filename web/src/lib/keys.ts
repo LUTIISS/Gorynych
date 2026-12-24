@@ -18,6 +18,7 @@ export type ShortcutId =
   | "dictate"
   | "archive"
   | "sidebar"
+  | "overview"
   | "new-chat"
   | "own-window"
   | "settings"
@@ -42,6 +43,7 @@ export const shortcuts: readonly Shortcut[] = [
   { id: "dictate", usual: "mod+KeyD" },
   { id: "archive", usual: "mod+KeyE" },
   { id: "sidebar", usual: "mod+KeyB" },
+  { id: "overview", usual: "mod+alt+KeyB" },
   { id: "new-chat", usual: "mod+KeyN", app: true },
   { id: "own-window", usual: "mod+shift+KeyN", app: true },
   { id: "settings", usual: "mod+Comma", app: true },

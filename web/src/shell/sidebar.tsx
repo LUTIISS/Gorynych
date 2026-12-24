@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Settings,
+  SquareKanban,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useRoute } from "wouter";
@@ -35,6 +36,7 @@ import { doIt, useKeysOf } from "@/state/shortcuts";
 import { text } from "@/text";
 
 const system: { href: string; label: string; icon: LucideIcon }[] = [
+  { href: "/board", label: text.nav.board, icon: SquareKanban },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge },
   { href: "/projects", label: text.nav.projects, icon: Folder },
   { href: "/devices", label: text.nav.devices, icon: MonitorSmartphone },

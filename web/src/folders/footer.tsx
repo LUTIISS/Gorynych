@@ -3,11 +3,12 @@ import { cn } from "@/lib/cn";
 import { text } from "@/text";
 
 interface FooterProps {
-  /** The folder that will be taken, as it is called in the list. Nothing when there is none to take. */
-  name: string | undefined;
-  isHome: boolean;
-  /** It is a project already. */
-  isListed: boolean;
+  /** What will happen to the chosen folder. Nothing when there is none to take. */
+  says: string | undefined;
+  /** What the button says then. */
+  usual: string;
+  /** Worth knowing before it is taken. */
+  hint: string | undefined;
   busy: boolean;
   problem: string | undefined;
   onChoose(): void;
@@ -20,8 +21,7 @@ interface FooterProps {
 const isAppWindow = () => document.documentElement.hasAttribute("data-app");
 
 /** The button says what is going to happen, to the very folder. */
-export function Footer({ name, isHome, isListed, busy, problem, onChoose, inMac, onMac }: FooterProps) {
-  const says = name === undefined ? text.folders.add : isListed ? text.folders.newChatIn(name) : text.folders.addThis(name);
+export function Footer({ says, usual, hint, busy, problem, onChoose, inMac, onMac }: FooterProps) {
   return (
     <div className="flex shrink-0 items-center gap-x-4 gap-y-2.5 border-t px-4 py-3 max-md:flex-wrap md:px-5">
       {isAppWindow() ? (
@@ -36,15 +36,15 @@ export function Footer({ name, isHome, isListed, busy, problem, onChoose, inMac,
           problem === undefined ? "text-soft-foreground" : "text-danger",
         )}
       >
-        {problem ?? (isHome && !isListed ? text.folders.wholeHome : null)}
+        {problem ?? hint}
       </p>
       <Button
         variant="primary"
         className="min-w-0 shrink max-md:flex-1 md:ms-auto"
-        disabled={busy || inMac || name === undefined}
+        disabled={busy || inMac || says === undefined}
         onClick={onChoose}
       >
-        <span className="truncate">{says}</span>
+        <span className="truncate">{says ?? usual}</span>
       </Button>
     </div>
   );

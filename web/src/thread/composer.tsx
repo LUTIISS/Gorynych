@@ -15,6 +15,7 @@ import { typeInto } from "@/lib/type-into";
 import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { keepDraft, readDraft, whenTaken } from "@/state/drafts";
+import { useTakesWords } from "@/state/field";
 import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
 import { sendMessage } from "@/state/send";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
@@ -80,6 +81,13 @@ export function Composer() {
   };
 
   const field = () => document.getElementById(voice.id) as HTMLTextAreaElement | null;
+  // A line of the overview, the address of a task: it goes under what stands here already.
+  const takeUnder = (more: string) => {
+    const box = field();
+    const { length } = words.trimEnd();
+    if (box) typeInto(box, length > 0 ? `\n${more}` : more, { from: length, to: words.length }, write);
+  };
+  useTakesWords(members.length > 0 ? takeUnder : undefined);
   const next = useNextWords({
     isEmpty: words === "" && voice.phase.name === "idle",
     onTake(bubble) {

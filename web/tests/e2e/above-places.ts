@@ -1,0 +1,71 @@
+import type { Page } from "@playwright/test";
+import type { MockCore } from "../mock/core.ts";
+import { fromAbove, someDigest } from "../mock/from-above.ts";
+import { busy } from "../mock/world.ts";
+import { addLine, block, linesOf, overview, seeOverview, wordsOf } from "./overview-steps.ts";
+import { expect } from "./setup.ts";
+
+interface Place {
+  name: string;
+  path: string;
+  /** What the Mac has from here on, also for the places after this one. */
+  before?(core: MockCore): void;
+  act?(page: Page, core: MockCore): Promise<void>;
+  /** Only this part is looked at. What is behind an open menu cannot be reached, and axe does not know it. */
+  part?: string;
+}
+
+/** Words that a model may write and that a narrow panel has to bear. */
+const awkward = "одно_очень_длинное_имя_файла_которое_не_помещается_ни_в_какой_панели.tsx и `src/components/very/long/path/to/limits-tabs.tsx`";
+
+/** Projects from above, the board and the limits over time, for the checks that go through all pages. */
+export const abovePlaces: Place[] = [
+  { name: "a chat without an overview yet", path: "/chat/safari", act: seeOverview },
+  {
+    name: "an overview beside a chat",
+    path: "/chat/safari",
+    before: fromAbove,
+    act: async (page) => {
+      await seeOverview(page);
+      await block(page, "План").getByRole("button", { name: /^Сделано/ }).click();
+      await wordsOf(linesOf(page, "Что дальше").nth(1)).click();
+    },
+  },
+  {
+    name: "an overview in trouble",
+    path: "/chat/safari",
+    before(core) {
+      core.above.put("fugue", { problem: `Модель ответила не тем, что нужно: ${awkward}` });
+    },
+    act: async (page, core) => {
+      await seeOverview(page);
+      core.failures.push({ request: "PATCH /api/projects/fugue/digest", how: "refuse", problem: "Нет места на диске" });
+      await addLine(page, "Не забыть", awkward);
+      await expect(linesOf(page, "Не забыть").last().getByRole("alert")).toBeVisible();
+      core.above.put("fugue", { ...someDigest(), lately: [{ text: awkward, chat: "order" }], problem: undefined });
+    },
+  },
+  {
+    name: "what the overview consists of",
+    path: "/chat/safari",
+    part: "[data-radix-popper-content-wrapper]",
+    act: async (page) => {
+      await seeOverview(page);
+      await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
+    },
+  },
+  { name: "an overview in a window of its own", path: "/o/fugue" },
+  { name: "the page of a project", path: "/project/fugue" },
+  {
+    name: "a new working copy",
+    path: "/project/fugue",
+    act: (page) => page.getByRole("button", { name: "Новая копия" }).click(),
+  },
+  { name: "the page of a project without anything", path: "/project/studio-site" },
+  { name: "a new chat in one of the working copies", path: "/new?project=fugue" },
+  { name: "the board", path: "/board", before: busy },
+  { name: "the board by project", path: "/board?by=project" },
+  { name: "the queue of the board", path: "/board?column=queue&project=fugue" },
+  { name: "limits over a week", path: "/accounts" },
+  { name: "limits over a month", path: "/accounts?days=30" },
+];

@@ -30,6 +30,7 @@ import type {
   Update,
   Voice,
 } from "../../src/api/types.ts";
+import { Above } from "./above.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { Refusal } from "./refusal.ts";
@@ -52,7 +53,11 @@ const SAFETY = {
   "x-content-type-options": "nosniff",
 };
 
-type ChatChange = Partial<Pick<Chat, "title" | "archived">> & { deleted?: boolean; check?: Chat["check"] | null };
+type ChatChange = Partial<Pick<Chat, "title" | "archived">> & {
+  deleted?: boolean;
+  check?: Chat["check"] | null;
+  stage?: string | null;
+};
 
 export interface Recorded {
   method: string;
@@ -114,6 +119,8 @@ export class MockCore {
   onVoice: (heard: Heard) => string = ({ peak }) => (peak < 0.01 ? "" : "Проверь, пожалуйста, вход.");
   /** What can be called with a slash, in every project. */
   skills: Skill[] = someSkills();
+  /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
+  readonly above = new Above(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -570,6 +577,8 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
+    const fromAbove = this.above.answer(`${method} ${place}`, id, url, body);
+    if (fromAbove !== undefined) return fromAbove;
     switch (`${method} ${place}`) {
       case "GET state":
         return { ...this.state, logins: this.logins };
@@ -591,6 +600,7 @@ export class MockCore {
             archived: false,
             unread: false,
             members: [],
+            folder: body.folder,
           };
           chat.members = body.members.map((member: NewMember) => this.newMember(chat.id, member));
           this.state.chats.push(chat);
@@ -602,13 +612,14 @@ export class MockCore {
           return chat;
         });
       case "PATCH chats/:id": {
-        const { deleted, check, ...change } = body as ChatChange;
+        const { deleted, check, stage, ...change } = body as ChatChange;
         const chat = this.chat(id);
         if (check && (chat.members.length < 2 || !chat.members.some((member) => member.id === check.by))) {
           throw new Refusal("Проверять должен другой участник этого чата");
         }
         Object.assign(chat, change);
         if (check !== undefined) chat.check = check ?? undefined;
+        if (stage !== undefined) chat.stage = stage && stage.length <= 40 ? stage : undefined;
         if (deleted !== undefined) chat.deletedAt = deleted ? new Date().toISOString() : undefined;
         this.pushChat(id);
         if (deleted) {

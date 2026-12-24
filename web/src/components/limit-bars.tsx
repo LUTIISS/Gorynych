@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { LimitWindow } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { type Level, levelOf, percentOf, resetWords } from "@/lib/limits";
@@ -14,12 +15,21 @@ export function Percent({ value, className }: { value: number; className?: strin
   );
 }
 
+interface LimitBarsProps {
+  limits: LimitWindow[];
+  now: number;
+  className?: string;
+  /** More about a window, where there is room for it: at the end of the last line, and below. */
+  more?(window: LimitWindow): { beside: ReactNode; below: ReactNode } | undefined;
+}
+
 /** Each window of an account: how much is spent and when it starts anew. */
-export function LimitBars({ limits, now, className }: { limits: LimitWindow[]; now: number; className?: string }) {
+export function LimitBars({ limits, now, className, more }: LimitBarsProps) {
   return (
     <ul className={cn("flex flex-col gap-3 text-small", className)}>
       {limits.map((window) => {
         const percent = percentOf(window);
+        const own = more?.(window);
         return (
           <li key={window.key}>
             <div className="flex items-baseline justify-between gap-3">
@@ -32,7 +42,11 @@ export function LimitBars({ limits, now, className }: { limits: LimitWindow[]; n
                 style={{ width: `${percent}%` }}
               />
             </div>
-            <p className="text-muted-foreground tabular-nums">{resetWords(window, now)}</p>
+            <p className="flex justify-between gap-3 text-muted-foreground tabular-nums">
+              {resetWords(window, now)}
+              {own ? <span className="ms-auto">{own.beside}</span> : null}
+            </p>
+            {own?.below}
           </li>
         );
       })}

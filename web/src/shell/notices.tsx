@@ -16,11 +16,16 @@ export function Notices() {
   const roomy = useMedia(ROOMY);
   const [path] = useLocation();
   const hasComposer = /^\/(chat\/|w\/|new$)/.test(path) || (roomy && path === "/");
+  const isAlert = current !== null && !current.action;
   return (
     <div
-      role={current && !current.action ? "alert" : "status"}
+      role={isAlert ? "alert" : "status"}
+      // Named although the role says the same: a dialog hides everything around it but what is live by this very name.
+      aria-live={isAlert ? "assertive" : "polite"}
+      data-notices
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-app-top flex h-app justify-center px-3",
+        // Over dialogs as well: on a phone some of them take the whole screen, and what is done there has to be told too.
+        "pointer-events-none fixed inset-x-0 top-app-top z-50 flex h-app justify-center px-3",
         hasComposer ? "items-start pt-safe-top" : "items-end pb-safe-bottom",
       )}
     >

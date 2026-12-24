@@ -286,6 +286,8 @@
   --animate-pop-in: pop-in 140ms var(--ease-out);
   --animate-drawer-in: drawer-in 200ms var(--ease-out);
   --animate-drawer-out: drawer-out 140ms ease-in forwards;
+  --animate-aside-in: aside-in 200ms var(--ease-out);
+  --animate-aside-out: aside-out 140ms ease-in forwards;
 
   @keyframes turn {
     to {
@@ -340,6 +342,19 @@
   @keyframes drawer-out {
     to {
       transform: translateX(-1rem);
+      opacity: 0;
+    }
+  }
+  /* The same from the other side */
+  @keyframes aside-in {
+    from {
+      transform: translateX(1.5rem);
+      opacity: 0;
+    }
+  }
+  @keyframes aside-out {
+    to {
+      transform: translateX(1rem);
       opacity: 0;
     }
   }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export function useMedia(query: string): boolean {
   const subscribe = useCallback(
@@ -17,6 +17,8 @@ export const TOUCH = "(pointer: coarse)";
 export const WIDE = "(width >= 48rem)";
 /** From here on the sidebar is open by default. The same as `lg` in the styles. */
 export const ROOMY = "(width >= 64rem)";
+/** From here on the overview of a project fits beside a chat. */
+export const SPACIOUS = "(width >= 80rem)";
 
 /** The current time, for words like "5 мин назад". */
 export function useNow(every = 20_000): number {
@@ -26,4 +28,27 @@ export function useNow(every = 20_000): number {
     return () => clearInterval(timer);
   }, [every]);
   return now;
+}
+
+/**
+ * Does something now, again and again while the page is seen, and at once when it comes back into view. For another `of` it
+ * begins anew. A page that nobody looks at asks for nothing.
+ */
+export function useWhileSeen(act: () => void, every: number, of?: string | number) {
+  const latest = useRef(act);
+  useLayoutEffect(() => {
+    latest.current = act;
+  });
+  useEffect(() => {
+    const now = () => {
+      if (document.visibilityState === "visible") latest.current();
+    };
+    now();
+    const timer = setInterval(now, every);
+    document.addEventListener("visibilitychange", now);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", now);
+    };
+  }, [every, of]);
 }

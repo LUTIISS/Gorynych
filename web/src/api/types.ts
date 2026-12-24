@@ -45,6 +45,8 @@ export interface Project {
   id: string;
   name: string;
   path: string;
+  /** Folders with notes that lie elsewhere, like a vault of Obsidian. */
+  sources?: string[];
 }
 
 /** What a member may do without asking, see docs/api.md. "program" leaves it to the settings of the program itself. */
@@ -92,6 +94,10 @@ export interface Chat {
   outcome?: TurnStatus;
   /** Somebody looks at what the others have done, without being asked every time. */
   check?: Check;
+  /** Where the person has put it on the board, in words of the page (src/board/columns.ts). */
+  stage?: string;
+  /** The working copy it works in. Missing when that is the folder of the project. */
+  folder?: string;
 }
 
 export type TurnStatus = "done" | "stopped" | "failed";
@@ -287,6 +293,7 @@ export type Push =
   | { type: "settings"; settings: Settings }
   | { type: "voice"; voice: Voice }
   | { type: "outside"; outside: Outside }
+  | { type: "digest"; projectId: string; digest: Digest }
   /** One has come or gone: `GET /api/devices` has the new list. */
   | { type: "devices" }
   | { type: "update"; update: Update };
@@ -355,6 +362,107 @@ export interface Repeat {
   on: boolean;
   /** When it is said the next time. */
   next?: string;
+}
+
+// A project from above: the overview, the working copies, the tasks, the notes, and the limits over time
+
+/** What has happened in a project, how far the plan is, what comes next and what must not be forgotten. */
+export interface Digest {
+  /** When it was written. Missing until the first time. */
+  at?: string;
+  lately: { text: string; chat?: string }[];
+  plan?: Plan;
+  next: Item[];
+  remember: Item[];
+  /** A new one is being written at this moment. */
+  making?: boolean;
+  /** Why the last try has failed. What was there before stays. */
+  problem?: string;
+}
+
+export interface Plan {
+  title: string;
+  percent: number;
+  steps: { text: string; done: boolean }[];
+}
+
+export interface Item {
+  id: string;
+  text: string;
+  done: boolean;
+  /** Written or corrected by the person: a new overview leaves these words alone. */
+  byHand?: boolean;
+  /** The chat it has come from. */
+  chat?: string;
+}
+
+/** A working copy of a project, as git knows it. */
+export interface Tree {
+  path: string;
+  /** Missing when no branch is checked out there. */
+  branch?: string;
+  /** The folder of the project itself. */
+  main: boolean;
+  /** Files that are changed or new and in no commit. */
+  changed: number;
+  /** Commits that the other side does not have, and the other way round. Missing without another side. */
+  ahead?: number;
+  behind?: number;
+  /** The last commit. */
+  subject: string;
+  at?: string;
+  /** git remembers it, but the folder is gone. */
+  gone?: boolean;
+}
+
+/** An open issue or a pull request on GitHub, with what lies on the Mac about it. */
+export interface Task {
+  kind: "issue" | "pull";
+  number: number;
+  title: string;
+  url: string;
+  labels: string[];
+  assignees: string[];
+  updatedAt: string;
+  draft?: boolean;
+  /** In the words of GitHub. */
+  review?: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED";
+  checks?: "good" | "bad" | "going";
+  /** Of a pull request. */
+  branch?: string;
+  /** Numbers of the pull requests of this issue, or of the issues of this pull request. */
+  with: number[];
+  /** Paths of working copies. */
+  trees: string[];
+  /** Ids. */
+  chats: string[];
+  notes: { path: string; name: string }[];
+}
+
+export interface Tasks {
+  at: string;
+  /** Why there are none, or not all of them. */
+  problem?: string;
+  tasks: Task[];
+}
+
+export interface Note {
+  path: string;
+  name: string;
+  changed: string;
+  /** A piece around the words that were looked for, or the beginning. */
+  text: string;
+  /** Where the words are in `text`: from and to, in UTF-16 units. */
+  marks: [number, number][];
+}
+
+/** How full a window of a subscription was over time. */
+export interface Spent {
+  accountId: string;
+  /** The one of `LimitWindow`. */
+  key: string;
+  /** Seconds since 1970 and percent, the oldest first. */
+  points: [at: number, percent: number][];
 }
 
 /** One place where the words were found. */

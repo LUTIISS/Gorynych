@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { addProject, chooseFolder } from "@/api/calls";
+import { addProject, chooseFolder, setSources } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Project } from "@/api/types";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { putProject, useData } from "@/state/data";
 import { editNewChat } from "@/state/new-chat";
+import { text } from "@/text";
 
 interface Choosing {
-  /** The project that this folder is already. */
-  projectAt(path: string): Project | undefined;
+  /** It is a project already, or one of the folders with notes. */
+  isListed(path: string): boolean;
+  /** What is going to happen to the folder with this name. Undefined when there is nothing to do with it. */
+  says(name: string, isListed: boolean): string | undefined;
   choose(path: string): Promise<void>;
   /** In the window of macOS, over the window of the app. */
   chooseInMac(): Promise<void>;
@@ -20,10 +23,10 @@ interface Choosing {
 }
 
 /**
- * What happens to a folder that is taken: it becomes a project, and one that is a project already gets a new chat. `choice`
- * is the one that is chosen at the moment.
+ * What happens to a folder that is taken: it becomes a project, and one that is a project already gets a new chat. With
+ * `notesOf` it becomes one of the folders with notes of that project. `choice` is the one that is chosen at the moment.
  */
-export function useChoose(choice: string | undefined, onDone: () => void): Choosing {
+export function useChoose(choice: string | undefined, onDone: () => void, notesOf?: string): Choosing {
   const projects = useData((data) => data.projects);
   const [path, navigate] = useLocation();
   const roomy = useMedia(ROOMY);
@@ -36,9 +39,29 @@ export function useChoose(choice: string | undefined, onDone: () => void): Choos
   const isFormHere = path === "/new" || (path === "/" && roomy);
 
   const projectAt = (folder: string) => projects.find((project) => project.path === folder);
+  const reader = projects.find(({ id }) => id === notesOf);
+  const isListed = (folder: string) =>
+    notesOf === undefined ? projectAt(folder) !== undefined : (reader?.sources ?? []).includes(folder);
+  const says = (name: string, listed: boolean) => {
+    if (notesOf !== undefined) return listed ? undefined : text.folders.connect(name);
+    return listed ? text.folders.newChatIn(name) : text.folders.addThis(name);
+  };
+
+  const connect = async (project: Project | undefined, folder: string) => {
+    if (!project) return setProblem(text.chats.noProject);
+    setBusy(true);
+    try {
+      await setSources(project.id, [...(project.sources ?? []), folder]);
+      onDone();
+    } catch (error) {
+      setProblem(problemText(error));
+    }
+    setBusy(false);
+  };
 
   const choose = async (folder: string) => {
     setProblem(undefined);
+    if (notesOf !== undefined) return isListed(folder) ? undefined : connect(reader, folder);
     const known = projectAt(folder);
     if (known && !isFormHere) {
       navigate(`/new?project=${encodeURIComponent(known.id)}`, { replace: true });
@@ -69,5 +92,5 @@ export function useChoose(choice: string | undefined, onDone: () => void): Choos
     setInMac(false);
   };
 
-  return { projectAt, choose, chooseInMac, busy, inMac, problem };
+  return { isListed, says, choose, chooseInMac, busy, inMac, problem };
 }

@@ -1,8 +1,6 @@
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
 
-const SHAPE = "popup,width=560,height=780";
-
 /** The page is in a window of the app on the Mac. The service writes this mark into the page (docs/api.md). */
 export const inApp = () => document.documentElement.dataset.app !== undefined;
 
@@ -17,22 +15,39 @@ export function chatAddress(chatId: string, at?: number, alone = false): string 
   return `/${alone ? "w" : "chat"}/${chatId}${at === undefined ? "" : `?at=${at}`}`;
 }
 
+export const projectAddress = (projectId: string) => `/project/${encodeURIComponent(projectId)}`;
+
+interface Shape {
+  width: number;
+  height: number;
+}
+
+const CHAT: Shape = { width: 560, height: 780 };
+const OVERVIEW: Shape = { width: 420, height: 780 };
+
 const opened = new Map<string, Window>();
 
-/** One window per chat. */
-export function openChatWindow(chatId: string, at?: number) {
-  const known = opened.get(chatId);
+function openWindow(name: string, address: string, { width, height }: Shape, anew = false) {
+  const known = opened.get(name);
   // It only comes forward: loaded anew, it would lose its place and whatever is open in it.
-  if (known && !known.closed && at === undefined) return known.focus();
+  if (known && !known.closed && !anew) return known.focus();
   // The name finds the window also after this page was reloaded and has forgotten it.
-  const own = window.open(chatAddress(chatId, at, true), `chat-${chatId}`, SHAPE);
+  const own = window.open(address, name, `popup,width=${width},height=${height}`);
   if (own) {
-    opened.set(chatId, own);
+    opened.set(name, own);
     own.focus();
   }
   // The app makes the window by itself, so there the page gets nothing back and nothing is wrong.
   else if (!inApp()) showNotice(text.windows.refused);
 }
 
-/** This page is itself such a window. */
-export const isAlone = () => window.location.pathname.startsWith("/w/");
+/** One window per chat. */
+export const openChatWindow = (chatId: string, at?: number) =>
+  openWindow(`chat-${chatId}`, chatAddress(chatId, at, true), CHAT, at !== undefined);
+
+/** One window per project, with its overview. */
+export const openOverviewWindow = (projectId: string) =>
+  openWindow(`overview-${projectId}`, `/o/${encodeURIComponent(projectId)}`, OVERVIEW);
+
+/** This page is itself such a window: a chat or an overview, and nothing leads from it to other places. */
+export const isAlone = () => /^\/[wo]\//.test(window.location.pathname);

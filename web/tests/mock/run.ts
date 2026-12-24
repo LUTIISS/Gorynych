@@ -1,5 +1,6 @@
 import { setTimeout as pause } from "node:timers/promises";
 import { type Actor, MockCore } from "./core.ts";
+import { fromAbove, someDigest } from "./from-above.ts";
 import { world } from "./world.ts";
 
 // `pnpm mock`: the page with a pretend Mac behind it, to walk around without spending anybody's limits.
@@ -11,6 +12,10 @@ const code = "demo-code";
 core.codes.add(code);
 
 core.onTurn = (member, text) => void answer(member, text);
+fromAbove(core);
+core.above.onMake = (projectId) => {
+  setTimeout(() => core.above.written(projectId, someDigest({ at: new Date().toISOString() })), 4000);
+};
 
 async function answer(member: Actor, text: string) {
   await pause(700);

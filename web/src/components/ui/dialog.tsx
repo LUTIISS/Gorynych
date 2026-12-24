@@ -5,6 +5,7 @@ import { problemText } from "@/api/request";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { currentOpener } from "@/lib/opener";
+import { letNoticeBe } from "@/state/notice";
 import { text } from "@/text";
 
 /** Covers only what is visible above the keyboard, so a dialog with a field never hides behind it. */
@@ -68,6 +69,7 @@ function DialogContent({ title, description, children, footer, roomy }: Omit<Dia
       className={cn(panel, roomy ? "md:max-w-drawer" : "md:max-w-dialog")}
       onOpenAutoFocus={focusItself}
       onCloseAutoFocus={returnFocus}
+      onInteractOutside={letNoticeBe}
       {...(description ? {} : { "aria-describedby": undefined })}
     >
       <div className="flex items-center gap-2 ps-5 pe-2.5 pt-2.5 pb-1">

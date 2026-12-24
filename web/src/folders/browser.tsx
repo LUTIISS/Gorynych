@@ -29,8 +29,14 @@ import { useSearch } from "./use-search";
 import { useWalk } from "./use-walk";
 import { type View, ViewSwitch, views } from "./view-switch";
 
+interface FolderBrowserProps {
+  /** The project that gets a folder with notes. Without it the folder becomes a project. */
+  notesOf?: string;
+  onClose(): void;
+}
+
 /** Everything about choosing a folder. All the views show one walk, so whoever changes the view stays where they are. */
-export function FolderBrowser({ onClose }: { onClose(): void }) {
+export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
   const returnFocus = useFocusReturn();
   const wide = useMedia(WIDE);
   const touch = useMedia(TOUCH);
@@ -53,8 +59,7 @@ export function FolderBrowser({ onClose }: { onClose(): void }) {
   const [pointed, setPointed] = useState<string>();
   /** The one that the button below names and that Enter takes. */
   const choice = search.isOn ? search.hit?.path : view === "list" ? (pointed ?? place) : place;
-  const { projectAt, choose, chooseInMac, busy, inMac, problem } = useChoose(choice, onClose);
-  const isListed = (path: string) => projectAt(path) !== undefined;
+  const { isListed, says, choose, chooseInMac, busy, inMac, problem } = useChoose(choice, onClose, notesOf);
 
   const content = useRef<HTMLDivElement>(null);
   const pathField = useRef<HTMLInputElement>(null);
@@ -166,6 +171,9 @@ export function FolderBrowser({ onClose }: { onClose(): void }) {
   // Told under the row that was pressed, when it is there to be seen.
   const isOnRow = view === "list" && inside?.folders?.some(({ path }) => path === refusal?.target);
   const add = (path: string) => void choose(path);
+  // A folder with git is most likely a project, and least of all one with notes.
+  const addAtOnce = notesOf === undefined ? add : undefined;
+  const chosen = choice === undefined ? undefined : nameIn(levels, home, choice);
 
   const placeBar = <PlaceBar places={places} home={home} place={place} side={wide} onGo={(path) => void goAndFollow(path)} />;
   const pathPart = (
@@ -259,7 +267,7 @@ export function FolderBrowser({ onClose }: { onClose(): void }) {
                 disabled={busy}
                 isListed={isListed}
                 onOpen={(path) => void go(path)}
-                onAdd={add}
+                onAdd={addAtOnce}
               />
             ) : (
               <FoundList search={search} home={home} isListed={isListed} onOpen={(path) => void goAndFollow(path)} />
@@ -295,16 +303,16 @@ export function FolderBrowser({ onClose }: { onClose(): void }) {
             refused={isOnRow && refusal ? { path: refusal.target, problem: refusal.problem } : undefined}
             isListed={isListed}
             onOpen={(path) => void go(path)}
-            onAdd={add}
+            onAdd={addAtOnce}
           />
         )}
       </div>
       {/* What a phone has found is gone into or added from its row, and its keyboard leaves little room */}
       {finding && !wide ? null : (
         <Footer
-          name={choice === undefined ? undefined : nameIn(levels, home, choice)}
-          isHome={choice === home}
-          isListed={choice !== undefined && isListed(choice)}
+          says={chosen === undefined ? undefined : says(chosen, isListed(choice!))}
+          usual={notesOf === undefined ? text.folders.add : text.folders.connectAny}
+          hint={choice === home && notesOf === undefined && !isListed(home) ? text.folders.wholeHome : undefined}
           busy={busy}
           problem={problem}
           onChoose={() => choice !== undefined && add(choice)}

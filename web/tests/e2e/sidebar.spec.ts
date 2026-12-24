@@ -131,7 +131,13 @@ test("a project is shown in the Finder and leaves the list from its own menu", a
   const menu = side(page).getByRole("button", { name: "Действия с проектом studio-site" });
   await menu.click();
   // There is no Finder to be reached from a browser.
-  await expect(page.getByRole("menuitem")).toHaveText(["Новый чат", "Закрепить", "Свернуть остальные", "Убрать из списка"]);
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Новый чат",
+    "Страница проекта",
+    "Закрепить",
+    "Свернуть остальные",
+    "Убрать из списка",
+  ]);
   await page.keyboard.press("Escape");
 
   core.app = { atLogin: false };
@@ -194,6 +200,7 @@ test("limits fold and leave the one that runs out first, and the pages of the sy
 
   const links = side(page).getByRole("navigation", { name: "Система" }).getByRole("link");
   expect(await links.evaluateAll((all) => all.map((one) => one.getAttribute("aria-label")))).toEqual([
+    "Доска",
     "Подписки",
     "Проекты",
     "Устройства",

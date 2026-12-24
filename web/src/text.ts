@@ -1,6 +1,9 @@
-import type { AccountStatus, Mode, Provider, Rule, Skill } from "@/api/types";
+import type { AccountStatus, Mode, Provider, Rule, Skill, Task } from "@/api/types";
+import type { Column } from "@/board/columns";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import { plural } from "@/lib/plural";
+import type { BlockId } from "@/overview/arrangement";
+import type { TaskState } from "@/project/tasks";
 import type { Palette, TextSize, Theme } from "@/state/look";
 
 /** Every word the page says. Plain Russian, addressed as "ты", without exclamation marks. */
@@ -332,6 +335,206 @@ export const text = {
     everyDays: (n: number) => (n === 1 ? "Раз в сутки" : `Раз в ${n} суток`),
   },
 
+  /** A project from above: beside a chat, in a window of its own, and on the page of the project. */
+  overview: {
+    title: "Сводка",
+    show: "Показать сводку",
+    hide: "Скрыть сводку",
+    /** In the list of windows of the Mac. */
+    windowTitle: (project: string) => `Сводка: ${project}`,
+    width: "Ширина сводки",
+    menu: "Настроить сводку",
+
+    backToChat: "Вернуть в окно чата",
+    isOut: "Сводка в своём окне",
+    bringBack: "Вернуть сюда",
+    isBack: "Сводка снова в окне чата",
+    isBackText: "Это окно можно закрыть.",
+    stay: "Оставить здесь",
+
+    renew: "Обновить",
+    making: "Собираю новую",
+    makingFirst: "Собираю сводку, это секунд десять",
+    none: "Сводки пока нет",
+    willWrite: (name: string) => `Соберёт ${name} из чатов, git и заметок, секунд десять.`,
+    /** While it is not known yet who is signed in. */
+    somebody: "самая лёгкая модель",
+    nobodyWrites: "Собрать её пока некому: войди хотя бы в одну подписку.",
+    make: "Собрать",
+    failed: (problem: string) => `Новая сводка не собралась. ${problem}`,
+    loadFailed: "Сводка не загрузилась",
+    notSaved: (problem: string) => `Не сохранилось. ${problem}`,
+
+    blocks: {
+      lately: "За последнее время",
+      plan: "План",
+      next: "Что дальше",
+      remember: "Не забыть",
+      tasks: "Задачи",
+      trees: "Рабочие копии",
+      notes: "Созвоны и заметки",
+    } satisfies Record<BlockId, string>,
+    latelyNone: "За последние сутки здесь было тихо.",
+    planNone: "Плана не нашлось. Его берут из файла PLAN.md, ROADMAP.md или TODO.md в проекте.",
+    planDone: (percent: number) => `Сделано ${percent}%`,
+    stepDone: "Сделано",
+    stepLeft: "Осталось",
+    stepsDone: (n: number) => `${plural(n, "Сделан", "Сделано", "Сделано")} ${n} ${plural(n, "шаг", "шага", "шагов")}`,
+    stepsMore: (n: number) => `Ещё ${n}`,
+    less: "Свернуть",
+    /** What the field at the end of a list is for. */
+    add: { next: "Что ещё сделать", remember: "О чём не забыть" },
+    toChat: "В чат",
+    toNewChat: "В новый чат",
+    copy: "Скопировать",
+    openChat: (title: string) => `Открыть чат «${title}»`,
+    edit: "Изменить",
+    drop: "Убрать",
+    /** Of words that the Mac has not taken. */
+    giveUp: "Не сохранять",
+    lineActions: (words: string) => `Действия: ${words}`,
+
+    /** The menu that arranges it. */
+    arrange: "Блоки",
+    up: (name: string) => `Выше: ${name}`,
+    down: (name: string) => `Ниже: ${name}`,
+    asUsual: "Вернуть как было",
+    writer: "Кто собирает",
+    writerUsual: "Самая лёгкая модель",
+    nothingShown: "Все блоки скрыты.",
+  },
+
+  /** Issues and pull requests of GitHub. */
+  tasks: {
+    title: "Задачи",
+    number: (n: number) => `#${n}`,
+    kinds: { issue: "Задача", pull: "Пул-реквест" } satisfies Record<Task["kind"], string>,
+    states: {
+      failing: "Проверки не прошли",
+      changes: "Просят правки",
+      ready: "Можно вливать",
+      started: "Уже начата",
+      going: "Проверки идут",
+      review: "Ждёт ревью",
+      open: "Открыт",
+      draft: "Черновик",
+      idle: "Никто не взял",
+    } satisfies Record<TaskState, string>,
+    /** What is said to an agent. */
+    take: (n: number, title: string, url: string) => `Возьми задачу #${n}: ${title}\n${url}`,
+    begin: "Начать чат",
+    pulls: "Пул-реквесты",
+    issues: "Открытые задачи",
+    closes: (numbers: string) => `закрывает ${numbers}`,
+    hasPull: (numbers: string) => `в работе: ${numbers}`,
+    belongs: "Что с ней связано",
+    asOf: (ago: string) => `GitHub, ${ago}`,
+    askAgain: "Спросить GitHub ещё раз",
+    onGitHub: "Открыть на GitHub",
+    none: "Открытых задач нет.",
+    failed: (problem: string) => `Задачи не пришли. ${problem}`,
+    actions: (n: number) => `Действия с задачей ${n}`,
+  },
+
+  /** Working copies of a project. */
+  trees: {
+    title: "Рабочие копии",
+    one: "Рабочая копия",
+    isMain: "основная",
+    /** Under the title of a chat that works in one. */
+    inCopy: (name: string) => `копия ${name}`,
+    noBranch: "Без ветки",
+    changed: (n: number) => `${n} ${plural(n, "файл изменён", "файла изменено", "файлов изменено")}`,
+    clean: "всё в коммитах",
+    ahead: (n: number) => `впереди на ${n}`,
+    behind: (n: number) => `позади на ${n}`,
+    gone: "папки больше нет",
+    none: "В этой папке нет git, поэтому и копий нет.",
+    failed: (problem: string) => `Копии не нашлись. ${problem}`,
+    newChat: "Новый чат здесь",
+    copyPath: "Скопировать путь",
+    actions: (branch: string) => `Действия с копией ${branch}`,
+    worksHere: "Чаты в этой копии",
+    add: "Новая копия",
+    branch: "Название ветки",
+    branchHint: (folder: string) => `Ляжет рядом с проектом, в ${folder}. Если такая ветка уже есть, откроется она.`,
+    create: "Создать",
+    creating: "Создаю",
+    created: (branch: string) => `Копия ${branch} готова`,
+    remove: "Убрать",
+    removeTitle: (branch: string) => `Убрать копию ${branch}?`,
+    removeText:
+      "Папка удалится с диска вместе с тем, что git не учитывает: установленными пакетами, файлами вроде .env. Ветка и её коммиты останутся.",
+    removeGoneText: "Папки уже нет, git только забудет о ней. Ветка и её коммиты останутся.",
+  },
+
+  /** Notes and calls that lie beside the project. */
+  notes: {
+    title: "Созвоны и заметки",
+    unconnected: "Подключи папку с заметками или записями созвонов, например хранилище Obsidian. Агенты тоже смогут там читать.",
+    connect: "Подключить папку",
+    none: "В подключённых папках пока нет заметок.",
+    failed: (problem: string) => `Заметки не прочитались. ${problem}`,
+    find: "Найти в заметках",
+    nothing: "Ничего с такими словами.",
+    folders: "Папки с заметками",
+    disconnect: (path: string) => `Отключить ${path}`,
+    open: "Открыть заметку",
+    copyPath: "Скопировать путь",
+    actions: (name: string) => `Действия с заметкой ${name}`,
+  },
+
+  /** All chats by what goes on in them. */
+  board: {
+    title: "Доска",
+    columns: {
+      queue: "Очередь",
+      work: "В работе",
+      needs: "Нужен я",
+      review: "На проверке",
+      done: "Готово",
+    } satisfies Record<Column, string>,
+    /** In a column without cards. */
+    none: {
+      queue: "Здесь то, что ещё не начато или не закончено.",
+      work: "Сейчас никто не работает.",
+      needs: "Никто не ждёт ответа.",
+      review: "Всё новое просмотрено.",
+      done: "Сюда уходит законченное, когда ты его посмотришь.",
+    } satisfies Record<Column, string>,
+    columnOf: (name: string, n: number) => `${name}, ${n}`,
+    how: "Стрелки ведут по карточкам, Enter открывает чат, пробел берёт карточку, чтобы переставить.",
+    toQueue: "В очередь",
+    toDone: "В готовое",
+    byProject: "По проектам",
+    tasks: "Задачи GitHub",
+    find: "Чат или задача",
+    more: (n: number) => `Ещё ${n}`,
+    /** For those who listen, while a card is carried with the keyboard. */
+    taken: (title: string) => `Взято: ${title}. Стрелки выбирают колонку, пробел ставит, Escape возвращает.`,
+    over: (column: string) => `Колонка: ${column}`,
+    put: (title: string, column: string) => `${title}: теперь в колонке «${column}»`,
+    back: "Осталось на месте",
+    standsByItself: "Пока в чате работают или ждут ответа, его место выбирается само.",
+    onlyTwo: "Сюда чат попадает сам. Поставить его можно в «Очередь» или «Готово».",
+    empty: "На доске пока пусто",
+    emptyText: "Здесь появятся чаты: кто работает, где нужен ты и что закончено.",
+  },
+
+  /** How the limits were spent over time. */
+  spent: {
+    range: "За какое время",
+    days: (n: number) => `${n} ${plural(n, "день", "дня", "дней")}`,
+    summary: (days: number, percent: number, window: string | undefined) =>
+      percent < 75
+        ? `За ${days} дней не больше ${percent}%.`
+        : `За ${days} дней доходило до ${percent}%${window ? `, чаще всего заполнялось окно «${window}»` : ""}.`,
+    upTo: (percent: number) => `доходило до ${percent}%`,
+    none: "История копится, пока Fugue работает. Линия появится через пару часов.",
+    /** Instead of the picture, for those who listen. */
+    picture: (window: string, days: number, percent: number) => `${window}, за ${days} дней до ${percent}%`,
+  },
+
   /** What a shortcut does, for the settings, the tooltips and the search. */
   keys: {
     names: {
@@ -344,6 +547,7 @@ export const text = {
       dictate: "Диктовать",
       archive: "Чат в архив",
       sidebar: "Скрыть боковую панель",
+      overview: "Сводка проекта",
       "new-chat": "Новый чат",
       "own-window": "Чат в отдельном окне",
       settings: "Настройки",
@@ -421,6 +625,7 @@ export const text = {
     chats: "Чаты",
     accounts: "Подписки",
     projects: "Проекты",
+    board: "Доска",
     devices: "Устройства",
     settings: "Настройки",
     system: "Система",
@@ -689,6 +894,11 @@ export const text = {
     chats: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")}`,
     chatsOf: (n: number, name: string) => `${n} ${plural(n, "чат", "чата", "чатов")}, проект ${name}`,
     actions: (name: string) => `Действия с проектом ${name}`,
+    page: "Страница проекта",
+    pageOf: (name: string) => `Страница проекта ${name}`,
+    missing: "Такого проекта нет",
+    missingText: "Возможно, его убрали из списка. Папка на диске и чаты от этого не пропадают.",
+    toProjects: "К проектам",
     pin: "Закрепить",
     unpin: "Открепить",
     pinned: "закреплён",
@@ -706,6 +916,9 @@ export const text = {
     up: "Выше",
     git: "git",
     addThis: (name: string) => `Добавить «${name}»`,
+    /** To the notes of a project. */
+    connect: (name: string) => `Подключить «${name}»`,
+    connectAny: "Подключить",
     add: "Добавить",
     addLabel: (name: string) => `Добавить проект ${name}`,
     openLabel: (name: string) => `Открыть папку ${name}`,

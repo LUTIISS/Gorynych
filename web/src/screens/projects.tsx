@@ -1,5 +1,5 @@
 import { Folder, FolderPlus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "wouter";
 import { removeProject } from "@/api/calls";
 import type { Project } from "@/api/types";
@@ -12,6 +12,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { placeOf } from "@/lib/chats";
 import { useOverlay } from "@/lib/overlay";
 import { shortPath } from "@/lib/path";
+import { projectAddress } from "@/lib/windows";
 import { marksOf, matches } from "@/lib/words";
 import { Screen } from "@/shell/screen";
 import { dropProject, useData } from "@/state/data";
@@ -69,19 +70,26 @@ export function ProjectsScreen() {
 
 function ProjectRow({ project, words, chats }: { project: Project; words: string; chats: number }) {
   const [removing, setRemoving] = useState(false);
+  const name = useId();
   return (
-    <li className="flex min-h-16 items-center gap-3 py-2 ps-4 pe-2">
+    <li className="relative flex min-h-16 items-center gap-3 py-2 ps-4 pe-2 transition-colors duration-150 first:rounded-t-xl last:rounded-b-xl has-[[data-page]:hover]:bg-hover">
       <Folder className="size-5 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">
+        <p id={name} className="truncate font-medium">
           <Marked text={project.name} marks={marksOf(project.name, words)} />
         </p>
-        <p className="truncate font-mono text-small text-muted-foreground" title={project.path}>
-          {shortPath(project.path)}
-        </p>
+        <p className="truncate font-mono text-small text-muted-foreground">{shortPath(project.path)}</p>
       </div>
+      {/* All of the row but the buttons at its end */}
+      <Link
+        href={projectAddress(project.id)}
+        data-page
+        aria-labelledby={name}
+        title={project.path}
+        className="absolute inset-0 rounded-[inherit]"
+      />
       {chats > 0 ? (
-        <Button asChild variant="ghost" size="compact" className="font-normal text-muted-foreground tabular-nums">
+        <Button asChild variant="ghost" size="compact" className="relative font-normal text-muted-foreground tabular-nums">
           <Link href={`/chats?project=${encodeURIComponent(project.id)}`} aria-label={text.projects.chatsOf(chats, project.name)}>
             {text.projects.chats(chats)}
           </Link>
@@ -90,7 +98,7 @@ function ProjectRow({ project, words, chats }: { project: Project; words: string
       <Button
         variant="ghost"
         size="icon"
-        className="[&_svg]:size-4"
+        className="relative [&_svg]:size-4"
         aria-label={text.projects.removeLabel(project.name)}
         title={text.projects.remove}
         onClick={() => setRemoving(true)}

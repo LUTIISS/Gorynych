@@ -3,6 +3,7 @@ import { Dialog as Radix } from "radix-ui";
 import { type ComponentProps, type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { letNoticeBe } from "@/state/notice";
 import { text } from "@/text";
 
 interface PanelProps extends ComponentProps<typeof Radix.Content> {
@@ -21,6 +22,7 @@ export function Panel({ hasKeys, children, ...props }: PanelProps) {
         event.preventDefault();
         if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
       }}
+      onInteractOutside={letNoticeBe}
       className={cn(
         "flex h-full w-full min-w-0 flex-col rounded-t-2xl border-t bg-card pb-safe-bottom text-body shadow-soft outline-none keyboard:pb-0",
         "md:max-h-160 md:max-w-page md:rounded-2xl md:border md:pb-0 md:portrait:max-h-200",

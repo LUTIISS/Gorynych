@@ -28,6 +28,8 @@ interface Options {
   timeout?: number;
   /** Calls the request off when nobody needs the answer any more. */
   signal?: AbortSignal;
+  /** The last word of a page that is being closed: it goes out although nobody waits for the answer. */
+  farewell?: boolean;
 }
 
 /** Says whether a request that the Mac did not let in may go once more. */
@@ -56,7 +58,7 @@ export async function request<T>(method: Method, path: string, options: Options 
 async function send(
   method: Method,
   path: string,
-  { body, sound, timeout = 30_000, signal }: Options,
+  { body, sound, timeout = 30_000, signal, farewell }: Options,
 ): Promise<{ status: number; answer: object }> {
   try {
     const response = await fetch(path, {
@@ -65,6 +67,7 @@ async function send(
         method === "GET" ? undefined : { "Content-Type": sound ? "audio/wav" : "application/json", "X-Fugue": "1" },
       body: sound ?? (body === undefined ? undefined : JSON.stringify(body)),
       cache: "no-store",
+      keepalive: farewell,
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     });
     const answer = parse(await response.text());

@@ -7,6 +7,7 @@ import type {
   ChatEvent,
   Check,
   Device,
+  Digest,
   Face,
   FaceQuestion,
   FolderList,
@@ -19,6 +20,7 @@ import type {
   NewKey,
   NewMember,
   NewsHere,
+  Note,
   Outside,
   Project,
   Provider,
@@ -26,6 +28,9 @@ import type {
   Role,
   Settings,
   Skill,
+  Spent,
+  Tasks,
+  Tree,
   Voice,
 } from "@/api/types";
 
@@ -70,6 +75,8 @@ export interface NewChat {
   projectId: string;
   members: NewMember[];
   text?: string;
+  /** A working copy, instead of the folder of the project. */
+  folder?: string;
 }
 export const createChat = (chat: NewChat) => request<Chat>("POST", "/api/chats", { body: chat });
 
@@ -79,6 +86,7 @@ export interface ChatChange {
   deleted?: boolean;
   /** `null` ends it. */
   check?: Check | null;
+  stage?: string | null;
 }
 export const changeChat = (chatId: string, change: ChatChange) =>
   request<Chat>("PATCH", `/api/chats/${id(chatId)}`, { body: change });
@@ -124,6 +132,54 @@ export const changeRepeat = (repeatId: string, repeat: NewRepeat) =>
 
 export const dropRepeat = (repeatId: string) => request("DELETE", `/api/repeats/${id(repeatId)}`);
 
+// A project from above
+
+const about = (projectId: string, what: string) => `/api/projects/${id(projectId)}/${what}`;
+
+/** Several programs may be asked on the Mac before the answer comes. */
+const LONG = 90_000;
+
+export const readDigest = (projectId: string) => request<Digest>("GET", about(projectId, "digest"));
+
+/** Begins to write a new one. With `ifOld` only when something has happened since and the last one is not fresh. */
+export const makeDigest = (projectId: string, ifOld = false) =>
+  request<Digest>("POST", about(projectId, "digest"), { body: { ifOld } });
+
+export type ListName = "next" | "remember";
+export type DigestChange =
+  | { do: "add"; list: ListName; text: string }
+  | { do: "change"; id: string; text?: string; done?: boolean }
+  | { do: "drop"; id: string };
+export const changeDigest = (projectId: string, change: DigestChange) =>
+  request<Digest>("PATCH", about(projectId, "digest"), { body: change });
+
+/** None without git. */
+export const readTrees = (projectId: string) => request<Tree[]>("GET", about(projectId, "trees"), { timeout: LONG });
+
+/** On a new branch, or on an old one as it is. */
+export const addTree = (projectId: string, branch: string) =>
+  request<Tree>("POST", about(projectId, "trees"), { body: { branch }, timeout: LONG });
+
+export const removeTree = (projectId: string, path: string) =>
+  request("DELETE", `${about(projectId, "trees")}?path=${id(path)}`, { timeout: LONG });
+
+/** The Mac keeps them for three minutes. `anew` asks GitHub again. */
+export const readTasks = (projectId: string, anew: boolean) =>
+  request<Tasks>("GET", `${about(projectId, "tasks")}${anew ? "?anew=true" : ""}`, { timeout: LONG });
+
+export const readNotes = (projectId: string, words = "", signal?: AbortSignal) =>
+  request<Note[]>("GET", `${about(projectId, "notes")}${words ? `?q=${id(words)}` : ""}`, { timeout: LONG, signal });
+
+/** In the program that such files belong to. Only from a window of the app. */
+export const openNote = (projectId: string, path: string) =>
+  request("POST", about(projectId, "notes/open"), { body: { path } });
+
+/** All folders with notes, not only the new ones. */
+export const setSources = (projectId: string, paths: string[]) =>
+  request("PUT", about(projectId, "sources"), { body: { paths } });
+
+export const readSpent = (days: number) => request<Spent[]>("GET", `/api/limits?days=${days}`);
+
 export const removeMember = (memberId: string) => request("DELETE", `/api/members/${id(memberId)}`);
 
 export const stopMember = (memberId: string) => request("POST", `/api/members/${id(memberId)}/stop`);
@@ -168,7 +224,8 @@ export const sendLoginCode = (loginId: string, code: string) =>
 export const cancelLogin = (loginId: string) => request("DELETE", `/api/logins/${id(loginId)}`);
 
 /** Changes what is named, `null` forgets it. */
-export const saveSettings = (changes: Settings) => request("PATCH", "/api/settings", { body: changes });
+export const saveSettings = (changes: Settings, farewell?: boolean) =>
+  request("PATCH", "/api/settings", { body: changes, farewell });
 
 export const readApp = () => request<AppFacts>("GET", "/api/app");
 

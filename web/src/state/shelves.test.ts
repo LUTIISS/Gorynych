@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createShelves } from "./shelves";
+
+/** Answers when the test says so. */
+function asked() {
+  const waiting: { id: string; anew: boolean; answer(value: string): void; refuse(): void }[] = [];
+  const read = (id: string, anew: boolean) =>
+    new Promise<string>((resolve, reject) => {
+      waiting.push({ id, anew, answer: resolve, refuse: () => reject(new Error("no")) });
+    });
+  return { waiting, read };
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+afterEach(() => vi.useRealTimers());
+
+describe("a shelf", () => {
+  it("is asked for once while the answer is on its way, and not again while it is fresh", async () => {
+    const { waiting, read } = asked();
+    const shelves = createShelves(read, 60_000);
+    void shelves.load("a");
+    void shelves.load("a");
+    expect(waiting).toHaveLength(1);
+    waiting[0]!.answer("первое");
+    await settled();
+    await shelves.load("a");
+    expect(waiting).toHaveLength(1);
+    void shelves.load("a", true);
+    expect(waiting.map(({ anew }) => anew)).toEqual([false, true]);
+  });
+
+  it("asks for two at a time, so that a message never waits behind a dozen projects", async () => {
+    const { waiting, read } = asked();
+    const shelves = createShelves(read, 60_000);
+    for (const id of ["a", "b", "c", "d"]) void shelves.load(id);
+    expect(waiting.map(({ id }) => id)).toEqual(["a", "b"]);
+    waiting[0]!.answer("");
+    await settled();
+    expect(waiting.map(({ id }) => id)).toEqual(["a", "b", "c"]);
+    // One that is refused makes way as well.
+    waiting[1]!.refuse();
+    await settled();
+    expect(waiting.map(({ id }) => id)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("asks again after a failure, although nothing has become old", async () => {
+    const { waiting, read } = asked();
+    const shelves = createShelves(read, 60_000);
+    void shelves.load("a");
+    waiting[0]!.refuse();
+    await settled();
+    void shelves.load("a");
+    expect(waiting).toHaveLength(2);
+  });
+});

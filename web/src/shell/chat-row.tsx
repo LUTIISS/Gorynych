@@ -29,7 +29,7 @@ import { askToRepeat } from "@/clock/wish";
 import { text } from "@/text";
 
 /** What can be done with a chat, wherever it is shown. */
-function useChatMenu(chat: Chat): MenuGroups {
+export function useChatMenu(chat: Chat): MenuGroups {
   // A phone has no windows to put side by side.
   const windows = useMedia(WIDE);
   return useMemo(() => {
@@ -83,7 +83,7 @@ function useKeptFocus(chatId: string) {
 }
 
 /** Who is in the chat, or who waits or works there right now. */
-function peopleOf(chat: Chat): string {
+export function peopleOf(chat: Chat): string {
   const names = (list: Chat["members"]) => list.map((member) => shortName(member, chat.members));
   const [asking, busy] = [waiting(chat), working(chat)];
   if (asking.length > 0) return text.chats.waiting(names(asking));

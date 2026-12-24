@@ -2,6 +2,7 @@ import type {
   Account,
   Chat,
   ChatEvent,
+  Digest,
   Live,
   Login,
   Project,
@@ -42,6 +43,10 @@ export interface Data {
   update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
   devicesAsOf: number;
+  /** By project: only those that somebody has asked for, or that were written meanwhile. */
+  digests: Record<string, Digest>;
+  /** Grows when the connection was missing for a while: the state that comes first says nothing about the digests. */
+  digestsAsOf: number;
   /** What each member is writing or doing right now, by member. */
   live: Record<string, Live>;
   /** Only chats that have been opened. */
@@ -66,6 +71,8 @@ export const emptyData: Data = {
   wanted: {},
   voice: { ready: false, size: 0 },
   devicesAsOf: 0,
+  digests: {},
+  digestsAsOf: 0,
   live: {},
   history: {},
   outbox: [],
@@ -116,6 +123,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, voice: push.voice });
     case "update":
       return whole({ ...data, update: push.update });
+    case "digest":
+      return whole({ ...data, digests: { ...data.digests, [push.projectId]: push.digest } });
     case "devices":
       return whole({ ...data, devicesAsOf: data.devicesAsOf + 1 });
     default:
@@ -144,6 +153,8 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     cursor: data.cursor === null || replaced ? push.lastSeq : data.cursor,
     // Whoever has come or gone while the connection was missing has come unheard.
     devicesAsOf: data.ready ? data.devicesAsOf + 1 : data.devicesAsOf,
+    digests: replaced ? {} : data.digests,
+    digestsAsOf: data.ready ? data.digestsAsOf + 1 : data.digestsAsOf,
     liveAsOf: push.lastSeq,
   };
 }

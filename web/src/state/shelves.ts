@@ -1,0 +1,89 @@
+import { useEffect } from "react";
+import { problemText } from "@/api/request";
+import { session } from "./session";
+import { createStore, useStore } from "./store";
+
+/** Something of a project that is asked for only when somebody wants to see it, and is kept for a while. */
+export interface Shelf<T> {
+  value?: T;
+  /** When it came. */
+  at: number;
+  isLoading: boolean;
+  /** Why the last try has failed. What was there before stays. */
+  problem?: string;
+}
+
+export interface Shelves<T> {
+  /** Asks when it is `wanted` and what there is has become old. */
+  useOne(projectId: string | undefined, wanted?: boolean): Shelf<T>;
+  /** Everything there is, by project. */
+  useAll(): Readonly<Record<string, Shelf<T>>>;
+  /** Asks if what there is has become old. `anew` asks in any case. */
+  load(projectId: string, anew?: boolean): Promise<void>;
+  /** After a change of one's own, without waiting for the next question. */
+  change(projectId: string, update: (value: T) => T): void;
+}
+
+const EMPTY = { at: 0, isLoading: false };
+
+/**
+ * A browser holds six lines to one address, the stream has one of them, and some of these questions take seconds. Only a
+ * few are asked at a time, so that a message never has to wait behind them.
+ */
+const AT_ONCE = 2;
+
+function createQueue() {
+  let asking = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(ask: () => Promise<T>): Promise<T> => {
+    if (asking >= AT_ONCE) await new Promise<void>((go) => waiting.push(go));
+    asking += 1;
+    try {
+      return await ask();
+    } finally {
+      asking -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+/** `fresh` is how long nobody asks again, in milliseconds. */
+export function createShelves<T>(read: (projectId: string, anew: boolean) => Promise<T>, fresh: number): Shelves<T> {
+  const all = createStore<Readonly<Record<string, Shelf<T>>>>({});
+  const inTurn = createQueue();
+  const get = (projectId: string): Shelf<T> => all.get()[projectId] ?? EMPTY;
+  const put = (projectId: string, change: Partial<Shelf<T>>) =>
+    all.set({ ...all.get(), [projectId]: { ...get(projectId), ...change } });
+
+  // A device that has been disconnected must not go on holding what it has read.
+  session.subscribe(() => {
+    if (session.get().phase === "stranger") all.set({});
+  });
+
+  const load = async (projectId: string, anew = false) => {
+    const { isLoading, at } = get(projectId);
+    if (isLoading || (!anew && Date.now() - at < fresh)) return;
+    put(projectId, { isLoading: true });
+    try {
+      const value = await inTurn(() => read(projectId, anew));
+      put(projectId, { value, at: Date.now(), isLoading: false, problem: undefined });
+    } catch (error) {
+      put(projectId, { isLoading: false, problem: problemText(error) });
+    }
+  };
+
+  return {
+    useOne(projectId, wanted = true) {
+      useEffect(() => {
+        if (projectId && wanted) void load(projectId);
+      }, [projectId, wanted]);
+      return useStore(all, (shelves) => (projectId && shelves[projectId]) || EMPTY);
+    },
+    useAll: () => useStore(all, (shelves) => shelves),
+    load,
+    change(projectId, update) {
+      const { value } = get(projectId);
+      if (value !== undefined) put(projectId, { value: update(value) });
+    },
+  };
+}

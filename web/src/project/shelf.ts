@@ -1,0 +1,40 @@
+import { readNotes, readTasks, readTrees } from "@/api/calls";
+import { useWhileSeen } from "@/lib/hooks";
+import { working } from "@/lib/chats";
+import type { Project } from "@/api/types";
+import { useData } from "@/state/data";
+import { createShelves, type Shelves } from "@/state/shelves";
+
+const MINUTE = 60_000;
+
+export const trees = createShelves((projectId) => readTrees(projectId), MINUTE / 2);
+/** The Mac itself asks GitHub again only after this long (crates/core/src/tasks.rs). */
+export const tasks = createShelves(readTasks, 3 * MINUTE);
+/** The newest ones. What is looked for is asked for by the field. */
+export const notes = createShelves((projectId) => readNotes(projectId), 2 * MINUTE);
+
+/** What there is, together with a way to ask for it again. */
+function useShelf<T>(shelves: Shelves<T>, projectId: string) {
+  return { ...shelves.useOne(projectId), again: () => void shelves.load(projectId, true) };
+}
+
+export function useTasks(projectId: string) {
+  useWhileSeen(() => void tasks.load(projectId), MINUTE, projectId);
+  return useShelf(tasks, projectId);
+}
+
+/** Also at once when another folder has been connected. */
+export function useNotes({ id, sources = [] }: Project) {
+  const isConnected = sources.length > 0;
+  useWhileSeen(() => isConnected && void notes.load(id, true), 2 * MINUTE, `${id} ${sources.join(" ")}`);
+  return useShelf(notes, id);
+}
+
+/** Also at once when somebody in the project has begun or ended: that is when files change. */
+export function useTrees(projectId: string) {
+  const atWork = useData((data) =>
+    data.chats.filter((chat) => chat.projectId === projectId && working(chat).length > 0).length,
+  );
+  useWhileSeen(() => void trees.load(projectId, true), MINUTE / 2, `${projectId} ${atWork}`);
+  return useShelf(trees, projectId);
+}

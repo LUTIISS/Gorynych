@@ -1,4 +1,4 @@
-import { Gauge, type LucideIcon, MessagesSquare, Plus, Settings } from "lucide-react";
+import { Gauge, type LucideIcon, MessagesSquare, Plus, Settings, SquareKanban } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
@@ -8,11 +8,12 @@ import { text } from "@/text";
 
 const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[] = [
   { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats"] },
+  { href: "/board", label: text.nav.board, icon: SquareKanban, paths: ["/board"] },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
   { href: "/settings", label: text.nav.settings, icon: Settings, paths: ["/settings", "/projects", "/devices"] },
 ];
 
-/** The bottom of the phone, under the thumb: three places to go and, apart from them, the main thing to do. */
+/** The bottom of the phone, under the thumb: four places to go and, apart from them, the main thing to do. */
 export function TabBar() {
   const [path] = useLocation();
   const waiting = useWaitingCount();
@@ -21,7 +22,7 @@ export function TabBar() {
       <div className="flex h-16 items-center gap-2 pe-3 ps-1">
         <ul className="flex h-full flex-1">
           {tabs.map(({ href, label, icon: Icon, paths }) => {
-            const active = paths.includes(path);
+            const active = paths.includes(path) || (href === "/settings" && path.startsWith("/project/"));
             const count = href === "/chats" ? waiting : 0;
             return (
               <li key={href} className="h-full flex-1">

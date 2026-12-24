@@ -10,6 +10,8 @@ import { createStore } from "./store";
  */
 export interface NewChatDraft {
   projectId?: string;
+  /** A working copy of that project, instead of its folder. */
+  folder?: string;
   /** By account. */
   members?: Record<string, Settings>;
   /** `by` is an account here: there are no members yet. `null` is the person's own "nobody". */

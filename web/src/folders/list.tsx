@@ -33,7 +33,8 @@ interface ListProps {
   refused?: { path: string; problem: string };
   isListed(path: string): boolean;
   onOpen(path: string): void;
-  onAdd(path: string): void;
+  /** Right from the row. Missing when folders are not chosen to become projects. */
+  onAdd?(path: string): void;
 }
 
 /** One folder at a time. A press goes in, and what is a project already can be added right from here. */
@@ -117,7 +118,7 @@ function Row({ folder, isPointed, isStop, touch, words, below, disabled, isListe
         {git || listed ? null : <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />}
       </button>
       {listed ? <span className="px-3 text-small whitespace-nowrap text-muted-foreground">{text.folders.already}</span> : null}
-      {git && !listed ? (
+      {git && !listed && onAdd ? (
         <Button
           variant="ghost"
           size="compact"

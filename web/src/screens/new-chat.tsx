@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "rea
 import { useLocation, useSearchParams } from "wouter";
 import { changeChat, createChat, type NewChat } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Account, Chat, Check, Mode, Project, Skill } from "@/api/types";
+import type { Account, Chat, Check, Mode, Project, Skill, Tree } from "@/api/types";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProjectPicker } from "@/components/project-picker";
 import { Message, SkeletonRows } from "@/components/states";
@@ -15,6 +15,7 @@ import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
+import { CopyChoice, useCopies } from "@/project/copy-choice";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { SectionLabel } from "@/shell/chat-list";
 import { ScreenHeader } from "@/shell/screen";
@@ -74,8 +75,12 @@ function Form() {
 
   // The plus at a project in the list means that project, whatever was chosen here before.
   const wanted = params.get("project") ?? undefined;
+  const chooseProject = (projectId: string) => {
+    // A working copy belongs to its project.
+    if (projectId !== newChatDraft.get().projectId) editNewChat({ projectId, folder: undefined });
+  };
   useEffect(() => {
-    if (wanted) editNewChat({ projectId: wanted });
+    if (wanted) chooseProject(wanted);
   }, [wanted]);
 
   const usual = useSetting("mode", readMode);
@@ -85,6 +90,10 @@ function Form() {
     [projects, accounts, roles, usual, draft.projectId, wanted],
   );
   const project = projects.find(({ id }) => id === suggestion.projectId);
+  const copies = useCopies(project?.id);
+  // One that has been removed meanwhile is no place to work in. Until the list has come, the person is believed.
+  const isGone = copies.length > 0 && !copies.some(({ path }) => path === draft.folder);
+  const folder = isGone ? undefined : draft.folder;
   const chosen = draft.members ?? suggestion.members;
   const members = accounts.filter(({ id, status }) => status === "ready" && chosen[id]);
 
@@ -138,6 +147,7 @@ function Form() {
     const words = draft.words.trim();
     const chat: Omit<NewChat, "key"> = {
       projectId: project.id,
+      folder,
       members: members.map(({ id }) => {
         const { model, mode, role } = chosen[id]!;
         // The part may have been thrown away on another device since it was chosen here.
@@ -168,7 +178,7 @@ function Form() {
     <form onSubmit={start} className="flex min-h-0 flex-1 flex-col">
       <div className={cn("scroller quiet-scrollbar min-h-0 flex-1", GUTTER)}>
         <div className="mx-auto flex max-w-read flex-col gap-4 pt-3 pb-8 md:pt-5">
-          <ProjectChoice projects={projects} chosen={project} onChoose={(projectId) => editNewChat({ projectId })} />
+          <ProjectChoice projects={projects} chosen={project} copies={copies} folder={folder} onChoose={chooseProject} />
           <section aria-labelledby="who">
             <SectionLabel>
               <span id="who">{text.newChat.members}</span>
@@ -267,18 +277,21 @@ async function begin({ id, members }: Chat, check: Check | undefined, words: str
 interface ProjectChoiceProps {
   projects: Project[];
   chosen: Project | undefined;
+  copies: Tree[];
+  /** The working copy that is chosen, if it is not the folder of the project. */
+  folder: string | undefined;
   onChoose(id: string): void;
 }
 
-function ProjectChoice({ projects, chosen, onChoose }: ProjectChoiceProps) {
+function ProjectChoice({ projects, chosen, copies, folder, onChoose }: ProjectChoiceProps) {
   const overlay = useOverlay();
   const add = () => overlay.open("folders");
   // Read, not followed: the order must not change while somebody looks for a name in it.
   const ordered = useMemo(() => lately(projects, data.get().chats), [projects]);
-  return (
-    <section>
-      <SectionLabel>{text.newChat.project}</SectionLabel>
-      {projects.length === 0 ? (
+  if (projects.length === 0) {
+    return (
+      <section>
+        <SectionLabel>{text.newChat.project}</SectionLabel>
         <Message
           title={text.newChat.noProjects}
           action={
@@ -291,9 +304,22 @@ function ProjectChoice({ projects, chosen, onChoose }: ProjectChoiceProps) {
         >
           {text.newChat.noProjectsText}
         </Message>
-      ) : (
+      </section>
+    );
+  }
+  return (
+    // Side by side, so that a list of copies that comes a moment later moves nothing below.
+    <div className="flex gap-3 max-sm:flex-col max-sm:gap-1">
+      <section className="min-w-0 flex-1">
+        <SectionLabel>{text.newChat.project}</SectionLabel>
         <ProjectPicker projects={ordered} chosen={chosen} onChoose={onChoose} onAdd={add} />
-      )}
-    </section>
+      </section>
+      {copies.length > 1 ? (
+        <section className="min-w-0 flex-1">
+          <SectionLabel>{text.trees.one}</SectionLabel>
+          <CopyChoice copies={copies} chosen={folder} onChoose={(next) => editNewChat({ folder: next })} />
+        </section>
+      ) : null}
+    </div>
   );
 }

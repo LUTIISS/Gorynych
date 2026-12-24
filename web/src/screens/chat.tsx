@@ -2,7 +2,7 @@ import { AppWindow, SlidersHorizontal, Undo2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { Link, useSearchParams } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
-import type { Chat } from "@/api/types";
+import type { Chat, Project } from "@/api/types";
 import { RepeatButton } from "@/clock/repeat-mark";
 import { ProviderMark } from "@/components/provider-mark";
 import { Failure, Message } from "@/components/states";
@@ -13,7 +13,8 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
-import { inApp, openChatWindow } from "@/lib/windows";
+import { inApp, openChatWindow, projectAddress } from "@/lib/windows";
+import { OverviewButton } from "@/overview/button";
 import { erasedWhen } from "@/shell/chat-row";
 import { Screen, ScreenHeader } from "@/shell/screen";
 import { archive, restore, titleOf } from "@/state/chat-actions";
@@ -171,6 +172,10 @@ function InTrash({ chat }: { chat: Chat }) {
   );
 }
 
+/** The working copy, when it is not the folder of the project: it is named after its branch (docs/api.md). */
+const copyOf = ({ folder }: Chat, project: Project | undefined) =>
+  folder && folder !== project?.path ? `, ${text.trees.inCopy(folder.split("/").at(-1)!)}` : null;
+
 function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: number | undefined }) {
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const overlay = useOverlay();
@@ -183,7 +188,18 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
       asksHere={asks || waiting(chat).length}
       column={{ gutter: GUTTER, width: threadWidth(chat), inset: alone ? "ps-3.5 md:ps-4" : "md:ps-4" }}
       mark={<RepeatButton chatId={chat.id} />}
-      below={project?.name ?? text.chats.noProject}
+      below={
+        <>
+          {project && !alone ? (
+            <Link href={projectAddress(project.id)} title={text.projects.pageOf(project.name)} className="rounded-sm hover:text-foreground hover:underline pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.25">
+              {project.name}
+            </Link>
+          ) : (
+            (project?.name ?? text.chats.noProject)
+          )}
+          {copyOf(chat, project)}
+        </>
+      }
       actions={
         <div className="flex shrink-0 md:-me-3">
           {alone ? null : (
@@ -206,6 +222,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
               <SlidersHorizontal className="max-md:size-5" />
             </HeaderButton>
           )}
+          {project ? <OverviewButton project={project} /> : null}
         </div>
       }
     />

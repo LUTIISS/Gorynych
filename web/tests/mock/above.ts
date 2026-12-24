@@ -1,0 +1,198 @@
+import { randomUUID } from "node:crypto";
+import type { Digest, Item, Note, Spent, Tasks, Tree } from "../../src/api/types.ts";
+import type { MockCore } from "./core.ts";
+import { Refusal } from "./refusal.ts";
+
+const OLD = 10 * 60_000;
+
+const nothing = (): Digest => ({ lately: [], next: [], remember: [] });
+
+const NO_REMOTE = "У этого проекта нет репозитория на GitHub";
+
+/**
+ * A project from above, as docs/api.md tells it: the overview, the working copies, the tasks of GitHub, the notes and the
+ * limits over time. Nobody writes an overview by itself here: a test says when it is there.
+ */
+export class Above {
+  readonly trees: Record<string, Tree[]> = {};
+  readonly tasks: Record<string, Tasks> = {};
+  readonly notes: Record<string, Note[]> = {};
+  spent: Spent[] = [];
+  /** What happens when a new overview is asked for. By default nobody writes it until the test says so. */
+  onMake: (projectId: string) => void = () => {};
+  private readonly digests: Record<string, Digest> = {};
+  private readonly making = new Set<string>();
+  /** The last event that each overview knows about. */
+  private readonly knows = new Map<string, number>();
+  private readonly core: MockCore;
+
+  constructor(core: MockCore) {
+    this.core = core;
+  }
+
+  // What happens on the Mac
+
+  digest(projectId: string): Digest {
+    const digest = { ...nothing(), ...this.digests[projectId] };
+    return this.making.has(projectId) ? { ...digest, making: true, problem: undefined } : digest;
+  }
+
+  /** Is there from the beginning, or is changed on another device. */
+  put(projectId: string, digest: Partial<Digest>) {
+    this.digests[projectId] = { ...nothing(), ...this.digests[projectId], ...digest };
+    if (digest.at) this.knows.set(projectId, this.core.lastSeq);
+    this.tell(projectId);
+  }
+
+  /** The model has answered. The lines the person has written and not ticked stay as they are. */
+  written(projectId: string, digest: Partial<Digest>) {
+    const { next, remember } = this.digest(projectId);
+    const own = (items: Item[]) => items.filter(({ byHand, done }) => byHand && !done);
+    this.making.delete(projectId);
+    this.knows.set(projectId, this.core.lastSeq);
+    this.put(projectId, {
+      at: new Date().toISOString(),
+      problem: undefined,
+      ...digest,
+      next: [...own(next), ...(digest.next ?? [])],
+      remember: [...own(remember), ...(digest.remember ?? [])],
+    });
+  }
+
+  /** The model has not answered. What was there before stays. */
+  notWritten(projectId: string, problem: string) {
+    this.making.delete(projectId);
+    this.put(projectId, { problem });
+  }
+
+  private tell(projectId: string) {
+    this.core.push({ type: "digest", projectId, digest: this.digest(projectId) });
+  }
+
+  // Requests
+
+  /** Undefined when the request is about something else. */
+  answer(request: string, id: string, url: URL, body: any): unknown {
+    switch (request) {
+      case "GET projects/:id/digest":
+        return this.digest(id);
+      case "POST projects/:id/digest":
+        return this.make(id, body?.ifOld === true);
+      case "PATCH projects/:id/digest":
+        return this.change(id, body);
+      case "GET projects/:id/trees":
+        return this.trees[id] ?? [];
+      case "POST projects/:id/trees":
+        return this.addTree(id, body.branch);
+      case "DELETE projects/:id/trees":
+        return this.dropTree(id, url.searchParams.get("path") ?? "");
+      case "GET projects/:id/tasks":
+        return this.tasks[id] ?? { at: new Date().toISOString(), problem: NO_REMOTE, tasks: [] };
+      case "GET projects/:id/notes":
+        return this.find(id, url.searchParams.get("q") ?? "");
+      case "PUT projects/:id/sources": {
+        const project = this.core.state.projects.find((one) => one.id === id);
+        if (!project) throw new Refusal("Такого проекта нет");
+        project.sources = body.paths.length > 0 ? body.paths : undefined;
+        this.core.push({ type: "projects", projects: this.core.state.projects });
+        return {};
+      }
+      case "POST projects/:id/notes":
+      case "POST projects/:id/reveal":
+        if (!this.core.app) throw new Refusal("Это можно только в окне приложения на самом Mac");
+        return {};
+      case "GET limits": {
+        const since = Date.now() / 1000 - Number(url.searchParams.get("days") ?? 7) * 86_400;
+        const seen = this.spent.map((one) => ({ ...one, points: one.points.filter(([at]) => at >= since) }));
+        return seen.filter(({ points }) => points.length > 0);
+      }
+      default:
+        return undefined;
+    }
+  }
+
+  private make(projectId: string, ifOld: boolean): Digest {
+    const { at } = this.digest(projectId);
+    const chats = this.core.state.chats.filter((chat) => chat.projectId === projectId).map(({ id }) => id);
+    const last = this.core.events.findLast(({ chatId }) => chats.includes(chatId))?.seq ?? 0;
+    // Also when there was none before: the real one begins to write then, too.
+    const isWorth = last > (this.knows.get(projectId) ?? 0) && Date.now() - Date.parse(at ?? "1970-01-01") > OLD;
+    if (!this.making.has(projectId) && (!ifOld || isWorth)) {
+      this.making.add(projectId);
+      this.tell(projectId);
+      this.onMake(projectId);
+    }
+    return this.digest(projectId);
+  }
+
+  private change(projectId: string, change: any): Digest {
+    const digest = structuredClone({ ...nothing(), ...this.digests[projectId] });
+    const lists = [digest.next, digest.remember];
+    const known = lists.flat().find(({ id }) => id === change.id);
+    if (change.do === "add") {
+      if (!change.text.trim()) throw new Refusal("Напиши, о чём не забыть");
+      const list: Item[] = change.list === "next" ? digest.next : digest.remember;
+      list.push({ id: randomUUID(), text: change.text.trim(), done: false, byHand: true });
+    }
+    if (change.do === "change") {
+      if (!known) throw new Refusal("Этой строки больше нет");
+      if (change.text?.trim()) Object.assign(known, { text: change.text.trim(), byHand: true });
+      known.done = change.done ?? known.done;
+    }
+    if (change.do === "drop") {
+      digest.next = digest.next.filter(({ id }) => id !== change.id);
+      digest.remember = digest.remember.filter(({ id }) => id !== change.id);
+    }
+    this.digests[projectId] = digest;
+    this.tell(projectId);
+    // Not a word about a new one that is being written meanwhile, as in the real core.
+    return digest;
+  }
+
+  private addTree(projectId: string, branch: string): Tree {
+    if (!/^[\w./-]+$/.test(branch)) throw new Refusal("Так ветку назвать нельзя");
+    const project = this.core.state.projects.find(({ id }) => id === projectId)!;
+    const known = this.trees[projectId] ?? [];
+    if (known.length === 0) throw new Refusal("Это не репозиторий git");
+    if (known.some((tree) => tree.branch === branch)) throw new Refusal(`Ветка ${branch} уже открыта в другой копии`);
+    const tree: Tree = {
+      path: `${project.path}-trees/${branch.replaceAll("/", "-")}`,
+      branch,
+      main: false,
+      changed: 0,
+      subject: known[0]!.subject,
+      at: known[0]!.at,
+    };
+    this.trees[projectId] = [...known, tree];
+    return tree;
+  }
+
+  private dropTree(projectId: string, path: string) {
+    const tree = this.trees[projectId]?.find((one) => one.path === path);
+    if (!tree || tree.main) throw new Refusal("Такой рабочей копии нет");
+    const isBusy = this.core.state.chats.some(
+      ({ folder, members }) => folder === path && members.some(({ state }) => state !== "idle"),
+    );
+    if (isBusy) throw new Refusal("В этой рабочей копии сейчас отвечает агент");
+    if (tree.changed > 0) {
+      throw new Refusal("В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их");
+    }
+    this.trees[projectId] = this.trees[projectId]!.filter((one) => one !== tree);
+    return {};
+  }
+
+  /** Written apart from the page's own way to compare words, so that a mistake there is not repeated here. */
+  private find(projectId: string, asked: string): Note[] {
+    const plain = (text: string) => text.toLowerCase().replaceAll("ё", "е");
+    const words = plain(asked).split(/\s+/).filter(Boolean);
+    const all = this.notes[projectId] ?? [];
+    return all.flatMap((note) => {
+      if (!words.every((word) => plain(`${note.name} ${note.text}`).includes(word))) return [];
+      const marks = words
+        .map((word): [number, number] => [plain(note.text).indexOf(word), plain(note.text).indexOf(word) + word.length])
+        .filter(([at]) => at !== -1)
+        .sort((a, b) => a[0] - b[0]);
+      return [{ ...note, marks }];
+    });
+  }
+}

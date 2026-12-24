@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
+import { BoardScreen } from "@/board/board-screen";
 import { Broken } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,8 @@ import { Confirming } from "@/face/confirming";
 import { Lock, Splash } from "@/face/lock";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
+import { OverviewWindow } from "@/overview/window-screen";
+import { ProjectScreen } from "@/project/project-screen";
 import { AccountsScreen } from "@/screens/accounts";
 import { ChatScreen } from "@/screens/chat";
 import { ChatsScreen } from "@/screens/chats";
@@ -68,9 +71,12 @@ function Pages() {
       </Route>
       <Route path="/chat/:id">{({ id }) => <ChatScreen id={id} />}</Route>
       <Route path="/w/:id">{({ id }) => <ChatScreen id={id} alone />}</Route>
+      <Route path="/o/:id">{({ id }) => <OverviewWindow id={id} />}</Route>
       <Route path="/chats" component={ChatsScreen} />
+      <Route path="/board" component={BoardScreen} />
       <Route path="/accounts" component={AccountsScreen} />
       <Route path="/projects" component={ProjectsScreen} />
+      <Route path="/project/:id">{({ id }) => <ProjectScreen id={id} />}</Route>
       <Route path="/devices" component={DevicesScreen} />
       <Route path="/settings" component={SettingsScreen} />
       {/* The settings have taken its place on the phone */}

@@ -312,6 +312,7 @@ export function world() {
 
   const safari = chat("safari", "Подложка вкладки растягивается в Safari", [claude, codex], {
     updatedAt: earlier(6 * MINUTE),
+    outcome: "done",
   });
   const order = chat("order", "Порядок лимитов в боковой панели", [claude, codex], { updatedAt: earlier(2 * MINUTE) });
   const video = chat("video", "Загрузка видео обрывается на 90%", [work], {

@@ -17,6 +17,7 @@ export interface Command {
 const places: { name: string; to: string; keys?: ShortcutId }[] = [
   { name: text.nav.newChat, to: "/new", keys: "new-chat" },
   { name: text.nav.settings, to: "/settings", keys: "settings" },
+  { name: text.nav.board, to: "/board" },
   { name: text.nav.accounts, to: "/accounts" },
   { name: text.nav.projects, to: "/projects" },
   { name: text.nav.devices, to: "/devices" },

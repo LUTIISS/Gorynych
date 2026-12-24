@@ -1,8 +1,6 @@
-import { ChevronRight, FolderSearch, FoldVertical, FolderX, MessageSquarePlus, Pin, PinOff, Plus } from "lucide-react";
+import { ChevronRight, FolderOpen, FolderSearch, FoldVertical, FolderX, MessageSquarePlus, Pin, PinOff, Plus } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { Link, useLocation } from "wouter";
-import { revealProject } from "@/api/calls";
-import { problemText } from "@/api/request";
 import type { Project } from "@/api/types";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
@@ -10,22 +8,14 @@ import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/me
 import { type Group, placeOf, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
-import { inApp } from "@/lib/windows";
+import { inApp, projectAddress } from "@/lib/windows";
+import { reveal } from "@/project/actions";
 import { ask } from "@/state/chat-actions";
 import { data } from "@/state/data";
-import { showNotice } from "@/state/notice";
 import { fold, foldOthers, pin } from "@/state/sidebar";
 import { text } from "@/text";
 
 const newChatIn = (projectId: string) => `/new?project=${encodeURIComponent(projectId)}`;
-
-async function reveal(project: Project) {
-  try {
-    await revealProject(project.id);
-  } catch (error) {
-    showNotice(text.actions.failed(problemText(error)));
-  }
-}
 
 /** What can be done with a project, wherever its name stands over its chats. */
 function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGroups {
@@ -42,10 +32,11 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
     return [
       [
         { label: text.nav.newChat, icon: MessageSquarePlus, run: () => navigate(newChatIn(project.id)) },
+        { label: words.page, icon: FolderOpen, run: () => navigate(projectAddress(project.id)) },
         pinned
           ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
           : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },
-        ...(inApp() ? [{ label: words.reveal, icon: FolderSearch, run: () => void reveal(project) }] : []),
+        ...(inApp() ? [{ label: words.reveal, icon: FolderSearch, run: () => void reveal(project.id) }] : []),
         { label: words.foldOthers, icon: FoldVertical, run: () => foldOthers(project.id, everybody()) },
       ],
       [{ label: words.removeFromList, icon: FolderX, run: () => ask({ kind: "project", project }) }],

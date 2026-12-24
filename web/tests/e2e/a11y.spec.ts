@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { busy } from "../mock/world.ts";
+import { busy, world } from "../mock/world.ts";
+import { abovePlaces } from "./above-places.ts";
 import { hindrances } from "./checks.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, SLOWER, test } from "./setup.ts";
@@ -228,6 +229,8 @@ const places: Place[] = [
     },
   },
   { name: "the settings in the app", path: "/settings", before: (core) => core.setUpdate({ version: "0.3.0" }) },
+  { name: "the first page, with everything as it was", path: "/", before: (core) => void begin(core) },
+  ...abovePlaces,
   ...["plum", "sand", "night"].flatMap((palette): Place[] => [
     { name: `a chat, ${palette}`, path: "/chat/order", before: (core) => (core.state.settings = { palette }) },
     { name: `a new chat, ${palette}`, path: "/new" },
@@ -235,10 +238,17 @@ const places: Place[] = [
   ]),
 ];
 
+/** The same Mac on its first day. */
+function begin(core: MockCore) {
+  const { chats, projects } = world();
+  Object.assign(core.state, { chats, projects, settings: {}, repeats: [] });
+  core.app = undefined;
+}
+
 for (const colorScheme of ["dark", "light"] as const) {
   test(`every screen is readable and reachable for everyone, ${colorScheme}`, async ({ page, context, core }) => {
     // Every screen there is, one after another, and the machines of GitHub are several times slower than any Mac.
-    test.setTimeout(180_000 * SLOWER);
+    test.setTimeout(240_000 * SLOWER);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const check = async (name: string, part?: string) =>
       expect.soft(await hindrances(page, part), name).toEqual([]);

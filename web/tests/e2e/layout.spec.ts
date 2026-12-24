@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { busy } from "../mock/world.ts";
+import { abovePlaces } from "./above-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
@@ -88,6 +89,7 @@ const places: Place[] = [
     },
   },
   ...togetherPlaces,
+  ...abovePlaces,
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",
@@ -101,7 +103,7 @@ const places: Place[] = [
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
-  ...togetherPlaces.map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  ...[...togetherPlaces, ...abovePlaces].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {
@@ -113,7 +115,7 @@ async function open(page: Page, core: MockCore, { path, before, act }: Place) {
 
 for (const width of [320, 390, 834, 1280]) {
   test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
-    test.setTimeout(120_000 * SLOWER);
+    test.setTimeout(180_000 * SLOWER);
     await page.setViewportSize({ width, height: 800 });
     for (const place of places) {
       await test.step(place.name, async () => {
@@ -266,11 +268,11 @@ test("on a wide screen the sidebar folds and unfolds", async ({ page, core, view
   await expect(page.getByRole("region", { name: "Лимиты подписок" })).toBeVisible();
 });
 
-test("the phone keeps three places and a new chat under the thumb", async ({ page, core, isMobile, viewport }) => {
+test("the phone keeps four places and a new chat under the thumb", async ({ page, core, isMobile, viewport }) => {
   test.skip(!isMobile, "a wide screen has the sidebar");
   await page.goto(`${core.url}/`);
   const bar = page.getByRole("navigation", { name: "Разделы" });
-  await expect(bar.getByRole("link")).toHaveText([/Чаты/, "Подписки", "Настройки", ""]);
+  await expect(bar.getByRole("link")).toHaveText([/Чаты/, "Доска", "Подписки", "Настройки", ""]);
   expect((await boxOf(bar)).y).toBeGreaterThan(viewport!.height * 0.85);
   await bar.getByRole("link", { name: "Настройки" }).click();
   await page.getByRole("main").getByRole("link", { name: "Устройства" }).click();
