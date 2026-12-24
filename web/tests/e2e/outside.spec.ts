@@ -20,6 +20,8 @@ test("the way from outside is opened in three steps that are seen from the begin
     "Mac не открывает ни одного порта.",
     "Кто не показал лицо, не увидит ничего.",
   ]);
+  // Whose service it is and what it costs is said before the button, not behind «Как это устроено».
+  await expect(block(page).getByText("Адрес держит Tailscale: один раз понадобится бесплатный аккаунт.")).toBeVisible();
   await block(page).getByText("Как это устроено").click();
   await expect(block(page)).toContainText("Само имя адреса видно всем.");
   await block(page).getByRole("button", { name: "Включить" }).click();

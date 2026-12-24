@@ -1,6 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const chrome = { browserName: "chromium", channel: "chrome" } as const;
+const chrome = {
+  browserName: "chromium" as const,
+  channel: "chrome",
+  // The address outside has a certificate of our own. A service worker is not started there otherwise.
+  launchOptions: { args: ["--ignore-certificate-errors"] },
+};
 
 // The machines of GitHub draw every frame without a graphics card, several times slower than any Mac.
 const slow = process.env.CI ? 4 : 1;

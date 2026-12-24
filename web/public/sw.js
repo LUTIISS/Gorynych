@@ -73,10 +73,11 @@ async function file(request, pathname) {
 }
 
 self.addEventListener("push", (event) => {
-  // A declarative push is shown by iOS itself, and a touch on it leads to the right place without us.
+  // From 18.4 on iOS reads the message by itself and shows it when we do not, and a touch on it leads to the right place
+  // without us, which is surer (WebKit bug 268797).
   if (event.notification) return;
-  const news = read(event.data);
-  event.waitUntil(Promise.all([show(news), count(news.count)]));
+  const { notification, app_badge: chats } = read(event.data);
+  event.waitUntil(Promise.all([show(notification ?? {}), count(chats)]));
 });
 
 function read(data) {
@@ -88,7 +89,7 @@ function read(data) {
 }
 
 /** Whatever has come, something is shown: iOS takes the permission away from a page that is woken up and says nothing. */
-function show({ title = "Fugue", body = "Есть новое", chat, tag }) {
+function show({ title = "Fugue", body = "Есть новое", tag, data }) {
   return self.registration.showNotification(title, {
     body,
     tag,
@@ -96,7 +97,7 @@ function show({ title = "Fugue", body = "Есть новое", chat, tag }) {
     renotify: Boolean(tag),
     icon: "/icons/icon-192.png",
     lang: "ru",
-    data: { chat },
+    data,
   });
 }
 

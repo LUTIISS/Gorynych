@@ -15,7 +15,7 @@ use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::elliptic_curve::sec1::ToEncodedPoint as _;
 use p256::{PublicKey, SecretKey, ecdh};
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::AbortHandle;
@@ -121,13 +121,8 @@ pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
 
 async fn tell(server: &Arc<Server>, news: &News, count: usize) {
     let Ok(phones) = server.core.pushes() else { return };
-    let said = json!({
-        "title": news.title,
-        "body": format!("{}\n{}", news.who, news.text).trim(),
-        "chat": news.chat,
-        "tag": news.name,
-        "count": count.max(1),
-    });
+    let origin = server.place().map(|place| place.origin.clone());
+    let said = in_words(news, count.max(1), origin.as_deref());
     for (device, to) in phones {
         match send(server, &to, news, &said.to_string()).await {
             // The page was removed from the phone, or the person has taken the permission back.
@@ -139,6 +134,30 @@ async fn tell(server: &Arc<Server>, news: &News, count: usize) {
             Err(problem) => eprintln!("a push was not handed over: {problem:#}"),
         }
     }
+}
+
+/// In the shape that iOS understands by itself from 18.4 on (Declarative Web Push): it shows the notice also when it could
+/// not start the page's own worker, and a touch leads to the chat, which the way through the worker does not always do.
+fn in_words(news: &News, count: usize, origin: Option<&str>) -> Value {
+    let mut said = json!({
+        "app_badge": count,
+        "notification": {
+            "title": news.title,
+            "body": format!("{}\n{}", news.who, news.text).trim(),
+            "tag": news.name,
+            "lang": "ru",
+            "silent": false,
+            "data": { "chat": news.chat },
+            // Where iOS 18 looks for the number.
+            "app_badge": count.to_string(),
+        },
+    });
+    // Without an address to lead to it would be a broken one. Then the worker of the page shows it.
+    if let Some(origin) = origin {
+        said["web_push"] = json!(8030);
+        said["notification"]["navigate"] = json!(format!("{origin}/chat/{}", news.chat));
+    }
+    said
 }
 
 async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Result<u16> {

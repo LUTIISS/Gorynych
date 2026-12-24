@@ -3,9 +3,8 @@ import { LONGEST } from "@/face/keys";
 import type { Kind } from "@/lib/device";
 import { text } from "@/text";
 
-/** The key was good once and the Mac does not have it any more. There is no code for this, only the words. */
-export const isForgotten = (error: unknown) =>
-  error instanceof Problem && error.message.startsWith("Этот ключ больше не подходит");
+/** The key was good once, and the Mac does not have it any more. */
+export const isForgotten = (error: unknown) => error instanceof Problem && error.code === "forgotten_key";
 
 /** Why the person was not recognized. `took` is how long the system has asked, `kind` whose settings are meant. */
 export function whyNot(error: unknown, took: number, kind: Kind): string {

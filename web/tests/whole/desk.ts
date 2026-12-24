@@ -2,6 +2,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { test as base, expect } from "@playwright/test";
@@ -10,6 +11,8 @@ import { BUILT, type Built } from "./build.ts";
 /** The real service with programs that only pretend. Here the page and the core meet, and nobody's limits are spent. */
 export class Desk {
   readonly url: string;
+  /** The folder of the only project there is. */
+  readonly project: string;
   readonly #byNumber: string;
   readonly #dir = realpathSync(mkdtempSync(join(tmpdir(), "fugue-whole-")));
   readonly #built = JSON.parse(process.env[BUILT]!) as Built;
@@ -21,8 +24,9 @@ export class Desk {
     this.url = `http://fugue.localhost:${port}`;
     this.#byNumber = `http://127.0.0.1:${port}`;
     const place = (...names: string[]) => join(this.#dir, ...names);
-    mkdirSync(place("home", "Мой проект", ".git"), { recursive: true });
-    const skill = place("home", "Мой проект", ".claude", "skills", "walk");
+    this.project = place("home", "Мой проект");
+    mkdirSync(join(this.project, ".git"), { recursive: true });
+    const skill = join(this.project, ".claude", "skills", "walk");
     mkdirSync(skill, { recursive: true });
     writeFileSync(join(skill, "SKILL.md"), "---\nname: walk\ndescription: Пройти по всем экранам\n---\nОткрой каждый.\n");
     mkdirSync(place("programs"));
@@ -63,6 +67,14 @@ export class Desk {
 
   link(): string {
     return execFileSync(this.#built.fugue, ["link"], { env: this.#environment, encoding: "utf8" }).split("\n")[0]!;
+  }
+
+  /** As if so many minutes had gone by since the phones were here and showed a face. */
+  later(minutes: number) {
+    const store = new DatabaseSync(join(this.#dir, "data", "shtab.db"), { timeout: 5000 });
+    const since = minutes * 60;
+    store.prepare("UPDATE device SET used = used - ?, proven = proven - ? WHERE passkey IS NOT NULL").run(since, since);
+    store.close();
   }
 
   clear() {

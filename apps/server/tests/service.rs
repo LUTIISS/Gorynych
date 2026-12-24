@@ -740,7 +740,8 @@ async fn the_page_on_the_home_screen_comes_in_with_the_same_face_and_is_lost_wit
     for cookie in [&safari, &installed] {
         assert_eq!(desk.look(cookie, "/api/state").await.body["code"], "not_connected");
     }
-    assert_eq!(desk.show("", &phone, &desk.question().await).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // The page then tells the phone not to offer this key any more.
+    assert_eq!(desk.show("", &phone, &desk.question().await).await.body["code"], "forgotten_key");
     assert_eq!(desk.get(&mac, "/api/state").await.status, StatusCode::OK);
 }
 

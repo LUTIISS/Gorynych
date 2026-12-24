@@ -71,7 +71,7 @@ describe("why it came to nothing", () => {
   });
 
   it("repeats what the Mac says to a person, and not what it says to a programmer", () => {
-    const forgotten = new Problem("refused", "Этот ключ больше не подходит. Подключи устройство новой ссылкой");
+    const forgotten = new Problem("forgotten_key", "Этот ключ больше не подходит. Подключи устройство новой ссылкой");
     expect(whyNot(forgotten, 0, "iphone")).toBe(forgotten.message);
     expect(isForgotten(forgotten)).toBe(true);
     const inner = new Problem("refused", "the signature does not match");

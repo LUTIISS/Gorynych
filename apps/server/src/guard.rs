@@ -333,8 +333,11 @@ pub async fn show_face(
     let place = only_outside(&server, door)?;
     let client = face::decode(&face.client)?;
     let question = face::question(&client, "webauthn.get", &place)?;
-    let (key, counter) =
-        server.core.passkey(&face.id)?.context("Этот ключ больше не подходит. Подключи устройство новой ссылкой")?;
+    let Some((key, counter)) = server.core.passkey(&face.id)? else {
+        // With a code of its own: the page tells the device not to offer this key any more.
+        const GONE: &str = "Этот ключ больше не подходит. Подключи устройство новой ссылкой";
+        return Ok(refuse(StatusCode::UNPROCESSABLE_ENTITY, "forgotten_key", GONE));
+    };
     let counter =
         face::check(&client, &face::decode(&face.data)?, &face::decode(&face.signature)?, &key, counter, &place)?;
     server.questions.answered(&question)?;

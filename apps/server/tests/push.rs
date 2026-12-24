@@ -133,11 +133,19 @@ async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     assert!(headers["authorization"].to_str().unwrap().contains(&push::public_key(&desk.server).unwrap()));
     assert!(headers["topic"].len() <= 32);
     let body = "Claude просит разрешение\nrm -rf dist";
-    assert_eq!((&asked["title"], &asked["body"], &asked["chat"]), (&json!("команда"), &json!(body), &json!(chat)));
-    assert_eq!(asked["count"], 1);
-    let ask = asked["tag"].as_str().unwrap().strip_prefix("ask:").unwrap();
+    // An iPhone reads this without the page, and shows nothing at all if a part of it has another shape.
+    assert_eq!((&asked["web_push"], &asked["app_badge"]), (&json!(8030), &json!(1)));
+    let notice = &asked["notification"];
+    let name = notice["tag"].as_str().unwrap().to_owned();
+    assert_eq!(
+        notice,
+        &json!({ "title": "команда", "body": body, "tag": name, "lang": "ru", "silent": false, "data": { "chat": chat },
+            "app_badge": "1", "navigate": format!("https://hq.example.com/chat/{chat}") })
+    );
+    let ask = name.strip_prefix("ask:").unwrap();
     desk.core.answer(ask, true, None, Default::default()).unwrap();
     let (headers, done) = phone.next().await;
+    let done = &done["notification"];
     assert_eq!((&headers["urgency"], &done["tag"]), (&"normal".parse().unwrap(), &json!(format!("done:{chat}"))));
     assert_eq!(done["body"], "Claude закончил\nОтвет был: да");
 }

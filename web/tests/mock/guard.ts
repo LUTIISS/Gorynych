@@ -129,7 +129,7 @@ export class Guard {
     const client = bytes(face.client);
     const question = asked(client, "webauthn.get", visit.origin);
     const key = this.keys.get(face.id);
-    if (!key) throw new Refusal("Этот ключ больше не подходит. Подключи устройство новой ссылкой");
+    if (!key) throw new Refusal("Этот ключ больше не подходит. Подключи устройство новой ссылкой", 422, "forgotten_key");
     const data = bytes(face.data);
     checkAuthenticator(data);
     const signed = Buffer.concat([data, sha256(client)]);

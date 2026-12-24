@@ -248,10 +248,12 @@ The app tells the person in the corner of the screen that an agent asks for some
 finished, unless the main window or the window of that chat is in front. The setting `notices` says about what: `all`
 (also without the setting), `asks`, `none`. `apps/mac/src/news.rs` decides, the page has nothing to do with it.
 
-On a phone the page is woken up by a push. Its body, once opened, is `{ title, body, chat, tag, count }`; a later one with
-the same `tag` takes the place of the earlier, `count` is how many chats have something for the person. It is sent when
-nobody has looked at the chat for 8 seconds, about the same things and under the same setting. An iPhone knows pushes from
-iOS 16.4 on and only for a page on its Home Screen, and asks for permission only after a touch.
+On a phone a push comes. Its body, once opened, is a Declarative Web Push: `{ web_push: 8030, app_badge, notification: { title,
+body, tag, navigate, data: { chat } } }`. iOS shows it by itself from 18.4 on, an earlier one and other browsers wake up
+the worker of the page (`web/public/sw.js`), which shows the same. A later one with the same `tag` takes the place of the
+earlier, `app_badge` is how many chats have something for the person. It is sent when nobody has looked at the chat for 8
+seconds, about the same things and under the same setting. An iPhone knows pushes from iOS 16.4 on and only for a page on
+its Home Screen, and asks for permission only after a touch.
 
 ## Windows
 
@@ -310,4 +312,5 @@ that the key belongs to. Every face brings a new cookie, so a copy of the old on
 - `link_or_face`: nothing is known about this browser. A page installed on an iPhone does not share cookies with Safari,
   but the key is there for both.
 
-Disconnecting a device also disconnects everything that came in with the same key.
+Disconnecting a device also disconnects everything that came in with the same key, and the key is forgotten: a face shown
+with it is refused with the code `forgotten_key`.

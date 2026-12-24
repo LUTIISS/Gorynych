@@ -87,13 +87,14 @@ function serve(files: Map<string, string>, n: number) {
 }
 
 describe("a push", () => {
-  const news = { title: "Порядок лимитов", body: "Codex просит разрешение\npnpm add sharp", chat: "c1", tag: "ask:7", count: 3 };
+  const notice = { title: "Порядок лимитов", body: "Codex просит разрешение\npnpm add sharp", tag: "ask:7", data: { chat: "c1" } };
+  const news = { web_push: 8030, app_badge: 3, notification: { ...notice, navigate: `${HOME}/chat/c1` } };
 
   it("is shown with its words, and the number stands on the icon", async () => {
     const { push, shown, self } = start();
     await push(JSON.stringify(news));
     expect(shown()).toEqual([
-      ["Порядок лимитов", expect.objectContaining({ body: news.body, tag: "ask:7", renotify: true, icon: "/icons/icon-192.png", data: { chat: "c1" } })],
+      ["Порядок лимитов", expect.objectContaining({ body: notice.body, tag: "ask:7", renotify: true, icon: "/icons/icon-192.png", data: { chat: "c1" } })],
     ]);
     expect(self.navigator.setAppBadge).toHaveBeenCalledWith(3);
   });
