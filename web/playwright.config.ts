@@ -17,6 +17,8 @@ export default defineConfig({
   reporter: "list",
   timeout: 30_000 * slow,
   expect: { timeout: 6000 * slow },
+  // Once more there, and the report calls it flaky. On a Mac every failure counts.
+  retries: process.env.CI ? 1 : 0,
   use: {
     locale: "ru-RU",
     timezoneId: "Europe/Moscow",

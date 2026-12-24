@@ -53,10 +53,15 @@ export class Desk {
   async start() {
     this.#service = spawn(this.#built.gorynych, ["serve"], { env: this.#environment, stdio: "ignore" });
     for (let turn = 0; turn < 100; turn++) {
-      if (await fetch(`${this.#byNumber}/api/hello`).then(({ ok }) => ok, () => false)) return;
+      if (await this.answers()) return;
       await pause(100);
     }
     throw new Error("the service has not started");
+  }
+
+  async answers(): Promise<boolean> {
+    const hello = fetch(`${this.#byNumber}/api/hello`, { signal: AbortSignal.timeout(2000) });
+    return hello.then(({ ok }) => ok, () => false);
   }
 
   /** SIGKILL is a Mac that has lost its power. */
@@ -144,6 +149,8 @@ export const test = base.extend<{ desk: Desk; language: Language }>({
     const desk = new Desk(5296 + info.parallelIndex, language);
     await desk.start();
     await use(desk);
+    // A page can wait for ever, and so can a service: say which of them it was.
+    if (info.status !== info.expectedStatus) await info.attach("the service answers", { body: String(await desk.answers()) });
     await desk.stop();
     desk.clear();
   },

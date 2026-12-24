@@ -563,6 +563,13 @@ fn is_there(path: &Path) -> bool {
     path.symlink_metadata().is_ok()
 }
 
+/// A Mac does not tell "Tidy" from "tidy". Other systems do, and a folder of skills travels between them.
+fn is_taken(folder: &Path, name: &str) -> bool {
+    let there = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut there = there.map(|entry| entry.file_name().to_string_lossy().to_lowercase());
+    is_there(&folder.join(name)) || there.any(|there| there == name.to_lowercase())
+}
+
 fn link(to: &Path, from: &Path) -> Result<()> {
     std::fs::create_dir_all(from.parent().context("a place without a folder")?)?;
     if from.is_symlink() {
@@ -1170,7 +1177,7 @@ impl Core {
         let id = id_of(None, name);
         self.at_the_shelves(|archive| {
             let shelves = shelves_of_the_person(self.home());
-            let is_taken = shelves.iter().any(|shelf| is_there(&shelf.folder.join(name)));
+            let is_taken = shelves.iter().any(|shelf| is_taken(&shelf.folder, name));
             ensure!(!is_taken, word!("Скилл с таким именем уже есть", "There is already a skill with this name"));
             let places: Vec<PathBuf> = shelves_for(&shelves, &new.programs, BTreeSet::new())?
                 .into_iter()
