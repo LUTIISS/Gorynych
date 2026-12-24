@@ -38,7 +38,8 @@ test("every skill says what it is for, whose it is, who knows it, and how much h
   await expect(first).toContainText("Написать или проверить тексты интерфейса");
   await expect(first).toContainText("Мои");
   await expect(first).toContainText("4 версии");
-  await expect(first).toContainText("3 ч");
+  // Before three at night that was yesterday.
+  await expect(first).toContainText(/3 ч|вчера/);
   await expect(first).toHaveAccessibleName(/Claude, Codex, Antigravity/);
   await expect(row(page, "walk")).toContainText("gorynych");
   await expect(row(page, "walk")).toHaveAccessibleName(/Claude$/);

@@ -199,6 +199,8 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 
 ## Not there yet
 
+What comes next stands in [ROADMAP.md](ROADMAP.md). Known gaps:
+
 - What was said with Codex or Antigravity in a terminal after a chat was opened here is known to the agent, but not shown.
 - The sign-in to Tailscale ends after half a year. Only “Devices” says so then.
 
