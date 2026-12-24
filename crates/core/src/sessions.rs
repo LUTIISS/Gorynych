@@ -107,7 +107,8 @@ fn rfc(seconds: i64) -> String {
     jiff::Timestamp::from_second(seconds).map(|at| at.to_string()).unwrap_or_default()
 }
 
-/// Which conversations are open in a terminal: Claude Code keeps a note about every one of its running processes.
+/// Which conversations are open in a terminal: Claude Code keeps a note about every one of its running processes, also about
+/// those that another program has started, as this one does.
 fn live_of_claude(root: &Path) -> HashMap<String, Live> {
     let notes = std::fs::read_dir(root.join("sessions")).into_iter().flatten().flatten().map(|entry| entry.path());
     let notes = notes.filter(|path| path.extension().is_some_and(|end| end == "json"));
@@ -115,8 +116,11 @@ fn live_of_claude(root: &Path) -> HashMap<String, Live> {
     notes
         .filter_map(read)
         .filter(|note| note["kind"] == "interactive" && is_running(&note["pid"]))
+        .filter(|note| !note["entrypoint"].as_str().is_some_and(|way| way.starts_with("sdk")))
         .filter_map(|note| {
-            let live = if note["status"] == "idle" { Live::Idle } else { Live::Working };
+            // `shell`: it waits for the person, and a command of its own goes on in the background.
+            let live =
+                if matches!(note["status"].as_str(), Some("idle" | "shell")) { Live::Idle } else { Live::Working };
             Some((note["sessionId"].as_str()?.to_owned(), live))
         })
         .collect()

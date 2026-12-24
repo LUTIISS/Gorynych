@@ -228,11 +228,11 @@ async fn a_chat_shows_what_is_said_in_the_terminal_until_it_goes_its_own_way() {
     desk.talk_on(id, 11, &[("user", "Два"), ("assistant", "Дв")]);
     desk.core.follow(&chat.id).unwrap();
     assert_eq!(desk.shown(&chat), ["я: Раз", "он: Раз", "Done"]);
-    // With a page open the core looks by itself.
+    // With a page open the core looks by itself. Now it waits, only a server that it has started still runs.
     let _page = desk.core.page_opens();
     desk.core.watch_terminals();
     desk.talk_on(id, 12, &[("assistant", "Два")]);
-    desk.open_there(id, Some("idle"));
+    desk.open_there(id, Some("shell"));
     desk.hears(&mine, "Два").await;
     let whole = ["я: Раз", "он: Раз", "Done", "я: Два", "он: Дв", "он: Два", "Done"];
     assert_eq!(desk.shown(&chat), whole);
@@ -299,6 +299,28 @@ async fn a_conversation_that_went_back_to_the_terminal_brings_its_words_along() 
     desk.talk_on(id, 12, &[("user", "Потом"), ("assistant", "Да")]);
     desk.core.follow(&chat.id).unwrap();
     assert!(!desk.shown(&chat).iter().any(|line| line.contains("Потом")), "the first one is not its own any more");
+}
+
+#[test(flavor = "multi_thread")]
+async fn our_own_agent_is_no_terminal() {
+    let mut desk = Desk::new().await;
+    let id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    desk.talk(id, &desk.folder.clone(), &[("user", "Раз"), ("assistant", "Раз")], &[]);
+    let session = desk.listed().await.remove(0);
+    let chat = desk.core.open_session(&open(&session, vec![])).await.unwrap();
+    let mine = chat.members[0].id.clone();
+    desk.say(&chat, "среда");
+    let first = desk.hears(&mine, "папка=").await;
+    // The real program leaves this about itself when it is started as here (recorded with 2.1.358).
+    let note = desk.claude().join("sessions/1.json");
+    std::fs::create_dir_all(note.parent().unwrap()).unwrap();
+    let said =
+        json!({"pid":std::process::id(),"sessionId":id,"kind":"interactive","entrypoint":"sdk-cli","status":"idle"});
+    std::fs::write(note, said.to_string()).unwrap();
+    desk.say(&chat, "среда");
+    let second = desk.hears(&mine, "папка=").await;
+    assert_eq!(first, second, "the same program goes on");
+    assert_eq!(desk.listed().await[0].live, None);
 }
 
 #[test(flavor = "multi_thread")]
