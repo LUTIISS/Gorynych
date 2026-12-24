@@ -51,9 +51,9 @@ pub fn hello() -> Value {
 fn name_of(mode: Mode) -> Option<&'static str> {
     match mode {
         Mode::Program => None,
-        Mode::Ask => Some("default"),
+        // It asks, and the core answers by our own rules or always yes: see `claude.rs`.
+        Mode::Ask | Mode::Auto | Mode::Full => Some("default"),
         Mode::Edits => Some("accept-edits"),
-        Mode::Auto | Mode::Full => Some("auto"),
         Mode::Plan => Some("plan"),
     }
 }
@@ -156,12 +156,6 @@ impl Antigravity {
             }
             (Request::Hello | Request::Open, Some(said)) => io.out.push(Out::Gone(Some(said.to_owned()))),
             (Request::Mode, None) => self.begin(io),
-            // It asks about everything then, and the core answers.
-            (request @ (Request::Mode | Request::ModeNow), Some(_)) if self.mode == Mode::Auto => {
-                self.mode = Mode::Ask;
-                let params = json!({ "sessionId": self.session, "modeId": name_of(self.mode) });
-                self.call("session/set_mode", params, request, io);
-            }
             (Request::Mode, Some(said)) => {
                 io.out.push(Out::Gone(Some(format!("Antigravity не принял выбранный режим. {said}"))));
             }
@@ -250,7 +244,7 @@ fn need(call: &Value) -> Need {
     let command = call["rawInput"]["CommandLine"].as_str();
     match (call["kind"].as_str(), command) {
         (_, Some(command)) => Need::Command(command.to_owned(), None),
-        (Some("edit"), None) => {
+        (Some("edit" | "delete" | "move"), None) => {
             let places = call["locations"].as_array().into_iter().flatten().filter_map(|place| place["path"].as_str());
             Need::Edit(places.map(str::to_owned).collect())
         }

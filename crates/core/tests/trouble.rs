@@ -83,28 +83,6 @@ async fn an_agent_that_did_not_take_the_mode_is_not_given_the_task() {
 }
 
 #[test(flavor = "multi_thread")]
-async fn antigravity_without_the_automatic_mode_decides_by_itself_all_the_same() {
-    let _one = ANTIGRAVITY.lock().await;
-    let mut desk = Desk::new().await;
-    let refuse = home_of_antigravity().join("refuse-mode");
-    std::fs::write(&refuse, "auto").unwrap();
-    for change_at in ["the start", "the ask"] {
-        let chat = desk.chat(&["antigravity/own"]);
-        let id = chat.members[0].id.clone();
-        let auto = |desk: &Desk| desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
-        if change_at == "the start" {
-            auto(&desk);
-        }
-        desk.say(&chat, "команда");
-        desk.ask().await;
-        auto(&desk);
-        assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done, "{change_at}");
-        assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Ответ был: да", "{change_at}");
-    }
-    std::fs::remove_file(&refuse).unwrap();
-}
-
-#[test(flavor = "multi_thread")]
 async fn a_stop_at_the_very_start_is_heard() {
     let _one = ANTIGRAVITY.lock().await;
     let mut desk = Desk::new().await;
@@ -322,9 +300,9 @@ async fn a_changed_mode_holds_for_the_very_next_answer() {
     let _one = ANTIGRAVITY.lock().await;
     let mut desk = Desk::new().await;
     let cases = [
-        ("claude/own", ["auto", "как настроено", "plan"]),
+        ("claude/own", ["default", "как настроено", "plan"]),
         ("codex/own", ["user workspace-write", "user read-only", "user read-only"]),
-        ("antigravity/own", ["auto", "как настроено", "plan"]),
+        ("antigravity/own", ["default", "как настроено", "plan"]),
     ];
     for (account, rights) in cases {
         let chat = desk.chat(&[account]);

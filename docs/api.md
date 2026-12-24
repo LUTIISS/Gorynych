@@ -36,7 +36,8 @@ the core, which answers for the person as far as the mode goes (`crates/core/src
   with a plan goes on with `auto`.
 - `program`: as the program itself is set up.
 
-What the core has answered is an `ask` and an `ask_done` with `auto: true`, and the member never becomes `waiting`. A
+What the core answers at once is not told, only the action itself is. An `ask` that was open already when the mode was
+changed ends with an `ask_done` with `auto: true`. A
 change to a wider mode also answers what has been asked before.
 
 ### What the person has not seen

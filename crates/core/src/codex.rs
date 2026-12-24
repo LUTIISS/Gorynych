@@ -288,7 +288,9 @@ impl Codex {
                 if params["requestedSchema"]["properties"].as_object().is_some_and(|form| form.is_empty()) =>
             {
                 let of = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-                let title = format!("{}: {}", of(&params["serverName"]), of(&params["_meta"]["tool_name"]));
+                let (server, tool) = (of(&params["serverName"]), of(&params["_meta"]["tool_name"]));
+                need = Need::of_a_server(&server, &tool);
+                let title = format!("{server}: {tool}");
                 let with = match &params["_meta"]["tool_params"] {
                     Value::Null => String::new(),
                     with => serde_json::to_string_pretty(with).unwrap_or_default(),

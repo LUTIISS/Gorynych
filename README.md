@@ -76,7 +76,8 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 - **No login is ever read.** Limits, plans and models come from the programs on request and cost nothing.
 - **Members are not kept out of each other's way.** They share the folder, as programs in two terminals do. They are
   told to read a file again before they change it.
-- **"Decides by itself" is our own rule on top of the programs' ones.** What they still ask about is answered by the core:
+- **"Decides by itself" is our own rule, the same for all three.** The programs work in the mode in which they ask, and the
+  core answers for the person. Their own automatic modes let a push through, or refuse something without a word. So it is
   yes to everyday commands and edits inside the project, a question to the person about what cannot be undone or leaves
   the Mac (`crates/core/src/risk.rs`). It is a list of what people regret, not a wall. The working copies of the same
   repository count as the project, and something new may be put anywhere in the home folder.

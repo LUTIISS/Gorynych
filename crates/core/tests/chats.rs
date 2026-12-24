@@ -470,7 +470,7 @@ async fn of_two_states_of_a_chat_the_newer_one_is_known() {
 async fn a_mode_counts_in_the_middle_of_an_answer_or_the_page_says_that_it_does_not() {
     let mut desk = Desk::new().await;
     for (account, before, after, at_once, rights) in [
-        ("claude/own", Mode::Program, Mode::Auto, true, "auto"),
+        ("claude/own", Mode::Program, Mode::Auto, true, "default"),
         ("claude/own", Mode::Auto, Mode::Ask, true, "default"),
         ("claude/own", Mode::Auto, Mode::Program, false, "как настроено"),
         ("antigravity/own", Mode::Edits, Mode::Plan, true, "plan"),
@@ -518,29 +518,6 @@ async fn a_mode_that_the_program_refuses_is_said_and_does_not_count() {
     assert!(now.members[0].later, "the page has to know that it does not count yet");
 }
 
-/// Not every subscription has the automatic mode of its program. Ours is there all the same.
-#[test(flavor = "multi_thread")]
-async fn deciding_by_itself_works_also_where_the_program_does_not_have_it() {
-    let mut desk = Desk::new().await;
-    desk.core.create_account(Provider::Claude, "x").unwrap();
-    std::fs::write(desk.data.join("accounts/claude/x/refuse-mode"), "auto").unwrap();
-    let chat = desk.chat(&["claude/x"]);
-    let id = chat.members[0].id.clone();
-    desk.say(&chat, "команда");
-    desk.ask().await;
-    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
-    desk.turns(&[&id]).await;
-    desk.say(&chat, "права");
-    desk.turns(&[&id]).await;
-    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "default", "the program asks about everything");
-    desk.say(&chat, "команда");
-    desk.turns(&[&id]).await;
-    let events = desk.core.events(&chat.id, None, 100).unwrap().0;
-    let by_mode = |event: &&ChatEvent| matches!(event.body, Body::AskDone { allowed: true, auto: true, .. });
-    assert_eq!(events.iter().filter(by_mode).count(), 2, "and the core answers");
-    assert!(!events.iter().any(|event| matches!(event.body, Body::Note { .. })), "nothing to say about it");
-}
-
 #[test(flavor = "multi_thread")]
 async fn after_the_plan_everybody_goes_on_as_before_it() {
     let mut desk = Desk::new().await;
@@ -553,7 +530,7 @@ async fn after_the_plan_everybody_goes_on_as_before_it() {
         (Some(Mode::Full), Mode::Full, "default"),
         (Some(Mode::Program), Mode::Ask, "default"),
         // The chat has begun with the plan: whoever approves it wants it done.
-        (None, Mode::Auto, "auto"),
+        (None, Mode::Auto, "default"),
     ] {
         let member = NewMember { mode: before.unwrap_or(Mode::Plan), ..common::member("claude/own") };
         let chat = desk.core.create_chat(&desk.project, &[member], None).unwrap();
@@ -747,7 +724,9 @@ async fn whoever_decides_by_himself_does_not_ask_and_what_was_asked_before_is_an
         assert!(!waited, "{account} waited for the person");
         let events = desk.core.events(&chat.id, None, 100).unwrap().0;
         let by_mode = |event: &&ChatEvent| matches!(event.body, Body::AskDone { allowed: true, auto: true, .. });
-        assert_eq!(events.iter().filter(by_mode).count(), 2, "{account}: the chat says that nobody was asked");
+        assert_eq!(events.iter().filter(by_mode).count(), 1, "{account}: the chat says that nobody was asked");
+        let asks = events.iter().filter(|event| matches!(event.body, Body::Ask { .. })).count();
+        assert_eq!(asks, 1, "{account}: what the mode allows at once is not even told");
     }
 }
 
@@ -783,10 +762,14 @@ async fn a_question_can_be_answered_however_much_the_mode_has_answered_meanwhile
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
-    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+    desk.core.change_member(&id, None, Some(Mode::Ask)).unwrap();
     desk.say(&chat, "помощники 120");
     let (ask, body) = desk.ask().await;
     assert!(matches!(body, Body::Ask { questions: Some(_), .. }));
+    for _ in 0..120 {
+        desk.ask().await;
+    }
+    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
     let mut done = 0;
     desk.until("all the commands", |push| {
         let is_done = matches!(push, Push::Event { event } if matches!(event.body, Body::AskDone { auto: true, .. }));

@@ -26,6 +26,31 @@ pub enum Need {
     Plan,
 }
 
+impl Need {
+    /// A tool of a connected server says only by its name what it does: `get_file`, `searchIssues`, `notion-fetch`.
+    pub fn of_a_server(server: &str, tool: &str) -> Self {
+        const LOOKS: &[&str] = &[
+            "check", "count", "describe", "explain", "fetch", "find", "get", "inspect", "list", "lookup", "preview",
+            "query", "read", "resolve", "search", "show", "validate", "view",
+        ];
+        // A browser of their own, in which nobody is signed in.
+        const BROWSERS: &[&str] = &["playwright", "puppeteer"];
+        let mut words = vec![String::new()];
+        for letter in tool.chars() {
+            if !letter.is_alphanumeric() || letter.is_uppercase() {
+                words.push(String::new());
+            }
+            if letter.is_alphanumeric() {
+                words.last_mut().expect("there is always one").extend(letter.to_lowercase());
+            }
+        }
+        words.retain(|word| !word.is_empty());
+        let is_look = words.iter().take(2).any(|word| LOOKS.contains(&word.as_str()));
+        let is_browser = BROWSERS.iter().any(|name| server.to_lowercase().contains(name));
+        if is_look || is_browser { Self::Look } else { Self::Other }
+    }
+}
+
 /// Whether the mode says yes for the person.
 pub fn allows(mode: Mode, need: &Need, project: &Path) -> bool {
     let home = std::env::home_dir().unwrap_or_default();
@@ -1012,6 +1037,24 @@ mod tests {
             (Mode::Plan, edit("a.ts"), false),
         ] {
             assert_eq!(decide(mode, &need, &place), yes, "{mode:?} {need:?}");
+        }
+    }
+
+    #[test]
+    fn a_tool_of_a_server_is_known_by_its_name() {
+        for (server, tool, is_look) in [
+            ("figma", "get_file", true),
+            ("github", "searchIssues", true),
+            ("notion", "notion-fetch", true),
+            ("claude_ai_Mobbin", "search_screens", true),
+            ("playwright", "browser_click", true),
+            ("github", "create_issue", false),
+            ("notion", "notion-update-page", false),
+            ("mail", "send", false),
+            ("claude-in-chrome", "computer", false),
+            ("x", "", false),
+        ] {
+            assert_eq!(Need::of_a_server(server, tool) == Need::Look, is_look, "{server} {tool}");
         }
     }
 

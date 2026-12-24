@@ -24,9 +24,7 @@ pub struct Claude {
     asks: HashMap<String, Ask>,
     stopping: bool,
     requests: u32,
-    /// The mode it was asked to take last.
-    wanted: Mode,
-    /// How many times it was asked and has not answered yet.
+    /// How many times it was asked to take another mode and has not answered yet.
     changing: u32,
 }
 
@@ -45,7 +43,6 @@ impl Claude {
             asks: HashMap::new(),
             stopping: false,
             requests: 0,
-            wanted: Mode::Program,
             changing: 0,
         }
     }
@@ -217,7 +214,7 @@ impl Protocol for Claude {
             // While a change is on its way this is about the one before it, and the person has chosen another since.
             Some("system") if message["subtype"] == "status" && self.changing > 0 => {}
             Some("system") if message["subtype"] == "status" => {
-                let now = [Mode::Ask, Mode::Edits, Mode::Auto, Mode::Plan]
+                let now = [Mode::Ask, Mode::Edits, Mode::Plan]
                     .into_iter()
                     .find(|mode| name_of(*mode) == message["permissionMode"].as_str());
                 io.out.extend(now.map(Out::Mode));
@@ -227,10 +224,6 @@ impl Protocol for Claude {
                 let is_about_mode = answer["request_id"].as_str().is_some_and(|id| id.starts_with(MODE));
                 self.changing = self.changing.saturating_sub(is_about_mode.into());
                 if is_about_mode && answer["subtype"] == "error" {
-                    if self.wanted == Mode::Auto {
-                        // Not every subscription has it. Then it asks about everything, and the core answers.
-                        return self.mode(Mode::Ask, io);
-                    }
                     let said = answer["error"].as_str().unwrap_or_default();
                     io.out.push(Out::ModeRefused(format!("Claude не принял этот режим. {said}").trim().to_owned()));
                 }
@@ -279,7 +272,6 @@ impl Protocol for Claude {
     }
 
     fn mode(&mut self, mode: Mode, io: &mut Io) {
-        self.wanted = mode;
         self.changing += 1;
         self.requests += 1;
         io.write.push(json!({
@@ -333,13 +325,19 @@ fn need(tool: &str, input: &Value) -> Need {
     match tool {
         QUESTION => Need::Question,
         PLAN => Need::Plan,
-        "Bash" => Need::Command(text("command"), None),
+        "Bash" | "Monitor" => Need::Command(text("command"), None),
         "Edit" | "MultiEdit" | "Write" => Need::Edit(vec![text("file_path")]),
         "NotebookEdit" => Need::Edit(vec![text("notebook_path")]),
         // To read a key is not only to look.
         "Read" | "Grep" if is_secret(&text("file_path")) || is_secret(&text("path")) => Need::Other,
-        "Read" | "Glob" | "Grep" | "WebFetch" | "WebSearch" | "Skill" | "Task" | "Agent" => Need::Look,
-        _ => Need::Other,
+        "Read" | "Glob" | "Grep" | "LSP" | "WebFetch" | "WebSearch" => Need::Look,
+        // What a helper or a skill wants to do is asked about in its turn.
+        "Skill" | "Task" | "Agent" | "EnterWorktree" => Need::Look,
+        "ListMcpResourcesTool" | "ReadMcpResourceTool" => Need::Look,
+        _ => match tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+            Some((server, tool)) => Need::of_a_server(server, tool),
+            None => Need::Other,
+        },
     }
 }
 
@@ -349,11 +347,11 @@ const MODE: &str = "mode-";
 fn name_of(mode: Mode) -> Option<&'static str> {
     match mode {
         Mode::Program => None,
-        // With all rights it still asks about everything, and is told yes at once: that way the person can take the rights
-        // back in the middle of an answer.
-        Mode::Ask | Mode::Full => Some("default"),
+        // In all of these it asks about what it wants to do, and the core answers: always yes, or by our own rules, which
+        // are the same for every program. In its own automatic mode Claude Code lets a push through and refuses other
+        // things, without a word to the person. And the rights can be taken back in the middle of an answer.
+        Mode::Ask | Mode::Auto | Mode::Full => Some("default"),
         Mode::Edits => Some("acceptEdits"),
-        Mode::Auto => Some("auto"),
         Mode::Plan => Some("plan"),
     }
 }

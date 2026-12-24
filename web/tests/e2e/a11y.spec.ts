@@ -237,7 +237,8 @@ const places: Place[] = [
 
 for (const colorScheme of ["dark", "light"] as const) {
   test(`every screen is readable and reachable for everyone, ${colorScheme}`, async ({ page, context, core }) => {
-    test.setTimeout(180_000);
+    // Every screen there is, one after another, and the machines of GitHub are several times slower than any Mac.
+    test.setTimeout(process.env.CI ? 900_000 : 180_000);
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     const check = async (name: string, part = "html") => {
       // Dialogs fade in, and half-faded text has no contrast.
