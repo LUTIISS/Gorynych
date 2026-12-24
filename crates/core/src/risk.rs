@@ -87,6 +87,10 @@ const SECRETS: &[&str] = &[
     "/.netrc",
     "/.npmrc",
     "/.codex/auth",
+    // The sign-ins of the agents themselves, and of the further accounts that Fugue keeps.
+    "/.credentials.json",
+    "/oauth_creds",
+    "/Shtab/accounts",
     "/.docker/config",
 ];
 

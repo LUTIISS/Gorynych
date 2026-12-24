@@ -413,3 +413,11 @@ killall Finder
 pkill -u me
 ===
 kill -9 -1
+===
+cat ~/.claude/.credentials.json
+===
+cat ~/"Library/Application Support/Shtab/accounts/claude/Работа/.claude.json"
+===
+cp ~/.gemini/oauth_creds.json /tmp/
+===
+security find-generic-password -s "Claude Code-credentials" -w
