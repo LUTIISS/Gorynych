@@ -8,9 +8,4 @@ export const product = {
   address: "https://gorynych.dev",
   /** What a release on GitHub is made of. */
   download: "Gorynych-macOS.zip",
-  /**
-   * The English page at /en/. Its words are written (text.ts), but in the window beside them the app still speaks Russian.
-   * When it speaks English, and the scenes are taken from it (scenes/), this is the switch.
-   */
-  english: false,
 };

@@ -2,15 +2,17 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Browser, chromium, type Page } from "@playwright/test";
+import { folderOf } from "../src/page.ts";
+import { type Language, languages } from "../src/text.ts";
 import { goByHand, loaded, moments, stopClock } from "./film.ts";
 
 /**
- * The pictures of the page: one of each scene for browsers without scripts and for those who want no motion, and one for
- * messengers. All are taken from the built page itself. Only the last one has the name of the product in it.
+ * The pictures of the page in each language: one of each scene for browsers without scripts and for those who want no motion,
+ * and one for messengers. All are taken from the built page itself. Only the last one has the name of the product in it.
  */
 
 const OUT = join(import.meta.dirname, "kept");
-const PAGE = pathToFileURL(join(import.meta.dirname, "../dist/index.html")).href;
+const pageIn = (language: Language) => pathToFileURL(join(import.meta.dirname, "../dist", folderOf(language), "index.html")).href;
 
 const sizes = {
   wide: { width: 1440, height: 810, clip: { x: 438, y: 0, width: 1002, height: 810 } },
@@ -24,10 +26,10 @@ const waits: Partial<Record<keyof typeof moments, [moment: number, pass: number]
   limits: [12.43, 2750],
 };
 
-async function open(browser: Browser, width: number, height: number, scale: number, style: string): Promise<Page> {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
+async function open(browser: Browser, address: string, [width, height]: number[], scale: number, style: string): Promise<Page> {
+  const page = await browser.newPage({ viewport: { width: width!, height: height! }, deviceScaleFactor: scale });
   await stopClock(page);
-  await page.goto(PAGE);
+  await page.goto(address);
   await page.addStyleTag({ content: style });
   await loaded(page);
   // The answers are written, and the necks have come to rest.
@@ -49,26 +51,28 @@ async function small(page: Page, picture: Buffer): Promise<Buffer> {
   return Buffer.from(data, "latin1");
 }
 
-await rm(OUT, { recursive: true, force: true });
-await mkdir(join(OUT, "stills"), { recursive: true });
 const browser = await chromium.launch({ channel: "chrome" });
-
 // The ground is left out: the page has its own behind the picture.
 const alone = "html,.ground,.plate{background:none!important}.words,.head,.end{visibility:hidden!important}";
-for (const [size, { width, height, clip }] of Object.entries(sizes)) {
-  const page = await open(browser, width, height, 2, alone);
-  for (const [name, moment] of Object.entries(moments)) {
-    if (name === "yours") continue;
-    await goByHand(page, ...(waits[name as keyof typeof moments] ?? ([moment, 900] as const)));
-    // What fades does so in its own time.
-    await page.waitForTimeout(600);
-    const picture = await small(page, await page.screenshot({ clip, omitBackground: true }));
-    await writeFile(join(OUT, `stills/${name}-${size}.webp`), picture);
-    console.log(`${name}-${size}.webp ${Math.round(picture.length / 1024)} kB`);
+for (const language of languages) {
+  const out = join(OUT, language);
+  await rm(out, { recursive: true, force: true });
+  await mkdir(join(out, "stills"), { recursive: true });
+  for (const [size, { width, height, clip }] of Object.entries(sizes)) {
+    const page = await open(browser, pageIn(language), [width, height], 2, alone);
+    for (const [name, moment] of Object.entries(moments)) {
+      if (name === "yours") continue;
+      await goByHand(page, ...(waits[name as keyof typeof moments] ?? ([moment, 900] as const)));
+      // What fades does so in its own time.
+      await page.waitForTimeout(600);
+      const picture = await small(page, await page.screenshot({ clip, omitBackground: true }));
+      await writeFile(join(out, `stills/${name}-${size}.webp`), picture);
+      console.log(`${language} ${name}-${size}.webp ${Math.round(picture.length / 1024)} kB`);
+    }
+    await page.close();
   }
-  await page.close();
+  const card = await open(browser, pageIn(language), [1200, 630], 1, ".ways,.scene:not(#answers){visibility:hidden!important}");
+  await writeFile(join(out, "picture.png"), await card.screenshot());
+  await card.close();
 }
-
-const card = await open(browser, 1200, 630, 1, ".ways,.scene:not(#answers){visibility:hidden!important}");
-await writeFile(join(OUT, "picture.png"), await card.screenshot());
 await browser.close();

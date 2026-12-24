@@ -9,7 +9,8 @@ export default defineConfig({
   fullyParallel: true,
   reporter: "list",
   timeout: 60_000,
-  use: { baseURL: `http://localhost:${PORT}` },
+  // Somebody who reads Russian. For everybody else the page shows the way to the other language first.
+  use: { baseURL: `http://localhost:${PORT}`, locale: "ru-RU" },
   webServer: { command: `node serve.ts ${PORT}`, url: `http://localhost:${PORT}` },
   projects: [
     { name: "chrome", use: { channel: "chrome", viewport: { width: 1440, height: 810 } } },

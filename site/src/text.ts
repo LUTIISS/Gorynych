@@ -2,7 +2,7 @@ import { product } from "./product.ts";
 
 /** Every word of the page in each language. The words inside the window belong to the app itself (scenes/world.ts). */
 const ru = {
-  /** For the link from the page of another language. */
+  /** For the link that leads here from the page of the other language. */
   language: "По-русски",
   title: `${product.name}: одна голова хорошо, а три лучше`,
   description:
@@ -93,6 +93,7 @@ const ru = {
 
 export type Words = typeof ru;
 
+/** The same meanings and the same joke, told as a saga. What stands in quotation marks is in the window as well. */
 const en: Words = {
   language: "In English",
   title: `${product.latin}: three heads are better than one`,
@@ -108,12 +109,12 @@ const en: Words = {
       title: "Three heads are\nbetter than one",
       words:
         "In the old days people kept a window for every agent. Then somebody tamed a dragon. Claude Code, Codex and Antigravity answer side by side, on your subscriptions.",
-      picture: "The question why the cart loses items, and below it three answers beside each other: from Claude, Codex and Antigravity.",
+      picture: "The question “Why does the cart lose items?”, and below it three answers side by side: from Claude, Codex and Antigravity.",
     },
     check: {
       title: "One head forges,\nanother tests it",
       words: "What comes out crooked goes back into the fire. Up to three times, as the sagas demand.",
-      picture: "Claude has repaired it, Codex has sent it back, Claude has corrected it, Codex has accepted it.",
+      picture: "Claude has fixed it, Codex has sent it back, Claude has corrected it, Codex has answered “Approved”.",
     },
     asks: {
       title: "Decides alone,\nno fire without you",
@@ -123,23 +124,23 @@ const en: Words = {
     phone: {
       title: "The messenger finds\nyou in the woods",
       words: "The question comes to your iPhone, the phone knows your face, the answer flies back. No app and no VPN.",
-      picture: "The same chat on an iPhone, with the buttons to allow and to refuse below the question.",
+      picture: "The same chat on an iPhone, with the buttons “Allow” and “Deny” below the question.",
     },
     terminal: {
       title: "Begun in a terminal,\ncontinued by the fire",
       words: "The whole conversation is there, on the phone too. Any of the heads can go on with it.",
-      picture: "A conversation about an export of orders is open in a terminal, begun by Claude. Codex is chosen to go on with it.",
+      picture: "The conversation “Order export” is open in a terminal, begun by Claude. At “Who continues” Codex is checked.",
     },
     above: {
       title: "The chronicle\nwrites itself",
       words: "What is done, what comes next and what must not be forgotten. The board shows which chat awaits your word.",
-      picture: "A board with the chats in columns: queued, at work, needs me, in review and done.",
+      picture: "A board with the chats in the columns “Queue”, “In progress”, “Needs you”, “To review” and “Done”.",
     },
     limits: {
       title: "You see whose fire\nis burning low",
       words:
         "How much each subscription has left, when the flame returns and how the week went. One runs out of breath, another breathes on.",
-      picture: "Two subscriptions, and how much of each is used in five hours and in a week.",
+      picture: "The subscriptions “Main” and “Work”, and how much of each is used in five hours and in a week.",
     },
     yours: {
       title: "Lives with you,\npays tribute to none",
@@ -163,7 +164,7 @@ const en: Words = {
 
   lock: {
     day: "Thursday, December 24",
-    time: "14:39",
+    time: "2:39",
     chat: "The cart loses items",
     now: "now",
     who: "Claude asks for permission",
@@ -178,10 +179,10 @@ const en: Words = {
   },
 };
 
-export type Language = "ru" | "en";
-export const texts: Record<Language, Words> = { ru, en };
-/** Those that are built. The first one is at the root. */
-export const languages: Language[] = product.english ? ["ru", "en"] : ["ru"];
+export const texts = { ru, en };
+export type Language = keyof typeof texts;
+/** The first one is at the root. */
+export const languages: Language[] = ["ru", "en"];
 
 export type SceneName = keyof Words["scenes"];
 export const sceneNames = Object.keys(ru.scenes) as SceneName[];

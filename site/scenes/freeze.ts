@@ -1,14 +1,15 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type Browser, chromium, devices, type Page } from "@playwright/test";
 import { MockCore } from "../../web/tests/mock/core.ts";
+import { type Language, speak, word } from "../../web/tests/mock/language.ts";
 import { type Freezer, installFreezer, type Kept } from "./in-page.ts";
 import { difference } from "./pictures.ts";
 import { type Moment, tell } from "./world.ts";
 
 /**
- * Takes down the real page of the app, with a pretend Mac behind it, in every state that the site shows. What comes out is
- * kept beside the sources (scenes/frozen), so that the site itself is built without a browser.
+ * Takes down the real page of the app, with a pretend Mac behind it, in every state that the site shows, and in each
+ * language. What comes out is kept beside the sources (scenes/frozen), so that the site itself is built without a browser.
  *
  * Needs the built page: `pnpm build` in web/.
  */
@@ -18,7 +19,8 @@ const OUT = join(import.meta.dirname, "frozen");
 const APP = join(import.meta.dirname, "../../web");
 
 /** What the app calls itself. For a while that may be another name than the one in src/product.ts. */
-const appName = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(APP, "src/text.ts"), "utf8"))![1]!;
+const nameIn = async (language: Language) =>
+  /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(APP, `src/text/${language}.ts`), "utf8"))![1]!;
 
 // Every scene is taken at the same moment, or each run would change the times of day in it.
 let start = Date.now();
@@ -69,16 +71,17 @@ const above = {
 
 /** The scenes of a chat are seen with the narrow list. */
 const fold = async (page: Page, size: Size) => {
-  if (size === "wide") await page.getByRole("button", { name: "Свернуть панель" }).click();
+  if (size === "wide") await page.getByRole("button", { name: word("Свернуть панель", "Collapse the sidebar") }).click();
 };
 
-const scenes: Scene[] = [
+/** In the language that is spoken now. */
+const scenes = (): Scene[] => [
   {
     name: "chat",
     path: "/chat/cart",
     moment: "asked",
     act: fold,
-    parts: { ...chat, ready: "[role=group][aria-label='Что сказать дальше']" },
+    parts: { ...chat, ready: `[role=group][aria-label='${word("Что сказать дальше", "What to say next")}']` },
   },
   {
     name: "busy",
@@ -94,8 +97,8 @@ const scenes: Scene[] = [
     parts: { ...chat, ask: "[data-open-ask]" },
     async act(page, size) {
       await fold(page, size);
-      await page.getByRole("button", { name: "Выполнил 4 действия" }).last().click();
-      await page.getByRole("button", { name: "Вниз" }).click();
+      await page.getByRole("button", { name: word("Выполнил 4 действия", "4 actions done") }).last().click();
+      await page.getByRole("button", { name: word("Вниз", "To the end") }).click();
     },
   },
   {
@@ -105,7 +108,7 @@ const scenes: Scene[] = [
     parts: chat,
     async act(page, size) {
       await fold(page, size);
-      await page.getByRole("button", { name: "Выполнил 5 действий" }).last().click();
+      await page.getByRole("button", { name: word("Выполнил 5 действий", "5 actions done") }).last().click();
     },
   },
   { name: "face", path: "/chat/cart", moment: "waits", only: "phone", outside: true, root: "[role=dialog]" },
@@ -126,8 +129,8 @@ const scenes: Scene[] = [
     async act(page) {
       await page.getByRole("main").locator("[data-session]").first().getByRole("button").first().click();
       // Claude has begun it, somebody else goes on.
-      await page.getByRole("checkbox", { name: "Claude Основная" }).uncheck();
-      await page.getByRole("checkbox", { name: "Codex Основная" }).check();
+      await page.getByRole("checkbox", { name: word("Claude Основная", "Claude Main") }).uncheck();
+      await page.getByRole("checkbox", { name: word("Codex Основная", "Codex Main") }).check();
       // The veil lets the list through, which is a picture of its own.
       await page.evaluate(() => document.getElementById("root")!.style.setProperty("visibility", "hidden"));
     },
@@ -150,7 +153,7 @@ async function open(browser: Browser, scene: Scene, size: Size) {
   const phone = size === "phone";
   const context = await browser.newContext({
     viewport: sizes[size],
-    locale: "ru-RU",
+    locale: word("ru-RU", "en-US"),
     colorScheme: "dark",
     deviceScaleFactor: 2,
     hasTouch: phone,
@@ -210,16 +213,19 @@ async function faces(): Promise<string> {
   return all.join("");
 }
 
-await mkdir(OUT, { recursive: true });
-for (const old of await readdir(OUT)) await rm(join(OUT, old));
+await rm(OUT, { recursive: true, force: true });
 const type = await faces();
 const browser = await chromium.launch({ channel: "chrome" });
 let isTrue = true;
-for (const size of ["wide", "phone"] as const) {
+for (const [language, size] of [["ru", "wide"], ["ru", "phone"], ["en", "wide"], ["en", "phone"]] as const) {
+  speak(language);
+  const appName = await nameIn(language);
+  const out = join(OUT, language);
+  await mkdir(out, { recursive: true });
   let kept: Kept = {};
   let styles = "";
   const taken: { name: string; html: string; real: Buffer }[] = [];
-  for (const scene of scenes.filter(({ only }) => !only || only === size)) {
+  for (const scene of scenes().filter(({ only }) => !only || only === size)) {
     const { page, core } = await open(browser, scene, size);
     // As text: whatever builds the scripts puts names of its own into them, and the page does not know those.
     await page.evaluate(`(${installFreezer.toString()})()`);
@@ -232,13 +238,13 @@ for (const size of ["wide", "phone"] as const) {
     await page.context().close();
     await core.stop();
   }
-  await writeFile(join(OUT, `${size}.css`), styles);
-  console.log(`${size} styles ${Math.round(styles.length / 1024)} kB`);
+  await writeFile(join(out, `${size}.css`), styles);
+  console.log(`${language} ${size} styles ${Math.round(styles.length / 1024)} kB`);
 
   // Drawn again without the app around it, it has to look the same.
   const { width, height } = sizes[size];
   for (const { name, html, real } of taken) {
-    await writeFile(join(OUT, `${size}-${name}.html`), html);
+    await writeFile(join(out, `${size}-${name}.html`), html);
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
     await page.setContent(`<style>
       ${type}
@@ -247,25 +253,29 @@ for (const size of ["wide", "phone"] as const) {
       #host { --app-height: ${height}px; --spacing-app: ${height}px }
     </style><div id="host"></div>`);
     await page.evaluate(
-      ([html, css]) => {
-        const root = document.getElementById("host")!.attachShadow({ mode: "open" });
+      async ([html, css]) => {
+        const host = document.getElementById("host")!;
+        const root = host.attachShadow({ mode: "open" });
         root.innerHTML = `<style>${css}</style><div class="body" style="position:absolute;inset:0">${html}</div>`;
+        // With another type the text may be shorter, and then nothing can be scrolled as far. Measuring makes it ask for its own.
+        host.getBoundingClientRect();
+        await document.fonts.ready;
         for (const one of root.querySelectorAll<HTMLElement>("[data-scroll]")) {
           [one.scrollLeft, one.scrollTop] = one.dataset.scroll!.split(" ").map(Number) as [number, number];
         }
       },
       [html.replaceAll("%name%", appName), styles] as const,
     );
-    await page.evaluate(() => document.fonts.ready);
     const again = await page.screenshot({ animations: "disabled" });
     const share = await difference(page, real, again);
     if (share > 0.002) {
       isTrue = false;
-      await mkdir(join(OUT, "../../shots"), { recursive: true });
-      await writeFile(join(OUT, `../../shots/${size}-${name}-real.png`), real);
-      await writeFile(join(OUT, `../../shots/${size}-${name}-frozen.png`), again);
+      const shots = join(import.meta.dirname, "../shots");
+      await mkdir(shots, { recursive: true });
+      await writeFile(join(shots, `${language}-${size}-${name}-real.png`), real);
+      await writeFile(join(shots, `${language}-${size}-${name}-frozen.png`), again);
     }
-    console.log(`${size} ${name} ${Math.round(html.length / 1024)} kB, ${(share * 100).toFixed(2)} % differs`);
+    console.log(`${language} ${size} ${name} ${Math.round(html.length / 1024)} kB, ${(share * 100).toFixed(2)} % differs`);
     await page.close();
   }
 }

@@ -24,7 +24,7 @@ await mkdir(OUT, { recursive: true });
 for (const [name, type, channel] of engines) {
   const browser = await type.launch({ channel });
   for (const { width, height, columns, show } of sizes) {
-    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2, locale: "ru-RU" });
     await page.goto(PAGE);
     await loaded(page);
     await written(page);

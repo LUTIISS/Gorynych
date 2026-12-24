@@ -11,8 +11,6 @@ declare global {
 }
 
 const page = document.documentElement;
-/** Where this file lies, and the later scenes beside it. The page of another language is a folder further down. */
-const { src: home } = document.currentScript as HTMLScriptElement;
 
 /** Without the film the page shows its words and pictures. */
 const giveUp = () => page.classList.remove("live");
@@ -156,7 +154,8 @@ function start() {
   };
   for (const face of layout.face === "wide" ? ["wide", "phone"] : ["phone"]) {
     const script = document.createElement("script");
-    script.src = new URL(`${face}.js`, home).href;
+    // The later scenes speak the language of the page, so they lie beside it and not beside this file.
+    script.src = `${face}.js`;
     script.onerror = giveUp;
     document.body.append(script);
   }

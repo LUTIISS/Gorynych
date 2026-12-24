@@ -125,15 +125,16 @@ a {
 .head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 1rem;
   padding: 0.75rem 1.25rem;
+  white-space: nowrap;
 }
 
 .name {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  margin-right: auto;
   font-size: 1.5rem;
   font-weight: 560;
   letter-spacing: -0.01em;
@@ -142,6 +143,27 @@ a {
 .name svg {
   width: 2.25rem;
   height: 2.25rem;
+}
+
+/* On a phone the way to the source is only below the first words */
+@media (max-width: 699px) {
+  .head .source {
+    display: none;
+  }
+}
+
+/* The name and the button in one line, also on the narrowest one */
+@media (max-width: 374px) {
+  .name {
+    gap: 0.5rem;
+    font-size: 1.375rem;
+  }
+}
+
+@media (min-width: 700px) {
+  .head {
+    gap: 1.375rem;
+  }
 }
 
 /* Where the words stand above the window, there is no room for the button below them */
@@ -157,8 +179,10 @@ a {
   font-size: 0.9375rem;
 }
 
-.live[data-words="above"] .head .quiet-link {
-  margin-left: auto;
+/* Whoever does not read the language of the page looks for the other one first */
+.stranger .head .tongue {
+  color: var(--ink);
+  text-decoration-color: currentColor;
 }
 
 .quiet-link {
@@ -373,7 +397,10 @@ a {
 
 .live[data-words="beside"] .head {
   top: calc(var(--strip) * 0.5 - 1.75rem);
-  justify-content: flex-start;
+}
+
+.live[data-words="beside"] .name {
+  margin-right: 0;
 }
 
 /* The words beside the window have a column of their own */
@@ -406,8 +433,14 @@ a {
   --here: 13svh;
 }
 
-.live[data-words="beside"] .head .quiet-link,
-.live[data-face="phone"] .head .quiet-link {
+.live[data-words="beside"] .source,
+.live[data-face="phone"] .source {
+  display: none;
+}
+
+/* Above the words of a phone there is room for one thing beside the name: the download, or the way to the other language */
+.live[data-words="above"][data-face="phone"]:not(.stranger) .head .tongue,
+.live[data-words="above"][data-face="phone"].stranger .head .get {
   display: none;
 }
 

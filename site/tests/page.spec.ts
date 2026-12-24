@@ -1,33 +1,44 @@
-import { execFile } from "node:child_process";
-import { cp, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { cp, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
 import { gzipSync } from "node:zlib";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, moments } from "../scenes/film.ts";
 import { detail, difference } from "../scenes/pictures.ts";
+import { folderOf } from "../src/page.ts";
 import { product } from "../src/product.ts";
-import { languages, type SceneName, sceneNames, texts } from "../src/text.ts";
+import { type Language, languages, type SceneName, sceneNames, texts } from "../src/text.ts";
 import { complaints, expectSeen, heads, isSeen, open, screens, watchHeads } from "./steps.ts";
 
 const site = join(import.meta.dirname, "..");
 const text = texts.ru;
 const plain = (words: string) => new RegExp(words.replace(/[.?*+()«»]/g, ".").replace(/\s/g, "\\s+"));
-const heading = (page: Page, name: SceneName) =>
-  page.getByRole("heading", { name: plain(text.scenes[name].title) });
+const heading = (page: Page, name: SceneName, language: Language = "ru") =>
+  page.getByRole("heading", { name: plain(texts[language].scenes[name].title) });
 
 /** What the window has to show when the words of a scene have come to rest. */
-const shows: Record<SceneName, string[]> = {
-  answers: ["Claude", "пустого"],
-  check: ["Принято", "Codex", "месте."],
-  asks: ["Claude просит разрешения", "git push origin main", "Разрешить"],
-  phone: ["Claude просит разрешения", "Разрешить"],
-  terminal: ["Выгрузка заказов", "Кто продолжит", "Продолжить здесь"],
-  above: ["Доска", "Письмо о заказе", "Codex ждёт ответа"],
-  limits: ["Подписки", "Max 20x"],
-  yours: [],
+const shows: Record<Language, Record<SceneName, string[]>> = {
+  ru: {
+    answers: ["Claude", "пустого"],
+    check: ["Принято", "Codex", "месте."],
+    asks: ["Claude просит разрешения", "git push origin main", "Разрешить"],
+    phone: ["Claude просит разрешения", "Разрешить"],
+    terminal: ["Выгрузка заказов", "Кто продолжит", "Продолжить здесь"],
+    above: ["Доска", "Письмо о заказе", "Codex ждёт ответа"],
+    limits: ["Подписки", "Max 20x"],
+    yours: [],
+  },
+  en: {
+    answers: ["Claude", "empty"],
+    check: ["Approved", "Codex", "there."],
+    asks: ["Claude asks for permission", "git push origin main", "Allow"],
+    phone: ["Claude asks for permission", "Allow"],
+    terminal: ["Order export", "Who continues", "Continue here"],
+    above: ["Board", "Order email", "Codex is waiting for an answer"],
+    limits: ["Subscriptions", "Max 20x"],
+    yours: [],
+  },
 };
 /** A question lies over its list, and the cards of the board fly by themselves. Otherwise there is one screen alone. */
 const layers: Partial<Record<SceneName, number>> = { terminal: 2, above: 2, yours: 0 };
@@ -44,17 +55,19 @@ test("the page opens without a complaint, asks nobody else and leaves nothing be
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
 });
 
-test("every scene can be reached by scrolling, and the window shows what its words say", async ({ page }) => {
-  await open(page);
-  for (const name of sceneNames) {
-    await goTo(page, moments[name]);
-    await expect(heading(page, name)).toBeInViewport({ ratio: 1 });
-    for (const words of shows[name]) await expectSeen(page, words);
-    expect(await screens(page), `screens in ${name}`).toBe(layers[name] ?? 1);
-  }
-  expect(await isSeen(page, "Подписки"), "the window is folded up at the end").toBe(false);
-  await expect(page.getByRole("link", { name: plain(text.download) }).last()).toBeInViewport({ ratio: 1 });
-});
+for (const language of languages) {
+  test(`every scene can be reached by scrolling, and the window shows what its words say: ${language}`, async ({ page }) => {
+    await open(page, `/${folderOf(language)}`);
+    for (const name of sceneNames) {
+      await goTo(page, moments[name]);
+      await expect(heading(page, name, language)).toBeInViewport({ ratio: 1 });
+      for (const words of shows[language][name]) await expectSeen(page, words);
+      expect(await screens(page), `screens in ${name}`).toBe(layers[name] ?? 1);
+    }
+    expect(await isSeen(page, shows[language].limits[0]!), "the window is folded up at the end").toBe(false);
+    await expect(page.getByRole("link", { name: plain(texts[language].download) }).last()).toBeInViewport({ ratio: 1 });
+  });
+}
 
 test("only the person moves the page: wherever one stops, it stays", async ({ page }) => {
   await open(page);
@@ -91,17 +104,21 @@ test("a conversation from the terminal is found, somebody else takes it over, an
 
 test("the proverb is broken where one would pause, and the download is in sight, on every first screen", async ({ browser }, info) => {
   test.skip(info.project.name !== "chrome", "the sizes are the same everywhere");
-  const good = [
-    ["Одна голова хорошо, а три лучше"],
-    ["Одна голова хорошо,", "а три лучше"],
-    ["Одна голова", "хорошо,", "а три лучше"],
-  ];
-  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  const good = {
+    ru: [
+      ["Одна голова хорошо, а три лучше"],
+      ["Одна голова хорошо,", "а три лучше"],
+      ["Одна голова", "хорошо,", "а три лучше"],
+    ],
+    en: [["Three heads are better than one"], ["Three heads are", "better than one"]],
+  };
+  const kinds = languages.flatMap((language) => (["no-preference", "reduce"] as const).map((motion) => [language, motion] as const));
+  for (const [language, reducedMotion] of kinds) {
     for (const [width, height] of [[360, 640], [390, 844], [834, 1194], [1024, 768], [1280, 720], [1440, 900]]) {
-      const page = await browser.newPage({ viewport: { width: width!, height: height! }, reducedMotion });
-      await page.goto(info.project.use.baseURL!);
+      const page = await browser.newPage({ viewport: { width: width!, height: height! }, reducedMotion, locale: language });
+      await page.goto(info.project.use.baseURL! + `/${folderOf(language)}`);
       await page.evaluate(() => document.fonts.ready.then(() => {}));
-      const { lines, button } = await page.evaluate(() => {
+      const { lines, button, head } = await page.evaluate(() => {
         const letters = document.createTreeWalker(document.querySelector("h1")!, NodeFilter.SHOW_TEXT);
         const lines = new Map<number, string>();
         for (let node = letters.nextNode(); node; node = letters.nextNode()) {
@@ -114,11 +131,23 @@ test("the proverb is broken where one would pause, and the download is in sight,
           });
         }
         const buttons = [...document.querySelectorAll(".get")].map((one) => one.getBoundingClientRect());
-        return { lines: [...lines.values()], button: buttons.find(({ width }) => width > 0)!.bottom };
+        const inHead = [...document.querySelectorAll<HTMLElement>(".head > *")].filter(({ offsetWidth }) => offsetWidth > 0);
+        const sides = inHead.map((one) => one.getBoundingClientRect());
+        return {
+          lines: [...lines.values()],
+          button: buttons.find(({ width }) => width > 0)!.bottom,
+          head: {
+            /** The least room between two of them, and to the right edge of the browser. */
+            room: Math.min(...sides.map(({ right }, place) => (sides[place + 1]?.left ?? innerWidth) - right)),
+            isWhole: inHead.every((one) => one.scrollWidth <= one.clientWidth + 1),
+          },
+        };
       });
-      const where = `${width}x${height}, ${reducedMotion}`;
-      expect(good, where).toContainEqual(lines.map((line) => line.replace(/\s+/g, " ").trim()));
+      const where = `${language}, ${width}x${height}, ${reducedMotion}`;
+      expect(good[language], where).toContainEqual(lines.map((line) => line.replace(/\s+/g, " ").trim()));
       expect(button, where).toBeLessThanOrEqual(height!);
+      expect(head.room, `${where}: the head`).toBeGreaterThanOrEqual(15);
+      expect(head.isWhole, `${where}: the head`).toBe(true);
       await page.close();
     }
   }
@@ -138,11 +167,14 @@ test("one head comes out and looks around alone, and then the other two join it"
 });
 
 test("whoever writes has its head in the window, and looks out again when it is done", async ({ page }) => {
+  const seen = await watchHeads(page);
   await page.goto("/");
-  await expect.poll(() => heads(page), { message: "all three write", intervals: [50] }).toEqual(["in", "in", "in"]);
+  await expect.poll(seen, { message: "all three write" }).toContain("in in in");
   await expect.poll(() => heads(page), { message: "all three are done" }).toEqual(["up", "up", "up"]);
+  const before = (await seen()).length;
   await page.getByRole("button", { name: "Напиши тест" }).press("Enter");
-  await expect.poll(() => heads(page), { message: "a question calls them back", intervals: [50] }).toEqual(["in", "in", "in"]);
+  const since = async () => (await seen()).slice(before);
+  await expect.poll(since, { message: "a question calls them back" }).toContain("in in in");
   await expect.poll(() => heads(page)).toEqual(["up", "up", "up"]);
 });
 
@@ -198,7 +230,7 @@ test("the Tab key leads from the download over the prepared questions to the end
   await open(page);
   await expect(page.getByRole("button", { name: "Напиши тест" })).toBeVisible();
   const way: string[] = [];
-  for (let press = 0; press < 9; press += 1) {
+  for (let press = 0; press < 10; press += 1) {
     await page.keyboard.press("Tab");
     way.push(
       await page.evaluate(() => {
@@ -208,8 +240,9 @@ test("the Tab key leads from the download over the prepared questions to the end
       }),
     );
   }
-  expect(way.slice(0, 8)).toEqual([
+  expect(way).toEqual([
     text.skip,
+    texts.en.language,
     text.download,
     text.source,
     "Как лучше починить?",
@@ -217,6 +250,7 @@ test("the Tab key leads from the download over the prepared questions to the end
     "Что ещё сломается?",
     text.download,
     text.full,
+    texts.en.language,
   ]);
 });
 
@@ -247,60 +281,68 @@ test("whoever scrolls back finds the first screen as it was", async ({ page }) =
   const before = await page.screenshot();
   for (const moment of [4.8, 6.95, 8.96, 11, 14]) await goTo(page, moment, 400);
   await goTo(page, 0, 1200);
-  expect(await difference(page, before, await page.screenshot())).toBeLessThan(0.002);
+  await expect.poll(async () => difference(page, before, await page.screenshot())).toBeLessThan(0.002);
 });
 
-test("nothing goes past the edge and nothing lies on the words, from 360 to 1920 pixels and on the side", async ({ browser }, info) => {
-  test.skip(info.project.name !== "chrome", "the sizes are the same everywhere");
-  test.setTimeout(240_000);
-  const sizes = [
-    [360, 560],
-    [375, 667],
-    [390, 664],
-    [430, 739],
-    [667, 375],
-    [844, 390],
-    [768, 1024],
-    [820, 1180],
-    [1024, 768],
-    [1180, 820],
-    [1280, 720],
-    [1440, 900],
-    [1920, 1080],
-    [1440, 1400],
-  ];
-  for (const [width, height] of sizes) {
-    const page = await browser.newPage({ viewport: { width: width!, height: height! } });
-    await page.goto(info.project.use.baseURL!);
-    await page.waitForFunction(() => document.querySelectorAll(".screen").length > 5);
-    for (const name of sceneNames) {
-      await goTo(page, moments[name], 350);
-      const found = await page.evaluate((name) => {
-        const box = (one: Element) => one.getBoundingClientRect();
-        const words = box(document.querySelector(`#${name} .words`)!);
-        const frame = box(document.querySelector(".window")!);
-        const beside = document.documentElement.dataset.words === "beside";
-        const strip = Number.parseFloat(document.documentElement.style.getPropertyValue("--strip"));
-        return {
-          over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          left: words.left,
-          right: innerWidth - words.right,
-          top: words.top,
-          // At the end the window is the mark, and stands above the words or beside them.
-          free: beside ? frame.left - words.right : name === "yours" ? words.top - frame.bottom : frame.top - strip - words.bottom,
-          inside: innerWidth - frame.right,
-        };
-      }, name);
-      const where = `${name} at ${width}x${height}`;
-      expect(found.over, `${where}: wider than the browser`).toBeLessThanOrEqual(0);
-      expect(Math.min(found.left, found.right), `${where}: the words at the side`).toBeGreaterThanOrEqual(16);
-      expect(found.top, `${where}: the words at the top`).toBeGreaterThanOrEqual(16);
-      expect(found.free, `${where}: the words and the window`).toBeGreaterThanOrEqual(4);
-      expect(found.inside, `${where}: the window`).toBeGreaterThanOrEqual(8);
+const everySize = [
+  [360, 560],
+  [375, 667],
+  [390, 664],
+  [430, 739],
+  [667, 375],
+  [844, 390],
+  [768, 1024],
+  [820, 1180],
+  [1024, 768],
+  [1180, 820],
+  [1280, 720],
+  [1440, 900],
+  [1920, 1080],
+  [1440, 1400],
+];
+/** The other language has the same layout. For its words the narrowest ones of each kind are enough. */
+const narrowSizes = [[360, 560], [390, 664], [667, 375], [768, 1024], [1024, 768], [1280, 720]];
+for (const [language, sizes] of [["ru", everySize], ["en", narrowSizes]] as const) {
+  test(`nothing goes past the edge and nothing lies on the words, however large the browser is: ${language}`, async ({ browser }, info) => {
+    test.skip(info.project.name !== "chrome", "the sizes are the same everywhere");
+    test.setTimeout(240_000);
+    for (const [width, height] of sizes) {
+      const page = await browser.newPage({ viewport: { width: width!, height: height! }, locale: language });
+      await page.goto(`${info.project.use.baseURL}/${folderOf(language)}`);
+      await expectInPlace(page, `${width}x${height}`);
+      await page.close();
     }
-    await page.close();
+  });
+}
+
+async function expectInPlace(page: Page, size: string) {
+  await page.waitForFunction(() => document.querySelectorAll(".screen").length > 5);
+  for (const name of sceneNames) {
+    await goTo(page, moments[name], 350);
+    const found = await page.evaluate((name) => {
+      const box = (one: Element) => one.getBoundingClientRect();
+      const words = box(document.querySelector(`#${name} .words`)!);
+      const frame = box(document.querySelector(".window")!);
+      const beside = document.documentElement.dataset.words === "beside";
+      const strip = Number.parseFloat(document.documentElement.style.getPropertyValue("--strip"));
+      return {
+        over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        left: words.left,
+        right: innerWidth - words.right,
+        top: words.top,
+        // At the end the window is the mark, and stands above the words or beside them.
+        free: beside ? frame.left - words.right : name === "yours" ? words.top - frame.bottom : frame.top - strip - words.bottom,
+        inside: innerWidth - frame.right,
+      };
+    }, name);
+    const where = `${name} at ${size}`;
+    expect(found.over, `${where}: wider than the browser`).toBeLessThanOrEqual(0);
+    expect(Math.min(found.left, found.right), `${where}: the words at the side`).toBeGreaterThanOrEqual(16);
+    expect(found.top, `${where}: the words at the top`).toBeGreaterThanOrEqual(16);
+    expect(found.free, `${where}: the words and the window`).toBeGreaterThanOrEqual(4);
+    expect(found.inside, `${where}: the window`).toBeGreaterThanOrEqual(8);
   }
-});
+}
 
 test("everything that can be pressed is large enough for a finger", async ({ page, isMobile }) => {
   test.skip(!isMobile);
@@ -312,7 +354,30 @@ test("everything that can be pressed is large enough for a finger", async ({ pag
   for (const chip of await page.getByRole("button").all()) expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(40);
 });
 
+test("whoever does not read the language of the page finds the way to the other one at once", async ({ browser }, info) => {
+  const { baseURL, viewport, isMobile, hasTouch } = info.project.use;
+  const visit = async (locale: string, language: Language) => {
+    const page = await browser.newPage({ viewport, isMobile, hasTouch, locale });
+    await page.goto(`${baseURL}/${folderOf(language)}`);
+    await expect(heading(page, "answers", language)).toBeVisible();
+    return page;
+  };
+  const way = (page: Page, to: Language) => page.locator(".head").getByRole("link", { name: texts[to].language });
+  for (const [locale, here, there] of [["en-US", "ru", "en"], ["ru-RU", "en", "ru"]] as const) {
+    const page = await visit(locale, here);
+    await expect(way(page, there)).toBeInViewport({ ratio: 1 });
+    await way(page, there).click();
+    await expect(heading(page, "answers", there)).toBeVisible();
+    // Here it is at home. On a phone the head of the page has the download again, and the way back is at the end.
+    await expect(page.getByRole("link", { name: plain(texts[there].download) }).first()).toBeInViewport({ ratio: 1 });
+    await expect(way(page, here)).toBeVisible({ visible: !isMobile });
+    await expect(page.locator(".end").getByRole("link", { name: texts[here].language })).toHaveAttribute("lang", here);
+    await page.close();
+  }
+});
+
 test("nobody is kept out: axe finds nothing in any scene, nor on the page without motion", async ({ page, browser }) => {
+  test.setTimeout(150_000);
   await open(page);
   for (const name of sceneNames) {
     await goTo(page, moments[name]);
@@ -322,9 +387,11 @@ test("nobody is kept out: axe finds nothing in any scene, nor on the page withou
   }
   const context = await browser.newContext({ reducedMotion: "reduce" });
   const still = await context.newPage();
-  await still.goto(new URL("/", page.url()).href);
-  const { violations } = await new AxeBuilder({ page: still }).analyze();
-  expect(violations.map(({ id }) => id)).toEqual([]);
+  for (const language of languages) {
+    await still.goto(new URL(`/${folderOf(language)}`, page.url()).href);
+    const { violations } = await new AxeBuilder({ page: still }).analyze();
+    expect(violations.map(({ id }) => `${language}: ${id}`)).toEqual([]);
+  }
   await context.close();
 });
 
@@ -388,10 +455,12 @@ test("the folder works from any place, also from the disk", async ({ page }) => 
   const folder = test.info().outputPath("Some folder", "страница");
   await cp(join(site, "dist"), folder, { recursive: true });
   const all = complaints(page);
-  await open(page, pathToFileURL(join(folder, "index.html")).href);
-  await goTo(page, moments.above);
-  for (const words of shows.above) await expectSeen(page, words);
-  expect(await page.evaluate(() => [...document.fonts].filter(({ status }) => status === "loaded").length)).toBeGreaterThan(3);
+  for (const language of languages) {
+    await open(page, pathToFileURL(join(folder, folderOf(language), "index.html")).href);
+    await goTo(page, moments.above);
+    for (const words of shows[language].above) await expectSeen(page, words);
+    expect(await page.evaluate(() => [...document.fonts].filter(({ status }) => status === "loaded").length)).toBeGreaterThan(3);
+  }
   expect(all).toEqual([]);
 });
 
@@ -402,7 +471,7 @@ test("on a slow phone the first screen is there within two seconds and does not 
   test.skip(browserName !== "chromium", "only Chrome can be slowed down");
   const weigh = async (name: string) => gzipSync(await readFile(join(site, "dist", name))).length / 1024;
   expect(await weigh("site.js")).toBeLessThan(80);
-  expect(await weigh("index.html")).toBeLessThan(40);
+  for (const language of languages) expect(await weigh(`${folderOf(language)}index.html`)).toBeLessThan(40);
   await page.setViewportSize({ width: 390, height: 664 });
   const session = await page.context().newCDPSession(page);
   await session.send("Network.enable");
@@ -444,11 +513,12 @@ test("the name and the address stand in one file only", async () => {
   }
   expect(told).toEqual(["src/product.ts"]);
   // The app may be called otherwise for a while, but not here.
-  const own = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(site, "../web/src/text/ru.ts"), "utf8"))![1]!;
-  for (const file of ["index.html", "404.html", "wide.js", "phone.js", "site.js"]) {
+  const called = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(site, "../web/src/text/ru.ts"), "utf8"))![1]!;
+  const own = ["index.html", "wide.js", "phone.js"];
+  for (const file of ["404.html", "site.js", ...languages.flatMap((one) => own.map((name) => folderOf(one) + name))]) {
     const words = await readFile(join(site, "dist", file), "utf8");
     expect(words, file).not.toContain("%name%");
-    if (own !== name && own !== latin) expect(words, file).not.toContain(own);
+    if (called !== name && called !== latin) expect(words, file).not.toContain(called);
   }
   expect(await readFile(join(site, "dist/index.html"), "utf8")).toContain(`<title>${name}`);
 });
@@ -476,73 +546,48 @@ const once = () => test.skip(test.info().project.name !== "chrome", "the files a
 const built = (folder: string) => (file: string) => readFile(join(folder, file), "utf8");
 const all = (html: string, pattern: RegExp) => [...html.matchAll(pattern)].map(([, found]) => found!);
 
-test("the web host, messengers and search engines find what they need at the root of the address", async () => {
+test("the web host, messengers and search engines find what they need, for each language", async () => {
   once();
   const read = built(join(site, "dist"));
-  const { address } = product;
-  const page = await read("index.html");
+  const { address, name, latin } = product;
+  const addresses = { ru: `${address}/`, en: `${address}/en/` };
   expect((await read("CNAME")).trim()).toBe(new URL(address).hostname);
-  expect(page).toContain(`<link rel="canonical" href="${address}/">`);
-  expect(page).toContain(`<meta property="og:url" content="${address}/">`);
-  expect(page).toContain(`<meta property="og:image" content="${address}/picture.png">`);
-  const picture = await readFile(join(site, "dist/picture.png"));
-  expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([1200, 630]);
   expect(await read("robots.txt")).toContain(`Sitemap: ${address}/sitemap.xml`);
-  expect(all(await read("sitemap.xml"), /<loc>([^<]+)</g)).toEqual(languages.map((_, place) => `${address}/${place ? "en/" : ""}`));
+  expect(all(await read("sitemap.xml"), /<loc>([^<]+)</g)).toEqual(Object.values(addresses));
   expect(await read("404.html")).toContain('content="noindex"');
-  // One language needs no word about the others.
-  if (languages.length === 1) {
-    expect(page).not.toContain("hreflang");
-    expect(await readdir(join(site, "dist"))).not.toContain("en");
+  for (const language of languages) {
+    const page = await read(`${folderOf(language)}index.html`);
+    const own = addresses[language];
+    expect(page).toContain(`<html lang="${language}">`);
+    expect(page).toContain(`<title>${{ ru: name, en: latin }[language]}`);
+    expect(page).toContain(`<link rel="canonical" href="${own}">`);
+    expect(page).toContain(`<meta property="og:url" content="${own}">`);
+    expect(page).toContain(`<meta property="og:image" content="${own}picture.png">`);
+    const others = [...page.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)];
+    expect(others.map(([, one, where]) => [one, where])).toEqual([...Object.entries(addresses), ["x-default", addresses.en]]);
+    const picture = await readFile(join(site, "dist", folderOf(language), "picture.png"));
+    expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([1200, 630]);
   }
 });
 
-test("one switch makes the English page as well, and both pages know each other", async ({ page }) => {
+test("whatever a page asks for is there, and the English one has nothing Russian in it, not even in the window", async () => {
   once();
-  const root = test.info().outputPath("other");
-  const copy = join(root, "site");
-  await mkdir(copy, { recursive: true });
-  for (const part of ["build", "build.ts", "package.json", "scenes", "src"]) {
-    await cp(join(site, part), join(copy, part), { recursive: true });
+  const read = built(join(site, "dist"));
+  for (const language of languages) {
+    const folder = folderOf(language);
+    const page = await read(`${folder}index.html`);
+    const around = page.replace(/<(template|style)\b[^]*?<\/\1>/g, "");
+    const near = all(around, /(?:src|srcset|href)="([^":#]+)"/g);
+    expect(near.length).toBeGreaterThan(15);
+    for (const one of [...near, ...all(page, /url\("([^"]+)"\)/g), "wide.js", "phone.js"]) {
+      const file = join(site, "dist", folder, one);
+      await expect(readFile(file.endsWith("/") ? join(file, "index.html") : file), `${folder}${one}`).resolves.toBeTruthy();
+    }
   }
-  for (const part of ["packaging", "web"]) await symlink(join(site, "..", part), join(root, part));
-  await symlink(join(site, "node_modules"), join(copy, "node_modules"));
-  const switched = (await readFile(join(copy, "src/product.ts"), "utf8")).replace("english: false", "english: true");
-  await writeFile(join(copy, "src/product.ts"), switched);
-  await promisify(execFile)(process.execPath, ["build.ts"], { cwd: copy });
-
-  const read = built(join(copy, "dist"));
-  const pages = { ru: await read("index.html"), en: await read("en/index.html") };
-  const { address, name, latin } = product;
-  const links = [`ru ${address}/`, `en ${address}/en/`, `x-default ${address}/en/`];
-  for (const [language, html] of Object.entries(pages)) {
-    expect(html).toContain(`<html lang="${language}">`);
-    const found = [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)">/g)];
-    expect(found.map(([, one, where]) => `${one} ${where}`)).toEqual(links);
-  }
-  expect(pages.ru).toContain(`<title>${name}`);
-  expect(pages.en).toContain(`<title>${latin}`);
-  expect(pages.en).toContain(`<link rel="canonical" href="${address}/en/">`);
+  const words = await Promise.all(["index.html", "wide.js", "phone.js"].map((file) => read(`en/${file}`)));
+  const ways = /lang="ru">[^<]+</g;
+  expect(all(words.join("").replace(ways, ""), /(.{0,40}[а-яё].{0,40})/gi)).toEqual([]);
   const missing = await read("404.html");
-  for (const language of ["ru", "en"] as const) expect(missing).toContain(texts[language].missing.back.replace(/^На /, "На\u00a0"));
+  for (const language of languages) expect(missing).toContain(`<div lang="${language}">`);
   expect(/<div lang="en">[^]*?<\/div>/.exec(missing)![0]).not.toMatch(/[а-яё]/i);
-  // Around the window every word is English, and everything it needs is one folder up.
-  const around = pages.en.replace(/<(template|style)\b[^]*?<\/\1>/g, "").replace(/lang="ru">[^<]+</g, "");
-  expect(around).not.toMatch(/[а-яё]/i);
-  const near = all(around, /(?:src|srcset|href)="([^":#]+)"/g);
-  expect(near.length).toBeGreaterThan(15);
-  expect(near.filter((one) => !one.startsWith("../"))).toEqual([]);
-  for (const one of [...near, ...all(pages.en, /url\("([^"]+)"\)/g)]) {
-    const file = join(copy, "dist/en", one);
-    await expect(readFile(file.endsWith("/") ? join(file, "index.html") : file), one).resolves.toBeTruthy();
-  }
-  expect(all(await read("sitemap.xml"), /<loc>([^<]+)</g)).toEqual([`${address}/`, `${address}/en/`]);
-
-  // It is the whole page, with the film, and it finds its scenes from there.
-  const told = complaints(page);
-  await open(page, pathToFileURL(join(copy, "dist/en/index.html")).href);
-  await goTo(page, moments.above);
-  await expect(page.getByRole("heading", { name: plain(texts.en.scenes.above.title) })).toBeInViewport({ ratio: 1 });
-  for (const words of shows.above) await expectSeen(page, words);
-  expect(told).toEqual([]);
 });

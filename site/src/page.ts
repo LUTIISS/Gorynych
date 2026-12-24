@@ -23,7 +23,7 @@ const escape = (words: string) =>
 const download = `${product.repository}/releases/latest/download/${product.download}`;
 /** Where the page of a language is, seen from the root. */
 export const folderOf = (language: Language) => (language === languages[0] ? "" : `${language}/`);
-const nameIn = (language: Language) => (language === "ru" ? product.name : product.latin);
+export const nameIn = (language: Language) => (language === "ru" ? product.name : product.latin);
 
 const ways = (text: Words, source: string) => `<div class="ways">
 <a class="get" href="${download}">${escape(text.download)}</a>
@@ -31,14 +31,14 @@ const ways = (text: Words, source: string) => `<div class="ways">
 </div>`;
 
 /** The picture of a scene, for the page without the film. In the film the same is told in words to those who listen. */
-const still = (name: SceneName, picture: string, up: string, isFirst: boolean) => `<picture class="still">
-<source media="(min-width: 700px)" srcset="${up}stills/${name}-wide.webp" width="2004" height="1620">
-<img src="${up}stills/${name}-phone.webp" width="780" height="1860" alt="${escape(picture)}"
+const still = (name: SceneName, picture: string, isFirst: boolean) => `<picture class="still">
+<source media="(min-width: 700px)" srcset="stills/${name}-wide.webp" width="2004" height="1620">
+<img src="stills/${name}-phone.webp" width="780" height="1860" alt="${escape(picture)}"
 ${isFirst ? "" : 'loading="lazy"'}>
 </picture>`;
 
 /** `mark` is the sign on its sheet. In the film the window folds up into it. */
-const scene = (text: Words, up: string, mark: string) => (name: SceneName, place: number) => {
+const scene = (text: Words, mark: string) => (name: SceneName, place: number) => {
   const { title, words, picture } = text.scenes[name];
   const [isFirst, isLast] = [place === 0, place === sceneNames.length - 1];
   const tag = isFirst ? "h1" : "h2";
@@ -50,7 +50,7 @@ ${isLast ? `${camp()}<div class="nest">${mark}</div>` : ""}
 <p class="told unseen">${escape(picture)}</p>
 ${isFirst ? ways(text, text.source) : isLast ? ways(text, text.full) : ""}
 </div>
-${isLast ? "" : still(name, picture, up, isFirst)}
+${isLast ? "" : still(name, picture, isFirst)}
 </section>`;
 };
 
@@ -108,31 +108,26 @@ const boards = `<template class="only-cards"><style>
 li:has([data-chat]), li:has([data-chat]) * { visibility: hidden }
 </style></template>`;
 
-/** Every language says where the others are. */
+/** Every language says where the others are. Whoever reads none of them gets the last one. */
 const alternates = () =>
-  languages.length === 1
-    ? ""
-    : [
-        ...languages.map((one) => [one, folderOf(one)]),
-        // Whoever reads neither gets the last one.
-        ["x-default", folderOf(languages.at(-1)!)],
-      ]
-        .map(([language, folder]) => `<link rel="alternate" hreflang="${language}" href="${product.address}/${folder}">`)
-        .join("\n");
+  [...languages.map((one) => [one, folderOf(one)]), ["x-default", folderOf(languages.at(-1)!)]]
+    .map(([language, folder]) => `<link rel="alternate" hreflang="${language}" href="${product.address}/${folder}">`)
+    .join("\n");
 
+/** The way to the same page in another language: in the head, where there is room for it, and at the end. */
 const others = (own: Language, up: string) =>
   languages
     .filter((one) => one !== own)
     .map((one) => {
       const address = up + folderOf(one);
-      return `<a class="quiet-link" href="${address}" hreflang="${one}" lang="${one}">${texts[one].language}</a>`;
+      return `<a class="quiet-link tongue" href="${address}" hreflang="${one}" lang="${one}">${texts[one].language}</a>`;
     })
     .join("\n");
 
 export function page(language: Language, ready: Ready): string {
   const text = texts[language];
   const up = folderOf(language) ? "../" : "";
-  const [first, ...later] = sceneNames.map(scene(text, up, ready.mark));
+  const [first, ...later] = sceneNames.map(scene(text, ready.mark));
   const address = `${product.address}/${folderOf(language)}`;
   return `<!doctype html>
 <html lang="${language}">
@@ -148,7 +143,7 @@ export function page(language: Language, ready: Ready): string {
 <meta property="og:title" content="${escape(text.title)}">
 <meta property="og:description" content="${escape(text.description)}">
 <meta property="og:url" content="${address}">
-<meta property="og:image" content="${product.address}/picture.png">
+<meta property="og:image" content="${address}picture.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${escape(text.picture)}">
@@ -166,7 +161,8 @@ ${alternates()}
 <main class="film">
 <header class="head">
 <span class="name">${ready.mark}${escape(nameIn(language))}</span>
-<a class="quiet-link" href="${product.repository}">${escape(text.source)}</a>
+<a class="quiet-link source" href="${product.repository}">${escape(text.source)}</a>
+${others(language, up)}
 <a class="get" href="${download}">${escape(text.download)}</a>
 </header>
 ${first}
@@ -226,7 +222,7 @@ export const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
 ${languages
   .map((one) => {
     const links = alternates().replaceAll("<link ", "<xhtml:link ").replaceAll('">', '"/>');
-    return `<url><loc>${product.address}/${folderOf(one)}</loc>${links ? `\n${links}\n` : ""}</url>`;
+    return `<url><loc>${product.address}/${folderOf(one)}</loc>\n${links}\n</url>`;
   })
   .join("\n")}
 </urlset>

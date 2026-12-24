@@ -3,7 +3,7 @@
 **Three heads are better than one.** Claude Code, Codex and Antigravity answer side by side in one chat on your Mac, on the
 subscriptions you already pay for.
 
-![Three agents answer one question in one window](site/scenes/kept/stills/answers-wide.webp)
+![Three agents answer one question in one window](site/scenes/kept/en/stills/answers-wide.webp)
 
 Zmey Gorynych is the three-headed dragon of Russian tales. Its heads talk at the same time and share one body, which is all
 this app is about.
