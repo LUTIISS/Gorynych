@@ -54,7 +54,7 @@ describe("a file on its way", () => {
     expect(Road.last.said).toEqual([
       ["POST", "/api/files?name=a.png"],
       ["Content-Type", "application/octet-stream"],
-      ["X-Fugue", "1"],
+      ["X-Gorynych", "1"],
       file,
     ]);
     Road.last.upload.onprogress({ loaded: 1, total: 4 });

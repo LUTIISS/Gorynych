@@ -6,9 +6,9 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{Desk, member};
-use fugue_core::model::*;
-use fugue_core::provider::Provider;
-use fugue_core::sessions::{Live, OpenSession, Session};
+use gorynych_core::model::*;
+use gorynych_core::provider::Provider;
+use gorynych_core::sessions::{Live, OpenSession, Session};
 use serde_json::{Value, json};
 use tokio::test;
 

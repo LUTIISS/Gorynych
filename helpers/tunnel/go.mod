@@ -1,4 +1,4 @@
-module fugue-tunnel
+module gorynych-tunnel
 
 go 1.27.4
 

@@ -30,7 +30,7 @@ func openRelays() (*url.URL, error) {
 	}
 	password := rand.Text()
 	go http.Serve(door, &relays{password: password, dial: dialRelay})
-	proxy := &url.URL{Scheme: "http", User: url.UserPassword("fugue", password), Host: door.Addr().String()}
+	proxy := &url.URL{Scheme: "http", User: url.UserPassword("gorynych", password), Host: door.Addr().String()}
 	usual := httpproxy.FromEnvironment().ProxyFunc()
 	return proxy, tshttpproxy.SetProxyFunc(func(there *url.URL) (*url.URL, error) {
 		// Where everything has to go through a proxy of the house, this does, too.

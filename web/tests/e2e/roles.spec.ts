@@ -7,7 +7,7 @@ const combo = (page: Page, name: string) => page.getByRole("combobox", { name, e
 const roleDialog = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true });
 
 test("a part brings its mode, a mode chosen by hand stays, and the chat begins with both", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   const [role, mode] = ["Роль: Claude Основная", "Режим: Claude Основная"];
   await setUp(page, "Claude Основная");
   await expect(combo(page, role)).toHaveText("Без роли");
@@ -56,7 +56,7 @@ test("a new part is written on the way and is played at once, and a text that wa
 });
 
 test("a part written in a new chat is saved without beginning the chat", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await page.getByRole("textbox", { name: "С чего начать" }).fill("Ещё не готово");
   await setUp(page, "Codex Основная");
   await pick(page, "Роль: Codex Основная", "Новая роль");
@@ -71,7 +71,7 @@ test("a part written in a new chat is saved without beginning the chat", async (
 });
 
 test("a part that was thrown away on another device is not asked for any more", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await setUp(page, "Claude Основная");
   await pick(page, "Роль: Claude Основная", "Дизайнер");
   core.state.roles = core.state.roles.filter(({ id }) => id !== "designer");
@@ -118,7 +118,7 @@ test("in the settings a part is changed for everybody who plays it, and thrown a
 });
 
 test("a new chat with a check gives the task only to those who are checked", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   // The part alone switches nothing on.
   await setUp(page, "Codex Основная");
   await pick(page, "Роль: Codex Основная", "Проверяющий");
@@ -139,7 +139,7 @@ test("a new chat with a check gives the task only to those who are checked", asy
   expect(core.sent("/messages")[0]!.body).toMatchObject({ text: "Почини загрузку", to: [claude!.id] });
 
   // The next chat of this project begins with the same crew.
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await setUp(page, "Codex Основная");
   await expect(combo(page, "Роль: Codex Основная")).toHaveText("Проверяющий");
   await expect(others).toBeChecked();
@@ -148,7 +148,7 @@ test("a new chat with a check gives the task only to those who are checked", asy
 });
 
 test("work begins also when the check could not be switched on, and it says so", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await pick(page, "Кто проверяет", "Codex Основная");
   core.failures.push({ request: "PATCH /api/chats", how: "refuse", problem: "Хранилище занято." });
   await page.getByRole("textbox", { name: "С чего начать" }).fill("Почини загрузку");

@@ -1,5 +1,5 @@
 //! New versions, without installing them by hand. A build is laid on a shelf, a folder that all users of this Mac share
-//! (`packaging/macos/hand-over.sh`), or published for everybody as a release on GitHub, and every Fugue finds it by itself.
+//! (`packaging/macos/hand-over.sh`), or published for everybody as a release on GitHub, and every Gorynych finds it by itself.
 //! It is made ready while the agents work, and takes the place of the running app when the person says so, or when the app
 //! is closed anyway.
 //!
@@ -21,13 +21,13 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
 
-const SHELF: &str = "/Users/Shared/Fugue";
+const SHELF: &str = "/Users/Shared/Gorynych";
 /// Another shelf, for tries.
-const OTHER_SHELF: &str = "FUGUE_UPDATES";
-/// `https://api.github.com/repos/OWNER/NAME/releases/latest`, as soon as everybody can read it. Nothing is asked before.
-const RELEASES: &str = "";
+const OTHER_SHELF: &str = "GORYNYCH_UPDATES";
+/// The newest release, for everybody.
+const RELEASES: &str = "https://api.github.com/repos/LUTIISS/Gorynych/releases/latest";
 /// Other releases, for tries.
-const OTHER_RELEASES: &str = "FUGUE_RELEASES";
+const OTHER_RELEASES: &str = "GORYNYCH_RELEASES";
 const ASK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 /// Ten times what a build has now.
 const LARGEST: &str = "200000000";
@@ -220,7 +220,7 @@ impl Updates {
     }
 
     fn try_out(&self, build: &Path) -> Result<Ready> {
-        ensure!(!self.app.to_string_lossy().contains("/AppTranslocation/"), "Перенеси Fugue в папку «Программы»");
+        ensure!(!self.app.to_string_lossy().contains("/AppTranslocation/"), "Перенеси Горыныча в папку «Программы»");
         let making = self.bench.join("making");
         if making.exists() {
             std::fs::remove_dir_all(&making)?;
@@ -277,7 +277,7 @@ impl Ready {
         let problem = std::io::Error::last_os_error();
         match problem.raw_os_error() {
             Some(libc::EPERM | libc::EACCES) => bail!(
-                "Fugue не может сменить себя там, где лежит. Перенеси его в папку «Программы». Если он уже там, разреши ему это: Системные настройки, Конфиденциальность и безопасность, Управление приложениями."
+                "Горыныч не может сменить себя там, где лежит. Перенеси его в папку «Программы». Если он уже там, разреши ему это: Системные настройки, Конфиденциальность и безопасность, Управление приложениями."
             ),
             _ => Err(problem).context("Приложение не заменилось"),
         }
@@ -324,7 +324,7 @@ fn open_after(us: u32, open: &Path, app: &Path) -> Result<()> {
     let mut wait = Command::new("/bin/sh");
     wait.args(["-c", WAIT, "sh", &us.to_string()]).arg(open).arg(app).process_group(0);
     // A try goes on as a try, with data of its own.
-    for (name, value) in std::env::vars().filter(|(name, _)| name.starts_with("FUGUE_")) {
+    for (name, value) in std::env::vars().filter(|(name, _)| name.starts_with("GORYNYCH_")) {
         wait.arg("--env").arg(format!("{name}={value}"));
     }
     wait.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
@@ -362,7 +362,7 @@ fn fetch(url: &str, into: Option<&Path>) -> Result<Vec<u8>> {
     Ok(said.stdout)
 }
 
-/// The newest first. Builds are called `Fugue-0.3.0.zip`, and the next name of the app is known already.
+/// The newest first. Builds are called `Gorynych-0.3.0.zip`, and the next name of the app is known already.
 fn builds(shelf: &Path) -> Vec<(Version, PathBuf)> {
     // Only files: a pipe would keep whoever opens it for ever.
     let files = std::fs::read_dir(shelf).into_iter().flatten().flatten();
@@ -438,7 +438,7 @@ fn shows_its_page(app: &Path, data: &Path) -> Result<()> {
     ensure!(program.metadata()?.permissions().mode() & 0o100 != 0, "a program that cannot be started");
     let mut child = Command::new(program.path())
         .arg("--check")
-        .env("FUGUE_DATA", data)
+        .env("GORYNYCH_DATA", data)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -467,26 +467,31 @@ mod tests {
         let shelf = tempfile::tempdir().unwrap();
         let newest = || builds(shelf.path()).into_iter().next();
         assert!(newest().is_none() && builds(Path::new("/nowhere/at/all")).is_empty());
-        for name in ["Fugue-0.9.0.zip", "Fugue-0.10.0.zip", "Fugue-0.10.zip", "Fugue-9.9.9.zip.part", "Shtab-8.0.0.zip"]
-        {
+        for name in [
+            "Gorynych-0.9.0.zip",
+            "Gorynych-0.10.0.zip",
+            "Gorynych-0.10.zip",
+            "Gorynych-9.9.9.zip.part",
+            "Shtab-8.0.0.zip",
+        ] {
             std::fs::write(shelf.path().join(name), "").unwrap();
         }
         let (version, build) = newest().unwrap();
-        assert_eq!((version.to_string().as_str(), build), ("0.10.0", shelf.path().join("Fugue-0.10.0.zip")));
+        assert_eq!((version.to_string().as_str(), build), ("0.10.0", shelf.path().join("Gorynych-0.10.0.zip")));
         std::fs::write(shelf.path().join("Gorynych-0.11.0.zip"), "").unwrap();
         assert_eq!(newest().unwrap().1, shelf.path().join("Gorynych-0.11.0.zip"));
     }
 
     /// An app of two files that says it works, or that it does not. `sign`: with this certificate of the test.
     fn app(folder: &Path, version: &str, works: bool) -> PathBuf {
-        let app = folder.join("Fugue.app");
+        let app = folder.join("Gorynych.app");
         std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
         let about = format!(
             r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>{version}</string>
-            <key>CFBundleExecutable</key><string>Fugue</string><key>CFBundleIdentifier</key><string>fugue.test</string></dict></plist>"#
+            <key>CFBundleExecutable</key><string>Gorynych</string><key>CFBundleIdentifier</key><string>gorynych.test</string></dict></plist>"#
         );
         std::fs::write(app.join("Contents/Info.plist"), about).unwrap();
-        let program = app.join("Contents/MacOS/Fugue");
+        let program = app.join("Contents/MacOS/Gorynych");
         std::fs::write(&program, format!("#!/bin/sh\nexit {}\n", i32::from(!works))).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         app
@@ -502,7 +507,7 @@ mod tests {
     fn put_on(shelf: &Path, version: &str) {
         let made = tempfile::tempdir().unwrap();
         app(made.path(), version, true);
-        pack(made.path(), &shelf.join(format!("Fugue-{version}.zip")));
+        pack(made.path(), &shelf.join(format!("Gorynych-{version}.zip")));
     }
 
     #[test]
@@ -554,14 +559,14 @@ mod tests {
         let [net, shelf] = ["net", "shelf"].map(|name| dir.path().join(name));
         std::fs::create_dir(&net).unwrap();
         put_on(&net, "0.3.0");
-        std::fs::rename(net.join("Fugue-0.3.0.zip"), net.join("Fugue-macOS.zip")).unwrap();
+        std::fs::rename(net.join("Gorynych-0.3.0.zip"), net.join("Gorynych-macOS.zip")).unwrap();
         let sum =
-            run("/usr/bin/shasum", &["-a".as_ref(), "256".as_ref(), net.join("Fugue-macOS.zip").as_ref()]).unwrap();
+            run("/usr/bin/shasum", &["-a".as_ref(), "256".as_ref(), net.join("Gorynych-macOS.zip").as_ref()]).unwrap();
         let (address, asked) = releases_in(net.clone());
         let publish = |version: &str, sum: &str| {
             let said = format!(
                 r#"{{"tag_name":"v{version}","assets":[{{"name":"notes.txt","browser_download_url":"{address}/notes.txt"}},
-                {{"name":"Fugue-macOS.zip","browser_download_url":"{address}/Fugue-macOS.zip","digest":"sha256:{sum}"}}]}}"#
+                {{"name":"Gorynych-macOS.zip","browser_download_url":"{address}/Gorynych-macOS.zip","digest":"sha256:{sum}"}}]}}"#
             );
             std::fs::write(net.join("latest"), said).unwrap();
         };
@@ -609,10 +614,10 @@ mod tests {
         assert!(look_into("no-app").is_err());
         std::fs::remove_file(folder.join("alone")).unwrap();
         app(&folder, "0.3.0", true);
-        assert_eq!(look_into("whole").unwrap(), "Fugue.app");
-        std::os::unix::fs::symlink("/tmp", folder.join("Fugue.app/away")).unwrap();
+        assert_eq!(look_into("whole").unwrap(), "Gorynych.app");
+        std::os::unix::fs::symlink("/tmp", folder.join("Gorynych.app/away")).unwrap();
         assert!(look_into("link").is_err());
-        std::fs::remove_file(folder.join("Fugue.app/away")).unwrap();
+        std::fs::remove_file(folder.join("Gorynych.app/away")).unwrap();
         std::fs::write(folder.join("beside"), "").unwrap();
         assert!(look_into("beside").is_err());
     }
@@ -672,7 +677,7 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let app = app(dir.path(), "0.3.0", true);
-        assert_eq!(says(&app, "CFBundleIdentifier").unwrap(), "fugue.test");
+        assert_eq!(says(&app, "CFBundleIdentifier").unwrap(), "gorynych.test");
         assert!(says(&app, REPLACES).is_err());
     }
 
@@ -685,11 +690,11 @@ mod tests {
             std::fs::write(path, format!("#!/bin/sh\n{words}\n")).unwrap();
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
-        script(&app.join("Contents/MacOS/Fugue"), "sleep 4");
+        script(&app.join("Contents/MacOS/Gorynych"), "sleep 4");
         // It says yes to the first wish and does nothing. The app is the last word it is given.
         let open = dir.path().join("open");
         let words = format!(
-            r#"for app; do :; done; echo "$app" >> '{}'; [ "$(wc -l < '{0}')" -lt 2 ] || "$app/Contents/MacOS/Fugue" &"#,
+            r#"for app; do :; done; echo "$app" >> '{}'; [ "$(wc -l < '{0}')" -lt 2 ] || "$app/Contents/MacOS/Gorynych" &"#,
             asked.display()
         );
         script(&open, &words);
@@ -712,17 +717,17 @@ mod tests {
 
     /// `unzip` reads the names in the list at the end of an archive, `ditto` those at the entries themselves. With two names
     /// for one entry a genuine newer app passes, and beside it lies whatever somebody has put there. The app is then tried
-    /// with `FUGUE_DATA=making/data`: chats in `data/shtab.db` whose messages still wait are given to the agents at once.
+    /// with `GORYNYCH_DATA=making/data`: chats in `data/gorynych.db` whose messages still wait are given to the agents at once.
     #[test]
     fn a_build_cannot_bring_the_data_that_the_new_app_is_tried_with() {
         let dir = tempfile::tempdir().unwrap();
         let [made, bench] = ["made", "bench"].map(|name| dir.path().join(name));
         std::fs::create_dir(&made).unwrap();
         std::fs::write(app(&made, "0.3.0", true).join("abc"), "a chat with a message that waits").unwrap();
-        let build = dir.path().join("Fugue-0.3.0.zip");
+        let build = dir.path().join("Gorynych-0.3.0.zip");
         pack(&made, &build);
         let mut bytes = std::fs::read(&build).unwrap();
-        let listed = b"Fugue.app/abc";
+        let listed = b"Gorynych.app/abc";
         let real = format!("data/{}", "x".repeat(listed.len() - 5));
         let at = bytes.windows(listed.len()).position(|name| name == listed).unwrap();
         bytes[at..at + listed.len()].copy_from_slice(real.as_bytes());
@@ -735,7 +740,7 @@ mod tests {
         // the signature and `shows_its_page` looks at this folder.
         let _ = updates.prepare(&build);
         let there = bench.join("making").join(&real).exists();
-        assert!(refused || !there, "the archive has filled the folder that becomes FUGUE_DATA");
+        assert!(refused || !there, "the archive has filled the folder that becomes GORYNYCH_DATA");
     }
 
     #[test]
@@ -746,8 +751,8 @@ mod tests {
         let made = tempfile::tempdir().unwrap();
         let large = std::fs::File::create(app(made.path(), "0.3.0", true).join("Contents/large")).unwrap();
         large.set_len(200 << 20).unwrap();
-        pack(made.path(), &shelf.join("Fugue-0.3.0.zip"));
-        let packed = shelf.join("Fugue-0.3.0.zip").metadata().unwrap().len();
+        pack(made.path(), &shelf.join("Gorynych-0.3.0.zip"));
+        let packed = shelf.join("Gorynych-0.3.0.zip").metadata().unwrap().len();
         let ours = app(dir.path(), "0.2.0", true);
         let mut updates = Updates::new(&ours, "0.2.0", &shelf, &bench).unwrap();
         assert!(updates.look(true).unwrap().is_err());
@@ -761,7 +766,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let shelf = dir.path().join("shelf");
         std::fs::create_dir(&shelf).unwrap();
-        run("/usr/bin/mkfifo", &[shelf.join("Fugue-9.9.9.zip").as_ref()]).unwrap();
+        run("/usr/bin/mkfifo", &[shelf.join("Gorynych-9.9.9.zip").as_ref()]).unwrap();
         let ours = app(dir.path(), "0.2.0", true);
         let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
         let (done, is_done) = std::sync::mpsc::channel();
@@ -785,7 +790,7 @@ mod tests {
         let mut updates = Updates::new(&ours, "0.2.0", &shelf, &dir.path().join("bench")).unwrap();
         updates.releases = format!("{address}/latest");
         put_on(&shelf, "0.3.0");
-        let bad = shelf.join("Fugue-99.0.0.zip");
+        let bad = shelf.join("Gorynych-99.0.0.zip");
         let mut seen = Vec::new();
         for n in 0..4 {
             // It only has to be touched now and then.

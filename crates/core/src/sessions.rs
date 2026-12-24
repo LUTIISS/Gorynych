@@ -1,4 +1,4 @@
-//! Conversations that were begun without Fugue, in a terminal or in another app of the same programs. They are opened as a
+//! Conversations that were begun without Gorynych, in a terminal or in another app of the same programs. They are opened as a
 //! chat: everything that was said is in it, and the agent goes on with its whole memory. What the programs keep is only
 //! read, and one that is open in a terminal at this moment is left to the terminal: here a copy of it goes on.
 
@@ -505,7 +505,7 @@ impl Core {
         Ok(listed)
     }
 
-    /// Where each of them belongs, and which are here already. What Fugue has begun by itself is left out.
+    /// Where each of them belongs, and which are here already. What Gorynych has begun by itself is left out.
     fn with_places(&self, sessions: Vec<Session>) -> Result<Vec<Session>> {
         let inner = self.lock();
         let projects = inner.store.projects()?;

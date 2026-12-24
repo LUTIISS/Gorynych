@@ -41,7 +41,7 @@ import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { type Heard, listen } from "./voice.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
-const COOKIE = "fugue";
+const COOKIE = "gorynych";
 /** The name of the ask that wants a plan to be approved. */
 const PLAN = "План";
 /** The shortest zip there is. */
@@ -128,7 +128,7 @@ export class MockCore {
   readonly shelf = new Shelf();
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
-  /** Conversations that were begun without Fugue. None until a test has some. */
+  /** Conversations that were begun without Gorynych. None until a test has some. */
   readonly terminals = new Terminals(this);
   /** The library of skills. Empty until a test fills it. */
   readonly books = new Books(this);
@@ -538,8 +538,8 @@ export class MockCore {
 
     const changes = method !== "GET";
     const kind = isSound ? "audio/wav" : isFile && method === "POST" ? "application/octet-stream" : "application/json";
-    if (changes && (request.headers["x-fugue"] !== "1" || request.headers["content-type"] !== kind)) {
-      return json(response, { code: "foreign_page", problem: "Этот запрос пришёл не со страницы Fugue" }, 403);
+    if (changes && (request.headers["x-gorynych"] !== "1" || request.headers["content-type"] !== kind)) {
+      return json(response, { code: "foreign_page", problem: "Этот запрос пришёл не со страницы Горыныча" }, 403);
     }
     const visit = this.guard.visit(request);
     if (path === "/api/hello") return json(response, this.guard.hello(visit));

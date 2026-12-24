@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use fugue_core::Caffeine;
+use gorynych_core::Caffeine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
@@ -90,9 +90,15 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-const HELPER: &str = "fugue-tunnel";
+const HELPER: &str = "gorynych-tunnel";
 /// Its presence says that the way is to be open.
 const ON: &str = "on";
+/// How the Mac is called in that network, with which its address begins.
+const NAME: &str = "gorynych";
+/// The name that an address was opened with. Without this file it is one from before the app had its name, and it stays:
+/// phones know the Mac by it, and their keys belong to it.
+const NAMED: &str = "name";
+const NAME_BEFORE: &str = "fugue";
 
 impl Server {
     pub fn outside(&self) -> Outside {
@@ -134,14 +140,14 @@ impl Server {
     /// As the person has left it.
     pub fn open_outside_again(self: &Arc<Self>) {
         let is_wanted = self.outside_folder().join(ON).exists();
-        *locked(&self.way.now) = if fugue_core::helper(HELPER).is_some() { Outside::Off } else { Outside::Missing };
+        *locked(&self.way.now) = if gorynych_core::helper(HELPER).is_some() { Outside::Off } else { Outside::Missing };
         if is_wanted && let Err(problem) = self.open_outside() {
             self.tell_outside(Outside::Broken { problem: format!("{problem:#}") });
         }
     }
 
     pub fn open_outside(self: &Arc<Self>) -> Result<()> {
-        let helper = fugue_core::helper(HELPER).context("В этой сборке нет доступа снаружи")?;
+        let helper = gorynych_core::helper(HELPER).context("В этой сборке нет доступа снаружи")?;
         let mut stop = locked(&self.way.stop);
         if stop.as_ref().is_some_and(|stop| !stop.is_closed()) {
             return Ok(());
@@ -191,7 +197,14 @@ fn wants_awake(way: &Outside, setting: Option<&Value>) -> bool {
 fn prepare(folder: &Path) -> Result<()> {
     std::fs::create_dir_all(folder)?;
     std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    if !folder.join("node").exists() {
+        std::fs::write(folder.join(NAMED), NAME)?;
+    }
     Ok(std::fs::write(folder.join(ON), "")?)
+}
+
+fn name_in(folder: &Path) -> String {
+    std::fs::read_to_string(folder.join(NAMED)).unwrap_or(NAME_BEFORE.into())
 }
 
 async fn keep_open(server: Arc<Server>, helper: PathBuf, folder: PathBuf, mut stop: oneshot::Receiver<End>) {
@@ -250,6 +263,7 @@ async fn run(
     let mut child = Command::new(helper)
         .arg(folder.join("node"))
         .arg(&door)
+        .arg(name_in(folder))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -294,6 +308,19 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_keeps_the_name_that_it_was_opened_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let [old, new] = ["old", "new"].map(|name| dir.path().join(name));
+        std::fs::create_dir_all(old.join("node")).unwrap();
+        for folder in [&old, &new] {
+            prepare(folder).unwrap();
+        }
+        std::fs::create_dir(new.join("node")).unwrap();
+        prepare(&new).unwrap();
+        assert_eq!((name_in(&old).as_str(), name_in(&new).as_str()), ("fugue", "gorynych"));
+    }
 
     #[test]
     fn the_mac_stays_awake_only_while_a_phone_can_come() {

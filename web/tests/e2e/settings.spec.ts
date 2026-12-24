@@ -44,7 +44,7 @@ test("the look changes with a press, and goes back with a word about it when the
 });
 
 test("new chats begin with the chosen mode, and until then the agents decide by themselves", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   const mode = page.getByRole("combobox", { name: "Режим: Claude Основная" });
   await setUp(page, "Claude Основная");
   await expect(mode).toHaveText("Решает сам");
@@ -52,7 +52,7 @@ test("new chats begin with the chosen mode, and until then the agents decide by 
   await expect(section(page, "Новые чаты").getByRole("radio", { checked: true })).toHaveAccessibleName("Решает сам");
   await section(page, "Новые чаты").getByRole("radio", { name: "Только план" }).check();
   await expect.poll(() => core.state.settings).toEqual({ mode: "plan" });
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await setUp(page, "Claude Основная");
   await expect(mode).toHaveText("Только план");
   await page.getByRole("checkbox", { name: "Antigravity Основная" }).check();
@@ -76,7 +76,7 @@ test("notices are chosen, and in the app it is said when macOS does not show the
 
   core.app = { atLogin: false, notices: false };
   await page.reload();
-  await expect(notices).toContainText("Разреши здесь: Системные настройки, Уведомления, Fugue.");
+  await expect(notices).toContainText("Разреши здесь: Системные настройки, Уведомления, Горыныч.");
   // The person allows them there and comes back.
   core.app.notices = true;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -104,7 +104,7 @@ test("a newer version of the app waits for a press, and a browser is not asked",
   core.update = undefined;
   core.app = { atLogin: false };
   await page.reload();
-  await expect(app).toContainText("Новую версию Fugue найдёт сам и предложит здесь.");
+  await expect(app).toContainText("Новую версию Горыныч найдёт сам и предложит здесь.");
   core.setUpdate({ version: "0.3.0", problem: "Подпись не наша" });
   await expect(app).toContainText("Версия 0.3.0 не подошла. Подпись не наша");
   await expect(waits).toHaveCount(0);

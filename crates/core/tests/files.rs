@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Desk, member};
-use fugue_core::model::*;
+use gorynych_core::model::*;
 use tokio::test;
 
 /// The beginning of a picture is enough: nobody here draws it.
@@ -113,7 +113,7 @@ async fn files_go_with_their_chat_and_what_was_never_sent_goes_after_a_day() {
 #[test(flavor = "multi_thread")]
 async fn a_file_is_asked_for_by_its_id_only() {
     let desk = Desk::new().await;
-    for id in ["../shtab.db", "..", "", "/etc/passwd", "shtab"] {
+    for id in ["../gorynych.db", "..", "", "/etc/passwd", "gorynych"] {
         assert!(desk.core.kept_file(id, false).is_err(), "{id}");
         assert!(desk.core.drop_file(id).is_err(), "{id}");
     }

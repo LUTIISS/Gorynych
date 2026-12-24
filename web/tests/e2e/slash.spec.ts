@@ -63,7 +63,7 @@ test("the first list takes seconds and says so, and what is the same everywhere 
   page,
   core,
 }) => {
-  const letGo = core.hold("/projects/fugue/skills");
+  const letGo = core.hold("/projects/gorynych/skills");
   await page.goto(`${core.url}/chat/safari`);
   await messageBox(page).click();
   await page.keyboard.type("/ge");
@@ -129,7 +129,7 @@ test("what only one program knows goes to that one only, and it says so", async 
 });
 
 test("a new chat can begin with a slash, and goes only to those who know it", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await page.getByRole("textbox", { name: "С чего начать" }).click();
   await page.keyboard.type("/security");
   await page.keyboard.press("Tab");

@@ -17,7 +17,7 @@ test("every window of a subscription has a line over the last week, with a sente
   expect(await line.count()).toBeGreaterThanOrEqual(7);
   expect(await line.nth(1).getAttribute("d")).toMatch(/H[\d.]+V[\d.]+/);
   // Nothing was noted about this one yet.
-  await expect(card(page, "Antigravity Основная")).toContainText("История копится, пока Fugue работает.");
+  await expect(card(page, "Antigravity Основная")).toContainText("История копится, пока Горыныч работает.");
 });
 
 test("a month is one press away and stays in the address", async ({ page, core }) => {

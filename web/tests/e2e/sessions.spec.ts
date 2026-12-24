@@ -27,7 +27,7 @@ test("what is open in a terminal stands among the chats of its project and says 
   const reviews = open(page, "Разобрать отзывы").getByRole("button");
   await expect(reviews).toHaveAccessibleName(/^Разобрать отзывы за неделю В терминале, работает/);
   await expect(open(page, "Почему сборка").getByRole("button")).toHaveAccessibleName(/В терминале, ждёт сообщения/);
-  const own = list(page).locator("section").filter({ has: page.getByRole("button", { name: /^fugue/ }) });
+  const own = list(page).locator("section").filter({ has: page.getByRole("button", { name: /^gorynych/ }) });
   await expect(own.locator("[data-session]")).toHaveCount(2);
   // Its folder is no project, so it says where it is.
   const others = list(page).locator("section").filter({ has: page.getByRole("heading", { name: "В других папках" }) });
@@ -40,9 +40,9 @@ test("what is open in a terminal stands among the chats of its project and says 
   core.terminals.set("reviews", { live: undefined });
   await expect(open(page, "Разобрать отзывы")).toHaveCount(0);
 
-  const name = own.getByRole("button", { name: /^fugue/ });
+  const name = own.getByRole("button", { name: /^gorynych/ });
   await name.click();
-  await expect(name).toHaveAccessibleName("fugue 1 в терминале 1 чат");
+  await expect(name).toHaveAccessibleName("gorynych 1 в терминале 1 чат");
   await expect(own.locator("[data-session]")).toHaveCount(0);
 });
 
@@ -129,7 +129,7 @@ test("the page has what is open first, then everything by day, and narrows it by
   await expect(parts.nth(0).locator("[data-session]")).toHaveText([/Разобрать/, /Субтитры/, /Почему сборка/, /Посмотреть логи/]);
   await expect(parts.nth(1)).toContainText("Вчера");
   await expect(line(page, "Субтитры")).toContainText("video-editor, копия captions");
-  await expect(line(page, "Переименовать")).toContainText("fugue/web");
+  await expect(line(page, "Переименовать")).toContainText("gorynych/web");
   await expect(line(page, "Письмо о переносе")).toContainText("Домашняя папка");
   await expect(line(page, "Посмотреть логи")).toContainText("Работа");
 
@@ -147,9 +147,9 @@ test("the page has what is open first, then everything by day, and narrows it by
   await expect(lines(page)).toHaveCount(10);
 
   // A project is asked for by itself: from everywhere only the newest hundred come.
-  await choose(page, "Проект", "fugue");
+  await choose(page, "Проект", "gorynych");
   await expect(lines(page)).toHaveText([/Разобрать/, /Почему сборка/, /Переименовать/]);
-  expect(core.sent("GET /api/sessions?project=fugue")).toHaveLength(1);
+  expect(core.sent("GET /api/sessions?project=gorynych")).toHaveLength(1);
 });
 
 test("what is open is there at once, while the programs are still asked", async ({ page, core }) => {
@@ -314,10 +314,10 @@ test("the page is reached from a new chat, the search, a project and from below 
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(lines(page)).toHaveText([/Субтитры/]);
 
-  await page.goto(`${core.url}/project/fugue`);
-  await main(page).getByRole("button", { name: "Действия с проектом fugue" }).click();
+  await page.goto(`${core.url}/project/gorynych`);
+  await main(page).getByRole("button", { name: "Действия с проектом gorynych" }).click();
   await page.getByRole("menuitem", { name: "Из терминала" }).click();
-  await expect(page).toHaveURL(`${core.url}/sessions?project=fugue`);
+  await expect(page).toHaveURL(`${core.url}/sessions?project=gorynych`);
   await expect(lines(page)).toHaveCount(3);
 
   await page.goto(isMobile ? `${core.url}/chats` : `${core.url}/projects`);
@@ -360,7 +360,7 @@ test.describe("back into the terminal", () => {
     await expect(notice(page, "Команда скопирована. Вставь её в терминал.")).toBeVisible();
     if (browserName === "chromium") {
       const copied = await page.evaluate(() => navigator.clipboard.readText());
-      expect(copied).toBe("cd '/Users/me/Projects/fugue' && codex resume safari-codex-Основная-talk");
+      expect(copied).toBe("cd '/Users/me/Projects/gorynych' && codex resume safari-codex-Основная-talk");
     }
     // Alone in its chat it needs no name.
     await act(page, "Загрузка видео", "Продолжить в терминале");
@@ -375,7 +375,7 @@ test.describe("back into the terminal", () => {
     await page.goto(`${core.url}/chats`);
     await act(page, "Подложка вкладки", "Продолжить в терминале: Claude");
     const shown = page.getByRole("dialog", { name: "Продолжить в терминале" });
-    await expect(shown.getByRole("code")).toHaveText("cd '/Users/me/Projects/fugue' && claude --resume safari-claude-Основная-talk");
+    await expect(shown.getByRole("code")).toHaveText("cd '/Users/me/Projects/gorynych' && claude --resume safari-claude-Основная-talk");
     await expect(shown.getByRole("button", { name: "Скопировать команду" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(shown).toHaveCount(0);
@@ -440,11 +440,11 @@ test("many open terminals do not push the chats out, and the rest of them is one
   }
   core.state.accounts.push(account("claude/Третья"));
   await page.goto(core.url);
-  const own = list(page).locator("section").filter({ has: page.getByRole("button", { name: "fugue", exact: true }) });
+  const own = list(page).locator("section").filter({ has: page.getByRole("button", { name: "gorynych", exact: true }) });
   await expect(own.locator("[data-chat]")).toHaveCount(1);
   await expect(own.locator("[data-session]")).toHaveCount(5);
-  await own.getByRole("link", { name: "Ещё 6 в терминале, проект fugue" }).click();
-  await expect(page).toHaveURL(`${core.url}/sessions?project=fugue`);
+  await own.getByRole("link", { name: "Ещё 6 в терминале, проект gorynych" }).click();
+  await expect(page).toHaveURL(`${core.url}/sessions?project=gorynych`);
   await expect(lines(page)).toHaveCount(12);
   // The day is a whole one ago, so that it is yesterday at any hour.
   expect(Date.now() - Date.parse(core.terminals.talks.find(({ id }) => id === "tokens")!.at)).toBeGreaterThan(DAY);

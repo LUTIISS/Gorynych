@@ -5,7 +5,7 @@ import { addLine, block, linesOf, openOverview, overview, overviewButton, wordsO
 import { expect, test } from "./setup.ts";
 import { boxOf, commandKey, messageBox } from "./steps.ts";
 
-const digestOf = "/api/projects/fugue/digest";
+const digestOf = "/api/projects/gorynych/digest";
 
 test("the overview says at the first look what was done, how far the plan is, what is next and what not to forget", async ({ page, core }) => {
   fromAbove(core);
@@ -47,7 +47,7 @@ test("the first overview tells who writes it and from what, and begins only with
   await overview(page).getByRole("button", { name: "Собрать", exact: true }).click();
   await expect(overview(page).getByRole("status").filter({ hasText: "Собираю сводку, это секунд десять" })).toBeVisible();
   expect(core.sent(`POST ${digestOf}`)[0]!.body).toEqual({ ifOld: false });
-  core.above.written("fugue", someDigest({ at: new Date().toISOString() }));
+  core.above.written("gorynych", someDigest({ at: new Date().toISOString() }));
   await expect(linesOf(page, "За последнее время")).toHaveCount(4);
   await expect(overview(page).getByText("только что")).toBeVisible();
   await expect(linesOf(page, "Не забыть").first()).toContainText("Спросить про домен");
@@ -74,7 +74,7 @@ test("while a new overview is written the old one stays, and a failure is told i
   await expect.poll(() => core.sent(`PATCH ${digestOf}`).length).toBe(1);
   await expect(overview(page).getByText("Собираю новую")).toBeVisible();
 
-  core.above.notWritten("fugue", "Модель думала слишком долго");
+  core.above.notWritten("gorynych", "Модель думала слишком долго");
   await expect(overview(page).getByRole("alert")).toHaveText("Новая сводка не собралась. Модель думала слишком долго");
   await expect(linesOf(page, "За последнее время")).toHaveCount(4);
   await expect(overview(page).getByText("12 мин назад")).toBeVisible();
@@ -96,7 +96,7 @@ test("the overview keeps itself fresh while it is seen", async ({ page, core, is
   await page.clock.fastForward("05:00");
   await expect.poll(asked).toEqual([true, true]);
   await expect(overview(page).getByText("Собираю новую")).toBeVisible();
-  core.above.written("fugue", { lately: [{ text: "Сделана ещё одна правка" }] });
+  core.above.written("gorynych", { lately: [{ text: "Сделана ещё одна правка" }] });
   await expect(linesOf(page, "За последнее время")).toHaveText(["Сделана ещё одна правка"]);
 
   if (isMobile) await overview(page).getByRole("button", { name: "Назад" }).click();
@@ -112,7 +112,7 @@ test("after a break of the connection the overview is asked for again", async ({
   await openOverview(page);
   await expect(linesOf(page, "Не забыть")).toHaveCount(3);
   await core.stop();
-  core.above.put("fugue", { remember: [] });
+  core.above.put("gorynych", { remember: [] });
   await core.wakeUp();
   await expect(linesOf(page, "Не забыть")).toHaveCount(0, { timeout: 15_000 });
 });
@@ -139,7 +139,7 @@ test("a line is ticked, corrected, added and thrown away, at once and on the Mac
   // Ticked before the Mac has given it a name.
   await next.nth(4).getByRole("checkbox").check();
   release();
-  await expect.poll(() => core.above.digest("fugue").next.map(({ text, done }) => [text, done])).toEqual([
+  await expect.poll(() => core.above.digest("gorynych").next.map(({ text, done }) => [text, done])).toEqual([
     ["Разрешить Codex запустить сервер, без этого порядок не проверить", false],
     ["Решить, оставляем ли анимацию вкладок: вариант Codex лежит рядом", false],
     ["Сверить палитры с новым значком", true],
@@ -154,7 +154,7 @@ test("a line is ticked, corrected, added and thrown away, at once and on the Mac
   await next.nth(5).getByRole("textbox").fill("");
   await next.nth(5).getByRole("textbox").press("Enter");
   await expect(next).toHaveCount(5);
-  await expect.poll(() => core.above.digest("fugue").next.length).toBe(5);
+  await expect.poll(() => core.above.digest("gorynych").next.length).toBe(5);
 });
 
 test("Escape leaves a line as it was, and the overview stays open", async ({ page, core }) => {
@@ -188,7 +188,7 @@ test("a line can also be corrected and taken into the chat from its menu", async
   await expect(field).toBeFocused();
   await field.fill("Номер версии стоит в двух местах");
   await field.press("Enter");
-  await expect.poll(() => core.above.digest("fugue").remember[0]?.text).toBe("Номер версии стоит в двух местах");
+  await expect.poll(() => core.above.digest("gorynych").remember[0]?.text).toBe("Номер версии стоит в двух местах");
   await choose("В чат");
   await expect(messageBox(page)).toHaveValue("Номер версии стоит в двух местах");
   await page.waitForTimeout(150);
@@ -201,7 +201,7 @@ test("a pasted list becomes lines", async ({ page, core }) => {
   await openOverview(page);
   await addLine(page, "Не забыть", "- Поднять версию\n- Собрать\n- Выложить");
   await expect(linesOf(page, "Не забыть")).toHaveCount(6);
-  await expect.poll(() => core.above.digest("fugue").remember.slice(3).map(({ text }) => text)).toEqual([
+  await expect.poll(() => core.above.digest("gorynych").remember.slice(3).map(({ text }) => text)).toEqual([
     "Поднять версию",
     "Собрать",
     "Выложить",
@@ -222,7 +222,7 @@ test("words the Mac has not taken stay in their place and can be sent again", as
   await expect.poll(() => core.sent(`PATCH ${digestOf}`).length).toBe(2);
   await line.getByRole("button", { name: "Повторить: Продлить домен" }).click();
   await expect(line.getByRole("alert")).toHaveCount(0);
-  await expect.poll(() => core.above.digest("fugue").remember.at(-1)?.text).toBe("Продлить домен");
+  await expect.poll(() => core.above.digest("gorynych").remember.at(-1)?.text).toBe("Продлить домен");
 
   // A tick has no words to lose. It is taken back with a notice.
   core.failures.push({ request: `PATCH ${digestOf}`, how: "refuse", problem: "Этой строки больше нет" });
@@ -238,11 +238,11 @@ test("a new overview does not take a line from under the hands", async ({ page, 
   await wordsOf(linesOf(page, "Что дальше").nth(2)).click();
   const field = block(page, "Что дальше").getByRole("textbox", { name: "Изменить" });
   await field.fill("Сверить все четыре палитры");
-  core.above.written("fugue", { lately: [{ text: "Всё новое" }], next: [], remember: [] });
+  core.above.written("gorynych", { lately: [{ text: "Всё новое" }], next: [], remember: [] });
   await expect(linesOf(page, "За последнее время")).toHaveText(["Всё новое"]);
   await expect(field).toHaveValue("Сверить все четыре палитры");
   await field.press("Enter");
-  await expect.poll(() => core.above.digest("fugue").next.map(({ text }) => text)).toEqual([
+  await expect.poll(() => core.above.digest("gorynych").next.map(({ text }) => text)).toEqual([
     "Позвать двух дизайнеров на пробу",
     "Сверить все четыре палитры",
   ]);
@@ -315,7 +315,7 @@ test("beside a chat in the trash nothing is said to anybody", async ({ page, cor
 
 test("what cannot be reached is said in words, with a way to try again", async ({ page, core }) => {
   fromAbove(core);
-  core.failures.push({ request: "GET /api/projects/fugue/tasks", how: "refuse", problem: "GitHub не ответил: 502" });
+  core.failures.push({ request: "GET /api/projects/gorynych/tasks", how: "refuse", problem: "GitHub не ответил: 502" });
   await page.goto(`${core.url}/chat/safari`);
   await openOverview(page);
   const tasks = block(page, "Задачи");
@@ -340,12 +340,12 @@ test("what lies at hand says why there is nothing", async ({ page, core }) => {
   await expect(block(page, "Рабочие копии")).toContainText("В этой папке нет git, поэтому и копий нет.");
   await expect(block(page, "Созвоны и заметки")).toContainText("Подключи папку с заметками");
   // Not a word is lost of what `gh` needs.
-  core.above.tasks.fugue = {
+  core.above.tasks.gorynych = {
     at: new Date().toISOString(),
     problem: "Программа gh не вошла в GitHub. Набери в Терминале: gh auth login",
     tasks: [],
   };
-  core.above.put("fugue", { at: earlier(60_000) });
+  core.above.put("gorynych", { at: earlier(60_000) });
   await page.reload();
   await expect(overview(page)).toBeVisible();
   await expect(block(page, "Задачи")).toContainText("Набери в Терминале: gh auth login");
@@ -359,14 +359,14 @@ test("a folder with notes is connected right from the overview, and the notes ar
   const withNotes = { ...home, folders: [...home.folders, notes] };
   const inside = { path: notes.path, home: home.home, parent: home.home, folders: [] };
   core.folders = { ...core.folders, home: withNotes, [home.home]: withNotes, [notes.path]: inside };
-  core.above.notes.fugue = someNotes();
+  core.above.notes.gorynych = someNotes();
   await page.goto(`${core.url}/chat/safari`);
   await openOverview(page);
   await block(page, "Созвоны и заметки").getByRole("button", { name: "Подключить папку" }).click();
   await openFolder(page, "Notes");
   await folderDialog(page).getByRole("button", { name: "Подключить «Notes»" }).click();
   await expect(folderDialog(page)).toHaveCount(0);
-  expect(core.sent("PUT /api/projects/fugue/sources")[0]!.body).toEqual({ paths: ["/Users/me/Notes"] });
+  expect(core.sent("PUT /api/projects/gorynych/sources")[0]!.body).toEqual({ paths: ["/Users/me/Notes"] });
   expect(core.sent("POST /api/projects")).toHaveLength(0);
   await expect(overview(page)).toBeVisible();
   await expect(block(page, "Созвоны и заметки").getByRole("listitem")).toHaveCount(4);
@@ -518,9 +518,9 @@ test.describe("a window of its own", () => {
     const opening = page.waitForEvent("popup");
     await overview(page).getByRole("button", { name: "В отдельном окне" }).click();
     const own = await opening;
-    await expect(own).toHaveURL(`${core.url}/o/fugue`);
-    await expect(own).toHaveTitle("Сводка: fugue");
-    await expect(own.getByRole("heading", { level: 1, name: "fugue" })).toBeVisible();
+    await expect(own).toHaveURL(`${core.url}/o/gorynych`);
+    await expect(own).toHaveTitle("Сводка: gorynych");
+    await expect(own.getByRole("heading", { level: 1, name: "gorynych" })).toBeVisible();
     await expect(own.getByRole("list", { name: "Не забыть" }).getByRole("listitem")).toHaveCount(3);
     // Nothing leads from there to other places.
     await expect(own.getByRole("navigation")).toHaveCount(0);
@@ -556,12 +556,12 @@ test.describe("a window of its own", () => {
     const again = await open();
     await again.evaluate(() => window.close());
     await expect(overview(page)).toBeVisible();
-    expect(core.state.settings["overviewOut:fugue"]).toBeUndefined();
+    expect(core.state.settings["overviewOut:gorynych"]).toBeUndefined();
   });
 
   test("a line that has come from a chat opens the window of that chat, and words are taken by the clipboard", async ({ page, core, context, browserName }) => {
     if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.goto(`${core.url}/o/fugue`);
+    await page.goto(`${core.url}/o/gorynych`);
     const lines = page.getByRole("list", { name: "Что дальше" }).getByRole("listitem");
     const opening = page.waitForEvent("popup");
     await lines.first().getByRole("link").click();
@@ -593,7 +593,7 @@ test.describe("a window of its own", () => {
     await expect(overview(page)).toBeVisible();
     // The app makes the window by itself, and the page that has asked for it gets nothing back.
     const own = await context.newPage();
-    await own.goto(`${core.url}/o/fugue`);
+    await own.goto(`${core.url}/o/gorynych`);
     await expect(page.getByRole("button", { name: "Сводка в своём окне" })).toBeVisible();
     await own.keyboard.press(`${await commandKey(own)}+Alt+b`);
     await expect(own.getByText("Сводка снова в окне чата")).toBeVisible();
@@ -606,7 +606,7 @@ test.describe("a window of its own", () => {
 
   test("a window whose word did not get through stays open", async ({ page, core }) => {
     core.failures.push({ request: "PATCH /api/settings", how: "drop" });
-    await page.goto(`${core.url}/o/fugue`);
+    await page.goto(`${core.url}/o/gorynych`);
     await expect(page.getByRole("list", { name: "Не забыть" })).toBeVisible();
     await expect.poll(() => core.sent("PATCH /api/settings").length).toBe(1);
     await page.waitForTimeout(300);

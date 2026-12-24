@@ -84,7 +84,7 @@ test("two members with settings of their own answer at the same time, each in it
 
 test("a member that begins at once is seen at work, though the answer to the request comes last", async ({ page, core }) => {
   core.onTurn = (member) => member.write("Уже пишу");
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await firstWords(page).fill("Быстро");
   const answer = page.waitForResponse((response) => response.url().endsWith("/api/chats"));
   await page.getByRole("button", { name: "Начать чат" }).click();
@@ -128,7 +128,7 @@ test("of many projects the lately used come first, and the rest are found by nam
   const options = page.getByRole("option");
   // Three are seen at a glance: there is nothing to search in.
   await project.click();
-  await expect(options).toHaveText([/^fugue/, /^video-editor/, /^studio-site/]);
+  await expect(options).toHaveText([/^gorynych/, /^video-editor/, /^studio-site/]);
   await expect(page.getByRole("combobox", { name: "Найти проект" })).toHaveCount(0);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
@@ -138,7 +138,7 @@ test("of many projects the lately used come first, and the rest are found by nam
   core.state.projects.push(...manyProjects());
   core.push({ type: "projects", projects: core.state.projects });
   await project.click();
-  await expect(options).toHaveText([/^fugue/, /^video-editor/, /^studio-site/, /^Аптека/, /^Блог/, /^Ёлка/, /^Календарь/, /^Музей/, /^Рецепты/]);
+  await expect(options).toHaveText([/^gorynych/, /^video-editor/, /^studio-site/, /^Аптека/, /^Блог/, /^Ёлка/, /^Календарь/, /^Музей/, /^Рецепты/]);
   await expect(page.getByRole("option", { selected: true })).toHaveText(/^video-editor/);
   const find = page.getByRole("combobox", { name: "Найти проект" });
   // The keyboard of a phone comes only when it is wanted.
@@ -261,11 +261,11 @@ test("nothing is remembered in the browser", async ({ page, context, core }) => 
     databases: (await indexedDB.databases()).length,
   }));
   expect(kept).toEqual({ local: 0, session: 0, cookies: "", databases: 0 });
-  expect((await context.cookies()).map(({ name }) => name)).toEqual(["fugue"]);
+  expect((await context.cookies()).map(({ name }) => name)).toEqual(["gorynych"]);
 });
 
 test("a new chat is one line for each member, and only what is not as usual is told there", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   const line = (name: string) => page.getByRole("listitem").filter({ has: page.getByRole("checkbox", { name }) });
   const [claude, codex] = [line("Claude Основная"), line("Codex Основная")];
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(2);

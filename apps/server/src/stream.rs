@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use axum::extract::{Extension, Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use fugue_core::Looking;
-use fugue_core::model::Push;
 use futures_util::Stream;
+use gorynych_core::Looking;
+use gorynych_core::model::Push;
 use serde::Deserialize;
 use tokio::sync::broadcast::Receiver;
 

@@ -69,7 +69,7 @@ function start() {
     return said;
   };
   const get = (path: string, mode = "cors", method = "GET") => send("fetch", { request: { url: HOME + path, mode, method } });
-  const kept = () => [...(stores.get("fugue-page")?.keys() ?? [])].toSorted();
+  const kept = () => [...(stores.get("gorynych-page")?.keys() ?? [])].toSorted();
   const push = (said: unknown) => send("push", { data: { json: () => JSON.parse(said as string) } });
   const shown = () => self.registration.showNotification.mock.calls;
   return { self, files, fetch, pages, stores, send, get, kept, push, shown };
@@ -103,7 +103,7 @@ describe("a push", () => {
     for (const said of ["", "{", "{}"]) {
       const { push, shown } = start();
       await push(said);
-      expect(shown()).toEqual([["Fugue", expect.objectContaining({ body: "Есть новое", renotify: false })]]);
+      expect(shown()).toEqual([["Горыныч", expect.objectContaining({ body: "Есть новое", renotify: false })]]);
     }
   });
 
@@ -119,7 +119,7 @@ describe("a touch on a notice", () => {
     const notification = { data: { chat }, close: vi.fn() };
     return one.send("notificationclick", { notification }).then(() => notification);
   };
-  const wish = async ({ stores }: ReturnType<typeof start>) => (await stores.get("fugue-wish")!.get("/wish")!.clone().json()).path;
+  const wish = async ({ stores }: ReturnType<typeof start>) => (await stores.get("gorynych-wish")!.get("/wish")!.clone().json()).path;
 
   it("tells the open page where to go and brings it to the front, so that nothing typed there is lost", async () => {
     const one = start();
@@ -220,7 +220,7 @@ describe("the page itself", () => {
     serve(files, 3);
     slowly(9000);
     expect(await (await settle(get("/", "navigate"), 9000))!.text()).toBe(version(2));
-    expect(await stores.get("fugue-page")!.get("/")!.clone().text()).toBe(version(3));
+    expect(await stores.get("gorynych-page")!.get("/")!.clone().text()).toBe(version(3));
   });
 
   it("asks the Mac for nothing that has not changed", async () => {

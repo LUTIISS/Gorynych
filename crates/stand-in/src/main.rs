@@ -72,7 +72,7 @@ fn main() {
                 std::process::exit(1);
             }
         },
-        "fugue-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
+        "gorynych-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
         // Writes down what it was given, so that a test can see it.
         "whisper-cli" => {
             let after = |name: &str| words.iter().position(|word| *word == name).map(|place| words[place + 1]);
@@ -114,7 +114,7 @@ fn tunnel(folder: &Path, door: &Path) {
     while !folder.join("signed-in").exists() {
         wait();
     }
-    let address = "https://fugue.example.ts.net";
+    let address = "https://gorynych.example.ts.net";
     say(json!({"step":"opening","address":address}));
     say(json!({"step":"open","address":address}));
     while std::fs::remove_file(folder.join("break")).is_err() {

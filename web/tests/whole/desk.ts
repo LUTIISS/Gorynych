@@ -14,14 +14,14 @@ export class Desk {
   /** The folder of the only project there is. */
   readonly project: string;
   readonly #byNumber: string;
-  readonly #dir = realpathSync(mkdtempSync(join(tmpdir(), "fugue-whole-")));
+  readonly #dir = realpathSync(mkdtempSync(join(tmpdir(), "gorynych-whole-")));
   readonly #built = JSON.parse(process.env[BUILT]!) as Built;
   readonly #environment: Record<string, string>;
   #service?: ChildProcess;
 
   constructor(port: number) {
     // The name that the service gives to browsers. Node asks by number, it may not know such names.
-    this.url = `http://fugue.localhost:${port}`;
+    this.url = `http://gorynych.localhost:${port}`;
     this.#byNumber = `http://127.0.0.1:${port}`;
     const place = (...names: string[]) => join(this.#dir, ...names);
     this.project = place("home", "Мой проект");
@@ -32,14 +32,14 @@ export class Desk {
     mkdirSync(place("programs"));
     for (const name of ["claude", "codex", "agy"]) copyFileSync(this.#built.standIn, place("programs", name));
     const tunnel = fileURLToPath(new URL("tunnel.mjs", import.meta.url));
-    writeFileSync(place("programs", "fugue-tunnel"), `#!/bin/sh\nexec "${process.execPath}" "${tunnel}" "$@"\n`);
-    chmodSync(place("programs", "fugue-tunnel"), 0o755);
+    writeFileSync(place("programs", "gorynych-tunnel"), `#!/bin/sh\nexec "${process.execPath}" "${tunnel}" "$@"\n`);
+    chmodSync(place("programs", "gorynych-tunnel"), 0o755);
     this.#environment = {
       PATH: process.env.PATH ?? "",
       HOME: place("home"),
-      FUGUE_PORT: String(port),
-      FUGUE_DATA: place("data"),
-      FUGUE_PROGRAMS: place("programs"),
+      GORYNYCH_PORT: String(port),
+      GORYNYCH_DATA: place("data"),
+      GORYNYCH_PROGRAMS: place("programs"),
       STAND_IN_HOME: place("stand-in-home"),
       OUTSIDE_PORT: String(port + 10),
       OUTSIDE_KEY: this.#built.key,
@@ -48,7 +48,7 @@ export class Desk {
   }
 
   async start() {
-    this.#service = spawn(this.#built.fugue, ["serve"], { env: this.#environment, stdio: "ignore" });
+    this.#service = spawn(this.#built.gorynych, ["serve"], { env: this.#environment, stdio: "ignore" });
     for (let turn = 0; turn < 100; turn++) {
       if (await fetch(`${this.#byNumber}/api/hello`).then(({ ok }) => ok, () => false)) return;
       await pause(100);
@@ -66,7 +66,7 @@ export class Desk {
   }
 
   link(): string {
-    return execFileSync(this.#built.fugue, ["link"], { env: this.#environment, encoding: "utf8" }).split("\n")[0]!;
+    return execFileSync(this.#built.gorynych, ["link"], { env: this.#environment, encoding: "utf8" }).split("\n")[0]!;
   }
 
   /** A conversation as Claude Code writes it down. `words`: by turns the person and Claude. */
@@ -122,7 +122,7 @@ export class Desk {
 
   /** As if so many minutes had gone by since the phones were here and showed a face. */
   later(minutes: number) {
-    const store = new DatabaseSync(join(this.#dir, "data", "shtab.db"), { timeout: 5000 });
+    const store = new DatabaseSync(join(this.#dir, "data", "gorynych.db"), { timeout: 5000 });
     const since = minutes * 60;
     store.prepare("UPDATE device SET used = used - ?, proven = proven - ? WHERE passkey IS NOT NULL").run(since, since);
     store.close();

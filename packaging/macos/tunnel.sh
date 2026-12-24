@@ -5,7 +5,7 @@ set -euo pipefail
 setopt extended_glob
 cd "${0:A:h}/../../helpers/tunnel"
 
-made="${CARGO_TARGET_DIR:-$HOME/Library/Caches/fugue-build}/tunnel-$(cat *.go go.sum | shasum -a 256 | cut -c1-12)"
+made="${CARGO_TARGET_DIR:-$HOME/Library/Caches/gorynych-build}/tunnel-$(cat *.go go.sum | shasum -a 256 | cut -c1-12)"
 if [ ! -f "$made/licenses.txt" ]; then
     # Not needed here, and some of it would be unwelcome: opening ports on the router, sending logs, updating itself.
     without=(
@@ -18,8 +18,8 @@ if [ ! -f "$made/licenses.txt" ]; then
     )
     tags="ts_omit_${(j:,ts_omit_:)without}"
     mkdir -p "$made"
-    CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags "$tags" -trimpath -ldflags "-s -w" -o "$made/fugue-tunnel" . >&2
-    go version -m "$made/fugue-tunnel" | awk '$1 == "dep" { print $2 "@" $3 }' | while read -r module; do
+    CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -tags "$tags" -trimpath -ldflags "-s -w" -o "$made/gorynych-tunnel" . >&2
+    go version -m "$made/gorynych-tunnel" | awk '$1 == "dep" { print $2 "@" $3 }' | while read -r module; do
         folder=$(go list -m -f '{{.Dir}}' "${module%@*}")
         print "== $module"
         cat "$folder"/(#i)(license|copying)*(N.)

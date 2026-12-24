@@ -11,10 +11,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use common::{Desk, member};
-use fugue_core::library::{Kept, Opened};
-use fugue_core::model::*;
-use fugue_core::provider::Provider::{self, Antigravity, Claude, Codex};
-use fugue_core::sessions::{OpenSession, Session};
+use gorynych_core::library::{Kept, Opened};
+use gorynych_core::model::*;
+use gorynych_core::provider::Provider::{self, Antigravity, Claude, Codex};
+use gorynych_core::sessions::{OpenSession, Session};
 use serde_json::{Value, json};
 use tokio::test;
 
@@ -437,7 +437,7 @@ async fn on_a_full_disk_a_skill_that_could_not_be_saved_is_still_there() {
     let was = desk.open("yours:tidy").version;
     volume.fill();
     let before = words.metadata().unwrap().len();
-    let save = fugue_core::library::Save {
+    let save = gorynych_core::library::Save {
         text: text("tidy", &"Длиннее, чем было. ".repeat(5000)),
         was,
         note: None,
@@ -576,7 +576,7 @@ async fn after_a_trouble_while_a_conversation_was_opened_nothing_old_is_said_aga
         ],
     );
     let session = desk.found().await.remove(0);
-    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute_batch(
         "CREATE TRIGGER full BEFORE UPDATE OF seen ON member BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
@@ -615,7 +615,7 @@ async fn after_a_trouble_while_words_from_a_terminal_were_taken_in_they_are_not_
             line("4", Some("3"), "2026-12-20T11:00:02.000Z", claude("Удалил")),
         ],
     );
-    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute_batch(
         "CREATE TRIGGER full BEFORE UPDATE OF seen ON member BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",

@@ -10,18 +10,18 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
-use fugue_core::digest::{Change, Digest};
-use fugue_core::library::Changed;
-use fugue_core::model::{
+use gorynych_core::digest::{Change, Digest};
+use gorynych_core::library::Changed;
+use gorynych_core::model::{
     Answers, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, Project, Repeat, Role, Rule, Spent,
 };
-use fugue_core::notes::NoteRow;
-use fugue_core::provider::Provider;
-use fugue_core::sessions::{OpenSession, Sessions};
-use fugue_core::skills::Skill;
-use fugue_core::tasks::Tasks;
-use fugue_core::trees::Tree;
-use fugue_core::{LONGEST_VOICE, Source, Voice};
+use gorynych_core::notes::NoteRow;
+use gorynych_core::provider::Provider;
+use gorynych_core::sessions::{OpenSession, Sessions};
+use gorynych_core::skills::Skill;
+use gorynych_core::tasks::Tasks;
+use gorynych_core::trees::Tree;
+use gorynych_core::{LONGEST_VOICE, Source, Voice};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -134,7 +134,7 @@ fn done() -> Json<Value> {
     Json(json!({}))
 }
 
-async fn state(State(server): Shared) -> Answer<fugue_core::model::State> {
+async fn state(State(server): Shared) -> Answer<gorynych_core::model::State> {
     Ok(Json(server.core.state()?))
 }
 
@@ -461,7 +461,10 @@ struct CreateAccount {
     name: String,
 }
 
-async fn create_account(State(server): Shared, Json(new): Json<CreateAccount>) -> Answer<fugue_core::model::Account> {
+async fn create_account(
+    State(server): Shared,
+    Json(new): Json<CreateAccount>,
+) -> Answer<gorynych_core::model::Account> {
     Ok(Json(server.core.create_account(new.provider, &new.name)?))
 }
 

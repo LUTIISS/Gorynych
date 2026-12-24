@@ -21,7 +21,7 @@ export interface PhoneScene {
 }
 
 const CODE = "a1b2c3d4e5f6a7b8";
-const ADDRESS = "https://fugue.tail1a2b3c.ts.net";
+const ADDRESS = "https://gorynych.tail1a2b3c.ts.net";
 const heading = (page: Page, name: string) => page.getByRole("heading", { name });
 
 async function pair({ page, core }: Stage) {
@@ -113,7 +113,7 @@ export const phoneScenes: PhoneScene[] = [
     async go(stage) {
       await pair(stage);
       await confirm(stage.page).click();
-      await expect(heading(stage.page, "Поставь Fugue")).toBeVisible();
+      await expect(heading(stage.page, "Поставь Горыныча")).toBeVisible();
     },
   },
   {
@@ -199,7 +199,7 @@ export const phoneScenes: PhoneScene[] = [
       await letIn(context, core, phone);
       await page.goto(`${core.phoneUrl}/settings#notices`);
       await page.getByRole("button", { name: "Как поставить на экран «Домой»" }).click();
-      await expect(page.getByRole("dialog", { name: /Поставь Fugue/ })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: /Поставь Горыныча/ })).toBeVisible();
     },
   },
   {
@@ -207,7 +207,7 @@ export const phoneScenes: PhoneScene[] = [
     async go({ page, context, core, phone }) {
       await letIn(context, core, phone);
       await page.goto(`${core.phoneUrl}/`);
-      const isKept = () => page.evaluate(async () => (await (await caches.open("fugue-page")).match("/")) !== undefined);
+      const isKept = () => page.evaluate(async () => (await (await caches.open("gorynych-page")).match("/")) !== undefined);
       await expect.poll(isKept).toBe(true);
       await core.stop();
       await page.goto(`${core.phoneUrl}/`);

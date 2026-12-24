@@ -13,7 +13,7 @@ use objc2_user_notifications::{
     UNTextInputNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 
-use fugue_server::news::{ASK, Can, News};
+use gorynych_server::news::{ASK, Can, News};
 
 /// What the person has done with the news.
 #[derive(PartialEq, Debug)]
@@ -34,7 +34,7 @@ struct Ears {
 define_class!(
     // SAFETY: NSObject has no demands on its subclasses, and there is no `Drop`.
     #[unsafe(super(NSObject))]
-    #[name = "FugueEars"]
+    #[name = "GorynychEars"]
     #[ivars = Ears]
     struct Delegate;
 

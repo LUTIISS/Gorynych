@@ -10,7 +10,7 @@ silence=ggml-silero-v5.1.2.bin
 silence_from="https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/$silence"
 silence_sum=29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf
 
-made="${CARGO_TARGET_DIR:-$HOME/Library/Caches/fugue-build}/whisper-$version"
+made="${CARGO_TARGET_DIR:-$HOME/Library/Caches/gorynych-build}/whisper-$version"
 if [ ! -f "$made/whisper-cli" ]; then
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT

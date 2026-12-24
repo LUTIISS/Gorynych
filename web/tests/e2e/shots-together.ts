@@ -41,7 +41,7 @@ export const togetherScenes: Scene[] = [
   },
   {
     name: "new-chat-check",
-    path: "/new?project=fugue",
+    path: "/new?project=gorynych",
     act: async (page) => {
       await setUp(page, "Claude Основная");
       await choose(page, "Роль: Claude Основная", "Исполнитель");

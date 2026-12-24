@@ -1,7 +1,7 @@
 import { navigate } from "wouter/use-browser-location";
 
 // As in public/sw.js.
-const WISH = "fugue-wish";
+const WISH = "gorynych-wish";
 /** A touch that was longer ago is not what the person wants now. */
 const FRESH = 60_000;
 

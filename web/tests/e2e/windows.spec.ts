@@ -17,7 +17,7 @@ test("a chat is taken out into a window of its own, with the words that were beg
   // Named by the chat and by what waits in it, not by the page.
   await expect(own).toHaveTitle("(1) Порядок лимитов в боковой панели");
   await expect(own.getByRole("heading", { level: 1 })).toHaveText("Порядок лимитов в боковой панели");
-  await expect(own.getByText("fugue", { exact: true })).toBeVisible();
+  await expect(own.getByText("gorynych", { exact: true })).toBeVisible();
   await expect(messageBox(own)).toHaveValue("Начал писать");
   // They have moved and not been copied, so nobody sends them twice.
   await expect(messageBox(page)).toHaveValue("");

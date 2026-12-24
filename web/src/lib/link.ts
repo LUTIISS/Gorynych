@@ -1,5 +1,5 @@
 /** The names under which the service lets its own Mac in, as in apps/server/src/guard.rs. From outside one comes by https. */
-const HOME = ["fugue.localhost", "localhost", "127.0.0.1", "[::1]"];
+const HOME = ["gorynych.localhost", "localhost", "127.0.0.1", "[::1]"];
 
 /** The page is open on the Mac itself. There nobody is asked for a face, and the app shows the news. */
 export function onThisMac(): boolean {

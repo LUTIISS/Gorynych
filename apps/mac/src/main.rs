@@ -1,4 +1,4 @@
-//! Fugue as an app for the Mac.
+//! Gorynych as an app for the Mac.
 
 #[cfg(target_os = "macos")]
 mod alert;
@@ -26,5 +26,5 @@ fn main() {
 
 #[cfg(not(target_os = "macos"))]
 fn main() {
-    eprintln!("This is the app for the Mac. Elsewhere there is the service: cargo run -p fugue");
+    eprintln!("This is the app for the Mac. Elsewhere there is the service: cargo run -p gorynych");
 }

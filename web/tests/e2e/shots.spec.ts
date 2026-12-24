@@ -78,7 +78,7 @@ const scenes: Scene[] = [
     only: "desktop",
     before: busy,
     act: async (page) => {
-      await page.getByRole("button", { name: "Действия с проектом fugue" }).click();
+      await page.getByRole("button", { name: "Действия с проектом gorynych" }).click();
       await expect(page.getByRole("menu")).toBeVisible();
     },
   },

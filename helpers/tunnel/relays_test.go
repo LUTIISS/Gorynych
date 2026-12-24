@@ -46,7 +46,7 @@ func ask(t *testing.T, door, method, there, password string) (net.Conn, *bufio.R
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	secret := base64.StdEncoding.EncodeToString([]byte("fugue:" + password))
+	secret := base64.StdEncoding.EncodeToString([]byte("gorynych:" + password))
 	target := there
 	if method != "CONNECT" {
 		target = "http://" + there + "/"

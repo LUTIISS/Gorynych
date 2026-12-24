@@ -15,7 +15,7 @@ const comeBack = (page: Page) => page.evaluate(() => document.dispatchEvent(new 
 const isKept = (page: Page) =>
   expect
     .poll(async () => {
-      const kept = await page.evaluate(async () => (await (await caches.open("fugue-page")).keys()).map(({ url }) => url));
+      const kept = await page.evaluate(async () => (await (await caches.open("gorynych-page")).keys()).map(({ url }) => url));
       return ["/", ".js", ".css", "cyrillic-wght-normal", "webmanifest"].filter((part) => !kept.some((url) => url.includes(part)));
     })
     .toEqual([]);
@@ -69,7 +69,7 @@ test("a no of the system is told together with the place where it can be taken b
   await page.goto(`${core.phoneUrl}/settings#notices`);
   await here(page).click();
   await expect(here(page)).toBeDisabled();
-  await expect(settings(page)).toContainText(isMobile ? "Настройки, Уведомления, Fugue" : "Разреши их в настройках сайта");
+  await expect(settings(page)).toContainText(isMobile ? "Настройки, Уведомления, Горыныч" : "Разреши их в настройках сайта");
   expect(core.news.size).toBe(0);
   await page.goto(`${core.phoneUrl}/chats`);
   await expect(page.getByRole("link", { name: /Порядок лимитов/ }).first()).toBeVisible();
@@ -89,9 +89,9 @@ test("in Safari it is said that iOS wants the Home Screen first, and how to get 
   test.skip(!isMobile, "other browsers get news without that");
   await letIn(context, core, phone);
   await page.goto(`${core.phoneUrl}/settings#notices`);
-  await expect(settings(page)).toContainText("только когда Fugue стоит на экране «Домой»");
+  await expect(settings(page)).toContainText("только когда Горыныч стоит на экране «Домой»");
   await settings(page).getByRole("button", { name: "Как поставить на экран «Домой»" }).click();
-  const dialog = page.getByRole("dialog", { name: /Поставь Fugue/ });
+  const dialog = page.getByRole("dialog", { name: /Поставь Горыныча/ });
   await expect(dialog.getByRole("listitem")).toHaveCount(3);
   await expect(dialog).toContainText("Выбери «На экран „Домой“»");
   // In the list it is not said: there one looks for a chat.
@@ -148,7 +148,7 @@ test("a touched notice leads to its chat, and what was typed in another one stay
   // What public/sw.js writes down before it brings the page to the front.
   const wish = (path: string, ago = 0) =>
     page.evaluate(
-      async ({ path, at }) => (await caches.open("fugue-wish")).put("/wish", new Response(JSON.stringify({ path, at }))),
+      async ({ path, at }) => (await caches.open("gorynych-wish")).put("/wish", new Response(JSON.stringify({ path, at }))),
       { path, at: Date.now() - ago },
     );
   await wish("/chat/order");

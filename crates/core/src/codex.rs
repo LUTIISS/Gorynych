@@ -48,7 +48,7 @@ const TOOL_OF_A_SERVER: &str = "mcpServer/elicitation/request";
 
 pub fn hello() -> Value {
     json!({
-        "clientInfo": { "name": "fugue", "title": "Fugue", "version": env!("CARGO_PKG_VERSION") },
+        "clientInfo": { "name": "gorynych", "title": "Gorynych", "version": env!("CARGO_PKG_VERSION") },
         "capabilities": { "experimentalApi": true }
     })
 }

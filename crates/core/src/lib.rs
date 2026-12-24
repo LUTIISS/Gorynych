@@ -1,4 +1,4 @@
-//! The core of Fugue: subscriptions, chats, and the agents that answer in them.
+//! The core of Gorynych: subscriptions, chats, and the agents that answer in them.
 //!
 //! A chat has members. A member is one subscription with a conversation of its own, and it stays on that
 //! subscription for good. The programs of the subscriptions (Claude Code, Codex, Antigravity) do the work; the core

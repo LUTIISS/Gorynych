@@ -16,7 +16,7 @@ async function connect(page: Page, desk: Desk) {
   await page.getByRole("button", { name: "Подключить" }).click();
   await expect(page).toHaveURL(`${desk.url}/`);
   // Without this new chats decide by themselves from the beginning.
-  const settings = { data: { mode: "ask" }, headers: { "x-fugue": "1" } };
+  const settings = { data: { mode: "ask" }, headers: { "x-gorynych": "1" } };
   expect((await page.request.patch(`${desk.url}/api/settings`, settings)).ok()).toBe(true);
 }
 
@@ -135,7 +135,7 @@ test("the device that is disconnected sees nothing more", async ({ page, desk })
 
 test("a browser that was sent to the plain address finds its way to the right one", async ({ page, desk }) => {
   await connect(page, desk);
-  await page.goto(`${desk.url.replace("fugue.localhost", "localhost")}/accounts`);
+  await page.goto(`${desk.url.replace("gorynych.localhost", "localhost")}/accounts`);
   await expect(page).toHaveURL(`${desk.url}/accounts`);
   await expect(page.getByRole("heading", { level: 1, name: "Подписки" })).toBeVisible();
 });
@@ -224,7 +224,7 @@ test("words are found where they were said, and a chat comes back from the trash
 
   const id = chat.split("/").at(-1);
   const change = (body: object) =>
-    page.request.patch(`${desk.url}/api/chats/${id}`, { data: body, headers: { "x-fugue": "1" } });
+    page.request.patch(`${desk.url}/api/chats/${id}`, { data: body, headers: { "x-gorynych": "1" } });
   expect((await change({ deleted: true })).ok()).toBe(true);
   expect(await found("ёлку")).toBe(0);
   await page.goto(chat);

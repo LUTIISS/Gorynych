@@ -73,7 +73,7 @@ async function send(
     const response = await fetch(path, {
       method,
       headers:
-        method === "GET" ? undefined : { "Content-Type": sound ? "audio/wav" : "application/json", "X-Fugue": "1" },
+        method === "GET" ? undefined : { "Content-Type": sound ? "audio/wav" : "application/json", "X-Gorynych": "1" },
       body: sound ?? (body === undefined ? undefined : JSON.stringify(body)),
       cache: "no-store",
       keepalive: farewell,

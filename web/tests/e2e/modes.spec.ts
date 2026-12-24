@@ -172,7 +172,7 @@ test("a mode that has to wait for the next answer says so", async ({ page, core 
 });
 
 test("a new chat has the same button, for everybody who is checked", async ({ page, core, isMobile }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await button(page).click();
   await page.getByRole("menuitemradio", { name: "Только план" }).click();
   const settings = page.getByRole("combobox", { name: /^Режим: / });

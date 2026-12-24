@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use common::{Desk, member};
-use fugue_core::model::*;
-use fugue_core::provider::Provider;
+use gorynych_core::model::*;
+use gorynych_core::provider::Provider;
 use tokio::test;
 
 const ALL: [&str; 3] = ["claude/own", "codex/own", "antigravity/own"];
@@ -625,7 +625,7 @@ async fn a_chat_is_erased_only_out_of_the_trash_and_then_for_good() {
     let chats = desk.core.state().unwrap().chats;
     assert_eq!(chats.iter().map(|chat| chat.id.as_str()).collect::<Vec<_>>(), [keep.id.as_str()]);
     desk.core.close().await;
-    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     for table in ["event", "member", "words", "chat"] {
         let sql = format!("SELECT count(*) FROM {table} WHERE {} = ?", if table == "chat" { "id" } else { "chat" });
         let left: i64 = db.query_row(&sql, [&throw.id], |row| row.get(0)).unwrap();
@@ -640,7 +640,7 @@ async fn the_trash_empties_itself_after_a_month() {
     for chat in [&old, &fresh] {
         desk.core.change_chat(&chat.id, &put_away(true)).unwrap();
     }
-    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute("UPDATE chat SET deleted = '2026-01-01T00:00:00Z' WHERE id = ?", [&old.id]).unwrap();
     desk.core.keep_tidy();

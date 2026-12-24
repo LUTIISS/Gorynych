@@ -72,10 +72,10 @@ export function fromLibrary(core: MockCore) {
   const walk = head("walk", "Пройти по всем экранам и сделать снимки в обеих темах") + "# Обход\n\nОткрой каждый экран, посмотри на телефоне и на компьютере.\n";
   books.add(
     {
-      id: "fugue:walk",
+      id: "gorynych:walk",
       folder: "walk",
-      projectId: "fugue",
-      spots: [{ path: "/Users/me/Projects/fugue/.claude/skills/walk", programs: ["claude"], files: { "SKILL.md": walk } }],
+      projectId: "gorynych",
+      spots: [{ path: "/Users/me/Projects/gorynych/.claude/skills/walk", programs: ["claude"], files: { "SKILL.md": walk } }],
     },
     earlier(5 * DAY),
   );

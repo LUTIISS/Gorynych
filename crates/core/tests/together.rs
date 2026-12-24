@@ -3,8 +3,8 @@
 mod common;
 
 use common::{Desk, member};
-use fugue_core::model::*;
-use fugue_core::repeats;
+use gorynych_core::model::*;
+use gorynych_core::repeats;
 use jiff::ZonedDateTime;
 use tokio::test;
 
@@ -161,7 +161,7 @@ async fn a_skill_is_called_with_a_slash_by_every_program() {
     let known = desk.core.skills(&desk.project).await.unwrap();
     let names: Vec<&str> = known.iter().map(|skill| skill.name.as_str()).collect();
     assert_eq!(names, ["deploy", "ux", "compact", "code-review"], "the nearest first, and no commands for a terminal");
-    assert_eq!(known[3].only, [fugue_core::provider::Provider::Claude]);
+    assert_eq!(known[3].only, [gorynych_core::provider::Provider::Claude]);
 
     let chat = desk.chat(&["claude/own", "codex/own"]);
     let [claude, codex] = [0, 1].map(|place| chat.members[place].id.clone());

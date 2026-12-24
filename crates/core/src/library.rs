@@ -659,7 +659,7 @@ impl Archive {
         let db = Connection::open(data.join("library.db")).context("Не открылась история скиллов")?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         let known: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        ensure!(known <= VERSION, "Историю скиллов вёл более новый Fugue. Обнови приложение");
+        ensure!(known <= VERSION, "Историю скиллов вёл более новый Горыныч. Обнови приложение");
         if known < VERSION {
             let change = db.unchecked_transaction()?;
             if known < 1 {

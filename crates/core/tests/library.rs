@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use common::Desk;
-use fugue_core::library::{By, Changed, Kept, NewSkill, Opened, Save};
-use fugue_core::provider::Provider::{self, Antigravity, Claude, Codex};
+use gorynych_core::library::{By, Changed, Kept, NewSkill, Opened, Save};
+use gorynych_core::provider::Provider::{self, Antigravity, Claude, Codex};
 use tokio::test;
 
 impl Desk {
@@ -121,7 +121,8 @@ async fn every_version_is_kept_whoever_makes_it_and_comes_back_whole() {
     }
     // Nobody has the page open, and the core looks by itself.
     desk.core.watch_skills();
-    desk.until("news of the library", |push| matches!(push, fugue_core::model::Push::Library {}).then_some(())).await;
+    desk.until("news of the library", |push| matches!(push, gorynych_core::model::Push::Library {}).then_some(()))
+        .await;
     let now = desk.open(id);
     assert_eq!(history(&now), [(By::Outside, 2, 1), (By::You, 1, 1), (By::First, 7, 0)]);
 

@@ -1,0 +1,10 @@
+# When something is not safe
+
+The app runs commands on a Mac and can be reached from a phone, so a hole in it matters. Please do not open an issue about one:
+use [Report a vulnerability](https://github.com/LUTIISS/Gorynych/security/advisories/new), which only the maintainers can read.
+Say what one has to do and what happens then. The newest version is the one that gets corrected.
+
+What protects it is described in [docs/api.md](docs/api.md), "From outside": no port is open, a link connects one device once
+and for five minutes, from outside a face is needed as well, and pages keep no key. What agents write is foreign text and never
+becomes a command or a part of the page. Questions before dangerous commands (`crates/core/src/risk.rs`) are a help against
+mistakes and not a wall: an agent works with the rights of the person.

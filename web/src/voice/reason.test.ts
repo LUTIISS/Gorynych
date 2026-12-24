@@ -11,7 +11,7 @@ describe("why nobody can be heard", () => {
   it("tells where the microphone is allowed, on this very device", () => {
     const settings = "Системные настройки, Конфиденциальность и безопасность, Микрофон";
     expect(say("NotAllowedError", app)).toContain(settings);
-    expect(say("NotAllowedError", app)).toContain("Fugue");
+    expect(say("NotAllowedError", app)).toContain("Горыныч");
     expect(say("NotAllowedError", browser)).toContain(settings);
     expect(say("NotAllowedError", browser)).toContain("Браузер");
     expect(say("NotAllowedError", phone)).not.toContain("Системные настройки");

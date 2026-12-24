@@ -1,5 +1,5 @@
 [package]
-name = "fugue"
+name = "gorynych"
 description = "The service: the page, its requests and its guard"
 version.workspace = true
 edition.workspace = true
@@ -8,11 +8,11 @@ license.workspace = true
 publish.workspace = true
 
 [lib]
-name = "fugue_server"
+name = "gorynych_server"
 path = "src/lib.rs"
 
 [[bin]]
-name = "fugue"
+name = "gorynych"
 path = "src/main.rs"
 
 [dependencies]
@@ -31,13 +31,13 @@ rust-embed = "8"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
-fugue-core.workspace = true
+gorynych-core.workspace = true
 tokio.workspace = true
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 
 [dev-dependencies]
 http-body-util = "0.1"
 rusqlite = "0.44"
-fugue-stand-in = { path = "../../crates/stand-in" }
+gorynych-stand-in = { path = "../../crates/stand-in" }
 tempfile.workspace = true
 tower = { version = "0.5", features = ["util"] }

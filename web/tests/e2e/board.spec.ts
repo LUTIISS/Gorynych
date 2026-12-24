@@ -58,7 +58,7 @@ test("a card says who is there, what goes on, the branch and the number of the t
   await page.goto(`${core.url}/board`);
   const waits = (await cardsIn(page, "Нужен я")).first();
   await expect(waits).toContainText("Codex ждёт ответа");
-  await expect(waits).toContainText("fugue");
+  await expect(waits).toContainText("gorynych");
   await expect(waits).toContainText("#29");
   await expect(waits.locator("[data-status=waits]")).toBeVisible();
   const works = (await cardsIn(page, "В работе")).first();
@@ -160,7 +160,7 @@ test("tasks of GitHub that nobody has begun stand pale in the queue, and a press
   await page.getByRole("checkbox", { name: "Задачи GitHub" }).check();
   await (await cardsIn(page, "Очередь")).nth(2).getByRole("button", { name: /^Начать чат/ }).click();
   await expect(page.getByRole("textbox", { name: "С чего начать" })).toHaveValue(
-    "Возьми задачу #12: Собрать тексты для первой страницы\nhttps://github.com/example/fugue/issues/12",
+    "Возьми задачу #12: Собрать тексты для первой страницы\nhttps://github.com/example/gorynych/issues/12",
   );
 });
 
@@ -312,8 +312,8 @@ test.describe("on a wide screen", () => {
     const row = page.getByRole("region", { name: "video-editor" });
     await expect(titles(row.getByRole("listitem"))).toHaveText([/^Загрузка видео/, /^Уведомление после/]);
     await expect(row.getByRole("listitem").first()).not.toContainText("video-editor");
-    await page.getByRole("region", { name: "fugue" }).getByRole("link", { name: "fugue", exact: true }).click();
-    await expect(page).toHaveURL(`${core.url}/project/fugue`);
+    await page.getByRole("region", { name: "gorynych" }).getByRole("link", { name: "gorynych", exact: true }).click();
+    await expect(page).toHaveURL(`${core.url}/project/gorynych`);
   });
 
   test("back from a chat every column stands where it was", async ({ page, core }) => {
@@ -321,7 +321,7 @@ test.describe("on a wide screen", () => {
     for (let place = 0; place < 40; place += 1) {
       core.state.chats.push(chat(`many-${place}`, `Чат номер ${place}`, [claude!], { updatedAt: earlier((place + 20) * 60_000), outcome: "done" }));
     }
-    await page.goto(`${core.url}/board?project=fugue`);
+    await page.goto(`${core.url}/board?project=gorynych`);
     const cards = titles(await cardsIn(page, "Готово"));
     await cards.nth(30).scrollIntoViewIfNeeded();
     await expect(cards.nth(30)).toHaveText(/Чат номер/);
@@ -329,7 +329,7 @@ test.describe("on a wide screen", () => {
     await linkOf(page, (await cards.nth(30).innerText()).trim()).click();
     await expect(page).toHaveURL(/\/chat\/many-/);
     await page.goBack();
-    await expect(page).toHaveURL(/project=fugue/);
+    await expect(page).toHaveURL(/project=gorynych/);
     await expect.poll(async () => Math.abs((await boxOf(cards.nth(30))).y - before.y)).toBeLessThan(4);
   });
 });

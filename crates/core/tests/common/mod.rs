@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use fugue_core::model::*;
-use fugue_core::{Core, Paths};
+use gorynych_core::model::*;
+use gorynych_core::{Core, Paths};
 use tokio::sync::broadcast::Receiver;
 
 pub struct Desk {
@@ -28,7 +28,7 @@ impl Desk {
     }
 
     pub async fn with_patience(patience: Duration) -> Self {
-        fugue_stand_in::install();
+        gorynych_stand_in::install();
         let dir = tempfile::tempdir().unwrap();
         // Folders of people have names like this one.
         let folder = dir.path().canonicalize().unwrap().join("Мой проект");

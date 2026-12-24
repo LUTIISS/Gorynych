@@ -2,7 +2,7 @@
 // public address (Funnel). All of it lives inside this program: no network interface, no root, nothing to install on
 // the phone, and the VPN of this Mac stays as it is. TLS ends here, so the relay on the way sees only sealed bytes.
 //
-//	fugue-tunnel <folder with its keys> <socket of the service>
+//	gorynych-tunnel <folder with its keys> <socket of the service> <name for a new address>
 //
 // What happens is said in lines of JSON. The program ends when its input is closed: nobody needs it any more. The word
 // "forget" on its input takes the node out of the network first.
@@ -56,8 +56,8 @@ func say(what said) {
 }
 
 func main() {
-	if len(os.Args) != 3 {
-		log.Fatal("usage: fugue-tunnel <folder> <socket>")
+	if len(os.Args) != 4 {
+		log.Fatal("usage: gorynych-tunnel <folder> <socket> <name>")
 	}
 	// Tailscale would send its log home. Nothing here is their business.
 	envknob.SetNoLogsNoSupport()
@@ -70,7 +70,7 @@ func main() {
 	}
 
 	nothing := func(string, ...any) {}
-	node := &tsnet.Server{Dir: os.Args[1], Hostname: "fugue", Logf: nothing, UserLogf: nothing}
+	node := &tsnet.Server{Dir: os.Args[1], Hostname: os.Args[3], Logf: nothing, UserLogf: nothing}
 	client, err := node.LocalClient()
 	if err != nil {
 		say(said{Step: "broken", Problem: err.Error()})

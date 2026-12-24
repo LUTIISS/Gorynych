@@ -59,29 +59,45 @@ impl Paths {
         std::fs::create_dir_all(&self.data).with_context(|| format!("Не удалось создать {}", self.data.display()))?;
         let file = std::fs::File::create(self.data.join("in-use"))?;
         file.try_lock().map_err(|_| {
-            anyhow::anyhow!("Fugue уже работает. Если открыт прежний Штаб, выйди из него и попробуй ещё раз")
+            anyhow::anyhow!("Горыныч уже работает. Если открыт прежний Fugue, выйди из него и попробуй ещё раз")
         })?;
         Ok(Hold(file))
     }
 
     /// For the command line: a link is added beside a running core, without starting a second one.
     pub fn add_link(&self, code_hash: &str, expires: i64) -> Result<()> {
-        let store = self.data.join("shtab.db");
+        let store = store_in(&self.data);
         if !store.exists() {
-            bail!("Сначала запусти службу: fugue serve");
+            bail!("Сначала запусти службу: gorynych serve");
         }
         Store::open(&store)?.add_link(code_hash, expires, None)
     }
 
     pub fn usual() -> Result<Self> {
         let home = std::env::home_dir().context("no home folder")?;
-        let data = match std::env::var_os("FUGUE_DATA") {
-            Some(data) => data.into(),
-            // From before the app was called Fugue.
-            None => home.join("Library/Application Support/Shtab"),
-        };
+        let data = given_data(|name| std::env::var_os(name))
+            .unwrap_or_else(|| folder_in(&home.join("Library/Application Support")));
         Ok(Self { data, home })
     }
+}
+
+/// An app from before it was called Gorynych uses the second name when it lets this one show its page, before the two change
+/// places. Without it that try would be made with the chats of the person.
+fn given_data(variable: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    ["GORYNYCH_DATA", "FUGUE_DATA"].iter().find_map(|name| variable(name)).map(PathBuf::from)
+}
+
+/// The app had other names before, and whoever has it since then keeps the folder: the programs find the sign-ins of further
+/// subscriptions by the path in which they were made.
+fn folder_in(all: &Path) -> PathBuf {
+    let (ours, before) = (all.join("Gorynych"), all.join("Shtab"));
+    if !ours.exists() && before.exists() { before } else { ours }
+}
+
+/// The chats, also those from before.
+fn store_in(data: &Path) -> PathBuf {
+    let before = data.join("shtab.db");
+    if before.exists() { before } else { data.join("gorynych.db") }
 }
 
 pub struct Core {
@@ -172,7 +188,7 @@ impl Core {
         // One folder can be reached by several paths, and the checks below compare paths.
         let data = paths.data.canonicalize()?;
         accounts::private(&data)?;
-        let store = Store::open(&data.join("shtab.db"))?;
+        let store = Store::open(&store_in(&data))?;
         let accounts = Accounts::new(data.join("accounts"), paths.home.clone());
         let known = accounts.list().into_iter().map(|account| (account.clone(), unknown(&account))).collect();
         let inner = Inner {
@@ -343,7 +359,8 @@ impl Core {
                 let gone = Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false };
                 inner.store.add_event(&member.chat, Some(&member.id), &gone)?;
             }
-            let problem = Some("Fugue перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится".into());
+            let problem =
+                Some("Горыныч перезапустился, и ответ оборвался. Напиши ещё раз, разговор продолжится".into());
             inner.store.add_event(
                 &member.chat,
                 Some(&member.id),
@@ -1454,5 +1471,33 @@ mod tests {
             assert_eq!(title_of(text), title);
         }
         assert_eq!(title_of(&"я".repeat(100)).chars().count(), 61, "one endless word is cut all the same");
+    }
+}
+
+#[cfg(test)]
+mod names {
+    use super::*;
+
+    #[test]
+    fn an_app_with_the_first_name_tries_this_one_with_a_folder_of_its_own() {
+        let given = |all: &[(&str, &str)]| {
+            given_data(|name| all.iter().find(|(known, _)| *known == name).map(|(_, folder)| folder.into()))
+        };
+        assert_eq!(given(&[("FUGUE_DATA", "/try")]), Some("/try".into()));
+        assert_eq!(given(&[("FUGUE_DATA", "/try"), ("GORYNYCH_DATA", "/own")]), Some("/own".into()));
+        assert_eq!(given(&[("SHTAB_DATA", "/try")]), None);
+    }
+
+    #[test]
+    fn whoever_has_the_app_since_its_first_name_keeps_everything_where_it_is() {
+        let all = tempfile::tempdir().unwrap();
+        assert_eq!(folder_in(all.path()), all.path().join("Gorynych"));
+        let before = all.path().join("Shtab");
+        std::fs::create_dir(&before).unwrap();
+        assert_eq!((folder_in(all.path()), store_in(&before)), (before.clone(), before.join("gorynych.db")));
+        std::fs::write(before.join("shtab.db"), "").unwrap();
+        assert_eq!(store_in(&before), before.join("shtab.db"));
+        std::fs::create_dir(all.path().join("Gorynych")).unwrap();
+        assert_eq!(folder_in(all.path()), all.path().join("Gorynych"));
     }
 }

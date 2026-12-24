@@ -1,8 +1,8 @@
 mod common;
 
 use common::Desk;
-use fugue_core::model::*;
-use fugue_core::provider::Provider;
+use gorynych_core::model::*;
+use gorynych_core::provider::Provider;
 use tokio::test;
 
 async fn checked(desk: &mut Desk, id: &str) -> Account {

@@ -1,4 +1,4 @@
-# Working on Fugue
+# Working on Gorynych
 
 Read `README.md` first: it has the parts, the commands and the decisions.
 
@@ -8,7 +8,7 @@ Read `README.md` first: it has the parts, the commands and the decisions.
   into a test. Never guess a shape.
 - **Everything that is stored is pushed under the same lock** (`core.rs`), or a page can miss it.
 - **Tests never spend anybody's limits.** `crates/stand-in` plays all three programs and does what the last line of a
-  message says. A try with the real ones uses the cheapest models, a temporary folder and `FUGUE_DATA`.
+  message says. A try with the real ones uses the cheapest models, a temporary folder and `GORYNYCH_DATA`.
 - **A login never leaves its program**: do not read, copy or log it. Close `claude` by ending its input and give it
   time, a kill can lose the login it is just renewing.
 - **What agents write is foreign text.** It is never HTML, never a command, and never passes for the person's words.
@@ -24,4 +24,4 @@ Read `README.md` first: it has the parts, the commands and the decisions.
 - **A command that is asked about for nothing, or goes through without a question,** is added to
   `crates/core/tests/commands` first and corrected then (`risk.rs` decides, `shell.rs` only reads).
 - **A change comes with its test.** Break the code once to see the test fail: one that cannot fail protects nothing.
-- Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`; the folder grows, delete it after big work.
+- Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`; the folder grows, delete it after big work.

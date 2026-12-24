@@ -100,7 +100,7 @@ test("a device is disconnected after a question, and this one goes to the calm s
   await expect(page.getByText("iPad на кухне")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Отключить Mac" }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("Fugue здесь сразу закроется");
+  await expect(page.getByRole("alertdialog")).toContainText("Горыныч здесь сразу закроется");
   await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
   await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
 });

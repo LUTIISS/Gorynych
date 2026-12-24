@@ -12,14 +12,14 @@ const words = (page: Page) => page.getByRole("textbox", { name: "С чего н�
 test("the page of a project is reached from the list of projects, from its menu and from a chat", async ({ page, core, isMobile }) => {
   fromAbove(core);
   await page.goto(`${core.url}/projects`);
-  await page.getByRole("list", { name: "Проекты" }).getByRole("link", { name: "fugue", exact: true }).click();
-  await expect(page).toHaveURL(`${core.url}/project/fugue`);
-  await expect(page.getByRole("heading", { level: 1, name: "fugue" })).toBeVisible();
-  await expect(page.getByText("~/Projects/fugue", { exact: true })).toBeVisible();
+  await page.getByRole("list", { name: "Проекты" }).getByRole("link", { name: "gorynych", exact: true }).click();
+  await expect(page).toHaveURL(`${core.url}/project/gorynych`);
+  await expect(page.getByRole("heading", { level: 1, name: "gorynych" })).toBeVisible();
+  await expect(page.getByText("~/Projects/gorynych", { exact: true })).toBeVisible();
 
   await page.goto(`${core.url}/chat/safari`);
-  await page.getByRole("banner").or(page.locator("header")).first().getByRole("link", { name: "fugue" }).click();
-  await expect(page).toHaveURL(`${core.url}/project/fugue`);
+  await page.getByRole("banner").or(page.locator("header")).first().getByRole("link", { name: "gorynych" }).click();
+  await expect(page).toHaveURL(`${core.url}/project/gorynych`);
 
   await page.goto(isMobile ? `${core.url}/chats` : `${core.url}/chat/safari`);
   await page.getByRole("button", { name: "Действия с проектом studio-site" }).first().click({ force: true });
@@ -31,7 +31,7 @@ test("a project from above has the overview and, beside it, tasks, working copie
   fromAbove(core);
   // Hidden beside the chats, and here all the same.
   core.state.settings = { overview: { hidden: ["plan"] } };
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   await expect(page.getByRole("heading", { level: 2 }).filter({ visible: true })).toContainText([
     "Сводка",
     "Задачи",
@@ -44,13 +44,13 @@ test("a project from above has the overview and, beside it, tasks, working copie
   // With no chat at hand a line begins a new one.
   await part(page, "Что дальше").getByRole("listitem").nth(2).click({ button: "right" });
   await page.getByRole("menuitem", { name: "В новый чат" }).click();
-  await expect(page).toHaveURL(`${core.url}/new?project=fugue`);
+  await expect(page).toHaveURL(`${core.url}/new?project=gorynych`);
   await expect(words(page)).toHaveValue("Сверить палитры с новым значком");
 });
 
 test("a task shows its labels, review, checks, branch, and what lies on the Mac about it", async ({ page, core }) => {
   fromAbove(core);
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   const pulls = part(page, "Задачи").getByRole("list", { name: "Пул-реквесты" }).locator("> li");
   // What is broken comes first, then what can be merged.
   await expect(pulls).toHaveCount(3);
@@ -61,7 +61,7 @@ test("a task shows its labels, review, checks, branch, and what lies on the Mac 
   await expect(pulls.nth(1)).toContainText("закрывает #18");
   await expect(pulls.nth(1).getByRole("link", { name: "Подложку держит сама вкладка" })).toHaveAttribute(
     "href",
-    "https://github.com/example/fugue/pull/31",
+    "https://github.com/example/gorynych/pull/31",
   );
   const issues = part(page, "Задачи").getByRole("list", { name: "Открытые задачи" }).locator("> li");
   await expect(issues.nth(0)).toContainText("ошибка");
@@ -73,21 +73,21 @@ test("a task shows its labels, review, checks, branch, and what lies on the Mac 
 
 test("a task begins a chat with its words, its address and its working copy", async ({ page, core, isMobile }) => {
   fromAbove(core);
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   const issue = part(page, "Задачи").getByRole("listitem").filter({ hasText: "Страница дёргается при повороте iPad" }).first();
   if (isMobile) {
     await issue.getByRole("button", { name: "Действия с задачей 24" }).click();
     await page.getByRole("menuitem", { name: "Начать чат" }).click();
   } else await issue.getByRole("button", { name: /^Начать чат/ }).click();
   await expect(words(page)).toHaveValue(
-    "Возьми задачу #24: Страница дёргается при повороте iPad\nhttps://github.com/example/fugue/issues/24",
+    "Возьми задачу #24: Страница дёргается при повороте iPad\nhttps://github.com/example/gorynych/issues/24",
   );
   await expect(page.getByRole("combobox", { name: "Рабочая копия" })).toContainText("ipad-turn");
   await page.getByRole("button", { name: "Начать чат" }).click();
   await expect(page).toHaveURL(/\/chat\//);
   expect(core.sent("POST /api/chats")[0]!.body).toMatchObject({
-    projectId: "fugue",
-    folder: "/Users/me/Projects/fugue-trees/ipad-turn",
+    projectId: "gorynych",
+    folder: "/Users/me/Projects/gorynych-trees/ipad-turn",
   });
   // The chat says where it works.
   await expect(page.getByText("копия ipad-turn")).toBeVisible();
@@ -95,24 +95,24 @@ test("a task begins a chat with its words, its address and its working copy", as
 
 test("trouble with GitHub is told in its own words, and it can be asked again", async ({ page, core }) => {
   fromAbove(core);
-  core.above.tasks.fugue = {
+  core.above.tasks.gorynych = {
     at: new Date().toISOString(),
     problem: "На этом Mac нет программы gh. Её ставят командой brew install gh",
     tasks: [],
   };
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   await expect(part(page, "Задачи")).toContainText("Её ставят командой brew install gh");
-  core.above.tasks.fugue = { at: new Date().toISOString(), tasks: someTasks() };
+  core.above.tasks.gorynych = { at: new Date().toISOString(), tasks: someTasks() };
   await part(page, "Задачи").getByRole("button", { name: "Спросить GitHub ещё раз" }).click();
   await expect(part(page, "Задачи").getByRole("list", { name: "Пул-реквесты" })).toBeVisible();
-  expect(core.sent("GET /api/projects/fugue/tasks?anew=true")).toHaveLength(1);
+  expect(core.sent("GET /api/projects/gorynych/tasks?anew=true")).toHaveLength(1);
 });
 
 test("a working copy says how far it is and who works there", async ({ page, core }) => {
   fromAbove(core);
   const chat = core.chat("safari");
-  chat.folder = "/Users/me/Projects/fugue-trees/limits-tabs";
-  await page.goto(`${core.url}/project/fugue`);
+  chat.folder = "/Users/me/Projects/gorynych-trees/limits-tabs";
+  await page.goto(`${core.url}/project/gorynych`);
   const list = copies(page).locator("> li");
   await expect(list).toHaveCount(4);
   await expect(list.nth(0)).toContainText("основная");
@@ -125,18 +125,18 @@ test("a working copy says how far it is and who works there", async ({ page, cor
   // When somebody ends, files may have changed, and the copies are looked at again at once.
   core.setMember(core.actor("safari").id, { state: "working" });
   await expect(list.nth(1).getByRole("link")).toContainText("Claude работает");
-  core.above.trees.fugue![1]!.changed = 5;
+  core.above.trees.gorynych![1]!.changed = 5;
   core.actor("safari").finish();
   await expect(list.nth(1)).toContainText("5 файлов изменено");
 });
 
 test("a new copy is made on a branch, and a chat can begin there", async ({ page, core }) => {
   fromAbove(core);
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   await part(page, "Рабочие копии").getByRole("button", { name: "Новая копия" }).click();
   const field = page.getByRole("textbox", { name: "Название ветки" });
   await expect(field).toBeFocused();
-  await expect(part(page, "Рабочие копии")).toContainText("Ляжет рядом с проектом, в ~/Projects/fugue-trees.");
+  await expect(part(page, "Рабочие копии")).toContainText("Ляжет рядом с проектом, в ~/Projects/gorynych-trees.");
   await field.fill("две ветки");
   await field.press("Enter");
   await expect(part(page, "Рабочие копии")).toContainText("Так ветку назвать нельзя");
@@ -151,7 +151,7 @@ test("a new copy is made on a branch, and a chat can begin there", async ({ page
 
 test("a copy with unsaved work is not thrown away, and a clean one asks first", async ({ page, core }) => {
   fromAbove(core);
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   const list = copies(page).locator("> li");
   const remove = async (name: string) => {
     await list.filter({ hasText: name }).first().getByRole("button", { name: `Действия с копией ${name}` }).click();
@@ -175,7 +175,7 @@ test("a copy with unsaved work is not thrown away, and a clean one asks first", 
 
 test("a new chat chooses among the copies of its project, and only when there are several", async ({ page, core }) => {
   fromAbove(core);
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   const choice = page.getByRole("combobox", { name: "Рабочая копия" });
   await expect(choice).toHaveText("main");
   await choice.click();
@@ -189,7 +189,7 @@ test("a new chat chooses among the copies of its project, and only when there ar
   await page.getByRole("option", { name: /^studio-site/ }).click();
   await expect(choice).toHaveCount(0);
   await page.getByRole("combobox", { name: "Проект" }).click();
-  await page.getByRole("option", { name: /^fugue/ }).click();
+  await page.getByRole("option", { name: /^gorynych/ }).click();
   await expect(choice).toHaveText("main");
   await page.getByRole("button", { name: "Начать чат" }).click();
   await expect(page).toHaveURL(/\/chat\//);
@@ -198,7 +198,7 @@ test("a new chat chooses among the copies of its project, and only when there ar
 
 test("notes are searched, with the found words marked", async ({ page, core }) => {
   fromAbove(core);
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   const notes = part(page, "Созвоны и заметки");
   const list = notes.getByRole("list", { name: "Созвоны и заметки" }).getByRole("listitem");
   await expect(list).toHaveCount(4);
@@ -221,20 +221,20 @@ test("notes are searched, with the found words marked", async ({ page, core }) =
 test("in the app a note opens in its program, and the folder of the project in the Finder", async ({ page, core }) => {
   fromAbove(core);
   core.app = { atLogin: false };
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   await part(page, "Созвоны и заметки").getByRole("button", { name: "Доска", exact: true }).click();
-  await expect.poll(() => core.sent("POST /api/projects/fugue/notes/open").map(({ body }) => body)).toEqual([
+  await expect.poll(() => core.sent("POST /api/projects/gorynych/notes/open").map(({ body }) => body)).toEqual([
     { path: "/Users/me/Notes/Идеи/Доска.md" },
   ]);
   await copies(page).locator("> li").nth(1).getByRole("button", { name: "Действия с копией limits-tabs" }).click();
   await page.getByRole("menuitem", { name: "Показать в Finder" }).click();
-  const copy = encodeURIComponent("/Users/me/Projects/fugue-trees/limits-tabs");
-  await expect.poll(() => core.sent(`POST /api/projects/fugue/reveal?path=${copy}`).length).toBe(1);
+  const copy = encodeURIComponent("/Users/me/Projects/gorynych-trees/limits-tabs");
+  await expect.poll(() => core.sent(`POST /api/projects/gorynych/reveal?path=${copy}`).length).toBe(1);
 });
 
 test("folders with notes are connected and disconnected", async ({ page, core }) => {
   fromAbove(core);
-  await page.goto(`${core.url}/project/fugue`);
+  await page.goto(`${core.url}/project/gorynych`);
   const folders = part(page, "Созвоны и заметки").getByRole("list", { name: "Папки с заметками" }).getByRole("listitem");
   await expect(folders).toHaveText(["~/Notes"]);
   await part(page, "Созвоны и заметки").getByRole("button", { name: "Подключить папку" }).click();
@@ -245,7 +245,7 @@ test("folders with notes are connected and disconnected", async ({ page, core })
   await expect(folders).toHaveText(["~/Notes", "~/Projects/archive"]);
   await folders.first().getByRole("button", { name: "Отключить ~/Notes" }).click();
   await expect(folders).toHaveText(["~/Projects/archive"]);
-  expect(core.sent("PUT /api/projects/fugue/sources").map(({ body }) => body.paths)).toEqual([
+  expect(core.sent("PUT /api/projects/gorynych/sources").map(({ body }) => body.paths)).toEqual([
     ["/Users/me/Notes", "/Users/me/Projects/archive"],
     ["/Users/me/Projects/archive"],
   ]);
@@ -268,7 +268,7 @@ test("beside a chat a task goes into the message, and its other chats are one pr
   await expect(tasks).toHaveCount(5);
   await tasks.nth(2).hover();
   await tasks.nth(2).getByRole("button", { name: "В чат: Страница дёргается при повороте iPad" }).click();
-  await expect(messageBox(page)).toHaveValue(/^Возьми задачу #24: .*\nhttps:\/\/github\.com\/example\/fugue\/issues\/24$/);
+  await expect(messageBox(page)).toHaveValue(/^Возьми задачу #24: .*\nhttps:\/\/github\.com\/example\/gorynych\/issues\/24$/);
   await tasks.nth(1).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Открыть чат «Подложка вкладки растягивается в Safari»" }).click();
   await expect(page).toHaveURL(`${core.url}/chat/safari`);

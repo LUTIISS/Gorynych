@@ -1,27 +1,51 @@
-# Fugue
+# Gorynych
 
-One window to talk to the agents of all your subscriptions at once: Claude Code, Codex and Antigravity, on your own Mac.
-Voices that enter one after another and go on together.
+**Three heads are better than one.** Claude Code, Codex and Antigravity answer side by side in one chat on your Mac, on the
+subscriptions you already pay for.
 
-A chat belongs to a project folder and has members. A member is one subscription with a conversation of its own, and
-it stays on that subscription for good. All members answer at the same time and work in the same folder, and each is
-told what the others said.
+![Three agents answer one question in one window](site/scenes/kept/stills/answers-wide.webp)
+
+Zmey Gorynych is the three-headed dragon of Russian tales. Its heads talk at the same time and share one body, which is all
+this app is about.
+
+- **All at once.** Ask once, get an answer from each. They work in the same project folder and are told what the others said.
+- **One works, another checks.** The checker reads the change and sends it back until it is right, for as many rounds as you
+  allow.
+- **It decides by itself, and asks when it matters.** Everyday commands and edits go on. A question comes before what cannot be
+  undone or leaves your Mac: a push, a publish, a deletion outside of the project, anything that reads a key.
+- **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
+  everything that was said.
+- **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.
+- **What is done, what is next.** An overview of each project, a board of all chats, issues and pull requests, working copies.
+- **A library of skills.** Every skill of all three programs in one place, with every version it has had.
+- **The limits of all subscriptions** in sight, and how they were used over time.
+- **Speaking instead of typing.** Whisper writes it down on your Mac.
+
+The interface is Russian for now. English comes next.
 
 ## Install
 
-Take `Fugue-macOS.zip` from [Releases](https://github.com/LUTIISS/Fugue/releases) (Apple silicon, macOS 14 or newer),
-unpack it, move `Fugue` to Applications, and run once in Terminal, because Apple does not know the signature:
+Take `Gorynych-macOS.zip` from [Releases](https://github.com/LUTIISS/Gorynych/releases) (Apple silicon, macOS 14 or newer),
+unpack it and move `Gorynych` to Applications. Apple does not know the signature, so run this once in Terminal:
 
 ```sh
-xattr -cr /Applications/Fugue.app
+xattr -cr /Applications/Gorynych.app
 ```
 
-The app uses the programs that are installed, `claude`, `codex` and `agy`, and the subscriptions they are signed in to.
-Any of them may be missing. Closing the window leaves the agents at work: the icon in the menu bar brings it back.
+The app uses the programs that are installed, `claude`, `codex` and `agy`, and the subscriptions they are signed in to. One of
+them is enough. Closing the window leaves the agents at work: the icon in the menu bar brings it back. New versions come by
+themselves and wait for a press.
 
-The data is in `~/Library/Application Support/Shtab`: the chats, and a folder with the login of every subscription that
-was added in the app. The folder has the name from before the app was called Fugue, and so do the id of the app and its
-certificate: with other ones macOS and the app would begin anew.
+## What leaves your Mac
+
+Nothing by way of us: there is no server of ours and no telemetry. The three programs talk to their makers as they do in a
+terminal. The app itself goes into the net for three things: a newer version of itself, once in six hours; the model for speech,
+if you want to speak; and the address for your phone through Tailscale Funnel, if you turn that on. What goes through that
+address is sealed on the phone and opened on the Mac.
+
+It never reads, copies or keeps a login. Signing in is done by the programs, and limits are asked from them.
+
+The chats are in `~/Library/Application Support/Gorynych`, together with a folder for every further subscription that you add.
 
 ## Conversations from a terminal
 
@@ -52,12 +76,12 @@ as plain folders. No link that leads out of a skill is followed, and what the li
 In the app, «Устройства», «Доступ снаружи», «Включить». It takes three steps, once: signing in to Tailscale with a free
 account, a yes to a public address for this Mac, and up to ten minutes until the address is known. Then «Подключить iPhone»
 shows a code for the camera. The phone needs no app and no VPN: it opens the page in Safari, makes a key behind its Face ID
-and puts Fugue on the Home Screen, from where it opens over the whole screen and gets news.
+and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news.
 
 An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. While the Mac sleeps the page
 says so and goes on by itself. Closing the access leaves the address to this Mac, giving it up makes the next one another.
 
-## Parts
+## Parts of the code
 
 | Where | What |
 | --- | --- |
@@ -74,20 +98,19 @@ says so and goes on by itself. Closing the access leaves the address to this Mac
 ## Build
 
 ```sh
-packaging/macos/bundle.sh   # dist/Fugue.app and dist/Fugue-macOS.zip
-scripts/build.sh            # dist/fugue, the service without a window, for work on the page
-dist/fugue serve            # http://fugue.localhost:8800, reachable from this Mac only
-dist/fugue link             # a link that connects one browser, once, for 5 minutes
+packaging/macos/bundle.sh   # dist/Gorynych.app and dist/Gorynych-macOS.zip
+scripts/build.sh            # dist/gorynych, the service without a window, for work on the page
+dist/gorynych serve            # http://gorynych.localhost:8800, reachable from this Mac only
+dist/gorynych link             # a link that connects one browser, once, for 5 minutes
 ```
 
-A release is a tag `vX.Y.Z` of the version in `Cargo.toml` with `Fugue-macOS.zip` attached. The zip is made on a Mac that
+A release is a tag `vX.Y.Z` of the version in `Cargo.toml` with `Gorynych-macOS.zip` attached. The zip is made on a Mac that
 has the certificate (`packaging/macos/certificate.sh`), so that macOS keeps the permissions from version to version.
 
-After `packaging/macos/hand-over.sh` every Fugue on that Mac, whoever uses it, finds the new version by itself: it copies
-the build from `/Users/Shared/Fugue`, compares the signature with its own, lets the new app show its page once unseen, and
+After `packaging/macos/hand-over.sh` every Gorynych on that Mac, whoever uses it, finds the new version by itself: it copies
+the build from `/Users/Shared/Gorynych`, compares the signature with its own, lets the new app show its page once unseen, and
 offers it. The two change places when the person says so or closes the app (`apps/mac/src/update.rs`). Another Mac can take
-new versions from the releases on GitHub in the same way. That sleeps for as long as the repository is private, because an app
-that can read it would need somebody's key: `RELEASES` in the same file names the place once it is open.
+new versions from the releases on GitHub in the same way (`RELEASES` in the same file), once in six hours.
 
 ## Test
 
@@ -102,7 +125,7 @@ cd helpers/tunnel && go test ./...   # the way from outside
 run on the Mac before every version. GitHub runs it by hand (Actions, Tests, Run workflow), because its minutes are counted.
 `bundle.sh` opens the page of the built app in a window that nobody sees, and stops when it does not work.
 
-Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
+Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 
 ## Decisions
 
@@ -128,7 +151,7 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
   keeps a public address in the network of Tailscale (Funnel) and hands over what comes to it. No port is opened, nothing
   is installed on the phone, the VPN of the Mac stays as it is, and TLS ends on the Mac, so nobody on the way can read
   anything. The helper opens its connections to the relays itself, IPv4 first: some VPNs hand out an IPv6 that leads nowhere,
-  and the library would take it (`helpers/tunnel/relays.go`). Browsers here use `fugue.localhost` and not `localhost`, whose cookies go to every other local server as well.
+  and the library would take it (`helpers/tunnel/relays.go`). Browsers here use `gorynych.localhost` and not `localhost`, whose cookies go to every other local server as well.
 - **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
 - **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
   From outside the person shows a face as well (`apps/server/src/face.rs`).
@@ -137,3 +160,6 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 
 - What was said with Codex or Antigravity in a terminal after a chat was opened here is known to the agent, but not shown.
 - The sign-in to Tailscale ends after half a year. Only «Устройства» says so then.
+
+Anthropic, OpenAI and Google have nothing to do with this project. What comes from others is named in
+[THIRD-PARTY.md](THIRD-PARTY.md). The code is under the [MIT license](LICENSE).

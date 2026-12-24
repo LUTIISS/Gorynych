@@ -2,9 +2,9 @@
 // The browser runs this file as it lies here, nothing builds it. The other half is in src/news.
 
 /** The page and the files it is built of. Never an answer of the Mac: those are nobody else's business. */
-const PAGE = "fugue-page";
+const PAGE = "gorynych-page";
 /** Where a touched notice leads, until the page has read it. */
-const WISH = "fugue-wish";
+const WISH = "gorynych-wish";
 /** After so many milliseconds without an answer the kept page is better than nothing. */
 const PATIENCE = 4000;
 
@@ -89,7 +89,7 @@ function read(data) {
 }
 
 /** Whatever has come, something is shown: iOS takes the permission away from a page that is woken up and says nothing. */
-function show({ title = "Fugue", body = "Есть новое", tag, data }) {
+function show({ title = "Горыныч", body = "Есть новое", tag, data }) {
   return self.registration.showNotification(title, {
     body,
     tag,

@@ -910,87 +910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fugue"
-version = "0.6.0"
-dependencies = [
- "aes-gcm",
- "anyhow",
- "axum",
- "base64 0.22.1",
- "ciborium",
- "fugue-core",
- "fugue-stand-in",
- "futures-util",
- "getrandom 0.4.4",
- "hmac",
- "http-body-util",
- "jiff",
- "libc",
- "p256",
- "rusqlite",
- "rust-embed",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "tokio",
- "tower",
- "ureq",
-]
-
-[[package]]
-name = "fugue-core"
-version = "0.6.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "fugue-stand-in",
- "jiff",
- "libc",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "similar",
- "tempfile",
- "tokio",
- "unicode-normalization",
- "uuid",
-]
-
-[[package]]
-name = "fugue-mac"
-version = "0.6.0"
-dependencies = [
- "anyhow",
- "block2",
- "fugue",
- "fugue-core",
- "libc",
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "objc2-service-management",
- "objc2-user-notifications",
- "png",
- "serde",
- "serde_json",
- "tao",
- "tempfile",
- "tokio",
- "tray-icon",
- "wry",
-]
-
-[[package]]
-name = "fugue-stand-in"
-version = "0.6.0"
-dependencies = [
- "base64 0.22.1",
- "serde_json",
-]
-
-[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1276,6 +1195,87 @@ dependencies = [
  "glib-sys",
  "libc",
  "system-deps 9.0.1",
+]
+
+[[package]]
+name = "gorynych"
+version = "0.7.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "ciborium",
+ "futures-util",
+ "getrandom 0.4.4",
+ "gorynych-core",
+ "gorynych-stand-in",
+ "hmac",
+ "http-body-util",
+ "jiff",
+ "libc",
+ "p256",
+ "rusqlite",
+ "rust-embed",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tower",
+ "ureq",
+]
+
+[[package]]
+name = "gorynych-core"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "gorynych-stand-in",
+ "jiff",
+ "libc",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "similar",
+ "tempfile",
+ "tokio",
+ "unicode-normalization",
+ "uuid",
+]
+
+[[package]]
+name = "gorynych-mac"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "block2",
+ "gorynych",
+ "gorynych-core",
+ "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-service-management",
+ "objc2-user-notifications",
+ "png",
+ "serde",
+ "serde_json",
+ "tao",
+ "tempfile",
+ "tokio",
+ "tray-icon",
+ "wry",
+]
+
+[[package]]
+name = "gorynych-stand-in"
+version = "0.7.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde_json",
 ]
 
 [[package]]

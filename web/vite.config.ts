@@ -11,7 +11,7 @@ export default defineConfig({
   server: {
     port: 5290,
     strictPort: true,
-    proxy: { "/api": process.env.FUGUE_CORE ?? "http://127.0.0.1:8800" },
+    proxy: { "/api": process.env.GORYNYCH_CORE ?? "http://127.0.0.1:8800" },
   },
   build: {
     outDir: "dist",

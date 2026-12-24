@@ -21,7 +21,7 @@ const talk = (id: string, title: string, folder: string, ago: number, more: Part
 
 /** Two terminals at work, two that wait, and what was left there over the last days by all three programs. */
 export const someTalks = (): Talk[] => [
-  talk("reviews", "Разобрать отзывы за неделю", `${home}/fugue`, MINUTE / 2, {
+  talk("reviews", "Разобрать отзывы за неделю", `${home}/gorynych`, MINUTE / 2, {
     live: "working",
     said: [
       "Разобрать отзывы за неделю",
@@ -30,7 +30,7 @@ export const someTalks = (): Talk[] => [
       "Получилось шесть тем, самая большая про поиск.",
     ],
   }),
-  talk("build", "Почему сборка идёт четыре минуты", `${home}/fugue`, 14 * MINUTE, { live: "idle" }),
+  talk("build", "Почему сборка идёт четыре минуты", `${home}/gorynych`, 14 * MINUTE, { live: "idle" }),
   talk("captions", "Субтитры съезжают на экспорте", `${home}/video-editor-trees/captions`, MINUTE, { live: "working" }),
   talk("logs", "Посмотреть логи сервера за ночь", "/Users/me/logs", 50 * MINUTE, {
     live: "idle",
@@ -44,7 +44,7 @@ export const someTalks = (): Talk[] => [
     provider: "antigravity",
     accountId: "antigravity/own",
   }),
-  talk("tokens", "Переименовать токены темы", `${home}/fugue/web`, DAY + 3 * HOUR),
+  talk("tokens", "Переименовать токены темы", `${home}/gorynych/web`, DAY + 3 * HOUR),
   talk("names", "Придумать названия для десяти рецептов и проверить, что ни одно из них не занято", `${home}/recipes`, 4 * DAY),
   talk("letters", "Письмо о переносе сроков", "/Users/me", 4 * DAY + HOUR, { provider: "codex", accountId: "codex/own" }),
   talk("archive", "Разложить старые снимки по годам", "/Volumes/HDD/archive", 400 * DAY, { isHomeless: true }),
@@ -56,7 +56,7 @@ export function fromTerminal(core: MockCore) {
 
 /** So many more, each a little older than the one before, spread over the projects and the programs. */
 export function manyTalks(count: number): Talk[] {
-  const folders = [`${home}/fugue`, `${home}/video-editor`, `${home}/studio-site`, "/Users/me/logs"];
+  const folders = [`${home}/gorynych`, `${home}/video-editor`, `${home}/studio-site`, "/Users/me/logs"];
   const programs = [
     { provider: "claude", accountId: "claude/own" },
     { provider: "codex", accountId: "codex/own" },

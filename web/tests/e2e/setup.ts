@@ -15,7 +15,7 @@ interface Fixtures {
 export const SLOWER = process.env.CI ? 5 : 1;
 
 /** Two copies of the page can be tested at the same time, each from a port of its own. */
-export const PORT = Number(process.env.FUGUE_TEST_PORT ?? 5290);
+export const PORT = Number(process.env.GORYNYCH_TEST_PORT ?? 5290);
 
 /** How many messages of the person are in the long chat. Each has one short answer. */
 export const ROUNDS = 150;

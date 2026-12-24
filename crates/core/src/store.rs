@@ -237,11 +237,11 @@ impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path).with_context(|| format!("Не удалось открыть {}", path.display()))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
-        // The `fugue link` command writes into the same file while the core runs.
+        // The `gorynych link` command writes into the same file while the core runs.
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > VERSION {
-            bail!("Эти данные записал более новый Fugue. Обнови приложение");
+            bail!("Эти данные записал более новый Горыныч. Обнови приложение");
         }
         let mut store = Self { db };
         if version < VERSION {
@@ -986,19 +986,19 @@ mod tests {
     #[test]
     fn data_of_a_newer_version_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("shtab.db");
+        let path = dir.path().join("gorynych.db");
         Store::open(&path).unwrap();
         assert!(Store::open(&path).is_ok(), "the same version opens again");
         Connection::open(&path).unwrap().pragma_update(None, "user_version", VERSION + 1).unwrap();
         let problem = Store::open(&path).err().unwrap().to_string();
-        assert!(problem.contains("более новый Fugue"), "{problem}");
+        assert!(problem.contains("более новый Горыныч"), "{problem}");
     }
 
     #[test]
     fn on_a_full_disk_an_event_is_stored_whole_or_not_at_all() {
         for room in 0..30 {
             let dir = tempfile::tempdir().unwrap();
-            let store = Store::open(&dir.path().join("shtab.db")).unwrap();
+            let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
             store.add_project("p", "сайт", "/tmp/x").unwrap();
             store.add_chat("c", "p", "Шапка", None).unwrap();
             // SQLite says that the disk is full when it needs one page more than this.
@@ -1038,7 +1038,7 @@ mod tests {
     #[test]
     fn chats_of_the_first_version_come_along() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("shtab.db");
+        let path = dir.path().join("gorynych.db");
         first_version(&path);
         for _ in 0..2 {
             let store = Store::open(&path).unwrap();
@@ -1063,7 +1063,7 @@ mod tests {
     #[test]
     fn a_conversation_of_the_second_version_is_told_what_it_has_missed_and_not_everything_again() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("shtab.db");
+        let path = dir.path().join("gorynych.db");
         first_version(&path);
         let db = Connection::open(&path).unwrap();
         db.execute_batch(include_str!("../fixtures/version-2.sql")).unwrap();
@@ -1087,7 +1087,7 @@ mod tests {
     #[test]
     fn data_that_could_not_be_renewed_stays_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("shtab.db");
+        let path = dir.path().join("gorynych.db");
         first_version(&path);
         // Something in the way of the second step.
         Connection::open(&path).unwrap().execute_batch("CREATE TABLE spent(x)").unwrap();
@@ -1101,7 +1101,7 @@ mod tests {
     #[test]
     fn how_the_limits_were_spent_is_kept_without_repeating_itself() {
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("shtab.db")).unwrap();
+        let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
         for used in [10.0, 10.2, 10.4, 12.0, 0.0] {
             store.note_spent("claude/own", "five_hour", used, None).unwrap();
         }

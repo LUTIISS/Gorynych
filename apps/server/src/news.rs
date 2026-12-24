@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use fugue_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus};
+use gorynych_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus};
 use serde_json::{Map, Value};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -208,8 +208,8 @@ fn short(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use fugue_core::model::{Mode, Question};
-    use fugue_core::provider::Provider;
+    use gorynych_core::model::{Mode, Question};
+    use gorynych_core::provider::Provider;
 
     use super::*;
 

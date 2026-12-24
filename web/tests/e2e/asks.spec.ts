@@ -188,7 +188,7 @@ test("an ask that is further up than the loaded part of the chat is found by its
 
 test("a chat that waits stands first in the list until it is answered", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/order`);
-  await expect(page).toHaveTitle("(1) Порядок лимитов в боковой панели, Fugue");
+  await expect(page).toHaveTitle("(1) Порядок лимитов в боковой панели, Горыныч");
   await page.getByRole("button", { name: "Разрешить" }).click();
-  await expect(page).toHaveTitle("Порядок лимитов в боковой панели, Fugue");
+  await expect(page).toHaveTitle("Порядок лимитов в боковой панели, Горыныч");
 });

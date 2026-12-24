@@ -98,9 +98,11 @@ const SECRETS: &[&str] = &[
     "/.netrc",
     "/.npmrc",
     "/.codex/auth",
-    // The sign-ins of the agents themselves, and of the further accounts that Fugue keeps.
+    // The sign-ins of the agents themselves, and of the further accounts that Gorynych keeps.
     "/.credentials.json",
     "/oauth_creds",
+    "/Gorynych/accounts",
+    // Its folder from before it had this name.
     "/Shtab/accounts",
     "/.docker/config",
 ];
@@ -907,7 +909,7 @@ fn named(word: &str) -> Option<(&str, &str)> {
 /// The name of an app, of the agents themselves, or of something that half of the Mac runs on.
 fn is_of_many(name: &str) -> bool {
     let is_app = name.starts_with(|letter: char| letter.is_uppercase());
-    let agents = ["claude", "codex", "agy", "antigravity", "fugue"];
+    let agents = ["claude", "codex", "agy", "antigravity", "gorynych"];
     let runtimes = ["bash", "bun", "deno", "java", "node", "python", "python3", "ruby", "sh", "ssh", "tmux", "zsh"];
     is_app || name.len() < 3 || agents.iter().any(|agent| name.contains(agent)) || runtimes.contains(&name)
 }

@@ -23,7 +23,7 @@ export function lookInto(folders: Folders, written: string | null): FolderList |
   const isThere = Object.values(folders).some((one) => one.folders.some((folder) => folder.path === path));
   return {
     problem: isThere
-      ? "macOS не пускает Fugue в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»"
+      ? "macOS не пускает Горыныча в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»"
       : "Такой папки нет",
   };
 }
@@ -64,10 +64,10 @@ const projects = `${HOME}/Projects`;
 export const deeper: Folders = Object.fromEntries(
   [
     folderWith(`${HOME}/Movies`, []),
-    folderWith(`${projects}/fugue`, ["apps", "crates", "docs", "packaging", "scripts", "web"]),
-    folderWith(`${projects}/fugue/web`, ["public", "src", "tests"]),
-    folderWith(`${projects}/fugue/web/src`, ["api", "components", "dialogs", "lib", "screens", "shell", "state", "thread"]),
-    folderWith(`${projects}/fugue/web/src/components`, ["ui"]),
+    folderWith(`${projects}/gorynych`, ["apps", "crates", "docs", "packaging", "scripts", "web"]),
+    folderWith(`${projects}/gorynych/web`, ["public", "src", "tests"]),
+    folderWith(`${projects}/gorynych/web/src`, ["api", "components", "dialogs", "lib", "screens", "shell", "state", "thread"]),
+    folderWith(`${projects}/gorynych/web/src/components`, ["ui"]),
     folderWith(`${projects}/recipes`, ["pages", "photos"]),
     folderWith(`${projects}/studio-site`, ["content", "public", "src"]),
     folderWith(`${projects}/video-editor`, ["apps", "packages"]),

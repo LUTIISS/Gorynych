@@ -45,7 +45,7 @@ export const someDigest = (more: Partial<Digest> = {}): Digest => ({
   ...more,
 });
 
-const home = "/Users/me/Projects/fugue";
+const home = "/Users/me/Projects/gorynych";
 
 export const someTrees = (): Tree[] => [
   {
@@ -76,14 +76,14 @@ export const someTrees = (): Tree[] => [
     subject: "Поворот iPad не дёргает страницу",
     at: earlier(2 * DAY),
   },
-  { path: "/Users/me/old/fugue-try", branch: "try-svelte", main: false, changed: 0, subject: "", gone: true },
+  { path: "/Users/me/old/gorynych-try", branch: "try-svelte", main: false, changed: 0, subject: "", gone: true },
 ];
 
 const task = (kind: Task["kind"], number: number, title: string, more: Partial<Task> = {}): Task => ({
   kind,
   number,
   title,
-  url: `https://github.com/example/fugue/${kind === "issue" ? "issues" : "pull"}/${number}`,
+  url: `https://github.com/example/gorynych/${kind === "issue" ? "issues" : "pull"}/${number}`,
   labels: [],
   assignees: [],
   updatedAt: earlier(DAY),
@@ -204,10 +204,10 @@ export function someSpent(accountId: string, five: number, week: number): Spent[
 /** The first project as it looks after a week of work: an overview, working copies, tasks and notes. */
 export function fromAbove(core: MockCore) {
   const { above } = core;
-  above.put("fugue", someDigest());
-  above.trees.fugue = someTrees();
-  above.tasks.fugue = { at: earlier(MINUTE), tasks: someTasks() };
-  above.notes.fugue = someNotes();
+  above.put("gorynych", someDigest());
+  above.trees.gorynych = someTrees();
+  above.tasks.gorynych = { at: earlier(MINUTE), tasks: someTasks() };
+  above.notes.gorynych = someNotes();
   above.spent = [...someSpent("claude/own", 71, 42), ...someSpent("claude/Работа", 93, 81), ...someSpent("codex/own", 34, 12)];
-  core.state.projects.find(({ id }) => id === "fugue")!.sources = ["/Users/me/Notes"];
+  core.state.projects.find(({ id }) => id === "gorynych")!.sources = ["/Users/me/Notes"];
 }

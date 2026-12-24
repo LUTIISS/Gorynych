@@ -40,7 +40,7 @@ export const folderScenes: Scene[] = [
     path: folders,
     act: async (page) => {
       await openFolder(page, "Projects");
-      await openFolder(page, "fugue");
+      await openFolder(page, "gorynych");
       await expect(folderDialog(page).getByText("packaging")).toBeVisible();
     },
   },
@@ -48,7 +48,7 @@ export const folderScenes: Scene[] = [
     name: "folders-deep",
     path: folders,
     act: async (page) => {
-      await goTo(page, "~/Projects/fugue/web/src/components");
+      await goTo(page, "~/Projects/gorynych/web/src/components");
       await expect(folderDialog(page).getByText("ui", { exact: true })).toBeVisible();
     },
   },
@@ -57,7 +57,7 @@ export const folderScenes: Scene[] = [
     path: folders,
     act: async (page, core) => {
       await seen(page, core, "tree");
-      await goTo(page, "~/Projects/fugue/web");
+      await goTo(page, "~/Projects/gorynych/web");
       await expect(folderDialog(page).getByText("tests", { exact: true })).toBeVisible();
     },
   },
@@ -91,7 +91,7 @@ export const folderScenes: Scene[] = [
     path: folders,
     act: async (page) => {
       await openFolder(page, "Documents");
-      await expect(folderDialog(page).getByText("macOS не пускает Fugue")).toBeVisible();
+      await expect(folderDialog(page).getByText("macOS не пускает Горыныча")).toBeVisible();
     },
   },
   {

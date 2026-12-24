@@ -40,7 +40,7 @@ test("every skill says what it is for, whose it is, who knows it, and how much h
   await expect(first).toContainText("4 версии");
   await expect(first).toContainText("3 ч");
   await expect(first).toHaveAccessibleName(/Claude, Codex, Antigravity/);
-  await expect(row(page, "walk")).toContainText("fugue");
+  await expect(row(page, "walk")).toContainText("gorynych");
   await expect(row(page, "walk")).toHaveAccessibleName(/Claude$/);
   await expect(row(page, "goal")).toContainText("команда");
   await expect(row(page, "design-critique")).toContainText("разошлись");
@@ -58,7 +58,7 @@ test("the list is narrowed by words, program, place and state, and keeps its ord
   await expect(rows(page)).toHaveCount(10);
 
   await button(page, "Отбор").click();
-  await choose(page, "Где лежат", "fugue");
+  await choose(page, "Где лежат", "gorynych");
   await expect.poll(() => names(page)).toEqual(["walk"]);
   await choose(page, "Где лежат", "Мои и проектов");
   await choose(page, "Программа", "Codex");
@@ -427,8 +427,8 @@ test("three switches say who knows a skill, and a refusal is told in its own wor
   await expect(main(page).getByRole("switch", { name: "Claude" })).toHaveAttribute("aria-checked", "true");
 
   // Those of a project lie where the project has them, and a command is known to its own program alone.
-  await page.goto(core.url + address("fugue:walk"));
-  await expect(main(page).getByText("Лежит в проекте fugue")).toBeVisible();
+  await page.goto(core.url + address("gorynych:walk"));
+  await expect(main(page).getByText("Лежит в проекте gorynych")).toBeVisible();
   await expect(main(page).getByRole("switch")).toHaveCount(0);
   await page.goto(core.url + address("yours:goal.md"));
   await expect(main(page).getByText("Команда в одном файле, её знает только своя программа")).toBeVisible();
@@ -519,12 +519,12 @@ test("a deleted skill goes to the deleted ones, and comes back from there or at 
 });
 
 test("one press begins a chat in which an agent improves the skill, with the words not sent yet", async ({ page, core }) => {
-  await page.goto(core.url + address("fugue:walk"));
+  await page.goto(core.url + address("gorynych:walk"));
   await button(page, "Доработать с агентом").click();
-  await expect(page).toHaveURL(`${core.url}/new?project=fugue`);
+  await expect(page).toHaveURL(`${core.url}/new?project=gorynych`);
   const words = page.getByRole("textbox", { name: "С чего начать" });
-  await expect(words).toHaveValue("Доработай скилл walk: он лежит в /Users/me/Projects/fugue/.claude/skills/walk");
-  await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("fugue");
+  await expect(words).toHaveValue("Доработай скилл walk: он лежит в /Users/me/Projects/gorynych/.claude/skills/walk");
+  await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("gorynych");
   expect(core.sent("POST /api/chats")).toEqual([]);
 
   // For one of the person's own the project is chosen in the form.
@@ -549,7 +549,7 @@ test("a skill is called in the last chat, before what is written there already",
   await expect(messageBox(page)).toHaveValue("/ux-copy здесь");
   // One of a project goes to a chat of that project, also when another one is newer.
   core.chat("video").updatedAt = new Date().toISOString();
-  await page.goto(core.url + address("fugue:walk"));
+  await page.goto(core.url + address("gorynych:walk"));
   await button(page, "Вызвать в чате").click();
   await expect(page).toHaveURL(`${core.url}/chat/order`);
   await expect(messageBox(page)).toHaveValue("/walk ");
@@ -683,9 +683,9 @@ test("coming back to a long list finds the same row in the same place", async ({
 });
 
 test("trouble is told: a list that does not come, a skill that is not there, a version that does not open", async ({ page, core }) => {
-  core.failures.push({ request: "GET /api/library", how: "refuse", problem: "Историю скиллов вёл более новый Fugue" });
+  core.failures.push({ request: "GET /api/library", how: "refuse", problem: "Историю скиллов вёл более новый Горыныч" });
   await page.goto(`${core.url}/skills`);
-  await expect(main(page).getByRole("alert")).toContainText("Историю скиллов вёл более новый Fugue");
+  await expect(main(page).getByRole("alert")).toContainText("Историю скиллов вёл более новый Горыныч");
   await button(page, "Повторить").click();
   await expect(rows(page)).toHaveCount(10);
   await page.goto(core.url + address("yours:nothing"));

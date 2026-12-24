@@ -6,11 +6,11 @@ The core is a Rust service on the Mac. The page is a React app that the core ser
 - Times are ISO 8601 strings in UTC. Ids are opaque strings.
 - Every request except `GET /api/hello`, `POST /api/pair` and those under `/api/face` needs the cookie of a connected
   device. Without it the answer is `401 {"code":"not_connected"}` and the page shows how to connect.
-- Browsers on the Mac open `http://fugue.localhost:<port>`. A cookie goes to every port of a name, so under plain
+- Browsers on the Mac open `http://gorynych.localhost:<port>`. A cookie goes to every port of a name, so under plain
   `localhost` any other local server would be given the key: there a page is sent on to the right name, and a link is
   refused.
 - The window of the app shows its key in `User-Agent`. It is not a device and is not in the list.
-- A request that changes something carries `Content-Type: application/json` and `X-Fugue: 1`.
+- A request that changes something carries `Content-Type: application/json` and `X-Gorynych: 1`.
 - A refusal is `{ "code": string, "problem": string }`. `problem` is Russian text for the person.
 
 ## How a chat works
@@ -212,7 +212,7 @@ A `Session` is `{ provider, accountId, id, title, folder, projectId?, at, live?,
 - `chatId`: it has been opened here already, and goes on in that chat.
 
 `State.terminal` is `Session[]` with those that are live, and every change comes as `{ type: "terminal", sessions }` while a page is
-open. What Fugue itself has begun is in neither list.
+open. What Gorynych itself has begun is in neither list.
 
 `POST /api/sessions/open` with `{ provider, accountId, id, members?: NewMember[], mode?, key? }` is the `Chat`. Everything that was
 said is in it with its old times, a very long one from its last two thousand events on. The folder of the conversation becomes
@@ -323,7 +323,7 @@ The body is a WAV file: one channel, 16 bits, 16 000 times a second, up to 60 MB
 two letters or `auto`. `words` are names that are likely to be said, up to 600 characters. Silence gives an empty text.
 
 `State.voice.ready` says whether that works. Without it the model has to be fetched first; the one that Echo has is used
-where it lies. A browser gives the microphone only to `https` and to `localhost`, which `fugue.localhost` belongs to.
+where it lies. A browser gives the microphone only to `https` and to `localhost`, which `gorynych.localhost` belongs to.
 
 ## Notices
 

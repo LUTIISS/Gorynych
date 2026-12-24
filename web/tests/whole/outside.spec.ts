@@ -1,7 +1,7 @@
 import { type Browser, devices, type Page } from "@playwright/test";
 import { type Desk, expect, test } from "./desk.ts";
 
-const HEADERS = { "x-fugue": "1" };
+const HEADERS = { "x-gorynych": "1" };
 
 /** Opens the way on the Mac, as the person does it, up to the code for the camera. Gives what the code says. */
 async function linkForPhone(page: Page, desk: Desk): Promise<string> {
@@ -46,7 +46,7 @@ async function comeIn(far: Page, link: string) {
   await far.getByRole("button", { name: "Подключить" }).click();
   await expect(far.getByRole("heading", { name: "Осталось подтвердить, что это ты" })).toBeVisible();
   await confirm(far).click();
-  await expect(far.getByRole("heading", { name: "Поставь Fugue на экран «Домой»" })).toBeVisible();
+  await expect(far.getByRole("heading", { name: "Поставь Горыныча на экран «Домой»" })).toBeVisible();
   await far.getByRole("button", { name: "Пока открыть здесь" }).click();
   await expect(far.getByRole("navigation", { name: "Разделы" })).toBeVisible();
 }
@@ -149,7 +149,7 @@ test("while the Mac is away the phone opens a page of ours that says so, and goe
   await beginOnMac(page, desk, "привет");
   await expect(far.getByRole("link", { name: /привет/ })).toBeVisible();
   // The page is kept once the service worker is at work.
-  await far.waitForFunction(async () => (await (await caches.open("fugue-page")).match("/")) !== undefined);
+  await far.waitForFunction(async () => (await (await caches.open("gorynych-page")).match("/")) !== undefined);
   await desk.stop();
   await far.reload();
   await expect(far.getByText("Mac спит или без сети")).toBeVisible();
@@ -167,7 +167,7 @@ test("strangers outside get the page and nothing else", async ({ page, desk, bro
     expect((await context.request.get(address + path)).status(), path).toBe(401);
   }
   // Under the name of this Mac the door outside does not open either.
-  const other = await context.request.get(`${address}/api/hello`, { headers: { host: "fugue.localhost:8800" } });
+  const other = await context.request.get(`${address}/api/hello`, { headers: { host: "gorynych.localhost:8800" } });
   expect(other.status()).toBe(421);
   await context.close();
 });

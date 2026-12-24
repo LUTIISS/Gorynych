@@ -8,8 +8,8 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use fugue_core::model::{Attachment, Extent};
-use fugue_core::{LARGEST_COPY, LARGEST_FILE};
+use gorynych_core::model::{Attachment, Extent};
+use gorynych_core::{LARGEST_COPY, LARGEST_FILE};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

@@ -35,14 +35,14 @@ export const abovePlaces: Place[] = [
     name: "an overview in trouble",
     path: "/chat/safari",
     before(core) {
-      core.above.put("fugue", { problem: `Модель ответила не тем, что нужно: ${awkward}` });
+      core.above.put("gorynych", { problem: `Модель ответила не тем, что нужно: ${awkward}` });
     },
     act: async (page, core) => {
       await seeOverview(page);
-      core.failures.push({ request: "PATCH /api/projects/fugue/digest", how: "refuse", problem: "Нет места на диске" });
+      core.failures.push({ request: "PATCH /api/projects/gorynych/digest", how: "refuse", problem: "Нет места на диске" });
       await addLine(page, "Не забыть", awkward);
       await expect(linesOf(page, "Не забыть").last().getByRole("alert")).toBeVisible();
-      core.above.put("fugue", { ...someDigest(), lately: [{ text: awkward, chat: "order" }], problem: undefined });
+      core.above.put("gorynych", { ...someDigest(), lately: [{ text: awkward, chat: "order" }], problem: undefined });
     },
   },
   {
@@ -54,18 +54,18 @@ export const abovePlaces: Place[] = [
       await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
     },
   },
-  { name: "an overview in a window of its own", path: "/o/fugue" },
-  { name: "the page of a project", path: "/project/fugue" },
+  { name: "an overview in a window of its own", path: "/o/gorynych" },
+  { name: "the page of a project", path: "/project/gorynych" },
   {
     name: "a new working copy",
-    path: "/project/fugue",
+    path: "/project/gorynych",
     act: (page) => page.getByRole("button", { name: "Новая копия" }).click(),
   },
   { name: "the page of a project without anything", path: "/project/studio-site" },
-  { name: "a new chat in one of the working copies", path: "/new?project=fugue" },
+  { name: "a new chat in one of the working copies", path: "/new?project=gorynych" },
   { name: "the board", path: "/board", before: busy },
   { name: "the board by project", path: "/board?by=project" },
-  { name: "the queue of the board", path: "/board?column=queue&project=fugue" },
+  { name: "the queue of the board", path: "/board?column=queue&project=gorynych" },
   { name: "limits over a week", path: "/accounts" },
   { name: "limits over a month", path: "/accounts?days=30" },
 ];

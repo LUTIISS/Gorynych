@@ -71,7 +71,7 @@ export const antigravityOwn = () =>
   });
 
 export const projects: Project[] = [
-  { id: "fugue", name: "fugue", path: "/Users/me/Projects/fugue" },
+  { id: "gorynych", name: "gorynych", path: "/Users/me/Projects/gorynych" },
   { id: "video-editor", name: "video-editor", path: "/Users/me/Projects/video-editor" },
   { id: "studio-site", name: "studio-site", path: "/Users/me/Projects/studio-site" },
 ];
@@ -94,7 +94,7 @@ export function chat(id: string, title: string, accounts: Account[], more: Parti
   return {
     id,
     rev: 1,
-    projectId: "fugue",
+    projectId: "gorynych",
     title,
     createdAt: earlier(DAY),
     updatedAt: earlier(5 * MINUTE),
@@ -206,7 +206,7 @@ export function busy(core: MockCore) {
   const crews = [[claude, codex], [codex], [claude, codex, antigravity]];
   titles.forEach((title, place) => {
     const one = chat(`more-${place}`, title, crews[place % crews.length]!, {
-      projectId: place < 9 ? "fugue" : place < 12 ? "Блог" : "Музей",
+      projectId: place < 9 ? "gorynych" : place < 12 ? "Блог" : "Музей",
       updatedAt: earlier((place + 1) * 47 * MINUTE),
       unread: place === 8 || place === 10,
       outcome: place === 10 ? "failed" : "done",
@@ -452,7 +452,7 @@ export const folders: Record<string, FolderList> = {
       { name: "recipes", path: `${home}/Projects/recipes`, git: true },
       { name: "studio-site", path: `${home}/Projects/studio-site`, git: true },
       { name: "video-editor", path: `${home}/Projects/video-editor`, git: true },
-      { name: "fugue", path: `${home}/Projects/fugue`, git: true },
+      { name: "gorynych", path: `${home}/Projects/gorynych`, git: true },
     ],
   },
   [`${home}/Projects/archive`]: { path: `${home}/Projects/archive`, home, parent: `${home}/Projects`, folders: [] },

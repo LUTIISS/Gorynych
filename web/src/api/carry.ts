@@ -33,7 +33,7 @@ export function carry(path: string, file: Blob, { onShare, signal }: Options): P
 
     request.open("POST", path);
     request.setRequestHeader("Content-Type", "application/octet-stream");
-    request.setRequestHeader("X-Fugue", "1");
+    request.setRequestHeader("X-Gorynych", "1");
     request.send(file);
     moves();
   });

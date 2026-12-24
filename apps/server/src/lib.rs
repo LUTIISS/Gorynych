@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use anyhow::{Context as _, Result};
 use axum::middleware::from_fn_with_state;
 use axum::{Extension, Router};
-use fugue_core::{Core, Hold, Paths};
+use gorynych_core::{Core, Hold, Paths};
 use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, oneshot};
@@ -29,7 +29,7 @@ pub use outside::Outside;
 
 /// Where browsers on this Mac open the page. They send a cookie to every port of a name, so under plain `localhost` any
 /// other server on this Mac would be given the key. This name is ours alone, and it leads to this Mac as well.
-pub const NAME: &str = "fugue.localhost";
+pub const NAME: &str = "gorynych.localhost";
 
 /// The port that a person can remember.
 pub const USUAL_PORT: u16 = 8800;
@@ -179,7 +179,7 @@ pub struct Service {
 impl Service {
     /// Only this Mac can reach it. Other devices will come through a connection that the Mac opens itself.
     pub async fn start(paths: &Paths, home: Home) -> Result<Self> {
-        fugue_core::program::allow_more_files();
+        gorynych_core::program::allow_more_files();
         let hold = paths.hold()?;
         let port = home.port;
         let core = Core::open(paths)?;

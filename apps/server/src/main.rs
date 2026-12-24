@@ -1,21 +1,21 @@
 use anyhow::{Context as _, Result, bail};
-use fugue_core::Paths;
-use fugue_server::{Home, Service, USUAL_PORT, home_address, new_link};
+use gorynych_core::Paths;
+use gorynych_server::{Home, Service, USUAL_PORT, home_address, new_link};
 use tokio::signal::unix::{SignalKind, signal};
 
-const HELP: &str = "Fugue: чаты с агентами на подписках этого Mac
+const HELP: &str = "Горыныч: чаты с агентами на подписках этого Mac
 
-  fugue serve    запустить службу
-  fugue link     одноразовая ссылка, чтобы подключить браузер или телефон
+  gorynych serve    запустить службу
+  gorynych link     одноразовая ссылка, чтобы подключить браузер или телефон
 
-Переменные: FUGUE_PORT (8800), FUGUE_DATA (папка данных)";
+Переменные: GORYNYCH_PORT (8800), GORYNYCH_DATA (папка данных)";
 
 fn main() -> Result<()> {
     let order = std::env::args().nth(1);
-    let port = std::env::var("FUGUE_PORT")
+    let port = std::env::var("GORYNYCH_PORT")
         .ok()
         .map_or(Ok(USUAL_PORT), |port| port.parse())
-        .context("FUGUE_PORT: это не порт")?;
+        .context("GORYNYCH_PORT: это не порт")?;
     let runtime = tokio::runtime::Runtime::new()?;
     match order.as_deref() {
         Some("serve") => runtime.block_on(serve(port)),
@@ -30,7 +30,7 @@ fn main() -> Result<()> {
 
 async fn serve(port: u16) -> Result<()> {
     let service = Service::start(&Paths::usual()?, Home::at(port).await?).await?;
-    eprintln!("Fugue работает: {}", home_address(port));
+    eprintln!("Горыныч работает: {}", home_address(port));
     let (mut ended, mut closed) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?);
     tokio::select! {
         _ = ended.recv() => {}

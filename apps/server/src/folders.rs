@@ -124,7 +124,7 @@ fn list_in(home: &Path, drives: &Path, wanted: Option<&Path>) -> Result<FolderLi
     }
     let Ok(entries) = std::fs::read_dir(&path) else {
         bail!(
-            "macOS не пускает Fugue в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»"
+            "macOS не пускает Горыныча в эту папку. Разреши доступ в настройках: «Конфиденциальность и безопасность», «Файлы и папки»"
         );
     };
     let is_home = path == home;

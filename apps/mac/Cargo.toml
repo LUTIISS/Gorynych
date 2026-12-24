@@ -1,5 +1,5 @@
 [package]
-name = "fugue-mac"
+name = "gorynych-mac"
 description = "The app for the Mac: the service, a window for its page and an icon in the menu bar"
 version.workspace = true
 edition.workspace = true
@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "fugue-mac"
+name = "gorynych-mac"
 path = "src/main.rs"
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -22,8 +22,8 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 png = "0.18"
 serde.workspace = true
 serde_json.workspace = true
-fugue = { path = "../server" }
-fugue-core.workspace = true
+gorynych = { path = "../server" }
+gorynych-core.workspace = true
 libc.workspace = true
 tao = "0.38"
 tokio.workspace = true

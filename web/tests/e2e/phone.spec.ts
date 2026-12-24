@@ -44,8 +44,8 @@ test("a phone comes in by the link and its face, and every step says where one i
   await confirm(page).click();
 
   if (isMobile) {
-    await expect(heading(page, "Поставь Fugue на экран «Домой»")).toBeVisible();
-    await expect(page.getByRole("listitem")).toHaveText([/Нажми «Поделиться»/, /Выбери «На экран „Домой“»/, /Открой Fugue/]);
+    await expect(heading(page, "Поставь Горыныча на экран «Домой»")).toBeVisible();
+    await expect(page.getByRole("listitem")).toHaveText([/Нажми «Поделиться»/, /Выбери «На экран „Домой“»/, /Открой Горыныча/]);
     await page.getByRole("button", { name: "Пока открыть здесь" }).click();
   }
   await expect(chats(page)).toBeVisible();
@@ -61,7 +61,7 @@ test("a phone comes in by the link and its face, and every step says where one i
     },
   });
   // It stands next to the key when the system offers it, maybe beside an older one.
-  expect(phone.asked[0]!.name).toMatch(isMobile ? /^Fugue \(iPhone, \d\d\.\d\d\.\d{4}\)$/ : /^Fugue \(.+, \d\d\.\d\d\.\d{4}\)$/);
+  expect(phone.asked[0]!.name).toMatch(isMobile ? /^Горыныч \(iPhone, \d\d\.\d\d\.\d{4}\)$/ : /^Горыныч \(.+, \d\d\.\d\d\.\d{4}\)$/);
 });
 
 test("the step with the key waits, also after the page was loaded anew", async ({ page, core, phone }) => {
@@ -137,7 +137,7 @@ test("a browser that knows no keys says so before the link is spent", async ({ p
   await expect(page.getByRole("button", { name: "Подключить" })).toHaveCount(0);
   expect(core.codes.has(CODE)).toBe(true);
   await page.goto(`${core.phoneUrl}/`);
-  await expect(page.getByText(`Открой Fugue в ${isMobile ? "Safari" : "другом браузере"}`)).toBeVisible();
+  await expect(page.getByText(`Открой Горыныча в ${isMobile ? "Safari" : "другом браузере"}`)).toBeVisible();
   await expect(confirm(page)).toHaveCount(0);
 });
 
@@ -157,7 +157,7 @@ test("the page on the Home Screen comes in with the key from Safari, as a device
   expect(phone.asked[0]!.wants).not.toHaveProperty("allowCredentials");
   expect(core.devices.at(-1)!.name).toMatch(/, приложение$/);
   // There it is an app already.
-  await expect(heading(page, /Поставь Fugue/)).toHaveCount(0);
+  await expect(heading(page, /Поставь Горыныча/)).toHaveCount(0);
 });
 
 test("a stranger in a browser hears about the link first, and may have a key all the same", async ({ page, context, core, phone }) => {
@@ -192,7 +192,7 @@ test("after an hour the page asks for the face by itself and goes on where it wa
   await expect(lock(page)).toBeVisible();
   await expect.poll(() => phone.asked.length).toBe(1);
   // Behind it there is nothing to see, to hear or to reach, not even in the name of the tab.
-  await expect(page).toHaveTitle("Fugue");
+  await expect(page).toHaveTitle("Горыныч");
   await expect(page.locator("#root")).toHaveJSProperty("inert", true);
   const top = await page.evaluate(() => {
     const at = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("[role=dialog]") !== null;

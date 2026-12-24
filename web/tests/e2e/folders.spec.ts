@@ -27,11 +27,11 @@ test("columns open one beside the other, and the last one stays in sight", async
   await option(page, "Projects").click();
   await expect(takeButton(page)).toHaveText("Добавить «Projects»");
   await expect(pathField(page)).toHaveValue("~/Projects");
-  await option(page, "fugue").click();
+  await option(page, "gorynych").click();
   await option(page, "web").click();
   await option(page, "src").click();
   await option(page, "components").click();
-  await expect(pathField(page)).toHaveValue("~/Projects/fugue/web/src/components");
+  await expect(pathField(page)).toHaveValue("~/Projects/gorynych/web/src/components");
   await expect(column(page, "components").getByRole("option")).toHaveText(["ui"]);
   await expect(option(page, "ui")).toBeInViewport({ ratio: 1 });
   await expect(option(page, "components")).toHaveAttribute("aria-selected", "true");
@@ -40,7 +40,7 @@ test("columns open one beside the other, and the last one stays in sight", async
   // Another one in an earlier column takes the place of everything after it.
   await option(page, "docs").click();
   await expect(column(page, "web")).toHaveCount(0);
-  await expect(folderDialog(page).getByText("macOS не пускает Fugue в эту папку.")).toBeVisible();
+  await expect(folderDialog(page).getByText("macOS не пускает Горыныча в эту папку.")).toBeVisible();
   // Wide enough for the longest name, and no wider than a hand can take in.
   const widths = await folderDialog(page).getByRole("listbox").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().width));
   for (const width of widths) expect(width).toBeGreaterThanOrEqual(176);
@@ -161,16 +161,16 @@ test("a folder unfolds in its place, and stays so until the dialog is closed", a
   await expect(item(page, "recipes")).toHaveAttribute("aria-posinset", "2");
   await expect(item(page, "recipes")).toHaveAttribute("aria-setsize", "5");
   // The triangle unfolds without choosing.
-  await item(page, "fugue").locator("[data-triangle]").click();
+  await item(page, "gorynych").locator("[data-triangle]").click();
   await expect(item(page, "crates")).toBeVisible();
   await expect(takeButton(page)).toHaveText("Добавить «Projects»");
 
   // The keyboard: right unfolds and goes in, left goes out and folds.
-  await item(page, "fugue").click();
+  await item(page, "gorynych").click();
   await page.keyboard.press("ArrowRight");
-  expect(await focused(page)).toBe(`${HOME}/Projects/fugue/apps`);
+  expect(await focused(page)).toBe(`${HOME}/Projects/gorynych/apps`);
   await page.keyboard.press("ArrowLeft");
-  expect(await focused(page)).toBe(`${HOME}/Projects/fugue`);
+  expect(await focused(page)).toBe(`${HOME}/Projects/gorynych`);
   await page.keyboard.press("ArrowLeft");
   await expect(item(page, "crates")).toHaveCount(0);
   await page.keyboard.press("ArrowLeft");
@@ -213,7 +213,7 @@ test("one folder at a time: a press goes in, and the way up leads back to the sa
   await expect(folderDialog(page).getByRole("button", { name: "Выше" })).toBeDisabled();
   await into("Projects");
   // A project is taken right from its row.
-  await expect(folderDialog(page).getByRole("listitem").filter({ hasText: "fugue" })).toContainText("Уже в списке");
+  await expect(folderDialog(page).getByRole("listitem").filter({ hasText: "gorynych" })).toContainText("Уже в списке");
   await expect(folderDialog(page).getByRole("button", { name: "Добавить проект recipes" })).toBeVisible();
   await into("archive");
   const last = folderDialog(page).getByRole("listitem").filter({ hasText: "папка 30" });
@@ -501,7 +501,7 @@ test("a folder that is in the list already opens a new chat with it", async ({ p
   await expect(page).toHaveURL(`${core.url}/projects`);
 
   // From the form itself nothing of it gets lost.
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   const words = page.getByRole("textbox", { name: "С чего начать" });
   await words.fill("Не потеряйся");
   await page.getByRole("combobox", { name: "Проект", exact: true }).click();
@@ -531,7 +531,7 @@ test("a folder that macOS does not open says so in its place, and can be tried a
   await open(page, core);
   await openFolder(page, "Documents");
   const words = folderDialog(page).getByRole("alert");
-  await expect(words).toContainText("macOS не пускает Fugue в эту папку. Разреши доступ в настройках");
+  await expect(words).toContainText("macOS не пускает Горыныча в эту папку. Разреши доступ в настройках");
   await expect(folderDialog(page).getByText("Downloads")).toBeVisible();
   // Allowed meanwhile.
   core.folders = { ...core.folders, [`${HOME}/Documents`]: folderWith(`${HOME}/Documents`, ["Договоры"]) };
@@ -547,7 +547,7 @@ test("in the tree the reason stands under the folder", async ({ page, core, view
   await open(page, core);
   await item(page, "Documents").locator("[data-triangle]").click();
   const words = folderDialog(page).getByRole("alert");
-  await expect(words).toContainText("macOS не пускает Fugue в эту папку.");
+  await expect(words).toContainText("macOS не пускает Горыныча в эту папку.");
   const [above, reason, below] = [await boxOf(item(page, "Documents").first()), await boxOf(words), await boxOf(item(page, "Downloads"))];
   expect(reason.y).toBeGreaterThanOrEqual(above.y + above.height);
   expect(below.y).toBeGreaterThanOrEqual(reason.y + reason.height);
@@ -623,9 +623,9 @@ test("in the app a folder is taken in the window of macOS", async ({ page, core,
 
   // One that is in the list already leads to a new chat, as everywhere.
   await page.getByRole("button", { name: "Добавить проект" }).click();
-  core.chosenInMac = `${HOME}/Projects/fugue`;
+  core.chosenInMac = `${HOME}/Projects/gorynych`;
   await button.click();
-  await expect(page.getByRole("combobox", { name: "Проект", exact: true })).toHaveText("fugue");
+  await expect(page.getByRole("combobox", { name: "Проект", exact: true })).toHaveText("gorynych");
 });
 
 test("on a tablet a tap goes in, in every view", async ({ page, core, isMobile }) => {
@@ -638,13 +638,13 @@ test("on a tablet a tap goes in, in every view", async ({ page, core, isMobile }
   // The same folder is chosen, and a tap shows what is inside.
   await expect(item(page, "Projects")).toHaveAttribute("aria-selected", "true");
   await item(page, "Projects").tap();
-  await item(page, "fugue").tap();
+  await item(page, "gorynych").tap();
   await expect(item(page, "crates")).toBeVisible();
-  await expect(takeButton(page)).toHaveText("Новый чат в «fugue»");
+  await expect(takeButton(page)).toHaveText("Новый чат в «gorynych»");
   // The next tap at the same folder folds it again.
-  await item(page, "fugue").tap();
+  await item(page, "gorynych").tap();
   await expect(item(page, "crates")).toHaveCount(0);
-  await expect(takeButton(page)).toHaveText("Новый чат в «fugue»");
+  await expect(takeButton(page)).toHaveText("Новый чат в «gorynych»");
   await chooseView(page, "Список");
   await expect(folderDialog(page).getByRole("button", { name: "Открыть папку crates" })).toBeVisible();
   expect(core.state.settings).toMatchObject({ folderView: "list" });

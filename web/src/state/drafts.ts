@@ -19,14 +19,14 @@ interface Drafts {
 
 declare global {
   interface Window {
-    fugueDrafts?: Drafts;
+    gorynychDrafts?: Drafts;
   }
 }
 
 /** Only a browser has it: in the app every window is a page of its own, and none has opened another. */
 function memoryOfOpener(): Drafts | undefined {
   try {
-    return (window.opener as Window | null)?.fugueDrafts;
+    return (window.opener as Window | null)?.gorynychDrafts;
   } catch {
     // The page was opened by somebody else's page, and that one is closed to us.
     return undefined;
@@ -37,7 +37,7 @@ const isBrowser = typeof window !== "undefined";
 /** Lives as long as the page: nothing is written to the browser. */
 const own: Drafts = { page: new Map(), windows: new Map(), onTaken: new Set() };
 const shared = isBrowser ? memoryOfOpener() : undefined;
-if (isBrowser) window.fugueDrafts = own;
+if (isBrowser) window.gorynychDrafts = own;
 
 const NOTHING: Draft = { words: "", files: [] };
 

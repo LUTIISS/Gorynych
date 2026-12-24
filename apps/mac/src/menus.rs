@@ -61,15 +61,15 @@ impl Pick {
 pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
     let at_login = CheckMenuItem::with_id(Pick::AtLogin.id(), "Открывать при входе в систему", true, at_login, None);
     let about = AboutMetadata {
-        name: Some("Fugue".into()),
+        name: Some("Горыныч".into()),
         version: Some(env!("CARGO_PKG_VERSION").into()),
         ..Default::default()
     };
     let app = Submenu::with_items(
-        "Fugue",
+        "Горыныч",
         true,
         &[
-            &Mac::about(Some("О приложении Fugue"), Some(about)),
+            &Mac::about(Some("О приложении Горыныч"), Some(about)),
             &Mac::separator(),
             &Pick::Settings.item("Настройки…", Some(Code::Comma)),
             &at_login,
@@ -77,11 +77,11 @@ pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
             &Pick::Devices.item("Устройства", None),
             &Pick::Browser.item("Открыть в браузере", None),
             &Mac::separator(),
-            &Mac::hide(Some("Скрыть Fugue")),
+            &Mac::hide(Some("Скрыть Горыныча")),
             &Mac::hide_others(Some("Скрыть остальные")),
             &Mac::show_all(Some("Показать все")),
             &Mac::separator(),
-            &Pick::Quit.item("Выйти из Fugue", Some(Code::KeyQ)),
+            &Pick::Quit.item("Выйти из Горыныча", Some(Code::KeyQ)),
         ],
     )?;
     let chat = Submenu::with_items(
@@ -126,7 +126,7 @@ pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
             &Mac::minimize(Some("Свернуть")),
             &Mac::zoom(Some("Изменить масштаб")),
             &Mac::separator(),
-            &Pick::Show.item("Показать Fugue", None),
+            &Pick::Show.item("Показать Горыныча", None),
         ],
     )?;
     let menu = Menu::with_items(&[&app, &chat, &edit, &view, &window])?;
@@ -138,15 +138,15 @@ pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
 /// Has to be made while the app is already running, and lives as long as the icon should be seen.
 pub fn icon_in_the_menu_bar() -> Result<TrayIcon> {
     let menu = Menu::with_items(&[
-        &Pick::Show.item("Открыть Fugue", None),
+        &Pick::Show.item("Открыть Горыныча", None),
         &Pick::NewChat.item("Новый чат", None),
         &Mac::separator(),
         &Pick::Devices.item("Устройства", None),
         &Pick::Browser.item("Открыть в браузере", None),
         &Mac::separator(),
-        &Pick::Quit.item("Выйти из Fugue", None),
+        &Pick::Quit.item("Выйти из Горыныча", None),
     ])?;
-    let icon = TrayIconBuilder::new().with_menu(Box::new(menu)).with_icon_templated(picture()?).with_tooltip("Fugue");
+    let icon = TrayIconBuilder::new().with_menu(Box::new(menu)).with_icon_templated(picture()?).with_tooltip("Горыныч");
     Ok(icon.build()?)
 }
 

@@ -13,7 +13,7 @@ describe("the address of a skill", () => {
 
   it("has no dot, because the Mac would look for a file with that name after a reload", () => {
     expect(skillAddress("yours:goal.md")).toBe("/skills/yours%3Agoal%2Emd");
-    expect(new URL(`http://fugue.localhost${skillAddress("yours:goal.md")}`).pathname).not.toContain(".");
+    expect(new URL(`http://gorynych.localhost${skillAddress("yours:goal.md")}`).pathname).not.toContain(".");
   });
 
   it("does not break on one that was written by hand", () => {

@@ -22,7 +22,9 @@ use crate::api::{Refused, refuse};
 use crate::face::{self, Place};
 use crate::{Door, NAME, News, Server};
 
-const COOKIE: &str = "fugue";
+const COOKIE: &str = "gorynych";
+/// Devices that were connected when the app had another name.
+const COOKIE_BEFORE: &str = "fugue";
 const LINK_LIVES: i64 = 5 * 60;
 /// Browsers do not keep a cookie longer than this.
 const COOKIE_LIVES: Duration = Duration::from_secs(400 * 24 * 3600);
@@ -120,12 +122,13 @@ pub async fn from_our_page(
     let host = host(headers).to_owned();
     let name = host.strip_suffix(&format!(":{}", server.port)).unwrap_or_default();
     let known = match door {
-        Door::Home => [NAME, "127.0.0.1", "localhost", "[::1]"].contains(&name),
+        // Under the name from before one is sent on to the right one.
+        Door::Home => [NAME, "127.0.0.1", "localhost", "[::1]", "fugue.localhost"].contains(&name),
         Door::Outside => server.place().is_some_and(|place| place.host == host),
     };
     if !known {
         // A foreign page that has pointed its own name at this Mac.
-        return refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Fugue открывается по другому адресу");
+        return refuse(StatusCode::MISDIRECTED_REQUEST, "wrong_address", "Горыныч открывается по другому адресу");
     }
     let page = !request.uri().path().starts_with("/api");
     if door == Door::Home && name != NAME && page && !is_window(&server, headers) {
@@ -136,8 +139,8 @@ pub async fn from_our_page(
     // A foreign page can send a form here, but it can neither add a header of its own nor hide where it is from.
     let foreign =
         text(header::ORIGIN).is_some_and(|origin| origin.split_once("://").is_none_or(|(_, from)| from != host));
-    if changes && (foreign || !headers.contains_key("x-fugue")) {
-        return refuse(StatusCode::FORBIDDEN, "foreign_page", "Этот запрос пришёл не со страницы Fugue");
+    if changes && (foreign || !headers.contains_key("x-gorynych")) {
+        return refuse(StatusCode::FORBIDDEN, "foreign_page", "Этот запрос пришёл не со страницы Горыныча");
     }
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
@@ -159,7 +162,7 @@ pub async fn from_our_page(
 
 /// The window of the app. It is not a device: nobody connects it, and nobody can take it away.
 pub const WINDOW: &str = "window";
-const WINDOW_SAYS: &str = " Fugue/";
+const WINDOW_SAYS: &str = " Gorynych/";
 
 impl Server {
     /// What the window of the app adds to its User-Agent. It is made anew at every start, is known to the window alone
@@ -212,8 +215,10 @@ pub enum Pass {
 
 fn cookie(headers: &HeaderMap) -> Option<String> {
     let cookies = headers.get_all(header::COOKIE).iter().filter_map(|value| value.to_str().ok());
-    let mut ours = cookies.flat_map(|line| line.split(';')).filter_map(|cookie| cookie.trim().split_once('='));
-    ours.find(|(name, _)| *name == COOKIE).map(|(_, token)| token.to_owned())
+    let all: Vec<(&str, &str)> =
+        cookies.flat_map(|line| line.split(';')).filter_map(|cookie| cookie.trim().split_once('=')).collect();
+    let named = |wanted: &str| all.iter().find(|(name, _)| *name == wanted).map(|(_, token)| (*token).to_owned());
+    named(COOKIE).or_else(|| named(COOKIE_BEFORE))
 }
 
 fn host(headers: &HeaderMap) -> &str {

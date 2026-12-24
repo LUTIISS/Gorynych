@@ -35,7 +35,7 @@ function file(): string {
   header.writeUInt16LE(16, 34);
   header.write("data", 36);
   header.writeUInt32LE(samples.byteLength, 40);
-  const path = join(tmpdir(), "fugue-microphone.wav");
+  const path = join(tmpdir(), "gorynych-microphone.wav");
   writeFileSync(path, Buffer.concat([header, Buffer.from(samples.buffer)]));
   return path;
 }

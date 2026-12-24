@@ -43,7 +43,7 @@ export const sessionPlaces: Place[] = [
   },
   {
     name: "what can be done with a conversation",
-    path: "/sessions?project=fugue",
+    path: "/sessions?project=gorynych",
     part: "[role=menu]",
     act: async (page) => {
       await lines(page).first().hover();

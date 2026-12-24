@@ -28,10 +28,10 @@ describe("a key", () => {
       response: { clientDataJSON: buffer(1, 2), attestationObject: buffer(255, 254, 253) },
     }));
     vi.stubGlobal("navigator", { credentials: { create } });
-    expect(await makeKey(asked, "Fugue (iPhone)", signal)).toEqual({ client: "AQI", attestation: "__79" });
+    expect(await makeKey(asked, "Горыныч (iPhone)", signal)).toEqual({ client: "AQI", attestation: "__79" });
     const { publicKey } = create.mock.calls[0]![0];
     expect(publicKey).toMatchObject({
-      rp: { id: "hq.example.com", name: "Fugue" },
+      rp: { id: "hq.example.com", name: "Горыныч" },
       pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
       attestation: "none",

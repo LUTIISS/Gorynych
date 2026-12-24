@@ -11,8 +11,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use fugue_core::{Core, Paths};
-use fugue_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, new_link, router};
+use gorynych_core::{Core, Paths};
+use gorynych_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, new_link, router};
 use http_body_util::BodyExt as _;
 use phone::{Phone, client};
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::test;
 use tower::ServiceExt as _;
 
-const HOST: &str = "fugue.localhost:8800";
+const HOST: &str = "gorynych.localhost:8800";
 const OUTSIDE: &str = "hq.example.com";
 const ORIGIN: &str = "https://hq.example.com";
 
@@ -49,7 +49,7 @@ impl Said {
 
 impl Desk {
     async fn new() -> Self {
-        fugue_stand_in::install();
+        gorynych_stand_in::install();
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("Проект");
         std::fs::create_dir(&folder).unwrap();
@@ -78,7 +78,7 @@ impl Desk {
     }
 
     async fn post(&self, cookie: &str, path: &str, body: Value) -> Said {
-        let request = Request::post(path).header("host", HOST).header("cookie", cookie).header("x-fugue", "1");
+        let request = Request::post(path).header("host", HOST).header("cookie", cookie).header("x-gorynych", "1");
         self.send(request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()).await
     }
 
@@ -88,7 +88,7 @@ impl Desk {
             .header("host", OUTSIDE)
             .header("origin", ORIGIN)
             .header("cookie", cookie)
-            .header("x-fugue", "1");
+            .header("x-gorynych", "1");
         let request = request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap();
         self.through(&self.outside, request).await
     }
@@ -127,7 +127,7 @@ impl Desk {
         let key = self.server.window_key().unwrap();
         async move |method, path, body| {
             let request = Request::builder().method(method).uri(path).header("host", "127.0.0.1:8800");
-            let request = request.header("user-agent", format!("Mozilla/5.0{key}")).header("x-fugue", "1");
+            let request = request.header("user-agent", format!("Mozilla/5.0{key}")).header("x-gorynych", "1");
             let request = request.header("content-type", "application/json");
             self.send(request.body(Body::from(body.to_string())).unwrap()).await
         }
@@ -151,7 +151,7 @@ impl Desk {
 
     /// Lets time pass for every device.
     fn later(&self, change: &str) {
-        let db = rusqlite::Connection::open(self.dir.path().join("data/shtab.db")).unwrap();
+        let db = rusqlite::Connection::open(self.dir.path().join("data/gorynych.db")).unwrap();
         db.execute(&format!("UPDATE device SET {change}"), []).unwrap();
     }
 
@@ -168,7 +168,7 @@ impl Desk {
         let devices = self.get(mac, "/api/devices").await.body;
         let lost = devices.as_array().unwrap().iter().find(|device| device["name"] == name).unwrap()["id"].clone();
         let request = Request::delete(format!("/api/devices/{}", lost.as_str().unwrap()));
-        let request = request.header("host", HOST).header("cookie", mac).header("x-fugue", "1");
+        let request = request.header("host", HOST).header("cookie", mac).header("x-gorynych", "1");
         assert_eq!(self.send(request.body(Body::empty()).unwrap()).await.status, StatusCode::OK);
     }
 
@@ -182,7 +182,7 @@ impl Desk {
 async fn a_stranger_gets_nothing_but_the_page() {
     let desk = Desk::new().await;
     for path in ["/api/state", "/api/stream", "/api/folders", "/api/devices", "/api/chats/x/events"] {
-        let said = desk.get("fugue=0123", path).await;
+        let said = desk.get("gorynych=0123", path).await;
         assert_eq!(
             (said.status, said.body["code"].as_str()),
             (StatusCode::UNAUTHORIZED, Some("not_connected")),
@@ -252,7 +252,7 @@ async fn a_foreign_page_cannot_use_a_connected_browser() {
     let form = desk.send(request(HOST).body(body()).unwrap()).await;
     assert_eq!(form.body["code"], "foreign_page");
     let script = desk
-        .send(request(HOST).header("x-fugue", "1").header("origin", "https://evil.example").body(body()).unwrap())
+        .send(request(HOST).header("x-gorynych", "1").header("origin", "https://evil.example").body(body()).unwrap())
         .await;
     assert_eq!(script.body["code"], "foreign_page");
     // A name of theirs that points at this Mac.
@@ -293,7 +293,7 @@ async fn a_chat_is_found_thrown_away_brought_back_and_erased() {
     let chat = desk.post(&cookie, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
     let send = async |method: &str, path: &str, body: Value| {
         let request = Request::builder().method(method).uri(path).header("host", HOST).header("cookie", &cookie);
-        let request = request.header("x-fugue", "1").header("content-type", "application/json");
+        let request = request.header("x-gorynych", "1").header("content-type", "application/json");
         desk.send(request.body(Body::from(body.to_string())).unwrap()).await
     };
     let path = format!("/api/chats/{chat}");
@@ -433,7 +433,7 @@ async fn parts_checks_skills_and_repeats_go_through() {
     let cookie = desk.device("Mac").await;
     let send = async |method: &str, path: &str, body: Value| {
         let request = Request::builder().method(method).uri(path).header("host", HOST).header("cookie", &cookie);
-        let request = request.header("x-fugue", "1").header("content-type", "application/json");
+        let request = request.header("x-gorynych", "1").header("content-type", "application/json");
         desk.send(request.body(Body::from(body.to_string())).unwrap()).await
     };
     let state = desk.get(&cookie, "/api/state").await.body;
@@ -514,15 +514,18 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     assert_eq!(asked["url"], "https://login.example.com/a/1");
     let node = desk.dir.path().join("data/outside/node");
     std::fs::write(node.join("signed-in"), "").unwrap();
-    assert_eq!(until_step(&mut stream, "open").await["address"], "https://fugue.example.ts.net");
-    let said = knock(&desk, "fugue.example.ts.net").await;
+    assert_eq!(until_step(&mut stream, "open").await["address"], "https://gorynych.example.ts.net");
+    let said = knock(&desk, "gorynych.example.ts.net").await;
     assert!(said.starts_with("HTTP/1.1 200") && said.contains(r#""needs":"link_or_face""#), "{said}");
-    assert!(knock(&desk, "fugue.localhost:8800").await.starts_with("HTTP/1.1 421"), "it is not the door of this Mac");
+    assert!(
+        knock(&desk, "gorynych.localhost:8800").await.starts_with("HTTP/1.1 421"),
+        "it is not the door of this Mac"
+    );
     // Links lead there now, and a browser on this Mac still gets one of its own.
     let link = desk.post(&mac, "/api/devices/link", json!({})).await.body;
-    assert!(link["url"].as_str().unwrap().starts_with("https://fugue.example.ts.net/connect#"), "{link}");
+    assert!(link["url"].as_str().unwrap().starts_with("https://gorynych.example.ts.net/connect#"), "{link}");
     let link = desk.post(&mac, "/api/devices/link?here=true", json!({})).await.body;
-    assert!(link["url"].as_str().unwrap().starts_with("http://fugue.localhost:8800/connect#"), "{link}");
+    assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
     std::fs::write(node.join("break"), "").unwrap();
     assert_eq!(until_step(&mut stream, "broken").await["problem"], "the relay is gone");
     until_step(&mut stream, "open").await;
@@ -533,7 +536,7 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     assert_eq!(next.outside(), Outside::Off);
     // Nobody answers at the address any more, so a link does not lead there.
     let link = desk.post(&mac, "/api/devices/link", json!({})).await.body;
-    assert!(link["url"].as_str().unwrap().starts_with("http://fugue.localhost:8800/connect#"), "{link}");
+    assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
 }
 
 #[test(flavor = "multi_thread")]
@@ -552,7 +555,7 @@ async fn a_new_address_can_be_had_right_after_the_old_one_was_given_back() {
     until_step(&mut stream, "sign_in").await;
     sign_in();
     until_step(&mut stream, "open").await;
-    assert!(knock(&desk, "fugue.example.ts.net").await.starts_with("HTTP/1.1 200"));
+    assert!(knock(&desk, "gorynych.example.ts.net").await.starts_with("HTTP/1.1 200"));
     assert!(desk.dir.path().join("data/outside/on").exists(), "and it opens again after a restart");
 }
 
@@ -597,7 +600,7 @@ async fn only_the_mac_itself_opens_and_gives_up_the_way_from_outside() {
     let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
     desk.post(&mac, "/api/outside", json!({ "on": true })).await;
     until_step(&mut stream, "sign_in").await;
-    let request = Request::delete("/api/outside").header("host", HOST).header("cookie", &mac).header("x-fugue", "1");
+    let request = Request::delete("/api/outside").header("host", HOST).header("cookie", &mac).header("x-gorynych", "1");
     assert_eq!(desk.send(request.body(Body::empty()).unwrap()).await.body, json!({ "step": "off" }));
     let folder = desk.dir.path().join("data/outside");
     let is_gone = async {
@@ -612,7 +615,8 @@ async fn only_the_mac_itself_opens_and_gives_up_the_way_from_outside() {
 async fn a_setting_a_look_and_speech_go_through() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;
-    let request = Request::patch("/api/settings").header("host", HOST).header("cookie", &cookie).header("x-fugue", "1");
+    let request =
+        Request::patch("/api/settings").header("host", HOST).header("cookie", &cookie).header("x-gorynych", "1");
     let request = request.header("content-type", "application/json").body(Body::from(r#"{"palette":"plum"}"#)).unwrap();
     assert_eq!(desk.send(request).await.status, StatusCode::OK);
     let state = desk.get(&cookie, "/api/state").await.body;
@@ -629,7 +633,7 @@ async fn a_setting_a_look_and_speech_go_through() {
     let mut sound = b"RIFF".to_vec();
     sound.resize(20 * 1024 * 1024, 0);
     let request = Request::post("/api/voice?language=ru").header("host", HOST).header("cookie", &cookie);
-    let said = desk.send(request.header("x-fugue", "1").body(Body::from(sound)).unwrap()).await;
+    let said = desk.send(request.header("x-gorynych", "1").body(Body::from(sound)).unwrap()).await;
     assert!(said.body["problem"].as_str().unwrap().contains("скачай модель"), "{}", said.body);
 }
 
@@ -638,7 +642,7 @@ async fn a_picture_goes_in_with_a_message_and_comes_back_as_nothing_but_a_pictur
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;
     let send = async |path: &str, bytes: &[u8]| {
-        let request = Request::post(path).header("host", HOST).header("cookie", &cookie).header("x-fugue", "1");
+        let request = Request::post(path).header("host", HOST).header("cookie", &cookie).header("x-gorynych", "1");
         desk.send(request.body(Body::from(bytes.to_vec())).unwrap()).await
     };
     let png = b"\x89PNG\r\n\x1a\n and what it shows";
@@ -801,17 +805,18 @@ async fn a_browser_gets_its_key_only_under_a_name_of_our_own() {
         let request = Request::get("/chat/1?a=b").header("host", host).body(Body::empty()).unwrap();
         let page = desk.send(request).await;
         assert_eq!(page.status, StatusCode::TEMPORARY_REDIRECT, "{host}");
-        assert_eq!(page.headers["location"], "http://fugue.localhost:8800/chat/1?a=b");
+        assert_eq!(page.headers["location"], "http://gorynych.localhost:8800/chat/1?a=b");
         let body = json!({ "code": desk.code(), "name": "x" }).to_string();
-        let request = Request::post("/api/pair").header("host", host).header("x-fugue", "1");
+        let request = Request::post("/api/pair").header("host", host).header("x-gorynych", "1");
         let said = desk.send(request.header("content-type", "application/json").body(Body::from(body)).unwrap()).await;
         assert_eq!((said.body["code"].as_str(), said.cookie), (Some("wrong_address"), None), "{host}");
     }
     let mac = desk.device("Mac").await;
     let same = Server::new(desk.core.clone(), 8800, None);
-    let request = Request::post("/api/devices/link").header("host", HOST).header("cookie", mac).header("x-fugue", "1");
+    let request =
+        Request::post("/api/devices/link").header("host", HOST).header("cookie", mac).header("x-gorynych", "1");
     let link = desk.through(&router(same, Door::Home), request.body(Body::empty()).unwrap()).await.body;
-    assert!(link["url"].as_str().unwrap().starts_with("http://fugue.localhost:8800/connect#"), "{link}");
+    assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
 }
 
 #[test(flavor = "multi_thread")]
@@ -910,7 +915,7 @@ async fn an_open_page_closes_when_the_face_was_shown_too_long_ago() {
 
 #[test(flavor = "multi_thread")]
 async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
-    fugue_stand_in::install();
+    gorynych_stand_in::install();
     let dir = tempfile::tempdir().unwrap();
     let paths = Paths::new(dir.path().join("data"));
     let first = Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
@@ -922,7 +927,7 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
     // Both addresses that the name means are ours, so nobody else can wait at one of them.
     for address in ["127.0.0.1", "::1"] {
         let mut line = tokio::net::TcpStream::connect((address, first.port)).await.unwrap();
-        let host = format!("fugue.localhost:{}", first.port);
+        let host = format!("gorynych.localhost:{}", first.port);
         let ask = format!("GET /api/hello HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
         line.write_all(ask.as_bytes()).await.unwrap();
         let mut answer = String::new();

@@ -129,7 +129,7 @@ const places: Place[] = [
     path: "/projects?open=folders",
     act: async (page) => {
       await openFolder(page, "Projects");
-      await openFolder(page, "fugue");
+      await openFolder(page, "gorynych");
       await expect(folderDialog(page).getByText("packaging")).toBeVisible();
     },
   },
@@ -138,7 +138,7 @@ const places: Place[] = [
     path: "/projects?open=folders",
     act: async (page) => {
       await openFolder(page, "Documents");
-      await expect(folderDialog(page).getByText("macOS не пускает Fugue")).toBeVisible();
+      await expect(folderDialog(page).getByText("macOS не пускает Горыныча")).toBeVisible();
     },
   },
   {
@@ -147,13 +147,13 @@ const places: Place[] = [
     act: async (page, core) => {
       core.state.settings = { folderView: "tree" };
       await page.reload();
-      await pathField(page).fill("~/Projects/fugue/web");
+      await pathField(page).fill("~/Projects/gorynych/web");
       await pathField(page).press("Enter");
       await expect(folderDialog(page).getByText("tests")).toBeVisible();
       const closed = folderDialog(page).getByRole("treeitem", { name: "Documents" });
       if ((await closed.count()) === 0) return;
       await closed.locator("[data-triangle]").click();
-      await expect(folderDialog(page).getByText("macOS не пускает Fugue")).toBeVisible();
+      await expect(folderDialog(page).getByText("macOS не пускает Горыныча")).toBeVisible();
     },
   },
   {
@@ -224,7 +224,7 @@ const places: Place[] = [
     name: "actions of a project",
     path: "/chats",
     part: "[role=menu]",
-    act: (page) => page.getByRole("main").getByRole("button", { name: "Действия с проектом fugue" }).click(),
+    act: (page) => page.getByRole("main").getByRole("button", { name: "Действия с проектом gorynych" }).click(),
   },
   {
     name: "a window of the app, with everything folded",

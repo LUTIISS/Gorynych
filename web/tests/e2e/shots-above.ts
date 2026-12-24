@@ -62,7 +62,7 @@ export const aboveScenes: Scene[] = [
     path: "/chat/order",
     before(core) {
       shown(core);
-      core.above.put("fugue", { problem: "Модель думала слишком долго" });
+      core.above.put("gorynych", { problem: "Модель думала слишком долго" });
     },
     act: async (page) => {
       await see(page);
@@ -78,7 +78,7 @@ export const aboveScenes: Scene[] = [
       await overview(page).getByRole("button", { name: "Настроить сводку" }).click();
     },
   },
-  { name: "overview-window", path: "/o/fugue", only: "desktop", size: { width: 420, height: 780 }, before: fromAbove },
+  { name: "overview-window", path: "/o/gorynych", only: "desktop", size: { width: 420, height: 780 }, before: fromAbove },
   {
     name: "overview-over",
     path: "/chat/order?open=overview",
@@ -92,21 +92,21 @@ export const aboveScenes: Scene[] = [
     only: "desktop",
     before(core) {
       shown(core);
-      core.state.settings["overviewOut:fugue"] = true;
+      core.state.settings["overviewOut:gorynych"] = true;
     },
   },
-  { name: "project", path: "/project/fugue", before: fromAbove },
+  { name: "project", path: "/project/gorynych", before: fromAbove },
   { name: "project-empty", path: "/project/studio-site" },
   {
     name: "project-copies",
-    path: "/project/fugue",
+    path: "/project/gorynych",
     before: fromAbove,
     act: async (page) => {
       await page.getByRole("button", { name: "Новая копия" }).click();
       await page.getByRole("region", { name: "Созвоны и заметки" }).scrollIntoViewIfNeeded();
     },
   },
-  { name: "new-chat-copy", path: "/new?project=fugue", before: fromAbove },
+  { name: "new-chat-copy", path: "/new?project=gorynych", before: fromAbove },
   { name: "board", path: "/board", before: full, act: atWork },
   { name: "board-projects", path: "/board?by=project", only: "desktop", before: full, act: atWork },
   { name: "board-queue", path: "/board?column=queue", only: "phone", before: full },

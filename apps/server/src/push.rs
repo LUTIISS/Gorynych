@@ -9,7 +9,7 @@ use std::time::Duration;
 use aes_gcm::aead::Aead as _;
 use aes_gcm::{Aes128Gcm, KeyInit as _};
 use anyhow::{Context as _, Result, ensure};
-use fugue_core::PushTo;
+use gorynych_core::PushTo;
 use hmac::{Hmac, Mac as _};
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -41,7 +41,7 @@ fn is_a_service(endpoint: &str) -> bool {
     let is_plain = address.scheme_str() == Some("https") && address.port().is_none();
     // Tests have one of their own.
     is_plain && address.host().is_some_and(is_known)
-        || std::env::var_os("FUGUE_PROGRAMS").is_some() && endpoint.starts_with("http://127.0.0.1:")
+        || std::env::var_os("GORYNYCH_PROGRAMS").is_some() && endpoint.starts_with("http://127.0.0.1:")
 }
 
 pub fn check(to: &PushTo) -> Result<()> {
@@ -163,7 +163,8 @@ fn in_words(news: &News, count: usize, origin: Option<&str>) -> Value {
 async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Result<u16> {
     check(to)?;
     let sealed = seal(said.as_bytes(), to, &secret_key(), &random())?;
-    let from = server.place().map_or_else(|| "https://github.com/LUTIISS/Fugue".into(), |place| place.origin.clone());
+    let from =
+        server.place().map_or_else(|| "https://github.com/LUTIISS/Gorynych".into(), |place| place.origin.clone());
     let now = jiff::Timestamp::now().as_second();
     let pass = pass(&own_key(server)?, &to.endpoint, &from, now)?;
     let request = ureq::post(&to.endpoint)

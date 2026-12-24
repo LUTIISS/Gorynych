@@ -6,8 +6,8 @@ use std::path::Path;
 use std::process::Command;
 
 use common::{Desk, member};
-use fugue_core::digest::{Change, Digest, List};
-use fugue_core::model::*;
+use gorynych_core::digest::{Change, Digest, List};
+use gorynych_core::model::*;
 use tokio::test;
 
 fn git(folder: &Path, words: &[&str]) {

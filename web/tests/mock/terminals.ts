@@ -26,7 +26,7 @@ const commands: Record<Provider, (id: string) => string> = {
   antigravity: (id) => `agy --conversation ${id}`,
 };
 
-/** Conversations that were begun without Fugue, as crates/core/src/sessions.rs tells of them and opens them. */
+/** Conversations that were begun without Gorynych, as crates/core/src/sessions.rs tells of them and opens them. */
 export class Terminals {
   readonly talks: Talk[] = [];
   /** Programs that cannot be asked. */

@@ -52,7 +52,7 @@ const KEYS: &[&str] = &[
 ];
 
 /// In tests every program comes from this folder, and nobody's subscription is touched.
-pub const STAND_INS: &str = "FUGUE_PROGRAMS";
+pub const STAND_INS: &str = "GORYNYCH_PROGRAMS";
 
 pub fn find(name: &str) -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os(STAND_INS) {
@@ -90,7 +90,7 @@ static SEARCH_PATH: LazyLock<OsString> = LazyLock::new(|| {
 });
 
 fn shell_path() -> Option<String> {
-    const MARK: &str = "fugue-path:";
+    const MARK: &str = "gorynych-path:";
     let mut shell = std::process::Command::new(std::env::var_os("SHELL").unwrap_or("/bin/zsh".into()));
     shell.args(["-ilc", &format!("printf '\\n{MARK}%s\\n' \"$PATH\"")]);
     let mut child = shell.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;

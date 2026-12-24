@@ -3,8 +3,8 @@
 mod common;
 
 use common::Desk;
-use fugue_core::Source;
-use fugue_core::model::Push;
+use gorynych_core::Source;
+use gorynych_core::model::Push;
 use tokio::test;
 
 /// What the model of the tests consists of.
@@ -62,8 +62,8 @@ async fn what_was_said_is_written_down_and_the_sound_does_not_stay() {
     desk.fetched().await;
     desk.core.get_ready_to_hear().await.unwrap();
     assert_eq!(desk.core.hear(&sound(""), "ru", "").await.unwrap(), "Почини вход ru без слов");
-    let words = "Fugue,\nmember.rs";
-    assert_eq!(desk.core.hear(&sound(""), "auto", words).await.unwrap(), "Почини вход auto Fugue,member.rs");
+    let words = "Gorynych,\nmember.rs";
+    assert_eq!(desk.core.hear(&sound(""), "auto", words).await.unwrap(), "Почини вход auto Gorynych,member.rs");
     let problem = desk.core.hear(&sound("noise"), "ru", "").await.unwrap_err().to_string();
     assert!(problem.contains("failed to read the audio"), "{problem}");
     for (sound, language) in [(b"GIF89a".to_vec(), "ru"), (sound(""), "ru; rm"), (sound(""), "--help")] {

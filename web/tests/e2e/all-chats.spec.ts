@@ -69,7 +69,7 @@ test("chats are filtered by project, subscription, state and title, and a link k
 test("on a narrow phone who waits is read to the end, whatever the name of the project", async ({ page, core }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   core.state.settings = { text: "large" };
-  core.state.projects[0]!.name = "fugue-with-a-name-that-nobody-shortened";
+  core.state.projects[0]!.name = "gorynych-with-a-name-that-nobody-shortened";
   await page.goto(`${core.url}/chats`);
   const waits = row(page, "Порядок лимитов").getByText("Codex ждёт ответа").last();
   await expect(waits).toBeVisible();

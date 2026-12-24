@@ -31,7 +31,7 @@ function crates(): Part[] {
     seen.add(id);
     for (const { pkg, dep_kinds } of nodes.get(id)?.deps ?? []) if (dep_kinds.some(({ kind }) => kind === null)) walk(pkg);
   };
-  walk(known.packages.find(({ name }) => name === "fugue-mac")!.id);
+  walk(known.packages.find(({ name }) => name === "gorynych-mac")!.id);
   return [...seen]
     .map((id) => packages.get(id)!)
     .filter(({ source }) => source !== null)

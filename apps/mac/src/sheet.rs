@@ -58,7 +58,7 @@ impl Sheet {
         say: impl Fn(Said) + Clone + 'static,
     ) -> Result<Self> {
         let window = WindowBuilder::new()
-            .with_title("Fugue")
+            .with_title("Горыныч")
             .with_inner_size(LogicalSize::new(kind.size.0, kind.size.1))
             .with_min_inner_size(LogicalSize::new(380.0, 420.0))
             // The page reaches to the upper edge and leaves room for the three buttons: it has a palette of its own, and

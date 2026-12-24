@@ -1,5 +1,5 @@
 [package]
-name = "fugue-core"
+name = "gorynych-core"
 description = "Subscriptions, chats and the agents behind them"
 version.workspace = true
 edition.workspace = true
@@ -25,4 +25,4 @@ uuid.workspace = true
 [dev-dependencies]
 jiff.workspace = true
 rusqlite = { version = "0.44", features = ["bundled"] }
-fugue-stand-in = { path = "../stand-in" }
+gorynych-stand-in = { path = "../stand-in" }

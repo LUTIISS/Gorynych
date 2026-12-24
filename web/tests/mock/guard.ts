@@ -6,7 +6,7 @@ import { Refusal } from "./refusal.ts";
 /** The name under which the mock is the public address. Any other name is the Mac itself. */
 export const OUTSIDE = "phone.localhost";
 
-const COOKIE = "fugue";
+const COOKIE = "gorynych";
 const MINUTE = 60_000;
 const OLD = "Проверка устарела. Попробуй ещё раз";
 

@@ -6,8 +6,8 @@
 # that inherits the permissions of this one, so it stays private.
 set -euo pipefail
 
-signing="${FUGUE_SIGNING:-$HOME/.config/shtab-signing}"
-if [ -e "$signing/shtab.p12" ]; then
+signing="${GORYNYCH_SIGNING:-$HOME/.config/gorynych-signing}"
+if [ -n "$(echo "$signing"/*.p12(N))" ]; then
     echo "There is a certificate in $signing already. A new one would make macOS ask for every permission again."
     exit 0
 fi
@@ -25,12 +25,12 @@ distinguished_name = name
 x509_extensions = use
 prompt = no
 [name]
-CN = Shtab Local Signing
+CN = Gorynych Local Signing
 [use]
 basicConstraints = critical, CA:false
 keyUsage = critical, digitalSignature
 extendedKeyUsage = critical, codeSigning
 CONFIG
-/usr/bin/openssl pkcs12 -export -name "Shtab Local Signing" -inkey "$work/key.pem" -in "$signing/cert.pem" \
-    -out "$signing/shtab.p12" -passout "file:$signing/password"
+/usr/bin/openssl pkcs12 -export -name "Gorynych Local Signing" -inkey "$work/key.pem" -in "$signing/cert.pem" \
+    -out "$signing/signing.p12" -passout "file:$signing/password"
 echo "Made a certificate in $signing"

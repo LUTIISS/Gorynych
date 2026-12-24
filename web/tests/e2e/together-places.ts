@@ -25,7 +25,7 @@ export const togetherPlaces: Place[] = [
   },
   {
     name: "a new chat with parts and a check",
-    path: "/new?project=fugue",
+    path: "/new?project=gorynych",
     act: async (page) => {
       await setUp(page, "Codex Основная");
       await choose(page, "Роль: Codex Основная", "Проверяющий");

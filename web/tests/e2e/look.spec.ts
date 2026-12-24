@@ -115,7 +115,7 @@ test("in a window of the app nothing lies on the strip that belongs to macOS, an
   core.app = undefined;
   await page.goto(`${core.url}/chat/order`);
   await expect(page.getByRole("complementary")).toBeVisible();
-  const top = await page.getByRole("complementary").getByRole("link", { name: "Fugue", exact: true }).boundingBox();
+  const top = await page.getByRole("complementary").getByRole("link", { name: "Горыныч", exact: true }).boundingBox();
   expect(top!.y).toBeLessThan(28);
 });
 

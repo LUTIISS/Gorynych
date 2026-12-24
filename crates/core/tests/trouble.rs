@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use common::{Desk, member};
-use fugue_core::model::*;
-use fugue_core::provider::Provider;
+use gorynych_core::model::*;
+use gorynych_core::provider::Provider;
 use tokio::sync::Mutex;
 use tokio::test;
 
@@ -152,7 +152,7 @@ async fn on_a_full_disk_a_message_is_not_given_to_the_agent_again_and_again() {
     desk.say(&chat, "медленно 10");
     desk.say(&chat, "который раз");
     // The count of what has been heard can be read and not changed.
-    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute_batch(
         "CREATE TRIGGER full BEFORE UPDATE OF seen ON member BEGIN SELECT RAISE(ABORT, 'disk is full'); END;",
@@ -244,7 +244,7 @@ async fn a_core_that_is_closed_lets_a_check_finish() {
 async fn a_page_that_was_away_for_long_gets_everything() {
     let desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);
-    let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute(
         "INSERT INTO event(chat, member, at, kind, body)

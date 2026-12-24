@@ -53,7 +53,7 @@ test("the Mac gets the sound as it wants it, the language and the names that are
   expect(seconds).toBeLessThan(10);
   expect(peak).toBeGreaterThan(0.05);
   expect(language).toBe("auto");
-  expect(words).toBe("Большой маяк, Lumenta, Полина, Claude, Codex, fugue");
+  expect(words).toBe("Большой маяк, Lumenta, Полина, Claude, Codex, gorynych");
 });
 
 test("while one speaks, the level moves with the sound, and the message can still be edited", async ({ page, core }) => {
@@ -223,7 +223,7 @@ test("speaking has keys of its own when the person wants others, and is found by
 });
 
 test("the next press at the same place ends, and a hasty one never throws away what was said", async ({ page, core }) => {
-  for (const path of ["/new?project=fugue", "/chat/safari"]) {
+  for (const path of ["/new?project=gorynych", "/chat/safari"]) {
     await page.goto(core.url + path);
     const field = page.getByRole("textbox", { name: path.startsWith("/new") ? "С чего начать" : "Сообщение" });
     const { x, y, width, height } = await boxOf(microphone(page));

@@ -10,10 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use fugue_core::model::{Chat, MemberState, Push};
-use fugue_core::{Core, Paths};
-use fugue_server::news::{Watch, Word};
-use fugue_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
+use gorynych_core::model::{Chat, MemberState, Push};
+use gorynych_core::{Core, Paths};
+use gorynych_server::news::{Watch, Word};
+use gorynych_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
 use objc2_foundation::NSString;
 use serde_json::{Map, Value};
 use tao::event::{Event, StartCause, WindowEvent};
@@ -96,7 +96,7 @@ async fn start(paths: &Paths, check: bool) -> Result<Service> {
 fn fail(check: bool, problem: &anyhow::Error) -> ! {
     eprintln!("{problem:#}");
     if !check {
-        alert::tell("Fugue не запустился", &format!("{problem:#}"));
+        alert::tell("Горыныч не запустился", &format!("{problem:#}"));
     }
     exit(1)
 }
@@ -632,8 +632,8 @@ fn at_work(chats: &[Chat]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use fugue_core::model::{Member, Mode};
-    use fugue_core::provider::Provider;
+    use gorynych_core::model::{Member, Mode};
+    use gorynych_core::provider::Provider;
 
     use super::*;
 

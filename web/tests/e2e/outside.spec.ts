@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { letIn, test } from "./face-steps.ts";
 import { expect } from "./setup.ts";
 
-const ADDRESS = "https://fugue.tail1a2b3c.ts.net";
+const ADDRESS = "https://gorynych.tail1a2b3c.ts.net";
 
 const block = (page: Page) => page.getByRole("region", { name: /Доступ снаружи/ });
 const steps = (page: Page) => block(page).getByRole("list", { name: "Что осталось" }).getByRole("listitem");
@@ -14,7 +14,7 @@ test("the way from outside is opened in three steps that are seen from the begin
 }) => {
   core.outside = { step: "off" };
   await page.goto(`${core.url}/devices`);
-  await expect(block(page).getByRole("heading")).toContainText("Открывай Fugue на iPhone где угодно");
+  await expect(block(page).getByRole("heading")).toContainText("Открывай Горыныча на iPhone где угодно");
   await expect(block(page).getByRole("listitem").filter({ visible: true })).toHaveText([
     "На телефон ничего ставить не нужно.",
     "Mac не открывает ни одного порта.",
@@ -207,7 +207,7 @@ test("an address that the Mac cannot see yet says what it waits for, and a phone
   await expect(link(page).getByRole("img", { name: /QR-код/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(link(page)).toHaveCount(0);
-  core.setOutside({ step: "opening", address: ADDRESS, why: "name", problem: "lookup fugue.tail1a2b3c.ts.net: no such host" });
+  core.setOutside({ step: "opening", address: ADDRESS, why: "name", problem: "lookup gorynych.tail1a2b3c.ts.net: no such host" });
   await expect(steps(page).last()).toContainText("Этот Mac пока не находит адрес");
   await expect(steps(page).last()).not.toContainText("no such host");
   await attempt.click();

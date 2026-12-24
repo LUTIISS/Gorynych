@@ -25,7 +25,7 @@ export const sessionScenes: Scene[] = [
     before(core) {
       busy(core);
       fromTerminal(core);
-      core.state.settings.folded = ["fugue", "video-editor", "Блог"];
+      core.state.settings.folded = ["gorynych", "video-editor", "Блог"];
     },
   },
   { name: "sessions", path: "/sessions", before: fromTerminal, act: (page) => expect(line(page, "Письмо")).toBeVisible() },
@@ -50,7 +50,7 @@ export const sessionScenes: Scene[] = [
   },
   {
     name: "sessions-trouble",
-    path: "/sessions?project=fugue",
+    path: "/sessions?project=gorynych",
     before(core) {
       fromTerminal(core);
       core.terminals.set("tokens", { isHomeless: true });
@@ -63,7 +63,7 @@ export const sessionScenes: Scene[] = [
   },
   {
     name: "sessions-here",
-    path: "/sessions?project=fugue",
+    path: "/sessions?project=gorynych",
     before: fromTerminal,
     act: async (page) => {
       await press(page, "Переименовать токены");

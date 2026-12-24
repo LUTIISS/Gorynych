@@ -60,7 +60,7 @@ const places: Place[] = [
     name: "folders far down",
     path: "/projects?open=folders",
     act: async (page) => {
-      await pathField(page).fill("~/Projects/fugue/web/src/components");
+      await pathField(page).fill("~/Projects/gorynych/web/src/components");
       await pathField(page).press("Enter");
       await expect(folderDialog(page).getByText("ui", { exact: true })).toBeVisible();
     },

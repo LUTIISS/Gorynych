@@ -45,7 +45,7 @@ pub fn hello() -> Value {
     json!({
         "protocolVersion": 1,
         "clientCapabilities": { "fs": { "readTextFile": false, "writeTextFile": false }, "terminal": false },
-        "clientInfo": { "name": "fugue", "version": env!("CARGO_PKG_VERSION") }
+        "clientInfo": { "name": "gorynych", "version": env!("CARGO_PKG_VERSION") }
     })
 }
 

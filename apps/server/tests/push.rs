@@ -11,9 +11,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use fugue_core::model::{Mode, NewMember};
-use fugue_core::{Core, Paths};
-use fugue_server::{Server, push};
+use gorynych_core::model::{Mode, NewMember};
+use gorynych_core::{Core, Paths};
+use gorynych_server::{Server, push};
 use hmac::{Hmac, Mac as _};
 use p256::elliptic_curve::sec1::ToEncodedPoint as _;
 use p256::{PublicKey, SecretKey, ecdh};
@@ -99,7 +99,7 @@ struct Desk {
 
 impl Desk {
     fn new() -> Self {
-        fugue_stand_in::install();
+        gorynych_stand_in::install();
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("Проект");
         std::fs::create_dir(&folder).unwrap();

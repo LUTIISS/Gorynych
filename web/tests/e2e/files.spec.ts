@@ -256,7 +256,7 @@ test("what is too much is refused in words, and nothing of it is sent", async ({
 });
 
 test("a chat can begin with nothing but a picture, and is called by it", async ({ page, core, viewport }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await attach(page, picture("Главная, версия 2.png"));
   await arrived(page);
   await start(page).click();
@@ -273,7 +273,7 @@ test("a chat can begin with nothing but a picture, and is called by it", async (
 });
 
 test("a task with files goes to those who do it, and the one who checks waits for them", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   await choose(page, "Кто проверяет", "Codex Основная");
   await attach(page, picture("макет.png"));
   await arrived(page);
@@ -285,7 +285,7 @@ test("a task with files goes to those who do it, and the one who checks waits fo
 });
 
 test("a new chat does not wait for its files: it opens, and there they come", async ({ page, core }) => {
-  await page.goto(`${core.url}/new?project=fugue`);
+  await page.goto(`${core.url}/new?project=gorynych`);
   const release = core.hold("POST /api/files");
   await attach(page, picture("макет.png"), paper("бриф.pdf"));
   await firstWords(page).fill("Собери страницу по макету");
