@@ -1,21 +1,16 @@
-# Runs the tests after every push to main: the core and the service with programs that only pretend, and the page alone and
-# together with the real service. Nobody's limits are spent.
+# Runs all tests by hand (Actions, Tests, Run workflow): the core and the service with programs that only pretend, the page
+# alone, together with the real service, and every screen of it in Chrome and in the browser of an iPhone. Nobody's
+# limits are spent.
 #
-# Every screen in Chrome and in the browser of an iPhone takes half an hour here, because these machines draw without a
-# graphics card, and the minutes are paid for. So that runs for a version (a tag) and by hand. On the Mac it takes ten
-# minutes and is run before every push that touches the page.
+# Not after every push: the minutes of a private repository are counted, all repositories of the account share them, and
+# these machines draw without a graphics card, so that the screens take half an hour. On the Mac all of it takes fifteen
+# minutes, and there it is run before every version.
 #
-# All of it runs on Linux: a minute of a Mac on GitHub costs as much as ten of Linux. What only a Mac can tell, the
-# window and the bundle, is checked by packaging/macos/bundle.sh on the Mac that makes the build.
+# It runs on Linux: a minute of a Mac on GitHub costs as much as ten of Linux. What only a Mac can tell, the window and the
+# bundle, is checked by packaging/macos/bundle.sh on the Mac that makes the build.
 name: Tests
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
   workflow_dispatch:
 
 permissions:
@@ -27,8 +22,6 @@ concurrency:
 
 jobs:
   core:
-    # The commit of a tag has been here already, as a push to main.
-    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -43,7 +36,6 @@ jobs:
       - run: cargo test --workspace --no-fail-fast
 
   page:
-    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -74,7 +66,6 @@ jobs:
           retention-days: 7
 
   screens:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

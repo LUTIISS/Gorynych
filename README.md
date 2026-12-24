@@ -71,9 +71,9 @@ cd web && pnpm test && pnpm e2e   # the page with a pretend core, in Chrome and 
 pnpm whole                  # the real page with the real service
 ```
 
-`tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. GitHub runs
-the same after every push, but `e2e` only for a version and by hand (Actions, Tests, Run workflow): it takes half an hour
-there. `bundle.sh` opens the page of the built app in a window that nobody sees, and stops when it does not work.
+`tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. All of it is
+run on the Mac before every version. GitHub runs it by hand (Actions, Tests, Run workflow), because its minutes are counted.
+`bundle.sh` opens the page of the built app in a window that nobody sees, and stops when it does not work.
 
 Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 
