@@ -341,6 +341,11 @@ a {
     padding: 1.5rem 0 1.5rem 4%;
   }
 
+  /* The words have a quarter of the page, and the longer half of the proverb is 7.1 of its own size wide */
+  .scene h1 {
+    font-size: min(1.35rem + 1.68vw, 3.25vw, 3.75rem);
+  }
+
   #yours {
     align-items: stretch;
     gap: 0;
