@@ -92,7 +92,7 @@ fn written_at(path: &str, minute: u32) {
 }
 
 fn asked(text: &str) -> Body {
-    Body::User { text: text.into(), to: Vec::new(), files: Vec::new(), repeated: false }
+    Body::User { text: text.into(), to: Vec::new(), files: Vec::new(), repeated: false, offered: false }
 }
 
 fn said(text: &str) -> Body {

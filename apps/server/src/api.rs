@@ -741,12 +741,21 @@ async fn look(State(server): Shared, Path(id): Path<String>, Json(look): Json<Lo
     Ok(done())
 }
 
-async fn set(State(server): Shared, Json(changes): Json<serde_json::Map<String, Value>>) -> Answer<Value> {
+async fn set(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(changes): Json<serde_json::Map<String, Value>>,
+) -> Result<Response, Refused> {
+    // From then on conversations bring their projects along, as if somebody had added all of them.
+    let brings = changes.get(bring::SETTING).is_some_and(|since| !since.is_null());
+    if brings && !visitor.may_open_wider(&server) {
+        return Ok(guard::once_more());
+    }
     server.core.set(&changes)?;
     if changes.contains_key("awake") {
         server.keep_awake();
     }
-    Ok(done())
+    Ok(done().into_response())
 }
 
 #[derive(Deserialize)]

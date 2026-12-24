@@ -83,7 +83,7 @@ export class Guard {
   /** Lets in or refuses with the words of the real one. */
   letIn(visit: Visit, method: string, path: string): string {
     const wider =
-      (method === "POST" && ["/api/devices/link", "/api/projects", "/api/accounts"].includes(path)) ||
+      (method === "POST" && ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring"].includes(path)) ||
       (method === "DELETE" && path.startsWith("/api/accounts/"));
     const pass = this.pass(visit, wider);
     if (pass === "yes") {

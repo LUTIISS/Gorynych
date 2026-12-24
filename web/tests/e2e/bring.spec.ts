@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { fromTerminal, manyTalks } from "../mock/from-terminal.ts";
-import { expect, isWide, test } from "./setup.ts";
+import { letIn, test } from "./face-steps.ts";
+import { expect, isWide } from "./setup.ts";
 import { filterOption, openFilters } from "./steps.ts";
 
 const main = (page: Page) => page.getByRole("main");
@@ -43,6 +44,18 @@ test("everything from the terminal is added at once, and what would come is said
   await openFilters(page);
   await expect(filterOption(page, "recipes")).toBeVisible();
   await expect(filterOption(page, "archive")).toHaveCount(0);
+});
+
+test("from a phone far away the face is shown once more before everything is added", async ({ page, core, context, phone }) => {
+  await letIn(context, core, phone);
+  await page.goto(`${core.phoneUrl}/sessions`);
+  await add(page).click();
+  // New projects come along with them.
+  core.pass(6);
+  await dialog(page).getByRole("button", { name: "Добавить 10" }).click();
+  await expect(line(page)).toContainText("Добавлено 10 разговоров");
+  expect(phone.asked).toHaveLength(1);
+  expect(wishes(core)).toHaveLength(2);
 });
 
 test("only the last month or only one project comes, when that is chosen", async ({ page, core }) => {

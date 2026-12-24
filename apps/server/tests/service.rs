@@ -84,11 +84,16 @@ impl Desk {
 
     /// A request over the public address, as the tunnel brings it.
     async fn outside(&self, cookie: &str, path: &str, body: Value) -> Said {
-        let request = Request::post(path)
-            .header("host", OUTSIDE)
-            .header("origin", ORIGIN)
-            .header("cookie", cookie)
-            .header("x-gorynych", "1");
+        self.changes_outside(Request::post(path), cookie, body).await
+    }
+
+    async fn set_outside(&self, cookie: &str, changes: Value) -> Said {
+        self.changes_outside(Request::patch("/api/settings"), cookie, changes).await
+    }
+
+    async fn changes_outside(&self, request: axum::http::request::Builder, cookie: &str, body: Value) -> Said {
+        let request =
+            request.header("host", OUTSIDE).header("origin", ORIGIN).header("cookie", cookie).header("x-gorynych", "1");
         let request = request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap();
         self.through(&self.outside, request).await
     }
@@ -1097,13 +1102,21 @@ async fn what_opens_the_door_wider_asks_for_the_face_again() {
     let phone = Phone::new(1);
     let cookie = desk.phone(&phone).await;
     desk.later("proven = proven - 400");
-    for path in ["/api/devices/link", "/api/projects", "/api/accounts"] {
+    for path in ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring"] {
         let said = desk.outside(&cookie, path, json!({})).await;
         assert_eq!((said.status, &said.body["code"]), (StatusCode::FORBIDDEN, &json!("show_face")), "{path}");
     }
+    // Whoever lets new conversations come by themselves lets their projects in as well. To stop it needs nothing.
+    let bring_new = json!("2026-12-01T00:00:00Z");
+    for (value, wanted) in [(bring_new.clone(), StatusCode::FORBIDDEN), (Value::Null, StatusCode::OK)] {
+        let said = desk.set_outside(&cookie, json!({ "bringNew": value })).await;
+        assert_eq!(said.status, wanted, "{}", said.body);
+    }
+    assert_eq!(desk.set_outside(&cookie, json!({ "theme": "dark" })).await.status, StatusCode::OK);
     assert_eq!(desk.look(&cookie, "/api/state").await.status, StatusCode::OK);
     let cookie = desk.show(&cookie, &phone, &desk.question().await).await.new_cookie();
     assert_eq!(desk.outside(&cookie, "/api/devices/link", json!({})).await.status, StatusCode::OK);
+    assert_eq!(desk.set_outside(&cookie, json!({ "bringNew": bring_new })).await.status, StatusCode::OK);
 }
 
 #[test(flavor = "multi_thread")]

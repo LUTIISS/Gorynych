@@ -617,9 +617,9 @@ that the key belongs to. Every face brings a new cookie, so a copy of the old on
 
 - `make_key`: the link was good, and the key has to be made within 10 minutes.
 - `show_face`: nobody has used the page for an hour, or a day has passed since the face was last shown. It also comes as
-  `403 {"code":"show_face"}` before a new link, a new project, a conversation from a terminal (it may bring a new project
-  along), and a new or removed subscription, when the face was shown more than 5 minutes ago. The page asks for the face and
-  repeats the request.
+  `403 {"code":"show_face"}` before a new link, a new project, conversations from a terminal, one or all of them or new ones by
+  themselves (they may bring new projects along), and a new or removed subscription, when the face was shown more than 5 minutes ago.
+  The page asks for the face and repeats the request.
 - `link_or_face`: nothing is known about this browser. A page installed on an iPhone does not share cookies with Safari,
   but the key is there for both.
 

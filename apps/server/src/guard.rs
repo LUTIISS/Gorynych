@@ -211,6 +211,11 @@ impl Visitor {
     pub fn may_stay(&self, server: &Server) -> bool {
         matches!(pass(server, self.door, &self.headers, false), Pass::Yes(_))
     }
+
+    /// For a request that opens the door wider only by what stands in it.
+    pub fn may_open_wider(&self, server: &Server) -> bool {
+        matches!(pass(server, self.door, &self.headers, true), Pass::Yes(_))
+    }
 }
 
 /// What stands between a request and the answer.
@@ -260,7 +265,9 @@ fn opens_wider(request: &Request) -> bool {
     let path = request.uri().path().trim_start_matches("/api");
     match *request.method() {
         // A conversation from a terminal can bring a new project along.
-        Method::POST => ["/devices/link", "/projects", "/accounts", "/sessions/open"].contains(&path),
+        Method::POST => {
+            ["/devices/link", "/projects", "/accounts", "/sessions/open", "/sessions/bring"].contains(&path)
+        }
         Method::DELETE => path.starts_with("/accounts/"),
         _ => false,
     }
@@ -275,19 +282,18 @@ pub async fn connected(
     let fresh = opens_wider(&request);
     let device = match pass(&server, door, request.headers(), fresh) {
         Pass::Yes(device) => device,
-        Pass::ShowFace if fresh => {
-            return refuse(
-                StatusCode::FORBIDDEN,
-                "show_face",
-                word!("Подтверди ещё раз, что это ты", "Confirm once more that it is you"),
-            );
-        }
+        Pass::ShowFace if fresh => return once_more(),
         other => return not_let_in(&other),
     };
     let _ = server.core.seen_device(&device);
     let headers = request.headers().clone();
     request.extensions_mut().insert(Visitor { device, door, headers });
     next.run(request).await
+}
+
+pub fn once_more() -> Response {
+    let words = word!("Подтверди ещё раз, что это ты", "Confirm once more that it is you");
+    refuse(StatusCode::FORBIDDEN, "show_face", words)
 }
 
 pub fn not_let_in(pass: &Pass) -> Response {

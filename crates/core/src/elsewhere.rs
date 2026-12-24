@@ -37,10 +37,11 @@ fn changed(file: &Path) -> Option<i64> {
     of(file).max(of(&beside))
 }
 
-/// What we know of a conversation: when our answers have ended, how many messages it was given, and the last of them.
+/// What we know of a conversation: when our answers have ended, and which messages it was given, how many and the last one.
 #[derive(Default)]
 struct Known {
     ends: HashSet<i64>,
+    words: HashSet<String>,
     given: usize,
     last_words: String,
 }
@@ -55,6 +56,7 @@ fn known(store: &Store, member: &MemberRow) -> Result<Known> {
             Body::User { text, to, .. } | Body::Relay { text, to, .. } if to.contains(&member.id) => {
                 known.given += 1;
                 known.last_words = talk::without_ours(&text).trim().to_owned();
+                known.words.insert(known.last_words.clone());
             }
             _ => {}
         }
@@ -64,15 +66,23 @@ fn known(store: &Store, member: &MemberRow) -> Result<Known> {
 
 /// Whether a turn of Codex was begun here.
 fn is_ours(turn: &Value, known: &Known) -> bool {
-    let items = turn["items"].as_array().into_iter().flatten();
-    let names = items.filter(|item| item["type"] == "userMessage").filter_map(|item| item["clientId"].as_str());
-    let names: Vec<&str> = names.collect();
+    let messages = || turn["items"].as_array().into_iter().flatten().filter(|item| item["type"] == "userMessage");
+    let names: Vec<&str> = messages().filter_map(|item| item["clientId"].as_str()).collect();
     if !names.is_empty() {
         return names.iter().any(|name| name.starts_with(codex::OURS));
     }
-    // Before version 0.9 ours had no name either, and those of `codex exec` never have one.
+    // Until version 0.10 ours had no name either, and those of `codex exec` never have one.
     let ended = turn["completedAt"].as_i64();
-    ended.is_some_and(|ended| known.ends.iter().any(|ours| (ours - ended).abs() <= APART))
+    if ended.is_some_and(|ended| known.ends.iter().any(|ours| (ours - ended).abs() <= APART)) {
+        return true;
+    }
+    // An answer that was cut off here ended at another time for each of us, but it is known by its message.
+    messages().any(|item| {
+        let words: String =
+            item["content"].as_array().into_iter().flatten().filter_map(|it| it["text"].as_str()).collect();
+        let theirs = talk::without_ours(&words).trim();
+        !words.is_empty() && (theirs.is_empty() || known.words.contains(theirs))
+    })
 }
 
 /// A turn in which Codex has only made room for itself tells nothing.
@@ -330,11 +340,23 @@ mod tests {
 
     #[test]
     fn of_the_turns_of_codex_only_those_of_others_are_news() {
-        let known = Known { ends: HashSet::from([212]), ..Known::default() };
+        let known = Known {
+            ends: HashSet::from([212]),
+            words: HashSet::from(["здесь, и оборвано".to_owned()]),
+            ..Known::default()
+        };
+        let cut_off = |begun: i64, words: &str| {
+            let mut turn = turn(begun, None, None, words);
+            turn["status"] = json!("interrupted");
+            turn
+        };
         let turns = [
             turn(100, Some(110), Some("a-terminal"), "давно"),
             // Ours, from before the app gave names to its messages: it has ended with one of our answers.
             turn(200, Some(210), None, "здесь, без имени"),
+            // The app was closed in the middle, and then it went on with a press.
+            cut_off(220, "<about>\nкто ты здесь\n</about>\n\nздесь, и оборвано"),
+            cut_off(230, talk::GO_ON),
             turn(300, Some(310), Some("gorynych-1"), "здесь"),
             turn(400, Some(410), Some("a-terminal"), "там"),
             // Somebody has only made room.
@@ -355,7 +377,7 @@ mod tests {
         let gone_back = [turns[0].clone(), turn(420, Some(430), Some("a-terminal"), "иначе")];
         assert_eq!(words(&told(&gone_back, &looked, &known).0), ["иначе", "да"], "and nothing comes twice");
         // Nothing new: we stay where we were.
-        assert_eq!(told(&turns[..4], &looked, &known), (Vec::new(), looked.turn.clone()));
+        assert_eq!(told(&turns[..6], &looked, &known), (Vec::new(), looked.turn.clone()));
     }
 
     #[test]
