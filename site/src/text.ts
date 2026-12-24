@@ -17,7 +17,7 @@ const ru = {
       // A new line stands where one would pause. Where there is room for all of it, there is none (page.css).
       title: "Одна\u00a0голова хорошо,\nа\u00a0три\u00a0лучше",
       words:
-        "Единственный ящер, который перешёл на сторону русов. Claude Code, Codex и Antigravity отвечают рядом, на твоих подписках.",
+        "Богатыри с ним бились, а надо было просто спросить. Claude Code, Codex и Antigravity отвечают рядом, на твоих подписках.",
       picture: "Вопрос «Почему корзина теряет товары?», под ним рядом три ответа: от Claude, Codex и Antigravity.",
     },
     check: {
