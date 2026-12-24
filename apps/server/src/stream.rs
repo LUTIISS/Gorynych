@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use axum::extract::{Extension, Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
+use fugue_core::Looking;
 use fugue_core::model::Push;
 use futures_util::Stream;
 use serde::Deserialize;
@@ -31,6 +32,7 @@ struct Flow {
     /// An open page is a page in use, even while nobody types.
     in_use: tokio::time::Interval,
     server: Arc<Server>,
+    _looking: Looking,
 }
 
 fn event(push: &Push) -> Event {
@@ -53,7 +55,8 @@ pub async fn stream(
         return Err(anyhow::anyhow!("Это устройство не подключено").into());
     }
     let in_use = tokio::time::interval(Duration::from_secs(5 * 60));
-    let flow = Flow { waiting: first.iter().map(event).collect(), pushes, cut, news, visitor, in_use, server };
+    let (waiting, _looking) = (first.iter().map(event).collect(), server.core.page_opens());
+    let flow = Flow { waiting, pushes, cut, news, visitor, in_use, server, _looking };
     let stream = futures_util::stream::unfold(flow, |mut flow| async move {
         loop {
             if let Some(event) = flow.waiting.pop_front() {

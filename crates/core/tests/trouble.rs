@@ -156,6 +156,18 @@ async fn a_forced_stop_ends_the_command_too_and_the_next_message_is_answered() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_command_ends_with_the_app_also_when_its_agent_does_not_let_go_of_it() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "упрямо");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    let pid: i32 = std::fs::read_to_string(desk.folder.join("pid")).unwrap().parse().unwrap();
+    desk.core.close().await;
+    // SAFETY: signal 0 only asks whether the process is there.
+    assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the command goes on after the app has ended");
+}
+
+#[test(flavor = "multi_thread")]
 async fn on_a_full_disk_a_message_is_not_given_to_the_agent_again_and_again() {
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);

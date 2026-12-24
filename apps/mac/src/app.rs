@@ -163,6 +163,7 @@ impl Desk {
                 }
                 Event::UserEvent(Wish::Said(Said::Open(path))) => self.open(target, &path),
                 Event::UserEvent(Wish::Said(Said::Title(id, title))) => self.sheet(id).name(&title),
+                Event::UserEvent(Wish::Said(Said::Blank(id))) => self.sheet(id).reload(),
                 Event::UserEvent(Wish::Said(Said::Report(said))) => {
                     println!("{said}");
                     runtime.block_on(core.close());

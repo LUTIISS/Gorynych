@@ -29,6 +29,8 @@ pub struct Codex {
     stopping: bool,
     /// What it is about to do to files, by the action. The question itself does not say it.
     patches: HashMap<String, (Vec<String>, String)>,
+    /// Commands that run, and their folders. An ask for a way to a host names only the command it is for.
+    commands: HashMap<String, (String, Option<PathBuf>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -88,6 +90,7 @@ impl Codex {
             problem: None,
             stopping: false,
             patches: HashMap::new(),
+            commands: HashMap::new(),
         }
     }
 
@@ -188,6 +191,11 @@ impl Codex {
             }
             Some("commandExecution") => {
                 let command = whole_command(item);
+                if done {
+                    self.commands.remove(&id);
+                } else if let Some(command) = command {
+                    self.commands.insert(id.clone(), (command.to_owned(), item["cwd"].as_str().map(PathBuf::from)));
+                }
                 (
                     "Команда",
                     command.unwrap_or_default().to_owned(),
@@ -196,15 +204,17 @@ impl Codex {
             }
             Some("fileChange") => {
                 let changes = item["changes"].as_array().into_iter().flatten();
-                let paths = changes.clone().filter_map(|change| change["path"].as_str());
-                let paths = paths.map(|path| tools::short_path(path, &self.folder)).collect::<Vec<_>>().join(", ");
+                // A file that is moved has two places.
+                let places = changes.clone().flat_map(|change| [&change["path"], &change["kind"]["move_path"]]);
+                let whole: Vec<&str> = places.filter_map(Value::as_str).collect();
+                let paths =
+                    whole.iter().map(|path| tools::short_path(path, &self.folder)).collect::<Vec<_>>().join(", ");
                 let diffs = changes.filter_map(|change| change["diff"].as_str()).collect::<Vec<_>>().join("\n");
                 if done {
                     self.patches.remove(&id);
                 } else {
-                    let whole = item["changes"].as_array().into_iter().flatten();
-                    let whole = whole.filter_map(|change| change["path"].as_str()).map(str::to_owned);
-                    self.patches.insert(id.clone(), (whole.collect(), format!("{paths}\n\n{diffs}")));
+                    let whole = whole.into_iter().map(str::to_owned).collect();
+                    self.patches.insert(id.clone(), (whole, format!("{paths}\n\n{diffs}")));
                 }
                 ("Правка", paths, Some(diffs))
             }
@@ -234,11 +244,13 @@ impl Codex {
         let mut need = Need::Other;
         let (tool, title, detail, questions) = match method {
             "item/commandExecution/requestApproval" => {
-                let host = &params["networkApprovalContext"]["host"];
-                let command = whole_command(params);
+                let host = params["networkApprovalContext"]["host"].as_str();
+                let running = self.commands.get(params["itemId"].as_str().unwrap_or_default());
+                let command = whole_command(params).or(running.map(|(command, _)| command.as_str()));
                 need = match (params["kind"].as_str(), command) {
                     (None | Some("command"), Some(command)) => {
-                        Need::Command(command.to_owned(), params["cwd"].as_str().map(PathBuf::from))
+                        let folder = params["cwd"].as_str().map(PathBuf::from);
+                        Need::Command(command.to_owned(), folder.or(running.and_then(|(_, folder)| folder.clone())))
                     }
                     // Only a way to a host, like the one packages come from: that is reading.
                     (None | Some("command"), None) => Need::Look,
@@ -247,8 +259,12 @@ impl Codex {
                     // "Requires a fresh human decision."
                     _ => Need::Question,
                 };
-                let command = command.or(host.as_str()).unwrap_or_default().to_owned();
-                ("Команда", tools::title(&command), because(command), None)
+                let command = command.or(host).unwrap_or_default().to_owned();
+                let whole = match host.filter(|host| *host != command) {
+                    Some(host) => format!("{command}\n\nХочет в сеть: {host}"),
+                    None => command.clone(),
+                };
+                ("Команда", tools::title(&command), because(whole), None)
             }
             "item/fileChange/requestApproval" => {
                 let patch = self.patches.get(params["itemId"].as_str().unwrap_or_default()).cloned();
@@ -728,6 +744,29 @@ mod tests {
         let mut stop = Io::default();
         codex.stop(&mut stop);
         assert_eq!(stop.write.last().unwrap()["params"]["turnId"], "turn-main");
+    }
+
+    /// The shapes are those of its own schema: `itemId` is always there, `move_path` belongs to an update.
+    #[test]
+    fn what_it_asks_for_is_judged_and_shown_whole() {
+        let started = |item: Value| json!({"method":"item/started","params":{"threadId":"main","item":item}});
+        let push = started(json!({"type":"commandExecution","id":"c","status":"inProgress","cwd":"/p/web",
+            "command":"/bin/zsh -lc 'git push'","commandActions":[{"type":"unknown","command":"git push"}]}));
+        let host = json!({"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"main",
+            "turnId":"turn-main","itemId":"c","networkApprovalContext":{"host":"github.com","protocol":"https"}}});
+        let io = hear(&mut opened(), &[push, host]);
+        let Some(Out::Ask { need, title, detail, .. }) = io.out.last() else { panic!() };
+        assert_eq!(*need, Need::Command("git push".into(), Some("/p/web".into())), "not only a way to a host");
+        assert_eq!((title.as_str(), detail.as_str()), ("git push", "git push\n\nХочет в сеть: github.com"));
+
+        let moved = started(json!({"type":"fileChange","id":"f","status":"inProgress","changes":[{"path":"/p/a.ts",
+            "kind":{"type":"update","move_path":"/Users/me/other/a.ts"},"diff":"@@ -1 +1 @@"}]}));
+        let ask = json!({"id":0,"method":"item/fileChange/requestApproval","params":{"threadId":"main",
+            "turnId":"turn-main","itemId":"f"}});
+        let io = hear(&mut opened(), &[moved, ask]);
+        let Some(Out::Ask { need, detail, .. }) = io.out.last() else { panic!() };
+        assert_eq!(*need, Need::Edit(vec!["/p/a.ts".into(), "/Users/me/other/a.ts".into()]));
+        assert!(detail.contains("/Users/me/other/a.ts"), "{detail}");
     }
 
     #[test]

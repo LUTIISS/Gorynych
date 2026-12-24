@@ -134,6 +134,9 @@ fn letters(set: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
 /// One line of a tool's result can hold a picture. More than this is not a message any more.
 const LONGEST_LINE: usize = 64 * 1024 * 1024;
 
+/// How long a program has to end after it was told to.
+pub const ENDING: Duration = Duration::from_secs(3);
+
 /// A running program that reads and writes one JSON message per line.
 pub struct Program {
     child: Child,
@@ -226,8 +229,11 @@ impl Program {
             let _ = self.child.wait().await;
         });
         if ended.await.is_err() {
+            // Its commands are in groups of their own, and once it is gone nobody can tell whose they were.
+            let started = self.child.id().map(|pid| family(pid as i32)).unwrap_or_default();
             self.signal(libc::SIGTERM);
-            let _ = tokio::time::timeout(Duration::from_secs(3), self.child.wait()).await;
+            let _ = tokio::time::timeout(ENDING, self.child.wait()).await;
+            end_all(&started);
         }
     }
 
@@ -242,13 +248,17 @@ impl Drop for Program {
         // The programs run commands in groups of their own, so ending one group is not enough. Once the program has
         // ended by itself nobody is its child any more, and what it has left running was meant to go on.
         if let (Some(pid), Ok(None)) = (self.child.id(), self.child.try_wait()) {
-            for pid in family(pid as i32) {
-                // SAFETY: plain numbers of processes that are alive and were started by this program.
-                unsafe { libc::kill(pid, libc::SIGKILL) };
-            }
+            end_all(&family(pid as i32));
         }
         // Also reaches what the program has left behind in its group.
         self.signal(libc::SIGKILL);
+    }
+}
+
+fn end_all(processes: &[i32]) {
+    for pid in processes {
+        // SAFETY: plain numbers of processes that a program of ours has started a moment ago.
+        unsafe { libc::kill(*pid, libc::SIGKILL) };
     }
 }
 
@@ -271,6 +281,20 @@ fn family(root: i32) -> Vec<i32> {
         found.extend(pairs.iter().filter(|(_, of)| *of == parent).map(|(pid, _)| *pid));
     }
     found.split_off(1)
+}
+
+/// The Finder lets an app have 256 files open. Pipes to every program, the connections of a phone and whatever the agents
+/// start in their turn need more, and all of them get what is allowed here.
+pub fn allow_more_files() {
+    const ENOUGH: libc::rlim_t = 10_240;
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: both calls only read or fill the struct they are given.
+    unsafe {
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) == 0 && limit.rlim_cur < ENOUGH {
+            limit.rlim_cur = limit.rlim_max.min(ENOUGH);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+        }
+    }
 }
 
 /// Runs a program to its end and gives what it said, or `None` when it took too long.

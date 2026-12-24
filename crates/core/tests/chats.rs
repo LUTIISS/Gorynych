@@ -615,6 +615,23 @@ async fn a_chat_in_the_trash_stops_and_comes_back_as_it_was() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn after_the_trash_everybody_still_hears_what_the_others_have_said() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own", "codex/own"]);
+    let [claude, codex] = [0, 1].map(|n| chat.members[n].id.clone());
+    desk.say(&chat, "привет");
+    desk.turns(&[&claude, &codex]).await;
+    desk.core.say(&chat.id, "решение: берём синий", std::slice::from_ref(&codex)).unwrap();
+    desk.turns(&[&codex]).await;
+    desk.core.change_chat(&chat.id, &put_away(true)).unwrap();
+    desk.core.change_chat(&chat.id, &put_away(false)).unwrap();
+    desk.core.say(&chat.id, "что слышал", std::slice::from_ref(&claude)).unwrap();
+    desk.turns(&[&claude]).await;
+    let heard = desk.said(&chat, &claude).pop().unwrap();
+    assert!(heard.contains("берём синий"), "{heard}");
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_chat_is_erased_only_out_of_the_trash_and_then_for_good() {
     let mut desk = Desk::new().await;
     let [keep, throw] = [desk.chat(&["claude/own"]), desk.chat(&["codex/own"])];
@@ -759,6 +776,45 @@ async fn what_could_do_harm_is_asked_about_even_then() {
         desk.core.answer(&ask, false, None, BTreeMap::new()).unwrap();
         desk.turns(&[&id]).await;
     }
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_question_can_be_answered_however_much_the_mode_has_answered_meanwhile() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+    desk.say(&chat, "помощники 120");
+    let (ask, body) = desk.ask().await;
+    assert!(matches!(body, Body::Ask { questions: Some(_), .. }));
+    let mut done = 0;
+    desk.until("all the commands", |push| {
+        let is_done = matches!(push, Push::Event { event } if matches!(event.body, Body::AskDone { auto: true, .. }));
+        done += usize::from(is_done);
+        (done == 120).then_some(())
+    })
+    .await;
+    desk.core.answer(&ask, true, None, [("0".to_owned(), vec!["Синий".to_owned()])].into()).unwrap();
+    desk.turns(&[&id]).await;
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Выбрано: Синий");
+}
+
+/// The first choice has not been heard yet when the second one is made: the program starts, or is busy.
+#[test(flavor = "multi_thread")]
+async fn of_two_modes_chosen_one_after_another_the_last_one_counts() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    desk.core.change_member(&id, None, Some(Mode::Ask)).unwrap();
+    // It is busy with its end for two seconds, and then goes on by itself.
+    desk.say(&chat, "фон 20");
+    desk.turns(&[&id]).await;
+    desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    desk.core.change_member(&id, None, Some(Mode::Plan)).unwrap();
+    desk.turns(&[&id]).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(desk.core.state().unwrap().chats[0].members[0].mode, Mode::Plan);
 }
 
 #[test(flavor = "multi_thread")]

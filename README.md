@@ -73,7 +73,8 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
   told to read a file again before they change it.
 - **"Decides by itself" is our own rule on top of the programs' ones.** What they still ask about is answered by the core:
   yes to everyday commands and edits inside the project, a question to the person about what cannot be undone or leaves
-  the Mac (`crates/core/src/risk.rs`). It is a list of what people regret, not a wall.
+  the Mac (`crates/core/src/risk.rs`). It is a list of what people regret, not a wall. The working copies of the same
+  repository count as the project, and something new may be put anywhere in the home folder.
 - **Further accounts work by the rules of the main one.** `CLAUDE.md`, settings with their guards, skills and commands are
   links to the ones in the home folder. The login and the conversations are not.
 - **Speech is written down on this Mac** by Whisper. The model is fetched on demand and checked, the sound is not kept.

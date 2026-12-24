@@ -13,13 +13,13 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
-use crate::program::Program;
+use crate::program::{ENDING, Program};
 use crate::provider::Provider;
 use crate::risk::Need;
 
 /// Waits until every program has ended by itself, but not for ever.
 pub async fn all_closed(running: &AtomicUsize) {
-    let limit = Instant::now() + CLOSING;
+    let limit = Instant::now() + CLOSING + ENDING + Duration::from_secs(1);
     while running.load(Ordering::Relaxed) > 0 && Instant::now() < limit {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }

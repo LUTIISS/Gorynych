@@ -35,10 +35,12 @@ const KEY: &str = "push";
 const SERVICES: &[&str] = &["push.apple.com", "fcm.googleapis.com", "push.services.mozilla.com", "notify.windows.com"];
 
 fn is_a_service(endpoint: &str) -> bool {
-    let host = endpoint.strip_prefix("https://").and_then(|rest| rest.split('/').next());
+    // Read by those who will go there, or it could be one address for us and another for them.
+    let Ok(address) = endpoint.parse::<ureq::http::Uri>() else { return false };
     let is_known = |host: &str| SERVICES.iter().any(|known| host == *known || host.ends_with(&format!(".{known}")));
+    let is_plain = address.scheme_str() == Some("https") && address.port().is_none();
     // Tests have one of their own.
-    host.is_some_and(is_known)
+    is_plain && address.host().is_some_and(is_known)
         || std::env::var_os("FUGUE_PROGRAMS").is_some() && endpoint.starts_with("http://127.0.0.1:")
 }
 

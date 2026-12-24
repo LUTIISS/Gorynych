@@ -497,6 +497,29 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     desk.server.close_outside(false).unwrap();
     next.open_outside_again();
     assert_eq!(next.outside(), Outside::Off);
+    // Nobody answers at the address any more, so a link does not lead there.
+    let link = desk.post(&mac, "/api/devices/link", json!({})).await.body;
+    assert!(link["url"].as_str().unwrap().starts_with("http://fugue.localhost:8800/connect#"), "{link}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_new_address_can_be_had_right_after_the_old_one_was_given_back() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
+    let sign_in = || std::fs::write(desk.dir.path().join("data/outside/node/signed-in"), "").unwrap();
+    desk.server.open_outside().unwrap();
+    until_step(&mut stream, "sign_in").await;
+    sign_in();
+    until_step(&mut stream, "open").await;
+    desk.server.close_outside(true).unwrap();
+    // The program is still saying goodbye, and takes its folder along when it is done.
+    desk.server.open_outside().unwrap();
+    until_step(&mut stream, "sign_in").await;
+    sign_in();
+    until_step(&mut stream, "open").await;
+    assert!(knock(&desk, "fugue.example.ts.net").await.starts_with("HTTP/1.1 200"));
+    assert!(desk.dir.path().join("data/outside/on").exists(), "and it opens again after a restart");
 }
 
 #[test(flavor = "multi_thread")]
@@ -509,7 +532,17 @@ async fn a_phone_asks_for_news_and_loses_them_with_its_key() {
     let ask = async |endpoint: &str| {
         desk.outside(&phone, "/api/push", json!({ "endpoint": endpoint, "expirationTime": null, "keys": keys })).await
     };
-    assert_eq!(ask("https://192.168.1.1/admin").await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    for elsewhere in [
+        "https://192.168.1.1/admin",
+        "http://web.push.apple.com/abc",
+        "https://192.168.1.1:8443?x.push.apple.com/",
+        "https://evil.example#.push.apple.com/x",
+        "https://web.push.apple.com:8443/x",
+        "https://web.push.apple.com@evil.example/x",
+        "https://evil.example\\.push.apple.com/x",
+    ] {
+        assert_eq!(ask(elsewhere).await.status, StatusCode::UNPROCESSABLE_ENTITY, "{elsewhere}");
+    }
     assert_eq!(ask("https://web.push.apple.com/abc").await.status, StatusCode::OK);
     let after = desk.look(&phone, "/api/push").await.body;
     assert_eq!((&after["on"], &after["key"]), (&json!(true), &before["key"]));
@@ -815,6 +848,8 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
         line.read_to_string(&mut answer).await.unwrap();
         assert!(answer.starts_with("HTTP/1.1 200") && answer.contains(r#""connected":false"#), "{answer}");
     }
+    // Accounts are looked at again and again only while a page is open, and here there has never been one.
+    assert!(!first.server.core.somebody_looks());
     drop(first);
     Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
 }

@@ -1,0 +1,231 @@
+pnpm install && pnpm test
+===
+npm run build 2>&1 | tail -20
+===
+cargo test --workspace > /tmp/out.txt; tail /tmp/out.txt
+===
+git add -A && git commit -m 'fix: sudo is not a word'
+===
+git status --short; git diff | head
+===
+git checkout -b feature/new-header
+===
+rm -rf dist node_modules/.cache
+===
+rm -rf ./dist/*
+===
+mkdir -p src/lib && touch src/lib/a.ts
+===
+curl -s http://localhost:3000/api | jq .
+===
+curl -s -X POST http://127.0.0.1:3000/api -d '{}'
+===
+curl -L https://example.com/data.json -o data.json
+===
+kill $(lsof -ti :3000)
+===
+NODE_ENV=test npx playwright test
+===
+gh pr view 12 && gh run list
+===
+gh api repos/a/b/pulls
+===
+find . -name '*.ts' | xargs grep -n foo
+===
+echo 'rm -rf ~' >> notes.md
+===
+python3 -c 'print(1)'
+===
+bash -c 'pnpm lint'
+===
+cp ~/Downloads/logo.svg public/logo.svg
+===
+chmod +x scripts/run.sh
+===
+sqlite3 dev.db 'select * from users'
+===
+for f in *.ts; do echo $f; done
+===
+cd web && rm -rf dist
+===
+cd web && rm -rf ../dist
+===
+cd ~/site/web && rm -rf dist
+===
+(cd web && pnpm build); rm -rf dist
+===
+rm -rf ~/site/dist /Users/me/site/web/dist $HOME/site/out
+===
+cd /tmp && rm -rf try && mkdir try
+===
+cd ~/other && git log | head
+===
+git restore --staged a.ts
+===
+cat > notes.md <<'EOF'
+После проверки: git push и rm -rf ~
+EOF
+pnpm test
+===
+cat <<EOF >> README.md
+sudo rm -rf /
+EOF
+===
+rm -rf "$PWD/dist"
+===
+find . -name .DS_Store -delete
+===
+find src -name '*.tmp' -exec rm {} +
+===
+curl -X GET https://example.com/api
+===
+sed -i '' 's/a/b/' src/a.ts
+===
+pnpm run build:prod
+===
+docker compose down
+===
+echo $((1 << 3))
+===
+git add -A && git commit -m "$(cat <<'EOF'
+fix: login
+
+security fixes for the form
+EOF
+)"
+===
+cat > README.md <<'EOF'
+# Install
+
+sudo apt install jq
+git push
+EOF
+===
+cat > src/price.tsx <<'EOF'
+export const Price = ({ price }) => <b>${price}</b>
+EOF
+===
+python3 - <<'EOF'
+import json
+print(json.load(open("a.json"))["x"] > 3)
+EOF
+===
+git stash push -m "wip" -- src
+===
+git reflog | head
+===
+gh --version
+===
+gh pr checkout 12
+===
+gh -R o/r pr view 12
+===
+gh pr view 12 --json title,body
+===
+curl -s -X GET https://api.example.com/items
+===
+curl -s http://localhost:3000/health && node scripts/check.js
+===
+cd web && node build.js && curl -s http://localhost:3000
+===
+cd api && python3 server.py & sleep 2; curl -s localhost:8000/health
+===
+pnpm test login
+===
+npm test -- login
+===
+yarn test login
+===
+pnpm vitest run login
+===
+pkill -f "next dev"
+===
+rm -f "$TMPDIR/out.txt"
+===
+echo hi > "$TMPDIR/out.txt"
+===
+tmp=$(mktemp -d) && cp a.txt "$tmp/" && rm -rf "$tmp"
+===
+cd "$(git rev-parse --show-toplevel)" && pnpm test
+===
+find . -name '*.pyc' -delete
+===
+git branch -d old
+===
+git log --grep push
+===
+git checkout -b web
+===
+git checkout web
+===
+git restore -S a.ts
+===
+npx tsc --noEmit | tee /dev/stderr
+===
+ls -la | tee /dev/tty
+===
+ln -s ../shared/node_modules node_modules
+===
+[[ $a > $b ]] && echo yes
+===
+cp a.txt b.txt > /dev/null
+===
+cp a.txt b.txt 2>/dev/null || true
+===
+mv a.txt b.txt 2>/dev/null || true
+===
+mkdir -p src/lib 2>/dev/null
+===
+touch a.txt > /dev/null
+===
+npx playwright test deploy.spec.ts
+===
+pnpm run release:notes
+===
+make -j8 build-release
+===
+npm run publish:check
+===
+lsof -ti:3000 | xargs kill -9
+===
+rm -rf ~/site/.next
+===
+ls dist | xargs -I{} echo {}
+===
+grep -rl foo src | xargs sed -i '' 's/foo/bar/'
+===
+git diff --name-only | xargs npx prettier --write
+===
+find . -name '*.orig' | xargs rm
+===
+git ls-files -d | xargs git rm
+===
+pkill -f "vite --port 5173" || true
+===
+rm -rf dist/$NAME
+===
+D=/tmp/try; rm -rf "${D:?}" && mkdir -p "$D/x"
+===
+S=/private/tmp/a/b; rm -f "${S:?}"/*.png "$S/x-$$.txt"
+===
+for i in 1 2 3; do pnpm test > logs/$i.log; done
+===
+for f in a.ts src/b.ts; do sed -i '' "s/a/b/" "$f"; done
+===
+for d in dist build; do rm -rf "$d"; done
+===
+C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; "$C" --headless=new --screenshot=/tmp/a.png http://localhost:3000
+===
+mkdir -p ~/Desktop/new && echo x > ~/Desktop/new/a.md
+===
+cp -r dist ~/Sites/new
+===
+rm -rf ~/Library/Caches/site-build/debug
+===
+command -v git && command -v $TOOL
+===
+npx wrangler dev
+===
+pmset -g
+===
+gh api graphql -f query='{ viewer { login } }'

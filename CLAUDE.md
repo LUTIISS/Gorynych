@@ -21,5 +21,7 @@ Read `README.md` first: it has the parts, the commands and the decisions.
   fixture of the released schema, a test. A released step is never edited.
 - **A new permission of macOS needs its words in `packaging/macos/Info.plist`**, also when only a command of an agent asks
   for it. Without them macOS ends the command.
+- **A command that is asked about for nothing, or goes through without a question,** is added to
+  `crates/core/tests/commands` first and corrected then (`risk.rs` decides, `shell.rs` only reads).
 - **A change comes with its test.** Break the code once to see the test fail: one that cannot fail protects nothing.
 - Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`; the folder grows, delete it after big work.

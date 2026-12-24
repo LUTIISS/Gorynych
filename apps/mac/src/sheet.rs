@@ -12,7 +12,9 @@ use tao::dpi::LogicalSize;
 use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::macos::{WindowBuilderExtMacOS as _, WindowExtMacOS as _};
 use tao::window::{Theme, Window, WindowBuilder, WindowId};
-use wry::{NewWindowResponse, PermissionKind, PermissionResponse, WebView, WebViewBuilder};
+use wry::{
+    NewWindowResponse, PermissionKind, PermissionResponse, WebView, WebViewBuilder, WebViewBuilderExtDarwin as _,
+};
 
 /// The page reads this to tell a Mac from a phone. The key of the window comes after it.
 const SAFARI: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
@@ -22,6 +24,8 @@ pub enum Said {
     /// The page has asked for a window of its own for a chat.
     Open(String),
     Title(WindowId, String),
+    /// macOS has ended the process that draws the page, for its memory or because of a mistake in it.
+    Blank(WindowId),
     /// Only with `--check`.
     Report(String),
 }
@@ -100,6 +104,10 @@ impl Sheet {
             .with_document_title_changed_handler({
                 let say = say.clone();
                 move |title| say(Said::Title(id, title))
+            })
+            .with_on_web_content_process_terminate_handler({
+                let say = say.clone();
+                move || say(Said::Blank(id))
             });
         if kind.check {
             builder = builder.with_ipc_handler(move |said| say(Said::Report(said.body().clone())));

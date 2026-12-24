@@ -24,6 +24,7 @@ pub mod repeats;
 pub mod risk;
 pub mod roles;
 mod search;
+mod shell;
 pub mod skills;
 mod store;
 mod talk;
@@ -32,7 +33,7 @@ mod tools;
 pub mod trees;
 mod voice;
 
-pub use crate::core::{Core, Hold, Paths};
+pub use crate::core::{Core, Hold, Looking, Paths};
 pub use crate::program::helper;
 pub use crate::store::PushTo;
 pub use crate::voice::{LONGEST as LONGEST_VOICE, Source, Voice};

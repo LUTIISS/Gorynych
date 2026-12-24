@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Out, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
-use crate::risk::Need;
+use crate::risk::{Need, is_secret};
 use crate::tools;
 
 const QUESTION: &str = "AskUserQuestion";
@@ -26,6 +26,8 @@ pub struct Claude {
     requests: u32,
     /// The mode it was asked to take last.
     wanted: Mode,
+    /// How many times it was asked and has not answered yet.
+    changing: u32,
 }
 
 struct Ask {
@@ -44,6 +46,7 @@ impl Claude {
             stopping: false,
             requests: 0,
             wanted: Mode::Program,
+            changing: 0,
         }
     }
 
@@ -211,6 +214,8 @@ impl Protocol for Claude {
                 };
                 io.out.push(Out::Note(words.into()));
             }
+            // While a change is on its way this is about the one before it, and the person has chosen another since.
+            Some("system") if message["subtype"] == "status" && self.changing > 0 => {}
             Some("system") if message["subtype"] == "status" => {
                 let now = [Mode::Ask, Mode::Edits, Mode::Auto, Mode::Plan]
                     .into_iter()
@@ -219,8 +224,9 @@ impl Protocol for Claude {
             }
             Some("control_response") => {
                 let answer = &message["response"];
-                if answer["request_id"].as_str().is_some_and(|id| id.starts_with(MODE)) && answer["subtype"] == "error"
-                {
+                let is_about_mode = answer["request_id"].as_str().is_some_and(|id| id.starts_with(MODE));
+                self.changing = self.changing.saturating_sub(is_about_mode.into());
+                if is_about_mode && answer["subtype"] == "error" {
                     if self.wanted == Mode::Auto {
                         // Not every subscription has it. Then it asks about everything, and the core answers.
                         return self.mode(Mode::Ask, io);
@@ -274,6 +280,7 @@ impl Protocol for Claude {
 
     fn mode(&mut self, mode: Mode, io: &mut Io) {
         self.wanted = mode;
+        self.changing += 1;
         self.requests += 1;
         io.write.push(json!({
             "type": "control_request",
@@ -329,6 +336,8 @@ fn need(tool: &str, input: &Value) -> Need {
         "Bash" => Need::Command(text("command"), None),
         "Edit" | "MultiEdit" | "Write" => Need::Edit(vec![text("file_path")]),
         "NotebookEdit" => Need::Edit(vec![text("notebook_path")]),
+        // To read a key is not only to look.
+        "Read" | "Grep" if is_secret(&text("file_path")) || is_secret(&text("path")) => Need::Other,
         "Read" | "Glob" | "Grep" | "WebFetch" | "WebSearch" | "Skill" | "Task" | "Agent" => Need::Look,
         _ => Need::Other,
     }
@@ -574,6 +583,32 @@ mod tests {
         assert_eq!(windows[0].resets_at.as_deref(), Some("2026-12-23T21:20:00Z"));
         let usage = json!({"rate_limits":{"five_hour":{"utilization":17,"utilization_precise":17.4,"resets_at":"2026-12-23T21:20:00Z"},"seven_day_opus":null}});
         assert_eq!(limits_of_usage(&usage), [window("five_hour", 17.4, Some("2026-12-23T21:20:00Z".into()))]);
+    }
+
+    #[test]
+    fn a_late_word_about_a_mode_does_not_take_the_next_choice_back() {
+        let status = |mode: &str| json!({"type":"system","subtype":"status","permissionMode":mode});
+        let done = |n: u32| json!({"type":"control_response","response":{"subtype":"success","request_id":format!("mode-{n}")}});
+        let mut claude = claude();
+        let mut io = Io::default();
+        claude.mode(Mode::Auto, &mut io);
+        claude.mode(Mode::Plan, &mut io);
+        assert!(read(&mut claude, &[status("auto"), done(1), status("plan")]).out.is_empty());
+        assert_eq!(read(&mut claude, &[done(2), status("plan")]).out, [Out::Mode(Mode::Plan)]);
+        // Nobody has asked for this one: the plan was approved.
+        assert_eq!(read(&mut claude, &[status("default")]).out, [Out::Mode(Mode::Ask)]);
+    }
+
+    #[test]
+    fn a_key_is_not_read_without_a_word() {
+        for (tool, input, is_look) in [
+            ("Read", json!({"file_path": "/Users/me/site/a.ts"}), true),
+            ("Read", json!({"file_path": "/Users/me/.ssh/id_ed25519"}), false),
+            ("Grep", json!({"pattern": "KEY", "path": "/Users/me/.ssh"}), false),
+            ("Grep", json!({"pattern": "id_rsa"}), true),
+        ] {
+            assert_eq!(need(tool, &input) == Need::Look, is_look, "{tool} {input}");
+        }
     }
 
     #[test]

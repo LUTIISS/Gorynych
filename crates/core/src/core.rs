@@ -102,6 +102,8 @@ pub struct Core {
     home: PathBuf,
     /// Claude can say what the person could say next.
     suggests: AtomicBool,
+    /// How many pages are open.
+    pages: AtomicUsize,
 }
 
 pub(crate) struct Inner {
@@ -116,6 +118,15 @@ pub(crate) struct Inner {
 }
 
 pub(crate) struct AtWork(Arc<AtomicUsize>);
+
+/// Somebody has a page open. Over when it is dropped.
+pub struct Looking(Arc<Core>);
+
+impl Drop for Looking {
+    fn drop(&mut self) {
+        self.0.pages.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 impl Drop for AtWork {
     fn drop(&mut self) {
@@ -180,6 +191,7 @@ impl Core {
             making: Mutex::default(),
             home: paths.home.clone(),
             suggests: AtomicBool::new(false),
+            pages: AtomicUsize::new(0),
         });
         core.recover()?;
         Ok(core)
@@ -273,7 +285,13 @@ impl Core {
     }
 
     pub fn somebody_looks(&self) -> bool {
-        self.push.receiver_count() > 0
+        self.pages.load(Ordering::Relaxed) > 0
+    }
+
+    /// A page is open for as long as this is kept.
+    pub fn page_opens(self: &Arc<Self>) -> Looking {
+        self.pages.fetch_add(1, Ordering::Relaxed);
+        Looking(self.clone())
     }
 
     /// After a sudden end: what was being answered is marked as cut off, and messages that still wait get their turn.
@@ -457,7 +475,10 @@ impl Core {
             return Ok(answer);
         }
         let answer = serde_json::to_string(&act()?)?;
-        self.lock().store.remember(key, &answer)?;
+        // It is done. To say that it is not would only make the page do it again.
+        if let Err(problem) = self.lock().store.remember(key, &answer) {
+            eprintln!("a request was done and not remembered: {problem:#}");
+        }
         Ok(answer)
     }
 

@@ -118,7 +118,8 @@ impl Server {
 
     /// Where a new device opens the page.
     pub fn address(&self) -> String {
-        self.place().map_or_else(|| home_address(self.port), |place| place.origin.clone())
+        let place = self.place().filter(|_| self.is_reached());
+        place.map_or_else(|| home_address(self.port), |place| place.origin.clone())
     }
 
     fn tell(&self, news: News) {
@@ -151,6 +152,7 @@ pub struct Service {
 impl Service {
     /// Only this Mac can reach it. Other devices will come through a connection that the Mac opens itself.
     pub async fn start(paths: &Paths, home: Home) -> Result<Self> {
+        fugue_core::program::allow_more_files();
         let hold = paths.hold()?;
         let port = home.port;
         let core = Core::open(paths)?;

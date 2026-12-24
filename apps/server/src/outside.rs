@@ -13,7 +13,7 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixListener;
 use tokio::process::Command;
 use tokio::sync::oneshot;
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::face::Place;
 use crate::{Door, News, Server, router};
@@ -72,6 +72,8 @@ pub struct Way {
     now: Mutex<Outside>,
     /// Ends the program that keeps the address.
     stop: Mutex<Option<oneshot::Sender<End>>>,
+    /// The work of the last one. It may still be saying goodbye, and takes its folder along.
+    last: Mutex<Option<JoinHandle<()>>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -85,6 +87,12 @@ const ON: &str = "on";
 impl Server {
     pub fn outside(&self) -> Outside {
         locked(&self.way.now).clone()
+    }
+
+    /// Whether the address leads here. Without a way of our own somebody else takes care of it.
+    pub(crate) fn is_reached(&self) -> bool {
+        use Outside::{Broken, Missing, Open, Opening};
+        matches!(self.outside(), Missing | Opening { .. } | Open { .. } | Broken { .. })
     }
 
     fn tell_outside(&self, now: Outside) {
@@ -116,15 +124,19 @@ impl Server {
             return Ok(());
         }
         let folder = self.outside_folder();
-        std::fs::create_dir_all(&folder)?;
-        // Here lie the keys of the Mac in that network.
-        std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
-        std::fs::write(folder.join(ON), "")?;
+        prepare(&folder)?;
         let (tell, told) = oneshot::channel();
         *stop = Some(tell);
         drop(stop);
         self.tell_outside(Outside::Starting);
-        tokio::spawn(keep_open(self.clone(), helper, folder, told));
+        let mut last = locked(&self.way.last);
+        let (server, older) = (self.clone(), last.take());
+        *last = Some(tokio::spawn(async move {
+            if let Some(older) = older {
+                let _ = older.await;
+            }
+            keep_open(server, helper, folder, told).await;
+        }));
         Ok(())
     }
 
@@ -146,9 +158,26 @@ impl Server {
     }
 }
 
+/// Here lie the keys of the Mac in that network.
+fn prepare(folder: &Path) -> Result<()> {
+    std::fs::create_dir_all(folder)?;
+    std::fs::set_permissions(folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    Ok(std::fs::write(folder.join(ON), "")?)
+}
+
 async fn keep_open(server: Arc<Server>, helper: PathBuf, folder: PathBuf, mut stop: oneshot::Receiver<End>) {
     const LONGEST: Duration = Duration::from_secs(60);
     let mut wait = Duration::from_secs(2);
+    match stop.try_recv() {
+        Err(oneshot::error::TryRecvError::Empty) => {}
+        // Closed again while the last one was still saying goodbye.
+        Ok(End::Forget) => return drop(std::fs::remove_dir_all(&folder)),
+        _ => return,
+    }
+    // Whoever has given the last address back has taken the folder along.
+    if let Err(problem) = prepare(&folder) {
+        return server.tell_outside(Outside::Broken { problem: format!("{problem:#}") });
+    }
     loop {
         let began = Instant::now();
         let problem = match run(&server, &helper, &folder, &mut stop).await {

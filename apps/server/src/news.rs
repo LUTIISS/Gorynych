@@ -121,7 +121,12 @@ impl Watch {
                 let (who, text, can) = match question {
                     Some(question) => (format!("{who} спрашивает"), question.question.clone(), Can::Open),
                     None if tool == "План" => (format!("{who}: план готов"), short(detail), Can::Open),
-                    None => (format!("{who} просит разрешение"), title.clone(), Can::Allow),
+                    None => {
+                        // A yes only where all of it is seen: not to a change that has to be opened, nor to a command
+                        // that goes on in the next line.
+                        let can = if detail.trim() == title { Can::Allow } else { Can::Open };
+                        (format!("{who} просит разрешение"), title.clone(), can)
+                    }
                 };
                 words.push(Word::Tell(News {
                     name: asked(id),
@@ -255,7 +260,7 @@ mod tests {
 
     fn ask(member: &str, questions: Option<Vec<Question>>) -> Push {
         let (id, tool) = (format!("{member}:1"), "Команда".into());
-        event(member, Body::Ask { id, tool, title: "git push".into(), detail: String::new(), questions })
+        event(member, Body::Ask { id, tool, title: "git push".into(), detail: "git push".into(), questions })
     }
 
     fn turn(member: &str, status: TurnStatus, problem: Option<&str>) -> Push {
@@ -315,6 +320,25 @@ mod tests {
         assert_eq!((news.text.as_str(), news.can), ("Какой цвет?", Can::Open));
         let done = Body::AskDone { id: "m0:1".into(), allowed: true, answers: None, withdrawn: false, auto: false };
         assert_eq!(watch.hear(&event("m0", done)), [Word::Take("ask:m0:1".into())]);
+    }
+
+    #[test]
+    fn a_yes_is_offered_only_where_all_of_it_is_seen() {
+        let long = format!("cd web && {}rm -rf ~/Documents", "pnpm build && ".repeat(25));
+        let shown: String = long.chars().take(300).chain(['…']).collect();
+        for (tool, title, detail, can) in [
+            ("Команда", "git push", "git push", Can::Allow),
+            ("Команда", "echo a rm -rf ~", "echo a\nrm -rf ~", Can::Open),
+            ("Команда", shown.as_str(), long.as_str(), Can::Open),
+            ("Правка", "Изменить файлы", "/Users/me/.zshrc\n\n+export PATH=", Can::Open),
+            ("Доступ", "Дать больше прав до конца ответа", "{\"fileSystem\":{}}", Can::Open),
+        ] {
+            let mut watch = Watch::default();
+            let (tool, title, detail) = (tool.to_owned(), title.to_owned(), detail.to_owned());
+            let ask = Body::Ask { id: "m0:1".into(), tool, title: title.clone(), detail, questions: None };
+            let news = told(&mut watch, &[now(&[Waiting], false), event("m0", ask)]).remove(0);
+            assert_eq!(news.can, can, "{title}");
+        }
     }
 
     #[test]

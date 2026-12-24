@@ -11,6 +11,8 @@
 //! - `права`: says what it may do without asking;  `мусор`: prints a byte that is no letter among its errors
 //! - `фон 10`: ends its answer, and a second later comes back by itself with news from the background
 //! - `долго`: runs a command in a group of its own, as the real programs do, and hears nothing meanwhile
+//! - `упрямо`: the same, and does not end with its input either, only with the command
+//! - `помощники 60`: asks to choose a color, and while that is open its helpers ask for as many harmless commands
 //!
 //! A file `refuse` in its folder makes it refuse to open a conversation, a file `slow` makes it think before it says who
 //! is signed in, and save something when it has. A file `refuse-mode` names the mode it refuses, an empty one means all.
@@ -92,6 +94,8 @@ fn tunnel(folder: &Path, door: &Path) {
     std::thread::spawn(move || {
         for line in std::io::stdin().lines() {
             if line.unwrap() == "forget" {
+                // The real one says goodbye to its network first.
+                std::thread::sleep(Duration::from_millis(400));
                 std::fs::write(home.parent().unwrap().with_extension("forgotten"), "").unwrap();
                 break;
             }
@@ -202,6 +206,10 @@ trait Wire {
     fn plan(&mut self) {
         self.ask("the plan");
     }
+    /// Gives the answer to the question, which comes among those to the helpers.
+    fn helpers(&mut self, _many: u32) -> Option<String> {
+        panic!("nobody taught me to have helpers")
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -305,6 +313,10 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                 }
             }
         }
+        "помощники" => {
+            let Some(answer) = wire.helpers(number) else { return };
+            say(wire, &format!("Выбрано: {answer}"));
+        }
         "среда" => {
             let seen = |name: &str| format!("{name}={}", std::env::var(name).unwrap_or_else(|_| "нет".into()));
             let names = [
@@ -349,12 +361,14 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             say(wire, "Сборка закончилась.");
             wire.background(false);
         }
+        "упрямо" => {
+            let mut command = long_command();
+            wire.piece("жду ");
+            command.wait().unwrap();
+        }
         "долго" => {
-            use std::os::unix::process::CommandExt as _;
-            use std::process::Stdio;
-            let mut command = std::process::Command::new("/bin/sleep");
-            command.arg("300").process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            std::fs::write("pid", command.spawn().unwrap().id().to_string()).unwrap();
+            #[expect(clippy::zombie_processes, reason = "it is there to be left behind")]
+            long_command();
             for n in 0..100_000 {
                 wire.piece(&format!("жду{n} "));
                 wire.hear(Some(Duration::from_millis(50)));
@@ -375,6 +389,17 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         _ => say(wire, &format!("Ты сказал: {order}")),
     }
     wire.end(End::Done);
+}
+
+/// In a group of its own. Its number is written into the file `pid`.
+fn long_command() -> std::process::Child {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::Stdio;
+    let mut command = std::process::Command::new("/bin/sleep");
+    command.arg("300").process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    let command = command.spawn().unwrap();
+    std::fs::write("pid", command.id().to_string()).unwrap();
+    command
 }
 
 // Claude Code: `claude -p` with JSON lines both ways.
@@ -556,6 +581,24 @@ impl Wire for Claude {
 
     fn plan(&mut self) {
         self.request("ExitPlanMode", json!({"plan":"Сначала тест, потом код."}));
+    }
+
+    fn helpers(&mut self, many: u32) -> Option<String> {
+        self.question();
+        for n in 0..many {
+            let input = json!({"command": format!("ls {n}")});
+            write(
+                json!({"type":"control_request","request_id":format!("helper-{n}"),"request":{"subtype":"can_use_tool","tool_name":"Bash","input":input}}),
+            );
+        }
+        let mine = format!("ask-{}", self.message);
+        loop {
+            let said = self.heard.recv().ok()?["response"].take();
+            if said["request_id"] == mine.as_str() {
+                let answers = said["response"]["updatedInput"]["answers"].as_object()?;
+                return Some(answers.values().filter_map(Value::as_str).collect());
+            }
+        }
     }
 
     fn background(&mut self, going: bool) {

@@ -404,9 +404,10 @@ impl Store {
     /// `Some(false)` takes it out of the trash.
     pub fn throw_away(&self, id: &str, away: bool) -> Result<()> {
         self.db.execute("UPDATE chat SET deleted = ? WHERE id = ?", params![away.then(now), id])?;
-        // What waited for an answer does not start when the chat comes back.
+        // What waited for an answer does not start when the chat comes back. What the others have said is still told.
         self.db.execute(
-            "UPDATE member SET seen = (SELECT coalesce(max(seq), 0) FROM event WHERE chat = ?1) WHERE chat = ?1 AND ?2",
+            "UPDATE member SET told = coalesce(told, seen), seen = (SELECT coalesce(max(seq), 0) FROM event WHERE chat = ?1)
+            WHERE chat = ?1 AND ?2",
             params![id, away],
         )?;
         Ok(())
@@ -643,6 +644,8 @@ impl Store {
     pub fn add_event(&self, chat: &str, member: Option<&str>, body: &Body) -> Result<ChatEvent> {
         let value = serde_json::to_value(body)?;
         let (at, kind) = (now(), value["kind"].as_str().unwrap_or_default().to_owned());
+        // All of it or nothing: on a full disk a message that was refused must not be there all the same.
+        let change = self.db.unchecked_transaction()?;
         self.db.execute(
             "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
             params![chat, member, at, kind, value.to_string()],
@@ -652,6 +655,7 @@ impl Store {
             self.db.execute(INDEX, params![seq, fold(text), chat])?;
         }
         self.db.execute("UPDATE chat SET updated = ? WHERE id = ?", [&at, chat])?;
+        change.commit()?;
         Ok(ChatEvent { seq, chat_id: chat.into(), member_id: member.map(str::to_owned), at, body: body.clone() })
     }
 
@@ -693,7 +697,12 @@ impl Store {
 
     /// Asks of a member that nobody has answered.
     pub fn open_asks(&self, member: &str) -> Result<Vec<String>> {
-        let sql = format!("{EVENT} WHERE member = ? AND kind IN ('ask', 'ask_done') ORDER BY seq DESC LIMIT 100");
+        // With the end of an answer all of its asks are over, and before that there may be any number of them.
+        let sql = format!(
+            "{EVENT} WHERE chat = (SELECT chat FROM member WHERE id = ?1) AND member = ?1 AND kind IN ('ask', 'ask_done')
+            AND seq > (SELECT coalesce(max(seq), 0) FROM event WHERE chat = (SELECT chat FROM member WHERE id = ?1)
+            AND member = ?1 AND kind = 'turn') ORDER BY seq DESC"
+        );
         let mut done = Vec::new();
         let mut open = Vec::new();
         for event in self.all(&sql, [member], event)? {
@@ -870,6 +879,25 @@ mod tests {
         Connection::open(&path).unwrap().pragma_update(None, "user_version", VERSION + 1).unwrap();
         let problem = Store::open(&path).err().unwrap().to_string();
         assert!(problem.contains("более новый Fugue"), "{problem}");
+    }
+
+    #[test]
+    fn on_a_full_disk_an_event_is_stored_whole_or_not_at_all() {
+        for room in 0..30 {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::open(&dir.path().join("shtab.db")).unwrap();
+            store.add_project("p", "сайт", "/tmp/x").unwrap();
+            store.add_chat("c", "p", "Шапка", None).unwrap();
+            // SQLite says that the disk is full when it needs one page more than this.
+            let pages: i64 = store.db.pragma_query_value(None, "page_count", |row| row.get(0)).unwrap();
+            store.db.pragma_update(None, "max_page_count", pages + room).unwrap();
+            let refused = (0..2000).find(|n| {
+                let text = format!("сообщение номер {n} с какими-то словами {}", n * 7919);
+                store.add_event("c", None, &Body::User { text, to: vec!["m".into()], repeated: false }).is_err()
+            });
+            let stored = store.page("c", i64::MAX, 5000).unwrap().len();
+            assert_eq!(Some(stored), refused, "the one that was refused is there all the same");
+        }
     }
 
     /// Data of version 0.1.0 with one chat in it.
