@@ -1061,6 +1061,16 @@ const text = {
     againFailed: (name: string, problem: string) => `Не получилось продолжить: ${name}. ${problem}`,
   },
 
+  /** Whoever stands on the edge of the field and shows how things are. */
+  companion: {
+    title: "Спутник",
+    lead: "Стоит на краю поля и показывает, как идут дела. Молчит. Только в широком окне.",
+    names: { gorynych: "Горыныч", ilya: "Илья", hut: "Избушка" },
+    none: "Никого",
+    away: "Убрать",
+    needed: "Нужен ты",
+  },
+
   /** A subscription is used up, and another one goes on. */
   fire: {
     spent: (window: string) => `Лимит кончился: ${window.toLowerCase()}`,

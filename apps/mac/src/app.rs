@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result};
 use gorynych_core::model::{Chat, MemberState, Push};
 use gorynych_core::{Core, Paths, language};
 use gorynych_core::{say, word};
-use gorynych_server::news::{Watch, Word};
+use gorynych_server::news::{Now, Watch, Word};
 use gorynych_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
 use objc2_foundation::NSString;
 use serde_json::{Map, Value};
@@ -27,7 +27,7 @@ use tray_icon::menu::MenuEvent;
 
 use crate::grip::{Grip, Question};
 use crate::keep::{Keep, Kept};
-use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
+use crate::menus::{Pick, icon_in_the_menu_bar, main_menu, show_in_the_menu_bar};
 use crate::notices::{self, Notices, Reply};
 use crate::sheet::{
     Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_in_its_program, open_microphone_settings,
@@ -125,6 +125,8 @@ struct Desk {
     wishes: EventLoopProxy<Wish>,
     /// Only while the app is running for the person.
     notices: Option<Notices>,
+    /// What the icon in the menu bar shows.
+    now: Now,
     /// The question about leaving is on the screen, or the app is leaving already.
     asking: bool,
     /// By the head of a window it can be moved.
@@ -160,6 +162,7 @@ impl Desk {
             port: service.port,
             wishes,
             notices: None,
+            now: Now::default(),
             asking: false,
             grip: Grip::default(),
             ready: None,
@@ -191,7 +194,7 @@ impl Desk {
                     if update::takes_the_note(core.data()) {
                         let _ = login::set(true);
                     }
-                    let (menu, icon) = (main_menu(login::is_on()), icon_in_the_menu_bar());
+                    let (menu, icon) = (main_menu(login::is_on()), icon_in_the_menu_bar(self.now));
                     for problem in [menu.as_ref().err(), icon.as_ref().err()].into_iter().flatten() {
                         eprintln!("{problem:#}");
                     }
@@ -226,10 +229,19 @@ impl Desk {
                         at_login.set_checked(login::is_on());
                     }
                 }
-                Event::UserEvent(Wish::News(words)) => self.news(words),
+                Event::UserEvent(Wish::News(words)) => {
+                    let before = self.now;
+                    self.news(words);
+                    if self.now != before
+                        && let Some((_, Ok(icon))) = &kept
+                        && let Err(problem) = show_in_the_menu_bar(icon, self.now)
+                    {
+                        eprintln!("{problem:#}");
+                    }
+                }
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
                 Event::UserEvent(Wish::Speak) => {
-                    kept = Some((main_menu(login::is_on()), icon_in_the_menu_bar()));
+                    kept = Some((main_menu(login::is_on()), icon_in_the_menu_bar(self.now)));
                     if let Some(notices) = &self.notices {
                         notices.name_the_buttons();
                     }
@@ -399,10 +411,11 @@ impl Desk {
         }
     }
 
-    fn news(&self, words: Vec<Word>) {
+    fn news(&mut self, words: Vec<Word>) {
         for word in words {
             match (word, &self.notices) {
                 (Word::Count(chats), _) => notices::count(chats),
+                (Word::Now(now), _) => self.now = now,
                 (Word::Tell(news), Some(notices)) if !self.is_seen(&news.chat) => notices.tell(&news),
                 (Word::Take(name), Some(notices)) => notices.take(&name),
                 (Word::Begins, Some(notices)) => notices.may_we(),

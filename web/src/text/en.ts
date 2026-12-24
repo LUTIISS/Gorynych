@@ -982,6 +982,15 @@ export const en: Words = {
       againFailed: (name, problem) => `Could not continue ${name}. ${problem}`,
     },
 
+    companion: {
+      title: "Companion",
+      lead: "Stands on the edge of the field and shows how things are going. Never speaks. Only in a wide window.",
+      names: { gorynych: "Gorynych", ilya: "Ilya", hut: "The hut" },
+      none: "Nobody",
+      away: "Send away",
+      needed: "You are needed",
+    },
+
     fire: {
       spent: (window) => `Out of its limit: ${window.toLowerCase()}`,
       goOn: (name) => `Go on with ${name}`,

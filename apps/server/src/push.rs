@@ -114,7 +114,7 @@ pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
                             older.abort();
                         }
                     }
-                    Word::Begins => {}
+                    Word::Begins | Word::Now(_) => {}
                 }
             }
             waiting.retain(|_, task| !task.is_finished());

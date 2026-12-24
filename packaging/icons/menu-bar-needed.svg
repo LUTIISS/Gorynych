@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36">
+  <!-- Somebody needs the person: one large head that brings a letter, as the companion does (web/src/companion). -->
+  <path fill-rule="evenodd" d="M3 33V13Q3 7 9 7H14V5H11V3H18V5H21V8H30V12H21V14H11Q9 14 9 16V33ZM16 8V10H19V8Z" />
+  <mask id="flap"><rect width="36" height="36" fill="#ffffff" /><path d="M13 16L23 24L33 16" fill="none" stroke="#000000" stroke-width="2" /></mask>
+  <path mask="url(#flap)" d="M15 15H31Q33 15 33 17V26Q33 28 31 28H15Q13 28 13 26V17Q13 15 15 15Z" />
+</svg>

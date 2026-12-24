@@ -15,7 +15,9 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$work/icon.iconset" -o ../macos/icon.icns
 
-draw menu-bar.svg 36 ../../apps/mac/icons/menu-bar.png
+for bar in menu-bar menu-bar-busy menu-bar-needed; do
+    draw $bar.svg 36 ../../apps/mac/icons/$bar.png
+done
 
 web=../../web/public/icons
 cp tab.svg "$web/icon.svg"

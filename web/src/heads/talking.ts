@@ -33,3 +33,6 @@ data.subscribe(() => {
 
 /** Whether words of this member are coming right now. */
 export const useSpeaks = (memberId: string): boolean => useStore(speakers, (ids) => ids.has(memberId));
+
+/** Whether words of any of them are coming right now. */
+export const useSpeaksAny = (members: { id: string }[]): boolean => useStore(speakers, (ids) => members.some(({ id }) => ids.has(id)));

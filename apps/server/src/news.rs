@@ -39,6 +39,19 @@ pub enum Word {
     Count(usize),
     /// Somebody begins to work, so there will be news.
     Begins,
+    /// What goes on has changed.
+    Now(Now),
+}
+
+/// What goes on in all chats together.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Now {
+    #[default]
+    Quiet,
+    /// Somebody works.
+    Busy,
+    /// Somebody waits for the person, whoever else is at work.
+    Needed,
 }
 
 /// The setting of the page. Without it everything is told.
@@ -69,6 +82,7 @@ pub struct Watch {
     ended: HashMap<String, Vec<(String, TurnStatus, Option<String>)>>,
     wanted: Wanted,
     count: usize,
+    now: Now,
 }
 
 impl Watch {
@@ -102,7 +116,21 @@ impl Watch {
             self.count = count;
             words.push(Word::Count(count));
         }
+        let now = self.now_in_all();
+        if now != self.now {
+            self.now = now;
+            words.push(Word::Now(now));
+        }
         words
+    }
+
+    fn now_in_all(&self) -> Now {
+        let open = self.chats.values().filter(|chat| is_open(chat));
+        open.flat_map(|chat| &chat.members).fold(Now::Quiet, |now, member| match (now, member.state) {
+            (Now::Needed, _) | (_, MemberState::Waiting) => Now::Needed,
+            (_, MemberState::Working | MemberState::Starting) => Now::Busy,
+            _ => now,
+        })
     }
 
     fn event(&mut self, event: &ChatEvent, words: &mut Vec<Word>) {
@@ -194,9 +222,13 @@ fn is_free(member: &Member) -> bool {
     member.state == MemberState::Idle && member.queued == 0
 }
 
+fn is_open(chat: &Chat) -> bool {
+    !chat.archived && chat.deleted_at.is_none()
+}
+
 fn wants_somebody(chat: &Chat) -> bool {
     let is_waiting = chat.members.iter().any(|member| member.state == MemberState::Waiting);
-    !chat.archived && chat.deleted_at.is_none() && (chat.unread || is_waiting)
+    is_open(chat) && (chat.unread || is_waiting)
 }
 
 /// The name of the account only where it tells two of a kind apart.
@@ -371,6 +403,23 @@ mod tests {
         assert_eq!(count(Chat { id: "other".into(), ..chat(&[Idle], true) }), Some(2));
         assert_eq!(count(Chat { archived: true, ..chat(&[Idle], true) }), Some(1));
         assert_eq!(count(Chat { id: "other".into(), ..chat(&[Idle], false) }), Some(0));
+    }
+
+    #[test]
+    fn the_icon_hears_whether_somebody_works_or_waits_for_the_person() {
+        let mut watch = Watch::default();
+        let mut now = |chat: Chat| {
+            let words = watch.hear(&Push::Chat { chat });
+            words.into_iter().find_map(|word| if let Word::Now(now) = word { Some(now) } else { None })
+        };
+        let other = |states: &[MemberState]| Chat { id: "other".into(), ..chat(states, false) };
+        assert_eq!(now(chat(&[Idle], true)), None, "what is unread is for the number, not for the icon");
+        assert_eq!(now(chat(&[MemberState::Starting], false)), Some(Now::Busy));
+        assert_eq!(now(chat(&[Working, Working], false)), None, "it is busy already");
+        assert_eq!(now(other(&[Waiting, Working])), Some(Now::Needed));
+        assert_eq!(now(chat(&[Working, Idle], false)), None, "whoever waits goes before whoever works");
+        assert_eq!(now(Chat { archived: true, ..other(&[Waiting]) }), Some(Now::Busy));
+        assert_eq!(now(chat(&[Idle, Idle], true)), Some(Now::Quiet));
     }
 
     #[test]

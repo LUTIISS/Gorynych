@@ -55,7 +55,8 @@ export function BubblesRow({ row, bubbles, onTake, onSend, onLeave, isNew, float
       className={cn(
         // Nothing in it is to be selected: a finger that holds a bubble wants its menu.
         "no-scrollbar fade-aside flex animate-fade-in gap-1.5 overflow-x-auto overscroll-x-contain py-0.5 ps-0.5 select-none",
-        floats && "absolute inset-x-0 bottom-full mb-2",
+        // A companion on the edge of the field keeps his place.
+        floats && "absolute start-0 end-(--companion,0px) bottom-full mb-2",
       )}
     >
       {bubbles.map((bubble) => {

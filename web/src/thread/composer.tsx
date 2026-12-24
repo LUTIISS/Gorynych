@@ -1,9 +1,10 @@
 import { AlarmClock, ArrowUp } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
 import { useNextWords } from "@/bubbles/use-next-words";
 import { askToRepeat } from "@/clock/wish";
+import { readCompanion } from "@/companion/mood";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { Button } from "@/components/ui/button";
 import { WithContextMenu } from "@/components/ui/menu";
@@ -12,6 +13,7 @@ import { ChosenFiles } from "@/files/chosen-files";
 import { ClipButton } from "@/files/clip-button";
 import { useFiles } from "@/files/use-files";
 import { cn } from "@/lib/cn";
+import { useMedia, WIDE } from "@/lib/hooks";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
@@ -21,8 +23,11 @@ import { useData } from "@/state/data";
 import { keepDraft, readDraft, whenTaken } from "@/state/drafts";
 import { useTakesWords } from "@/state/field";
 import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
+import { atEnd } from "@/state/reading";
 import { sendMessage } from "@/state/send";
+import { useSetting } from "@/state/settings";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
+import { useStore } from "@/state/store";
 import { knows } from "@/slash/find";
 import { ROOM_FOR_SLASH, SlashButton } from "@/slash/slash-button";
 import { useSlash } from "@/slash/use-slash";
@@ -35,6 +40,9 @@ import { text } from "@/text";
 import { useVoice } from "@/voice/use-voice";
 import { VoiceBar } from "@/voice/voice-bar";
 import { VoiceButton } from "@/voice/voice-button";
+
+/** Whoever has no companion loads none. */
+const OverTheField = lazy(() => import("@/companion/companion"));
 
 const idsOf = (members: Member[]) => members.map(({ id }) => id);
 
@@ -146,19 +154,27 @@ export function Composer() {
     run: () => askToRepeat({ chatId: chat.id, words: words.trim(), to, onKept: () => write("") }),
   };
 
+  const onlySome = slash.skill !== undefined && able.length < chosen.length;
+  const companion = useCompanion(members, later.length > 0 || onlySome);
+
   return (
     <Dock>
       {/* What is offered lies above all of this, or it would cover a word about somebody who cannot answer */}
-      <div className="relative flex flex-col gap-2">
+      <div className="relative flex flex-col gap-2" style={companion ? ({ "--companion": "5.25rem" } as CSSProperties) : undefined}>
         {next.list}
         <SignedOut members={members} />
         {later.length > 0 ? (
           <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
         ) : null}
-        {slash.skill && able.length < chosen.length ? (
+        {slash.skill && onlySome ? (
           <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
         ) : null}
         <div className="relative">
+          {companion ? (
+            <Suspense>
+              <OverTheField key={chat.id} who={companion} isTyping={words !== ""} />
+            </Suspense>
+          ) : null}
           {slash.list}
           <form
             onSubmit={send}
@@ -269,6 +285,18 @@ function OnlySome({ skill, only, members, able, chosen }: OnlySomeProps) {
 }
 
 /** A member whose sign-in has ended cannot answer, and that is better known before the message is written. */
+/**
+ * Who stands over the field. Never where there is something to read: a notice has the same place, and once the person has gone
+ * up in the chat, its words go by there. Without a wide window there is no room for him at all.
+ */
+function useCompanion(members: Member[], isTold: boolean) {
+  const who = useSetting("companion", readCompanion);
+  const isWide = useMedia(WIDE);
+  const isEndSeen = useStore(atEnd, (seen) => seen);
+  const isOut = useData(({ accounts }) => accounts.some(({ id, status }) => status === "signed_out" && members.some(({ accountId }) => accountId === id)));
+  return who !== "none" && isWide && isEndSeen && !isTold && !isOut ? who : undefined;
+}
+
 function SignedOut({ members }: { members: Member[] }) {
   const { name } = usePeople();
   const overlay = useOverlay();

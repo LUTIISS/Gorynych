@@ -1,5 +1,5 @@
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useId } from "react";
+import { lazy, Suspense, useId } from "react";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
 import { language, languageChoices } from "@/lib/language";
@@ -23,6 +23,9 @@ import { text } from "@/text";
 
 const themeIcons = { system: Monitor, light: Sun, dark: Moon } as const satisfies Record<Theme, unknown>;
 const letterSizes: Record<TextSize, string> = { small: "text-small", usual: "text-body", large: "text-title" };
+
+/** The figures come only to whoever looks at them. */
+const CompanionSettings = lazy(() => import("@/companion/companion-settings"));
 
 export function LookSettings() {
   const words = text.setup;
@@ -57,6 +60,9 @@ export function LookSettings() {
           onChange={(value) => void setSettings({ text: value === "usual" ? null : value })}
         />
       </Labelled>
+      <Suspense>
+        <CompanionSettings />
+      </Suspense>
     </>
   );
 }

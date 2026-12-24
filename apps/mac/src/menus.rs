@@ -3,6 +3,7 @@
 
 use anyhow::Result;
 use gorynych_core::word;
+use gorynych_server::news::Now;
 use tray_icon::menu::accelerator::{Accelerator, CMD_OR_CTRL, Code, Modifiers};
 use tray_icon::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem as Mac, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -143,7 +144,7 @@ pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
 }
 
 /// Has to be made while the app is already running, and lives as long as the icon should be seen.
-pub fn icon_in_the_menu_bar() -> Result<TrayIcon> {
+pub fn icon_in_the_menu_bar(now: Now) -> Result<TrayIcon> {
     let menu = Menu::with_items(&[
         &Pick::Show.item(word!("Открыть Горыныча", "Open Gorynych"), None),
         &Pick::NewChat.item(word!("Новый чат", "New Chat"), None),
@@ -153,15 +154,34 @@ pub fn icon_in_the_menu_bar() -> Result<TrayIcon> {
         &Mac::separator(),
         &Pick::Quit.item(word!("Выйти из Горыныча", "Quit Gorynych"), None),
     ])?;
-    let icon = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
-        .with_icon_templated(picture()?)
-        .with_tooltip(word!("Горыныч", "Gorynych"));
+    let icon =
+        TrayIconBuilder::new().with_menu(Box::new(menu)).with_icon_templated(picture(now)?).with_tooltip(in_words(now));
     Ok(icon.build()?)
 }
 
-fn picture() -> Result<Icon> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(include_bytes!("../icons/menu-bar.png"))).read_info()?;
+/// Another picture in the same place. None of them moves: a menu bar is always in sight.
+pub fn show_in_the_menu_bar(icon: &TrayIcon, now: Now) -> Result<()> {
+    icon.set_icon_templated(Some(picture(now)?))?;
+    icon.set_tooltip(Some(in_words(now)))?;
+    Ok(())
+}
+
+fn in_words(now: Now) -> &'static str {
+    match now {
+        Now::Quiet => word!("Горыныч", "Gorynych"),
+        Now::Busy => word!("Горыныч работает", "Gorynych is at work"),
+        Now::Needed => word!("Горынычу нужен ты", "Gorynych needs you"),
+    }
+}
+
+/// Drawn in packaging/icons.
+fn picture(now: Now) -> Result<Icon> {
+    let png: &[u8] = match now {
+        Now::Quiet => include_bytes!("../icons/menu-bar.png"),
+        Now::Busy => include_bytes!("../icons/menu-bar-busy.png"),
+        Now::Needed => include_bytes!("../icons/menu-bar-needed.png"),
+    };
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info()?;
     let mut pixels = vec![0; reader.output_buffer_size().unwrap_or_default()];
     let info = reader.next_frame(&mut pixels)?;
     anyhow::ensure!(info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight, "not RGBA");
@@ -181,7 +201,12 @@ mod tests {
     }
 
     #[test]
-    fn the_picture_for_the_menu_bar_can_be_shown() {
-        assert!(picture().is_ok());
+    fn the_menu_bar_has_a_picture_and_words_of_its_own_for_everything_that_goes_on() {
+        let all = [Now::Quiet, Now::Busy, Now::Needed];
+        for now in all {
+            assert!(picture(now).is_ok(), "{now:?}");
+        }
+        let words: std::collections::HashSet<_> = all.map(in_words).into();
+        assert_eq!(words.len(), all.len());
     }
 }

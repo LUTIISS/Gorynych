@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36">
+  <!-- Somebody works: menu-bar.svg with open mouths. It never moves, a menu bar is always in sight. -->
+  <path fill-rule="evenodd" d="M16 33V16Q16 12 12 12H12V11H14V10H10V11H8V13H3V15H9V17H5V19H11V16H11Q12 16 12 17V33ZM11 13V14H9V13Z" />
+  <path fill-rule="evenodd" d="M16 33V10Q16 6 20 6H24V5H22V4H26V5H28V7H33V9H27V11H31V13H25V10H21Q20 10 20 11V33ZM25 7V8H27V7Z" />
+  <path fill-rule="evenodd" d="M20 33V22Q20 18 24 18H24V17H22V16H26V17H28V19H33V21H27V23H31V25H25V22H25Q24 22 24 23V33ZM25 19V20H27V19Z" />
+  <path d="M15 17H17V33H15ZM19 23H21V33H19Z" />
+</svg>
