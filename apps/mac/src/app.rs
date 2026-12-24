@@ -4,6 +4,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::process::exit;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +30,7 @@ use crate::notices::{self, Notices, Reply};
 use crate::sheet::{
     Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_note, show_in_finder, without_place,
 };
-use crate::update::{Ready, Refused, Updates};
+use crate::update::{self, Ready, Refused, Updates};
 use crate::{alert, login, panel};
 
 const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
@@ -172,6 +173,10 @@ impl Desk {
                 }
                 // Only now is the app running, and macOS takes a menu and an icon.
                 Event::NewEvents(StartCause::Init) => {
+                    // The app before this one was opened at the sign-in, under another id.
+                    if update::takes_the_note(core.data()) {
+                        let _ = login::set(true);
+                    }
                     let (menu, icon) = (main_menu(login::is_on()), icon_in_the_menu_bar());
                     for problem in [menu.as_ref().err(), icon.as_ref().err()].into_iter().flatten() {
                         eprintln!("{problem:#}");
@@ -231,7 +236,7 @@ impl Desk {
                     }
                 }
                 Event::UserEvent(Wish::Closed) => {
-                    self.make_room();
+                    self.make_room(core.data());
                     closed = true;
                     *flow = ControlFlow::Exit;
                 }
@@ -243,7 +248,7 @@ impl Desk {
                 Event::LoopDestroyed if !closed => {
                     self.keep_windows();
                     runtime.block_on(core.close());
-                    self.make_room();
+                    self.make_room(core.data());
                 }
                 _ => {}
             }
@@ -337,11 +342,17 @@ impl Desk {
     }
 
     /// The last thing before the end. A version that has waited all the time is there the next time the app is opened.
-    fn make_room(&self) {
+    fn make_room(&self, data: &Path) {
         let Some(ready) = &self.ready else { return };
         let done = if self.renews { ready.open_after_us() } else { ready.take_over() };
-        if let Err(problem) = done {
-            eprintln!("the new version was not put in place: {problem:#}");
+        match done {
+            // Under a new id it is another app for macOS, and this one will never be opened again.
+            Ok(()) if ready.has_new_id && login::is_on() => {
+                update::leave_a_note(data);
+                let _ = login::set(false);
+            }
+            Ok(()) => {}
+            Err(problem) => eprintln!("the new version was not put in place: {problem:#}"),
         }
     }
 

@@ -4,6 +4,9 @@
 //!
 //! Everybody on this Mac can write to that shelf, so nothing on it is believed. The new app has to be signed as this one
 //! is, has to be newer, and has to show its page once in a window that nobody sees.
+//!
+//! The app may get another name one day. macOS knows an app by its id, so the new one says in its `Info.plist` whose place
+//! it takes, and there it is signed together with everything else.
 
 use std::ffi::{CString, OsStr};
 use std::fmt;
@@ -19,6 +22,10 @@ use anyhow::{Context as _, Result, bail, ensure};
 const SHELF: &str = "/Users/Shared/Fugue";
 /// Another shelf, for tries.
 const OTHER_SHELF: &str = "FUGUE_UPDATES";
+/// The id of the app whose place this one takes under a new name.
+const REPLACES: &str = "FugueReplaces";
+/// It was opened at the sign-in to the Mac, and the one with the new name has to be, too.
+const AT_LOGIN: &str = "open-at-login";
 
 /// Numbers compare as numbers: 0.10 is newer than 0.9.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -56,6 +63,8 @@ pub struct Ready {
     pub version: String,
     new: PathBuf,
     app: PathBuf,
+    /// The new one has another id, and macOS will take it for another app.
+    pub has_new_id: bool,
 }
 
 /// The app was not good enough, and this is why.
@@ -117,12 +126,12 @@ impl Updates {
         // First a copy that nobody else can change any more, and then every look at it.
         let copy = making.join("build.zip");
         std::fs::copy(build, &copy).context("Сборка не прочиталась")?;
-        let name = self.app.file_name().context("an app without a name")?;
-        holds_only(&copy, &name.to_string_lossy())?;
+        let name = name_in(&copy)?;
         run("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), copy.as_ref(), making.as_ref()])
             .context("Сборка не распаковалась")?;
-        let new = making.join(name);
-        is_ours(&new, &self.app)?;
+        let new = making.join(&name);
+        let has_new_id = is_ours(&new, &self.app)?;
+        ensure!(has_new_id || self.app.ends_with(&name), "Приложение в сборке называется иначе");
         let version = version_of(&new)?;
         ensure!(version > self.current, "Внутри версия {version}, она не новее");
         shows_its_page(&new, &making.join("data"))?;
@@ -135,7 +144,7 @@ impl Updates {
         let new_name = place.join(new.file_name().unwrap_or_default());
         std::fs::rename(&new, &new_name)?;
         std::fs::remove_dir_all(&making)?;
-        Ok(Ready { version: version.to_string(), new: new_name, app: self.app.clone() })
+        Ok(Ready { version: version.to_string(), new: new_name, app: self.app.clone(), has_new_id })
     }
 }
 
@@ -148,6 +157,11 @@ impl Ready {
         // SAFETY: two paths that end with a zero and live until the call is over.
         let done = unsafe { libc::renamex_np(new.as_ptr(), app.as_ptr(), libc::RENAME_SWAP) };
         if done == 0 {
+            // It works under the old name as well, and an app that somebody else has put there is not touched.
+            let place = self.place();
+            if !place.exists() {
+                let _ = std::fs::rename(&self.app, &place);
+            }
             return Ok(());
         }
         let problem = std::io::Error::last_os_error();
@@ -159,10 +173,29 @@ impl Ready {
         }
     }
 
+    /// Where the new one lies in the end, under its own name.
+    fn place(&self) -> PathBuf {
+        self.new.file_name().map_or(self.app.clone(), |name| self.app.with_file_name(name))
+    }
+
     /// Opens the app as soon as this one has ended: two cannot work with the same data.
     pub fn open_after_us(&self) -> Result<()> {
-        open_after(std::process::id(), Path::new("/usr/bin/open"), &self.app)
+        // Before `take_over` both names lead to the old one, after it only one of them leads anywhere.
+        let app = if self.app.exists() { self.app.clone() } else { self.place() };
+        open_after(std::process::id(), Path::new("/usr/bin/open"), &app)
     }
+}
+
+/// What macOS keeps under the id of the app is handed on by the last one that has the old id.
+pub fn leave_a_note(data: &Path) {
+    if let Err(problem) = std::fs::write(data.join(AT_LOGIN), "") {
+        eprintln!("the next app will not open at the sign-in: {problem}");
+    }
+}
+
+/// Whether the one before has left that note. It is for one start only.
+pub fn takes_the_note(data: &Path) -> bool {
+    std::fs::remove_file(data.join(AT_LOGIN)).is_ok()
 }
 
 /// For a while macOS may take an app that has just ended for one that still runs, and then it says yes and opens nothing.
@@ -203,39 +236,51 @@ fn run(program: &str, words: &[&OsStr]) -> Result<String> {
     Ok(String::from_utf8_lossy(&said.stdout).into_owned())
 }
 
-/// An archive can lead its unpacker out of the folder, with `..` or with links. An app of ours has neither.
-fn holds_only(build: &Path, app: &str) -> Result<()> {
+/// The name of the only app in the archive. An archive can lead its unpacker out of the folder, with `..` or with links. An
+/// app of ours has neither.
+fn name_in(build: &Path) -> Result<String> {
     let names = run("/usr/bin/unzip", &["-Z1".as_ref(), build.as_ref()]).context("Сборка не прочиталась")?;
     let about = run("/usr/bin/unzip", &["-Z".as_ref(), build.as_ref()])?;
+    let app = names.lines().next().and_then(|path| path.split('/').next()).unwrap_or_default();
     let stays = |path: &str| path.split('/').next() == Some(app) && !path.split('/').any(|part| part == "..");
     let has_links = about.lines().any(|line| line.starts_with('l'));
-    ensure!(!has_links && names.lines().all(stays), "В сборке лишнее");
-    Ok(())
+    let is_an_app = app.strip_suffix(".app").is_some_and(|name| !name.is_empty() && !name.starts_with('.'));
+    ensure!(is_an_app && !has_links && names.lines().all(stays), "В сборке лишнее");
+    Ok(app.to_owned())
 }
 
-/// Whether both were signed with the same certificate, under the same name, and nothing in the new one was changed since.
-fn is_ours(new: &Path, app: &Path) -> Result<()> {
+/// Both have to be signed with the same certificate, and nothing in the new one may have been changed since. Gives true when
+/// it has another id than this one and says that it takes its place.
+fn is_ours(new: &Path, app: &Path) -> Result<bool> {
     let said = run("/usr/bin/codesign", &["-d".as_ref(), "-r-".as_ref(), app.as_ref()])?;
     let demand = said.lines().find_map(|line| line.strip_prefix("designated => ")).unwrap_or_default();
     // Without a certificate every build is only like itself.
     ensure!(demand.contains("certificate"), "Эта сборка подписана не сертификатом, и новую сверить не с чем");
+    let (demand, has_new_id) = demanded(demand, says(new, REPLACES).ok().as_deref());
     let demand = format!("={demand}");
     let words: [&OsStr; 6] =
         ["--verify".as_ref(), "--strict".as_ref(), "--deep".as_ref(), "-R".as_ref(), demand.as_ref(), new.as_ref()];
-    run("/usr/bin/codesign", &words).map(drop).context("Подпись не наша")
+    run("/usr/bin/codesign", &words).context("Подпись не наша")?;
+    Ok(has_new_id)
+}
+
+/// `identifier "us" and certificate leaf = H"..."`: of one that takes our place only the certificate is demanded.
+fn demanded<'a>(ours: &'a str, replaces: Option<&str>) -> (&'a str, bool) {
+    let Some((id, certificate)) = ours.split_once(" and ") else { return (ours, false) };
+    let is_for_us = replaces.is_some_and(|replaced| !replaced.is_empty() && id == format!("identifier \"{replaced}\""));
+    if is_for_us { (certificate, true) } else { (ours, false) }
+}
+
+/// A line of what an app says about itself.
+fn says(app: &Path, key: &str) -> Result<String> {
+    let about = app.join("Contents/Info.plist");
+    let words: [&OsStr; 6] =
+        ["-extract".as_ref(), key.as_ref(), "raw".as_ref(), "-o".as_ref(), "-".as_ref(), about.as_ref()];
+    Ok(run("/usr/bin/plutil", &words)?.trim().to_owned())
 }
 
 fn version_of(app: &Path) -> Result<Version> {
-    let about = app.join("Contents/Info.plist");
-    let words: [&OsStr; 6] = [
-        "-extract".as_ref(),
-        "CFBundleShortVersionString".as_ref(),
-        "raw".as_ref(),
-        "-o".as_ref(),
-        "-".as_ref(),
-        about.as_ref(),
-    ];
-    Version::read(&run("/usr/bin/plutil", &words)?).context("a version nobody can read")
+    Version::read(&says(app, "CFBundleShortVersionString")?).context("a version nobody can read")
 }
 
 /// The same try that every build has to pass where it is made, on this Mac and with data of its own.
@@ -334,10 +379,13 @@ mod tests {
         let look_into = |name: &str| {
             let build = dir.path().join(name);
             pack(&folder, &build);
-            holds_only(&build, "Fugue.app")
+            name_in(&build)
         };
+        std::fs::write(folder.join("alone"), "").unwrap();
+        assert!(look_into("no-app").is_err());
+        std::fs::remove_file(folder.join("alone")).unwrap();
         app(&folder, "0.3.0", true);
-        assert!(look_into("whole").is_ok());
+        assert_eq!(look_into("whole").unwrap(), "Fugue.app");
         std::os::unix::fs::symlink("/tmp", folder.join("Fugue.app/away")).unwrap();
         assert!(look_into("link").is_err());
         std::fs::remove_file(folder.join("Fugue.app/away")).unwrap();
@@ -352,11 +400,56 @@ mod tests {
             std::fs::create_dir(dir.path().join(folder)).unwrap();
             app(&dir.path().join(folder), version, true)
         });
-        let ready = Ready { version: "0.3.0".into(), new: new.clone(), app: old.clone() };
+        let ready = Ready { version: "0.3.0".into(), new: new.clone(), app: old.clone(), has_new_id: false };
         ready.take_over().unwrap();
         assert_eq!([&old, &new].map(|app| version_of(app).unwrap().to_string()), ["0.3.0", "0.2.0"]);
         std::fs::remove_dir_all(&new).unwrap();
         assert!(ready.take_over().is_err() && old.exists(), "without a new one the old one stays");
+    }
+
+    #[test]
+    fn an_app_with_a_new_name_takes_the_place_of_this_one_and_keeps_its_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let [programs, bench] = ["programs", "bench"].map(|name| dir.path().join(name));
+        for folder in [&programs, &bench] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let old = app(&programs, "0.2.0", true);
+        let named = |version: &str| {
+            let new = bench.join("Canon.app");
+            std::fs::rename(app(&bench, version, true), &new).unwrap();
+            Ready { version: version.into(), new, app: old.clone(), has_new_id: true }
+        };
+        let ready = named("0.3.0");
+        ready.take_over().unwrap();
+        let there = programs.join("Canon.app");
+        assert_eq!(version_of(&there).unwrap().to_string(), "0.3.0");
+        assert!(!old.exists() && ready.place() == there);
+        assert_eq!(version_of(&bench.join("Canon.app")).unwrap().to_string(), "0.2.0", "the old one is out of the way");
+        // Somebody else's app has that name already.
+        std::fs::remove_dir_all(bench.join("Canon.app")).unwrap();
+        std::fs::rename(app(&bench, "0.2.0", true), &old).unwrap();
+        named("0.4.0").take_over().unwrap();
+        assert_eq!([&old, &there].map(|app| version_of(app).unwrap().to_string()), ["0.4.0", "0.3.0"]);
+
+        assert!(!takes_the_note(&programs));
+        leave_a_note(&programs);
+        assert!(takes_the_note(&programs) && !takes_the_note(&programs), "for one start only");
+    }
+
+    #[test]
+    fn only_one_that_names_this_app_may_have_another_id() {
+        let ours = r#"identifier "com.example.one" and certificate leaf = H"40a8""#;
+        let certificate = r#"certificate leaf = H"40a8""#;
+        assert_eq!(demanded(ours, Some("com.example.one")), (certificate, true));
+        for other in [None, Some(""), Some("com.example.on"), Some("com.example.two"), Some("com.example.one\" and \"")]
+        {
+            assert_eq!(demanded(ours, other), (ours, false), "{other:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let app = app(dir.path(), "0.3.0", true);
+        assert_eq!(says(&app, "CFBundleIdentifier").unwrap(), "fugue.test");
+        assert!(says(&app, REPLACES).is_err());
     }
 
     #[test]
