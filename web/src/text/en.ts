@@ -1167,6 +1167,8 @@ export const en: Words = {
         title: "Dictation",
         text: (size) =>
           `Speak instead of typing. The Mac itself turns speech into text, and the sound never leaves it. This needs a model that is downloaded once, ${size}.`,
+        borrowed: (size) =>
+          `Dictation is ready, you can speak. Right now it uses the large model from Echo, which takes 2 GB of memory while you dictate. Ours takes a third of that and is downloaded once, ${size}.`,
         size: (megabytes) => `${megabytes} MB`,
         fetch: "Download",
         fetching: (percent) => `${percent}% downloaded`,

@@ -41,7 +41,7 @@ export function VoiceButton({ voice: { phase } }: { voice: Voice }) {
             aria-keyshortcuts={ariaCombo(keys)}
             aria-haspopup={ready ? undefined : "dialog"}
             aria-expanded={ready ? undefined : isOffered}
-            title={fetched === undefined ? words.speakHint(showCombo(keys)) : words.model.fetching(fetched)}
+            title={fetched === undefined || ready ? words.speakHint(showCombo(keys)) : words.model.fetching(fetched)}
             onMouseDown={(event) => event.preventDefault()}
             onClick={press}
           >

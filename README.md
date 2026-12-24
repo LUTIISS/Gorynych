@@ -102,7 +102,8 @@ app switcher and open it again. “Devices” tells when a phone could not get i
 | `apps/mac` | The app: the service, a window for its page, an icon in the menu bar |
 | `web` | The page: React, built into the service |
 | `helpers/tunnel` | The program that keeps a public address for a phone, in Go |
-| `packaging` | The bundle, the icons, the signature, Whisper |
+| `helpers/ear` | The program that turns speech into text and keeps the model for it in memory, in C++ with whisper.cpp |
+| `packaging` | The bundle, the icons, the signature |
 | `docs/api.md` | The contract between the service and the page |
 | `site` | The page that tells what the app is. Its windows are drawn from `web` (`pnpm scenes`), its name and links stand in `src/product.ts` |
 
@@ -154,7 +155,10 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   repository count as the project, and something new may be put anywhere in the home folder.
 - **Further accounts work by the rules of the main one.** `CLAUDE.md`, settings with their guards, skills and commands are
   links to the ones in the home folder. The login and the conversations are not.
-- **Speech is written down on this Mac** by Whisper. The model is fetched on demand and checked, the sound is not kept.
+- **Speech is written down on this Mac** by Whisper. The model is fetched on demand and checked, the sound is not kept. A program
+  of its own holds the model in memory while somebody dictates and a few minutes longer: to read it for every sentence took
+  longer than the sentence itself. Parakeet, another model, is seven times faster and breaks the English words in Russian
+  speech, without which nobody talks to an agent.
 - **Settings live on the Mac, not in a browser**, so every device has the same ones.
 - **The window is a browser window.** The app shows the same page a phone will get, so there is one interface. The page has
   no way into the app, because agents write what is shown on it.

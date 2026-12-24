@@ -65,6 +65,16 @@ test("the model is fetched from the settings as well", async ({ page, core }) =>
   await expect(page.getByText("Голосовой ввод готов, можно говорить.")).toBeVisible();
 });
 
+test("with the large model of another app one can speak at once, and a lighter one is offered", async ({ page, core }) => {
+  core.state.voice = { ready: true, borrowed: true, size: 574_041_195 };
+  await page.goto(`${core.url}/${PAGE}`);
+  await expect(voice(page).getByText(/^Голосовой ввод готов.* от Echo.* 574 МБ\.$/)).toBeVisible();
+  await page.getByRole("button", { name: "Скачать" }).click();
+  await expect(voice(page).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
+  core.setVoice({ borrowed: undefined, fetched: undefined });
+  await expect(page.getByText("Голосовой ввод готов, можно говорить.", { exact: true })).toBeVisible();
+});
+
 test.describe("in English", () => {
   test.use({ language: "en" });
 
@@ -88,7 +98,7 @@ test.describe("in English", () => {
 for (const colorScheme of ["dark", "light"] as const) {
   test(`the settings of the voice are readable and reachable for everyone, ${colorScheme}`, async ({ page, core }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    for (const state of [{ ready: true }, { ready: false }, { ready: false, fetched: 42 }]) {
+    for (const state of [{ ready: true }, { ready: true, borrowed: true }, { ready: false }, { ready: false, fetched: 42 }]) {
       core.state.voice = { size: 574_041_195, ...state };
       await page.goto(`${core.url}/settings`);
       await page.reload();

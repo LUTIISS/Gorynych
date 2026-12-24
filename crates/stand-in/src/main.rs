@@ -73,29 +73,69 @@ fn main() {
             }
         },
         "gorynych-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
-        // Writes down what it was given, so that a test can see it.
-        "whisper-cli" => {
-            let after = |name: &str| words.iter().position(|word| *word == name).map(|place| words[place + 1]);
-            let sound = std::fs::read(after("-f").unwrap()).unwrap();
-            if sound.ends_with(b"noise") {
-                eprintln!("error: failed to read the audio");
-                std::process::exit(2);
-            }
-            let mut said = if sound.ends_with(b"silence") { "" } else { " Почини вход" }.to_owned();
-            // As the real one: told to leave the times out, it jumps over what is said around half a minute.
-            let times = !words.contains(&"-nt");
-            if times && sound.len() > 30 * 32_000 {
-                said += " и выход";
-            }
-            let rest = format!(" {} {}", after("-l").unwrap_or("en"), after("--prompt").unwrap_or("без слов"));
-            println!();
-            for (line, text) in [said, rest].iter().enumerate() {
-                let time = format!("[00:00:0{line}.070 --> 00:00:0{line}.920]  ");
-                print!("{}{text}{}", if times { &time } else { "" }, if times { "\n" } else { "" });
-            }
-            println!();
-        }
+        "gorynych-ear" => ear(Path::new(words[0]), Path::new(words[1])),
         other => panic!("nobody taught me to be {other}"),
+    }
+}
+
+/// Understands the numbers of `sound.rs`. It tells in the file `ear-heard` beside its model what it was asked. Other files there
+/// are orders to it: `ear-fails`, for once or for `always`, `ear-slow` with milliseconds for every answer, and `ear-stops` with
+/// the number behind which it writes nothing more.
+fn ear(model: &Path, silence: &Path) {
+    use gorynych_stand_in::sound;
+    assert!(silence.exists(), "without it every silence becomes words");
+    let folder = model.parent().unwrap().to_owned();
+    let order = |name: &str| std::fs::read_to_string(folder.join(name)).ok();
+    let tell = {
+        let file = folder.join("ear-heard");
+        move |line: &str| {
+            let mut file = std::fs::File::options().create(true).append(true).open(&file).unwrap();
+            writeln!(file, "{line}").unwrap();
+        }
+    };
+    tell("begins");
+    let (asks, asked) = channel::<Value>();
+    std::thread::spawn({
+        let tell = tell.clone();
+        move || {
+            for line in std::io::stdin().lines() {
+                asks.send(serde_json::from_str(&line.unwrap()).unwrap()).unwrap();
+            }
+            tell("ends");
+            std::process::exit(0);
+        }
+    });
+    let wait = || {
+        let time = order("ear-slow").map_or(0, |time| time.trim().parse().unwrap());
+        std::thread::sleep(Duration::from_millis(time));
+    };
+    wait();
+    write(json!({"ready": true}));
+    for question in asked {
+        let samples = from_base64(&question["sound"]).unwrap_or_default();
+        let samples: Vec<i16> = samples.as_chunks().0.iter().copied().map(i16::from_le_bytes).collect();
+        if question["listen"].is_string() {
+            write(json!({ "speech": samples.chunks(512).map(sound::is_speech).collect::<Vec<_>>() }));
+            continue;
+        }
+        let Some(language) = question["write"].as_str() else {
+            tell("forgets");
+            write(json!({}));
+            continue;
+        };
+        wait();
+        if let Some(how) = order("ear-fails") {
+            if how != "always" {
+                std::fs::remove_file(folder.join("ear-fails")).unwrap();
+            }
+            eprintln!("the graphics card is gone");
+            std::process::exit(1);
+        }
+        let stops = order("ear-stops").and_then(|number| number.trim().parse().ok());
+        let (text, heard) = sound::written(&samples, stops);
+        tell(&format!("{language} {} {}:{text}", question["likely"], question["words"]));
+        let language = if language == "auto" { "ru" } else { language };
+        write(json!({ "language": language, "text": text, "heard": heard }));
     }
 }
 

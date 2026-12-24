@@ -283,6 +283,8 @@ export type Settings = Record<string, unknown>;
 /** Whether speech can be written down on this Mac. */
 export interface Voice {
   ready: boolean;
+  /** With the large model of another app. Our own needs a third of the memory and can be fetched. */
+  borrowed?: boolean;
   /** How much of the model has come, 0 to 100, while it is being fetched. */
   fetched?: number;
   problem?: string;

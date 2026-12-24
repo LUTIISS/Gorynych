@@ -37,8 +37,10 @@ SOFTWARE.
 
 ## Speech
 
-- whisper.cpp, https://github.com/ggml-org/whisper.cpp, version 1.9.6: the program that turns speech into text, inside the
-  app. MIT license, Copyright (c) 2023-2026 The ggml authors.
+- whisper.cpp, https://github.com/ggml-org/whisper.cpp, version 1.9.6 with a small change (`helpers/ear/whisper.patch`): what
+  turns speech into text, in the program `gorynych-ear` inside the app. MIT license, Copyright (c) 2023-2026 The ggml authors.
+- JSON for Modern C++, https://github.com/nlohmann/json, version 3.11.2, in the same program. MIT license, Copyright (c)
+  2013-2022 Niels Lohmann.
 - Silero VAD, https://github.com/snakers4/silero-vad, as converted in https://huggingface.co/ggml-org/whisper-vad: the small
   model that finds where somebody speaks. MIT license, Copyright (c) 2020-present Silero Team.
 - Whisper large-v3-turbo by OpenAI, fetched on demand from https://huggingface.co/ggerganov/whisper.cpp. MIT license,

@@ -1237,6 +1237,9 @@ const text = {
       title: "Голосовой ввод",
       text: (size: string) =>
         `Говори вместо того, чтобы печатать. Речь распознаёт сам Mac, звук с него никуда не уходит. Для этого один раз нужно скачать модель, ${size}.`,
+      /** It works with the model that Echo, another app, has brought. */
+      borrowed: (size: string) =>
+        `Голосовой ввод готов, можно говорить. Модель сейчас большая, от Echo: пока ты диктуешь, она занимает 2 ГБ памяти. Наша занимает втрое меньше, её нужно один раз скачать, ${size}.`,
       size: (megabytes: number) => `${megabytes} МБ`,
       fetch: "Скачать",
       fetching: (percent: number) => `Скачано ${percent}%`,

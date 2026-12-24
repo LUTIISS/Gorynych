@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
+use crate::ear::Ear;
 use crate::language;
 use crate::library::Archive;
 use crate::login::LoginTask;
@@ -121,7 +122,7 @@ pub struct Core {
     running: Arc<AtomicUsize>,
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
-    hearing: tokio::sync::Mutex<()>,
+    hearing: Mutex<Option<Ear>>,
     heard: Mutex<skills::Heard>,
     heard_tasks: Mutex<tasks::Heard>,
     heads: sessions::Heads,
@@ -231,7 +232,7 @@ impl Core {
             running: Arc::default(),
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
-            hearing: tokio::sync::Mutex::new(()),
+            hearing: Mutex::default(),
             heard: Mutex::default(),
             heard_tasks: Mutex::default(),
             heads: Mutex::default(),
@@ -280,8 +281,8 @@ impl Core {
         self.fetching.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub(crate) fn hearing(&self) -> &tokio::sync::Mutex<()> {
-        &self.hearing
+    pub(crate) fn hearing(&self) -> MutexGuard<'_, Option<Ear>> {
+        self.hearing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn heard(&self) -> MutexGuard<'_, skills::Heard> {

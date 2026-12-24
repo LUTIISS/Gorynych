@@ -9,7 +9,7 @@ const MEGABYTE = 1_000_000;
 
 /** Whether the Mac can write speech down, and the way to teach it. The same in the window at the microphone and in the settings. */
 export function ModelState() {
-  const { ready, fetched, problem, size } = useData((data) => data.voice);
+  const { ready, borrowed, fetched, problem, size } = useData((data) => data.voice);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string>();
   const words = text.voice.model;
@@ -28,7 +28,7 @@ export function ModelState() {
     setBusy(false);
   };
 
-  if (ready) {
+  if (ready && !borrowed) {
     return (
       <p role="status" className="text-small text-soft-foreground">
         {words.ready}
@@ -52,9 +52,10 @@ export function ModelState() {
     );
   }
   const wrong = refused ?? problem;
+  const megabytes = words.size(Math.round(size / MEGABYTE));
   return (
     <div className="flex flex-col items-start gap-3 text-small">
-      <p className="text-soft-foreground">{words.text(words.size(Math.round(size / MEGABYTE)))}</p>
+      <p className="text-soft-foreground">{borrowed ? words.borrowed(megabytes) : words.text(megabytes)}</p>
       {wrong === undefined ? null : (
         <p role="alert" className="text-danger">
           {wrong}

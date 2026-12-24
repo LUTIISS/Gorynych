@@ -1,0 +1,265 @@
+// Turns speech into text. Reading the model takes longer than writing down a sentence, so this program keeps it in memory
+// and waits for the next one.
+//
+//   gorynych-ear <a Whisper model> <a Silero model>
+//
+// It reads one question a line and answers each with one line, in their order, both as JSON. Sound is 16 000 samples a second
+// of 16 bits, one channel, as base64.
+//
+//   {"listen":"a","sound":"…"}            {"speech":[0.012,0.981]}
+//       How likely somebody speaks, for every 512 samples. Sound under the same name goes on where the last one ended.
+//   {"forget":"a"}                        {}
+//   {"write":"ru","likely":["ru","en"],"words":"Gorynych","sound":"…"}
+//                                         {"language":"ru","text":" Hello.","heard":2.4}
+//       What was said, and roughly the second in which the last word ends. With "auto" the language is found out, and those
+//       that are `likely` need less to be believed. `words` are names to expect, and what was said before.
+//
+// {"ready":true} comes by itself, once nobody has to wait for the model and the graphics card any more. The program ends the
+// moment its input closes, whatever it is doing, so it never outlives the app. When something fails it ends as well, and the
+// last line of its errors says why: a graphics card that has failed once does not come back by itself.
+
+#include "json.hpp"
+#include "whisper.h"
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <mutex>
+#include <queue>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+using nlohmann::json;
+
+namespace {
+
+constexpr int RATE = 16000;
+/// The graphics card does the work. These only prepare it and choose between words.
+constexpr int THREADS = 4;
+/// Out of a single word any of a hundred languages can be heard.
+constexpr float LIKELY = 10.0f;
+
+/// What has been asked and is not answered yet.
+class Questions {
+  public:
+    void add(std::string line) {
+        {
+            std::lock_guard<std::mutex> hold(lock);
+            waiting.push(std::move(line));
+        }
+        come.notify_one();
+    }
+
+    bool is_empty() {
+        std::lock_guard<std::mutex> hold(lock);
+        return waiting.empty();
+    }
+
+    std::string next() {
+        std::unique_lock<std::mutex> hold(lock);
+        come.wait(hold, [this] { return !waiting.empty(); });
+        std::string line = std::move(waiting.front());
+        waiting.pop();
+        return line;
+    }
+
+  private:
+    std::mutex lock;
+    std::condition_variable come;
+    std::queue<std::string> waiting;
+};
+
+void say(const json & message) {
+    // The end of a sound may cut a letter in half. That half is left out.
+    std::cout << message.dump(-1, ' ', false, json::error_handler_t::ignore) << std::endl;
+}
+
+std::vector<float> samples_of(const std::string & base64) {
+    static const std::vector<int> values = [] {
+        std::vector<int> values(256, -1);
+        const std::string letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        for (size_t value = 0; value < letters.size(); value++) {
+            values[(unsigned char) letters[value]] = (int) value;
+        }
+        return values;
+    }();
+    std::vector<uint8_t> bytes;
+    bytes.reserve(base64.size() / 4 * 3);
+    uint32_t bits = 0;
+    int count = 0;
+    for (const unsigned char letter : base64) {
+        if (values[letter] < 0) {
+            break;
+        }
+        bits = bits << 6 | (uint32_t) values[letter];
+        count += 6;
+        if (count >= 8) {
+            count -= 8;
+            bytes.push_back((uint8_t) (bits >> count));
+        }
+    }
+    std::vector<float> samples(bytes.size() / 2);
+    for (size_t at = 0; at < samples.size(); at++) {
+        samples[at] = (float) (int16_t) (bytes[2 * at] | bytes[2 * at + 1] << 8) / 32768.0f;
+    }
+    return samples;
+}
+
+/// Tells speech from other sounds. Each name has a memory of its own.
+class Listener {
+  public:
+    explicit Listener(std::string model) : model(std::move(model)) {}
+
+    json listen(const std::string & name, const std::vector<float> & samples) {
+        whisper_vad_context *& ear = ears[name];
+        if (!ear) {
+            whisper_vad_context_params params = whisper_vad_default_context_params();
+            // The model is so small that several threads would only wait for each other.
+            params.n_threads = 1;
+            ear = whisper_vad_init_from_file_with_params(model.c_str(), params);
+        }
+        if (!ear || !whisper_vad_detect_speech_no_reset(ear, samples.data(), (int) samples.size())) {
+            throw std::runtime_error("the model that finds speech does not work");
+        }
+        json odds = json::array();
+        for (int at = 0; at < whisper_vad_n_probs(ear); at++) {
+            odds.push_back(std::round(whisper_vad_probs(ear)[at] * 1000.0) / 1000.0);
+        }
+        return odds;
+    }
+
+    void forget(const std::string & name) {
+        const auto known = ears.find(name);
+        if (known != ears.end()) {
+            whisper_vad_free(known->second);
+            ears.erase(known);
+        }
+    }
+
+  private:
+    std::string model;
+    std::map<std::string, whisper_vad_context *> ears;
+};
+
+/// Which language the sound is in that the model has just been given.
+std::string language_of(whisper_context * whisper, const json & likely) {
+    std::vector<float> odds(whisper_lang_max_id() + 1);
+    if (whisper_lang_auto_detect(whisper, 0, THREADS, odds.data()) < 0) {
+        throw std::runtime_error("the language was not found out");
+    }
+    for (const std::string & language : std::set<std::string>(likely.begin(), likely.end())) {
+        const int known = whisper_lang_id(language.c_str());
+        if (known >= 0) {
+            odds[known] *= LIKELY;
+        }
+    }
+    return whisper_lang_str((int) (std::max_element(odds.begin(), odds.end()) - odds.begin()));
+}
+
+json write(whisper_context * whisper, const std::vector<float> & samples, std::string language, const json & likely,
+           const std::string & words) {
+    if (whisper_pcm_to_mel(whisper, samples.data(), (int) samples.size(), THREADS) != 0) {
+        throw std::runtime_error("the sound cannot be read");
+    }
+    if (language == "auto") {
+        language = language_of(whisper, likely);
+    }
+    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
+    params.beam_search.beam_size = 5;
+    params.n_threads = THREADS;
+    params.language = language.c_str();
+    params.initial_prompt = words.c_str();
+    params.no_context = true;
+    params.print_progress = false;
+    params.print_timestamps = false;
+    // Whisper looks at half a minute at once. When that is enough, it need not look at the silence after the last word again.
+    const bool is_one_look = samples.size() <= 30 * RATE;
+    params.single_segment = is_one_look;
+    // The sound is there already.
+    if (whisper_full(whisper, params, nullptr, 0) != 0) {
+        throw std::runtime_error("the model does not work");
+    }
+
+    // It writes times among the words, in fiftieths of a second from the beginning of its look.
+    std::string text;
+    double heard = 0;
+    bool is_timed = true;
+    for (int segment = 0; segment < whisper_full_n_segments(whisper); segment++) {
+        for (int at = 0; at < whisper_full_n_tokens(whisper, segment); at++) {
+            const whisper_token token = whisper_full_get_token_id(whisper, segment, at);
+            if (token < whisper_token_eot(whisper)) {
+                text += whisper_token_to_str(whisper, token);
+                is_timed = false;
+            } else if (token >= whisper_token_beg(whisper) && !is_timed) {
+                heard = (token - whisper_token_beg(whisper)) / 50.0;
+                is_timed = true;
+            }
+        }
+    }
+    const double length = (double) samples.size() / RATE;
+    return {{"language", language}, {"text", text}, {"heard", is_one_look && is_timed ? heard : length}};
+}
+
+}  // namespace
+
+int main(int argc, char ** argv) {
+    if (argc != 3) {
+        std::cerr << "usage: gorynych-ear <a Whisper model> <a Silero model>" << std::endl;
+        return 2;
+    }
+    std::ios::sync_with_stdio(false);
+    whisper_log_set(
+        [](ggml_log_level level, const char * message, void *) {
+            if (level == GGML_LOG_LEVEL_ERROR) {
+                std::cerr << message << std::flush;
+            }
+        },
+        nullptr);
+
+    Questions questions;
+    std::thread([&questions] {
+        for (std::string line; std::getline(std::cin, line);) {
+            questions.add(std::move(line));
+        }
+        _exit(0);
+    }).detach();
+
+    whisper_context * whisper = whisper_init_from_file_with_params(argv[1], whisper_context_default_params());
+    if (!whisper) {
+        std::cerr << "the model cannot be loaded" << std::endl;
+        _exit(1);
+    }
+    Listener listener(argv[2]);
+    bool is_ready = false;
+    try {
+        while (true) {
+            // macOS compiles what the graphics card has to do before its first use. Better now than after the first sentence.
+            if (!is_ready && questions.is_empty()) {
+                write(whisper, std::vector<float>(RATE), "en", {}, "");
+                say({{"ready", true}});
+                is_ready = true;
+            }
+            const json question = json::parse(questions.next());
+            if (question.contains("listen")) {
+                say({{"speech", listener.listen(question["listen"], samples_of(question.at("sound")))}});
+            } else if (question.contains("forget")) {
+                listener.forget(question["forget"]);
+                say(json::object());
+            } else {
+                say(write(whisper, samples_of(question.at("sound")), question.at("write"),
+                          question.value("likely", json::array()), question.value("words", "")));
+            }
+        }
+    } catch (const std::exception & problem) {
+        std::cerr << problem.what() << std::endl;
+        _exit(1);
+    }
+}

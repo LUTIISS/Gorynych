@@ -17,7 +17,7 @@ app="dist/Gorynych.app"
 # A program remembers the paths of what it was built from, for its last words. Whoever builds it is no part of them.
 paths=("--remap-path-prefix=$HOME=~" "--remap-path-prefix=$HOME/.cargo/registry/src=crates" "--remap-path-prefix=$PWD=.")
 CARGO_ENCODED_RUSTFLAGS="${(pj:\x1f:)paths}" cargo build --release -p gorynych-mac
-voice=$(packaging/macos/whisper.sh)
+ear=$(packaging/macos/ear.sh)
 tunnel=$(packaging/macos/tunnel.sh)
 
 rm -rf "$app" dist/Gorynych-macOS.zip
@@ -29,8 +29,8 @@ if [ -n "${GORYNYCH_REPLACES:-}" ]; then
     plutil -insert ReplacesBundleIdentifier -string "$GORYNYCH_REPLACES" "$app/Contents/Info.plist"
 fi
 cp packaging/macos/icon.icns LICENSE THIRD-PARTY.md "$app/Contents/Resources/"
-cp "$voice/whisper-cli" "$app/Contents/Helpers/"
-cp "$voice"/ggml-silero-*.bin "$app/Contents/Resources/"
+cp "$ear/gorynych-ear" "$app/Contents/Helpers/"
+cp "$ear"/ggml-silero-*.bin "$app/Contents/Resources/"
 cp "$tunnel/gorynych-tunnel" "$app/Contents/Helpers/"
 cp "$tunnel/licenses.txt" "$app/Contents/Resources/TUNNEL-LICENSES.txt"
 node packaging/licenses.ts > "$app/Contents/Resources/LICENSES.txt"
@@ -56,7 +56,7 @@ if [ ${#p12} -gt 0 ]; then
 else
     echo "No certificate in $signing: signing ad hoc. macOS will ask for all permissions again after this build."
 fi
-"${sign[@]}" --identifier dev.gorynych.app.whisper "$app/Contents/Helpers/whisper-cli"
+"${sign[@]}" --identifier dev.gorynych.app.ear "$app/Contents/Helpers/gorynych-ear"
 "${sign[@]}" --identifier dev.gorynych.app.tunnel "$app/Contents/Helpers/gorynych-tunnel"
 "${sign[@]}" --identifier dev.gorynych.app "$app"
 codesign --verify --strict --deep "$app"

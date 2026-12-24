@@ -1,0 +1,42 @@
+The language is found out from the same sound that is written down right after it. The encoder is most of the work, and it has
+looked at that sound already: it need not do it again.
+
+--- a/src/whisper.cpp
++++ b/src/whisper.cpp
+@@ -908,6 +908,8 @@ struct whisper_state {
+     // [EXPERIMENTAL] speed-up techniques
+     int32_t exp_n_audio_ctx = 0; // 0 - use default
+ 
++    int32_t encoded = -1; // the offset that the encoder has looked at last
++
+     whisper_vad_context * vad_context = nullptr;
+ 
+     struct vad_segment_info {
+@@ -2407,6 +2409,11 @@ static bool whisper_encode_internal(
+               const int   n_threads,
+     ggml_abort_callback   abort_callback,
+                    void * abort_callback_data) {
++    if (wstate.encoded == mel_offset) {
++        return true;
++    }
++    wstate.encoded = -1;
++
+     const int64_t t_start_us = ggml_time_us();
+ 
+     // conv
+@@ -2515,6 +2522,7 @@ static bool whisper_encode_internal(
+ 
+     wstate.t_encode_us += ggml_time_us() - t_start_us;
+     wstate.n_encode++;
++    wstate.encoded = mel_offset;
+ 
+     return !(abort_callback && abort_callback(abort_callback_data));
+ }
+@@ -4014,6 +4022,7 @@ void whisper_free_params(struct whisper_full_params * params) {
+ }
+ 
+ int whisper_pcm_to_mel_with_state(struct whisper_context * ctx, struct whisper_state * state, const float * samples, int n_samples, int n_threads) {
++    state->encoded = -1;
+     if (!log_mel_spectrogram(*state, samples, n_samples, WHISPER_SAMPLE_RATE, WHISPER_N_FFT, WHISPER_HOP_LENGTH, ctx->model.filters.n_mel, n_threads, ctx->model.filters, false, state->mel)) {
+         WHISPER_LOG_ERROR("%s: failed to compute mel spectrogram\n", __func__);
+         return -1;

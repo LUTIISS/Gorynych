@@ -1,21 +1,28 @@
-//! Speech becomes text on this Mac. A stand-in plays Whisper.
+//! Speech becomes text on this Mac. A stand-in plays Whisper, and says beside its model what it was asked.
 
 mod common;
 
-use common::Desk;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use common::{Desk, PATIENCE};
 use gorynych_core::Source;
 use gorynych_core::model::Push;
+use gorynych_stand_in::sound::{say, silence, text};
 use tokio::test;
 
 /// What the model of the tests consists of.
 const MODEL: &[u8] = b"weights";
 const CHECKSUM: &str = "9a129038d9a00aed0cf6a7ea059ca50a813449061ab87848cf1a13eafdf33b2c";
 
-fn sound(end: &str) -> Vec<u8> {
-    let mut sound = b"RIFF\x24\x00\x00\x00WAVEfmt ".to_vec();
-    sound.resize(60, 0);
-    sound.extend(end.as_bytes());
-    sound
+/// As the page sends it.
+fn wav(samples: &[i16]) -> Vec<u8> {
+    let size = samples.len() as u32 * 2;
+    let mut file = [b"RIFF".as_slice(), &(36 + size).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes()].concat();
+    file.extend([1, 0, 1, 0, 0x80, 0x3e, 0, 0, 0, 0x7d, 0, 0, 2, 0, 16, 0]);
+    file.extend([b"data".as_slice(), &size.to_le_bytes()].concat());
+    file.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+    file
 }
 
 impl Desk {
@@ -33,13 +40,52 @@ impl Desk {
         })
         .await
     }
+
+    fn models(&self) -> PathBuf {
+        self.data.join("models")
+    }
+
+    /// The model is there from the beginning.
+    async fn with_a_model() -> Self {
+        let desk = Self::new().await;
+        std::fs::create_dir_all(desk.models()).unwrap();
+        std::fs::write(desk.models().join("ggml-large-v3-turbo-q5_0.bin"), MODEL).unwrap();
+        desk
+    }
+
+    async fn hears(&self, numbers: std::ops::RangeInclusive<usize>) -> String {
+        self.core.hear(&wav(&say(numbers)), "ru", "").await.unwrap()
+    }
+}
+
+/// What the program beside a model was asked, line by line.
+fn asked(models: &Path) -> Vec<String> {
+    let said = std::fs::read_to_string(models.join("ear-heard")).unwrap_or_default();
+    said.lines().map(str::to_owned).collect()
+}
+
+fn count(models: &Path, line: &str) -> usize {
+    asked(models).iter().filter(|said| *said == line).count()
+}
+
+async fn until(models: &Path, what: &str, is_so: impl Fn(&Path) -> bool) {
+    let wait = async {
+        while !is_so(models) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, wait).await.unwrap_or_else(|_| panic!("waited too long until {what}"));
+}
+
+async fn until_it_ends(models: &Path) {
+    until(models, "the program ends", |models| count(models, "ends") == count(models, "begins")).await;
 }
 
 #[test(flavor = "multi_thread")]
 async fn the_model_is_fetched_once_and_a_wrong_one_is_thrown_away() {
     let mut desk = Desk::new().await;
     assert!(!desk.core.voice().ready);
-    let refused = desk.core.hear(&sound(""), "ru", "").await.unwrap_err();
+    let refused = desk.core.hear(&wav(&say(1..=2)), "ru", "").await.unwrap_err();
     assert!(refused.to_string().contains("скачай"), "{refused}");
     assert_eq!(desk.core.fetch_model(desk.source("something else")).fetched, Some(0));
     assert!(desk.fetched().await.unwrap().contains("с ошибкой"));
@@ -57,28 +103,123 @@ async fn the_model_is_fetched_once_and_a_wrong_one_is_thrown_away() {
 
 #[test(flavor = "multi_thread")]
 async fn what_was_said_is_written_down_and_the_sound_does_not_stay() {
-    let mut desk = Desk::new().await;
-    desk.core.fetch_model(desk.source(CHECKSUM));
-    desk.fetched().await;
+    let desk = Desk::with_a_model().await;
     desk.core.get_ready_to_hear().await.unwrap();
-    assert_eq!(desk.core.hear(&sound(""), "ru", "").await.unwrap(), "Почини вход ru без слов");
-    let words = "Gorynych,\nmember.rs";
-    assert_eq!(desk.core.hear(&sound(""), "auto", words).await.unwrap(), "Почини вход auto Gorynych,member.rs");
-    let problem = desk.core.hear(&sound("noise"), "ru", "").await.unwrap_err().to_string();
-    assert!(problem.contains("failed to read the audio"), "{problem}");
-    for (sound, language) in [(b"GIF89a".to_vec(), "ru"), (sound(""), "ru; rm"), (sound(""), "--help")] {
+    assert_eq!(desk.hears(1..=7).await, "1 2 3 4 5. 6 7.");
+    let said = desk.core.hear(&wav(&say(8..=9)), "auto", "Gorynych,\nmember.rs").await.unwrap();
+    assert_eq!(said, "8 9.");
+    let questions: Vec<String> = asked(&desk.models()).into_iter().filter(|line| line.contains(':')).collect();
+    assert_eq!(questions[0], r#"ru ["ru","en","ru"] "": 1 2 3 4 5. 6 7."#);
+    assert_eq!(questions[1], r#"auto ["ru","en","ru"] "Gorynych,member.rs.": 8 9."#);
+    assert_eq!(desk.core.hear(&wav(&silence(3.0)), "ru", "").await.unwrap(), "", "silence has no words");
+
+    let mut other = wav(&say(1..=2));
+    other[24..28].copy_from_slice(&48_000u32.to_le_bytes());
+    for (sound, language) in [
+        (b"GIF89a".to_vec(), "ru"),
+        (other, "ru"),
+        (wav(&[])[..30].to_vec(), "ru"),
+        (wav(&say(1..=2)), "ru; rm"),
+        (wav(&say(1..=2)), "--help"),
+    ] {
         assert!(desk.core.hear(&sound, language, "").await.is_err());
     }
+    let left: Vec<String> = std::fs::read_dir(desk.models())
+        .unwrap()
+        .map(|file| file.unwrap().file_name())
+        .map(|name| name.into_string().unwrap())
+        .collect();
+    assert_eq!(left.len(), 2, "the model and what the stand-in tells: {left:?}");
     let left = std::fs::read_dir(&desk.data).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap());
-    assert!(!left.into_iter().any(|name| name.starts_with("voice")), "nothing of the sound stays");
+    assert!(!left.into_iter().any(|name| name.contains("voice") || name.contains("wav")), "nothing of the sound stays");
 }
 
 #[test(flavor = "multi_thread")]
-async fn a_sentence_that_is_said_across_half_a_minute_is_not_lost() {
+async fn a_long_recording_keeps_every_word() {
+    let desk = Desk::with_a_model().await;
+    // Seven minutes, and not more than five are read at once.
+    assert_eq!(desk.hears(1..=1000).await, text(1..=1000));
+    let passages: Vec<String> = asked(&desk.models()).into_iter().filter(|line| line.starts_with("ru")).collect();
+    assert_eq!(passages.len(), 2);
+    // The second one is told what was said right before it.
+    let (before, words) = passages[1].split_once(".\": ").unwrap();
+    let last: usize = before.rsplit(' ').next().unwrap().parse().unwrap();
+    assert!(words.starts_with(&format!("{} {} ", last + 1, last + 2)), "{before} and then {words}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn the_model_stays_for_the_next_sentence_and_goes_with_the_core() {
+    let mut desk = Desk::with_a_model().await;
+    for first in [1, 11, 21] {
+        assert_eq!(desk.hears(first..=first + 4).await, text(first..=first + 4));
+    }
+    assert_eq!(count(&desk.models(), "begins"), 1);
+    until(&desk.models(), "everybody's voice is forgotten", |models| count(models, "forgets") == 3).await;
+    // The app is closed, or renewed while it runs.
+    desk.restart();
+    until_it_ends(&desk.models()).await;
+}
+
+#[test(flavor = "multi_thread")]
+async fn two_windows_and_a_phone_speak_at_once_and_each_gets_its_own_words() {
+    let desk = Desk::with_a_model().await;
+    std::fs::write(desk.models().join("ear-slow"), "30").unwrap();
+    let all = tokio::join!(desk.hears(1..=200), desk.hears(301..=303), desk.hears(401..=440), desk.hears(501..=501));
+    assert_eq!(all, (text(1..=200), text(301..=303), text(401..=440), text(501..=501)));
+    assert_eq!(count(&desk.models(), "begins"), 1, "never two at once");
+    // Whoever has said one word does not wait for the end of a long recording.
+    let order = asked(&desk.models());
+    let place = |words: &str| order.iter().rposition(|line| line.ends_with(words)).unwrap();
+    assert!(place(": 501.") < place(" 200.") && place(": 301 302 303.") < place(" 200."), "{order:#?}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_program_that_ends_in_the_middle_is_replaced_and_no_word_is_lost() {
+    let desk = Desk::with_a_model().await;
+    let fails = desk.models().join("ear-fails");
+    std::fs::write(&fails, "").unwrap();
+    assert_eq!(desk.hears(1..=8).await, text(1..=8));
+    assert_eq!(count(&desk.models(), "begins"), 2);
+
+    // Not enough memory, for as long as it lasts.
+    std::fs::write(&fails, "always").unwrap();
+    let problem = desk.core.hear(&wav(&say(1..=3)), "ru", "").await.unwrap_err().to_string();
+    assert_eq!(problem, "Не получилось распознать речь. the graphics card is gone");
+    std::fs::remove_file(&fails).unwrap();
+    assert_eq!(desk.hears(1..=3).await, "1 2 3.");
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_whisper_leaves_out_is_read_once_more() {
+    let desk = Desk::with_a_model().await;
+    std::fs::write(desk.models().join("ear-stops"), "12").unwrap();
+    assert_eq!(desk.hears(1..=30).await.replace("12. 13", "12 13"), text(1..=30));
+}
+
+#[test(flavor = "multi_thread")]
+async fn the_model_of_another_app_is_used_until_there_is_our_own_smaller_one() {
     let mut desk = Desk::new().await;
-    desk.core.fetch_model(desk.source(CHECKSUM));
-    desk.fetched().await;
-    let mut long = sound("");
-    long.resize(40 * 32_000, 0);
-    assert_eq!(desk.core.hear(&long, "ru", "").await.unwrap(), "Почини вход и выход ru без слов");
+    let echo = desk.data.join("other-apps/Echo/models");
+    std::fs::create_dir_all(&echo).unwrap();
+    std::fs::write(echo.join("ggml-large-v3-turbo.bin"), "large").unwrap();
+    let voice = desk.core.voice();
+    assert!(voice.ready && voice.borrowed);
+    assert_eq!(desk.hears(1..=2).await, "1 2.");
+    assert_eq!(count(&echo, "begins"), 1);
+
+    let voice = desk.core.fetch_model(desk.source(CHECKSUM));
+    assert!(voice.ready && voice.fetched == Some(0), "one can speak meanwhile: {voice:?}");
+    assert_eq!(desk.fetched().await, None);
+    let voice = desk.core.voice();
+    assert!(voice.ready && !voice.borrowed);
+    assert_eq!(desk.hears(3..=4).await, "3 4.");
+    assert_eq!((count(&echo, "begins"), count(&desk.models(), "begins")), (1, 1));
+    until_it_ends(&echo).await;
+
+    // Deleted while the program still has it in memory: the page offers to fetch it, so nobody may hear another answer.
+    std::fs::remove_file(desk.models().join("ggml-large-v3-turbo-q5_0.bin")).unwrap();
+    std::fs::remove_file(echo.join("ggml-large-v3-turbo.bin")).unwrap();
+    assert!(!desk.core.voice().ready);
+    let refused = desk.core.hear(&wav(&say(1..=2)), "ru", "").await.unwrap_err();
+    assert!(refused.to_string().contains("скачай"), "{refused}");
 }

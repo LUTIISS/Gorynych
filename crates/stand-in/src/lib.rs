@@ -1,5 +1,7 @@
 //! For tests: puts the stand-in where the core looks for the real programs.
 
+pub mod sound;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
@@ -23,11 +25,13 @@ pub fn install() -> &'static PathBuf {
         sweep(&std::env::temp_dir());
         let dir = std::env::temp_dir().join(format!("{FOLDER}{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["claude", "codex", "agy", "whisper-cli", "gorynych-tunnel", "gh"] {
+        for name in ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh"] {
             let to = dir.join(name);
             let _ = std::fs::remove_file(&to);
             std::fs::copy(&built, to).unwrap();
         }
+        // Nobody looks into it: the stand-in tells speech from silence by itself.
+        std::fs::write(dir.join("ggml-silero-v5.1.2.bin"), "").unwrap();
         // Working copies are the real thing: git changes nothing outside of the folder of a test.
         let git = ["/usr/bin/git", "/usr/local/bin/git"].into_iter().find(|git| std::path::Path::new(git).exists());
         let _ = std::fs::remove_file(dir.join("git"));

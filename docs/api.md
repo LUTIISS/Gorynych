@@ -143,7 +143,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `DELETE /api/logins/:id` | | `{}`; everybody hears `login_gone` |
 | `PATCH /api/settings` | `{ name: value }` | `{}`; changes what is named, `null` forgets it. Everybody hears `settings` |
 | `POST /api/voice/model` | | `Voice`; begins to fetch the model, 574 MB. How far it is comes as `voice` |
-| `POST /api/voice/ready` | | `{}`; loads the model, up to 10 seconds the first time. Sent when the person begins to speak, so that the words come soon after the last one |
+| `POST /api/voice/ready` | | `{}`, once the model is in memory: a second or two, the very first time up to 15. Sent when the person begins to speak, so that the words come soon after the last one |
 | `POST /api/voice?language=ru&words=NAMES` | sound | `{ text }`, see "Speech" |
 | `POST /api/devices/link?here=true` | | `{ url, expiresAt }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac |
 | `POST /api/push` | what `PushSubscription.toJSON()` gives | `{}`; news come to this device from now on |
@@ -336,12 +336,23 @@ of Obsidian. Agents are told about these folders. The newest come first, with `q
 
 ## Speech
 
-The page records, and Whisper on the Mac writes down what was said. The sound does not leave the Mac and is not kept.
-The body is a WAV file: one channel, 16 bits, 16 000 times a second, up to 60 MB, which is half an hour. `language` is
-two letters or `auto`. `words` are names that are likely to be said, up to 600 characters. Silence gives an empty text.
+The page records, and Whisper on the Mac writes down what was said. The sound does not leave the Mac, is not kept and is never
+written into a file. The body is a WAV file: one channel, 16 bits, 16 000 times a second, up to 60 MB, which is half an hour.
+`language` is two letters or `auto`. `words` are names that are likely to be said, up to 600 characters. Silence gives an
+empty text.
 
-`State.voice.ready` says whether that works. Without it the model has to be fetched first; the one that Echo has is used
-where it lies. A browser gives the microphone only to `https` and to `localhost`, which `gorynych.localhost` belongs to.
+`Voice` is `{ ready, borrowed?, fetched?, problem?, size }`. `ready` says whether that works. Without it the model has to be
+fetched first. When Echo, another app, has one, that is used where it lies, and `borrowed` says so: ours needs a third of the
+memory, takes its place as soon as it is there, and is fetched in the same way. `fetched` is how much of it has come, from 0 to 100.
+A browser gives the microphone only to `https` and to `localhost`, which `gorynych.localhost` belongs to.
+
+A program inside the app (`helpers/ear`) keeps the model in memory, because reading it took longer than writing down a
+sentence. It begins with the first word that somebody says, serves everybody who dictates at that moment, and ends when nobody
+has spoken for five minutes: it holds 750 MB until then. With the model of Echo it is two gigabytes, and one minute. It has no
+port and no file, and ends with the app. When it ends too early, the core starts another one and asks once more.
+
+A long silence is left out before Whisper hears it, a quiet voice is raised, and more than five minutes are read in passages
+that end in a pause (`crates/core/src/dictation.rs`).
 
 ## Notices
 

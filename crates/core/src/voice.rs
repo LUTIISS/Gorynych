@@ -1,17 +1,21 @@
 //! Words that were spoken. The page records them, on the Mac or on a phone, and Whisper on this Mac writes them down.
-//! Nothing of the sound leaves the Mac, and nothing of it stays.
+//! Nothing of the sound leaves the Mac, and nothing of it stays: it is never written into a file.
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncReadExt as _;
+use uuid::Uuid;
 
 use crate::core::Core;
+use crate::dictation::{Dictation, RATE, WINDOW};
+use crate::ear::{self, Ear, Gone, Heard, Written};
 use crate::model::Push;
 use crate::program;
 use crate::{say, word};
@@ -20,7 +24,7 @@ use crate::{say, word};
 const MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
 const SIZE: u64 = 574_041_195;
 /// Echo, the other app of the same person, brings larger ones, and so did the version of it before. They are used where
-/// they lie.
+/// they lie, as long as there is none of our own: the largest takes two gigabytes of memory.
 const OTHERS: [&str; 2] = ["ggml-large-v3-turbo.bin", "ggml-large-v3-turbo-q5_0.bin"];
 const OF_ECHO: [&str; 2] = ["Echo/models", "echo-desktop/models"];
 /// Finds where somebody speaks. Without it silence is written down as words that nobody has said.
@@ -28,13 +32,15 @@ const SILENCE: &str = "ggml-silero-v5.1.2.bin";
 
 /// Half an hour of speech.
 pub const LONGEST: usize = 60 * 1024 * 1024;
-const PATIENCE: Duration = Duration::from_secs(180);
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Voice {
     /// Speech can be written down.
     pub ready: bool,
+    /// With the model of another app. Our own needs less memory, and can be fetched.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub borrowed: bool,
     /// How much of the model has come, 0 to 100, while it is being fetched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fetched: Option<u8>,
@@ -66,35 +72,152 @@ pub struct Fetching {
     problem: Option<String>,
 }
 
-fn model(data: &Path) -> Option<PathBuf> {
-    let ours = data.join("models").join(MODEL);
-    let support = std::env::home_dir()?.join("Library/Application Support");
-    let others = OF_ECHO.iter().flat_map(|folder| OTHERS.iter().map(move |name| Path::new(folder).join(name)));
-    let others = others.map(|place| support.join(place));
-    // A test must not find what this Mac has.
-    let others = others.filter(|_| std::env::var_os(program::STAND_INS).is_none());
-    std::iter::once(ours).chain(others).find(|path| path.is_file())
+fn ours(data: &Path) -> PathBuf {
+    data.join("models").join(MODEL)
 }
 
-/// What Whisper has written, without the times at the beginning of its lines. It has to write them: told not to, it goes on by
-/// half a minute at a time wherever a sentence ends, and what is said around that place is lost.
-fn without_times(said: &str) -> String {
-    let mut text = String::new();
-    for line in said.lines() {
-        match line.split_once("]  ") {
-            // A line may go on in the middle of a word. Then no space comes before it.
-            Some((times, rest)) if times.starts_with('[') && times.contains(" --> ") => text.push_str(rest),
-            _ => text.extend([" ", line]),
+/// Our own model, or one that another app has brought.
+fn model(data: &Path) -> Option<PathBuf> {
+    let support = match std::env::var_os(program::STAND_INS) {
+        // A test must not find what this Mac has.
+        Some(_) => data.join("other-apps"),
+        None => std::env::home_dir()?.join("Library/Application Support"),
+    };
+    let others = OF_ECHO.iter().flat_map(|folder| OTHERS.iter().map(move |name| Path::new(folder).join(name)));
+    std::iter::once(ours(data)).chain(others.map(|place| support.join(place))).find(|path| path.is_file())
+}
+
+/// The samples of a WAV file as the page makes it: one channel, 16 000 samples a second, 16 bits.
+fn samples_of(file: &[u8]) -> Option<Vec<i16>> {
+    const OURS: [u8; 16] = [1, 0, 1, 0, 0x80, 0x3e, 0, 0, 0, 0x7d, 0, 0, 2, 0, 16, 0];
+    let mut rest = file.strip_prefix(b"RIFF")?.get(4..)?.strip_prefix(b"WAVE")?;
+    let mut is_ours = false;
+    while let Some((head, body)) = rest.split_at_checked(8) {
+        let size = u32::from_le_bytes(head[4..].try_into().ok()?) as usize;
+        match &head[..4] {
+            b"fmt " => is_ours = body.starts_with(&OURS),
+            b"data" => {
+                let (samples, _) = body[..size.min(body.len())].as_chunks();
+                return is_ours.then(|| samples.iter().copied().map(i16::from_le_bytes).collect());
+            }
+            _ => {}
+        }
+        rest = body.get(size.next_multiple_of(2)..)?;
+    }
+    None
+}
+
+fn in_words(Gone(why): &Gone) -> anyhow::Error {
+    if why == "the model cannot be loaded" {
+        return anyhow::anyhow!(word!(
+            "Модель для голоса не загрузилась. Скорее всего, не хватило памяти: закрой что-нибудь большое и попробуй ещё раз",
+            "The model for speech could not be loaded. There was probably not enough memory: close something large and try again"
+        ));
+    }
+    anyhow::anyhow!(say!("Не получилось распознать речь. {}", "The speech could not be turned into text. {}", why))
+}
+
+/// Goes with what somebody has said to the program, and comes back with the words.
+struct Scribe<'a> {
+    core: &'a Core,
+    /// The program remembers the voice under it.
+    name: String,
+    language: &'a str,
+    /// In which language the last words were.
+    last: Option<String>,
+    words: String,
+    said: Dictation,
+}
+
+impl<'a> Scribe<'a> {
+    fn new(core: &'a Core, language: &'a str, words: &str) -> Self {
+        let words: String = words.chars().filter(|letter| !letter.is_control()).take(600).collect();
+        // Whisper goes on in the style of what it is told. Behind a list without an end it writes no full stops either.
+        let words = if words.trim().is_empty() { String::new() } else { format!("{}. ", words.trim()) };
+        Self { core, name: Uuid::new_v4().to_string(), language, last: None, words, said: Dictation::default() }
+    }
+
+    async fn hear(&mut self, sound: &[i16]) -> Result<()> {
+        // Half an hour in one question would be eighty megabytes.
+        for piece in sound.chunks(30 * RATE) {
+            let fresh = self.said.hear(piece);
+            if !fresh.is_empty() {
+                let Heard { speech } = self.core.ask_ear(ear::listen(&self.name, &fresh)).await?;
+                self.said.judge(&speech);
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads what there is to read, and says whether there was something.
+    async fn read(&mut self, is_over: bool) -> Result<bool> {
+        let Some(passage) = self.said.passage(is_over) else { return Ok(false) };
+        let words = format!("{}{}", self.words, passage.after);
+        // Out of a single word many languages can be heard. The app speaks the first two, and the third was spoken before.
+        let likely = ["ru", "en", self.last.as_deref().unwrap_or("ru")];
+        let question = ear::write(&passage.sound, self.language, &likely, words.trim());
+        let Written { language, text, heard } = self.core.ask_ear(question).await?;
+        self.said.write(&passage, &text, heard);
+        self.last = Some(language);
+        Ok(true)
+    }
+
+    async fn finish(mut self) -> Result<String> {
+        // What did not fill a window yet.
+        self.hear(&[0; WINDOW]).await?;
+        while self.read(true).await? {}
+        Ok(self.said.text())
+    }
+}
+
+impl Drop for Scribe<'_> {
+    fn drop(&mut self) {
+        if let Some(ear) = &*self.core.hearing() {
+            ear.forget(&self.name);
         }
     }
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 impl Core {
     pub fn voice(&self) -> Voice {
         let Fetching { fetched, problem } = &*self.fetching();
-        let ready = model(self.data()).is_some() && program::helper("whisper-cli").is_some();
-        Voice { ready, fetched: *fetched, problem: problem.clone(), size: SIZE }
+        let ready = model(self.data()).is_some() && program::helper(ear::PROGRAM).is_some();
+        let borrowed = ready && !ours(self.data()).is_file();
+        Voice { ready, borrowed, fetched: *fetched, problem: problem.clone(), size: SIZE }
+    }
+
+    /// The program that keeps the model. There is never more than one: what was asked of an older one it still answers, and
+    /// ends.
+    fn ear(&self) -> Result<Ear> {
+        let missing = || word!("В этой сборке нет распознавания речи", "This build cannot turn speech into text");
+        let program = program::helper(ear::PROGRAM).with_context(missing)?;
+        let silence = program::helper(SILENCE).with_context(missing)?;
+        let model = model(self.data())
+            .context(word!("Сначала скачай модель для голоса", "Download the model for speech first"))?;
+        let mut hearing = self.hearing();
+        if let Some(ear) = hearing.as_ref().filter(|ear| ear.is_there() && ear.model() == model) {
+            return Ok(ear.clone());
+        }
+        let ear = Ear::start(&program, &model, &silence)?;
+        *hearing = Some(ear.clone());
+        Ok(ear)
+    }
+
+    /// Asks the program. When it has ended meanwhile, for which there are many reasons, another one gets the same question.
+    async fn ask_ear<T: DeserializeOwned>(&self, question: Value) -> Result<T> {
+        if let Ok(answer) = self.ear()?.ask(question.clone()).await {
+            return Ok(answer);
+        }
+        self.ear()?.ask(question).await.map_err(|gone| in_words(&gone))
+    }
+
+    /// Brings the model into memory, for which the disk and the graphics card may take seconds. The person begins to speak,
+    /// and it is done before the last word.
+    pub async fn get_ready_to_hear(&self) -> Result<()> {
+        if self.ear()?.get_ready().await.is_ok() {
+            return Ok(());
+        }
+        self.ear()?.get_ready().await.map_err(|gone| in_words(&gone))
     }
 
     /// `words`: names that are likely to be said, so that they are written as they should be.
@@ -103,61 +226,20 @@ impl Core {
             sound.len() <= LONGEST,
             word!("Запись слишком длинная, больше получаса", "The recording is too long, more than half an hour")
         );
-        ensure!(
-            sound.starts_with(b"RIFF") && sound.len() > 44,
-            word!("Это не запись голоса", "That is not a recording of a voice")
-        );
         ensure!(language.len() <= 5 && language.chars().all(|letter| letter.is_ascii_lowercase()), "bad language");
-        let mut more = vec!["-l".into(), language.into()];
-        if let Some(silence) = program::helper(SILENCE) {
-            more.extend(["--vad".into(), "--vad-model".into(), silence.into_os_string()]);
-        }
-        let words: String = words.chars().filter(|letter| !letter.is_control()).take(600).collect();
-        if !words.is_empty() {
-            more.extend(["--prompt".into(), words.into()]);
-        }
-        self.whisper(sound, more).await
-    }
-
-    /// Reads the model from the disk and makes it ready for the graphics card, which takes ten seconds the first time.
-    /// The person begins to speak, and it is done before the last word.
-    pub async fn get_ready_to_hear(&self) -> Result<()> {
-        const SECOND: usize = 32_000;
-        let mut silence =
-            b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data\0\x7d\0\0".to_vec();
-        silence.resize(silence.len() + SECOND, 0);
-        self.whisper(&silence, Vec::new()).await.map(drop)
-    }
-
-    async fn whisper(&self, sound: &[u8], more: Vec<OsString>) -> Result<String> {
-        let whisper = program::helper("whisper-cli")
-            .context(word!("В этой сборке нет распознавания речи", "This build cannot turn speech into text"))?;
-        let model = model(self.data())
-            .context(word!("Сначала скачай модель для голоса", "Download the model for speech first"))?;
-        let folder = tempfile::Builder::new().prefix("voice-").tempdir_in(self.data())?;
-        let file = folder.path().join("said.wav");
-        tokio::fs::write(&file, sound).await?;
-        // One at a time: two of them would fight for the graphics card and both would be late.
-        let _one = self.hearing().lock().await;
-        let mut run = program::command(&whisper);
-        run.arg("-m").arg(model).arg("-f").arg(&file).args(["-np", "-t", "6"]).args(more);
-        let said = program::ask(run, PATIENCE).await?;
-        if !said.status.success() {
-            let problem = String::from_utf8_lossy(&said.stderr);
-            bail!(say!(
-                "Не получилось распознать речь. {}",
-                "The speech could not be turned into text. {}",
-                problem.lines().last().unwrap_or_default()
-            ));
-        }
-        Ok(without_times(&String::from_utf8_lossy(&said.stdout)))
+        // The model is read while the sound is still looked at.
+        self.ear()?;
+        let sound = samples_of(sound).context(word!("Это не запись голоса", "That is not a recording of a voice"))?;
+        let mut scribe = Scribe::new(self, language, words);
+        scribe.hear(&sound).await?;
+        scribe.finish().await
     }
 
     /// Fetches the model once, in the background. Everybody hears how far it is.
     pub fn fetch_model(self: &Arc<Self>, from: Source) -> Voice {
         {
             let mut fetching = self.fetching();
-            if fetching.fetched.is_some() || model(self.data()).is_some() {
+            if fetching.fetched.is_some() || ours(self.data()).is_file() {
                 drop(fetching);
                 return self.voice();
             }
@@ -217,19 +299,5 @@ impl Core {
         }
         tokio::fs::rename(&part, folder.join(MODEL)).await?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::without_times;
-
-    #[test]
-    fn the_times_of_whisper_are_taken_off_and_nothing_else() {
-        let said = "\n[00:00:22.390 --> 00:00:26.770]   Если найдёшь ошибки, исправь.\n\
-                    [00:00:27.070 --> 00:00:35.420]   Список [a --> b]  лежит  рядом\n[00:00:35.420 --> 00:00:36.000]  , под столом.\n";
-        assert_eq!(without_times(said), "Если найдёшь ошибки, исправь. Список [a --> b] лежит рядом, под столом.");
-        assert_eq!(without_times("\n"), "");
-        assert_eq!(without_times("[смех]  Да\nнет"), "[смех] Да нет");
     }
 }
