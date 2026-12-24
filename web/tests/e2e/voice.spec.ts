@@ -381,13 +381,13 @@ for (const [name, words] of [
   ["NotFoundError", "Микрофон не найден. Подключи его и попробуй ещё раз."],
   ["NotReadableError", /^Микрофон молчит\./],
 ] as const) {
-  test(`without a microphone there are words for it: ${name}`, async ({ page, core, isMobile }) => {
+  test(`without a microphone there are words for it: ${name}`, async ({ page, core }) => {
     await refuseMicrophone(page, name);
     await page.goto(`${core.url}/chat/safari`);
     await microphone(page).click();
     const reason = page.getByRole("alert").filter({ hasText: words });
     await expect(reason).toBeVisible();
-    if (name === "NotAllowedError" && !isMobile) {
+    if (name === "NotAllowedError" && (await page.evaluate(() => navigator.userAgent.includes("Macintosh")))) {
       await expect(reason).toContainText("Системные настройки, Конфиденциальность и безопасность, Микрофон");
     }
     // The message can be written and sent as ever.

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { openFolder, takeButton } from "../e2e/folder-steps.ts";
 import { type Desk, expect, test } from "./desk.ts";
 
 const lane = (page: Page, name: string) => page.getByRole("article", { name: `Ответ: ${name}`, exact: true });
@@ -12,6 +13,9 @@ async function connect(page: Page, desk: Desk) {
   await page.goto(desk.link());
   await page.getByRole("button", { name: "Подключить" }).click();
   await expect(page).toHaveURL(`${desk.url}/`);
+  // Without this new chats decide by themselves from the beginning.
+  const settings = { data: { mode: "ask" }, headers: { "x-fugue": "1" } };
+  expect((await page.request.patch(`${desk.url}/api/settings`, settings)).ok()).toBe(true);
 }
 
 /** Begins a chat in the only project there is, and adds that project first if need be. */
@@ -22,7 +26,8 @@ async function begin(page: Page, desk: Desk, members: string[], words: string) {
   const add = page.getByRole("button", { name: "Добавить проект" });
   if (await page.getByText("Чат живёт в папке проекта").isVisible()) {
     await add.click();
-    await page.getByRole("button", { name: "Добавить проект Мой проект" }).click();
+    await openFolder(page, "Мой проект");
+    await takeButton(page).click();
   }
   await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("Мой проект");
   for (const box of await choice.all()) await box.uncheck();
