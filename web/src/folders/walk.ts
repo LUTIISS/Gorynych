@@ -31,6 +31,8 @@ export interface WalkState {
   opened?: { path: string };
   /** On the way to somewhere else. */
   going: boolean;
+  /** Where that leads. Unknown while it is only a path that somebody has written. */
+  ahead?: string;
   /** Why one could not go somewhere. */
   refusal?: Refusal;
   /** There is nothing to show at all. */
@@ -114,14 +116,14 @@ export function createWalk({ read, reason }: Wires): Walk {
 
   const stand = (path: string, wait?: number) => {
     callOff();
-    change({ place: path, going: false, refusal: undefined });
+    change({ place: path, going: false, ahead: undefined, refusal: undefined });
     if (wait === 0) void look(path);
     else if (wait !== undefined) settling = setTimeout(() => void look(path), wait);
   };
 
   /** The tree shows a folder one has gone to together with the way there and with what is inside. */
   const arrive = (path: string, way: string[]) =>
-    change({ place: path, going: false, unfolded: new Set([...state.get().unfolded, ...way]), opened: { path } });
+    change({ place: path, going: false, ahead: undefined, unfolded: new Set([...state.get().unfolded, ...way]), opened: { path } });
 
   const go = async (target: string, written = false) => {
     const mine = callOff();
@@ -133,7 +135,7 @@ export function createWalk({ read, reason }: Wires): Walk {
       void look(target);
       return true;
     }
-    change({ going: true, refusal: undefined });
+    change({ going: true, ahead: written ? undefined : target, refusal: undefined });
     try {
       const list = await read(target);
       if (mine !== turn) return false;
@@ -146,7 +148,7 @@ export function createWalk({ read, reason }: Wires): Walk {
       arrive(path, way);
       return true;
     } catch (error) {
-      if (mine === turn) change({ going: false, refusal: { target, written, problem: reason(error) } });
+      if (mine === turn) change({ going: false, ahead: undefined, refusal: { target, written, problem: reason(error) } });
       return false;
     }
   };

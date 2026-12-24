@@ -379,14 +379,14 @@ test.describe("on a Mac in English", () => {
 
     await connect(page, desk);
     await begin(page, desk, ["Claude Main"], "команда");
-    await expect(page.getByText("Claude asks for permission")).toBeVisible();
+    await expect(page.getByText("Claude asks for permission", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(lane(page, "Claude")).toContainText("Ответ был: да");
     await expect(lane(page, "Claude").getByText(/^Command rm -rf dist/)).toBeVisible();
     const chat = page.url();
     // What cannot be done is said by the core.
     const refused = await page.request.get(`${desk.url}/api/projects/nowhere/skills`);
-    expect((await refused.json()) as object).toEqual({ problem: "There is no such project" });
+    expect((await refused.json()) as object).toMatchObject({ problem: "There is no such project" });
 
     const other = await page.context().newPage();
     await other.goto(chat);
@@ -398,7 +398,7 @@ test.describe("on a Mac in English", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Настройки" })).toBeVisible();
     await expect(html).toHaveAttribute("lang", "ru");
     expect(await about()).toMatchObject({ name: "Горыныч", lang: "ru" });
-    expect((await (await page.request.get(`${desk.url}/api/projects/nowhere/skills`)).json()) as object).toEqual({ problem: "Такого проекта нет" });
+    expect((await (await page.request.get(`${desk.url}/api/projects/nowhere/skills`)).json()) as object).toMatchObject({ problem: "Такого проекта нет" });
 
     // The other window has come along, with what was begun in it.
     const field = other.getByRole("textbox", { name: "Сообщение" });

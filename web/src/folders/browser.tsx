@@ -45,7 +45,7 @@ export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
   const view = wide ? usual : "list";
 
   const walk = useWalk();
-  const { home, place, levels, unfolded, opened, going, refusal, failure } = useStore(walk.state, (state) => state);
+  const { home, place, levels, unfolded, opened, going, ahead, refusal, failure } = useStore(walk.state, (state) => state);
   const projects = useData((data) => data.projects);
   // Before that nobody knows which view the person wants, and one would change into another before their eyes.
   const ready = useData((data) => data.ready);
@@ -57,8 +57,10 @@ export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
   const [typed, setTyped] = useState<string>();
   /** In the list: the row that the keyboard has come to. */
   const [pointed, setPointed] = useState<string>();
+  /** Whoever goes into a folder and takes it before the Mac has answered means that folder, and not the one before it. */
+  const here = going ? ahead : place;
   /** The one that the button below names and that Enter takes. */
-  const choice = search.isOn ? search.hit?.path : view === "list" ? (pointed ?? place) : place;
+  const choice = search.isOn ? search.hit?.path : view === "list" ? (pointed ?? here) : here;
   const { isListed, says, choose, chooseInMac, busy, inMac, problem } = useChoose(choice, onClose, notesOf);
 
   const content = useRef<HTMLDivElement>(null);

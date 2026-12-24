@@ -67,6 +67,7 @@ describe("a walk through folders", () => {
     const { walk, answer, asked, now } = await atHome();
     const arrived = walk.go("~/Projects/site", true);
     expect(now()).toMatchObject({ place: home, going: true });
+    expect(now().ahead, "nobody knows yet what it is called there").toBeUndefined();
     await answer(`${home}/Projects/site`);
     expect(now().place).toBe(home);
     expect(asked()).toEqual([`${home}/Projects`]);
@@ -114,6 +115,21 @@ describe("a walk through folders", () => {
     void walk.go(home);
     expect(now()).toMatchObject({ place: home, going: false });
     expect(asked()).toEqual([home]);
+  });
+
+  it("tells where it leads until it is there, or has not come in", async () => {
+    const { walk, answer, now } = await atHome();
+    void walk.go(`${home}/Projects`);
+    expect(now()).toMatchObject({ place: home, ahead: `${home}/Projects` });
+    await answer(`${home}/Projects`);
+    expect(now().ahead).toBeUndefined();
+    void walk.go(`${home}/nowhere`);
+    expect(now().ahead).toBe(`${home}/nowhere`);
+    await answer(`${home}/nowhere`);
+    expect(now().ahead).toBeUndefined();
+    void walk.go(`${home}/Projects/site`);
+    walk.stand(`${home}/Music`);
+    expect(now().ahead).toBeUndefined();
   });
 
   it("does not look into a folder that is only passed by", async () => {

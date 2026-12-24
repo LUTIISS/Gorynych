@@ -581,6 +581,17 @@ test("a slow folder shows that it is being read, and a quick one does not flicke
   await expect(pathField(page)).toHaveValue(isMobile ? "~" : "~/Movies");
 });
 
+test("a folder that is taken before the Mac has opened it is that one, and not the one before it", async ({ page, core, isMobile }) => {
+  test.skip(!isMobile, "in the columns one stands on a folder at once");
+  await open(page, core);
+  core.hold(`path=${HOME}/Projects`);
+  await openFolder(page, "Projects");
+  await expect(takeButton(page)).toHaveText("Добавить «Projects»");
+  await takeButton(page).click();
+  await expect(folderDialog(page)).toHaveCount(0);
+  expect(core.sent("POST /api/projects").map(({ body }) => body)).toEqual([{ path: `${HOME}/Projects` }]);
+});
+
 test("without a connection the dialog says so, and goes on by itself when it is back", async ({ page, core }) => {
   await page.goto(`${core.url}/projects`);
   await expect(page.getByRole("button", { name: "Добавить проект" })).toBeVisible();
