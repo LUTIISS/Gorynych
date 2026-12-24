@@ -71,6 +71,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      # The scenes of the site are made of the page and its pretended Mac, so a change here can break them there.
+      - run: pnpm install --frozen-lockfile && pnpm typecheck
+        working-directory: site
       - run: pnpm exec playwright install --with-deps webkit
       # The page together with the real service, which is built from the same commit.
       - uses: Swatinem/rust-cache@v2

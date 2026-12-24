@@ -57,10 +57,12 @@ export function somePauses(): Pause[] {
   return [pause(700, 420 * 60, "asleep", 3), pause(215, 17, "closed", 0), pause(130, 66, "memory", 102), pause(84, 21, "line", 40), pause(40, 71, "memory", 132), pause(9, 12, "memory", 95)];
 }
 
-const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unknown>): PhoneScene => ({
+/** `pauses` lie there before the page asks: until its stream is open it would not hear that there is something new. */
+const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unknown>, pauses?: () => Pause[]): PhoneScene => ({
   name: `outside-${name}`,
   async go(stage) {
     stage.core.outside = outside;
+    if (pauses) stage.core.pauses.pauses = pauses();
     await stage.page.goto(`${stage.core.url}/devices`);
     await expect(stage.page.getByRole("region", { name: word(/Доступ снаружи/, /Access from anywhere/) })).toBeVisible();
     await act?.(stage);
@@ -88,11 +90,7 @@ export const phoneScenes: PhoneScene[] = [
   way("opening-relay", { step: "opening", address: ADDRESS, why: "relay", problem: "Tailscale could not connect to the 'Helsinki' relay server." }),
   way("opening-certificate", { step: "opening", address: ADDRESS, why: "certificate", problem: "429 urn:ietf:params:acme:error:rateLimited" }),
   way("open", { step: "open", address: ADDRESS }),
-  way("pauses", { step: "open", address: ADDRESS }, async ({ page, core }) => {
-    core.pauses.pauses = somePauses();
-    core.setOutside({ step: "open", address: ADDRESS });
-    await page.getByText(word("Когда именно", "When exactly")).click();
-  }),
+  way("pauses", { step: "open", address: ADDRESS }, ({ page }) => page.getByText(word("Когда именно", "When exactly")).click(), somePauses),
   way("broken", { step: "broken", problem: 'Get "http://local-tailscaled.sock/localapi/v0/status": context deadline exceeded' }),
   link("phone", { step: "open", address: ADDRESS }, ({ page }) => expect(page.getByRole("img", { name: word(/QR-код/, /QR code/) })).toBeVisible()),
   link("here", { step: "open", address: ADDRESS }, async ({ page }) => {

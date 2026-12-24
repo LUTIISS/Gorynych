@@ -72,14 +72,15 @@ export const togetherPlaces = (): Place[] => [
     },
   },
   {
+    // Not the chat of the other places: whoever walks through all of them has left somebody at work there.
     name: "what the person often says",
-    path: "/chat/safari",
+    path: "/chat/crew",
     before: (core) => void (core.replies.learned = someReplies()),
     act: (page) => expect(nextWords(page)).toBeVisible(),
   },
   {
     name: "where a reply comes from",
-    path: "/chat/safari",
+    path: "/chat/crew",
     part: "[role=menu]",
     act: (page) => askWhy(page, word("Запушь", "Push it")),
   },

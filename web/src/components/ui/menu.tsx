@@ -23,6 +23,9 @@ export const menuPanel = cn(
   "overscroll-contain rounded-lg border p-1 text-small shadow-soft shade-below data-[state=open]:animate-pop-in",
 );
 
+/** Beside a finger in the middle of a narrow phone there may be less room than that, on either side. */
+const menuWidth = "min-w-[min(--spacing(56),var(--radix-popper-available-width))]";
+
 export const menuItem = cn(
   "flex min-h-control cursor-default items-center gap-2.5 rounded-md px-2.5 outline-none select-none",
   "data-highlighted:bg-hover [&_svg]:size-4 [&_svg]:shrink-0",
@@ -146,7 +149,7 @@ export function MoreButton({
           // Also when what it belongs to has been scrolled out of sight by half.
           sticky="always"
           onCloseAutoFocus={leaveFocus}
-          className={cn(menuPanel, "min-w-56")}
+          className={cn(menuPanel, menuWidth)}
         >
           <Items kind={DropdownMenu} about={about} groups={groups} onSelect={choose} />
         </DropdownMenu.Content>
@@ -167,7 +170,7 @@ export function WithContextMenu({ about, groups, children }: { about?: string; g
         <ContextMenu.Content
           collisionPadding={keepOff(8)}
           onCloseAutoFocus={leaveFocus}
-          className={cn(menuPanel, "min-w-56")}
+          className={cn(menuPanel, menuWidth)}
         >
           <Items kind={ContextMenu} about={about} groups={groups} onSelect={choose} />
         </ContextMenu.Content>

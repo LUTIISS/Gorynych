@@ -24,7 +24,7 @@ export function ContextLine({ project }: { project: Project }) {
         <button
           type="button"
           onClick={() => overlay.open("folders", project.id)}
-          className="rounded-sm text-soft-foreground underline underline-offset-3 hover:text-foreground pointer-coarse:-my-3 pointer-coarse:py-3"
+          className="rounded-sm text-soft-foreground underline underline-offset-3 hover:text-foreground pointer-coarse:-my-3.25 pointer-coarse:py-3.25"
         >
           {words.connect}
         </button>
