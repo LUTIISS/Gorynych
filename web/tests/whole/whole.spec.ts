@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
+import { arrived, attach, isDrawn, paper, picture } from "../e2e/file-steps.ts";
 import { openFolder, takeButton } from "../e2e/folder-steps.ts";
 import { type Desk, expect, test } from "./desk.ts";
 
@@ -231,6 +233,54 @@ test("words are found where they were said, and a chat comes back from the trash
   await say(page, "который раз");
   await expect(lane(page, "Claude").last()).toContainText("раз 2");
   expect(await found("ёлку")).toBeGreaterThan(0);
+});
+
+test("a picture and a file reach both programs with the words, and are saved again as they were", async ({ page, desk }) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная", "Codex Основная"], "привет");
+  await expect(lane(page, "Codex")).toContainText("Ты сказал: привет");
+  const [menu, plan] = [picture("меню.png"), paper("план работ.pdf")];
+  await attach(page, menu, plan);
+  await arrived(page, 2);
+  await say(page, "что видишь");
+  // The first letters of the picture, and how many bytes have come.
+  for (const name of ["Claude", "Codex"]) await expect(lane(page, name).last()).toContainText(`Вижу: PNG ${menu.bytes.length}`);
+  await say(page, "что слышал");
+  // Said again, it is only told where the file lies.
+  await expect(lane(page, "Claude").last()).toContainText("что слышал");
+
+  await page.reload();
+  const message = page.getByRole("article", { name: "Твоё сообщение" }).filter({ hasText: "что видишь" });
+  // Pictures come when they come into sight.
+  await message.scrollIntoViewIfNeeded();
+  await expect.poll(() => isDrawn(message.getByRole("img").first())).toBe(true);
+  const saved = page.waitForEvent("download");
+  await message.getByRole("link", { name: /^Сохранить файл: план работ\.pdf/ }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe("план работ.pdf");
+  expect(readFileSync(await file.path())).toEqual(plan.bytes);
+});
+
+test("a tool of a connected service that is allowed for good is not asked about again, until the yes is taken back", async ({
+  page,
+  desk,
+}) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "инструмент");
+  await page.getByRole("button", { name: "Разрешать всегда" }).click();
+  await expect(lane(page, "Claude")).toContainText("Ответ был: да");
+  const allow = page.getByRole("button", { name: "Разрешить" });
+  await say(page, "инструмент");
+  await expect(lane(page, "Claude")).toHaveCount(2);
+  await expect(lane(page, "Claude").last()).toContainText("Ответ был: да");
+  await expect(allow).toHaveCount(0);
+
+  await page.goto(`${desk.url}/settings`);
+  await page.getByRole("button", { name: "Убрать figma: use_figma" }).click();
+  await expect(page.getByRole("list", { name: "Не спрашивать об этом" })).toHaveCount(0);
+  await page.goBack();
+  await say(page, "инструмент");
+  await expect(allow).toBeVisible();
 });
 
 test("a chat alone in a window hears the same answers", async ({ page, desk }) => {
