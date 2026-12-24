@@ -15,7 +15,9 @@ signing="${FUGUE_SIGNING:-$HOME/.config/shtab-signing}"
 app="dist/Fugue.app"
 
 (cd web && pnpm install --frozen-lockfile && pnpm build)
-cargo build --release -p fugue-mac
+# A program remembers the paths of what it was built from, for its last words. Whoever builds it is no part of them.
+paths=("--remap-path-prefix=$HOME=~" "--remap-path-prefix=$HOME/.cargo/registry/src=crates" "--remap-path-prefix=$PWD=.")
+CARGO_ENCODED_RUSTFLAGS="${(pj:\x1f:)paths}" cargo build --release -p fugue-mac
 voice=$(packaging/macos/whisper.sh)
 tunnel=$(packaging/macos/tunnel.sh)
 
@@ -53,6 +55,10 @@ fi
 "${sign[@]}" --identifier dev.gorynych.app.tunnel "$app/Contents/Helpers/fugue-tunnel"
 "${sign[@]}" --identifier dev.gorynych.app "$app"
 codesign --verify --strict --deep "$app"
+if LC_ALL=C grep -rlaF "$HOME" "$app"; then
+    echo "These files say who has built them." >&2
+    exit 1
+fi
 
 # The built app opens its own page in a window that nobody sees. A build that cannot do this is not passed on.
 data=$(mktemp -d)
