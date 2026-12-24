@@ -7,6 +7,7 @@ import { askToRepeat } from "@/clock/wish";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { Button } from "@/components/ui/button";
 import { WithContextMenu } from "@/components/ui/menu";
+import { FolderOffer, useFolderOffers } from "@/context/folder-offer";
 import { ChosenFiles } from "@/files/chosen-files";
 import { ClipButton } from "@/files/clip-button";
 import { useFiles } from "@/files/use-files";
@@ -56,10 +57,11 @@ export function Composer() {
     keepDraft(chat.id, next);
   };
 
-  const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId)?.name);
-  const names = [...members.map(({ id }) => name(id)), project ?? ""];
+  const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
+  const names = [...members.map(({ id }) => name(id)), project?.name ?? ""];
   const voice = useVoice({ place: chat.id, names, onChange: write, onSubmit: () => send() });
-  const files = useFiles(chat.id, voice.id);
+  const offers = useFolderOffers();
+  const files = useFiles(chat.id, voice.id, project && offers.take);
   const hasFiles = files.files.length > 0;
   const slash = useSlash({
     id: voice.id,
@@ -162,6 +164,7 @@ export function Composer() {
             onSubmit={send}
             className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input"
           >
+            {offers.first && project ? <FolderOffer folder={offers.first} project={project} onDone={offers.done} /> : null}
             <ChosenFiles files={files} field={voice.id} />
             <div className="relative">
               <MessageBox

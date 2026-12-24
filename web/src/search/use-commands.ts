@@ -21,6 +21,8 @@ const places: { name: string; to: string; keys?: ShortcutId }[] = [
   { name: text.nav.board, to: "/board" },
   { name: text.nav.accounts, to: "/accounts" },
   { name: text.nav.projects, to: "/projects" },
+  { name: text.context.place, to: "/settings#context" },
+  { name: text.context.connectLong, to: "/settings?open=folders&for=all#context" },
   { name: text.library.title, to: "/skills" },
   { name: text.library.add, to: "/skills?open=new-skill" },
   { name: text.nav.devices, to: "/devices" },

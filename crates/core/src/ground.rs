@@ -12,7 +12,7 @@ use crate::word;
 pub(crate) struct Ground {
     /// From here an agent counts when it writes `src/app.tsx`: the working copy first, then the project.
     pub folders: Vec<PathBuf>,
-    /// Beside the project: notes, records of calls.
+    /// Beside the project: calls, plans, notes, its own ones and those for all projects (`context.rs`).
     beside: Vec<PathBuf>,
     pub home: PathBuf,
 }
@@ -26,7 +26,7 @@ impl Core {
         let project = inner.store.project_path(&known.project)?.unwrap_or_else(|| folder.clone());
         let mut folders = vec![PathBuf::from(folder), PathBuf::from(project)];
         folders.dedup();
-        let beside = inner.store.sources(&known.project)?.into_iter().map(PathBuf::from).collect();
+        let beside = inner.store.context(&known.project)?.into_iter().map(PathBuf::from).collect();
         Ok(Ground { folders, beside, home: self.home().to_owned() })
     }
 }

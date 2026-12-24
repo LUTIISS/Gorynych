@@ -1,21 +1,22 @@
-import { Folder, FolderPlus, Trash2 } from "lucide-react";
+import { Folder, FolderPlus, FolderX, NotebookText } from "lucide-react";
 import { useId, useState } from "react";
 import { Link } from "wouter";
-import { removeProject } from "@/api/calls";
 import type { Project } from "@/api/types";
 import { Marked } from "@/components/marked";
 import { FEW } from "@/components/project-picker";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Confirm } from "@/components/ui/dialog";
+import { MoreButton } from "@/components/ui/menu";
 import { SearchField } from "@/components/ui/search-field";
+import { useContextOf } from "@/context/shelf";
 import { placeOf } from "@/lib/chats";
 import { useOverlay } from "@/lib/overlay";
 import { shortPath } from "@/lib/path";
 import { projectAddress } from "@/lib/windows";
 import { marksOf, matches } from "@/lib/words";
 import { Screen } from "@/shell/screen";
-import { dropProject, useData } from "@/state/data";
+import { ask } from "@/state/chat-actions";
+import { useData } from "@/state/data";
 import { text } from "@/text";
 
 export function ProjectsScreen() {
@@ -69,8 +70,13 @@ export function ProjectsScreen() {
 }
 
 function ProjectRow({ project, words, chats }: { project: Project; words: string; chats: number }) {
-  const [removing, setRemoving] = useState(false);
   const name = useId();
+  const overlay = useOverlay();
+  const known = useContextOf(project).length;
+  const groups = [
+    [{ label: text.context.connectLong, icon: NotebookText, run: () => overlay.open("folders", project.id) }],
+    [{ label: text.projects.removeFromList, icon: FolderX, run: () => ask({ kind: "project", project }) }],
+  ];
   return (
     <li className="relative flex min-h-16 items-center gap-3 py-2 ps-4 pe-2 transition-colors duration-150 first:rounded-t-xl last:rounded-b-xl has-[[data-page]:hover]:bg-hover">
       <Folder className="size-5 shrink-0 text-muted-foreground" />
@@ -79,6 +85,7 @@ function ProjectRow({ project, words, chats }: { project: Project; words: string
           <Marked text={project.name} marks={marksOf(project.name, words)} />
         </p>
         <p className="truncate font-mono text-small text-muted-foreground">{shortPath(project.path)}</p>
+        {known > 0 ? <p className="truncate text-small text-muted-foreground">{text.context.count(known)}</p> : null}
       </div>
       {/* All of the row but the buttons at its end */}
       <Link
@@ -95,27 +102,7 @@ function ProjectRow({ project, words, chats }: { project: Project; words: string
           </Link>
         </Button>
       ) : null}
-      <Button
-        variant="ghost"
-        size="icon"
-        className="relative [&_svg]:size-4"
-        aria-label={text.projects.removeLabel(project.name)}
-        title={text.projects.remove}
-        onClick={() => setRemoving(true)}
-      >
-        <Trash2 />
-      </Button>
-      <Confirm
-        open={removing}
-        onClose={() => setRemoving(false)}
-        title={text.projects.removeTitle(project.name)}
-        text={text.projects.removeText}
-        action={text.projects.remove}
-        onConfirm={async () => {
-          await removeProject(project.id);
-          dropProject(project.id);
-        }}
-      />
+      <MoreButton label={text.projects.actions(project.name)} groups={groups} className="relative" />
     </li>
   );
 }

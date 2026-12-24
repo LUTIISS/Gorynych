@@ -13,7 +13,8 @@ test("a project is added through folders and removed from the list only", async 
   await expect(page.getByText("~/Projects/archive")).toBeVisible();
   expect(core.sent("POST /api/projects")[0]!.body).toEqual({ path: "/Users/me/Projects/archive" });
 
-  await page.getByRole("button", { name: "Убрать archive" }).click();
+  await page.getByRole("list", { name: "Проекты" }).getByRole("button", { name: "Действия с проектом archive" }).click();
+  await page.getByRole("menuitem", { name: "Убрать из списка" }).click();
   const confirm = page.getByRole("alertdialog", { name: "Убрать «archive» из списка?" });
   await expect(confirm).toContainText("Папка на диске и чаты останутся");
   await confirm.getByRole("button", { name: "Убрать" }).click();

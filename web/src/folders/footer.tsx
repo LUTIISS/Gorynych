@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { Tick } from "@/components/ui/tick";
 import { cn } from "@/lib/cn";
 import { text } from "@/text";
 
@@ -9,6 +10,8 @@ interface FooterProps {
   usual: string;
   /** Worth knowing before it is taken. */
   hint: string | undefined;
+  /** Something about it that can be chosen as well. */
+  option?: { label: string; isOn: boolean; set(isOn: boolean): void };
   busy: boolean;
   problem: string | undefined;
   onChoose(): void;
@@ -21,7 +24,7 @@ interface FooterProps {
 const isAppWindow = () => document.documentElement.hasAttribute("data-app");
 
 /** The button says what is going to happen, to the very folder. */
-export function Footer({ says, usual, hint, busy, problem, onChoose, inMac, onMac }: FooterProps) {
+export function Footer({ says, usual, hint, option, busy, problem, onChoose, inMac, onMac }: FooterProps) {
   return (
     <div className="flex shrink-0 items-center gap-x-4 gap-y-2.5 border-t px-4 py-3 max-md:flex-wrap md:px-5">
       {isAppWindow() ? (
@@ -38,6 +41,12 @@ export function Footer({ says, usual, hint, busy, problem, onChoose, inMac, onMa
       >
         {problem ?? hint}
       </p>
+      {option ? (
+        <label className="flex min-h-row shrink-0 cursor-pointer items-center gap-2.5 text-small text-soft-foreground max-md:basis-full md:ms-auto">
+          <Tick on={option.isOn} label={option.label} onChange={option.set} />
+          <span aria-hidden="true">{option.label}</span>
+        </label>
+      ) : null}
       <Button
         variant="primary"
         className="min-w-0 shrink max-md:flex-1 md:ms-auto"

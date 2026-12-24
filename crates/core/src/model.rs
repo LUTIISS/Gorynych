@@ -64,9 +64,12 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub path: String,
-    /// Folders beside it that belong to it: notes, records of calls.
+    /// Folders beside it that belong to it: calls, plans, notes (`context.rs`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<String>,
+    /// Those of the folders for all projects that its agents are not told about.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unwanted: Vec<String>,
 }
 
 /// What a member may do without asking. `Program` passes nothing, and the program goes by its own settings.
@@ -397,6 +400,8 @@ pub struct Login {
 pub struct State {
     pub accounts: Vec<Account>,
     pub projects: Vec<Project>,
+    /// Folders with context that all projects know.
+    pub sources: Vec<String>,
     pub chats: Vec<Chat>,
     pub logins: Vec<Login>,
     /// What the person has set on any device. The core keeps it and does not understand it.
@@ -447,6 +452,9 @@ pub enum Push {
     },
     Projects {
         projects: Vec<Project>,
+    },
+    Sources {
+        sources: Vec<String>,
     },
     Login {
         login: Login,

@@ -55,8 +55,7 @@ fn name_of(mode: Mode) -> Option<&'static str> {
     match mode {
         Mode::Program => None,
         // It asks, and the core answers by our own rules or always yes: see `claude.rs`.
-        Mode::Ask | Mode::Auto | Mode::Full => Some("default"),
-        Mode::Edits => Some("accept-edits"),
+        Mode::Ask | Mode::Edits | Mode::Auto | Mode::Full => Some("default"),
         Mode::Plan => Some("plan"),
     }
 }
@@ -403,7 +402,7 @@ mod tests {
         let (_, io) = open();
         let methods: Vec<&str> = io.write.iter().filter_map(|sent| sent["method"].as_str()).collect();
         assert_eq!(methods, ["initialize", "session/new", "session/set_model", "session/set_mode"]);
-        assert_eq!(io.write[3]["params"]["modeId"], "accept-edits");
+        assert_eq!(io.write[3]["params"]["modeId"], "default");
         assert_eq!(io.out, [Out::Session("s".into())]);
     }
 

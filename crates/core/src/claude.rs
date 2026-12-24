@@ -375,9 +375,9 @@ fn name_of(mode: Mode) -> Option<&'static str> {
         Mode::Program => None,
         // In all of these it asks about what it wants to do, and the core answers: always yes, or by our own rules, which
         // are the same for every program. In its own automatic mode Claude Code lets a push through and refuses other
-        // things, without a word to the person. And the rights can be taken back in the middle of an answer.
-        Mode::Ask | Mode::Auto | Mode::Full => Some("default"),
-        Mode::Edits => Some("acceptEdits"),
+        // things, without a word to the person. With `acceptEdits` it would accept its changes in the folders with context
+        // too, and those are only there to be read. And the rights can be taken back in the middle of an answer.
+        Mode::Ask | Mode::Edits | Mode::Auto | Mode::Full => Some("default"),
         Mode::Plan => Some("plan"),
     }
 }
@@ -642,9 +642,7 @@ mod tests {
         assert!(new.contains(&"--session-id".into()) && !new.contains(&"--permission-mode".into()));
         let old = claude().arguments(&launch(Some("s1"), Mode::Edits)).join(" ");
         assert!(
-            old.contains("--resume s1")
-                && old.contains("--permission-mode acceptEdits")
-                && old.contains("--model opus")
+            old.contains("--resume s1") && old.contains("--permission-mode default") && old.contains("--model opus")
         );
         assert!(!old.contains("--session-id"));
     }

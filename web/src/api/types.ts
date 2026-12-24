@@ -45,8 +45,25 @@ export interface Project {
   id: string;
   name: string;
   path: string;
-  /** Folders with notes that lie elsewhere, like a vault of Obsidian. */
+  /** Folders with context that lie beside it: calls, plans, notes, like a vault of Obsidian. */
   sources?: string[];
+  /** Those of the folders for all projects that its agents are not told about. */
+  unwanted?: string[];
+}
+
+/** How a folder with context is at this moment. */
+export interface ContextFolder {
+  path: string;
+  /** "gone": somebody has moved it, or its drive is not connected. "refused": macOS does not let the app in. */
+  access: "there" | "gone" | "refused";
+  /** How many files with text it has. */
+  notes: number;
+  /** There are more, and only so many of the newest are looked through for the page and the overview. */
+  most?: number;
+  /** When the newest note was changed. */
+  changed?: string;
+  /** Which agent has looked in there last. */
+  read?: { at: string; chatId: string; provider: Provider };
 }
 
 /** What a member may do without asking, see docs/api.md. "program" leaves it to the settings of the program itself. */
@@ -388,6 +405,8 @@ export interface Voice {
 export interface State {
   accounts: Account[];
   projects: Project[];
+  /** Folders with context that all projects know. */
+  sources: string[];
   chats: Chat[];
   roles: Role[];
   repeats: Repeat[];
@@ -414,6 +433,7 @@ export type Push =
   | { type: "account"; account: Account }
   | { type: "account_gone"; id: string }
   | { type: "projects"; projects: Project[] }
+  | { type: "sources"; sources: string[] }
   | { type: "login"; login: Login }
   /** Called off by the person, maybe on another device. */
   | { type: "login_gone"; id: string }

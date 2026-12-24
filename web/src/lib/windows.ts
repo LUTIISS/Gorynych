@@ -16,6 +16,8 @@ export function chatAddress(chatId: string, at?: number, alone = false): string 
 }
 
 export const projectAddress = (projectId: string) => `/project/${encodeURIComponent(projectId)}`;
+/** Its folders with calls, plans and notes. */
+export const contextAddress = (projectId: string) => `${projectAddress(projectId)}#context`;
 
 /** Everything that was begun in a terminal, or only what belongs to a project or has these words. */
 export function sessionsAddress({ projectId, words }: { projectId?: string; words?: string } = {}): string {

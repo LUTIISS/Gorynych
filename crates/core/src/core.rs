@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
+use crate::context;
 use crate::ear::Ear;
 use crate::language;
 use crate::library::Archive;
@@ -138,6 +139,7 @@ pub struct Core {
     pub(crate) shelves: Mutex<Option<Archive>>,
     shelf: Mutex<notes::Shelf>,
     desk: papers::Desk,
+    seen: Arc<Mutex<context::Seen>>,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
     /// What the person often says.
@@ -258,6 +260,7 @@ impl Core {
             shelves: Mutex::default(),
             shelf: Mutex::default(),
             desk,
+            seen: Arc::default(),
             making: Mutex::default(),
             habits: Mutex::default(),
             home: paths.home.clone(),
@@ -334,6 +337,10 @@ impl Core {
     /// The files that chats speak of.
     pub(crate) fn desk(&self) -> &papers::Desk {
         &self.desk
+    }
+
+    pub(crate) fn seen(&self) -> &Arc<Mutex<context::Seen>> {
+        &self.seen
     }
 
     pub(crate) fn making(&self) -> MutexGuard<'_, HashSet<String>> {
@@ -1037,11 +1044,18 @@ impl Core {
     // For a member at work. Nothing here may fail loudly: an answer goes on even if the disk is full.
 
     pub(crate) fn next_message(&self, id: &str) -> Option<Next> {
+        let is_there = |inner: &Inner| {
+            let member = inner.store.member(id).ok()??;
+            let next = inner.store.queue(&member).ok()?.into_iter().next()?;
+            Some((member, next))
+        };
+        is_there(&self.lock())?;
+        // Without the lock: a drive that sleeps takes its time, and nobody else should wait for it.
+        let folders = self.look_for(id);
         let inner = self.lock();
-        let member = inner.store.member(id).ok()??;
-        let next = inner.store.queue(&member).ok()?.into_iter().next()?;
+        let (member, next) = is_there(&inner)?;
         // Without a conversation there is nothing that it could remember.
-        let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none()).ok()?;
+        let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none(), &folders).ok()?;
         let settings = member::Settings { model: member.model, mode: member.mode };
         Some(Next { seq: next.seq, text, files: files_of(next.body), settings, told })
     }
@@ -1049,6 +1063,7 @@ impl Core {
     /// What to say for an answer that has broken off. Where nothing had been done, the same message once more. Otherwise
     /// the conversation remembers what there was, and hears only that it can go on.
     pub(crate) fn broken_off(&self, id: &str) -> Option<Next> {
+        let folders = self.look_for(id);
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
         let (message, has_begun) = inner.broken_off(&member).ok()??;
@@ -1057,7 +1072,7 @@ impl Core {
         if has_begun && member.session.is_some() {
             return Some(Next { seq, text: talk::GO_ON.into(), files: Vec::new(), settings, told: None });
         }
-        let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none()).ok()?;
+        let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none(), &folders).ok()?;
         let text = if has_begun { format!("{text}\n\n{}", talk::GO_ON) } else { text };
         Some(Next { seq, text, files: files_of(message.body), settings, told })
     }
@@ -1069,6 +1084,7 @@ impl Core {
         member: &MemberRow,
         message: &ChatEvent,
         anew: bool,
+        folders: &[context::Known],
     ) -> Result<(String, Option<Option<String>>)> {
         let (text, files, is_of_the_person) = match &message.body {
             Body::User { text, files, .. } => (text, files.as_slice(), true),
@@ -1082,9 +1098,9 @@ impl Core {
         let tell = if anew { talk::story } else { talk::news };
         let news = tell(&member.id, &voices, &missed, &paths);
         let role = member.role.as_ref().map(|id| inner.store.role(id)).transpose()?.flatten();
-        let project = inner.store.chat(&member.chat)?.context("no chat")?.project;
-        let part =
-            roles::part(role.as_ref(), &inner.store.sources(&project)?, member.role_told.as_deref().filter(|_| !anew));
+        let told = member.role_told.as_deref().filter(|_| !anew);
+        let last = inner.store.time_of(member.seen)?.filter(|_| !anew);
+        let part = roles::part(role.as_ref(), folders, told, last.as_deref().and_then(context::moment));
         let before = [part.words, news].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         let join = |first: &str, second: &str| match (first, second) {
             ("", one) | (one, "") => one.to_owned(),
@@ -1136,10 +1152,11 @@ impl Core {
 
     /// The same message for a new conversation that has to be told everything.
     pub(crate) fn whole_story(&self, id: &str, seq: i64) -> Option<(String, Vec<Attachment>)> {
+        let folders = self.look_for(id);
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
         let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
-        let mut text = self.words_for(&inner, &member, &said, true).ok()?.0;
+        let mut text = self.words_for(&inner, &member, &said, true, &folders).ok()?.0;
         if inner.store.done_since(&member, seq).ok()?.0 {
             text = format!("{text}\n\n{}", talk::GO_ON);
         }
@@ -1155,7 +1172,7 @@ impl Core {
                 .store
                 .folder_of(&member.chat)?
                 .context(word!("Такого проекта нет", "There is no such project"))?;
-            (member, PathBuf::from(folder), inner.store.sources(&chat.project)?)
+            (member, PathBuf::from(folder), inner.store.context(&chat.project)?)
         };
         let more = more.into_iter().map(PathBuf::from).filter(|folder| folder.is_dir()).collect();
         // Without the lock: a drive that sleeps takes seconds to answer, and nobody else should wait for it.
@@ -1480,6 +1497,7 @@ impl Inner {
         Ok(State {
             accounts: self.known.values().cloned().collect(),
             projects: self.store.projects()?,
+            sources: self.store.shared_sources()?,
             chats,
             logins: self.logins.values().map(|task| task.login.clone()).collect(),
             settings: self.store.settings()?,
@@ -1608,6 +1626,9 @@ impl Inner {
 
     fn emit(&self, core: &Core, member: &str, body: &Body) {
         let Ok(Some(row)) = self.store.member(member) else { return };
+        if let Body::Tool { title, failed: false, .. } = body {
+            self.note_reading(core.home(), member, &row.chat, title);
+        }
         match self.store.add_event(&row.chat, Some(member), body) {
             Ok(event) => core.send(Push::Event { event }),
             Err(error) => eprintln!("an event was not stored: {error:#}"),

@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { addProject, chooseFolder, setSources } from "@/api/calls";
+import { addProject, chooseFolder } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Project } from "@/api/types";
+import { connect } from "@/context/connect";
+import { ALL } from "@/context/context";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { putProject, useData } from "@/state/data";
 import { editNewChat } from "@/state/new-chat";
 import { text } from "@/text";
 
 interface Choosing {
-  /** It is a project already, or one of the folders with notes. */
+  /** It is a project already, or one of the folders with context. */
   isListed(path: string): boolean;
   /** What is going to happen to the folder with this name. Undefined when there is nothing to do with it. */
   says(name: string, isListed: boolean): string | undefined;
@@ -24,10 +25,12 @@ interface Choosing {
 
 /**
  * What happens to a folder that is taken: it becomes a project, and one that is a project already gets a new chat. With
- * `notesOf` it becomes one of the folders with notes of that project. `choice` is the one that is chosen at the moment.
+ * `contextOf` it becomes one of the folders with context of that project, or of all. `choice` is the one that is chosen at
+ * the moment.
  */
-export function useChoose(choice: string | undefined, onDone: () => void, notesOf?: string): Choosing {
+export function useChoose(choice: string | undefined, onDone: () => void, contextOf?: string): Choosing {
   const projects = useData((data) => data.projects);
+  const shared = useData((data) => data.sources);
   const [path, navigate] = useLocation();
   const roomy = useMedia(ROOMY);
   const [busy, setBusy] = useState(false);
@@ -39,19 +42,19 @@ export function useChoose(choice: string | undefined, onDone: () => void, notesO
   const isFormHere = path === "/new" || (path === "/" && roomy);
 
   const projectAt = (folder: string) => projects.find((project) => project.path === folder);
-  const reader = projects.find(({ id }) => id === notesOf);
-  const isListed = (folder: string) =>
-    notesOf === undefined ? projectAt(folder) !== undefined : (reader?.sources ?? []).includes(folder);
+  const reader = projects.find(({ id }) => id === contextOf);
+  const known = contextOf === ALL ? shared : (reader?.sources ?? []);
+  const isListed = (folder: string) => (contextOf === undefined ? projectAt(folder) !== undefined : known.includes(folder));
   const says = (name: string, listed: boolean) => {
-    if (notesOf !== undefined) return listed ? undefined : text.folders.connect(name);
+    if (contextOf !== undefined) return listed ? undefined : text.folders.connect(name);
     return listed ? text.folders.newChatIn(name) : text.folders.addThis(name);
   };
 
-  const connect = async (project: Project | undefined, folder: string) => {
-    if (!project) return setProblem(text.chats.noProject);
+  const take = async (folder: string) => {
+    if (!reader && contextOf !== ALL) return setProblem(text.chats.noProject);
     setBusy(true);
     try {
-      await setSources(project.id, [...(project.sources ?? []), folder]);
+      await connect(reader, folder);
       onDone();
     } catch (error) {
       setProblem(problemText(error));
@@ -61,7 +64,7 @@ export function useChoose(choice: string | undefined, onDone: () => void, notesO
 
   const choose = async (folder: string) => {
     setProblem(undefined);
-    if (notesOf !== undefined) return isListed(folder) ? undefined : connect(reader, folder);
+    if (contextOf !== undefined) return isListed(folder) ? undefined : take(folder);
     const known = projectAt(folder);
     if (known && !isFormHere) {
       navigate(`/new?project=${encodeURIComponent(known.id)}`, { replace: true });

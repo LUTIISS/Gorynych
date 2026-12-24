@@ -2,6 +2,7 @@ import { readNotes, readTasks, readTrees } from "@/api/calls";
 import { useWhileSeen } from "@/lib/hooks";
 import { working } from "@/lib/chats";
 import type { Project } from "@/api/types";
+import { useContextOf } from "@/context/shelf";
 import { useData } from "@/state/data";
 import { createShelves, type Shelves } from "@/state/shelves";
 
@@ -24,10 +25,11 @@ export function useTasks(projectId: string) {
 }
 
 /** Also at once when another folder has been connected. */
-export function useNotes({ id, sources = [] }: Project) {
-  const isConnected = sources.length > 0;
-  useWhileSeen(() => isConnected && void notes.load(id, true), 2 * MINUTE, `${id} ${sources.join(" ")}`);
-  return useShelf(notes, id);
+export function useNotes(project: Project) {
+  const known = useContextOf(project);
+  const isConnected = known.length > 0;
+  useWhileSeen(() => isConnected && void notes.load(project.id, true), 2 * MINUTE, `${project.id} ${known.join(" ")}`);
+  return useShelf(notes, project.id);
 }
 
 /** Also at once when somebody in the project has begun or ended: that is when files change. */

@@ -9,6 +9,8 @@ import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProjectPicker } from "@/components/project-picker";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { ContextLine } from "@/context/context-line";
+import { FolderOffer, useFolderOffers } from "@/context/folder-offer";
 import { ChosenFiles } from "@/files/chosen-files";
 import { ClipButton } from "@/files/clip-button";
 import { DropPlace } from "@/files/drop-place";
@@ -151,7 +153,8 @@ function Form() {
     value: draft.words,
     write,
   });
-  const files = useFiles(NEW, voice.id);
+  const offers = useFolderOffers();
+  const files = useFiles(NEW, voice.id, project && offers.take);
   const filesThere = allThere(files.files);
 
   /** What the person often begins with, as it was put into the field. */
@@ -258,6 +261,7 @@ function Form() {
         {first.list}
         <div className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           {slash.list}
+          {offers.first && project ? <FolderOffer folder={offers.first} project={project} onDone={offers.done} /> : null}
           <ChosenFiles files={files} field={voice.id} />
           <div className="relative">
             <MessageBox
@@ -366,6 +370,7 @@ function ProjectChoice({ projects, chosen, copies, folder, onChoose }: ProjectCh
       <section className="min-w-0 flex-1">
         <SectionLabel>{text.newChat.project}</SectionLabel>
         <ProjectPicker projects={ordered} chosen={chosen} onChoose={onChoose} onAdd={add} />
+        {chosen ? <ContextLine project={chosen} /> : null}
       </section>
       {copies.length > 1 ? (
         <section className="min-w-0 flex-1">

@@ -608,7 +608,7 @@ async fn after_the_plan_everybody_goes_on_as_before_it() {
         chat.members[0].mode
     };
     for (before, after, rights) in [
-        (Some(Mode::Edits), Mode::Edits, "acceptEdits"),
+        (Some(Mode::Edits), Mode::Edits, "default"),
         (Some(Mode::Full), Mode::Full, "default"),
         (Some(Mode::Program), Mode::Ask, "default"),
         // The chat has begun with the plan: whoever approves it wants it done.

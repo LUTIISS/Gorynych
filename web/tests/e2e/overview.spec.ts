@@ -338,7 +338,7 @@ test("what lies at hand says why there is nothing", async ({ page, core }) => {
   await openOverview(page);
   await expect(block(page, "Задачи")).toContainText("У этого проекта нет репозитория на GitHub");
   await expect(block(page, "Рабочие копии")).toContainText("В этой папке нет git, поэтому и копий нет.");
-  await expect(block(page, "Созвоны и заметки")).toContainText("Подключи папку с заметками");
+  await expect(block(page, "Созвоны и заметки")).toContainText("Подключи папку с созвонами, планами или заметками");
   // Not a word is lost of what `gh` needs.
   core.above.tasks.gorynych = {
     at: new Date().toISOString(),

@@ -8,6 +8,7 @@ import { ProviderMark } from "@/components/provider-mark";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
+import { KnownButton } from "@/context/known-button";
 import { DropPlace } from "@/files/drop-place";
 import { waiting, waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
@@ -199,6 +200,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
             (project?.name ?? text.chats.noProject)
           )}
           {copyOf(chat, project)}
+          {project ? <KnownButton project={project} /> : null}
         </>
       }
       actions={

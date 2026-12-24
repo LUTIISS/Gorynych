@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { busy, world } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
+import { contextPlaces } from "./context-places.ts";
 import { hindrances, inRussian } from "./checks.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
@@ -253,6 +254,7 @@ const places = (): Place[] => [
   { name: "the settings in the app", path: "/settings", before: (core) => core.setUpdate({ version: "0.3.0" }) },
   { name: "the first page, with everything as it was", path: "/", before: (core) => void begin(core) },
   ...abovePlaces(),
+  ...contextPlaces(),
   ...["plum", "sand", "night"].flatMap((palette): Place[] => [
     { name: `a chat, ${palette}`, path: "/chat/order", before: (core) => (core.state.settings = { palette }) },
     { name: `a new chat, ${palette}`, path: "/new" },

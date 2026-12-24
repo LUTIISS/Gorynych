@@ -4,6 +4,7 @@ import { fromLibrary } from "../mock/from-library.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
+import { contextPlaces } from "./context-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, pathField } from "./folder-steps.ts";
@@ -103,6 +104,7 @@ const places = (): Place[] => [
   },
   ...togetherPlaces(),
   ...abovePlaces(),
+  ...contextPlaces(),
   ...filePlaces(),
   ...sessionPlaces(),
   ...libraryPlaces(),
@@ -119,7 +121,7 @@ const places = (): Place[] => [
   { name: "subscriptions, in large letters", path: "/accounts" },
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
-  ...[...togetherPlaces(), ...abovePlaces(), ...sessionPlaces(), ...libraryPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  ...[...togetherPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...libraryPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {

@@ -37,7 +37,7 @@ describe("what goes beside a message", () => {
   });
 
   it("is not too large, not empty and no folder", () => {
-    const { files, refused } = choose({ files: [file("a", LARGEST), file("b", LARGEST + 1), file("c", 0)], folders: ["docs"] }, 0);
+    const { files, refused } = choose({ files: [file("a", LARGEST), file("b", LARGEST + 1), file("c", 0)], folders: [{ name: "docs", inside: Promise.resolve([]) }] }, 0);
     expect(files.map(({ name }) => name)).toEqual(["a"]);
     expect(refused).toBe(
       "«docs»: папку приложить нельзя. Если она лежит на Mac, напиши путь. «b»: больше 30 МБ, столько не отправить. Если он лежит на Mac, напиши путь. «c»: внутри пусто.",

@@ -5,6 +5,7 @@ import type { Mode } from "@/api/types";
 import { BubblesSettings } from "@/bubbles/bubbles-settings";
 import { RepeatsSettings } from "@/clock/repeats-settings";
 import { ModeWords } from "@/components/mode-button";
+import { ContextSettings } from "@/context/context-settings";
 import { cn } from "@/lib/cn";
 import { onThisMac } from "@/lib/link";
 import { allModes } from "@/lib/modes";
@@ -27,6 +28,7 @@ import { VoiceSettings } from "@/voice/voice-settings";
 const sections = [
   { id: "look", title: text.setup.look },
   { id: "chats", title: text.setup.newChats },
+  { id: "context", title: text.context.title },
   { id: "roles", title: text.roles.title },
   { id: "skills", title: text.slash.section },
   { id: "bubbles", title: text.bubbles.title },
@@ -92,6 +94,9 @@ export function SettingsScreen() {
           <Section id="chats" title={title("chats")}>
             <NewChats />
             <AllowedSettings />
+          </Section>
+          <Section id="context" title={title("context")}>
+            <ContextSettings />
           </Section>
           <Section id="roles" title={title("roles")}>
             <RolesSettings />

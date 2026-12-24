@@ -5,6 +5,7 @@ import {
   FoldVertical,
   FolderX,
   MessageSquarePlus,
+  NotebookText,
   Pin,
   PinOff,
   Plus,
@@ -18,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
 import { type Group, placeOf, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { useOverlay } from "@/lib/overlay";
 import type { Status } from "@/lib/status";
 import { inApp, projectAddress, sessionsAddress } from "@/lib/windows";
 import { reveal } from "@/project/actions";
@@ -32,6 +34,7 @@ const newChatIn = (projectId: string) => `/new?project=${encodeURIComponent(proj
 /** What can be done with a project, wherever its name stands over its chats. */
 function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGroups {
   const [, navigate] = useLocation();
+  const { open } = useOverlay();
   return useMemo(() => {
     if (!project) return [];
     const words = text.projects;
@@ -46,6 +49,7 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
         { label: text.nav.newChat, icon: MessageSquarePlus, run: () => navigate(newChatIn(project.id)) },
         { label: words.page, icon: FolderOpen, run: () => navigate(projectAddress(project.id)) },
         { label: text.sessions.title, icon: SquareTerminal, run: () => navigate(sessionsAddress({ projectId: project.id })) },
+        { label: text.context.connectLong, icon: NotebookText, run: () => open("folders", project.id) },
         pinned
           ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
           : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },
@@ -54,7 +58,7 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
       ],
       [{ label: words.removeFromList, icon: FolderX, run: () => ask({ kind: "project", project }) }],
     ];
-  }, [project, pinned, navigate]);
+  }, [project, pinned, navigate, open]);
 }
 
 interface ProjectRowProps {

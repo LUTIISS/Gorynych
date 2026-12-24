@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use gorynych_core::context::whole_letters;
 use gorynych_core::{say, word};
 use serde::Serialize;
 
@@ -70,11 +71,56 @@ pub fn find(words: &str) -> Result<FolderList> {
     })
 }
 
+/// The folder that somebody has let go over the page: a browser says its name and what is in it, but not where it is.
+/// Several of them when they cannot be told apart.
+pub fn which(name: &str, inside: &[String]) -> Result<Vec<PathBuf>> {
+    let mut from = vec![home()?.canonicalize()?];
+    from.extend(drives_in(Path::new(DRIVES)).into_iter().map(|row| row.path));
+    Ok(which_in(&from, name, inside, Duration::from_secs(4)))
+}
+
+fn which_in(from: &[PathBuf], name: &str, inside: &[String], patience: Duration) -> Vec<PathBuf> {
+    if name.is_empty() {
+        return Vec::new();
+    }
+    let has_all = |folder: &Path| {
+        let there: Vec<String> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| whole_letters(&entry.file_name().to_string_lossy()))
+            .collect();
+        inside.iter().all(|one| there.contains(&whole_letters(one)))
+    };
+    let name = whole_letters(name);
+    let is_it = |path: &Path, called: &str| whole_letters(called) == name && has_all(path);
+    // Calls and plans of a project may lie in it.
+    walk(from, patience, true, is_it).into_iter().map(|row| row.path).collect()
+}
+
 fn find_in(from: &[PathBuf], words: &str, patience: Duration) -> Vec<FolderRow> {
     let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
         return Vec::new();
     }
+    let has_words = |_: &Path, called: &str| {
+        let lower = called.to_lowercase();
+        words.iter().all(|word| lower.contains(word))
+    };
+    // What is inside a project is not another project.
+    let mut found = walk(from, patience, false, has_words);
+    // Projects first, and the order of the search inside of both.
+    found.sort_by_key(|row| !row.git);
+    found
+}
+
+/// Folders that are wanted, the nearest to the beginning first.
+fn walk(
+    from: &[PathBuf],
+    patience: Duration,
+    into_projects: bool,
+    is_wanted: impl Fn(&Path, &str) -> bool,
+) -> Vec<FolderRow> {
     let until = Instant::now() + patience;
     let mut found: Vec<FolderRow> = Vec::new();
     let mut waiting: VecDeque<(PathBuf, usize)> = from.iter().map(|folder| (folder.clone(), 0)).collect();
@@ -94,18 +140,14 @@ fn find_in(from: &[PathBuf], words: &str, patience: Duration) -> Vec<FolderRow> 
             let is_asked_about = depth == 0 && ASKED_ABOUT.contains(&name.as_str());
             let path = entry.path();
             let git = !is_asked_about && path.join(".git").exists();
-            let lower = name.to_lowercase();
-            if words.iter().all(|word| lower.contains(word)) {
+            if is_wanted(&path, &name) {
                 found.push(FolderRow { name, path: path.clone(), git });
             }
-            // What is inside a project is not another project.
-            if !git && !is_asked_about && depth < DEEPEST {
+            if (into_projects || !git) && !is_asked_about && depth < DEEPEST {
                 waiting.push_back((path, depth + 1));
             }
         }
     }
-    // Projects first, and the order of the search inside of both.
-    found.sort_by_key(|row| !row.git);
     found.truncate(MOST);
     found
 }
@@ -288,5 +330,23 @@ mod tests {
         assert_eq!(find("студ сайт"), ["Сайт студии"]);
         assert!(find("").is_empty() && find("нет такой").is_empty());
         assert!(find_in(&from, "сайт", Duration::ZERO).is_empty(), "it does not go on for ever");
+    }
+
+    #[test]
+    fn a_folder_that_was_let_go_over_the_page_is_known_by_its_name_and_what_is_in_it() {
+        let mac = mac();
+        // The Mac may keep the "й" in two pieces.
+        for (folder, note) in
+            [("Vault/Музеи\u{306}", "Зал.md"), ("site/docs/Музей", "План.md"), ("Old/Музей", "Зал.md")]
+        {
+            create_dir_all(mac.home.join(folder)).unwrap();
+            write(mac.home.join(folder).join(note), "").unwrap();
+        }
+        create_dir_all(mac.home.join("site/.git")).unwrap();
+        let which = |inside: &[&str]| {
+            let inside: Vec<String> = inside.iter().map(|name| (*name).into()).collect();
+            which_in(std::slice::from_ref(&mac.home), "Музей", &inside, Duration::from_secs(5)).len()
+        };
+        assert_eq!((which(&["План.md"]), which(&["Зал.md"]), which(&[]), which(&["Нет.md"])), (1, 2, 3, 0));
     }
 }

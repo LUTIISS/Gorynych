@@ -133,6 +133,8 @@ export class MockCore {
   update: Update | undefined;
   /** Where the page itself lies. */
   dist = DIST;
+  /** Folders that are found when one is let go over the page. */
+  dropped: string[] = [];
   /** What the person takes in the window of macOS. Nothing when it is closed. */
   chosenInMac: string | null = null;
   /** What the Mac writes down. Silence is an empty text, as with the real one. */
@@ -172,6 +174,7 @@ export class MockCore {
     this.state = {
       accounts: world.accounts ?? [],
       projects: world.projects ?? [],
+      sources: [],
       chats: world.chats ?? [],
       roles: firstRoles(),
       repeats: [],
@@ -815,6 +818,8 @@ export class MockCore {
       case "GET folders/:id":
         return findFolders(this.folders, url.searchParams.get("q") ?? "");
       case "POST folders/:id":
+        // Where a folder is that was let go over the page: those with its name and with everything that is in it.
+        if (id === "which") return { paths: this.dropped.filter((path) => path.endsWith(`/${body.name}`)) };
         if (!this.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
         return { path: this.chosenInMac };
       case "POST voice":

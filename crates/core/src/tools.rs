@@ -51,7 +51,12 @@ pub fn claude(tool: &str, input: &Value, folder: &Path) -> (String, String) {
         "Edit" | "MultiEdit" => (word!("Правка", "Edit"), path("file_path")),
         "Write" => (word!("Новый файл", "New file"), path("file_path")),
         "NotebookEdit" => (word!("Правка", "Edit"), path("notebook_path")),
-        "Glob" | "Grep" => (word!("Поиск", "Search"), text("pattern")),
+        "Glob" | "Grep" => {
+            let (pattern, place) = (text("pattern"), text("path"));
+            let is_here = place.is_empty() || Path::new(&place).starts_with(folder) || Path::new(&place).is_relative();
+            let far = || say!("{pattern} в {place}", "{pattern} in {place}");
+            (word!("Поиск", "Search"), if is_here { pattern.clone() } else { far() })
+        }
         "WebFetch" => (word!("Страница", "Page"), text("url")),
         "WebSearch" => (word!("Поиск в сети", "Web search"), text("query")),
         "Task" | "Agent" => (word!("Помощник", "Helper"), text("description")),
@@ -122,6 +127,9 @@ mod tests {
         let input = json!({ "file_path": "/Users/me/Проект/src/main.rs" });
         assert_eq!(claude("Read", &input, folder), ("Чтение".into(), "src/main.rs".into()));
         assert_eq!(short_path("/etc/hosts", folder), "/etc/hosts");
+        let look = |path: &str| claude("Grep", &json!({ "pattern": "вход", "path": path }), folder).1;
+        assert_eq!((look("src"), look("/Users/me/Проект/src")), ("вход".into(), "вход".into()));
+        assert_eq!(look("/Users/me/Notes"), "вход в /Users/me/Notes", "where somebody has looked outside is said");
         assert_eq!(short_path("/Users/me/Проект", folder), "/Users/me/Проект");
     }
 

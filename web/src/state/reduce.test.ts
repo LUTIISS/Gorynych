@@ -5,6 +5,7 @@ import { applyPush, type Data, emptyData, mergeEvents } from "./reduce";
 const state: State = {
   accounts: [],
   projects: [],
+  sources: [],
   chats: [],
   roles: [],
   repeats: [],

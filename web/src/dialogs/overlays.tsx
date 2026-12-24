@@ -39,7 +39,7 @@ export function Overlays() {
   });
   const signIn = useSubject(name === "sign-in", overlay.subject);
   const provider = useSubject(name === "add-account", overlay.subject);
-  const notesOf = useSubject(name === "folders", overlay.subject);
+  const contextOf = useSubject(name === "folders", overlay.subject);
   const picture = useSubject(name === "picture", overlay.subject);
   const session = useSubject(name === "session", overlay.subject);
   const is = (wanted: OverlayName) => name === wanted;
@@ -52,7 +52,7 @@ export function Overlays() {
         onClose={close}
         onAdded={(accountId) => overlay.replace("sign-in", accountId)}
       />
-      <FoldersDialog open={is("folders")} notesOf={notesOf ?? undefined} onClose={close} />
+      <FoldersDialog open={is("folders")} contextOf={contextOf ?? undefined} onClose={close} />
       <DeviceLinkDialog open={is("device-link")} onClose={close} />
       <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
       <PictureViewer

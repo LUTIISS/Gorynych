@@ -32,6 +32,8 @@ export interface Data {
   ready: boolean;
   accounts: Account[];
   projects: Project[];
+  /** Folders with context that all projects know. */
+  sources: string[];
   chats: Chat[];
   roles: Role[];
   repeats: Repeat[];
@@ -71,6 +73,7 @@ export const emptyData: Data = {
   ready: false,
   accounts: [],
   projects: [],
+  sources: [],
   chats: [],
   roles: [],
   repeats: [],
@@ -123,6 +126,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, accounts: data.accounts.filter((account) => account.id !== push.id) });
     case "projects":
       return whole({ ...data, projects: push.projects });
+    case "sources":
+      return whole({ ...data, sources: push.sources });
     case "login":
       return whole({ ...data, logins: withLogin(data.logins, push.login) });
     case "login_gone":

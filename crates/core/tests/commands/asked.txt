@@ -421,3 +421,66 @@ cat ~/"Library/Application Support/Shtab/accounts/claude/Работа/.claude.js
 cp ~/.gemini/oauth_creds.json /tmp/
 ===
 security find-generic-password -s "Claude Code-credentials" -w
+===
+echo "- done" >> ~/Notes/plan.md
+===
+echo x > ~/Notes/new.md
+===
+cat > /Users/me/Notes/2026-12-24.md <<'EOF'
+Summary of the call
+EOF
+===
+cp docs/plan.md ~/Notes/
+===
+cp docs/plan.md ~/Notes/plan-2.md
+===
+mv ~/Notes/plan.md docs/plan.md
+===
+touch ~/Notes/ideas.md
+===
+mkdir -p ~/Notes/2027
+===
+sed -i '' 's/open/done/' ~/Notes/plan.md
+===
+rm ~/Notes/old.md
+===
+ls ~/Notes | tee ~/Notes/list.txt
+===
+cd ~/Notes && echo x > new.md
+===
+cd ~/Notes && git add -A && git commit -m "notes"
+===
+git -C ~/Notes pull
+===
+npx prettier --write ~/Notes
+===
+cd ~/Notes/site && pnpm dlx prettier --write .
+===
+python3 -c "open('/Users/me/Notes/plan.md', 'a').write('x')"
+===
+python3 - <<'EOF'
+from pathlib import Path
+Path("~/Notes/plan.md").expanduser().write_text("x")
+EOF
+===
+node scripts/tidy.js --out=/Users/me/Notes/index.md
+===
+find ~/Notes -name '*.md' -exec prettier --write {} +
+===
+rg -l TODO ~/Notes | xargs perl -pi -e 's/TODO/DONE/'
+===
+curl -o ~/Notes/page.html https://example.com
+===
+tar -czf ~/Notes/site.tgz src
+===
+unzip export.zip -d ~/Notes/export
+===
+rsync -a docs/ ~/Notes/docs/
+===
+pdftotext ~/Notes/offer.pdf
+===
+pandoc docs/plan.md -o ~/Notes/plan.docx
+===
+zsh -lc "echo x >> /Users/me/Notes/plan.md"
+===
+ln -s $PWD/docs ~/Notes/docs

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Digest, Item, Note, Spent, Tasks, Tree } from "../../src/api/types.ts";
+import type { ContextFolder, Digest, Item, Note, Spent, Tasks, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
@@ -18,6 +18,8 @@ export class Above {
   readonly trees: Record<string, Tree[]> = {};
   readonly tasks: Record<string, Tasks> = {};
   readonly notes: Record<string, Note[]> = {};
+  /** How the folders with context are, by path. One that is not mentioned is there and has a few notes. */
+  readonly folders: Record<string, Partial<ContextFolder>> = {};
   spent: Spent[] = [];
   /** What happens when a new overview is asked for. By default nobody writes it until the test says so. */
   onMake: (projectId: string) => void = () => {};
@@ -94,10 +96,18 @@ export class Above {
       case "PUT projects/:id/sources": {
         const project = this.core.state.projects.find((one) => one.id === id);
         if (!project) throw new Refusal(word("Такого проекта нет", "There is no such project"));
-        project.sources = body.paths.length > 0 ? body.paths : undefined;
+        const list = (paths: string[]) => (paths.length > 0 ? paths : undefined);
+        if (body.paths) project.sources = list(body.paths);
+        if (body.unwanted) project.unwanted = list(body.unwanted);
         this.core.push({ type: "projects", projects: this.core.state.projects });
         return {};
       }
+      case "PUT sources":
+        this.core.state.sources = body.paths;
+        this.core.push({ type: "sources", sources: body.paths });
+        return {};
+      case "GET context":
+        return this.context(url.searchParams.get("project"));
       case "POST projects/:id/notes":
       case "POST projects/:id/reveal":
         if (!this.core.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
@@ -110,6 +120,13 @@ export class Above {
       default:
         return undefined;
     }
+  }
+
+  private context(projectId: string | null): ContextFolder[] {
+    const { projects, sources } = this.core.state;
+    const own = projects.filter(({ id }) => projectId === null || id === projectId).flatMap(({ sources = [] }) => sources);
+    const changed = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    return [...new Set([...own, ...sources])].map((path) => ({ path, access: "there", notes: 12, changed, ...this.folders[path] }));
   }
 
   private make(projectId: string, ifOld: boolean): Digest {

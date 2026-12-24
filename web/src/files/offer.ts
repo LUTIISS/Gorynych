@@ -1,3 +1,4 @@
+import { type Dropped, insideOf } from "@/context/dropped";
 import { clock } from "@/lib/time";
 import { text } from "@/text";
 import type { Carried } from "./way";
@@ -8,17 +9,17 @@ export const LARGEST = 30 * 1024 * 1024;
 
 export interface Offered {
   files: readonly File[];
-  /** Names of folders among them. A browser gives them as files that cannot be read. */
-  folders?: readonly string[];
+  /** Folders among them. A browser gives them as files that cannot be read. */
+  folders?: readonly Dropped[];
 }
 
 /** To be asked in the event itself: a moment later the browser has emptied it. */
 export function offeredBy({ items, files }: DataTransfer): Offered {
   const folders = [...items].flatMap((item) => {
     const entry = item.kind === "file" ? item.webkitGetAsEntry?.() : null;
-    return entry?.isDirectory ? [entry.name] : [];
+    return entry?.isDirectory ? [{ name: entry.name, inside: insideOf(entry as FileSystemDirectoryEntry) }] : [];
   });
-  return { files: [...files].filter(({ name }) => !folders.includes(name)), folders };
+  return { files: [...files].filter(({ name }) => !folders.some((folder) => folder.name === name)), folders };
 }
 
 /**
@@ -49,7 +50,7 @@ export function choose({ files, folders = [] }: Offered, held: number): { files:
   const words = text.files.refused;
   const names = (some: Carried[]) => some.map(({ name }) => name);
   const refused = [
-    folders.length > 0 ? words.folders(folders.map(plainName)) : [],
+    folders.length > 0 ? words.folders(folders.map(({ name }) => plainName(name))) : [],
     large.length > 0 ? words.large(names(large)) : [],
     empty.length > 0 ? words.empty(names(empty)) : [],
     taken.length < good.length ? words.many(MOST, names(good.slice(taken.length))) : [],

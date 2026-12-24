@@ -1,6 +1,7 @@
 import { FolderPlus } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useContextOf } from "@/context/shelf";
 import { useNow } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { useSlow } from "@/lib/use-slow";
@@ -108,8 +109,9 @@ export function FewTrees() {
 export function FewNotes() {
   const { project } = usePlace();
   const shelf = useNotes(project);
+  const known = useContextOf(project);
   const now = useNow();
-  if (!project.sources) return <Unconnected />;
+  if (known.length === 0) return <Unconnected />;
   const none = <Nothing>{text.notes.none}</Nothing>;
   return (
     <Few
@@ -131,10 +133,10 @@ function Unconnected() {
   const overlay = useOverlay();
   return (
     <div className="flex flex-col items-start gap-1.5 pb-1">
-      <Nothing>{text.notes.unconnected}</Nothing>
+      <Nothing>{text.context.unconnected}</Nothing>
       <Button size="compact" onClick={() => overlay.open("folders", project.id)} className="ms-6">
         <FolderPlus />
-        {text.notes.connect}
+        {text.context.connect}
       </Button>
     </div>
   );

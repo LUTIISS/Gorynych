@@ -11,6 +11,7 @@ mod awake;
 mod checks;
 mod claude;
 mod codex;
+pub mod context;
 pub mod core;
 mod dictation;
 pub mod digest;

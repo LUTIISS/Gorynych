@@ -104,7 +104,7 @@ export const aboveScenes: Scene[] = [
     before: fromAbove,
     act: async (page) => {
       await page.getByRole("button", { name: word("Новая копия", "New copy") }).click();
-      await page.getByRole("region", { name: word("Созвоны и заметки", "Calls and notes") }).scrollIntoViewIfNeeded();
+      await page.getByRole("region", { name: word("Контекст", "Context"), exact: true }).scrollIntoViewIfNeeded();
     },
   },
   { name: "new-chat-copy", path: "/new?project=gorynych", before: fromAbove },

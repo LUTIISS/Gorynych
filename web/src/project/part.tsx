@@ -1,7 +1,9 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef } from "react";
 import { cn } from "@/lib/cn";
 
 interface PartProps {
+  /** Its place in the address of the page. */
+  id?: string;
   title: string;
   /** Beside the title, quieter. */
   below?: ReactNode;
@@ -12,10 +14,12 @@ interface PartProps {
 }
 
 /** One theme on the page of a project. */
-export function Part({ title, below, side, className, children }: PartProps) {
+export function Part({ id, title, below, side, className, children }: PartProps) {
   const heading = useId();
+  const part = useRef<HTMLElement>(null);
+  useHeld(part, id);
   return (
-    <section aria-labelledby={heading} className={cn("min-w-0 rounded-xl border bg-card", className)}>
+    <section ref={part} id={id} aria-labelledby={heading} className={cn("min-w-0 scroll-mt-4 rounded-xl border bg-card", className)}>
       <div className="flex min-h-14 items-center gap-1 border-b py-1 ps-4 pe-2">
         <div className="min-w-0 flex-1">
           <h2 id={heading} className="truncate text-title font-semibold">
@@ -28,6 +32,24 @@ export function Part({ title, below, side, className, children }: PartProps) {
       <div>{children}</div>
     </section>
   );
+}
+
+/** The part that the address names stays in sight until the person scrolls: what stands above it may still be coming. */
+function useHeld(part: RefObject<HTMLElement | null>, id: string | undefined) {
+  useEffect(() => {
+    const own = part.current;
+    const view = own?.closest<HTMLElement>(".scroller");
+    if (!id || !own || !view?.firstElementChild || window.location.hash !== `#${id}`) return;
+    const size = new ResizeObserver(() => own.scrollIntoView({ block: "start" }));
+    size.observe(view.firstElementChild);
+    const letGo = () => size.disconnect();
+    const hands = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const kind of hands) view.addEventListener(kind, letGo, { passive: true });
+    return () => {
+      letGo();
+      for (const kind of hands) view.removeEventListener(kind, letGo);
+    };
+  }, [part, id]);
 }
 
 /** Something that belongs to a line: a copy, a chat, a note. */

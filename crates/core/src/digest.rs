@@ -15,6 +15,7 @@ use crate::accounts::AccountRef;
 use crate::agent::{self, In, Launch, Out};
 use crate::core::Core;
 use crate::model::{AccountStatus, Body, Mode, Push, TurnStatus};
+use crate::notes::Note;
 use crate::provider::Provider;
 use crate::tools::shorten;
 use crate::trees;
@@ -26,6 +27,13 @@ const OLD: Duration = Duration::from_secs(10 * 60);
 const MOST: usize = 70_000;
 const PLANS: &[&str] =
     &["PLAN.md", "ROADMAP.md", "TODO.md", "plan.md", "docs/plan.md", "docs/PLAN.md", "docs/roadmap.md"];
+
+/// The same among notes, as people call it: "План", "Roadmap", "План на январь".
+fn is_plan(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let begins = |word: &&str| name.strip_prefix(*word).is_some_and(|rest| !rest.starts_with(char::is_alphabetic));
+    ["план", "plan", "roadmap", "дорожная карта", "todo"].iter().any(begins)
+}
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -426,15 +434,26 @@ impl Core {
                 parts.push(format!("## {name}\n{}", shorten(&said, 4_000)));
             }
         }
-        for name in PLANS {
-            if let Ok(plan) = std::fs::read_to_string(folder.join(name)) {
-                parts.push(format!("## The file {name}\n{}", shorten(&plan, 12_000)));
-                break;
-            }
+        let notes = self.all_notes(project).await?;
+        let own: Vec<String> = self.lock().store.sources(project)?;
+        let is_own = |note: &Note| own.iter().any(|folder| note.path.starts_with(folder));
+        let plan = PLANS.iter().find_map(|name| Some((*name, std::fs::read_to_string(folder.join(name)).ok()?)));
+        // Somebody may keep the plan beside the calls. A folder for all projects has plans of others as well.
+        let noted = notes.iter().find(|note| plan.is_none() && is_own(note) && is_plan(&note.name()));
+        if let Some((name, plan)) = plan {
+            parts.push(format!("## The file {name}\n{}", shorten(&plan, 12_000)));
+        } else if let Some(plan) = noted {
+            parts.push(format!("## The plan \"{}\"\n{}", plan.name(), shorten(&plan.text, 12_000)));
         }
         let week = SystemTime::now() - Duration::from_secs(7 * 24 * 3600);
-        for note in self.all_notes(project).await?.iter().filter(|note| note.changed > week).take(6) {
-            parts.push(format!("## The note \"{}\"\n{}", note.name(), shorten(&note.text, 3_000)));
+        let is_new = |note: &&Arc<Note>| note.changed > week && !noted.is_some_and(|plan| Arc::ptr_eq(plan, note));
+        for note in notes.iter().filter(is_new).take(6) {
+            let whose = if is_own(note) {
+                ""
+            } else {
+                ", from a folder for all projects: leave out what is not about this one"
+            };
+            parts.push(format!("## The note \"{}\"{whose}\n{}", note.name(), shorten(&note.text, 3_000)));
         }
         let whole = parts.join("\n\n").replace("</material", "<\\/material");
         Ok((shorten(&whole, MOST), chats, seq))

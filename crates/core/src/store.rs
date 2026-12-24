@@ -100,7 +100,7 @@ pub struct DeviceRow {
 
 /// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
 /// so there is only one.
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 const FIRST: &str = "
 CREATE TABLE project(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL DEFAULT 0);
@@ -149,6 +149,13 @@ CREATE TABLE role(place INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQ
 CREATE TABLE repeat(id TEXT PRIMARY KEY, chat TEXT NOT NULL, body TEXT NOT NULL);
 CREATE TABLE source(project TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(project, path));
 CREATE TABLE digest(project TEXT PRIMARY KEY, body TEXT NOT NULL);
+";
+
+/// Folders with context for all projects, the projects that do not want one of them, and who has read in one last.
+const FOURTH: &str = "
+CREATE TABLE shared_source(path TEXT PRIMARY KEY);
+CREATE TABLE unwanted_source(project TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(project, path));
+CREATE TABLE reading(path TEXT PRIMARY KEY, at TEXT NOT NULL, member TEXT NOT NULL);
 ";
 
 pub fn now() -> String {
@@ -289,6 +296,9 @@ impl Store {
                 change.execute(sql, params![id, name, words, mode.map(|mode| text_of(&mode))])?;
             }
         }
+        if from < 4 {
+            change.execute_batch(FOURTH)?;
+        }
         if from == 0 {
             // Without this setting the data are from before the app had more than one language (language.rs).
             let system = serde_json::Value::from(language::SYSTEM).to_string();
@@ -315,10 +325,17 @@ impl Store {
     pub fn projects(&self) -> Result<Vec<Project>> {
         let sql = "SELECT id, name, path FROM project WHERE gone = 0 ORDER BY name COLLATE NOCASE";
         let mut projects = self.all(sql, [], |row| {
-            Ok(Project { id: row.get(0)?, name: row.get(1)?, path: row.get(2)?, sources: Vec::new() })
+            Ok(Project {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                path: row.get(2)?,
+                sources: Vec::new(),
+                unwanted: Vec::new(),
+            })
         })?;
         for project in &mut projects {
             project.sources = self.sources(&project.id)?;
+            project.unwanted = self.unwanted(&project.id)?;
         }
         Ok(projects)
     }
@@ -350,6 +367,63 @@ impl Store {
             self.db.execute("INSERT OR IGNORE INTO source(project, path) VALUES(?, ?)", [project, folder])?;
         }
         Ok(())
+    }
+
+    pub fn shared_sources(&self) -> Result<Vec<String>> {
+        self.all("SELECT path FROM shared_source ORDER BY rowid", [], |row| row.get(0))
+    }
+
+    /// What no project has any more, none of them has to say no to.
+    pub fn set_shared_sources(&self, folders: &[String]) -> Result<()> {
+        self.db.execute("DELETE FROM shared_source", [])?;
+        for folder in folders {
+            self.db.execute("INSERT OR IGNORE INTO shared_source(path) VALUES(?)", [folder])?;
+        }
+        self.db.execute("DELETE FROM unwanted_source WHERE path NOT IN (SELECT path FROM shared_source)", [])?;
+        Ok(())
+    }
+
+    pub fn unwanted(&self, project: &str) -> Result<Vec<String>> {
+        self.all("SELECT path FROM unwanted_source WHERE project = ? ORDER BY rowid", [project], |row| row.get(0))
+    }
+
+    pub fn set_unwanted(&self, project: &str, folders: &[String]) -> Result<()> {
+        self.db.execute("DELETE FROM unwanted_source WHERE project = ?", [project])?;
+        for folder in folders {
+            let sql =
+                "INSERT OR IGNORE INTO unwanted_source(project, path) SELECT ?, path FROM shared_source WHERE path = ?";
+            self.db.execute(sql, [project, folder])?;
+        }
+        Ok(())
+    }
+
+    /// Everything that the agents of a project know beside it: its own folders first, then those for all projects.
+    pub fn context(&self, project: &str) -> Result<Vec<String>> {
+        let mut folders = self.sources(project)?;
+        let unwanted = self.unwanted(project)?;
+        for folder in self.shared_sources()? {
+            if !folders.contains(&folder) && !unwanted.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        Ok(folders)
+    }
+
+    pub fn keep_reading(&self, folder: &str, member: &str) -> Result<()> {
+        let sql = "INSERT OR REPLACE INTO reading(path, at, member) VALUES(?, ?, ?)";
+        self.db.execute(sql, [folder, &now(), member])?;
+        Ok(())
+    }
+
+    /// When somebody has read there last, and who.
+    pub fn reading(&self, folder: &str) -> Result<Option<(String, String)>> {
+        let sql = "SELECT at, member FROM reading WHERE path = ?";
+        Ok(self.db.query_row(sql, [folder], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+    }
+
+    /// When a message was written.
+    pub fn time_of(&self, seq: i64) -> Result<Option<String>> {
+        Ok(self.db.query_row("SELECT at FROM event WHERE seq = ?", [seq], |row| row.get(0)).optional()?)
     }
 
     pub fn digest(&self, project: &str) -> Result<Digest> {
@@ -406,7 +480,13 @@ impl Store {
             [id, name, path],
         )?;
         Ok(self.db.query_row("SELECT id, name, path FROM project WHERE path = ?", [path], |row| {
-            Ok(Project { id: row.get(0)?, name: row.get(1)?, path: row.get(2)?, sources: Vec::new() })
+            Ok(Project {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                path: row.get(2)?,
+                sources: Vec::new(),
+                unwanted: Vec::new(),
+            })
         })?)
     }
 
@@ -1174,6 +1254,35 @@ mod tests {
         store.begin("m", 7, Some(&Some("part".into()))).unwrap();
         let member = store.member("m").unwrap().unwrap();
         assert_eq!((member.seen, member.told, member.role_told.as_deref()), (7, 7, Some("part")));
+    }
+
+    #[test]
+    fn folders_of_the_third_version_come_along_and_can_be_for_all_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gorynych.db");
+        first_version(&path);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-2.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-3.sql")).unwrap();
+        db.execute("INSERT INTO source(project, path) VALUES('p', '/Users/me/Notes')", []).unwrap();
+        drop(db);
+        let store = Store::open(&path).unwrap();
+        store.add_project("q", "другой", "/tmp/другой").unwrap();
+        assert_eq!(store.context("p").unwrap(), ["/Users/me/Notes"]);
+        assert!(store.context("q").unwrap().is_empty());
+        let shared = ["/Users/me/Calls".to_owned(), "/Users/me/Notes".to_owned()];
+        store.set_shared_sources(&shared).unwrap();
+        assert_eq!(store.context("p").unwrap(), ["/Users/me/Notes", "/Users/me/Calls"], "each of them once");
+        store.set_unwanted("q", &[shared[1].clone(), "/etc".into()]).unwrap();
+        assert_eq!(
+            (store.context("q").unwrap(), store.unwanted("q").unwrap()),
+            (vec![shared[0].clone()], vec![shared[1].clone()])
+        );
+        // Somebody who connects it again some day begins with a yes.
+        store.set_shared_sources(&shared[..1]).unwrap();
+        assert!(store.unwanted("q").unwrap().is_empty());
+        store.keep_reading(&shared[0], "m").unwrap();
+        assert_eq!(store.reading(&shared[0]).unwrap().unwrap().1, "m");
     }
 
     #[test]

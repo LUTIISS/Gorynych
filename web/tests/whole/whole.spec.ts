@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { arrived, attach, isDrawn, paper, picture } from "../e2e/file-steps.ts";
+import { folderDialog, openFolder } from "../e2e/folder-steps.ts";
 import { expect, test } from "./desk.ts";
 import { begin, connect, lane, say } from "./steps.ts";
 
@@ -244,6 +246,38 @@ test("a tool of a connected service that is allowed for good is not asked about 
   await page.goBack();
   await say(page, "инструмент");
   await expect(allow).toBeVisible();
+});
+
+test("a folder with calls is connected, an agent reads there without a word, and asks before it writes", async ({ page, desk }) => {
+  const calls = join(dirname(desk.project), "Созвоны");
+  mkdirSync(calls);
+  writeFileSync(join(calls, "2026-12-24 Команда.md"), "Решили: контакты через QR.");
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "что слышал");
+  const chat = page.url();
+  await expect(lane(page, "Claude")).not.toContainText("Folders with context");
+  await page.goto(`${desk.url}/projects`);
+  await page.getByRole("list", { name: "Проекты" }).getByRole("link", { name: "Мой проект", exact: true }).click();
+  const context = page.getByRole("region", { name: "Контекст", exact: true });
+  await context.getByRole("button", { name: "Подключить папку" }).last().click();
+  await openFolder(page, "Созвоны");
+  await folderDialog(page).getByRole("button", { name: "Подключить «Созвоны»" }).click();
+  const folder = context.getByRole("list", { name: "Папки с контекстом" }).getByRole("listitem");
+  await expect(folder).toContainText("1 заметка, последняя только что");
+  await expect(context.getByText("контакты через QR")).toBeVisible();
+
+  await page.goto(chat);
+  await say(page, "что слышал");
+  await expect(lane(page, "Claude").last()).toContainText("2026-12-24 Команда.md");
+  await page.getByRole("button", { name: /^Режим/ }).click();
+  await page.getByRole("menuitemradio", { name: "Решает сам" }).click();
+  await say(page, `выполни: rg -il qr '${calls}'`);
+  await expect(lane(page, "Claude").last()).toContainText("Ответ был: да");
+  await say(page, `выполни: echo x > '${calls}/new.md'`);
+  await page.getByRole("button", { name: "Отказать" }).click();
+  await expect(lane(page, "Claude").last()).toContainText("Ответ был: нет");
+  await page.goBack();
+  await expect(folder.getByRole("link", { name: /^Claude читал/ })).toHaveAttribute("href", new URL(chat).pathname);
 });
 
 test("a chat alone in a window hears the same answers", async ({ page, desk }) => {

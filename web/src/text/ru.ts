@@ -694,16 +694,63 @@ const text = {
   },
 
   /** Notes and calls that lie beside the project. */
+  /** Folders with calls, plans and notes that agents know beside the project. */
+  context: {
+    title: "Контекст",
+    below: "Созвоны, планы, заметки",
+    lead: "Созвоны, планы, заметки: всё, что агентам полезно знать, кроме самого проекта. Они заглядывают сюда сами, когда это нужно для дела, а сводка проекта берёт отсюда новое.",
+    promise:
+      "Файлы остаются на месте, и менять их агенты могут только с твоего разрешения. Прочитанное агентом уходит создателю его модели, как и всё, что он читает.",
+    unconnected: "Подключи папку с созвонами, планами или заметками, например хранилище Obsidian. Агенты будут заглядывать в неё сами.",
+    folders: "Папки с контекстом",
+    connect: "Подключить папку",
+    connectLong: "Подключить папку с контекстом",
+    connectTo: (name: string) => `Подключить папку к проекту ${name}`,
+    disconnect: (name: string) => `Отключить ${name}`,
+    /** In the window for choosing a folder: it is meant for more than one project. */
+    alsoForAll: "Для всех проектов",
+    forAll: "Для всех проектов",
+    forAllHint: "Эти папки знают агенты в каждом проекте. Проект может отказаться от любой из них на своей странице.",
+    forOne: "Для одного проекта",
+    noneYet: "нет",
+    ofProject: (name: string) => `Контекст проекта ${name}`,
+    shared: "для всех проектов",
+    uses: (name: string) => `Агенты этого проекта знают папку ${name}`,
+    count: (n: number) => `${n} ${plural(n, "папка", "папки", "папок")} с контекстом`,
+    state: {
+      looking: "Смотрю, что внутри",
+      gone: "Папки сейчас нет: её переместили, или диск не подключён.",
+      refused:
+        "macOS не пускает в эту папку. Разрешить можно здесь: Системные настройки, Конфиденциальность и безопасность, Файлы и папки.",
+      empty: "Текстовых заметок нет, но другие файлы агенты тоже смогут прочитать",
+      notes: (n: number, when: string) => `${n} ${plural(n, "заметка", "заметки", "заметок")}, последняя ${when}`,
+      most: (n: number) => `В поиск и сводку попадают ${n} самых новых`,
+      read: (who: string, when: string) => `${who} читал ${when}`,
+      unread: "Агенты сюда ещё не заглядывали",
+    },
+    /** Beside the field of a chat. */
+    known: "Что знают агенты",
+    knownProject: (name: string) => `Папка проекта ${name}`,
+    /** Under the project in the form of a new chat. */
+    also: (names: string[]) => `Контекст: ${names.join(", ")}`,
+    question: "Есть созвоны, планы или заметки?",
+    /** For the search: all the words that somebody could look for. */
+    place: "Контекст: созвоны, планы, заметки, папки",
+    dropped: {
+      offer: (name: string, project: string) =>
+        `«${name}» это папка, приложить её нельзя. Зато агенты проекта «${project}» могут читать в ней сами.`,
+      looking: "Ищу её на Mac",
+      no: "Не надо",
+      done: (path: string) => `Агенты теперь знают ${path}`,
+    },
+  },
+
   notes: {
     title: "Созвоны и заметки",
-    unconnected: "Подключи папку с заметками или записями созвонов, например хранилище Obsidian. Агенты тоже смогут там читать.",
-    connect: "Подключить папку",
     none: "В подключённых папках пока нет заметок.",
     failed: (problem: string) => `Заметки не прочитались. ${problem}`,
     find: "Найти в заметках",
     nothing: "Ничего с такими словами.",
-    folders: "Папки с заметками",
-    disconnect: (path: string) => `Отключить ${path}`,
     open: "Открыть заметку",
     copyPath: "Скопировать путь",
     actions: (name: string) => `Действия с заметкой ${name}`,
@@ -1156,7 +1203,6 @@ const text = {
     foldOthers: "Свернуть остальные",
     removeFromList: "Убрать из списка",
     remove: "Убрать",
-    removeLabel: (name: string) => `Убрать ${name}`,
     removeTitle: (name: string) => `Убрать «${name}» из списка?`,
     removeText: "Папка на диске и чаты останутся.",
   },

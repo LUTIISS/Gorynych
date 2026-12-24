@@ -4,6 +4,8 @@ import { Failure, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { SearchField } from "@/components/ui/search-field";
+import { ALL } from "@/context/context";
+import { dropped } from "@/context/dropped";
 import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { useSlow } from "@/lib/use-slow";
 import { useData } from "@/state/data";
@@ -30,13 +32,13 @@ import { useWalk } from "./use-walk";
 import { type View, ViewSwitch, views } from "./view-switch";
 
 interface FolderBrowserProps {
-  /** The project that gets a folder with notes. Without it the folder becomes a project. */
-  notesOf?: string;
+  /** The project that gets a folder with context, or `ALL` of them. Without it the folder becomes a project. */
+  contextOf?: string;
   onClose(): void;
 }
 
 /** Everything about choosing a folder. All the views show one walk, so whoever changes the view stays where they are. */
-export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
+export function FolderBrowser({ contextOf, onClose }: FolderBrowserProps) {
   const returnFocus = useFocusReturn();
   const wide = useMedia(WIDE);
   const touch = useMedia(TOUCH);
@@ -51,6 +53,12 @@ export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
   const ready = useData((data) => data.ready);
 
   const search = useSearch();
+  // Somebody has let go of a folder with this name, and there are several of them.
+  useEffect(() => {
+    const name = dropped.get();
+    dropped.set("");
+    if (name) search.type(name);
+  }, []);
   /** On a phone the search takes the place of everything else as soon as it is touched. */
   const [finding, setFinding] = useState(false);
   /** A path that is being written. Until Enter it leads nowhere. */
@@ -61,7 +69,8 @@ export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
   const here = going ? ahead : place;
   /** The one that the button below names and that Enter takes. */
   const choice = search.isOn ? search.hit?.path : view === "list" ? (pointed ?? here) : here;
-  const { isListed, says, choose, chooseInMac, busy, inMac, problem } = useChoose(choice, onClose, notesOf);
+  const [isForAll, setForAll] = useState(false);
+  const { isListed, says, choose, chooseInMac, busy, inMac, problem } = useChoose(choice, onClose, isForAll ? ALL : contextOf);
 
   const content = useRef<HTMLDivElement>(null);
   const pathField = useRef<HTMLInputElement>(null);
@@ -173,8 +182,8 @@ export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
   // Told under the row that was pressed, when it is there to be seen.
   const isOnRow = view === "list" && inside?.folders?.some(({ path }) => path === refusal?.target);
   const add = (path: string) => void choose(path);
-  // A folder with git is most likely a project, and least of all one with notes.
-  const addAtOnce = notesOf === undefined ? add : undefined;
+  // A folder with git is most likely a project, and least of all one with calls and plans.
+  const addAtOnce = contextOf === undefined ? add : undefined;
   const chosen = choice === undefined ? undefined : nameIn(levels, home, choice);
 
   const placeBar = <PlaceBar places={places} home={home} place={place} side={wide} onGo={(path) => void goAndFollow(path)} />;
@@ -313,8 +322,9 @@ export function FolderBrowser({ notesOf, onClose }: FolderBrowserProps) {
       {finding && !wide ? null : (
         <Footer
           says={chosen === undefined ? undefined : says(chosen, isListed(choice!))}
-          usual={notesOf === undefined ? text.folders.add : text.folders.connectAny}
-          hint={choice === home && notesOf === undefined && !isListed(home) ? text.folders.wholeHome : undefined}
+          usual={contextOf === undefined ? text.folders.add : text.folders.connectAny}
+          hint={choice === home && contextOf === undefined && !isListed(home) ? text.folders.wholeHome : undefined}
+          option={contextOf === undefined || contextOf === ALL ? undefined : { label: text.context.alsoForAll, isOn: isForAll, set: setForAll }}
           busy={busy}
           problem={problem}
           onChoose={() => choice !== undefined && add(choice)}

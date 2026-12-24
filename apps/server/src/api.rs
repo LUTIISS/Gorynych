@@ -10,6 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use gorynych_core::context::ContextFolder;
 use gorynych_core::digest::{Change, Digest};
 use gorynych_core::library::Changed;
 use gorynych_core::model::{
@@ -100,9 +101,12 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/voice/ready", post(get_ready_to_hear))
         .route("/folders/find", get(find_folders))
         .route("/folders/choose", post(choose_folder))
+        .route("/folders/which", post(which_folder))
         .route("/projects/{id}/reveal", post(reveal))
         .route("/projects/{id}/skills", get(skills))
         .route("/projects/{id}/sources", put(set_sources))
+        .route("/sources", put(set_shared_sources))
+        .route("/context", get(context))
         .route("/projects/{id}/notes", get(notes))
         .route("/projects/{id}/notes/open", post(open_note))
         .route("/projects/{id}/trees", get(trees).post(add_tree).delete(drop_tree))
@@ -362,14 +366,40 @@ async fn drop_repeat(State(server): Shared, Path(id): Path<String>) -> Answer<Va
     Ok(done())
 }
 
+/// Only what has been changed.
 #[derive(Deserialize)]
 struct Sources {
-    paths: Vec<String>,
+    paths: Option<Vec<String>>,
+    unwanted: Option<Vec<String>>,
 }
 
 async fn set_sources(State(server): Shared, Path(id): Path<String>, Json(new): Json<Sources>) -> Answer<Value> {
-    server.core.set_sources(&id, &new.paths)?;
+    if let Some(paths) = &new.paths {
+        server.core.set_sources(&id, paths)?;
+    }
+    if let Some(unwanted) = &new.unwanted {
+        server.core.set_unwanted(&id, unwanted)?;
+    }
     Ok(done())
+}
+
+#[derive(Deserialize)]
+struct SharedSources {
+    paths: Vec<String>,
+}
+
+async fn set_shared_sources(State(server): Shared, Json(new): Json<SharedSources>) -> Answer<Value> {
+    server.core.set_shared_sources(&new.paths)?;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct OfProject {
+    project: Option<String>,
+}
+
+async fn context(State(server): Shared, Query(of): Query<OfProject>) -> Answer<Vec<ContextFolder>> {
+    Ok(Json(server.core.context(of.project.as_deref()).await?))
 }
 
 #[derive(Deserialize)]
@@ -695,6 +725,18 @@ async fn get_ready_to_hear(State(server): Shared) -> Answer<Value> {
 
 async fn fetch_model(State(server): Shared) -> Answer<Voice> {
     Ok(Json(server.core.fetch_model(Source::default())))
+}
+
+#[derive(Deserialize)]
+struct Dropped {
+    name: String,
+    #[serde(default)]
+    inside: Vec<String>,
+}
+
+async fn which_folder(Json(dropped): Json<Dropped>) -> Answer<Value> {
+    let look = move || folders::which(&dropped.name, &dropped.inside);
+    Ok(Json(json!({ "paths": tokio::task::spawn_blocking(look).await?? })))
 }
 
 async fn find_folders(Query(search): Query<Search>) -> Answer<FolderList> {

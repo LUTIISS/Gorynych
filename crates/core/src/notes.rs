@@ -1,23 +1,27 @@
-//! Notes of a project that lie in other folders: a vault of Obsidian, records of calls. They are read here and never
-//! written.
+//! Notes of a project that lie in folders with context (`context.rs`): a vault of Obsidian, records of calls. They are read
+//! here and never written.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use serde::Serialize;
 
+use crate::context::{Access, Found};
 use crate::core::Core;
-use crate::model::Push;
 use crate::search::{self, hit};
-use crate::{say, word};
+use crate::word;
 
 const LONGEST: u64 = 600 * 1024;
-const MOST_FILES: usize = 6_000;
+/// More than anybody writes. Whoever connects everything there is does not wait for all of it.
+pub const MOST_FILES: usize = 6_000;
+const MOST_LOOKED_AT: usize = 200_000;
 const MOST_BYTES: usize = 60 * 1024 * 1024;
 const DEEPEST: usize = 8;
+/// What is written by hand, and what programs write down of a call.
+const TEXTS: &[&str] = &["md", "markdown", "txt", "vtt", "srt"];
 
 pub struct Note {
     pub path: PathBuf,
@@ -72,28 +76,49 @@ impl Note {
     }
 }
 
-/// Files with text, the newest first.
-fn files(folders: &[PathBuf]) -> Vec<(PathBuf, SystemTime)> {
-    let mut found = Vec::new();
-    let mut waiting: Vec<(PathBuf, usize)> = folders.iter().map(|folder| (folder.clone(), 0)).collect();
+fn newest_first(notes: &mut [(PathBuf, SystemTime)]) {
+    notes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+}
+
+/// What is in a folder: the files with text, the newest first, or why nobody can look into it.
+pub fn look(folder: &Path) -> Found {
+    let access = match std::fs::read_dir(folder) {
+        Ok(_) => Access::There,
+        Err(problem) if problem.kind() == std::io::ErrorKind::PermissionDenied => Access::Refused,
+        Err(_) => Access::Gone,
+    };
+    let mut notes = Vec::new();
+    let mut waiting = vec![(folder.to_owned(), 0)];
+    let mut looked_at = 0;
     while let Some((folder, depth)) = waiting.pop() {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            looked_at += 1;
             let (path, name) = (entry.path(), entry.file_name());
             let Ok(kind) = entry.file_type() else { continue };
             if name.to_string_lossy().starts_with('.') || name == "node_modules" {
                 continue;
             }
-            if kind.is_dir() && depth < DEEPEST {
+            let is_text =
+                || path.extension().is_some_and(|end| TEXTS.iter().any(|text| end.eq_ignore_ascii_case(text)));
+            if kind.is_dir() && depth < DEEPEST && looked_at < MOST_LOOKED_AT {
                 waiting.push((path, depth + 1));
-            } else if kind.is_file() && path.extension().is_some_and(|end| end == "md" || end == "txt") {
+            } else if kind.is_file() && is_text() {
                 let Ok(about) = entry.metadata() else { continue };
                 if about.len() <= LONGEST {
-                    found.push((path, about.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
+                    notes.push((path, about.modified().unwrap_or(SystemTime::UNIX_EPOCH)));
                 }
             }
         }
     }
-    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    newest_first(&mut notes);
+    Found { access, notes }
+}
+
+/// The newest of all folders. One folder may lie in another, and its notes are there once all the same.
+fn files(folders: &[PathBuf]) -> Vec<(PathBuf, SystemTime)> {
+    let mut found: Vec<_> = folders.iter().flat_map(|folder| look(folder).notes).collect();
+    newest_first(&mut found);
+    found.dedup();
     found.truncate(MOST_FILES);
     found
 }
@@ -157,30 +182,8 @@ pub fn about<'a>(title: &str, notes: &'a [Arc<Note>]) -> Vec<&'a Arc<Note>> {
 }
 
 impl Core {
-    /// Folders beside the project that belong to it. Agents are told about them.
-    pub fn set_sources(&self, project: &str, paths: &[String]) -> Result<()> {
-        if paths.len() > 12 {
-            bail!(word!("Не больше 12 папок", "No more than 12 folders"));
-        }
-        let mut folders = Vec::new();
-        for path in paths {
-            let path = std::fs::canonicalize(path.trim())
-                .with_context(|| say!("Папки {path} нет", "There is no folder {path}"))?;
-            if !path.is_dir() || path == Path::new("/") || path.starts_with(self.data()) {
-                bail!(say!("Эту папку подключить нельзя: {}", "This folder cannot be connected: {}", path.display()));
-            }
-            folders.push(path.to_string_lossy().into_owned());
-        }
-        folders.dedup();
-        let inner = self.lock();
-        inner.store.project_path(project)?.context(word!("Такого проекта нет", "There is no such project"))?;
-        inner.store.set_sources(project, &folders)?;
-        self.send(Push::Projects { projects: inner.store.projects()? });
-        Ok(())
-    }
-
     pub(crate) async fn all_notes(self: &Arc<Self>, project: &str) -> Result<Vec<Arc<Note>>> {
-        let folders: Vec<PathBuf> = self.lock().store.sources(project)?.into_iter().map(PathBuf::from).collect();
+        let folders: Vec<PathBuf> = self.lock().store.context(project)?.into_iter().map(PathBuf::from).collect();
         if folders.is_empty() {
             return Ok(Vec::new());
         }
@@ -242,6 +245,8 @@ mod tests {
         write(dir.path(), "Заметки/план.md", "Участники, сайт, #123, https://github.com/a/b/issues/7");
         write(dir.path(), ".obsidian/app.md", "обмен контактами");
         write(dir.path(), "фото.png", "обмен контактами");
+        assert_eq!(look(&dir.path().join("Созвоны")).notes.len(), 2);
+        assert_eq!(look(&dir.path().join("нет такой")), Found { access: Access::Gone, notes: Vec::new() });
         let mut shelf = Shelf::default();
         let notes = shelf.read(&[dir.path().to_owned()]);
         assert_eq!(notes.len(), 3, "only what a person has written");

@@ -7,7 +7,7 @@ import { addLine, block, linesOf, overview, seeOverview, wordsOf } from "./overv
 import { expect } from "./setup.ts";
 import { openFilters } from "./steps.ts";
 
-interface Place {
+export interface Place {
   name: string;
   path: string;
   /** What the Mac has from here on, also for the places after this one. */

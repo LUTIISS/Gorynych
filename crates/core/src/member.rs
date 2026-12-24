@@ -191,7 +191,8 @@ impl Work {
     /// Whether nobody has to be asked: by the mode, or because the person has allowed this very thing for good.
     fn may(&self, need: &Need) -> bool {
         let for_good = || need.lasting().is_some_and(|name| self.core.is_allowed_for_good(name));
-        risk::allows(self.chosen, need, &self.folder) || (self.chosen != Mode::Plan && for_good())
+        risk::allows(self.chosen, need, &self.folder, &self.core.context_of(&self.id))
+            || (self.chosen != Mode::Plan && for_good())
     }
 
     /// Takes the next message of the queue. `false` when there is none.

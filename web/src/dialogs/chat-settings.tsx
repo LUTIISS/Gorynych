@@ -8,6 +8,7 @@ import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { Confirm, Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { ContextOfChat } from "@/context/context-of-chat";
 import type { Settings } from "@/lib/chats";
 import { accountLabel, shortName } from "@/lib/names";
 import { SectionLabel } from "@/shell/chat-list";
@@ -35,6 +36,7 @@ export function ChatSettingsDialog({ open, chatId, onClose }: ChatSettingsDialog
 
 function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
   const accounts = useData((data) => data.accounts);
+  const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const others = accounts.filter(
@@ -120,6 +122,14 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
                 {providerNames[account.provider]} {accountLabel({ provider: account.provider, accountName: account.name })}
               </Button>
             ))}
+          </div>
+        </section>
+      ) : null}
+      {project ? (
+        <section className="-mx-2.5">
+          <SectionLabel>{text.context.title}</SectionLabel>
+          <div className="px-2.5">
+            <ContextOfChat project={project} />
           </div>
         </section>
       ) : null}

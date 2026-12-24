@@ -62,10 +62,11 @@ impl Need {
     }
 }
 
-/// Whether the mode says yes for the person.
-pub fn allows(mode: Mode, need: &Need, project: &Path) -> bool {
+/// Whether the mode says yes for the person. `notes` are folders with context (context.rs): they are the person's own, and
+/// agents only read there.
+pub fn allows(mode: Mode, need: &Need, project: &Path, notes: &[PathBuf]) -> bool {
     let home = std::env::home_dir().unwrap_or_default();
-    decide(mode, need, &Place::new(&home, project))
+    decide(mode, need, &Place { notes, ..Place::new(&home, project) })
 }
 
 fn decide(mode: Mode, need: &Need, place: &Place) -> bool {
@@ -143,6 +144,8 @@ fn is_risky(text: &str, start: &Place) -> bool {
 struct Place<'a> {
     home: &'a Path,
     project: &'a Path,
+    /// Folders beside the project in which nothing changes without a yes.
+    notes: &'a [PathBuf],
     /// Of the project. The working copies beside it have the same one.
     repository: Option<PathBuf>,
     /// `None` after a way that only the shell knows, like `cd "$X"`.
@@ -163,6 +166,8 @@ struct Line {
     texts: Vec<String>,
     /// The names of files that come along may be from outside the project.
     is_far: bool,
+    /// They may be from a folder with context.
+    is_noted: bool,
     /// They were chosen by their name.
     is_chosen: bool,
 }
@@ -284,6 +289,7 @@ impl<'a> Place<'a> {
         Self {
             home,
             project,
+            notes: &[],
             // Somebody may keep the whole home folder in git. That does not make it one project.
             repository: repository_of(project).filter(|git| !git.parent().is_some_and(|top| home.starts_with(top))),
             here: Some(project.to_owned()),
@@ -351,7 +357,42 @@ impl<'a> Place<'a> {
     /// In the project, or among temporary things.
     fn owns(&self, whole: &Path) -> bool {
         let is_beside = || self.repository.is_some() && repository_of(whole) == self.repository;
-        self.is_temporary(whole) || (whole.starts_with(self.project) || is_beside()) && !self.belongs_to_the_mac(whole)
+        !self.is_noted(whole)
+            && (self.is_temporary(whole)
+                || (whole.starts_with(self.project) || is_beside()) && !self.belongs_to_the_mac(whole))
+    }
+
+    /// In a folder with context, or around one. What lies in the project is a part of it, whatever else it is, but a link
+    /// in there may lead out to a vault.
+    fn is_noted(&self, whole: &Path) -> bool {
+        if self.notes.is_empty() {
+            return false;
+        }
+        let whole = real(whole);
+        let is_there = |folder: &PathBuf| whole.starts_with(folder) || folder.starts_with(&whole);
+        !whole.starts_with(real(self.project)) && self.notes.iter().any(is_there)
+    }
+
+    fn is_in_notes(&self, whole: &Path) -> bool {
+        self.is_noted(whole) && self.notes.iter().any(|folder| real(whole).starts_with(folder))
+    }
+
+    /// Whether a command has to do with such a folder: it runs in there, or its words lead there, also as a part of
+    /// something longer, like `--out=...` or a script.
+    fn meets_notes(&self, words: &[String]) -> bool {
+        let names = |text: &String| {
+            self.notes.iter().any(|folder| {
+                let short = folder.strip_prefix(self.home).map(|rest| format!("~/{}", rest.display()));
+                text.contains(&*folder.to_string_lossy()) || short.is_ok_and(|short| text.contains(&short))
+            })
+        };
+        let leads = |word: &String| {
+            let is_found = word.contains(FOUND) && self.line.is_noted;
+            is_found || names(word) || self.whole(word).is_some_and(|whole| self.is_in_notes(&whole))
+        };
+        self.here.as_deref().is_some_and(|here| self.is_in_notes(here))
+            || words.iter().any(leads)
+            || self.line.texts.iter().any(names)
     }
 
     /// Caches are made anew by themselves.
@@ -371,7 +412,11 @@ impl<'a> Place<'a> {
     /// Something new may be put anywhere in the home folder: it takes nothing away, and is easy to throw away.
     fn may_put(&self, word: &str) -> bool {
         let is_new = |whole: PathBuf| {
-            whole.starts_with(self.home) && !self.belongs_to_the_mac(&whole) && !word.contains('$') && !whole.exists()
+            whole.starts_with(self.home)
+                && !self.belongs_to_the_mac(&whole)
+                && !self.is_noted(&whole)
+                && !word.contains('$')
+                && !whole.exists()
         };
         NOWHERE.contains(&word) || self.holds(word) || self.whole(word).is_some_and(is_new)
     }
@@ -401,8 +446,8 @@ impl<'a> Place<'a> {
         let may_be_history = word.split('/').any(|part| part.starts_with('.') && part.contains(['*', '?', '[']));
         // A working copy beside the project is somebody's work as well.
         let is_whole_copy = self.project.starts_with(&whole) || whole.join(".git").exists();
-        self.is_temporary(&whole)
-            || self.owns(&whole) && !is_whole_copy && !is_home && !may_be_history && !is_history(&whole)
+        let is_own = self.owns(&whole) && !is_whole_copy && !is_home && !may_be_history && !is_history(&whole);
+        !self.is_noted(&whole) && (self.is_temporary(&whole) || is_own)
     }
 
     /// Goes through one command, and tells whether the person has to be asked about it.
@@ -450,13 +495,13 @@ impl<'a> Place<'a> {
             self.names.insert(name.clone(), values.to_vec());
         }
         if !is_piped {
-            (self.line.is_far, self.line.is_chosen) = self.finds(base(program), rest);
+            self.line = Line { texts: std::mem::take(&mut self.line.texts), ..self.finds(base(program), rest) };
         }
     }
 
-    /// About the names of files that a command prints: whether they may lead out of the project, and whether they were
-    /// chosen by their name.
-    fn finds(&self, program: &str, rest: &[String]) -> (bool, bool) {
+    /// About the names of files that a command prints: whether they may lead out of the project or into the notes, and
+    /// whether they were chosen by their name.
+    fn finds(&self, program: &str, rest: &[String]) -> Line {
         let plain = Args::read(program, rest).plain;
         let from: Vec<&str> = match program {
             "find" => rest.iter().map(String::as_str).take_while(|word| !word.starts_with(['-', '!', '('])).collect(),
@@ -465,6 +510,8 @@ impl<'a> Place<'a> {
             _ => plain,
         };
         let is_far = !self.holds(".") || from.iter().any(|path| !self.holds(path));
+        let is_in_notes = |path: &str| self.whole(path).is_some_and(|whole| self.is_in_notes(&whole));
+        let is_noted = is_in_notes(".") || from.iter().any(|path| is_in_notes(path));
         let has = |words: &[&str]| rest.iter().any(|word| words.contains(&word.as_str()));
         let is_named = |two: &[String]| {
             let pattern = two[1].as_str();
@@ -473,7 +520,7 @@ impl<'a> Place<'a> {
             matches!(two[0].as_str(), "-name" | "-iname") && !is_everything(pattern) && !may_be_history
         };
         let is_chosen = rest.windows(2).any(is_named) && !has(&["!", "-not", "-o", "-or"]) || has(&["-empty"]);
-        (is_far, program == "find" && is_chosen)
+        Line { texts: Vec::new(), is_far, is_noted, is_chosen: program == "find" && is_chosen }
     }
 
     /// Whether the person has to be asked about this one, with its words after those of the shell.
@@ -509,7 +556,7 @@ impl<'a> Place<'a> {
             || program.contains('/') && says_far(name);
         let empties = has(&["force-reset", "accept-data-loss"])
             || matches!((first, second), ("migrate" | "db" | "database", "reset" | "drop"));
-        if is_unknown || is_named || empties {
+        if is_unknown || is_named || empties || !only_reads(name, rest, &args) && self.meets_notes(rest) {
             return true;
         }
         let lies_far = |path: &&str| !self.holds(path);
@@ -610,8 +657,7 @@ impl<'a> Place<'a> {
     }
 
     fn find_asks(&self, rest: &[String]) -> bool {
-        let (is_far, is_chosen) = self.finds("find", rest);
-        let place = Place { line: Line { is_far, is_chosen, texts: Vec::new() }, ..self.clone() };
+        let place = Place { line: self.finds("find", rest), ..self.clone() };
         let is_run = |word: &String| matches!(word.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir");
         let runs = rest.split(is_run).skip(1).any(|words| {
             let words = words.iter().take_while(|word| !matches!(word.as_str(), ";" | "+"));
@@ -678,6 +724,62 @@ fn gh_asks(rest: &[String], args: &Args) -> bool {
             !others.first().is_some_and(|verb| reads.contains(verb))
         }
     }
+}
+
+/// Programs that change nothing by themselves, and those whose own rule looks at where they write (`asks`).
+const READERS: &[&str] = &[
+    ":", "[", "ag", "alias", "awk", "base64", "basename", "bat", "cat", "chmod", "cmp", "code", "column", "comm", "cp",
+    "curl", "cut", "date", "declare", "df", "diff", "dirname", "du", "echo", "egrep", "exa", "exit", "export", "eza",
+    "fd", "file", "find", "fold", "grep", "head", "hexdump", "install", "jq", "less", "ln", "local", "ls", "md5",
+    "mdfind", "mdls", "mkdir", "more", "mv", "nl", "open", "pbcopy", "printf", "pwd", "read", "realpath", "rg", "rm",
+    "rmdir", "rsync", "sed", "seq", "set", "shasum", "sleep", "stat", "strings", "tail", "tee", "test", "touch", "tr",
+    "trap", "trash", "tree", "true", "truncate", "type", "uniq", "unlink", "unset", "unzip", "wait", "wc", "wget",
+    "which", "xxd", "zgrep",
+];
+
+/// Whether nothing can change in the folders it is told about without being seen here.
+fn only_reads(name: &str, rest: &[String], args: &Args) -> bool {
+    let first = args.plain.first().copied().unwrap_or_default();
+    let has = |names: &[&str]| args.has(names);
+    match name {
+        // They are looked into, unless a file says what they do.
+        "sh" | "bash" | "zsh" | "dash" => has(&["c"]) || args.plain.is_empty(),
+        "sort" => !has(&["o", "output"]),
+        "yq" => !has(&["i", "inplace"]),
+        "git" => matches!(
+            first,
+            "blame"
+                | "cat-file"
+                | "describe"
+                | "diff"
+                | "grep"
+                | "log"
+                | "ls-files"
+                | "ls-tree"
+                | "rev-list"
+                | "rev-parse"
+                | "shortlog"
+                | "show"
+                | "status"
+        ),
+        "tar" => {
+            let is_old = args.options.is_empty() && first.contains(['x', 't']) && !first.contains(['c', 'r', 'u']);
+            is_old || has(&["x", "t", "extract", "list"])
+        }
+        // Without these they put the text beside the document.
+        "pandoc" => !has(&["o", "output"]),
+        "pdftotext" => args.plain.last() == Some(&"-"),
+        "textutil" => rest.iter().any(|word| ["-stdout", "-info"].contains(&word.as_str())),
+        _ => READERS.contains(&name),
+    }
+}
+
+/// Where a path really leads. What is not there yet is taken by the letter from the last folder on that is.
+fn real(path: &Path) -> PathBuf {
+    let there = path.ancestors().find_map(|above| Some((above, std::fs::canonicalize(above).ok()?)));
+    let Some((above, there)) = there else { return path.to_owned() };
+    let rest = path.strip_prefix(above).unwrap_or(Path::new(""));
+    if rest.as_os_str().is_empty() { there } else { there.join(rest) }
 }
 
 fn only_asks(method: &str) -> bool {
@@ -1007,8 +1109,11 @@ fn parts(word: &str) -> impl Iterator<Item = Part<'_>> {
 mod tests {
     use super::*;
 
+    /// The person keeps calls and plans in `~/Notes`, and has connected that folder.
     fn risky(command: &str) -> bool {
-        is_risky(command, &Place::new(Path::new("/Users/me"), Path::new("/Users/me/site")))
+        let notes = ["/Users/me/Notes".into()];
+        let place = Place::new(Path::new("/Users/me"), Path::new("/Users/me/site"));
+        is_risky(command, &Place { notes: &notes, ..place })
     }
 
     /// Every one of them is a command somebody has written, several lines long at times.
@@ -1034,7 +1139,8 @@ mod tests {
     fn a_mode_says_yes_only_to_its_own() {
         let edit = |path: &str| Need::Edit(vec![path.into()]);
         let command = |command: &str| Need::Command(command.into(), None);
-        let place = Place::new(Path::new("/Users/me"), Path::new("/Users/me/site"));
+        let notes = ["/Users/me/Notes".into(), "/Users/me/site/docs/calls".into()];
+        let place = Place { notes: &notes, ..Place::new(Path::new("/Users/me"), Path::new("/Users/me/site")) };
         for (mode, need, yes) in [
             (Mode::Ask, edit("a.ts"), false),
             (Mode::Program, command("ls"), false),
@@ -1044,6 +1150,12 @@ mod tests {
             (Mode::Edits, edit("/Users/me/.zshrc"), false),
             (Mode::Edits, edit("../other/a.ts"), false),
             (Mode::Edits, Need::Edit(Vec::new()), false),
+            (Mode::Edits, edit("/Users/me/Notes/plan.md"), false),
+            (Mode::Auto, edit("/Users/me/Notes/new.md"), false),
+            (Mode::Auto, Need::Command("pnpm format".into(), Some("/Users/me/Notes/site".into())), false),
+            (Mode::Auto, Need::Command("rg -il price".into(), Some("/Users/me/Notes".into())), true),
+            // What lies in the project belongs to it.
+            (Mode::Auto, edit("docs/calls/2026-12-24.md"), true),
             (Mode::Edits, command("ls"), false),
             (Mode::Auto, command("pnpm test"), true),
             (Mode::Auto, command("git push"), false),
@@ -1059,6 +1171,31 @@ mod tests {
             (Mode::Plan, edit("a.ts"), false),
         ] {
             assert_eq!(decide(mode, &need, &place), yes, "{mode:?} {need:?}");
+        }
+    }
+
+    /// Whoever writes with Obsidian often has a link to the vault in the project.
+    #[test]
+    fn a_vault_that_is_linked_into_the_project_still_belongs_to_the_person() {
+        let dir = tempfile::tempdir().unwrap();
+        // Among temporary things, where everything else may be changed.
+        let top = dir.path().canonicalize().unwrap();
+        let (project, vault) = (top.join("site"), top.join("Vault"));
+        std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(vault.join("plan.md"), "").unwrap();
+        std::os::unix::fs::symlink(&vault, project.join("notes")).unwrap();
+        let notes = [vault.clone()];
+        let place = Place { notes: &notes, ..Place::new(Path::new("/Users/me"), &project) };
+        let edits = |path: &str| decide(Mode::Edits, &Need::Edit(vec![path.into()]), &place);
+        assert_eq!((edits("src/a.ts"), edits("notes/plan.md"), edits("notes/new/a.md")), (true, false, false));
+        assert!(!edits(vault.join("plan.md").to_str().unwrap()));
+        for command in ["echo x >> notes/plan.md", "cd notes && echo x > new.md", "rm notes/plan.md", "rm -rf ../Vault"]
+        {
+            assert!(is_risky(command, &place), "{command}");
+        }
+        for command in ["cat notes/plan.md", "cd notes && rg -l price", "echo x > src/b.ts", "cp notes/plan.md src/"] {
+            assert!(!is_risky(command, &place), "{command}");
         }
     }
 

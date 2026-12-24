@@ -7,6 +7,7 @@ import type {
   Chat,
   ChatEvent,
   Check,
+  ContextFolder,
   Device,
   Digest,
   Extent,
@@ -213,9 +214,24 @@ export const readNotes = (projectId: string, words = "", signal?: AbortSignal) =
 export const openNote = (projectId: string, path: string) =>
   request("POST", about(projectId, "notes/open"), { body: { path } });
 
-/** All folders with notes, not only the new ones. */
+/** All folders with context, not only the new ones. */
 export const setSources = (projectId: string, paths: string[]) =>
   request("PUT", about(projectId, "sources"), { body: { paths } });
+
+/** Those of the folders for all projects that this one does not want. */
+export const setUnwanted = (projectId: string, unwanted: string[]) =>
+  request("PUT", about(projectId, "sources"), { body: { unwanted } });
+
+/** The folders that all projects know. */
+export const setSharedSources = (paths: string[]) => request("PUT", "/api/sources", { body: { paths } });
+
+/** How the folders of a project are, or all there are. A drive that sleeps takes its time. */
+export const readContext = (projectId?: string) =>
+  request<ContextFolder[]>("GET", `/api/context${projectId ? `?project=${id(projectId)}` : ""}`, { timeout: LONG });
+
+/** Where the folder is that somebody has let go over the page. A browser tells only its name and what is in it. */
+export const findDropped = (name: string, inside: string[]) =>
+  request<{ paths: string[] }>("POST", "/api/folders/which", { body: { name, inside }, timeout: LONG });
 
 export const readSpent = (days: number) => request<Spent[]>("GET", `/api/limits?days=${days}`);
 

@@ -36,7 +36,7 @@ test("a project from above has the overview and, beside it, tasks, working copie
     "Сводка",
     "Задачи",
     "Рабочие копии",
-    "Созвоны и заметки",
+    "Контекст",
   ]);
   await expect(part(page, "План")).toContainText("62%");
   await expect(part(page, "Что дальше").getByRole("listitem")).toHaveCount(4);
@@ -199,7 +199,7 @@ test("a new chat chooses among the copies of its project, and only when there ar
 test("notes are searched, with the found words marked", async ({ page, core }) => {
   fromAbove(core);
   await page.goto(`${core.url}/project/gorynych`);
-  const notes = part(page, "Созвоны и заметки");
+  const notes = part(page, "Контекст");
   const list = notes.getByRole("list", { name: "Созвоны и заметки" }).getByRole("listitem");
   await expect(list).toHaveCount(4);
   await notes.getByRole("searchbox", { name: "Найти в заметках" }).fill("агентов вопрос");
@@ -222,7 +222,7 @@ test("in the app a note opens in its program, and the folder of the project in t
   fromAbove(core);
   core.app = { atLogin: false };
   await page.goto(`${core.url}/project/gorynych`);
-  await part(page, "Созвоны и заметки").getByRole("button", { name: "Доска", exact: true }).click();
+  await part(page, "Контекст").getByRole("button", { name: "Доска", exact: true }).click();
   await expect.poll(() => core.sent("POST /api/projects/gorynych/notes/open").map(({ body }) => body)).toEqual([
     { path: "/Users/me/Notes/Идеи/Доска.md" },
   ]);
@@ -232,19 +232,21 @@ test("in the app a note opens in its program, and the folder of the project in t
   await expect.poll(() => core.sent(`POST /api/projects/gorynych/reveal?path=${copy}`).length).toBe(1);
 });
 
-test("folders with notes are connected and disconnected", async ({ page, core }) => {
+test("folders with context are connected and disconnected on the page of the project", async ({ page, core }) => {
   fromAbove(core);
   await page.goto(`${core.url}/project/gorynych`);
-  const folders = part(page, "Созвоны и заметки").getByRole("list", { name: "Папки с заметками" }).getByRole("listitem");
-  await expect(folders).toHaveText(["~/Notes"]);
-  await part(page, "Созвоны и заметки").getByRole("button", { name: "Подключить папку" }).click();
+  const folders = part(page, "Контекст").getByRole("list", { name: "Папки с контекстом" }).getByRole("listitem");
+  await expect(folders).toHaveCount(1);
+  await expect(folders.first()).toContainText("~/Notes");
+  await part(page, "Контекст").getByRole("button", { name: "Подключить папку" }).click();
   await openFolder(page, "Projects");
   await openFolder(page, "archive");
   await folderDialog(page).getByRole("button", { name: "Подключить «archive»" }).click();
   await expect(folderDialog(page)).toHaveCount(0);
-  await expect(folders).toHaveText(["~/Notes", "~/Projects/archive"]);
-  await folders.first().getByRole("button", { name: "Отключить ~/Notes" }).click();
-  await expect(folders).toHaveText(["~/Projects/archive"]);
+  await expect(folders).toHaveCount(2);
+  await expect(folders.nth(1)).toContainText("~/Projects/archive");
+  await folders.first().getByRole("button", { name: "Отключить Notes" }).click();
+  await expect(folders).toHaveCount(1);
   expect(core.sent("PUT /api/projects/gorynych/sources").map(({ body }) => body.paths)).toEqual([
     ["/Users/me/Notes", "/Users/me/Projects/archive"],
     ["/Users/me/Projects/archive"],

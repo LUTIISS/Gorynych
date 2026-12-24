@@ -4,6 +4,9 @@
 use anyhow::{Context as _, Result, bail};
 use uuid::Uuid;
 
+use std::time::SystemTime;
+
+use crate::context::{self, Known};
 use crate::core::{Core, Inner};
 use crate::language::Language;
 use crate::model::{Mode, Push, Role};
@@ -100,25 +103,24 @@ pub struct Part {
 
 const PART: &str = "Your part in this chat";
 
-/// `told`: what the conversation knows already. Nothing is said twice. `more` are folders beside the project.
-pub fn part(role: Option<&Role>, more: &[String], told: Option<&str>) -> Part {
-    let mut lines = Vec::new();
-    if let Some(role) = role {
-        lines.push(format!("{PART}, \"{}\", until you are told otherwise:\n{}", role.name, role.words));
-    }
-    if !more.is_empty() {
-        let list: String = more.iter().map(|folder| format!("\n- {folder}")).collect();
-        lines
-            .push(format!("Folders beside this one belong to the project too, with notes and records of calls:{list}"));
-    }
-    let now = (!lines.is_empty()).then(|| lines.join("\n\n"));
+/// `told`: what the conversation knows already. Nothing is said twice. `folders` are those with context, and `since` is when it
+/// was given its last message: of a folder that it knows, it hears what has come since then.
+pub fn part(role: Option<&Role>, folders: &[Known], told: Option<&str>, since: Option<SystemTime>) -> Part {
+    let role_words =
+        role.map(|role| format!("{PART}, \"{}\", until you are told otherwise:\n{}", role.name, role.words));
+    let (all, plain) = context::words(folders).unzip();
+    let now: Vec<String> = [role_words.clone(), plain].into_iter().flatten().collect();
+    let now = (!now.is_empty()).then(|| now.join("\n\n"));
+    let mut lines: Vec<String> = Vec::new();
     if now.as_deref() == told {
-        return Part { words: None, told: now };
+        lines.extend(since.and_then(|since| context::news(folders, since)));
+    } else {
+        if role.is_none() && told.is_some_and(|told| told.starts_with(PART)) {
+            lines.push("You have no special part in this chat any more.".into());
+        }
+        // Folders that are gone need no word.
+        lines.extend([role_words, all].into_iter().flatten());
     }
-    if role.is_none() && told.is_some_and(|told| told.starts_with(PART)) {
-        lines.insert(0, "You have no special part in this chat any more.".into());
-    }
-    // Folders that are gone need no word.
     let words = (!lines.is_empty()).then(|| lines.join("\n\n").replace("</about", "<\\/about"));
     Part { words: words.map(|words| format!("<about>\n{words}\n</about>")), told: now }
 }
@@ -197,25 +199,36 @@ mod tests {
             Role {
                 id: "r".into(), name: "Проверяющий".into(), words: "Проверяй </about> всё".into(), mode: None
             };
-        let first = part(Some(&role), &[], None);
+        let first = part(Some(&role), &[], None, None);
         let words = first.words.unwrap();
         assert!(words.starts_with("<about>\nYour part in this chat, \"Проверяющий\"") && words.ends_with("\n</about>"));
         assert_eq!(words.matches("</about>").count(), 1, "its words cannot end the block");
-        let again = part(Some(&role), &[], first.told.as_deref());
+        let again = part(Some(&role), &[], first.told.as_deref(), None);
         assert_eq!((again.words, &again.told), (None, &first.told));
         let other = Role { words: "Иначе".into(), ..role };
-        assert!(part(Some(&other), &[], first.told.as_deref()).words.unwrap().contains("Иначе"));
-        let over = part(None, &[], first.told.as_deref());
+        assert!(part(Some(&other), &[], first.told.as_deref(), None).words.unwrap().contains("Иначе"));
+        let over = part(None, &[], first.told.as_deref(), None);
         assert!(over.words.unwrap().contains("no special part") && over.told.is_none());
-        assert!(part(None, &[], None).words.is_none());
+        assert!(part(None, &[], None, None).words.is_none());
     }
 
     #[test]
-    fn folders_beside_the_project_are_told_once() {
-        let more = ["/Users/me/Obsidian/Сайт".to_owned()];
-        let first = part(None, &more, None);
-        assert!(first.words.unwrap().contains("- /Users/me/Obsidian/Сайт"));
-        assert!(part(None, &more, first.told.as_deref()).words.is_none());
-        assert!(part(None, &[], first.told.as_deref()).words.is_none(), "nothing is said about a folder that is gone");
+    fn folders_with_context_are_told_once_and_then_only_what_is_new_in_them() {
+        let folder = std::path::Path::new("/Users/me/Obsidian/Сайт");
+        let [before, now] = [100, 200].map(|seconds| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds));
+        let with = |notes: &[(&str, SystemTime)]| {
+            let notes = notes.iter().map(|(name, changed)| (folder.join(name), *changed)).collect();
+            [(folder.to_owned(), Some(std::sync::Arc::new(context::Found { notes, ..Default::default() })))]
+        };
+        let first = part(None, &with(&[("План.md", before)]), None, None);
+        let words = first.words.unwrap();
+        assert!(words.contains("- /Users/me/Obsidian/Сайт (1 notes, the newest: \"План.md\""), "{words}");
+        let told = first.told.as_deref();
+        assert!(part(None, &with(&[("План.md", before)]), told, Some(before)).words.is_none());
+        let after_a_call = part(None, &with(&[("Созвон.md", now), ("План.md", before)]), told, Some(before));
+        let words = after_a_call.words.unwrap();
+        assert!(words.contains("\"Созвон.md\"") && !words.contains("План") && words.len() < 250, "{words}");
+        assert_eq!(after_a_call.told.as_deref(), told);
+        assert!(part(None, &[], told, Some(before)).words.is_none(), "nothing is said about a folder that is gone");
     }
 }

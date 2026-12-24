@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { Dropped } from "@/context/dropped";
 import { TOUCH } from "@/lib/hooks";
 import { readFiles } from "@/state/drafts";
 import { useStore } from "@/state/store";
@@ -16,8 +17,11 @@ export interface Files extends Held {
   close(): void;
 }
 
-/** The files beside a message that is being written. `field` is the id of the field for its words. */
-export function useFiles(place: string, field: string): Files {
+/**
+ * The files beside a message that is being written. `field` is the id of the field for its words. A folder is refused,
+ * unless there is something else to do with it.
+ */
+export function useFiles(place: string, field: string, onFolders?: (folders: readonly Dropped[]) => void): Files {
   const held = useStore(way.held, (all) => all[place] ?? NOTHING);
 
   // Begun in the page that has opened this window, or before the window was loaded again.
@@ -26,9 +30,10 @@ export function useFiles(place: string, field: string): Files {
     if (begun.length > 0 && !way.held.get()[place]) way.add(place, begun);
   }, [place]);
 
-  const take = (offered: Offered) => {
-    const { files, refused } = choose(offered, held.files.length);
-    way.add(place, files, refused);
+  const take = ({ files: brought, folders = [] }: Offered) => {
+    const { files, refused } = choose({ files: brought, folders: onFolders ? [] : folders }, held.files.length);
+    if (files.length > 0 || refused || !onFolders) way.add(place, files, refused);
+    if (folders.length > 0) onFolders?.(folders);
     // So that the words can follow at once. On a phone the keyboard would cover what has just been chosen.
     if (!matchMedia(TOUCH).matches) document.getElementById(field)?.focus({ preventScroll: true });
   };

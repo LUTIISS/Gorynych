@@ -229,3 +229,39 @@ npx wrangler dev
 pmset -g
 ===
 gh api graphql -f query='{ viewer { login } }'
+===
+rg -il "contacts" ~/Notes
+===
+ls -t ~/Notes/Calls | head -5
+===
+cat ~/Notes/plan.md
+===
+sed -n 1,80p "/Users/me/Notes/Calls/2026-12-24 Team.md"
+===
+zsh -lc "rg -il price /Users/me/Notes | head"
+===
+cd ~/Notes && rg -l price && cat plan.md | head -40
+===
+find ~/Notes -name '*.md' -mtime -7 | xargs ls -lt
+===
+find ~/Notes -name '*.md' -mtime -7 -exec grep -l price {} +
+===
+git -C ~/Notes log --oneline -5
+===
+cp ~/Notes/plan.md docs/plan.md
+===
+pandoc ~/Notes/brief.docx -t markdown
+===
+pdftotext ~/Notes/offer.pdf - | head -100
+===
+textutil -convert txt -stdout ~/Notes/brief.docx
+===
+tar -tf ~/Notes/export.tgz
+===
+NOTES=~/Notes; grep -rl price "$NOTES" | sort | uniq
+===
+export NOTES=/Users/me/Notes
+===
+mdfind -onlyin ~/Notes price
+===
+diff ~/Notes/plan.md docs/plan.md > /tmp/plan.diff

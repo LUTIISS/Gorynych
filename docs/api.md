@@ -60,6 +60,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/chats/:id/events?before=SEQ&limit=100` | `{ events: ChatEvent[], more: boolean }`, oldest first |
 | `GET /api/folders?path=PATH` | `FolderList`; without `path`, the home folder, with the drives of the Mac at the end. `path` may be written as in a terminal: `~/site`, `Мои\ проекты`, or relative to the home folder |
 | `GET /api/folders/find?q=WORDS` | `FolderList` with up to 40 folders whose names have all the words, projects with git first. `path` is the home folder. Takes up to 1.5 seconds |
+| `GET /api/context?project=ID` | `ContextFolder[]`, see "Folders with context"; without `project`, all there are. Waits up to 8 seconds for a drive that sleeps |
 | `GET /api/projects/:id/skills` | `Skill[]`, see "Working together" |
 | `GET /api/projects/:id/digest` | `Digest`, see "A project from above" |
 | `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
@@ -121,7 +122,8 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `POST /api/members/:id/again` | | `{}`; takes up its last answer, when that has broken off or was stopped. No new message appears: what comes goes on in the same place |
 | `POST /api/asks/:id` | `{ allow, note?, answers?, always? }` | `{}`; `answers` maps a question's id to the chosen labels or own words. `always` only where the `ask` has it |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
-| `PUT /api/projects/:id/sources` | `{ paths }` | `{}`; all of them, up to 12 |
+| `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
+| `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
 | `POST /api/projects/:id/notes/open` | `{ path }` | `{}`; opens a note in its program. Only for a window of the app |
 | `POST /api/projects/:id/trees` | `{ branch }` | `Tree`; an old branch is taken as it is |
 | `DELETE /api/projects/:id/trees?path=PATH` | | `{}` |
@@ -135,6 +137,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `PUT /api/repeats/:id` | the same | `Repeat` |
 | `DELETE /api/repeats/:id` | | `{}` |
 | `POST /api/projects` | `{ path }` | `Project`; any folder but the whole disk and the app's own data, the home folder too |
+| `POST /api/folders/which` | `{ name, inside: string[] }` | `{ paths }`: where the folder is that was let go over the page, by its name and what is in it. Several when they cannot be told apart, none after 4 seconds |
 | `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
 | `POST /api/projects/:id/reveal?path=PATH` | | `{}`; shows the folder in the Finder, with `path` one of its working copies. Only for a window of the app |
 | `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
@@ -356,7 +359,7 @@ answer is `{ papers: { [seq]: Paper[] } }` with `Paper = { said, path, name, kin
   now it is not there), `secret`, `closed` or `asks`.
 
 **What may be looked at.** A file that was named in this very chat, by an agent, by the person or in what a command has printed;
-one that lies in the folder of the project, in the working copy of the chat or in `Project.sources` (`crates/core/src/ground.rs`
+one that lies in the folder of the project, in the working copy of the chat or in a folder with context that the project knows (`crates/core/src/ground.rs`
 knows these folders); and one that was sent in this chat. It is decided anew for every request, on the file that was opened: no link leads out of the project, keys and
 logins are never given out (`is_secret` in `papers.rs`), nor is anything of the data of the app.
 
@@ -408,8 +411,18 @@ work in one: `folder` in `POST /api/chats`, `Chat.folder` afterwards. A new one 
 `notes` (`{ path, name }`). A branch belongs by its number or name, a chat and a note by `#12` or the address, a note also by rare
 words of the title, so that is a proposal. Nothing is changed on GitHub. Kept for three minutes, `anew=true` asks again.
 
-**Notes** are `{ path, name, changed, text, marks }` of the text files in `Project.sources`: folders beside the project, like a vault
-of Obsidian. Agents are told about these folders. The newest come first, with `q` those that have all the words.
+**Folders with context** lie beside a project: calls, plans, notes, for example a vault of Obsidian. `Project.sources` belong to one
+project, `State.sources` to all of them, except for those in its `Project.unwanted`. An agent is told once where they are, how many notes
+each has and the three newest, and with a later message only the names of what has come since. It reads there without a question. Before
+anything in there changes the person is asked, also about a new file, unless the mode is `full` or the settings of the program say
+otherwise in `program`. A folder inside of the project is a part of it. A
+`ContextFolder` is `{ path, access: "there" | "gone" | "refused", notes, most?, changed?, read?: { at, chatId, provider } }`: `gone` when it
+has been moved or its drive is away, `refused` when macOS does not let the app in, `most` when only so many of the newest notes are looked
+through, `read` for the agent whose action has led there last. A change of either list is pushed (`projects`, `sources`).
+
+**Notes** are `{ path, name, changed, text, marks }` of the text files (`.md`, `.txt`, and `.vtt` and `.srt` of a recorded call) in the
+folders that a project knows. The newest come first, with `q` those that have all the words. A note called "Plan" in a folder of the
+project itself is the plan of its overview when the project has none of its own.
 
 **Limits over time**: `GET /api/limits?days=7` is `{ accountId, key, points: [seconds, percent][] }[]`, up to 90 days.
 

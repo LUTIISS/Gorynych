@@ -19,6 +19,8 @@ this app is about.
 - **What they make opens in the chat.** Press the name of a PDF, a picture, a text or a program in an answer, and it opens beside
   the conversation, on the phone as well. When an agent writes it anew, you see it anew.
 - **What is done, what is next.** An overview of each project, a board of all chats, issues and pull requests, working copies.
+- **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
+  when a task needs it. Nothing is copied, and nothing in it changes without your permission.
 - **A library of skills.** Every skill of all three programs in one place, with every version it has had.
 - **The limits of all subscriptions** in sight, and how they were used over time.
 - **Speaking instead of typing.** Whisper writes it down on your Mac.
@@ -65,11 +67,11 @@ answered at the end of [gorynych.dev](https://gorynych.dev/en/).
 
 ## A project from above
 
-The panel beside a chat, and a window of its own, says what has happened, how far the plan is, what comes next and what must
-not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`, `TODO.md`)
-and folders with notes, for example a vault of Obsidian. The board shows every chat in the column where it is by itself. The
-page of a project has the issues and pull requests of GitHub (over `gh`), the working copies and the notes, brought together
-by numbers and names.
+The panel beside a chat, and a window of its own, says what has happened, how far the plan is, what comes next and what
+must not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`,
+`TODO.md`) and folders with context: calls, plans and notes, for example a vault of Obsidian. The board shows every chat
+in the column where it is by itself. The page of a project has the issues and pull requests of GitHub (over `gh`), the
+working copies and the notes, brought together by numbers and names.
 
 ## Files that agents write about
 

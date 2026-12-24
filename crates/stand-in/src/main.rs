@@ -3,6 +3,7 @@
 //!
 //! - `медленно 20`: twenty pieces, one every 50 ms;     - `глухо`: writes for ever and does not hear a stop
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
+//! - `выполни: КОМАНДА`: asks to run exactly this one;             - `правь: ПУТЬ`: changes this file (only Claude)
 //! - `</check>`, `</fix>`: the core has given it the word; it checks or corrects
 //! - `</go_on>`: its answer has broken off, and it takes it up
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
@@ -268,6 +269,10 @@ trait Wire {
     /// What it may do without asking.
     fn rights(&self) -> String;
     fn background(&mut self, _going: bool) {}
+    /// Asks to change a file, unless its mode lets it do that by itself. Tells which of both.
+    fn edit(&mut self, _path: &str) -> bool {
+        panic!("nobody taught me to change files")
+    }
     fn plan(&mut self) {
         self.ask("the plan");
     }
@@ -344,6 +349,9 @@ fn answer(wire: &mut dyn Wire, text: &str) {
     std::fs::write(&memory, "x\n".repeat(times)).unwrap();
     // Where the files of the message lie is told after the words of the person.
     let order = text.split("\n\n<attached>").next().unwrap().lines().last().unwrap_or_default().trim().to_owned();
+    let own = order.split_once(": ").filter(|(order, _)| ["выполни", "правь"].contains(order));
+    let own = own.map(|(order, what)| (order.to_owned(), what.to_owned()));
+    let (order, own) = own.map_or((order, None), |(order, what)| (order, Some(what)));
     let (order, number) = match order.rsplit_once(' ') {
         Some((word, number)) if number.parse::<u32>().is_ok() => (word.to_owned(), number.parse().unwrap()),
         _ => (order, 20),
@@ -383,7 +391,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                 .map(|part| text.contains(part));
             let answer = json!({
                 "lately": [{"text": "Вход починен", "chat": chat}],
-                "plan": {"title": "Версия 1", "steps": [{"text": "Вход", "done": true}, {"text": "Оплата", "done": false}]},
+                "plan": {"title": if text.contains("## The plan \"") { "Из заметок" } else { "Версия 1" }, "steps": [{"text": "Вход", "done": true}, {"text": "Оплата", "done": false}]},
                 "next": [{"text": format!("Показано: {shown:?}")}],
                 "remember": [{"text": "Срок в пятницу"}],
             });
@@ -400,14 +408,21 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             }
             wire.end_block();
         }
-        "команда" | "опасная команда" | "инструмент" => {
-            let command = if order == "команда" { "rm -rf dist" } else { "git push" };
+        "команда" | "опасная команда" | "инструмент" | "выполни" | "правь" =>
+        {
+            let usual = if order == "команда" { "rm -rf dist" } else { "git push" };
+            let command = own.as_deref().unwrap_or(usual);
             say(wire, "Сейчас выполню.");
             wire.tool(command);
-            if order == "инструмент" {
-                wire.ask_for_a_server()
-            } else {
-                wire.ask(command)
+            match order.as_str() {
+                "инструмент" => wire.ask_for_a_server(),
+                "правь" if !wire.edit(command) => {
+                    wire.tool_done("ok", false);
+                    say(wire, "Никого не спросил.");
+                    return wire.end(End::Done);
+                }
+                "правь" => {}
+                _ => wire.ask(command),
             }
             let answer = loop {
                 match wire.hear(None) {
@@ -533,6 +548,8 @@ struct Claude {
     asked: Value,
     mode: Option<String>,
     suggests: bool,
+    /// Its folder, and those it was given beside it.
+    folders: Vec<PathBuf>,
 }
 
 impl Claude {
@@ -554,6 +571,12 @@ impl Claude {
             asked: Value::Null,
             mode: after("--permission-mode"),
             suggests: after("--prompt-suggestions").as_deref() == Some("true"),
+            folders: words
+                .windows(2)
+                .filter(|pair| pair[0] == "--add-dir")
+                .map(|pair| pair[1].into())
+                .chain(std::env::current_dir())
+                .collect(),
         };
         if old.is_some() && !claude.memory().exists() {
             let said = format!("No conversation found with session ID: {}", claude.session.trim_end_matches("-copy"));
@@ -710,6 +733,16 @@ impl Wire for Claude {
 
     fn rights(&self) -> String {
         self.mode.clone().unwrap_or(AS_CONFIGURED.into())
+    }
+
+    /// As the real one: in this mode it accepts its own changes, also in every folder that it was given.
+    fn edit(&mut self, path: &str) -> bool {
+        let is_its_own = self.folders.iter().any(|folder| Path::new(path).starts_with(folder));
+        if self.mode.as_deref() == Some("acceptEdits") && is_its_own {
+            return false;
+        }
+        self.request("Edit", json!({"file_path":path,"old_string":"","new_string":"x"}));
+        true
     }
 
     fn plan(&mut self) {

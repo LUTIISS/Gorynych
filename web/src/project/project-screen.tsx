@@ -1,11 +1,13 @@
-import { FolderSearch, FolderX, MessageSquarePlus, Pin, PinOff, SquareTerminal } from "lucide-react";
+import { FolderSearch, FolderX, MessageSquarePlus, NotebookText, Pin, PinOff, SquareTerminal } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import type { Project } from "@/api/types";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton } from "@/components/ui/menu";
+import { ContextPart } from "@/context/context-part";
 import { placeOf } from "@/lib/chats";
+import { useOverlay } from "@/lib/overlay";
 import { shortPath } from "@/lib/path";
 import { inApp, sessionsAddress } from "@/lib/windows";
 import { ArrangeMenu } from "@/overview/arrange-menu";
@@ -16,7 +18,6 @@ import { Overview } from "@/overview/overview";
 import { useSayInNewChat } from "@/overview/say";
 import { reveal } from "@/project/actions";
 import { useBeginChat } from "@/project/begin-chat";
-import { NotesPart } from "@/project/notes-part";
 import { Part } from "@/project/part";
 import { TasksPart } from "@/project/tasks-part";
 import { TreesPart } from "@/project/trees-part";
@@ -103,7 +104,7 @@ function Whole({ project }: { project: Project }) {
             <div className="flex min-w-0 flex-col gap-4 @5xl:gap-5">
               <TasksPart />
               <TreesPart />
-              <NotesPart />
+              <ContextPart />
             </div>
           </div>
         </div>
@@ -115,10 +116,12 @@ function Whole({ project }: { project: Project }) {
 function ProjectMenu({ project }: { project: Project }) {
   const isPinned = usePinned().includes(project.id);
   const [, navigate] = useLocation();
+  const overlay = useOverlay();
   const words = text.projects;
   const groups: MenuGroups = [
     [
       { label: text.sessions.title, icon: SquareTerminal, run: () => navigate(sessionsAddress({ projectId: project.id })) },
+      { label: text.context.connectLong, icon: NotebookText, run: () => overlay.open("folders", project.id) },
       isPinned
         ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
         : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },
