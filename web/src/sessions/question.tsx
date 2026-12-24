@@ -123,6 +123,7 @@ function Choice({ session }: { session: Session }) {
           ? words.nobody
           : [
               isTheSame ? words.same : words.stays,
+              session.live && remembering.length > 0 ? words.looksOn : undefined,
               remembering.length > 0 ? words.remember(remembering) : undefined,
               reading.length > 0 ? words.read(reading) : undefined,
             ]

@@ -50,7 +50,8 @@ test("one press and one button, and it goes on here with everything that was sai
   await page.goto(core.url);
   await open(page, "Разобрать отзывы").getByRole("button").click();
   const ask = question(page, "Разобрать отзывы за неделю");
-  await expect(ask).toContainText("В терминале всё останется как есть, здесь продолжится копия.");
+  await expect(ask).toContainText("В терминале всё останется как есть, здесь пойдёт копия.");
+  await expect(ask).toContainText("До твоего первого сообщения чат показывает, что происходит в терминале.");
   await expect(ask.getByRole("checkbox", { checked: true })).toHaveCount(1);
   await expect(who(page, "Claude Основная")).toBeChecked();
   await goOn(page).click();
@@ -102,7 +103,7 @@ test("another subscription of Codex does not remember it either, and whoever has
   await who(page, "Codex Вторая").check();
   await expect(ask).toContainText("Codex Основная помнит весь разговор. Codex Вторая прочтёт, что было сказано.");
   await who(page, "Codex Основная").uncheck();
-  await expect(ask).toContainText("В терминале всё останется как есть, здесь продолжится копия. Codex прочтёт, что было сказано.");
+  await expect(ask).toContainText("В терминале всё останется как есть, здесь пойдёт копия. Codex прочтёт, что было сказано.");
   await goOn(page).click();
   await expect(page).toHaveURL(/\/chat\//);
   await expect(lanes(page, "Codex Основная")).toContainText("Готово, проверил запуском.");
@@ -206,7 +207,7 @@ test("a conversation that is here already can be given to somebody else, as a ch
   await expect(page.getByRole("menuitem")).toHaveText(["Перейти в чат", "Выбрать, кто продолжит"]);
   await page.getByRole("menuitem", { name: "Выбрать, кто продолжит" }).click();
   // Even the same one gets a copy: the first chat goes on with the conversation itself.
-  await expect(question(page, "Собрать меню для кофейни")).toContainText("здесь продолжится копия");
+  await expect(question(page, "Собрать меню для кофейни")).toContainText("здесь пойдёт копия");
   await goOn(page).click();
   await expect.poll(() => opened(core).length).toBe(2);
   expect(opened(core)[1].members).toEqual([{ accountId: "codex/own", mode: "auto" }]);
