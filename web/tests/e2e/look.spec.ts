@@ -166,3 +166,49 @@ test("the app takes another icon, and what each is about is told while the mouse
   await expect.poll(() => core.state.settings.icon ?? null).toBeNull();
   await expect(link).toHaveAttribute("href", "/icons/apple-touch-icon.png");
 });
+
+test("a theme of the library lights the page, draws beside the field where there is room, and fetches only what it shows", async ({ page, core, viewport }) => {
+  const fetched: string[] = [];
+  page.on("request", (request) => void (/\/assets\/(day|night)-/.test(request.url()) && fetched.push(request.url())));
+  core.state.settings = { theme: "dark", palette: "lake" };
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(lanes(page, "Claude").first()).toBeVisible();
+  const shore = page.locator(".theme-shore");
+  const light = () => page.evaluate(() => getComputedStyle(document.body).backgroundImage);
+  expect(await light()).toContain("radial-gradient");
+  if (!isWide(viewport?.width)) {
+    await expect(shore).toBeHidden();
+    return expect(fetched).toEqual([]);
+  }
+  await expect(shore).toBeVisible();
+  await expect.poll(() => fetched.length).toBe(1);
+  expect(fetched[0]).toContain("/night-");
+  // The field stands in front of it, and nothing that can be read or pressed lies on it.
+  const words = await page.evaluate(() => {
+    const strip = document.querySelector(".theme-shore")!.getBoundingClientRect();
+    const field = document.querySelector("form:has(textarea)")!.getBoundingClientRect();
+    return [...document.querySelectorAll("main p, main button, main a, main textarea, main label")].filter((one) => {
+      const box = one.getBoundingClientRect();
+      const isOnIt = box.bottom > strip.top + 1 && box.top < strip.bottom - 1 && box.width > 0;
+      return isOnIt && (box.left < field.left - 1 || box.right > field.right + 1);
+    }).length;
+  });
+  expect(words).toBe(0);
+
+  // One of the four that are only colours has neither.
+  core.state.settings = { theme: "dark" };
+  core.push({ type: "settings", settings: core.state.settings, language: "ru" });
+  await expect.poll(light).toBe("none");
+  await expect.poll(() => shore.evaluate((one) => getComputedStyle(one).backgroundImage)).toBe("none");
+});
+
+test("all themes are one choice in the settings, those with a light in a part of their own", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings`);
+  const group = page.getByRole("radiogroup", { name: word("Палитра", "Palette"), exact: true });
+  await expect(group.getByRole("radio")).toHaveCount(11);
+  await expect(group).toContainText(word("Опыты", "Experiments"));
+  await group.getByRole("radio", { name: word("Шахта", "Mine") }).check({ force: true });
+  await expect.poll(() => core.state.settings.palette).toBe("mine");
+  await expect(html(page)).toHaveAttribute("data-palette", "mine");
+  await expect(group.getByRole("radio", { checked: true })).toHaveCount(1);
+});

@@ -88,7 +88,7 @@ export function ScreenHeader({
     <header
       data-head
       className={cn(
-        "shrink-0 border-b bg-background pt-safe-top",
+        "shrink-0 border-b pt-safe-top",
         column.gutter,
         back && (isDeep ? "ps-1 md:ps-2" : "max-md:ps-1"),
       )}

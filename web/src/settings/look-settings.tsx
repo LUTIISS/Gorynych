@@ -8,8 +8,8 @@ import { Labelled } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { isLate } from "@/state/language";
 import {
+  experiments,
   type Palette,
-  palettes,
   readPalette,
   readTextSize,
   readTheme,
@@ -17,6 +17,7 @@ import {
   textSizes,
   type Theme,
   themes,
+  usualPalettes,
 } from "@/state/look";
 import { oneOf, setSettings, useSetting } from "@/state/settings";
 import { useStore } from "@/state/store";
@@ -95,46 +96,53 @@ function Languages() {
   );
 }
 
+/** One choice in two parts: those that are only colours, and a library that may grow. */
 function Palettes() {
   const words = text.setup;
   const chosen = useSetting("palette", readPalette);
   const name = useId();
+  const tiles = (some: readonly Palette[]) => (
+    <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {some.map((palette) => (
+        <label
+          key={palette}
+          className={cn(
+            "relative flex cursor-pointer flex-col gap-2 rounded-xl border p-1.5 pb-2 transition-colors duration-150 hover:border-input",
+            "has-checked:border-primary has-checked:ring-1 has-checked:ring-primary",
+            "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
+          )}
+        >
+          <input
+            type="radio"
+            name={name}
+            value={palette}
+            checked={palette === chosen}
+            onChange={() => void setSettings({ palette: palette === "graphite" ? null : palette })}
+            className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+          />
+          <PalettePicture palette={palette} />
+          <span className={cn("px-1.5 text-small", palette === chosen ? "font-medium" : "text-soft-foreground")}>
+            {words.palettes[palette]}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
   return (
-    <Labelled label={words.palette}>
-      <div role="radiogroup" aria-label={words.palette} className="grid w-full grid-cols-2 gap-3 lg:grid-cols-4">
-        {palettes.map((palette) => (
-          <label
-            key={palette}
-            className={cn(
-              "relative flex cursor-pointer flex-col gap-2 rounded-xl border p-1.5 pb-2 transition-colors duration-150 hover:border-input",
-              "has-checked:border-primary has-checked:ring-1 has-checked:ring-primary",
-              "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
-            )}
-          >
-            <input
-              type="radio"
-              name={name}
-              value={palette}
-              checked={palette === chosen}
-              onChange={() => void setSettings({ palette: palette === "graphite" ? null : palette })}
-              className="absolute inset-0 cursor-pointer appearance-none opacity-0"
-            />
-            <PalettePicture palette={palette} />
-            <span className={cn("px-1.5 text-small", palette === chosen ? "font-medium" : "text-soft-foreground")}>
-              {words.palettes[palette]}
-            </span>
-          </label>
-        ))}
-      </div>
-    </Labelled>
+    <div role="radiogroup" aria-label={words.palette} className="flex w-full flex-col gap-5">
+      <Labelled label={words.palette}>{tiles(usualPalettes)}</Labelled>
+      <Labelled label={words.experiments} hint={words.experimentsHint}>
+        {tiles(experiments)}
+      </Labelled>
+    </div>
   );
 }
 
-/** The interface in small, in colours of its own: the tokens of the palette count from `data-palette` down. */
+/** The interface in small, in colours and light of its own: the tokens of the palette count from `data-palette` down. */
 function PalettePicture({ palette }: { palette: Palette }) {
   const line = "h-1 rounded-full";
   return (
-    <span aria-hidden="true" data-palette={palette} className="flex h-24 overflow-hidden rounded-lg border bg-background">
+    <span aria-hidden="true" data-palette={palette} className="theme-ground flex h-24 overflow-hidden rounded-lg border">
       <span className="flex w-2/5 flex-col gap-2 border-e bg-sidebar p-2">
         <span className="h-2.5 rounded-sm bg-selected" />
         <Row mark="bg-warning-mark" wide />
@@ -144,16 +152,15 @@ function PalettePicture({ palette }: { palette: Palette }) {
         </span>
         <Row />
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-1.5 p-2">
+      <span className="theme-peek flex min-w-0 flex-1 flex-col gap-1.5 p-2">
         <span className="flex h-3 items-center rounded-sm bg-raised px-1.5">
           <span className={cn(line, "w-3/4 bg-soft-foreground")} />
         </span>
-        <span className="flex flex-1 flex-col gap-1.5 rounded-sm border bg-card p-1.5">
+        <span className="flex flex-col gap-1.5 rounded-sm border bg-card p-1.5">
           <span className={cn(line, "w-1/3 bg-foreground")} />
-          <span className={cn(line, "w-full bg-muted-foreground/60")} />
           <span className={cn(line, "w-2/3 bg-muted-foreground/60")} />
         </span>
-        <span className="flex h-4 items-center justify-end rounded-md border bg-card p-0.5">
+        <span className="ms-auto mt-auto flex h-4 w-1/2 items-center justify-end rounded-md border bg-card p-0.5">
           <span className="size-3 rounded-full bg-primary" />
         </span>
       </span>

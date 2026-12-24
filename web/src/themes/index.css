@@ -1,0 +1,10 @@
+/* The library of themes. One more is a folder with its colours, its light and its drawing, a line here and one in src/state/look.ts. */
+@import "./usual.css";
+@import "./aurora/aurora.css";
+@import "./stove/stove.css";
+@import "./forest/forest.css";
+@import "./lake/lake.css";
+@import "./village/village.css";
+@import "./mine/mine.css";
+@import "./birch/birch.css";
+@import "./light.css";

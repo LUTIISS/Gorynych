@@ -1,0 +1,35 @@
+/* A village in the snow, and somebody is at home. */
+[data-palette="village"] {
+  --background: light-dark(#f8fafd, #111a2c);
+  --sidebar: light-dark(#ebf0f7, #0b1220);
+  --card: light-dark(#ffffff, #182238);
+  --raised: light-dark(#e0e7f1, #232f49);
+  --sunken: light-dark(#f1f5fa, #0e1525);
+  --selected: light-dark(#ffffff, #232f49);
+
+  --border: light-dark(#d8e0ec, #283552);
+  --input: light-dark(#abb8cc, #46577a);
+  --track: light-dark(#d4dce9, #2b3857);
+  --bar: light-dark(#7585a0, #8a9bbd);
+
+  --foreground: light-dark(#141c2b, #f1f5fc);
+  --soft-foreground: light-dark(#354258, #cad4e6);
+  --muted-foreground: light-dark(#54627c, #a4b2cc);
+
+  --primary: light-dark(#1f3152, #eaf0fc);
+  --primary-hover: light-dark(#324a75, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #111a2c);
+  --primary-text: light-dark(#141c2b, #f1f5fc);
+  --primary-tint: light-dark(#d9e3f2, #27344f);
+  --ring: light-dark(#5a7099, #9aaed3);
+
+  --lit: light-dark(#e6edf7, #263350);
+  --lit-side: light-dark(#e5ebf5, #1a2439);
+  --sky: radial-gradient(80% 46% at 61% 100%, var(--lit), color-mix(in srgb, var(--lit) 45%, transparent) 50%, transparent);
+  --wall: linear-gradient(to top, var(--lit-side), transparent 40%);
+  --sheen: linear-gradient(light-dark(#ffffff, #dfe9ff2e), light-dark(#ffffff, #dfe9ff2e)) top / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 752;
+}

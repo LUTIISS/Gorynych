@@ -377,7 +377,7 @@ function Rows({ view, held, cards, children }: RowsProps) {
     <div ref={view} className="quiet-scrollbar min-h-0 flex-1 overflow-auto overscroll-contain">
       {/* As wide as the narrowest columns together, so that the names above them reach as far as they do */}
       <div className="w-full min-w-min px-4 pb-8 md:px-6">
-        <div className={cn(grid, "sticky top-0 z-10 bg-background py-2")}>
+        <div className={cn(grid, "theme-cover sticky top-0 z-10 py-2")}>
           {columns.map((column) => (
             <div key={column} className={cn("rounded-xl", tint(column, held))}>
               <ColumnName column={column} size={sizeOf(cards, column)} />

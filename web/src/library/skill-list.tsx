@@ -97,7 +97,7 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
 
   return (
     <div onKeyDown={onKeyDown} className="flex flex-col">
-      <div ref={search} className="sticky top-0 z-1 bg-background pt-3 pb-2">
+      <div ref={search} className="theme-cover sticky top-0 z-1 pt-3 pb-2">
         <FilterBar groups={groups} field={{ find: word.find, words, onWords: setWords }} />
       </div>
       <p role="status" className="sr-only">

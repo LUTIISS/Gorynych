@@ -1,0 +1,35 @@
+/* Firs around the field, and the sky behind them gets light. */
+[data-palette="forest"] {
+  --background: light-dark(#f8fbf8, #0e191a);
+  --sidebar: light-dark(#eaf1ed, #0a1313);
+  --card: light-dark(#ffffff, #142122);
+  --raised: light-dark(#dfe9e3, #1f3031);
+  --sunken: light-dark(#eff5f1, #0b1516);
+  --selected: light-dark(#ffffff, #1f3031);
+
+  --border: light-dark(#d5e1da, #253839);
+  --input: light-dark(#a9bdb2, #45605f);
+  --track: light-dark(#d0ddd5, #293d3e);
+  --bar: light-dark(#6b8a7c, #8ca8a4);
+
+  --foreground: light-dark(#10211b, #eef6f3);
+  --soft-foreground: light-dark(#2b4138, #ccdbd6);
+  --muted-foreground: light-dark(#455e53, #a5bdb8);
+
+  --primary: light-dark(#17392c, #dff3ea);
+  --primary-hover: light-dark(#28584a, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #0e191a);
+  --primary-text: light-dark(#10211b, #eef6f3);
+  --primary-tint: light-dark(#d3e6dc, #213637);
+  --ring: light-dark(#4d7a68, #8fbcae);
+
+  --lit: light-dark(#fcddc8, #45372e);
+  --lit-side: light-dark(#f1e2d4, #27241e);
+  --sky: radial-gradient(75% 52% at 50% 100%, var(--lit), color-mix(in srgb, var(--lit) 55%, transparent) 50%, transparent);
+  --wall: radial-gradient(160% 46% at 100% 100%, var(--lit-side), transparent);
+  --sheen: linear-gradient(light-dark(#ffffff, #cfe9e02e), light-dark(#ffffff, #cfe9e02e)) top / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 778;
+}

@@ -2,18 +2,14 @@
 @import "@fontsource-variable/geist/index.css";
 @import "@fontsource-variable/geist/wght-italic.css";
 @import "@fontsource-variable/geist-mono/index.css";
+@import "./themes/index.css";
 
-/* ------------------------------------------------------------------ palettes */
+/* ------------------------------------------------------------------ themes */
 
 /*
- * One line for a token, `light-dark()` has both themes in it, and `color-scheme` decides. The service writes
- * `data-theme` and `data-palette` into <html>, src/state/look.ts keeps them in step with the settings.
- *
- * The interface has no colour of its own: a colour means a program, a warning, a mistake, a success, or a column on the
- * board of a team. A palette changes the grounds, the letters and the main button, and leaves the meaning alone. It has to
- * name every token of the first block, because the pictures of palettes in the settings lie inside a page that has another
- * one.
- * src/palettes.test.ts reads this file and checks that everything can be read in all of them.
+ * What a ground, a letter and a line is made of comes from src/themes: every one of them has both a day and a night, and
+ * `color-scheme` decides. The service writes `data-theme` and `data-palette` into <html>, src/state/look.ts keeps them in step with
+ * the settings.
  */
 :root {
   color-scheme: light dark;
@@ -25,113 +21,6 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-}
-
-:root,
-[data-palette="graphite"] {
-  /* Grounds. The first is also the ground of the window on the Mac: apps/mac/src/sheet.rs */
-  --background: light-dark(#fbfbfc, #17171a);
-  --sidebar: light-dark(#f1f1f3, #101013);
-  --card: light-dark(#ffffff, #1d1d21);
-  --raised: light-dark(#ececef, #27272c);
-  --sunken: light-dark(#f4f4f6, #121215);
-  /* The chosen one among others: lifted towards the light in both themes */
-  --selected: light-dark(#ffffff, #27272c);
-
-  --border: light-dark(#e2e2e6, #2b2b31);
-  --input: light-dark(#c2c2c9, #4a4a53);
-  --track: light-dark(#e0e0e5, #2f2f36);
-  --bar: light-dark(#85858f, #8e8e99);
-
-  --foreground: light-dark(#17171a, #f3f3f5);
-  --soft-foreground: light-dark(#3d3d45, #cacad1);
-  --muted-foreground: light-dark(#666670, #9c9ca6);
-
-  --primary: light-dark(#1c1c20, #f1f1f4);
-  --primary-hover: light-dark(#34343b, #ffffff);
-  --primary-foreground: light-dark(#ffffff, #17171a);
-  /* The main colour as letters, and as a quiet ground */
-  --primary-text: light-dark(#17171a, #f3f3f5);
-  --primary-tint: light-dark(#e6e6eb, #303037);
-  --ring: light-dark(#5f5f6b, #a6a6b2);
-}
-
-/* The first one there was */
-[data-palette="plum"] {
-  --background: light-dark(#f5f4f1, #1c1a19);
-  --sidebar: light-dark(#ebe9e5, #13110f);
-  --card: light-dark(#fdfcfb, #211f1d);
-  --raised: light-dark(#e9e6e1, #2a2725);
-  --sunken: light-dark(#efedea, #161412);
-  --selected: light-dark(#fdfcfb, #2a2725);
-
-  --border: light-dark(#dfdbd5, #2f2b29);
-  --input: light-dark(#b9b2a9, #4d4742);
-  --track: light-dark(#dcd8d2, #2e2b28);
-  --bar: light-dark(#8f5cbd, #9c6ac6);
-
-  --foreground: light-dark(#1f1c1a, #f4f2ef);
-  --soft-foreground: light-dark(#4a4540, #cbc7c1);
-  --muted-foreground: light-dark(#69625b, #a09a93);
-
-  --primary: light-dark(#7b48a8, #8b5db3);
-  --primary-hover: light-dark(#6c3d96, #8f62b7);
-  --primary-foreground: light-dark(#ffffff, #ffffff);
-  --primary-text: light-dark(#6f3f9b, #c9a6e6);
-  --primary-tint: light-dark(#eadff3, #33293c);
-  --ring: light-dark(#8f5cbd, #b98fdc);
-}
-
-/* Warm paper and ink */
-[data-palette="sand"] {
-  --background: light-dark(#f7f3ea, #1b1813);
-  --sidebar: light-dark(#efe9dc, #13110d);
-  --card: light-dark(#fdfaf3, #221e18);
-  --raised: light-dark(#eae2d3, #2d2820);
-  --sunken: light-dark(#f2ecdf, #15130f);
-  --selected: light-dark(#fdfaf3, #2d2820);
-
-  --border: light-dark(#e2d9c7, #322c23);
-  --input: light-dark(#c0b49c, #554c3d);
-  --track: light-dark(#ded4c1, #352f25);
-  --bar: light-dark(#8b7f67, #a09378);
-
-  --foreground: light-dark(#211c14, #f5efe2);
-  --soft-foreground: light-dark(#4b4335, #d0c8b7);
-  --muted-foreground: light-dark(#695f4d, #a59b88);
-
-  --primary: light-dark(#1d1912, #f3ecdc);
-  --primary-hover: light-dark(#373023, #ffffff);
-  --primary-foreground: light-dark(#fdfaf3, #1b1813);
-  --primary-text: light-dark(#211c14, #f5efe2);
-  --primary-tint: light-dark(#e6dcc8, #352f25);
-  --ring: light-dark(#6f6450, #b0a48d);
-}
-
-/* Deep blue at night, cool paper by day */
-[data-palette="night"] {
-  --background: light-dark(#f6f8fc, #0d1322);
-  --sidebar: light-dark(#e9edf5, #080d18);
-  --card: light-dark(#ffffff, #121a2c);
-  --raised: light-dark(#e2e8f2, #1c2740);
-  --sunken: light-dark(#eef2f8, #0a0f1c);
-  --selected: light-dark(#ffffff, #1c2740);
-
-  --border: light-dark(#d8dfeb, #222e49);
-  --input: light-dark(#aab6c9, #405274);
-  --track: light-dark(#d5ddea, #23304c);
-  --bar: light-dark(#6f80a0, #7f92b8);
-
-  --foreground: light-dark(#131a29, #eef2fb);
-  --soft-foreground: light-dark(#36415a, #c1cbe0);
-  --muted-foreground: light-dark(#57637d, #93a0bc);
-
-  --primary: light-dark(#1b2a4a, #e8eefb);
-  --primary-hover: light-dark(#2b3f6b, #ffffff);
-  --primary-foreground: light-dark(#ffffff, #0d1322);
-  --primary-text: light-dark(#1b2a4a, #eef2fb);
-  --primary-tint: light-dark(#dbe4f3, #22304f);
-  --ring: light-dark(#5a7099, #8fa6d1);
 }
 
 /* ------------------------------------------------------------------ meaning */
@@ -669,7 +558,7 @@
   }
 
   body {
-    background: var(--background);
+    background: var(--sky), var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
     font-size: var(--type-body);

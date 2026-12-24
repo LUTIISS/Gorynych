@@ -1,0 +1,34 @@
+/* A lake, and the moon that lies in it. */
+[data-palette="lake"] {
+  --background: light-dark(#f6fafd, #0d1826);
+  --sidebar: light-dark(#e9f1f7, #081120);
+  --card: light-dark(#ffffff, #14202f);
+  --raised: light-dark(#dde8f1, #1e2d40);
+  --sunken: light-dark(#eff5fa, #0a1421);
+  --selected: light-dark(#ffffff, #1e2d40);
+
+  --border: light-dark(#d3e0ea, #22334a);
+  --input: light-dark(#a6b9c9, #3f5672);
+  --track: light-dark(#cfdce7, #26384f);
+  --bar: light-dark(#6d869b, #8198b5);
+
+  --foreground: light-dark(#0f1d29, #eef4fa);
+  --soft-foreground: light-dark(#2c4153, #c5d2e1);
+  --muted-foreground: light-dark(#4a6174, #9db0c6);
+
+  --primary: light-dark(#16364f, #e3eefb);
+  --primary-hover: light-dark(#25506f, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #0d1826);
+  --primary-text: light-dark(#0f1d29, #eef4fa);
+  --primary-tint: light-dark(#d2e2ef, #22344b);
+  --ring: light-dark(#4e7594, #8fabcb);
+
+  --lit: light-dark(#e0edf8, #24374f);
+  --lit-side: light-dark(#dfeaf4, #142238);
+  --sky: radial-gradient(48% 74% at 90% 0%, var(--lit), color-mix(in srgb, var(--lit) 42%, transparent) 42%, transparent);
+  --wall: linear-gradient(to bottom, var(--lit-side), transparent 40%);
+  --sheen: linear-gradient(light-dark(#ffffff, #d6e8ff2e), light-dark(#ffffff, #d6e8ff2e)) top / 100% 1px no-repeat;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 1652;
+}

@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { palettes } from "@/state/look";
+import { experiments, palettes } from "@/state/look";
 
-const css = readFileSync(new URL("./index.css", import.meta.url), "utf8");
+const here = (path: string) => new URL(path, import.meta.url);
+const read = (path: string) => readFileSync(here(path), "utf8");
+const css = [read("../index.css"), read("./usual.css"), ...experiments.map((name) => read(`./${name}/${name}.css`))].join("\n");
 
 type Pair = [light: string, dark: string];
 
@@ -37,7 +39,7 @@ const stands = ["gray", "blue", "green", "yellow", "orange", "red", "pink", "pur
 const marks = ["ring", "claude", "codex", "antigravity", "danger-mark", "warning-mark", ...stands];
 
 /** What stands on what, and how far apart they have to be. */
-const pairs: [on: string, what: string, least: number][] = [
+const pairsOn = (grounds: string[]): [on: string, what: string, least: number][] => [
   ...grounds.flatMap((ground) => letters.map((name): [string, string, number] => [ground, name, 4.5])),
   ...grounds.flatMap((ground) => marks.map((name): [string, string, number] => [ground, name, 3])),
   ...["background", "card", "sunken"].flatMap((ground) => code.map((name): [string, string, number] => [ground, name, 4.5])),
@@ -56,10 +58,13 @@ const pairs: [on: string, what: string, least: number][] = [
 describe("a palette", () => {
   for (const palette of palettes) {
     const own = tokensAfter(`[data-palette="${palette}"] {`);
+    // Where light falls on the ground and on the sidebar it is brighter, and there too everything has to be read. What can be read on
+    // the brightest place can be read on the way there.
+    const lights = (experiments as readonly string[]).includes(palette) ? ["lit", "lit-side"] : [];
 
     it(`${palette} can be read in both themes`, () => {
       const colorOf = (name: string) => own.get(name) ?? meaning.get(name)!;
-      const weak = pairs.flatMap(([on, what, least]) =>
+      const weak = pairsOn([...grounds, ...lights]).flatMap(([on, what, least]) =>
         (["light", "dark"] as const).flatMap((theme, place) => {
           const found = contrast(colorOf(on)[place]!, colorOf(what)[place]!);
           return found < least ? [`${theme}: ${what} on ${on} is ${found.toFixed(2)}, less than ${least}`] : [];
@@ -69,7 +74,7 @@ describe("a palette", () => {
     });
 
     it(`${palette} names every token, so a picture of it can lie inside a page with another one`, () => {
-      expect([...own.keys()].sort()).toEqual([...usual.keys()].sort());
+      expect([...own.keys()].sort()).toEqual([...usual.keys(), ...lights].sort());
     });
   }
 
@@ -77,6 +82,26 @@ describe("a palette", () => {
     for (const palette of palettes) {
       const own = tokensAfter(`[data-palette="${palette}"] {`);
       expect(["claude", "codex", "antigravity", "danger", "warning"].filter((name) => own.has(name))).toEqual([]);
+    }
+  });
+});
+
+describe("the library of themes", () => {
+  it("has a folder for each, and nobody has to do more than that and a line in two lists", () => {
+    const folders = readdirSync(here("."), { withFileTypes: true }).flatMap((one) => (one.isDirectory() ? [one.name] : []));
+    expect(folders.toSorted()).toEqual([...experiments].toSorted());
+    for (const name of experiments) expect(read("./index.css")).toContain(`@import "./${name}/${name}.css";`);
+  });
+
+  it.each(experiments)("%s has its drawing for day and for night, small, still and without anything foreign in it", (name) => {
+    const drawings = readdirSync(here(`./${name}`)).filter((file) => file.endsWith(".svg"));
+    const named = [...read(`./${name}/${name}.css`).matchAll(/url\("\.\/([a-z]+\.svg)"\)/g)].map(([, file]) => file!);
+    expect(drawings.toSorted()).toEqual(named.toSorted());
+    expect(drawings.length === 0 || drawings.length === 2).toBe(true);
+    for (const file of drawings) {
+      const svg = read(`./${name}/${file}`);
+      expect(svg.length).toBeLessThan(10_000);
+      expect(svg).not.toMatch(/<(script|style|animate|image|foreignObject|filter)|https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
     }
   });
 });

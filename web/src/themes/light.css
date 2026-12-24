@@ -1,0 +1,91 @@
+/*
+ * Where the light and the drawing of a theme are seen. Nothing of it moves and nothing is blurred, so the browser paints it once.
+ *
+ * --sky     light on the ground of the page, in the measures of the window. --lit is the brightest it gets
+ * --wall    light on the sidebar, up to --lit-side
+ * --sheen   light on a card, and on the edge of it that is turned to the light
+ * --shore   a drawing beside the field for the message, 2400 by 112 pixels, whose middle is the middle of the field. Nothing is ever
+ *           written there. --peek says what of it the settings show, counted from its left side
+ * --trunk   a drawing on both edges of the sidebar, repeated every 520 pixels, on the 10 pixels that no row reaches
+ * --fade    0 where light comes from below: a phone cannot repeat it on the strip over the field, and goes without that strip
+ *
+ * A drawing is a file of its own for day and for night, and the browser fetches only the one it shows.
+ */
+@layer base {
+  :root,
+  [data-palette] {
+    --sky: none;
+    --wall: none;
+    --sheen: none;
+    --shore-day: none;
+    --shore-night: none;
+    --trunk-day: none;
+    --trunk-night: none;
+    --fade: 1;
+  }
+}
+
+@layer components {
+  .bg-sidebar {
+    background: var(--trunk-day) 0 0 / 100% 520px repeat-y, var(--wall), var(--sidebar);
+  }
+
+  .bg-card:is(.border, .border-b) {
+    background: var(--sheen), var(--card);
+  }
+
+  /* The ground with its light, for a page in small */
+  .theme-ground {
+    background: var(--sky), var(--background);
+  }
+
+  /* The ground once more, over what scrolls beneath it. The light falls on the same place there: "fixed" is what a phone cannot do */
+  .theme-cover,
+  .theme-fade::before {
+    background: var(--background);
+
+    @media (pointer: fine) {
+      background: var(--sky) fixed, var(--background);
+    }
+  }
+
+  /* What scrolls under the dock goes out over it first */
+  .theme-fade::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 100%;
+    height: 1.5rem;
+    pointer-events: none;
+    mask-image: linear-gradient(to top, black, transparent);
+
+    @media (pointer: coarse) {
+      opacity: var(--fade);
+    }
+  }
+
+  .theme-shore {
+    background: var(--shore-day) bottom / 2400px 112px no-repeat;
+  }
+
+  .theme-peek {
+    background: var(--shore-day) calc(var(--peek, 0) * -0.42px + 1.25rem) 100% / calc(2400px * 0.42) calc(112px * 0.42) no-repeat;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .bg-sidebar {
+      background-image: var(--trunk-night), var(--wall);
+    }
+
+    :root:not([data-theme="light"]) :is(.theme-shore, .theme-peek) {
+      background-image: var(--shore-night);
+    }
+  }
+
+  :root[data-theme="dark"] .bg-sidebar {
+    background-image: var(--trunk-night), var(--wall);
+  }
+
+  :root[data-theme="dark"] :is(.theme-shore, .theme-peek) {
+    background-image: var(--shore-night);
+  }
+}

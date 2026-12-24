@@ -141,7 +141,7 @@ test("a choice of one is no choice, and the name of a project is never cut, howe
 
 test("in both themes the choices are readable for everyone", async ({ page, core }) => {
   fill(core);
-  // Every ground with every letter in all eight looks is counted in src/palettes.test.ts.
+  // Every ground with every letter in every theme is counted in src/themes/themes.test.ts.
   for (const settings of [{ theme: "light" }, { theme: "dark" }]) {
     core.state.settings = settings;
     await page.goto(`${core.url}/skills?kind=apart&program=claude`);

@@ -1,0 +1,33 @@
+/* Light from above, a hair of it on the edges, and a little grain: noise in a tile of 160 pixels, drawn once by the browser itself. */
+[data-palette="aurora"] {
+  --background: light-dark(#fcfcfe, #0b0c10);
+  --sidebar: light-dark(#f3f4f8, #08090c);
+  --card: light-dark(#ffffff, #121319);
+  --raised: light-dark(#eceef4, #1d1f28);
+  --sunken: light-dark(#f6f7fa, #0a0b0e);
+  --selected: light-dark(#ffffff, #1d1f28);
+
+  --border: light-dark(#e1e4ec, #23252f);
+  --input: light-dark(#bcc2d1, #434757);
+  --track: light-dark(#dfe2ea, #282a35);
+  --bar: light-dark(#7f869b, #8a90a6);
+
+  --foreground: light-dark(#12141c, #f4f5fa);
+  --soft-foreground: light-dark(#363c4d, #ced2de);
+  --muted-foreground: light-dark(#555c6f, #a6acbf);
+
+  --primary: light-dark(#1d2133, #eceefb);
+  --primary-hover: light-dark(#333a56, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #0b0c10);
+  --primary-text: light-dark(#12141c, #f4f5fa);
+  --primary-tint: light-dark(#dfe3f0, #282c3c);
+  --ring: light-dark(#5b6488, #a3abd0);
+
+  --lit: light-dark(#dbe1fe, #363b54);
+  --lit-side: light-dark(#e9e3fb, #231f31);
+  --sky: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(60% 88% at 62% 0%, var(--lit), color-mix(in srgb, var(--lit) 44%, transparent) 36%, transparent);
+  --wall: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(130% 60% at 0% 0%, var(--lit-side), transparent);
+  --sheen:
+    linear-gradient(light-dark(#ffffff, #e8ecff33), light-dark(#ffffff, #e8ecff33)) top / 100% 1px no-repeat,
+    linear-gradient(to bottom, color-mix(in srgb, var(--lit) 26%, transparent), transparent 5rem);
+}

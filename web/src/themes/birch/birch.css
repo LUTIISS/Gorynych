@@ -1,0 +1,33 @@
+/* The lightest one. Its sidebar is the trunk of a birch. */
+[data-palette="birch"] {
+  --background: light-dark(#fefefc, #181817);
+  --sidebar: light-dark(#f5f4f0, #121211);
+  --card: light-dark(#ffffff, #201f1d);
+  --raised: light-dark(#ecebe5, #2d2c29);
+  --sunken: light-dark(#f9f8f5, #141413);
+  --selected: light-dark(#ffffff, #2d2c29);
+
+  --border: light-dark(#dedcd4, #353430);
+  --input: light-dark(#b6b3a8, #5b5a53);
+  --track: light-dark(#dddbd3, #393834);
+  --bar: light-dark(#7d7a70, #a09f95);
+
+  --foreground: light-dark(#141311, #f6f5ef);
+  --soft-foreground: light-dark(#383631, #d3d2c9);
+  --muted-foreground: light-dark(#5b584f, #adaca2);
+
+  --primary: light-dark(#1b1a18, #f1f0ea);
+  --primary-hover: light-dark(#373531, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #181817);
+  --primary-text: light-dark(#141311, #f6f5ef);
+  --primary-tint: light-dark(#e7e5dd, #33322e);
+  --ring: light-dark(#66635a, #aaa89e);
+
+  --lit: light-dark(#fefefc, #181817);
+  --lit-side: light-dark(#f5f4f0, #121211);
+  --sky: none;
+  --wall: none;
+  --sheen: none;
+  --trunk-day: url("./day.svg");
+  --trunk-night: url("./night.svg");
+}

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="112" viewBox="0 0 2400 112">
+<defs><path id="fir" d="M0 -1L.12 -.7L.06 -.72L.24 -.46L.14 -.48L.36 -.2L.2 -.22L.5 0H.06V.06H-.06V0H-.5L-.2 -.22L-.36 -.2L-.14 -.48L-.24 -.46L-.06 -.72L-.12 -.7Z"/>
+<g fill="#1d2f2d"><pattern id="far" width="600" height="112" patternUnits="userSpaceOnUse"><use href="#fir" transform="translate(14.1 112) scale(38.4 73.3)"/>
+<use href="#fir" transform="translate(614.1 112) scale(38.4 73.3)"/>
+<use href="#fir" transform="translate(39.2 112) scale(43.2 69.4)"/>
+<use href="#fir" transform="translate(639.2 112) scale(43.2 69.4)"/>
+<use href="#fir" transform="translate(65.4 112) scale(44.2 83.9)"/>
+<use href="#fir" transform="translate(98.7 112) scale(46.6 64.1)"/>
+<use href="#fir" transform="translate(130.8 112) scale(43.1 57.1)"/>
+<use href="#fir" transform="translate(153.4 112) scale(38.9 77)"/>
+<use href="#fir" transform="translate(186.6 112) scale(39.1 70.9)"/>
+<use href="#fir" transform="translate(207.9 112) scale(48.9 86)"/>
+<use href="#fir" transform="translate(237.4 112) scale(48.7 69.4)"/>
+<use href="#fir" transform="translate(267 112) scale(43.7 68.6)"/>
+<use href="#fir" transform="translate(302.5 112) scale(39.1 64)"/>
+<use href="#fir" transform="translate(335.5 112) scale(39.8 69.5)"/>
+<use href="#fir" transform="translate(357.8 112) scale(38.9 65.6)"/>
+<use href="#fir" transform="translate(389.6 112) scale(41.3 66.3)"/>
+<use href="#fir" transform="translate(408.3 112) scale(39.9 85.5)"/>
+<use href="#fir" transform="translate(448.3 112) scale(39.9 70.3)"/>
+<use href="#fir" transform="translate(472.9 112) scale(46.3 68)"/>
+<use href="#fir" transform="translate(502.2 112) scale(39.7 59.1)"/>
+<use href="#fir" transform="translate(527.9 112) scale(37.5 57.6)"/>
+<use href="#fir" transform="translate(555.9 112) scale(44.9 77.3)"/>
+<use href="#fir" transform="translate(-44.1 112) scale(44.9 77.3)"/>
+<use href="#fir" transform="translate(592.2 112) scale(42.4 65.4)"/>
+<use href="#fir" transform="translate(-7.8 112) scale(42.4 65.4)"/>
+</pattern></g><g fill="#091211"><pattern id="near" width="480" height="112" patternUnits="userSpaceOnUse"><use href="#fir" transform="translate(14.6 115) scale(29.8 49.4)"/>
+<use href="#fir" transform="translate(494.6 115) scale(29.8 49.4)"/>
+<use href="#fir" transform="translate(30.6 115) scale(28.9 52.5)"/>
+<use href="#fir" transform="translate(54.8 115) scale(23.1 39.6)"/>
+<use href="#fir" transform="translate(80.7 115) scale(23.3 39.8)"/>
+<use href="#fir" transform="translate(102.1 115) scale(24.8 41)"/>
+<use href="#fir" transform="translate(123.4 115) scale(23.5 51.9)"/>
+<use href="#fir" transform="translate(138.4 115) scale(29.8 39.9)"/>
+<use href="#fir" transform="translate(162.4 115) scale(24.4 34.2)"/>
+<use href="#fir" transform="translate(189.2 115) scale(25.5 43.2)"/>
+<use href="#fir" transform="translate(212.2 115) scale(28.7 34.6)"/>
+<use href="#fir" transform="translate(225.3 115) scale(29.5 37.2)"/>
+<use href="#fir" transform="translate(254.7 115) scale(23.6 39.3)"/>
+<use href="#fir" transform="translate(272.2 115) scale(29.2 49.3)"/>
+<use href="#fir" transform="translate(293.4 115) scale(26.9 34.7)"/>
+<use href="#fir" transform="translate(311.7 115) scale(27.2 45.1)"/>
+<use href="#fir" transform="translate(342.8 115) scale(25.9 48.1)"/>
+<use href="#fir" transform="translate(358.5 115) scale(26 52.2)"/>
+<use href="#fir" transform="translate(385 115) scale(23.1 45.5)"/>
+<use href="#fir" transform="translate(405.1 115) scale(28 36.4)"/>
+<use href="#fir" transform="translate(423.4 115) scale(28.7 54)"/>
+<use href="#fir" transform="translate(444.3 115) scale(28.3 45.3)"/>
+<use href="#fir" transform="translate(472.6 115) scale(30 39.5)"/>
+<use href="#fir" transform="translate(-7.4 115) scale(30 39.5)"/>
+</pattern></g></defs><rect x="0" y="0" width="2400" height="112" fill="url(#far)"/>
+<rect x="0" y="0" width="2400" height="112" fill="url(#near)"/>
+</svg>

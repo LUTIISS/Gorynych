@@ -1,0 +1,37 @@
+/* Warmth from below, as if there were embers under the field. */
+[data-palette="stove"] {
+  --background: light-dark(#fcf6ed, #1a120d);
+  --sidebar: light-dark(#f3e9dc, #130c08);
+  --card: light-dark(#fffdf9, #221812);
+  --raised: light-dark(#ede2d3, #30231b);
+  --sunken: light-dark(#f7efe4, #150e0a);
+  --selected: light-dark(#fffdf9, #30231b);
+
+  --border: light-dark(#e4d7c5, #3a2a20);
+  --input: light-dark(#c3ad93, #62493a);
+  --track: light-dark(#e0d2bf, #3f2e23);
+  --bar: light-dark(#94795e, #b0917a);
+
+  --foreground: light-dark(#231911, #f9f0e8);
+  --soft-foreground: light-dark(#47392c, #e2d2c4);
+  --muted-foreground: light-dark(#64523f, #c6af9d);
+
+  --primary: light-dark(#3a2416, #ffe3cc);
+  --primary-hover: light-dark(#5a3a25, #fff3e8);
+  --primary-foreground: light-dark(#ffffff, #1a120d);
+  --primary-text: light-dark(#231911, #f9f0e8);
+  --primary-tint: light-dark(#eddcc8, #3d2a1e);
+  --ring: light-dark(#8a6242, #d8a27c);
+
+  --lit: light-dark(#fdddc3, #5a2f17);
+  --lit-side: light-dark(#f8decb, #4e2b15);
+  --sky: radial-gradient(56% 58% at 61% 100%, var(--lit), color-mix(in srgb, var(--lit) 46%, transparent) 40%, transparent);
+  --wall: radial-gradient(130% 55% at 25% 100%, var(--lit-side), color-mix(in srgb, var(--lit-side) 40%, transparent) 45%, transparent);
+  --sheen:
+    linear-gradient(light-dark(#ffffff, #ffb27a40), light-dark(#ffffff, #ffb27a40)) bottom / 100% 1px no-repeat,
+    linear-gradient(to top, color-mix(in srgb, var(--lit) 30%, transparent), transparent 5rem);
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 778;
+}

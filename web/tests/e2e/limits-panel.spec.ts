@@ -170,7 +170,7 @@ test("five subscriptions stand in one line on an iPad, each large enough for a f
 test("in every look the limits are readable for everyone, folded and open", async ({ page, core }) => {
   core.state.accounts = manyAccounts();
   await page.goto(`${core.url}/chat/safari`);
-  // Every ground with every letter in all eight looks is counted in src/palettes.test.ts.
+  // Every ground with every letter in every theme is counted in src/themes/themes.test.ts.
   for (const [theme, palette] of [["light", "graphite"], ["dark", "graphite"], ["light", "sand"], ["dark", "night"]] as const) {
     for (const limitsFolded of [true, false]) {
       settle(core, { theme, palette, limitsFolded });

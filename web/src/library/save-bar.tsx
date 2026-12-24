@@ -10,7 +10,7 @@ import { desk, keyOf } from "@/library/shelf";
 import { text } from "@/text";
 
 /** Under the text, above the keyboard and the home bar. */
-const bar = "shrink-0 border-t bg-background px-4 pt-2 above-home-bar md:px-6 keyboard:pb-2";
+const bar = "shrink-0 border-t px-4 pt-2 above-home-bar md:px-6 keyboard:pb-2";
 
 interface SaveBarProps {
   opened: OpenedSkill;

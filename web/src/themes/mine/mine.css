@@ -1,0 +1,35 @@
+/* A mine with a lamp in it, and what was found there. */
+[data-palette="mine"] {
+  --background: light-dark(#faf7f2, #191613);
+  --sidebar: light-dark(#efeae1, #110f0d);
+  --card: light-dark(#fffefb, #211d19);
+  --raised: light-dark(#e8e1d5, #2e2923);
+  --sunken: light-dark(#f4f0e9, #151210);
+  --selected: light-dark(#fffefb, #2e2923);
+
+  --border: light-dark(#ddd4c6, #38322b);
+  --input: light-dark(#b8aa95, #5d5348);
+  --track: light-dark(#d8cebe, #3c352d);
+  --bar: light-dark(#857662, #a5937f);
+
+  --foreground: light-dark(#1f1a14, #f7f2ea);
+  --soft-foreground: light-dark(#42382c, #d9cfc2);
+  --muted-foreground: light-dark(#605342, #b3a695);
+
+  --primary: light-dark(#3b2c18, #ffe2b0);
+  --primary-hover: light-dark(#5a4527, #fff1d6);
+  --primary-foreground: light-dark(#ffffff, #191613);
+  --primary-text: light-dark(#1f1a14, #f7f2ea);
+  --primary-tint: light-dark(#eadfcb, #3a3226);
+  --ring: light-dark(#80693f, #cfae7b);
+
+  --lit: light-dark(#fbe9c9, #443218);
+  --lit-side: light-dark(#f4e6cd, #2b2114);
+  --sky: radial-gradient(38% 66% at 38% 96%, var(--lit), color-mix(in srgb, var(--lit) 44%, transparent) 40%, transparent);
+  --wall: radial-gradient(120% 40% at 100% 96%, var(--lit-side), transparent);
+  --sheen: linear-gradient(light-dark(#ffffff, #ffe0a82b), light-dark(#ffffff, #ffe0a82b)) top / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 780;
+}
