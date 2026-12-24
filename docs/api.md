@@ -185,7 +185,7 @@ one; `role` in `NewMember` gives it, `PATCH /api/members/:id { role }` changes i
 proposal of the page for a new member. Every change comes as `{ type: "roles", roles }`.
 
 **A check.** `Chat.check` is `{ by, rounds }`: the member who looks at what the others have done. When everybody who was
-given a task has ended, the core gives the word to the one who checks. If its verdict is «Доработать», the word goes back,
+given a task has ended, the core gives the word to the one who checks. If its verdict is `Changes requested` («Доработать»), the word goes back,
 and the new work is checked again, at most `rounds` times. The person's next message ends this. Each such word is an event
 `{ kind: "relay", what: "check" | "fix", text, to, of, round, rounds }`: `memberId` is who has given it, `of` whose work it is about,
 `rounds` how many there could be when it was said,
@@ -241,7 +241,7 @@ and beside them a copy goes on. Otherwise it is the same conversation in both pl
 with it.
 
 What is said with Claude Code in a terminal afterwards comes into the chat as well, as events with their old times: at once
-while a page is open, and otherwise when somebody opens the chat or writes there. A `note` "Дальше в терминале" stands before
+while a page is open, and otherwise when somebody opens the chat or writes there. A `note`, "Continued in the terminal", stands before
 it when something was said here in between. A copy is made only with the first message here, so until then its chat shows what
 goes on in the terminal, answer by answer.
 

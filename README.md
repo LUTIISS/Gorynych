@@ -21,7 +21,7 @@ this app is about.
 - **The limits of all subscriptions** in sight, and how they were used over time.
 - **Speaking instead of typing.** Whisper writes it down on your Mac.
 
-The interface of 0.7 is Russian. The next version speaks English too, and follows the language of your Mac.
+The interface speaks English and Russian, and follows the language of your Mac.
 
 ## Install
 
@@ -50,7 +50,7 @@ The chats are in `~/Library/Application Support/Gorynych`, together with a folde
 ## Conversations from a terminal
 
 What was begun with `claude`, `codex` or `agy` in a terminal is found and goes on here, with everything that was said: what is
-open at this moment stands among the chats of its project, all the rest under «Из терминала». The same agent goes on with its
+open at this moment stands among the chats of its project, all the rest under “From the terminal”. The same agent goes on with its
 memory, another subscription of Claude Code too, any other agent is told in words. While it is open in a terminal, the terminal
 keeps it and a copy goes on here with the first message; until then the chat shows what goes on there. The menu of a chat has
 the way back: the command that opens it in a terminal. What is said there with Claude Code then comes into the chat as well.
@@ -65,7 +65,7 @@ by numbers and names.
 
 ## The library of skills
 
-«Скиллы» shows every skill of the three programs and of the projects once, however many copies and links of it there are. It can
+“Skills” shows every skill of the three programs and of the projects once, however many copies and links of it there are. It can
 be read, changed, given to another program and called in a chat. Every version is kept, whoever has made it, the person here, an
 agent or an editor, and any of them comes back with a press, also of a skill that was deleted. When copies have gone apart, the
 difference is shown and one of them is chosen for all. The history lies beside the chats (`library.db`), and a zip has all of it
@@ -73,8 +73,8 @@ as plain folders. No link that leads out of a skill is followed, and what the li
 
 ## On an iPhone
 
-In the app, «Устройства», «Доступ снаружи», «Включить». It takes three steps, once: signing in to Tailscale with a free
-account, a yes to a public address for this Mac, and up to ten minutes until the address is known. Then «Подключить iPhone»
+In the app, “Devices”, “Access from anywhere”, “Turn on”. It takes three steps, once: signing in to Tailscale with a free
+account, a yes to a public address for this Mac, and up to ten minutes until the address is known. Then “Connect an iPhone”
 shows a code for the camera. The phone needs no app and no VPN: it opens the page in Safari, makes a key behind its Face ID
 and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news.
 
@@ -159,7 +159,7 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 ## Not there yet
 
 - What was said with Codex or Antigravity in a terminal after a chat was opened here is known to the agent, but not shown.
-- The sign-in to Tailscale ends after half a year. Only «Устройства» says so then.
+- The sign-in to Tailscale ends after half a year. Only “Devices” says so then.
 
 Anthropic, OpenAI and Google have nothing to do with this project. What comes from others is named in
 [THIRD-PARTY.md](THIRD-PARTY.md). The code is under the [MIT license](LICENSE).
