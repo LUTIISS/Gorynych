@@ -62,11 +62,14 @@ function Choice({ onClose }: { onClose(): void }) {
   }
   return (
     <div className="flex flex-col gap-4">
-      {kind === "phone" && atHome && way?.step !== "open" ? (
+      {kind === "phone" && atHome && way?.step !== "open" && way?.step !== "opening" ? (
         <FirstOutside way={way} onClose={onClose} />
       ) : (
         <Link key={kind} kind={kind} link={links[kind]} onMade={(made) => setLinks({ ...links, [kind]: made })} />
       )}
+      {kind === "phone" && way?.step === "opening" ? (
+        <p className="text-small text-muted-foreground">{words.linkEarly}</p>
+      ) : null}
       {atHome && canOpen ? (
         <Button variant="ghost" className="-mb-2 self-center" onClick={() => setWished(kind === "phone" ? "here" : "phone")}>
           {kind === "phone" ? words.here : words.phone}

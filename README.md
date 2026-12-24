@@ -23,6 +23,14 @@ The data is in `~/Library/Application Support/Shtab`: the chats, and a folder wi
 was added in the app. The folder has the name from before the app was called Fugue, and so do the id of the app and its
 certificate: with other ones macOS and the app would begin anew.
 
+## A project from above
+
+The panel beside a chat, and a window of its own, says what has happened, how far the plan is, what comes next and what must
+not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`, `TODO.md`)
+and folders with notes, for example a vault of Obsidian. The board shows every chat in the column where it is by itself. The
+page of a project has the issues and pull requests of GitHub (over `gh`), the working copies and the notes, brought together
+by numbers and names.
+
 ## On an iPhone
 
 In the app, «Устройства», «Доступ снаружи», «Включить». It takes three steps, once: signing in to Tailscale with a free
@@ -108,5 +116,4 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 ## Not there yet
 
 - Pictures and files beside a message: the core has them, the page does not.
-- The overview of a project and the board with tasks.
 - The sign-in to Tailscale ends after half a year. Only «Устройства» says so then.

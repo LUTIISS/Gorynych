@@ -56,6 +56,8 @@ test("news that overtake the answer to a press are not taken back by it", async 
   core.outside = { step: "off" };
   await page.goto(`${core.url}/devices`);
   const signIn = block(page).getByRole("link", { name: "Открыть страницу входа" });
+  // The page has heard its first answer. Otherwise that one would be held back instead of the answer to the press.
+  await expect(block(page).getByRole("button", { name: "Включить" })).toBeVisible();
   await page.route("**/api/outside", async (route) => {
     const answer = await route.fetch();
     core.setOutside({ step: "sign_in", url: "https://login.tailscale.com/a/1a2b" });
@@ -177,12 +179,36 @@ test("a phone needs the way from outside first, and the dialog with the link ope
   await expect(link(page)).toHaveCount(0);
   await expect(steps(page)).toHaveCount(3);
 
-  core.setOutside({ step: "opening", address: ADDRESS });
+  core.setOutside({ step: "allow", url: "https://login.tailscale.com/f/funnel" });
   await page.getByRole("button", { name: "Подключить устройство" }).click();
   await expect(link(page)).toContainText("Доступ снаружи ещё готовится");
   // Whoever waits here sees the code the moment it is good for something.
   core.setOutside({ step: "open", address: ADDRESS });
   await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
+});
+
+test("an address that the Mac cannot see yet says what it waits for, and a phone can be tried at once", async ({ page, core }) => {
+  core.outside = { step: "opening", address: ADDRESS };
+  await page.goto(`${core.url}/devices`);
+  const attempt = block(page).getByRole("button", { name: "Попробовать с iPhone" });
+  await expect(steps(page).last()).toContainText("до 10 минут");
+  await expect(attempt).toHaveCount(0);
+  // Without a certificate no phone gets through either.
+  core.setOutside({ step: "opening", address: ADDRESS, why: "certificate", problem: "acme: rate limited" });
+  await expect(steps(page).last()).toContainText("Ждём сертификат");
+  await expect(steps(page).last()).toContainText("Причина: acme: rate limited");
+  await expect(attempt).toHaveCount(0);
+  core.setOutside({ step: "opening", address: ADDRESS, why: "name", problem: "lookup fugue.tail1a2b3c.ts.net: no such host" });
+  await expect(steps(page).last()).toContainText("Этот Mac пока не находит адрес");
+  await expect(steps(page).last()).not.toContainText("no such host");
+  await attempt.click();
+  await expect(link(page).getByText(`${ADDRESS}/connect#`)).toBeVisible();
+  await expect(link(page)).toContainText("Адрес совсем новый.");
+  // The phone has come through, and that says it all.
+  core.setOutside({ step: "open", address: ADDRESS });
+  await expect(link(page)).not.toContainText("Адрес совсем новый.");
+  await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
+  expect(core.sent("POST /api/devices/link")).toHaveLength(1);
 });
 
 test("a browser on this Mac gets a link of its own, and going back and forth makes no spare ones", async ({ page, core }) => {

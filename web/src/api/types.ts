@@ -220,7 +220,9 @@ export interface Face {
 export type Outside =
   | { step: "missing" | "off" | "starting" }
   | { step: "sign_in" | "approve" | "allow"; url: string }
-  | { step: "opening" | "open"; address: string }
+  /** As far as the Mac can see. `why`: what is still missing, `problem` the same in the words of a program, English. */
+  | { step: "opening"; address: string; why?: "certificate" | "name" | "silence" | "refused"; problem?: string }
+  | { step: "open"; address: string }
   /** In the words of a program, English. */
   | { step: "broken"; problem: string };
 

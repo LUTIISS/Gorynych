@@ -284,7 +284,7 @@ A program inside the app (`helpers/tunnel`) is a node of its own in the network 
 there (Funnel). Nothing is installed on the phone, the Mac opens no port, and the VPN of the Mac stays as it is. The name
 of the address becomes public, so the link and the face are what protects.
 
-`Outside` is `{ step, url?, address?, problem? }`, and every change comes as `{ type: "outside", outside }`:
+`Outside` is `{ step, url?, address?, why?, problem? }`, and every change comes as `{ type: "outside", outside }`:
 
 | `step` | What it means |
 | --- | --- |
@@ -294,7 +294,7 @@ of the address becomes public, so the link and the face are what protects.
 | `sign_in` | The person signs in to Tailscale at `url`, once in half a year |
 | `approve` | The Mac waits to be let into the network of a company, at `url` |
 | `allow` | Signed in, and has to allow a public address at `url`, once |
-| `opening` | `address` is known and does not answer yet: a minute, the first time up to ten |
+| `opening` | `address` is known and does not answer yet, as far as this Mac can see: a minute, the first time up to ten. `why` is what is missing: `certificate`, `name`, `silence` or `refused`, `problem` the same in the words of the program. Links lead to the address already, because a phone may see it before the Mac does; the first guest who gets through makes it `open` |
 | `open` | A phone gets in at `address` |
 | `broken` | `problem` in the words of the program, English. It is tried again by itself |
 

@@ -240,10 +240,32 @@ function Steps({ way }: { way: Outside }) {
           <>
             <code className="-mt-2 truncate font-mono text-small text-soft-foreground select-all">{way.address}</code>
             <Soon>{words.openingText}</Soon>
+            <Missing way={way} />
           </>
         ) : null}
       </Step>
     </ol>
+  );
+}
+
+/**
+ * What the address is still waiting for. The Mac may be the last to know that it works, behind a VPN or another resolver of
+ * names, so a phone can be tried at once: the first one that gets through ends the waiting.
+ */
+function Missing({ way }: { way: Extract<Outside, { step: "opening" }> }) {
+  const words = text.outside;
+  const overlay = useOverlay();
+  if (!way.why) return null;
+  return (
+    <div className="flex flex-col items-start gap-3">
+      <div className="text-small text-muted-foreground">
+        <p>{words.openingWhy[way.why]}</p>
+        {way.problem && way.why !== "name" ? <p className="mt-1 wrap-anywhere">{words.because(way.problem)}</p> : null}
+      </div>
+      {way.why === "certificate" ? null : (
+        <Button onClick={() => overlay.open("device-link")}>{words.tryPhone}</Button>
+      )}
+    </div>
   );
 }
 

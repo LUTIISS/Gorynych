@@ -35,6 +35,8 @@ type said struct {
 	Step    string `json:"step"`
 	URL     string `json:"url,omitempty"`
 	Address string `json:"address,omitempty"`
+	// Why the address does not answer yet: "certificate", "name", "silence" or "refused".
+	Why     string `json:"why,omitempty"`
 	Problem string `json:"problem,omitempty"`
 }
 
@@ -112,7 +114,8 @@ func serve(node *tsnet.Server, client *local.Client, door string) error {
 	defer outside.Close()
 	address := "https://" + name
 	say(said{Step: "opening", Address: address})
-	go sayWhenOpen(ctx, client, name, address)
+	reached := make(chan struct{}, 1)
+	go sayWhenOpen(ctx, client, name, address, reached)
 	go func() {
 		// The key of the node lives for half a year. Then the person has to sign in again.
 		for ctx.Err() == nil {
@@ -122,7 +125,7 @@ func serve(node *tsnet.Server, client *local.Client, door string) error {
 			}
 		}
 	}()
-	guests := newGuests()
+	guests := newGuests(reached)
 	for {
 		conn, err := outside.Accept()
 		if err != nil {
@@ -181,21 +184,53 @@ func mayBeReached(ctx context.Context, client *local.Client, status *ipnstate.St
 }
 
 // sayWhenOpen asks the way a phone does, through the names and the relay of the outside world. The first certificate
-// takes a minute, and until the name is known everywhere it can take ten.
-func sayWhenOpen(ctx context.Context, client *local.Client, name, address string) {
-	client.CertPair(ctx, name)
-	browser := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
-	for ctx.Err() == nil {
-		request, _ := http.NewRequestWithContext(ctx, "GET", address+"/api/hello", nil)
-		if answer, err := browser.Do(request); err == nil {
-			answer.Body.Close()
-			if answer.StatusCode == http.StatusOK {
-				say(said{Step: "open", Address: address})
-				return
-			}
+// takes a minute, and until the name is known everywhere it can take ten. This Mac may be the last to know: a VPN has a
+// memory of its own for names that were not there. So whoever comes in from outside is as good a sign as our own answer,
+// and until then the reason is told.
+func sayWhenOpen(ctx context.Context, client *local.Client, name, address string, reached <-chan struct{}) {
+	for wait := 3 * time.Second; ctx.Err() == nil; wait = min(wait+time.Second, 15*time.Second) {
+		why, err := look(ctx, client, name, address)
+		if err == nil {
+			say(said{Step: "open", Address: address})
+			return
 		}
-		time.Sleep(3 * time.Second)
+		say(said{Step: "opening", Address: address, Why: why, Problem: err.Error()})
+		select {
+		case <-reached:
+			say(said{Step: "open", Address: address})
+			return
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
 	}
+}
+
+// look gives the reason in one word, and in the words of the program.
+func look(ctx context.Context, client *local.Client, name, address string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	// Kept once it is there. Without it nobody gets through, and everybody who tries waits for it here.
+	if _, _, err := client.CertPair(ctx, name); err != nil {
+		return "certificate", err
+	}
+	browser := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	request, err := http.NewRequestWithContext(ctx, "GET", address+"/api/hello", nil)
+	if err != nil {
+		return "refused", err
+	}
+	answer, err := browser.Do(request)
+	if err != nil {
+		var unknown *net.DNSError
+		if errors.As(err, &unknown) {
+			return "name", err
+		}
+		return "silence", err
+	}
+	answer.Body.Close()
+	if answer.StatusCode != http.StatusOK {
+		return "refused", errors.New(answer.Status)
+	}
+	return "", nil
 }
 
 // guests counts who is inside, so that a single stranger cannot take every place and shut the person out.
@@ -203,6 +238,8 @@ type guests struct {
 	sync.Mutex
 	all  int
 	from map[string]int
+	// Somebody has come through: the address works.
+	reached chan<- struct{}
 }
 
 const (
@@ -212,7 +249,9 @@ const (
 	piecesOfData = 32 * 1024
 )
 
-func newGuests() *guests { return &guests{from: map[string]int{}} }
+func newGuests(reached chan<- struct{}) *guests {
+	return &guests{from: map[string]int{}, reached: reached}
+}
 
 func (g *guests) comeIn(from string) bool {
 	g.Lock()
@@ -249,6 +288,10 @@ func (g *guests) handOver(outside net.Conn, door string) {
 		return
 	}
 	outside.SetDeadline(time.Time{})
+	select {
+	case g.reached <- struct{}{}:
+	default:
+	}
 	inside, err := net.Dial("unix", door)
 	if err != nil {
 		return

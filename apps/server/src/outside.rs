@@ -40,9 +40,16 @@ pub enum Outside {
     Allow {
         url: String,
     },
-    /// The address is known and does not work yet. The first time it takes minutes.
+    /// The address is known and does not work yet, as far as this Mac can see. The first time it takes minutes. A phone may
+    /// get through before that, because names are remembered in different places.
     Opening {
         address: String,
+        /// `certificate`, `name`, `silence` or `refused`: what is still missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
+        /// The same in the words of the program.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        problem: Option<String>,
     },
     Open {
         address: String,
@@ -55,7 +62,7 @@ pub enum Outside {
 impl Outside {
     fn address(&self) -> Option<&str> {
         match self {
-            Self::Opening { address } | Self::Open { address } => Some(address),
+            Self::Opening { address, .. } | Self::Open { address } => Some(address),
             _ => None,
         }
     }

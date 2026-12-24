@@ -74,6 +74,8 @@ export const phoneScenes: PhoneScene[] = [
   way("allow", { step: "allow", url: "https://login.tailscale.com/f/funnel" }),
   way("approve", { step: "approve", url: "https://login.tailscale.com/admin/machines" }),
   way("opening", { step: "opening", address: ADDRESS }),
+  way("opening-name", { step: "opening", address: ADDRESS, why: "name", problem: "no such host" }),
+  way("opening-certificate", { step: "opening", address: ADDRESS, why: "certificate", problem: "429 urn:ietf:params:acme:error:rateLimited" }),
   way("open", { step: "open", address: ADDRESS }),
   way("broken", { step: "broken", problem: 'Get "http://local-tailscaled.sock/localapi/v0/status": context deadline exceeded' }),
   link("phone", { step: "open", address: ADDRESS }, ({ page }) => expect(page.getByRole("img", { name: /QR-код/ })).toBeVisible()),
@@ -82,7 +84,7 @@ export const phoneScenes: PhoneScene[] = [
     await expect(page.getByText("Открой эту ссылку в нужном браузере")).toBeVisible();
   }),
   link("first", { step: "off" }, ({ page }) => expect(page.getByText("Телефону нужен доступ снаружи")).toBeVisible()),
-  link("not-yet", { step: "opening", address: ADDRESS }, ({ page }) =>
+  link("not-yet", { step: "allow", url: "https://login.tailscale.com/f/funnel" }, ({ page }) =>
     expect(page.getByText("Доступ снаружи ещё готовится")).toBeVisible(),
   ),
   {
