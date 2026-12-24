@@ -54,6 +54,12 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/chats/:id/events?before=SEQ&limit=100` | `{ events: ChatEvent[], more: boolean }`, oldest first |
 | `GET /api/folders?path=PATH` | `FolderList`; without `path`, the home folder, with the drives of the Mac at the end. `path` may be written as in a terminal: `~/site`, `Мои\ проекты`, or relative to the home folder |
 | `GET /api/folders/find?q=WORDS` | `FolderList` with up to 40 folders whose names have all the words, projects with git first. `path` is the home folder. Takes up to 1.5 seconds |
+| `GET /api/projects/:id/skills` | `Skill[]`, see "Working together" |
+| `GET /api/projects/:id/digest` | `Digest`, see "A project from above" |
+| `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
+| `GET /api/projects/:id/tasks?anew=true` | `Tasks` |
+| `GET /api/projects/:id/notes?q=WORDS` | `Note[]`, up to 40 |
+| `GET /api/limits?days=7` | `Spent[]` |
 | `GET /api/devices` | `Device[]` |
 | `GET /api/outside` | `Outside`, see "From outside" |
 | `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
@@ -79,17 +85,29 @@ with the last `seq` it has.
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `POST /api/chats` | `{ key, projectId, members: NewMember[], text? }` | `Chat`; `text` goes to all members |
-| `PATCH /api/chats/:id` | `{ title?, archived?, deleted? }` | `Chat`; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
+| `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, folder? }` | `Chat`; `text` goes to all members |
+| `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
 | `POST /api/chats/:id/messages` | `{ key, text, to: string[] }` | `{ seq }` |
 | `POST /api/chats/:id/members` | `NewMember` | `Member` |
-| `PATCH /api/members/:id` | `{ model?, mode? }` | `Member`; a mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
+| `PATCH /api/members/:id` | `{ model?, mode?, role? }` | `Member`; a mode counts at once where the program allows it (Claude Code, Antigravity), otherwise from the next answer, and `later` says so |
 | `DELETE /api/members/:id` | | `{}`; what it said stays in the chat, and its name in `Chat.former` |
 | `POST /api/members/:id/stop` | | `{}` |
 | `POST /api/asks/:id` | `{ allow, note?, answers? }` | `{}`; `answers` maps a question's id to the chosen labels or own words |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
+| `PUT /api/projects/:id/sources` | `{ paths }` | `{}`; all of them, up to 12 |
+| `POST /api/projects/:id/notes/open` | `{ path }` | `{}`; opens a note in its program. Only for a window of the app |
+| `POST /api/projects/:id/trees` | `{ branch }` | `Tree`; an old branch is taken as it is |
+| `DELETE /api/projects/:id/trees?path=PATH` | | `{}` |
+| `POST /api/projects/:id/digest` | `{ ifOld? }` | `Digest` |
+| `PATCH /api/projects/:id/digest` | `{ do: "add", list: "next" \| "remember", text }`, `{ do: "change", id, text?, done? }` or `{ do: "drop", id }` | `Digest` |
+| `POST /api/roles` | `{ name, words, mode? }` | `Role` |
+| `PUT /api/roles/:id` | the same | `Role` |
+| `DELETE /api/roles/:id` | | `{}`; whoever plays it plays no part any more |
+| `POST /api/repeats` | `{ chatId, text, to, rule, on? }` | `Repeat` |
+| `PUT /api/repeats/:id` | the same | `Repeat` |
+| `DELETE /api/repeats/:id` | | `{}` |
 | `POST /api/projects` | `{ path }` | `Project`; any folder but the whole disk and the app's own data, the home folder too |
 | `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
 | `POST /api/projects/:id/reveal` | | `{}`; shows the folder in the Finder. Only for a window of the app |
@@ -132,6 +150,62 @@ the page can ask: the service writes `palette` and `theme` (`light` or `dark`, w
 `data-palette` and `data-theme` into `<html>`, if they are words of small latin letters. A window of the app also gets
 `data-app`.
 
+## Working together
+
+**Parts.** `State.roles` are `{ id, name, words, mode? }`: what a member is told about its part, once in its conversation and
+again when the words change. Four are there from the beginning, the person changes and adds. `Member.role` is the id of
+one; `role` in `NewMember` gives it, `PATCH /api/members/:id { role }` changes it, `""` ends it. `mode` of a role is only a
+proposal of the page for a new member. Every change comes as `{ type: "roles", roles }`.
+
+**A check.** `Chat.check` is `{ by, rounds }`: the member who looks at what the others have done. When everybody who was
+given a task has ended, the core gives the word to the one who checks. If its verdict is «Доработать», the word goes back,
+and the new work is checked again, at most `rounds` times. The person's next message ends this. Each such word is an event
+`{ kind: "relay", what: "check" | "fix", text, to, of, round }`: `memberId` is who has given it, `of` whose work it is about,
+`text` what was said to the program. A member with a relay in its queue is not free, so a chat between two rounds is not
+quiet.
+
+**A slash.** `GET /api/projects/:id/skills` is `Skill[]`, `{ name, description, hint?, from: "project" | "yours" | "program",
+only: Provider[] }`: skills and commands from the folders of the programs, the nearest first, and what Claude Code brings
+itself. A message that begins with `/name` calls one. Claude gets it as it is, the others are told where to read it. `only`
+names those who know it, empty means everybody; to others the page does not send it. `/compact` shortens the conversation
+of any member. The list takes up to 8 seconds the first time and is kept for ten minutes.
+
+**What could be said next.** `Member.suggestion` is a short message in the words of the person that its program proposes,
+until the next one is sent. Only Claude Code does this, and only with the setting `suggest: true`: it costs a little.
+
+**The clock.** `State.repeats` are `{ id, chatId, text, to, rule, on, next? }`, `rule` is `{ kind: "every", minutes }` from 5 on or
+`{ kind: "at", time: "09:30", days: [1, 2, 3, 4, 5] }` with 1 for Monday, in the time of the Mac. What the clock says is a
+`user` event with `repeated: true`. Who is still busy with the last one is left out; what was missed while the Mac slept is
+said once; in a chat that is archived or in the trash a repeat switches itself off. Every change comes as
+`{ type: "repeats", repeats }`.
+
+**The board.** `Chat.stage` is where the person has put the chat, in words of the page, up to 40 characters.
+
+## A project from above
+
+**The overview** is `Digest`: `{ at?, lately: { text, chat? }[], plan?: { title, percent, steps: { text, done }[] }, next: Item[],
+remember: Item[], making?, problem? }` with `Item = { id, text, done, byHand?, chat? }`. A small model of a subscription that is
+signed in writes it from the chats of the last day, git, a file with a plan, new notes. `POST` begins to write a new one:
+`making` is true until it is there, and every change comes as `{ type: "digest", projectId, digest }`. With `ifOld: true` it does
+so only when something has happened since and the last one is older than ten minutes; the page sends that when the overview
+comes into view and every five minutes while it is seen. What the person has written or ticked stays. The setting `digest`
+`{ account, model }` chooses who writes; without it Claude Haiku, a small Gemini or a small GPT.
+
+**Working copies** are `Tree[]`: `{ path, branch?, main, changed, ahead?, behind?, subject, at?, gone? }` of `git worktree`. A chat can
+work in one: `folder` in `POST /api/chats`, `Chat.folder` afterwards. A new one is made beside the project, in
+`<project>-trees`. One with changes that are in no commit is not removed.
+
+**Tasks** are `{ at, problem?, tasks: Task[] }` from the program `gh` of the Mac: open issues and pull requests with `kind: "issue" |
+"pull"`, `number`, `title`, `url`, `labels`, `assignees`, `updatedAt`, `draft?`, `review?`, `checks?: "good" | "bad" | "going"`, `branch?`,
+`with` (pull requests of an issue and the other way round), and what lies on the Mac about them: `trees` (paths), `chats` (ids),
+`notes` (`{ path, name }`). A branch belongs by its number or name, a chat and a note by `#12` or the address, a note also by rare
+words of the title, so that is a proposal. Nothing is changed on GitHub. Kept for three minutes, `anew=true` asks again.
+
+**Notes** are `{ path, name, changed, text, marks }` of the text files in `Project.sources`: folders beside the project, like a vault
+of Obsidian. Agents are told about these folders. The newest come first, with `q` those that have all the words.
+
+**Limits over time**: `GET /api/limits?days=7` is `{ accountId, key, points: [seconds, percent][] }[]`, up to 90 days.
+
 ## Speech
 
 The page records, and Whisper on the Mac writes down what was said. The sound does not leave the Mac and is not kept.
@@ -154,7 +228,8 @@ iOS 16.4 on and only for a page on its Home Screen, and asks for permission only
 
 ## Windows
 
-`/w/:id` is a chat alone, without the list and the sections. The page opens it with `window.open`: a browser makes a
+`/w/:id` is a chat alone, without the list and the sections, `/o/:id` the overview of a project. The page opens them with
+`window.open`: a browser makes a
 window of it, and so does the app, which opens the same windows again after a restart. For everything else that only the
 app can do the page asks the service, and only a window of the app gets an answer.
 

@@ -16,7 +16,7 @@ pub fn words(asked: &str) -> Vec<String> {
 }
 
 /// Letter by letter, so that a place in the folded text is the same place in the text itself.
-fn fold(text: &str) -> Vec<char> {
+pub fn fold(text: &str) -> Vec<char> {
     text.chars()
         .map(|letter| match letter.to_lowercase().next().unwrap_or(letter) {
             'ё' => 'е',

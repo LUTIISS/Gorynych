@@ -345,6 +345,9 @@ mod tests {
             mode: Mode::Edits,
             session: session.map(str::to_owned),
             running: Default::default(),
+            suggests: false,
+            is_bare: false,
+            more: Vec::new(),
         }
     }
 

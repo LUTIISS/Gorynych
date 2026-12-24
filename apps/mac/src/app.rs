@@ -26,11 +26,12 @@ use tray_icon::menu::MenuEvent;
 use crate::keep::{Keep, Kept};
 use crate::menus::{Pick, icon_in_the_menu_bar, main_menu};
 use crate::notices::{self, Notices, Reply};
-use crate::sheet::{Kind, Said, Sheet, dress_all, is_chat_window, open_in_browser, show_in_finder};
+use crate::sheet::{Kind, Said, Sheet, dress_all, is_small_window, open_in_browser, open_note, show_in_finder};
 use crate::{alert, login, panel};
 
 const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
 const CHAT_SIZE: (f64, f64) = (560.0, 780.0);
+const OVERVIEW_SIZE: (f64, f64) = (420.0, 780.0);
 
 enum Wish {
     Pick(Pick),
@@ -94,7 +95,7 @@ fn fail(check: bool, problem: &anyhow::Error) -> ! {
 
 struct Desk {
     main: Sheet,
-    /// Chats in windows of their own.
+    /// Chats and overviews in windows of their own.
     chats: HashMap<WindowId, Sheet>,
     keep: Keep,
     origin: String,
@@ -300,6 +301,7 @@ impl Desk {
                 let _ = chosen.send(path);
             }),
             Asked::Reveal(folder) => show_in_finder(&folder),
+            Asked::Open(note) => open_note(&note),
             Asked::Facts { at_login, tell } => {
                 if let Some(Err(problem)) = at_login.map(login::set) {
                     let _ = tell.send(Err(anyhow::anyhow!(problem)));
@@ -353,7 +355,8 @@ impl Desk {
     }
 
     fn add(&mut self, target: &EventLoopWindowTarget<Wish>, path: &str) -> Option<WindowId> {
-        let kind = Kind { path, size: CHAT_SIZE, check: false };
+        let size = if path.starts_with("/o/") { OVERVIEW_SIZE } else { CHAT_SIZE };
+        let kind = Kind { path, size, check: false };
         match Sheet::new(target, &self.origin, &self.key, &kind, passed_on(&self.wishes)) {
             Ok(sheet) => {
                 let id = sheet.id();
@@ -391,7 +394,7 @@ impl Desk {
             Pick::Detach => {
                 let place = self.main.place().replacen("/chat/", "/w/", 1);
                 let path = place.split(['?', '#']).next().unwrap_or_default();
-                if is_chat_window(path) {
+                if is_small_window(path) {
                     self.open(target, path);
                 }
             }
@@ -497,6 +500,8 @@ mod tests {
             state,
             queued,
             later: false,
+            role: None,
+            suggestion: None,
         };
         Chat {
             id: "c".into(),
@@ -510,6 +515,9 @@ mod tests {
             former: Vec::new(),
             unread: false,
             outcome: None,
+            check: None,
+            stage: None,
+            folder: None,
             rev: 0,
         }
     }

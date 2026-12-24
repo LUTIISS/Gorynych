@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::sheet::is_chat_window;
+use crate::sheet::is_small_window;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Kept {
@@ -24,7 +24,7 @@ impl Keep {
         let file = data.join("windows.json");
         let read = std::fs::read(&file).ok().and_then(|bytes| serde_json::from_slice::<Vec<Kept>>(&bytes).ok());
         let mut last = read.unwrap_or_default();
-        last.retain(|window| is_chat_window(&window.path));
+        last.retain(|window| is_small_window(&window.path));
         Self { file, last }
     }
 

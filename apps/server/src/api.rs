@@ -8,10 +8,17 @@ use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Extension, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
-use fugue_core::model::{Answers, Chat, Device, Found, Login, Member, Mode, NewMember, Project};
+use fugue_core::digest::{Change, Digest};
+use fugue_core::model::{
+    Answers, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, Project, Repeat, Role, Rule, Spent,
+};
+use fugue_core::notes::NoteRow;
 use fugue_core::provider::Provider;
+use fugue_core::skills::Skill;
+use fugue_core::tasks::Tasks;
+use fugue_core::trees::Tree;
 use fugue_core::{LONGEST_VOICE, Source, Voice};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -73,6 +80,18 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/folders/find", get(find_folders))
         .route("/folders/choose", post(choose_folder))
         .route("/projects/{id}/reveal", post(reveal))
+        .route("/projects/{id}/skills", get(skills))
+        .route("/projects/{id}/sources", put(set_sources))
+        .route("/projects/{id}/notes", get(notes))
+        .route("/projects/{id}/notes/open", post(open_note))
+        .route("/projects/{id}/trees", get(trees).post(add_tree).delete(drop_tree))
+        .route("/projects/{id}/tasks", get(tasks))
+        .route("/projects/{id}/digest", get(digest).post(make_digest).patch(change_digest))
+        .route("/limits", get(spent))
+        .route("/roles", post(add_role))
+        .route("/roles/{id}", put(change_role).delete(drop_role))
+        .route("/repeats", post(add_repeat))
+        .route("/repeats/{id}", put(change_repeat).delete(drop_repeat))
         .route("/app", get(facts).patch(set_up))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
@@ -128,11 +147,18 @@ struct CreateChat {
     project_id: String,
     members: Vec<NewMember>,
     text: Option<String>,
+    /// A working copy of the project.
+    folder: Option<String>,
 }
 
 async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Result<Response, Refused> {
     let core = &server.core;
-    Ok(stored(core.once(&new.key, || core.create_chat(&new.project_id, &new.members, new.text.as_deref()))?))
+    let folder = match &new.folder {
+        Some(folder) => core.is_tree(&new.project_id, folder).await?,
+        None => None,
+    };
+    let make = || core.create_chat_in(&new.project_id, folder.as_deref(), &new.members, new.text.as_deref());
+    Ok(stored(core.once(&new.key, make)?))
 }
 
 #[derive(Deserialize)]
@@ -147,15 +173,8 @@ async fn say(State(server): Shared, Path(id): Path<String>, Json(say): Json<Say>
     Ok(stored(core.once(&say.key, || Ok(json!({ "seq": core.say(&id, &say.text, &say.to)? })))?))
 }
 
-#[derive(Deserialize)]
-struct ChangeChat {
-    title: Option<String>,
-    archived: Option<bool>,
-    deleted: Option<bool>,
-}
-
-async fn change_chat(State(server): Shared, Path(id): Path<String>, Json(new): Json<ChangeChat>) -> Answer<Chat> {
-    Ok(Json(server.core.change_chat(&id, new.title.as_deref(), new.archived, new.deleted)?))
+async fn change_chat(State(server): Shared, Path(id): Path<String>, Json(new): Json<ChatChange>) -> Answer<Chat> {
+    Ok(Json(server.core.change_chat(&id, &new)?))
 }
 
 async fn erase_chat(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
@@ -185,11 +204,167 @@ async fn add_member(State(server): Shared, Path(id): Path<String>, Json(new): Js
 struct ChangeMember {
     model: Option<String>,
     mode: Option<Mode>,
+    role: Option<String>,
 }
 
 async fn change_member(State(server): Shared, Path(id): Path<String>, Json(new): Json<ChangeMember>) -> Answer<Member> {
+    if let Some(role) = &new.role {
+        // An empty one ends the part.
+        server.core.play_role(&id, Some(role.as_str()).filter(|role| !role.is_empty()))?;
+    }
     // An empty model means the program's own choice.
     Ok(Json(server.core.change_member(&id, new.model.map(Some), new.mode)?))
+}
+
+async fn skills(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Skill>> {
+    Ok(Json(server.core.skills(&id).await?))
+}
+
+#[derive(Deserialize)]
+struct NewRole {
+    name: String,
+    words: String,
+    mode: Option<Mode>,
+}
+
+async fn add_role(State(server): Shared, Json(new): Json<NewRole>) -> Answer<Role> {
+    Ok(Json(server.core.keep_role(None, &new.name, &new.words, new.mode)?))
+}
+
+async fn change_role(State(server): Shared, Path(id): Path<String>, Json(new): Json<NewRole>) -> Answer<Role> {
+    Ok(Json(server.core.keep_role(Some(&id), &new.name, &new.words, new.mode)?))
+}
+
+async fn drop_role(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    server.core.drop_role(&id)?;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewRepeat {
+    chat_id: String,
+    text: String,
+    to: Vec<String>,
+    rule: Rule,
+    #[serde(default = "yes")]
+    on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+async fn add_repeat(State(server): Shared, Json(new): Json<NewRepeat>) -> Answer<Repeat> {
+    Ok(Json(server.core.keep_repeat(None, &new.chat_id, &new.text, &new.to, new.rule, new.on)?))
+}
+
+async fn change_repeat(State(server): Shared, Path(id): Path<String>, Json(new): Json<NewRepeat>) -> Answer<Repeat> {
+    Ok(Json(server.core.keep_repeat(Some(&id), &new.chat_id, &new.text, &new.to, new.rule, new.on)?))
+}
+
+async fn drop_repeat(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    server.core.drop_repeat(&id)?;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct Sources {
+    paths: Vec<String>,
+}
+
+async fn set_sources(State(server): Shared, Path(id): Path<String>, Json(new): Json<Sources>) -> Answer<Value> {
+    server.core.set_sources(&id, &new.paths)?;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    #[serde(default)]
+    q: String,
+}
+
+async fn notes(State(server): Shared, Path(id): Path<String>, Query(asked): Query<Asked>) -> Answer<Vec<NoteRow>> {
+    Ok(Json(server.core.notes(&id, &asked.q).await?))
+}
+
+#[derive(Deserialize)]
+struct File {
+    path: String,
+}
+
+async fn open_note(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(file): Json<File>,
+) -> Answer<Value> {
+    let app = app(&server, &visitor)?;
+    // Only a note of this project, and not any file that a page can name.
+    app(Wish::Open(server.core.is_note(&id, &file.path).await?));
+    Ok(done())
+}
+
+async fn trees(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Tree>> {
+    Ok(Json(server.core.trees(&id).await?))
+}
+
+#[derive(Deserialize)]
+struct NewTree {
+    branch: String,
+}
+
+async fn add_tree(State(server): Shared, Path(id): Path<String>, Json(new): Json<NewTree>) -> Answer<Tree> {
+    Ok(Json(server.core.add_tree(&id, &new.branch).await?))
+}
+
+async fn drop_tree(State(server): Shared, Path(id): Path<String>, Query(tree): Query<File>) -> Answer<Value> {
+    server.core.drop_tree(&id, &tree.path).await?;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct Anew {
+    #[serde(default)]
+    anew: bool,
+}
+
+async fn tasks(State(server): Shared, Path(id): Path<String>, Query(how): Query<Anew>) -> Answer<Tasks> {
+    Ok(Json(server.core.tasks(&id, how.anew).await?))
+}
+
+async fn digest(State(server): Shared, Path(id): Path<String>) -> Answer<Digest> {
+    Ok(Json(server.core.digest(&id)?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Make {
+    /// Only when something has happened since the last one, and that is not fresh.
+    #[serde(default)]
+    if_old: bool,
+}
+
+async fn make_digest(State(server): Shared, Path(id): Path<String>, Json(make): Json<Make>) -> Answer<Digest> {
+    Ok(Json(server.core.make_digest(&id, make.if_old)?))
+}
+
+async fn change_digest(State(server): Shared, Path(id): Path<String>, Json(change): Json<Change>) -> Answer<Digest> {
+    Ok(Json(server.core.change_digest(&id, change)?))
+}
+
+#[derive(Deserialize)]
+struct Days {
+    #[serde(default = "a_week")]
+    days: u32,
+}
+
+fn a_week() -> u32 {
+    7
+}
+
+async fn spent(State(server): Shared, Query(over): Query<Days>) -> Answer<Vec<Spent>> {
+    Ok(Json(server.core.spent(over.days)?))
 }
 
 async fn remove_member(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {

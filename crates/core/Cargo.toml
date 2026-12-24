@@ -20,5 +20,6 @@ tokio.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+jiff.workspace = true
 rusqlite = { version = "0.44", features = ["bundled"] }
 fugue-stand-in = { path = "../stand-in" }

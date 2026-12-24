@@ -117,6 +117,13 @@ impl Core {
             sign_in_ends: text("loginExpiresAt"),
             ..Found::default()
         };
+        if !self.suggests() {
+            // An older version ends at once when it is given an option that it does not know.
+            let mut run = self.command(account)?;
+            run.arg("--help").current_dir(self.quiet_folder());
+            let help = program::ask(run, PATIENCE).await?;
+            self.can_suggest(String::from_utf8_lossy(&help.stdout).contains("--prompt-suggestions"));
+        }
         // The same mode as for answers, with everything of the user's left out: it is only asked two questions.
         let mut run = self.command(account)?;
         run.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);

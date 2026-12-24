@@ -73,6 +73,8 @@ pub enum Wish {
     Folder(oneshot::Sender<Option<PathBuf>>),
     /// Shows a folder in the Finder.
     Reveal(PathBuf),
+    /// Opens a note in the program that it belongs to.
+    Open(PathBuf),
     /// How the app is set up in macOS, after the change, if there is one.
     Facts { at_login: Option<bool>, tell: oneshot::Sender<Result<Facts>> },
 }
@@ -154,6 +156,7 @@ impl Service {
         let core = Core::open(paths)?;
         core.watch_accounts();
         core.keep_tidy();
+        core.follow_the_clock();
         let server = Server::new(core, port, None);
         server.open_outside_again();
         push::follow(&server, None)?;

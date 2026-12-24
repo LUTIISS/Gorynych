@@ -590,6 +590,10 @@ async fn an_approved_plan_ends_the_mode_of_planning() {
     assert_eq!(desk.said(&chat, &id).pop().unwrap(), "default");
 }
 
+fn put_away(deleted: bool) -> ChatChange {
+    ChatChange { deleted: Some(deleted), ..ChatChange::default() }
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_chat_in_the_trash_stops_and_comes_back_as_it_was() {
     let mut desk = Desk::new().await;
@@ -598,12 +602,12 @@ async fn a_chat_in_the_trash_stops_and_comes_back_as_it_was() {
     desk.say(&chat, "медленно 400");
     desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
     desk.say(&chat, "этого уже не надо");
-    let away = desk.core.change_chat(&chat.id, None, None, Some(true)).unwrap();
+    let away = desk.core.change_chat(&chat.id, &put_away(true)).unwrap();
     assert!(away.deleted_at.is_some());
     assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Stopped);
     let everyone = [id.clone()];
     assert!(desk.core.say(&chat.id, "привет", &everyone).unwrap_err().to_string().contains("в корзине"));
-    let back = desk.core.change_chat(&chat.id, None, None, Some(false)).unwrap();
+    let back = desk.core.change_chat(&chat.id, &put_away(false)).unwrap();
     assert!(back.deleted_at.is_none() && back.members[0].queued == 0);
     desk.say(&chat, "который раз");
     desk.turns(&[&id]).await;
@@ -617,7 +621,7 @@ async fn a_chat_is_erased_only_out_of_the_trash_and_then_for_good() {
     desk.say(&throw, "тайное слово арбуз");
     desk.turns(&[&throw.members[0].id]).await;
     assert!(desk.core.erase_chat(&throw.id).is_err(), "not from the list itself");
-    desk.core.change_chat(&throw.id, None, None, Some(true)).unwrap();
+    desk.core.change_chat(&throw.id, &put_away(true)).unwrap();
     desk.core.erase_chat(&throw.id).unwrap();
     let gone = desk.until("the news", |push| match push {
         Push::ChatGone { id } => Some(id.clone()),
@@ -640,7 +644,7 @@ async fn the_trash_empties_itself_after_a_month() {
     let mut desk = Desk::new().await;
     let [old, fresh] = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];
     for chat in [&old, &fresh] {
-        desk.core.change_chat(&chat.id, None, None, Some(true)).unwrap();
+        desk.core.change_chat(&chat.id, &put_away(true)).unwrap();
     }
     let db = rusqlite::Connection::open(desk.data.join("shtab.db")).unwrap();
     db.busy_timeout(Duration::from_secs(5)).unwrap();
@@ -681,7 +685,7 @@ async fn what_was_said_is_found_by_its_words() {
     for asked in ["", "  ", "нет такого", "* OR", "елку вход"] {
         assert!(places(&desk, asked).is_empty(), "{asked}");
     }
-    desk.core.change_chat(&tree.id, None, None, Some(true)).unwrap();
+    desk.core.change_chat(&tree.id, &put_away(true)).unwrap();
     assert!(places(&desk, "елку").is_empty(), "the trash is not looked through");
 }
 

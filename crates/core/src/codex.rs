@@ -55,6 +55,9 @@ impl Codex {
         if let Some(model) = &launch.model {
             open["model"] = json!(model);
         }
+        if launch.is_bare {
+            open["ephemeral"] = json!(true);
+        }
         let rights = match launch.mode {
             Mode::Program => None,
             Mode::Ask | Mode::Plan => Some(("on-request", "read-only")),
@@ -320,7 +323,9 @@ impl Codex {
             "error" if params["willRetry"] != true => {
                 self.problem = params["error"]["message"].as_str().map(str::to_owned);
             }
-            "thread/compacted" => io.out.push(Out::Note("Разговор стал длинным, и Codex сжал его начало".into())),
+            "thread/compacted" => {
+                io.out.push(Out::Note("Codex сжал начало разговора: остался короткий пересказ".into()))
+            }
             "turn/completed" => {
                 self.turn = None;
                 for id in self.asks.drain().map(|(id, _)| id) {
@@ -365,6 +370,10 @@ impl Protocol for Codex {
             self.held.push(text.to_owned());
             return;
         };
+        if text.trim() == "/compact" {
+            // As a message it would only be a word. The answer is a turn like any other.
+            return self.call("thread/compact/start", json!({ "threadId": thread }), Request::Turn, io);
+        }
         let params = json!({ "threadId": thread, "input": [{ "type": "text", "text": text }] });
         self.call("turn/start", params, Request::Turn, io);
     }
@@ -455,6 +464,9 @@ mod tests {
             mode,
             session: session.map(str::to_owned),
             running: Default::default(),
+            suggests: false,
+            is_bare: false,
+            more: Vec::new(),
         }
     }
 

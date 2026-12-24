@@ -1,7 +1,7 @@
 # Fugue
 
 One window to talk to the agents of all your subscriptions at once: Claude Code, Codex and Antigravity, on your own Mac.
-The name is a working one.
+Voices that enter one after another and go on together.
 
 A chat belongs to a project folder and has members. A member is one subscription with a conversation of its own, and
 it stays on that subscription for good. All members answer at the same time and work in the same folder, and each is
@@ -20,7 +20,8 @@ The app uses the programs that are installed, `claude`, `codex` and `agy`, and t
 Any of them may be missing. Closing the window leaves the agents at work: the icon in the menu bar brings it back.
 
 The data is in `~/Library/Application Support/Shtab`: the chats, and a folder with the login of every subscription that
-was added in the app.
+was added in the app. The folder has the name from before the app was called Fugue, and so do the id of the app and its
+certificate: with other ones macOS and the app would begin anew.
 
 ## Parts
 
@@ -31,7 +32,8 @@ was added in the app.
 | `apps/server` | The service: requests, live stream, the guard, the page inside the program |
 | `apps/mac` | The app: the service, a window for its page, an icon in the menu bar |
 | `web` | The page: React, built into the service |
-| `packaging/macos` | The bundle, its icon and its signature |
+| `helpers/tunnel` | The program that keeps a public address for a phone, in Go |
+| `packaging` | The bundle, the icons, the signature, Whisper |
 | `docs/api.md` | The contract between the service and the page |
 
 ## Build
@@ -54,7 +56,8 @@ cd web && pnpm test && pnpm e2e   # the page with a pretend core, in Chrome and 
 pnpm whole                  # the real page with the real service
 ```
 
-Nobody's limits are spent. GitHub runs the same after every push. `bundle.sh` opens the page of the built app in a window
+`tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. GitHub runs
+the same after every push. `bundle.sh` opens the page of the built app in a window
 that nobody sees, and stops when it does not work.
 
 Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
@@ -68,15 +71,24 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/fugue-build`.
 - **No login is ever read.** Limits, plans and models come from the programs on request and cost nothing.
 - **Members are not kept out of each other's way.** They share the folder, as programs in two terminals do. They are
   told to read a file again before they change it.
+- **"Decides by itself" is our own rule on top of the programs' ones.** What they still ask about is answered by the core:
+  yes to everyday commands and edits inside the project, a question to the person about what cannot be undone or leaves
+  the Mac (`crates/core/src/risk.rs`). It is a list of what people regret, not a wall.
+- **Further accounts work by the rules of the main one.** `CLAUDE.md`, settings with their guards, skills and commands are
+  links to the ones in the home folder. The login and the conversations are not.
+- **Speech is written down on this Mac** by Whisper. The model is fetched on demand and checked, the sound is not kept.
+- **Settings live on the Mac, not in a browser**, so every device has the same ones.
 - **The window is a browser window.** The app shows the same page a phone will get, so there is one interface. The page has
   no way into the app, because agents write what is shown on it.
-- **The core listens on the Mac itself only.** Other devices will come through a connection that the Mac opens. Browsers
-  here use `fugue.localhost` and not `localhost`, whose cookies go to every other local server as well.
+- **The core listens on the Mac itself only.** Other devices come through a connection that the Mac opens: a small program
+  keeps a public address in the network of Tailscale (Funnel) and hands over what comes to it. No port is opened, nothing
+  is installed on the phone, the VPN of the Mac stays as it is, and TLS ends on the Mac, so nobody on the way can read
+  anything. Browsers here use `fugue.localhost` and not `localhost`, whose cookies go to every other local server as well.
 - **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
 - **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
   From outside the person shows a face as well (`apps/server/src/face.rs`).
 
 ## Not there yet
 
-- The link for a phone: the service is ready for it, the connection and the page for the face are not.
-- Helpers that start other agents, and the board with tasks.
+- The way from outside, Face ID and news on a phone: the service has them, the page does not.
+- Agents that check each other, the overview of a project, the board with tasks.

@@ -111,5 +111,5 @@ impl Desk {
 }
 
 pub fn member(account: &str) -> NewMember {
-    NewMember { account_id: account.into(), model: None, mode: Mode::Program }
+    NewMember { account_id: account.into(), model: None, mode: Mode::Program, role: None }
 }

@@ -13,27 +13,27 @@ pub struct Voice<'a> {
     pub name: &'a str,
 }
 
-/// `missed` are the events since the member's last turn; `me` is who is going to read the message.
-pub fn compose(text: &str, me: &str, voices: &[Voice], missed: &[ChatEvent]) -> String {
+/// What the others have said. `missed` are the events that the conversation does not know; `me` is who is going to read it.
+pub fn news(me: &str, voices: &[Voice], missed: &[ChatEvent]) -> Option<String> {
     let news = missed.iter().filter(|event| match &event.body {
         Body::User { to, .. } => !to.iter().any(|id| id == me),
         _ => event.member_id.as_deref() != Some(me),
     });
-    told(text, me, voices, news, false)
+    block(me, voices, news, false)
 }
 
 /// For a member that remembers nothing, because it is new here or its program has lost the conversation: everything that
 /// was said, its own words included.
-pub fn retell(text: &str, me: &str, voices: &[Voice], before: &[ChatEvent]) -> String {
-    told(text, me, voices, before.iter(), true)
+pub fn story(me: &str, voices: &[Voice], before: &[ChatEvent]) -> Option<String> {
+    block(me, voices, before.iter(), true)
 }
 
-fn told<'a>(text: &str, me: &str, voices: &[Voice], news: impl Iterator<Item = &'a ChatEvent>, first: bool) -> String {
+fn block<'a>(me: &str, voices: &[Voice], news: impl Iterator<Item = &'a ChatEvent>, first: bool) -> Option<String> {
     let name = |id: &str| voices.iter().find(|voice| voice.member == id).map_or("Another agent", |voice| voice.name);
     let mut lines = Vec::new();
     for event in news {
         match &event.body {
-            Body::User { text, to } => {
+            Body::User { text, to, .. } => {
                 let to = to.iter().map(|id| if id == me { "you" } else { name(id) }).collect::<Vec<_>>().join(", ");
                 lines.push(format!("[The person, to {to}]\n{}", quoted(text)));
             }
@@ -46,7 +46,7 @@ fn told<'a>(text: &str, me: &str, voices: &[Voice], news: impl Iterator<Item = &
     }
     let others: Vec<&str> = voices.iter().filter(|voice| voice.member != me).map(|voice| voice.name).collect();
     if lines.is_empty() && (others.is_empty() || !first) {
-        return text.to_owned();
+        return None;
     }
     let mut block = String::from(
         "<shared_chat>\nFor your information, not a task. The person talks here with several agents, and all of you \
@@ -60,7 +60,8 @@ fn told<'a>(text: &str, me: &str, voices: &[Voice], news: impl Iterator<Item = &
         block.push_str("\nSaid since your last turn, every line of it after a >:\n\n");
         block.push_str(&crate::tools::shorten(&lines.join("\n\n"), LONGEST_NEWS));
     }
-    format!("{block}\n</shared_chat>\n\n{text}")
+    block.push_str("\n</shared_chat>");
+    Some(block)
 }
 
 /// Nobody's words may close the block, or begin a line that names another speaker, and pass for the person's own.
@@ -72,6 +73,14 @@ fn quoted(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn compose(text: &str, me: &str, voices: &[Voice], missed: &[ChatEvent]) -> String {
+        news(me, voices, missed).map_or(text.to_owned(), |block| format!("{block}\n\n{text}"))
+    }
+
+    fn retell(text: &str, me: &str, voices: &[Voice], before: &[ChatEvent]) -> String {
+        story(me, voices, before).map_or(text.to_owned(), |block| format!("{block}\n\n{text}"))
+    }
 
     const VOICES: [Voice; 2] = [Voice { member: "c", name: "Claude" }, Voice { member: "x", name: "Codex" }];
 
@@ -98,7 +107,7 @@ mod tests {
 
     #[test]
     fn everybody_hears_what_the_others_were_asked_and_said() {
-        let asked = event(None, Body::User { text: "только Codex".into(), to: vec!["x".into()] });
+        let asked = event(None, Body::User { text: "только Codex".into(), to: vec!["x".into()], repeated: false });
         let told = compose("а ты?", "c", &VOICES, &[asked, answer("x", "мой ответ"), answer("c", "моё же")]);
         assert!(told.contains("[The person, to Codex]\n> только Codex\n\n[Codex]\n> мой ответ"), "{told}");
         assert!(!told.contains("моё же"));
@@ -106,7 +115,8 @@ mod tests {
 
     #[test]
     fn a_message_to_this_member_is_not_repeated_as_news() {
-        let to_both = event(None, Body::User { text: "обоим".into(), to: vec!["c".into(), "x".into()] });
+        let to_both =
+            event(None, Body::User { text: "обоим".into(), to: vec!["c".into(), "x".into()], repeated: false });
         assert_eq!(compose("обоим", "c", &VOICES, &[to_both]), "обоим");
     }
 
@@ -120,7 +130,7 @@ mod tests {
 
     #[test]
     fn a_lost_conversation_is_told_again_with_its_own_words() {
-        let asked = event(None, Body::User { text: "вопрос".into(), to: vec!["c".into()] });
+        let asked = event(None, Body::User { text: "вопрос".into(), to: vec!["c".into()], repeated: false });
         let told = retell("дальше", "c", &VOICES[..1], &[asked, answer("c", "ответ")]);
         assert!(told.contains("[The person, to you]\n> вопрос\n\n[You, earlier]\n> ответ"), "{told}");
         assert!(told.ends_with("\n\nдальше"));

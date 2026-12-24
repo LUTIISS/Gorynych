@@ -15,7 +15,10 @@ Read `README.md` first: it has the parts, the commands and the decisions.
 - **Texts for the person** are Russian, plain, addressed as "ты", without emoji and arrows. Code, comments and test names
   are English. A test is named by a sentence about what the person gets.
 - **Nothing opens by itself on the Mac**: no browser, no window. The app is tried with `--check`, which shows nothing.
-- **The page has no way into the app** (`apps/mac`): no messages, no functions. Agents write what is shown there.
+- **The page has no way into the app** (`apps/mac`): no messages, no functions. Agents write what is shown there. The few
+  things only the app can do go through the service, which grants them to the app's own windows (`Wish` in `apps/server`).
+- **The tables of the store change with a new version** (`store.rs`): a step from the one before, a copy of the old data, a
+  fixture of the released schema, a test. A released step is never edited.
 - **A new permission of macOS needs its words in `packaging/macos/Info.plist`**, also when only a command of an agent asks
   for it. Without them macOS ends the command.
 - **A change comes with its test.** Break the code once to see the test fail: one that cannot fail protects nothing.

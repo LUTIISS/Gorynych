@@ -169,6 +169,20 @@ impl Protocol for Claude {
         if let Some(mode) = name_of(launch.mode) {
             add("--permission-mode", mode);
         }
+        if launch.suggests {
+            add("--prompt-suggestions", "true");
+        }
+        for folder in &launch.more {
+            add("--add-dir", &folder.to_string_lossy());
+        }
+        if launch.is_bare {
+            add("--setting-sources", "");
+            add("--tools", "");
+            arguments.extend(
+                ["--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"].map(String::from),
+            );
+            return arguments;
+        }
         match &launch.session {
             Some(session) => add("--resume", session),
             // Named by us, so the conversation can be found even if the program dies before its first word.
@@ -189,7 +203,13 @@ impl Protocol for Claude {
                 }
             }
             Some("system") if message["subtype"] == "compact_boundary" => {
-                io.out.push(Out::Note("Разговор стал длинным, и Claude сжал его начало".into()));
+                let by_hand = message["compact_metadata"]["trigger"] == "manual";
+                let words = if by_hand {
+                    "Разговор сжат: начало осталось коротким пересказом"
+                } else {
+                    "Разговор стал длинным, и Claude сжал его начало"
+                };
+                io.out.push(Out::Note(words.into()));
             }
             Some("system") if message["subtype"] == "status" => {
                 let now = [Mode::Ask, Mode::Edits, Mode::Auto, Mode::Plan]
@@ -222,6 +242,10 @@ impl Protocol for Claude {
                 {
                     io.out.push(Out::AskGone(id.to_owned()));
                 }
+            }
+            Some("prompt_suggestion") => {
+                let words = message["suggestion"].as_str().map(str::trim).filter(|words| !words.is_empty());
+                io.out.extend(words.map(|words| Out::Suggest(words.to_owned())));
             }
             Some("rate_limit_event") => {
                 let windows = limits_of_event(&message["rate_limit_info"]);
@@ -408,6 +432,9 @@ mod tests {
             mode,
             session: session.map(str::to_owned),
             running: Default::default(),
+            suggests: false,
+            is_bare: false,
+            more: Vec::new(),
         }
     }
 
@@ -560,5 +587,23 @@ mod tests {
                 && old.contains("--model opus")
         );
         assert!(!old.contains("--session-id"));
+    }
+
+    #[test]
+    fn a_shorter_conversation_and_the_next_words_are_told() {
+        // Recorded with Claude Code 2.1.332 on 2026-12-24.
+        for (trigger, words) in [("manual", "Разговор сжат"), ("auto", "стал длинным")] {
+            let said = json!({ "type": "system", "subtype": "compact_boundary", "compact_metadata": { "trigger": trigger, "pre_tokens": 30552 } });
+            assert!(
+                matches!(&read(&mut claude(), &[said]).out[..], [Out::Note(note)] if note.contains(words)),
+                "{trigger}"
+            );
+        }
+        let said = json!({ "type": "prompt_suggestion", "suggestion": "закоммить index.js", "session_id": "s" });
+        assert!(
+            matches!(&read(&mut claude(), &[said]).out[..], [Out::Suggest(words)] if words == "закоммить index.js")
+        );
+        let nothing = json!({ "type": "prompt_suggestion", "suggestion": " " });
+        assert!(read(&mut claude(), &[nothing]).out.is_empty());
     }
 }

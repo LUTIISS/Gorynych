@@ -89,7 +89,7 @@ impl Sheet {
             .with_new_window_req_handler({
                 let (origin, say) = (origin.to_owned(), say.clone());
                 move |url, _| {
-                    match chat_window(&url, &origin) {
+                    match small_window(&url, &origin) {
                         Some(path) => say(Said::Open(path)),
                         None if !is_ours(&url, &origin) => open_in_browser(&url),
                         None => {}
@@ -206,16 +206,16 @@ impl Sheet {
     }
 }
 
-/// The address of a chat alone. Nothing else of ours opens a window.
-fn chat_window(url: &str, origin: &str) -> Option<String> {
+/// The address of a chat alone, or of the overview of a project. Nothing else of ours opens a window.
+fn small_window(url: &str, origin: &str) -> Option<String> {
     let path = url.strip_prefix(origin)?;
-    is_chat_window(path).then(|| path.to_owned())
+    is_small_window(path).then(|| path.to_owned())
 }
 
 /// Also asked about what was read from the disk.
-pub fn is_chat_window(path: &str) -> bool {
-    path.strip_prefix("/w/")
-        .is_some_and(|id| !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-'))
+pub fn is_small_window(path: &str) -> bool {
+    let id = path.strip_prefix("/w/").or_else(|| path.strip_prefix("/o/"));
+    id.is_some_and(|id| !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-'))
 }
 
 type Color = (u8, u8, u8, u8);
@@ -251,6 +251,13 @@ pub fn open_in_browser(url: &str) {
         && let Some(url) = NSURL::URLWithString(&NSString::from_str(url))
     {
         NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+}
+
+/// In the program that such files belong to. Only text gets here: a program would be started by this.
+pub fn open_note(file: &Path) {
+    if file.extension().is_some_and(|end| end == "md" || end == "txt") {
+        NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy())));
     }
 }
 
@@ -301,10 +308,11 @@ mod tests {
     }
 
     #[test]
-    fn only_a_chat_gets_a_window_of_its_own() {
+    fn only_a_chat_and_an_overview_get_a_window_of_their_own() {
         let origin = "http://127.0.0.1:8800";
         let chat = "http://127.0.0.1:8800/w/0cb70297-10b2-436e-a73f-6b7032b51a1d";
-        assert_eq!(chat_window(chat, origin).as_deref(), Some("/w/0cb70297-10b2-436e-a73f-6b7032b51a1d"));
+        assert_eq!(small_window(chat, origin).as_deref(), Some("/w/0cb70297-10b2-436e-a73f-6b7032b51a1d"));
+        assert_eq!(small_window("http://127.0.0.1:8800/o/site-1", origin).as_deref(), Some("/o/site-1"));
         for url in [
             "http://127.0.0.1:8800/devices",
             "http://127.0.0.1:8800/w/",
@@ -312,7 +320,7 @@ mod tests {
             "http://127.0.0.1:8800/w/../devices",
             "https://example.com/w/abc",
         ] {
-            assert_eq!(chat_window(url, origin), None, "{url}");
+            assert_eq!(small_window(url, origin), None, "{url}");
         }
     }
 }

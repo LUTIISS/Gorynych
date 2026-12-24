@@ -15,14 +15,18 @@ use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
 use crate::login::LoginTask;
-use crate::member::{self, Order};
+use crate::member::{self, Next, Order};
 use crate::model::*;
+use crate::notes;
 use crate::program;
 use crate::provider::Provider;
+use crate::roles;
 use crate::search;
+use crate::skills::{self, Called};
 pub use crate::store::Presence;
 use crate::store::{self, MemberRow, PushTo, Store, now};
 use crate::talk::{self, Voice};
+use crate::tasks;
 use crate::voice;
 
 pub struct Paths {
@@ -52,7 +56,9 @@ impl Paths {
     pub fn hold(&self) -> Result<Hold> {
         std::fs::create_dir_all(&self.data).with_context(|| format!("Не удалось создать {}", self.data.display()))?;
         let file = std::fs::File::create(self.data.join("in-use"))?;
-        file.try_lock().map_err(|_| anyhow::anyhow!("Fugue уже работает"))?;
+        file.try_lock().map_err(|_| {
+            anyhow::anyhow!("Fugue уже работает. Если открыт прежний Штаб, выйди из него и попробуй ещё раз")
+        })?;
         Ok(Hold(file))
     }
 
@@ -88,6 +94,14 @@ pub struct Core {
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
     hearing: tokio::sync::Mutex<()>,
+    heard: Mutex<skills::Heard>,
+    heard_tasks: Mutex<tasks::Heard>,
+    shelf: Mutex<notes::Shelf>,
+    /// Projects whose overview is being written.
+    making: Mutex<HashSet<String>>,
+    home: PathBuf,
+    /// Claude can say what the person could say next.
+    suggests: AtomicBool,
 }
 
 pub(crate) struct Inner {
@@ -113,6 +127,7 @@ impl Drop for AtWork {
 #[derive(Default)]
 struct Now {
     chat: String,
+    suggestion: Option<String>,
     state: MemberState,
     block: u32,
     text: String,
@@ -159,6 +174,12 @@ impl Core {
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
             hearing: tokio::sync::Mutex::new(()),
+            heard: Mutex::default(),
+            heard_tasks: Mutex::default(),
+            shelf: Mutex::default(),
+            making: Mutex::default(),
+            home: paths.home.clone(),
+            suggests: AtomicBool::new(false),
         });
         core.recover()?;
         Ok(core)
@@ -191,6 +212,47 @@ impl Core {
 
     pub(crate) fn hearing(&self) -> &tokio::sync::Mutex<()> {
         &self.hearing
+    }
+
+    pub(crate) fn heard(&self) -> MutexGuard<'_, skills::Heard> {
+        self.heard.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn heard_tasks(&self) -> MutexGuard<'_, tasks::Heard> {
+        self.heard_tasks.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn shelf(&self) -> MutexGuard<'_, notes::Shelf> {
+        self.shelf.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn making(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.making.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn running(&self) -> Arc<AtomicUsize> {
+        self.running.clone()
+    }
+
+    pub(crate) fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub(crate) fn suggests(&self) -> bool {
+        self.suggests.load(Ordering::Relaxed)
+    }
+
+    /// It costs a little of the limits after every answer, so not before a page shows it.
+    fn is_to_suggest(&self) -> bool {
+        self.suggests() && self.setting("suggest").is_some_and(|yes| yes == true)
+    }
+
+    pub(crate) fn can_suggest(&self, yes: bool) {
+        self.suggests.store(yes, Ordering::Relaxed);
+    }
+
+    pub(crate) fn project_folder(&self, project: &str) -> Result<PathBuf> {
+        Ok(self.lock().store.project_path(project)?.context("Такого проекта нет")?.into())
     }
 
     pub(crate) fn is_closing(&self) -> bool {
@@ -360,6 +422,29 @@ impl Core {
         }
     }
 
+    /// How the limits have filled over the last days.
+    pub fn spent(&self, days: u32) -> Result<Vec<Spent>> {
+        let since = jiff::Timestamp::now().as_second() - i64::from(days.clamp(1, 90)) * 24 * 3600;
+        let mut series: Vec<Spent> = Vec::new();
+        for (account_id, key, at, used) in self.lock().store.spent(since)? {
+            match series.last_mut().filter(|last| last.account_id == account_id && last.key == key) {
+                Some(last) => last.points.push((at, used)),
+                None => series.push(Spent { account_id, key, points: vec![(at, used)] }),
+            }
+        }
+        for one in &mut series {
+            // A picture is not finer than this. The last point stays.
+            let step = one.points.len().div_ceil(400);
+            let last = one.points.len() - 1;
+            let mut place = 0;
+            one.points.retain(|_| {
+                place += 1;
+                (place - 1) % step == 0 || place - 1 == last
+            });
+        }
+        Ok(series)
+    }
+
     // Chats
 
     /// Does a thing once per key, however often the page repeats the request.
@@ -377,6 +462,17 @@ impl Core {
     }
 
     pub fn create_chat(self: &Arc<Self>, project: &str, members: &[NewMember], text: Option<&str>) -> Result<Chat> {
+        self.create_chat_in(project, None, members, text)
+    }
+
+    /// `folder`: a working copy of the project, already looked at by `is_tree`.
+    pub fn create_chat_in(
+        self: &Arc<Self>,
+        project: &str,
+        folder: Option<&str>,
+        members: &[NewMember],
+        text: Option<&str>,
+    ) -> Result<Chat> {
         if members.is_empty() {
             bail!("Выбери хотя бы одну подписку");
         }
@@ -389,7 +485,7 @@ impl Core {
             for new in members {
                 self.account(&new.account_id)?;
             }
-            inner.store.add_chat(&id, project, "Новый чат")?;
+            inner.store.add_chat(&id, project, "Новый чат", folder)?;
             for new in members {
                 inner.add_member(&id, new, 0)?;
             }
@@ -402,17 +498,28 @@ impl Core {
         self.lock().chat(&id)
     }
 
-    pub fn change_chat(
-        self: &Arc<Self>,
-        id: &str,
-        title: Option<&str>,
-        archived: Option<bool>,
-        deleted: Option<bool>,
-    ) -> Result<Chat> {
-        let title = title.map(str::trim).filter(|title| !title.is_empty()).map(crate::tools::title);
+    pub fn change_chat(self: &Arc<Self>, id: &str, change: &ChatChange) -> Result<Chat> {
+        let ChatChange { title, archived, deleted, check, stage } = change;
+        let title = title.as_deref().map(str::trim).filter(|title| !title.is_empty()).map(crate::tools::title);
+        let deleted = *deleted;
         let chat = {
             let inner = self.lock();
-            inner.store.change_chat(id, title.as_deref(), archived)?;
+            if let Some(Some(check)) = check {
+                let known = inner.chat(id)?;
+                if known.members.len() < 2 || !known.members.iter().any(|member| member.id == check.by) {
+                    bail!("Проверять должен другой участник этого чата");
+                }
+                if !(1..=5).contains(&check.rounds) {
+                    bail!("Кругов проверки от 1 до 5");
+                }
+            }
+            inner.store.change_chat(id, title.as_deref(), *archived)?;
+            if let Some(check) = check {
+                inner.store.set_check(id, check.as_ref())?;
+            }
+            if let Some(stage) = stage {
+                inner.store.set_stage(id, stage.as_deref().filter(|stage| stage.len() <= 40))?;
+            }
             if let Some(deleted) = deleted {
                 inner.store.throw_away(id, deleted)?;
             }
@@ -519,6 +626,11 @@ impl Core {
     }
 
     pub fn say(self: &Arc<Self>, chat: &str, text: &str, to: &[String]) -> Result<i64> {
+        self.say_as(chat, text, to, false)
+    }
+
+    /// `repeated`: by the clock. Then nobody has read anything.
+    pub(crate) fn say_as(self: &Arc<Self>, chat: &str, text: &str, to: &[String], repeated: bool) -> Result<i64> {
         let text = text.trim();
         if text.is_empty() {
             bail!("Пустое сообщение");
@@ -538,10 +650,12 @@ impl Core {
             if known.title == "Новый чат" {
                 inner.store.change_chat(chat, Some(&title_of(text)), None)?;
             }
-            let event = inner.store.add_event(chat, None, &Body::User { text: text.to_owned(), to })?;
+            let event = inner.store.add_event(chat, None, &Body::User { text: text.to_owned(), to, repeated })?;
             let seq = event.seq;
-            // Whoever writes has read.
-            inner.store.look(chat, seq)?;
+            if !repeated {
+                // Whoever writes has read.
+                inner.store.look(chat, seq)?;
+            }
             self.send(Push::Event { event });
             self.send(Push::Chat { chat: inner.chat(chat)? });
             seq
@@ -670,19 +784,54 @@ impl Core {
 
     // For a member at work. Nothing here may fail loudly: an answer goes on even if the disk is full.
 
-    pub(crate) fn next_message(&self, id: &str) -> Option<(i64, String, member::Settings)> {
+    pub(crate) fn next_message(&self, id: &str) -> Option<Next> {
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
         let next = inner.store.queue(&member).ok()?.into_iter().next()?;
-        let Body::User { text, .. } = &next.body else { return None };
-        let new = member.session.is_none();
-        let missed = inner.store.between(&member.chat, if new { 0 } else { member.seen }, next.seq).ok()?;
-        let names = inner.names(&member.chat).ok()?;
-        let voices: Vec<Voice> = names.iter().map(|(id, name)| Voice { member: id, name }).collect();
         // Without a conversation there is nothing that it could remember.
-        let told =
-            if new { talk::retell(text, id, &voices, &missed) } else { talk::compose(text, id, &voices, &missed) };
-        Some((next.seq, told, member::Settings { model: member.model, mode: member.mode }))
+        let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none()).ok()?;
+        Some(Next { seq: next.seq, text, settings: member::Settings { model: member.model, mode: member.mode }, told })
+    }
+
+    /// The message with everything that this conversation does not know yet: its part, and what the others have said.
+    fn words_for(
+        &self,
+        inner: &Inner,
+        member: &MemberRow,
+        message: &ChatEvent,
+        anew: bool,
+    ) -> Result<(String, Option<Option<String>>)> {
+        let (text, is_of_the_person) = match &message.body {
+            Body::User { text, .. } => (text, true),
+            Body::Relay { text, .. } => (text, false),
+            _ => bail!("not a message"),
+        };
+        let names = inner.names(&member.chat)?;
+        let voices: Vec<Voice> = names.iter().map(|(id, name)| Voice { member: id, name }).collect();
+        let missed = inner.store.between(&member.chat, if anew { 0 } else { member.told }, message.seq)?;
+        let news =
+            if anew { talk::story(&member.id, &voices, &missed) } else { talk::news(&member.id, &voices, &missed) };
+        let role = member.role.as_ref().map(|id| inner.store.role(id)).transpose()?.flatten();
+        let project = inner.store.chat(&member.chat)?.context("no chat")?.project;
+        let part =
+            roles::part(role.as_ref(), &inner.store.sources(&project)?, member.role_told.as_deref().filter(|_| !anew));
+        let before = [part.words, news].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+        let join = |first: &str, second: &str| match (first, second) {
+            ("", one) | (one, "") => one.to_owned(),
+            (first, second) => format!("{first}\n\n{second}"),
+        };
+        let is_call = is_of_the_person && skills::split(text).is_some();
+        let called = is_call.then(|| {
+            let folder = inner.store.folder_of(&member.chat).ok().flatten().unwrap_or_default();
+            skills::call(text, member.account.provider, &self.skills_now(Path::new(&folder)))
+        });
+        Ok(match called.flatten() {
+            Some(Called::Bare) => (text.clone(), None),
+            // The program looks for a slash at the very beginning only.
+            Some(Called::AsItIs) => (join(text, &before), Some(part.told)),
+            Some(Called::Told(words)) => (join(&before, &words), Some(part.told)),
+            None => (join(&before, text), Some(part.told)),
+        })
     }
 
     pub(crate) fn settings(&self, id: &str) -> Option<(Provider, member::Settings)> {
@@ -714,32 +863,31 @@ impl Core {
         inner.push_chat_of(self, id);
     }
 
+    /// The same message for a new conversation that has to be told everything.
     pub(crate) fn whole_story(&self, id: &str, seq: i64) -> Option<String> {
         let inner = self.lock();
         let member = inner.store.member(id).ok()??;
-        let before = inner.store.between(&member.chat, 0, seq).ok()?;
         let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
-        let Body::User { text, .. } = &said.body else { return None };
-        let names = inner.names(&member.chat).ok()?;
-        let voices: Vec<Voice> = names.iter().map(|(id, name)| Voice { member: id, name }).collect();
-        Some(talk::retell(text, id, &voices, &before))
+        Some(self.words_for(&inner, &member, &said, true).ok()?.0)
     }
 
     pub(crate) fn launch(&self, id: &str) -> Result<Launch> {
-        let (member, folder) = {
+        let (member, folder, more) = {
             let inner = self.lock();
             let member = inner.store.member(id)?.context("Такого участника нет")?;
             let chat = inner.store.chat(&member.chat)?.context("Такого чата нет")?;
-            let folder = inner.store.project_path(&chat.project)?.context("Такого проекта нет")?;
-            (member, PathBuf::from(folder))
+            let folder = inner.store.folder_of(&member.chat)?.context("Такого проекта нет")?;
+            (member, PathBuf::from(folder), inner.store.sources(&chat.project)?)
         };
+        let more = more.into_iter().map(PathBuf::from).filter(|folder| folder.is_dir()).collect();
         // Without the lock: a drive that sleeps takes seconds to answer, and nobody else should wait for it.
         if !folder.is_dir() {
             bail!("Папки проекта {} больше нет", folder.display());
         }
         let run = self.command(&member.account)?;
         let MemberRow { account, model, mode, session, .. } = member;
-        Ok(Launch { provider: account.provider, run, folder, model, mode, session, running: self.running.clone() })
+        let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
+        Ok(Launch { provider, run, folder, more, model, mode, session, suggests, is_bare: false, running })
     }
 
     /// The program of an account, ready to be given its arguments.
@@ -766,13 +914,16 @@ impl Core {
         inner.emit(self, member, &body);
     }
 
-    pub(crate) fn begin(&self, id: &str, seq: i64, state: MemberState) -> bool {
+    pub(crate) fn begin(&self, id: &str, seq: i64, told: Option<&Option<String>>, state: MemberState) -> bool {
         let mut inner = self.lock();
-        if let Err(error) = inner.store.begin(id, seq) {
+        if let Err(error) = inner.store.begin(id, seq, told) {
             eprintln!("a message was not taken: {error:#}");
             return false;
         }
         inner.awake.set(id, true);
+        if let Some(now) = inner.live.get_mut(id) {
+            now.suggestion = None;
+        }
         drop(inner);
         self.set_state(id, state);
         true
@@ -822,7 +973,7 @@ impl Core {
         self.send(Push::LiveTool { chat_id: now.chat.clone(), member_id: id.to_owned(), tool });
     }
 
-    pub(crate) fn finish(&self, id: &str, status: TurnStatus, problem: Option<String>) {
+    pub(crate) fn finish(self: &Arc<Self>, id: &str, status: TurnStatus, problem: Option<String>, said: Option<i64>) {
         let mut inner = self.lock();
         inner.emit(self, id, &Body::Turn { status, problem });
         let _ = inner.store.set_busy(id, false);
@@ -830,8 +981,25 @@ impl Core {
         if let Some(now) = inner.live.get_mut(id) {
             now.tool = None;
         }
+        let member = inner.store.member(id).ok().flatten();
+        let follows = member.zip(said).and_then(|(member, said)| inner.what_follows(&member, said));
+        let mut woken = Vec::new();
+        if let Some(relay) = follows {
+            // Under the same lock: nobody may see a chat that is quiet for a moment.
+            inner.emit(self, id, &relay);
+            if let Body::Relay { to, .. } = relay {
+                woken = to;
+            }
+        }
         drop(inner);
         self.set_state(id, MemberState::Idle);
+        woken.iter().for_each(|id| self.order(id, Order::Wake));
+    }
+
+    pub(crate) fn suggest(&self, id: &str, words: String) {
+        let mut inner = self.lock();
+        inner.live.entry(id.to_owned()).or_default().suggestion = Some(words.chars().take(200).collect());
+        inner.push_chat_of(self, id);
     }
 
     pub(crate) fn set_limits(&self, member: &str, windows: Vec<LimitWindow>) {
@@ -989,10 +1157,12 @@ impl Inner {
             logins: self.logins.values().map(|task| task.login.clone()).collect(),
             settings: self.store.settings()?,
             voice,
+            roles: self.store.roles()?,
+            repeats: self.store.repeats()?,
         })
     }
 
-    fn chat(&self, id: &str) -> Result<Chat> {
+    pub(crate) fn chat(&self, id: &str) -> Result<Chat> {
         let row = self.store.chat(id)?.context("Такого чата нет")?;
         let members: Vec<Member> = self.store.members(id)?.iter().map(|row| self.member(row)).collect::<Result<_>>()?;
         let everybody = self.store.everybody(id)?.into_iter();
@@ -1010,9 +1180,13 @@ impl Inner {
             updated_at: row.updated,
             archived: row.archived,
             deleted_at: row.deleted,
-            members,
             former,
             unread: self.store.is_unread(id)?,
+            // Whoever has left does not check any more.
+            check: row.check.filter(|check| members.iter().any(|member| member.id == check.by)),
+            stage: row.stage,
+            folder: row.folder,
+            members,
             outcome: match self.store.outcome(id)? {
                 Some(Body::Turn { status, .. }) => Some(status),
                 _ => None,
@@ -1021,7 +1195,7 @@ impl Inner {
         })
     }
 
-    fn push_chat_of(&self, core: &Core, member: &str) {
+    pub(crate) fn push_chat_of(&self, core: &Core, member: &str) {
         if let Ok(Some(row)) = self.store.member(member)
             && let Ok(chat) = self.chat(&row.chat)
         {
@@ -1060,6 +1234,8 @@ impl Inner {
             state,
             queued: self.store.queue(row)?.len(),
             later,
+            role: row.role.clone(),
+            suggestion: now.filter(|_| state == MemberState::Idle).and_then(|now| now.suggestion.clone()),
         })
     }
 
@@ -1069,11 +1245,15 @@ impl Inner {
         let id = Uuid::new_v4().to_string();
         let model = new.model.as_deref().filter(|model| !model.is_empty());
         self.store.add_member(&id, chat, &account, model, new.mode, seen)?;
+        if let Some(role) = &new.role {
+            self.store.role(role)?.context("Такой роли больше нет")?;
+            self.store.set_role(&id, Some(role))?;
+        }
         Ok(id)
     }
 
     /// How the members of a chat call each other.
-    fn names(&self, chat: &str) -> Result<Vec<(String, String)>> {
+    pub(crate) fn names(&self, chat: &str) -> Result<Vec<(String, String)>> {
         let rows = self.store.everybody(chat)?;
         let alone =
             |row: &MemberRow| rows.iter().filter(|other| other.account.provider == row.account.provider).count() == 1;

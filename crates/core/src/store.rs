@@ -7,7 +7,8 @@ use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 
 use crate::accounts::AccountRef;
-use crate::model::{Body, ChatEvent, Mode, Project};
+use crate::digest::Digest;
+use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role};
 
 pub struct Store {
     db: Connection,
@@ -22,6 +23,10 @@ pub struct ChatRow {
     pub archived: bool,
     /// In the trash since then.
     pub deleted: Option<String>,
+    pub check: Option<Check>,
+    pub stage: Option<String>,
+    /// A working copy, if it is not the folder of the project itself.
+    pub folder: Option<String>,
 }
 
 #[derive(Clone)]
@@ -34,8 +39,13 @@ pub struct MemberRow {
     /// What to go on with when the plan is approved.
     pub after_plan: Option<Mode>,
     pub session: Option<String>,
-    /// The last event it has been told about. Messages after it are its queue.
+    /// The last message it was given. Those after it are its queue.
     pub seen: i64,
+    /// The last event that its conversation knows about.
+    pub told: i64,
+    pub role: Option<String>,
+    /// What its conversation knows about its part.
+    pub role_told: Option<String>,
     pub busy: bool,
 }
 
@@ -69,7 +79,7 @@ pub struct DeviceRow {
 
 /// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
 /// so there is only one.
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 const FIRST: &str = "
 CREATE TABLE project(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL DEFAULT 0);
@@ -104,6 +114,22 @@ CREATE TABLE spent(account TEXT NOT NULL, key TEXT NOT NULL, used REAL NOT NULL,
 CREATE INDEX spent_account ON spent(account, key, at);
 ";
 
+/// Parts, who checks whom, what is repeated, the place on the board, working copies, folders with notes, overviews. `told` is how far a conversation knows what the others
+/// have said; before, that was always the last message it was given.
+const THIRD: &str = "
+ALTER TABLE member ADD COLUMN told INTEGER;
+ALTER TABLE member ADD COLUMN role TEXT;
+ALTER TABLE member ADD COLUMN role_told TEXT;
+ALTER TABLE chat ADD COLUMN checked_by TEXT;
+ALTER TABLE chat ADD COLUMN rounds INTEGER NOT NULL DEFAULT 2;
+ALTER TABLE chat ADD COLUMN stage TEXT;
+ALTER TABLE chat ADD COLUMN folder TEXT;
+CREATE TABLE role(place INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, words TEXT NOT NULL, mode TEXT);
+CREATE TABLE repeat(id TEXT PRIMARY KEY, chat TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE source(project TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(project, path));
+CREATE TABLE digest(project TEXT PRIMARY KEY, body TEXT NOT NULL);
+";
+
 pub fn now() -> String {
     let now = jiff::Timestamp::now();
     now.round(jiff::Unit::Millisecond).unwrap_or(now).to_string()
@@ -129,6 +155,9 @@ fn chat(row: &Row) -> rusqlite::Result<ChatRow> {
         updated: row.get(4)?,
         archived: row.get(5)?,
         deleted: row.get(6)?,
+        check: row.get::<_, Option<String>>(7)?.map(|by| row.get(8).map(|rounds| Check { by, rounds })).transpose()?,
+        stage: row.get(9)?,
+        folder: row.get(10)?,
     })
 }
 
@@ -148,7 +177,16 @@ fn member(row: &Row) -> rusqlite::Result<MemberRow> {
         session: row.get(5)?,
         seen: row.get(6)?,
         busy: row.get(7)?,
+        told: row.get(9)?,
+        role: row.get(10)?,
+        role_told: row.get(11)?,
     })
+}
+
+fn role(row: &Row) -> rusqlite::Result<Role> {
+    let mode: Option<String> = row.get(3)?;
+    let mode = mode.and_then(|mode| serde_json::from_value(mode.into()).ok());
+    Ok(Role { id: row.get(0)?, name: row.get(1)?, words: row.get(2)?, mode })
 }
 
 fn found(row: &Row) -> rusqlite::Result<ChatEvent> {
@@ -172,8 +210,9 @@ fn fold(text: &str) -> String {
 
 const INDEX: &str = "INSERT INTO words(rowid, text, chat) VALUES(?, ?, ?)";
 const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
-const CHAT: &str = "SELECT id, project, title, created, updated, archived, deleted FROM chat";
-const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan FROM member";
+const CHAT: &str =
+    "SELECT id, project, title, created, updated, archived, deleted, checked_by, rounds, stage, folder FROM chat";
+const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told FROM member";
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -215,6 +254,13 @@ impl Store {
                 }
             }
         }
+        if from < 3 {
+            change.execute_batch(THIRD)?;
+            for (id, name, mode, words) in crate::roles::FIRST {
+                let sql = "INSERT INTO role(id, name, words, mode) VALUES(?, ?, ?, ?)";
+                change.execute(sql, params![id, name, words, mode.map(|mode| text_of(&mode))])?;
+            }
+        }
         change.pragma_update(None, "user_version", VERSION)?;
         change.commit()?;
         Ok(())
@@ -234,13 +280,90 @@ impl Store {
     // Projects
 
     pub fn projects(&self) -> Result<Vec<Project>> {
-        self.all("SELECT id, name, path FROM project WHERE gone = 0 ORDER BY name COLLATE NOCASE", [], |row| {
-            Ok(Project { id: row.get(0)?, name: row.get(1)?, path: row.get(2)? })
-        })
+        let sql = "SELECT id, name, path FROM project WHERE gone = 0 ORDER BY name COLLATE NOCASE";
+        let mut projects = self.all(sql, [], |row| {
+            Ok(Project { id: row.get(0)?, name: row.get(1)?, path: row.get(2)?, sources: Vec::new() })
+        })?;
+        for project in &mut projects {
+            project.sources = self.sources(&project.id)?;
+        }
+        Ok(projects)
     }
 
     pub fn project_path(&self, id: &str) -> Result<Option<String>> {
         Ok(self.db.query_row("SELECT path FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
+    }
+
+    /// The folder that a chat works in: a working copy, or the one of the project.
+    pub fn folder_of(&self, chat: &str) -> Result<Option<String>> {
+        let sql = "SELECT coalesce(c.folder, p.path) FROM project p JOIN chat c ON c.project = p.id WHERE c.id = ?";
+        Ok(self.db.query_row(sql, [chat], |row| row.get(0)).optional()?)
+    }
+
+    /// Whether somebody is at work in this working copy.
+    pub fn works_in(&self, folder: &str) -> Result<bool> {
+        let sql =
+            "SELECT EXISTS(SELECT 1 FROM chat c JOIN member m ON m.chat = c.id WHERE c.folder = ? AND m.busy = 1)";
+        Ok(self.db.query_row(sql, [folder], |row| row.get(0))?)
+    }
+
+    pub fn sources(&self, project: &str) -> Result<Vec<String>> {
+        self.all("SELECT path FROM source WHERE project = ? ORDER BY rowid", [project], |row| row.get(0))
+    }
+
+    pub fn set_sources(&self, project: &str, folders: &[String]) -> Result<()> {
+        self.db.execute("DELETE FROM source WHERE project = ?", [project])?;
+        for folder in folders {
+            self.db.execute("INSERT OR IGNORE INTO source(project, path) VALUES(?, ?)", [project, folder])?;
+        }
+        Ok(())
+    }
+
+    pub fn digest(&self, project: &str) -> Result<Digest> {
+        let sql = "SELECT body FROM digest WHERE project = ?";
+        let body: Option<String> = self.db.query_row(sql, [project], |row| row.get(0)).optional()?;
+        Ok(body.and_then(|body| serde_json::from_str(&body).ok()).unwrap_or_default())
+    }
+
+    pub fn keep_digest(&self, project: &str, digest: &Digest) -> Result<()> {
+        let body = serde_json::to_string(digest)?;
+        self.db.execute("INSERT OR REPLACE INTO digest(project, body) VALUES(?, ?)", [project, &body])?;
+        Ok(())
+    }
+
+    /// The last event in any chat of a project that says something.
+    pub fn last_word(&self, project: &str) -> Result<i64> {
+        let sql = "SELECT coalesce(max(e.seq), 0) FROM chat c JOIN event e ON e.chat = c.id
+            WHERE c.project = ? AND c.deleted IS NULL AND e.kind IN ('user', 'answer', 'turn')";
+        Ok(self.db.query_row(sql, [project], |row| row.get(0))?)
+    }
+
+    /// Chats of a project in which something was said since then, the latest first.
+    pub fn chats_of(&self, project: &str, since: &str) -> Result<Vec<ChatRow>> {
+        let sql = format!("{CHAT} WHERE project = ? AND deleted IS NULL AND updated >= ? ORDER BY updated DESC");
+        self.all(&sql, [project, since], chat)
+    }
+
+    /// Chats of a project that name a task of GitHub by its number or address.
+    pub fn chats_about(&self, project: &str, number: u64, url: &str) -> Result<Vec<String>> {
+        let sql = "SELECT DISTINCT c.id, c.title, coalesce(e.body, '') FROM chat c
+            LEFT JOIN event e ON e.chat = c.id AND e.kind = 'user' AND (instr(e.body, ?2) > 0 OR instr(e.body, ?3) > 0)
+            WHERE c.project = ?1 AND c.deleted IS NULL ORDER BY c.updated DESC";
+        let sign = format!("#{number}");
+        let rows = self.all(sql, params![project, sign, url], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?))
+        })?;
+        let names = |text: &str| {
+            let by_sign = |at: usize| !text[at + sign.len()..].starts_with(|letter: char| letter.is_ascii_digit());
+            text.match_indices(&sign).any(|(at, _)| by_sign(at)) || !url.is_empty() && text.contains(url)
+        };
+        let mut found: Vec<String> = Vec::new();
+        for (id, title, said) in rows {
+            if (names(&title) || names(&said)) && !found.contains(&id) {
+                found.push(id);
+            }
+        }
+        Ok(found)
     }
 
     /// A folder that was taken off the list and comes back is the same project, with its chats.
@@ -250,7 +373,7 @@ impl Store {
             [id, name, path],
         )?;
         Ok(self.db.query_row("SELECT id, name, path FROM project WHERE path = ?", [path], |row| {
-            Ok(Project { id: row.get(0)?, name: row.get(1)?, path: row.get(2)? })
+            Ok(Project { id: row.get(0)?, name: row.get(1)?, path: row.get(2)?, sources: Vec::new() })
         })?)
     }
 
@@ -269,11 +392,11 @@ impl Store {
         Ok(self.db.query_row(&format!("{CHAT} WHERE id = ?"), [id], chat).optional()?)
     }
 
-    pub fn add_chat(&self, id: &str, project: &str, title: &str) -> Result<()> {
+    pub fn add_chat(&self, id: &str, project: &str, title: &str, folder: Option<&str>) -> Result<()> {
         let now = now();
         self.db.execute(
-            "INSERT INTO chat(id, project, title, created, updated) VALUES(?, ?, ?, ?, ?)",
-            [id, project, title, &now, &now],
+            "INSERT INTO chat(id, project, title, created, updated, folder) VALUES(?, ?, ?, ?, ?, ?)",
+            params![id, project, title, &now, &now, folder],
         )?;
         Ok(())
     }
@@ -347,7 +470,7 @@ impl Store {
     pub fn erase_chat(&mut self, id: &str) -> Result<()> {
         let change = self.db.transaction()?;
         change.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
-        for table in ["event", "member"] {
+        for table in ["event", "member", "repeat"] {
             change.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
         }
         change.execute("DELETE FROM chat WHERE id = ?", [id])?;
@@ -373,6 +496,59 @@ impl Store {
             "{columns} words w JOIN event e ON e.seq = w.rowid {here} AND words MATCH ? ORDER BY w.rowid DESC LIMIT ?"
         );
         self.all(&sql, params![long.join(" AND "), most as i64], found)
+    }
+
+    pub fn set_check(&self, id: &str, check: Option<&Check>) -> Result<()> {
+        let sql = "UPDATE chat SET checked_by = ?, rounds = coalesce(?, rounds) WHERE id = ?";
+        self.db.execute(sql, params![check.map(|check| &check.by), check.map(|check| check.rounds), id])?;
+        Ok(())
+    }
+
+    pub fn set_stage(&self, id: &str, stage: Option<&str>) -> Result<()> {
+        self.db.execute("UPDATE chat SET stage = ? WHERE id = ?", params![stage, id])?;
+        Ok(())
+    }
+
+    // Parts
+
+    pub fn roles(&self) -> Result<Vec<Role>> {
+        self.all("SELECT id, name, words, mode FROM role ORDER BY place", [], role)
+    }
+
+    pub fn role(&self, id: &str) -> Result<Option<Role>> {
+        Ok(self.db.query_row("SELECT id, name, words, mode FROM role WHERE id = ?", [id], role).optional()?)
+    }
+
+    pub fn keep_role(&self, role: &Role) -> Result<()> {
+        let sql = "INSERT INTO role(id, name, words, mode) VALUES(?1, ?2, ?3, ?4)
+            ON CONFLICT(id) DO UPDATE SET name = ?2, words = ?3, mode = ?4";
+        self.db.execute(sql, params![role.id, role.name, role.words, role.mode.as_ref().map(text_of)])?;
+        Ok(())
+    }
+
+    pub fn drop_role(&self, id: &str) -> Result<()> {
+        self.db.execute("UPDATE member SET role = NULL WHERE role = ?", [id])?;
+        self.db.execute("DELETE FROM role WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    // Repeats
+
+    pub fn repeats(&self) -> Result<Vec<Repeat>> {
+        let bodies = self.all("SELECT body FROM repeat ORDER BY rowid", [], |row| row.get::<_, String>(0))?;
+        Ok(bodies.into_iter().filter_map(|body| serde_json::from_str(&body).ok()).collect())
+    }
+
+    pub fn keep_repeat(&self, repeat: &Repeat) -> Result<()> {
+        let sql =
+            "INSERT INTO repeat(id, chat, body) VALUES(?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET chat = ?2, body = ?3";
+        self.db.execute(sql, params![repeat.id, repeat.chat_id, serde_json::to_string(repeat)?])?;
+        Ok(())
+    }
+
+    pub fn drop_repeat(&self, id: &str) -> Result<()> {
+        self.db.execute("DELETE FROM repeat WHERE id = ?", [id])?;
+        Ok(())
     }
 
     pub fn change_chat(&self, id: &str, title: Option<&str>, archived: Option<bool>) -> Result<()> {
@@ -438,8 +614,17 @@ impl Store {
         Ok(())
     }
 
-    pub fn begin(&self, id: &str, seen: i64) -> Result<()> {
-        self.db.execute("UPDATE member SET busy = 1, seen = max(seen, ?) WHERE id = ?", params![seen, id])?;
+    /// `told`: with this message the conversation knows everything before it, and this about its part. Without it the
+    /// message was only a command, and the rest is told with the next one.
+    pub fn begin(&self, id: &str, seen: i64, told: Option<&Option<String>>) -> Result<()> {
+        let sql = "UPDATE member SET busy = 1, told = CASE WHEN ?3 THEN max(seen, ?2) ELSE coalesce(told, seen) END,
+            role_told = CASE WHEN ?3 THEN ?4 ELSE role_told END, seen = max(seen, ?2) WHERE id = ?1";
+        self.db.execute(sql, params![id, seen, told.is_some(), told.and_then(Option::as_ref)])?;
+        Ok(())
+    }
+
+    pub fn set_role(&self, id: &str, role: Option<&str>) -> Result<()> {
+        self.db.execute("UPDATE member SET role = ? WHERE id = ?", params![role, id])?;
         Ok(())
     }
 
@@ -495,9 +680,14 @@ impl Store {
 
     /// Messages that a member has not been given yet, oldest first.
     pub fn queue(&self, member: &MemberRow) -> Result<Vec<ChatEvent>> {
-        let sql = format!("{EVENT} WHERE chat = ? AND kind = 'user' AND seq > ? AND instr(body, ?) > 0 ORDER BY seq");
+        let sql = format!(
+            "{EVENT} WHERE chat = ? AND kind IN ('user', 'relay') AND seq > ? AND instr(body, ?) > 0 ORDER BY seq"
+        );
         let found = self.all(&sql, params![member.chat, member.seen, member.id], event)?;
-        let is_to = |event: &ChatEvent| matches!(&event.body, Body::User { to, .. } if to.contains(&member.id));
+        let is_to = |event: &ChatEvent| match &event.body {
+            Body::User { to, .. } | Body::Relay { to, .. } => to.contains(&member.id),
+            _ => false,
+        };
         Ok(found.into_iter().filter(is_to).collect())
     }
 
@@ -530,6 +720,13 @@ impl Store {
         self.db.execute(sql, params![account, key, used, resets, seconds()])?;
         self.db.execute("DELETE FROM spent WHERE at < ?", [seconds() - 90 * 24 * 3600])?;
         Ok(())
+    }
+
+    /// How every window of every account has filled since then: account, window, moment, percent.
+    pub fn spent(&self, since: i64) -> Result<Vec<(String, String, i64, f64)>> {
+        self.all("SELECT account, key, at, used FROM spent WHERE at >= ? ORDER BY account, key, at", [since], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
     }
 
     // Requests that must not be done twice
@@ -710,10 +907,34 @@ mod tests {
                 "what was said before is found too"
             );
         }
-        let copy = Connection::open(dir.path().join("before-version-2.db")).unwrap();
+        let copy = Connection::open(dir.path().join(format!("before-version-{VERSION}.db"))).unwrap();
         let version: i64 = copy.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         let events: i64 = copy.query_row("SELECT count(*) FROM event", [], |row| row.get(0)).unwrap();
         assert_eq!((version, events), (1, 3), "a copy from before stays");
+    }
+
+    #[test]
+    fn a_conversation_of_the_second_version_is_told_what_it_has_missed_and_not_everything_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shtab.db");
+        first_version(&path);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-2.sql")).unwrap();
+        db.execute("UPDATE member SET seen = 3, mode = 'plan', after_plan = 'edits'", []).unwrap();
+        drop(db);
+        let store = Store::open(&path).unwrap();
+        let member = store.member("m").unwrap().unwrap();
+        assert_eq!((member.seen, member.told, member.after_plan), (3, 3, Some(Mode::Edits)));
+        assert_eq!((member.role, store.chat("c").unwrap().unwrap().check), (None, None));
+        let roles: Vec<String> = store.roles().unwrap().into_iter().map(|role| role.name).collect();
+        assert_eq!(roles, ["Исполнитель", "Проверяющий", "Планировщик", "Дизайнер"]);
+        // A command about the conversation is given, and what the others have said is still to be told.
+        store.begin("m", 5, None).unwrap();
+        let member = store.member("m").unwrap().unwrap();
+        assert_eq!((member.seen, member.told), (5, 3));
+        store.begin("m", 7, Some(&Some("part".into()))).unwrap();
+        let member = store.member("m").unwrap().unwrap();
+        assert_eq!((member.seen, member.told, member.role_told.as_deref()), (7, 7, Some("part")));
     }
 
     #[test]

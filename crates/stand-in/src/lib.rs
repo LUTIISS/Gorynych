@@ -19,11 +19,15 @@ pub fn install() -> &'static PathBuf {
         let built = built.filter_map(|line| line["executable"].as_str().map(PathBuf::from)).next_back().unwrap();
         let dir = std::env::temp_dir().join(format!("fugue-tests-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["claude", "codex", "agy", "whisper-cli", "fugue-tunnel"] {
+        for name in ["claude", "codex", "agy", "whisper-cli", "fugue-tunnel", "gh"] {
             let to = dir.join(name);
             let _ = std::fs::remove_file(&to);
             std::fs::copy(&built, to).unwrap();
         }
+        // Working copies are the real thing: git changes nothing outside of the folder of a test.
+        let git = ["/usr/bin/git", "/usr/local/bin/git"].into_iter().find(|git| std::path::Path::new(git).exists());
+        let _ = std::fs::remove_file(dir.join("git"));
+        std::os::unix::fs::symlink(git.unwrap(), dir.join("git")).unwrap();
         // SAFETY: this happens once, before any test has started a program or a thread that reads the environment.
         unsafe {
             std::env::set_var("FUGUE_PROGRAMS", &dir);

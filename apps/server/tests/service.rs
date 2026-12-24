@@ -112,7 +112,7 @@ impl Desk {
         let done = shown.clone();
         self.server.belongs_to(Box::new(move |wish| match wish {
             Wish::Folder(chosen) => chosen.send(Some("/Users/me/site".into())).unwrap(),
-            Wish::Reveal(path) => done.lock().unwrap().push(path),
+            Wish::Reveal(path) | Wish::Open(path) => done.lock().unwrap().push(path),
             Wish::Facts { at_login, tell } => {
                 let facts = Facts { at_login: at_login.unwrap_or_default(), notices: Some(true) };
                 tell.send(Ok(facts)).unwrap();
@@ -391,6 +391,51 @@ async fn only_the_window_of_the_app_reaches_the_app() {
     assert_eq!(window("POST", "/api/projects/other/reveal", json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
     let done = done.lock().unwrap();
     assert!(matches!(done.as_slice(), [path] if path.ends_with("Проект")), "{done:?}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn parts_checks_skills_and_repeats_go_through() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("Mac").await;
+    let send = async |method: &str, path: &str, body: Value| {
+        let request = Request::builder().method(method).uri(path).header("host", HOST).header("cookie", &cookie);
+        let request = request.header("x-fugue", "1").header("content-type", "application/json");
+        desk.send(request.body(Body::from(body.to_string())).unwrap()).await
+    };
+    let state = desk.get(&cookie, "/api/state").await.body;
+    let names: Vec<&str> =
+        state["roles"].as_array().unwrap().iter().map(|role| role["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Исполнитель", "Проверяющий", "Планировщик", "Дизайнер"]);
+    let role = send("POST", "/api/roles", json!({ "name": "Поэт", "words": "Стихами" })).await.body;
+    let path = format!("/api/roles/{}", role["id"].as_str().unwrap());
+    let changed = send("PUT", &path, json!({ "name": "Поэт", "words": "Прозой", "mode": "plan" })).await.body;
+    assert_eq!((&changed["id"], &changed["words"], &changed["mode"]), (&role["id"], &json!("Прозой"), &json!("plan")));
+    let members = json!([{ "accountId": "claude/own", "role": role["id"] }, { "accountId": "codex/own" }]);
+    let chat =
+        send("POST", "/api/chats", json!({ "key": "k", "projectId": desk.project, "members": members })).await.body;
+    assert_eq!(chat["members"][0]["role"], role["id"]);
+    let (id, by) = (chat["id"].as_str().unwrap(), &chat["members"][1]["id"]);
+    let path = format!("/api/chats/{id}");
+    let checked = send("PATCH", &path, json!({ "check": { "by": by, "rounds": 2 }, "stage": "готово" })).await.body;
+    assert_eq!((&checked["check"]["by"], &checked["stage"]), (by, &json!("готово")));
+    let same = send("PATCH", &path, json!({ "title": "Стихи" })).await.body;
+    assert_eq!((&same["check"], &same["title"]), (&checked["check"], &json!("Стихи")), "what is not named stays");
+    let without = send("PATCH", &path, json!({ "check": null, "stage": null })).await.body;
+    assert!(without["check"].is_null() && without["stage"].is_null());
+    let member = format!("/api/members/{}", chat["members"][0]["id"].as_str().unwrap());
+    assert!(send("PATCH", &member, json!({ "role": "" })).await.body["role"].is_null());
+    let skills = desk.get(&cookie, &format!("/api/projects/{}/skills", desk.project)).await.body;
+    assert!(skills.as_array().unwrap().iter().any(|skill| skill["name"] == "compact"), "{skills}");
+    let rule = json!({ "kind": "at", "time": "09:30", "days": [1, 5] });
+    let new = json!({ "chatId": id, "text": "привет", "to": [by], "rule": rule });
+    let repeat = send("POST", "/api/repeats", new).await.body;
+    assert!(repeat["on"] == true && repeat["next"].is_string(), "{repeat}");
+    let path = format!("/api/repeats/{}", repeat["id"].as_str().unwrap());
+    let off =
+        json!({ "chatId": id, "text": "привет", "to": [by], "rule": { "kind": "every", "minutes": 60 }, "on": false });
+    assert!(send("PUT", &path, off).await.body["next"].is_null());
+    assert_eq!(send("DELETE", &path, json!({})).await.status, StatusCode::OK);
+    assert_eq!(desk.get(&cookie, "/api/state").await.body["repeats"], json!([]));
 }
 
 /// Asks through the door that the tunnel uses, as a phone on the other side of the world.
@@ -756,7 +801,7 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
     let paths = Paths::new(dir.path().join("data"));
     let first = Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
     let second = Service::start(&paths, Home::anywhere().await.unwrap()).await;
-    assert_eq!(second.err().unwrap().to_string(), "Fugue уже работает");
+    assert!(second.err().unwrap().to_string().contains("уже работает"));
     assert!(Home::at(first.port).await.err().unwrap().to_string().contains("занят"));
 
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};

@@ -64,6 +64,9 @@ pub struct Project {
     pub id: String,
     pub name: String,
     pub path: String,
+    /// Folders beside it that belong to it: notes, records of calls.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
 }
 
 /// What a member may do without asking. `Program` passes nothing, and the program goes by its own settings.
@@ -107,6 +110,60 @@ pub struct Member {
     /// The settings were changed in the middle of an answer, and the program takes them only for the next one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub later: bool,
+    /// The part it plays, one of `State::roles`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    /// What the person could say next, in the words of the program. Until the next message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<String>,
+}
+
+/// A part that a member can play: what it is told before anything else.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct Role {
+    pub id: String,
+    pub name: String,
+    pub words: String,
+    /// What it begins with, if the person has not chosen another one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+}
+
+/// Somebody looks at what the others have done, without being asked every time.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Check {
+    /// The member who checks.
+    pub by: String,
+    /// How many times at most, for one task.
+    pub rounds: u32,
+}
+
+/// A message that the core sends by itself, again and again.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Repeat {
+    pub id: String,
+    pub chat_id: String,
+    pub text: String,
+    pub to: Vec<String>,
+    pub rule: Rule,
+    pub on: bool,
+    /// When it is said the next time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Rule {
+    Every {
+        minutes: u32,
+    },
+    /// At a time of the day where this Mac is, on some days of the week: 1 is Monday.
+    At {
+        time: String,
+        days: Vec<i8>,
+    },
 }
 
 /// Somebody who has left. What was said stays, and needs a name.
@@ -138,6 +195,14 @@ pub struct Chat {
     /// How the last answer has ended.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<TurnStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<Check>,
+    /// Where the person has put it on the board, in words of the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    /// The working copy it works in, if that is not the folder of the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// Grows with every change, so that a page can tell which of two is newer.
     pub rev: u64,
 }
@@ -170,12 +235,33 @@ pub enum TurnStatus {
     Failed,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Relayed {
+    /// Look at what has been done.
+    Check,
+    /// Correct what was found.
+    Fix,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Body {
     User {
         text: String,
         to: Vec<String>,
+        /// Said by the clock, not by the person.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        repeated: bool,
+    },
+    /// The core has given the word from one member to others by itself.
+    Relay {
+        what: Relayed,
+        text: String,
+        to: Vec<String>,
+        /// Whose work it is about.
+        of: Vec<String>,
+        round: u32,
     },
     Answer {
         text: String,
@@ -281,24 +367,82 @@ pub struct State {
     /// What the person has set on any device. The core keeps it and does not understand it.
     pub settings: serde_json::Map<String, serde_json::Value>,
     pub voice: crate::voice::Voice,
+    pub roles: Vec<Role>,
+    pub repeats: Vec<Repeat>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Push {
-    Snapshot { state: State, live: Vec<Live>, last_seq: i64 },
-    Event { event: ChatEvent },
-    Live { chat_id: String, member_id: String, block: u32, at: usize, text: String },
-    LiveTool { chat_id: String, member_id: String, tool: Option<LiveTool> },
-    Chat { chat: Chat },
-    ChatGone { id: String },
-    Account { account: Account },
-    AccountGone { id: String },
-    Projects { projects: Vec<Project> },
-    Login { login: Login },
-    LoginGone { id: String },
-    Settings { settings: serde_json::Map<String, serde_json::Value> },
-    Voice { voice: crate::voice::Voice },
+    Snapshot {
+        state: State,
+        live: Vec<Live>,
+        last_seq: i64,
+    },
+    Event {
+        event: ChatEvent,
+    },
+    Live {
+        chat_id: String,
+        member_id: String,
+        block: u32,
+        at: usize,
+        text: String,
+    },
+    LiveTool {
+        chat_id: String,
+        member_id: String,
+        tool: Option<LiveTool>,
+    },
+    Chat {
+        chat: Chat,
+    },
+    ChatGone {
+        id: String,
+    },
+    Account {
+        account: Account,
+    },
+    AccountGone {
+        id: String,
+    },
+    Projects {
+        projects: Vec<Project>,
+    },
+    Login {
+        login: Login,
+    },
+    LoginGone {
+        id: String,
+    },
+    Settings {
+        settings: serde_json::Map<String, serde_json::Value>,
+    },
+    Voice {
+        voice: crate::voice::Voice,
+    },
+    Roles {
+        roles: Vec<Role>,
+    },
+    Repeats {
+        repeats: Vec<Repeat>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Digest {
+        project_id: String,
+        digest: crate::digest::Digest,
+    },
+}
+
+/// How a window of limits has filled over time.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Spent {
+    pub account_id: String,
+    /// The one of `LimitWindow`.
+    pub key: String,
+    /// Seconds since 1970 and percent, the oldest first.
+    pub points: Vec<(i64, f64)>,
 }
 
 /// One place where the words were found.
@@ -341,4 +485,25 @@ pub struct NewMember {
     pub model: Option<String>,
     #[serde(default)]
     pub mode: Mode,
+    #[serde(default)]
+    pub role: Option<String>,
+}
+
+/// Only what is named changes.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ChatChange {
+    pub title: Option<String>,
+    pub archived: Option<bool>,
+    pub deleted: Option<bool>,
+    /// `null` ends it.
+    #[serde(deserialize_with = "named")]
+    pub check: Option<Option<Check>>,
+    #[serde(deserialize_with = "named")]
+    pub stage: Option<Option<String>>,
+}
+
+/// Tells `null` from a missing field.
+fn named<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }

@@ -3,6 +3,7 @@
 //!
 //! - `медленно 20`: twenty pieces, one every 50 ms;     - `глухо`: writes for ever and does not hear a stop
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
+//! - `</check>`, `</fix>`: the core has given it the word; it checks or corrects
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
 //! - `который раз`: how many messages this conversation has had, to see that it is the same one
 //! - `ошибка`: fails politely;  `упади`: dies in the middle;  `лимит`: tells that 93% is spent
@@ -36,6 +37,7 @@ fn main() {
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match name.as_str() {
         "claude" => match words[..] {
+            ["--help"] => println!("  --prompt-suggestions [value]  Turn on prompt suggestions."),
             ["auth", "logout"] => sign_out(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "status", ..] => claude_status(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "login"] => sign_in(&home("CLAUDE_CONFIG_DIR"), "https://claude.example/oauth/authorize?x=1"),
@@ -55,6 +57,14 @@ fn main() {
                 json!({"command":{"data":{"groups":[{"buckets":[{"id":"w","window":"weekly","remaining_fraction":0.4}]}]}}})
             ),
             _ => talk(&mut Acp::start(home("NOTHING"))),
+        },
+        // Answers from files in the folder it is asked in, as the real one answers for the repository there.
+        "gh" => match std::fs::read_to_string(format!(".gh/{}.json", words[0])) {
+            Ok(said) => println!("{said}"),
+            Err(_) => {
+                eprintln!("no git remotes found");
+                std::process::exit(1);
+            }
         },
         "fugue-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
         // Writes down what it was given, so that a test can see it.
@@ -230,6 +240,33 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         _ => (order, 20),
     };
     match order.as_str() {
+        // Somebody else's work is to be checked. What it finds is written in the task: "вердикты: Доработать, Принято".
+        "</check>" => {
+            let said = memory.with_extension("verdicts");
+            if let Some((_, list)) = text.split_once("вердикты: ") {
+                let list = list.lines().next().unwrap_or_default().replace(", ", "\n");
+                std::fs::write(&said, list).unwrap();
+            }
+            let left = std::fs::read_to_string(&said).unwrap_or_default();
+            let (first, rest) = left.split_once('\n').unwrap_or((&left, ""));
+            std::fs::write(&said, rest).unwrap();
+            say(wire, "Смотрю изменения.");
+            say(wire, &format!("{}\n\nНаходок нет или они здесь.", if first.is_empty() { "Принято" } else { first }));
+        }
+        "</fix>" => say(wire, "Исправил."),
+        // An overview of a project: says what it was shown.
+        "</material>" => {
+            let chat = text.split_once("\", id ").map(|(_, rest)| rest.lines().next().unwrap_or_default().to_owned());
+            let shown = ["## Commits", "## Changed", "## The file PLAN.md", "## The note", "by hand"]
+                .map(|part| text.contains(part));
+            let answer = json!({
+                "lately": [{"text": "Вход починен", "chat": chat}],
+                "plan": {"title": "Версия 1", "steps": [{"text": "Вход", "done": true}, {"text": "Оплата", "done": false}]},
+                "next": [{"text": format!("Показано: {shown:?}")}],
+                "remember": [{"text": "Срок в пятницу"}],
+            });
+            say(wire, &format!("```json\n{answer}\n```"));
+        }
         "медленно" | "глухо" => {
             let deaf = order == "глухо";
             for n in 0..if deaf { 100_000 } else { number } {
@@ -350,6 +387,7 @@ struct Claude {
     open: bool,
     asked: Value,
     mode: Option<String>,
+    suggests: bool,
 }
 
 impl Claude {
@@ -365,6 +403,7 @@ impl Claude {
             open: false,
             asked: Value::Null,
             mode: after("--permission-mode"),
+            suggests: after("--prompt-suggestions").as_deref() == Some("true"),
         };
         if old.is_some() && !claude.memory().exists() {
             let said = format!("No conversation found with session ID: {}", claude.session);
@@ -421,7 +460,10 @@ impl Wire for Claude {
                         json!({ "mode": mode })
                     }
                     Some("initialize") => {
-                        json!({"models":[{"value":"opus","displayName":"Opus","description":"Самая сильная"},{"value":"haiku","displayName":"Haiku"}]})
+                        json!({
+                            "models": [{"value":"opus","displayName":"Opus","description":"Самая сильная"},{"value":"haiku","displayName":"Haiku"}],
+                            "commands": [{"name":"code-review","description":"Review the changes","argumentHint":"[low|high]"},{"name":"heapdump","description":"Dump"}],
+                        })
                     }
                     _ => {
                         json!({"rate_limits":{"five_hour":{"utilization":17,"resets_at":"2027-01-01T00:00:00Z"},"seven_day":{"utilization":45}}})
@@ -499,6 +541,9 @@ impl Wire for Claude {
                 json!({"type":"result","subtype":"success","is_error":true,"result":"You've hit your limit"})
             }
         });
+        if self.suggests && how == End::Done {
+            write(json!({"type":"prompt_suggestion","suggestion":"запусти тесты","session_id":self.session}));
+        }
     }
 
     fn memory(&self) -> PathBuf {
@@ -582,6 +627,12 @@ impl Codex {
                 reply(json!({"turn":{"id":"turn"}}));
                 self.note("turn/started", json!({"turn":{"id":"turn"}}));
                 return Heard::Said(params["input"][0]["text"].as_str().unwrap().to_owned());
+            }
+            Some("thread/compact/start") => {
+                reply(json!({}));
+                self.note("turn/started", json!({"turn":{"id":"turn"}}));
+                self.note("thread/compacted", json!({"turnId":"turn"}));
+                return Heard::Said("короче".into());
             }
             Some("turn/interrupt") => {
                 reply(Value::Null);

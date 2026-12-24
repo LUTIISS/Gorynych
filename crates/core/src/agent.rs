@@ -35,10 +35,16 @@ pub struct Launch {
     /// The program, already with the environment of its account.
     pub run: Command,
     pub folder: PathBuf,
+    /// Folders beside it that belong to the project.
+    pub more: Vec<PathBuf>,
     pub model: Option<String>,
     pub mode: Mode,
     /// The conversation to go on with.
     pub session: Option<String>,
+    /// This version of the program can say what the person could say next.
+    pub suggests: bool,
+    /// For a single question: without tools, without the settings of the person, and nothing of it is kept.
+    pub is_bare: bool,
     /// Counts the programs of a core that still have something to finish.
     pub running: Arc<AtomicUsize>,
 }
@@ -87,6 +93,8 @@ pub enum Out {
     /// It does not need the answer any more.
     AskGone(String),
     Limits(Vec<LimitWindow>),
+    /// What the person could say next.
+    Suggest(String),
     Note(String),
     /// The program works in this mode now. It may have changed it by itself, after a plan that was approved.
     Mode(Mode),

@@ -222,6 +222,8 @@ mod tests {
             state: *state,
             queued: 0,
             later: false,
+            role: None,
+            suggestion: None,
         };
         Chat {
             id: "c".into(),
@@ -235,6 +237,9 @@ mod tests {
             former: Vec::new(),
             unread,
             outcome: None,
+            check: None,
+            stage: None,
+            folder: None,
             rev: 0,
         }
     }

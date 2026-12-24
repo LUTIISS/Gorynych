@@ -30,6 +30,15 @@ pub enum Order {
     Leave,
 }
 
+/// The next message of the queue, ready to be said.
+pub struct Next {
+    pub seq: i64,
+    pub text: String,
+    pub settings: Settings,
+    /// What the conversation knows about its part from now on. `None`: this one tells nothing, it is only a command.
+    pub told: Option<Option<String>>,
+}
+
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Settings {
     pub model: Option<String>,
@@ -167,7 +176,7 @@ impl Work {
 
     /// Takes the next message of the queue. `false` when there is none.
     fn next(&mut self) -> bool {
-        let Some((seq, text, settings)) = self.core.next_message(&self.id) else { return false };
+        let Some(Next { seq, text, settings, told }) = self.core.next_message(&self.id) else { return false };
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         if self.agent.is_some() && self.settings != settings {
@@ -175,7 +184,7 @@ impl Work {
         }
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
         // What cannot be marked as taken would be taken again and again.
-        if !self.core.begin(&self.id, seq, state) {
+        if !self.core.begin(&self.id, seq, told.as_ref(), state) {
             return false;
         }
         self.busy = true;
@@ -216,7 +225,7 @@ impl Work {
         if !self.busy && matches!(out, Out::Text(_) | Out::ToolStart { .. } | Out::Ask { .. }) {
             // Something it had left running in the background has come to an end, and it goes on by itself.
             self.busy = true;
-            core.begin(&id, 0, MemberState::Working);
+            core.begin(&id, 0, None, MemberState::Working);
         }
         match out {
             Out::Session(session) => {
@@ -283,6 +292,9 @@ impl Work {
             }
             Out::Limits(windows) => core.set_limits(&id, windows),
             Out::Note(text) => core.emit(&id, Body::Note { text }),
+            // Late: the next message is being answered already.
+            Out::Suggest(_) if self.busy => {}
+            Out::Suggest(words) => core.suggest(&id, words),
             Out::Background(going) => self.background = going,
             // A plan that was approved is over, and the program goes on in another mode by itself.
             Out::Mode(mode) => {
@@ -336,8 +348,7 @@ impl Work {
         // A stop that came a moment too late has stopped nothing.
         self.stopping = false;
         self.busy = false;
-        self.said = None;
-        self.core.finish(&self.id, status, problem);
+        self.core.finish(&self.id, status, problem, self.said.take());
     }
 }
 
