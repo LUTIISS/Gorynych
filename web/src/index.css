@@ -30,10 +30,10 @@
   --danger: light-dark(#a92c20, #f59a8f);
   --danger-tint: light-dark(#fbe4e1, #3b2223);
   --danger-mark: light-dark(#cf3a2c, #ee6a5b);
-  /* Amber: something waits for the person, or soon will not be all right */
-  --warning: light-dark(#7a4e00, #ebc067);
-  --warning-tint: light-dark(#fbedcd, #372f1b);
-  --warning-mark: light-dark(#c26a00, #f0b23f);
+  /* Apricot: something waits for the person, or soon will not be all right. Never yellow: it stands beside the blue of Antigravity */
+  --warning: light-dark(#7e4700, #f4bb80);
+  --warning-tint: light-dark(#fde9d4, #3a2a1c);
+  --warning-mark: light-dark(#c26a00, #f7a94f);
   --warning-mark-foreground: light-dark(#1d1400, #1d1400);
   --success: light-dark(#1f6839, #9bd3aa);
   --success-tint: light-dark(#dcf0e2, #1d3025);
@@ -45,7 +45,7 @@
   --code-type: light-dark(#0c6363, #82d0cc);
 
   /* Words that were looked for, as with a marker on paper */
-  --found: light-dark(#ffe08a, #5d4914);
+  --found: light-dark(#ffd8a6, #5e4220);
 
   /* The hues of the mark of the app, one for each program, always next to its shape and its name */
   --claude: light-dark(#b04f27, #e58c63);

@@ -17,17 +17,38 @@ function tokensAfter(words: string): Map<string, Pair> {
   return new Map([...lines].map(([, name, light, dark]) => [name!, [light!, dark!]]));
 }
 
-/** WCAG 2: how far one colour is from another. */
+/** How much red, green and blue light there is in a colour. */
+const lightIn = (hex: string) =>
+  [1, 3, 5].map((at) => {
+    const part = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+  }) as [red: number, green: number, blue: number];
+
+/** WCAG 2: how far one colour is from another for whoever reads. */
 function contrast(one: string, other: string): number {
   const light = (hex: string) => {
-    const [red, green, blue] = [1, 3, 5].map((at) => {
-      const part = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
-      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!;
+    const [red, green, blue] = lightIn(hex);
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
   };
   const [more, less] = [light(one), light(other)].sort((a, b) => b - a);
   return (more! + 0.05) / (less! + 0.05);
+}
+
+/** OKLab: how far one colour is from another for whoever tells them apart, whatever they stand on. */
+function distance(one: string, other: string): number {
+  const place = (hex: string) => {
+    const [red, green, blue] = lightIn(hex);
+    const long = Math.cbrt(0.41222 * red + 0.53633 * green + 0.05145 * blue);
+    const middle = Math.cbrt(0.2119 * red + 0.6807 * green + 0.1074 * blue);
+    const short = Math.cbrt(0.0883 * red + 0.28172 * green + 0.62998 * blue);
+    return [
+      0.21045 * long + 0.79362 * middle - 0.00407 * short,
+      1.978 * long - 2.42859 * middle + 0.45059 * short,
+      0.0259 * long + 0.78277 * middle - 0.80868 * short,
+    ];
+  };
+  const there = place(other);
+  return Math.hypot(...place(one).map((part, at) => part - there[at]!));
 }
 
 const meaning = tokensAfter(" meaning */");
@@ -77,6 +98,18 @@ describe("a palette", () => {
       expect([...own.keys()].sort()).toEqual([...usual.keys(), ...lights].sort());
     });
   }
+
+  it("has a colour of its own for whatever waits for the person: nobody takes it for Claude or for a mistake", () => {
+    // The mistake and Claude, which nobody has mixed up so far, are 0.064 apart.
+    for (const [one, other] of [
+      ["warning", "claude"],
+      ["warning", "danger"],
+      ["warning-mark", "claude"],
+      ["warning-mark", "danger-mark"],
+    ] as const) {
+      for (const theme of [0, 1]) expect(distance(meaning.get(one)![theme]!, meaning.get(other)![theme]!), `${one} and ${other}`).toBeGreaterThan(0.075);
+    }
+  });
 
   it("leaves the colours of the programs alone", () => {
     for (const palette of palettes) {
