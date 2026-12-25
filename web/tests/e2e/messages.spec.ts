@@ -485,6 +485,8 @@ test.describe("the arrows between two versions stay under the hand, however long
   async function goThereAndBack(page: Page, name: string) {
     const place = async () => (await boxOf(arrows(page, name))).y;
     await expect(arrows(page, name)).toContainText("2 из 2");
+    // The quick replies come a moment later and take their room at the end of the chat.
+    await page.waitForTimeout(400);
     const before = await place();
     for (const [button, words] of [["Предыдущий вариант", "Абзац 40."], ["Следующий вариант", "Коротко."]] as const) {
       await arrows(page, name).getByRole("button", { name: button }).click();

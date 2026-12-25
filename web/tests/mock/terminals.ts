@@ -229,7 +229,7 @@ export class Terminals {
       if (this.pace > 0) await pause(this.pace);
       if (this.broken.includes(talk.title)) {
         const why = word("файл не читается", "the file cannot be read");
-        this.tellBringing({ failed: now().failed + 1, problem: `«${talk.title}»: ${why}` });
+        this.tellBringing({ failed: now().failed + 1, problem: word(`«${talk.title}»: ${why}`, `“${talk.title}”: ${why}`) });
         continue;
       }
       const isOld = talk.isHomeless === true || Date.now() - Date.parse(talk.at) > RECENT;

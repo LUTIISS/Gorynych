@@ -108,7 +108,7 @@ export const sessionPlaces = (): Place[] => [
     name: "conversations that were added",
     path: "/sessions",
     act: async (page, core) => {
-      const problem = `«${longWord()}»: ${word("файл не читается", "the file cannot be read")}`;
+      const problem = word(`«${longWord()}»: файл не читается`, `“${longWord()}”: the file cannot be read`);
       brings(core, { stage: "done", added: 300, archived: 268, failed: 12, problem });
       await expect(page.getByRole("main").getByRole("button", { name: word("Вернуть как было", "Undo") })).toBeVisible();
     },

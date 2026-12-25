@@ -91,6 +91,8 @@ test("whoever drags one of them takes all along", async ({ page, core, isMobile 
   await page.goto(`${core.url}/chat/safari`);
   await beginWith(page, "search");
   await tick(page, "card").click();
+  // What can be done with them lies over the end of the list, and there nothing can be dropped.
+  await row(page, "card").evaluate((one) => one.closest(".scroller")!.scrollBy(0, 120));
   await row(page, "card").dragTo(page.getByRole("complementary").getByRole("link", { name: /^studio-site/ }));
   const question = page.getByRole("dialog", { name: "Куда перенести 2 чата" });
   await expect(question.getByRole("combobox", { name: "Проект" })).toHaveText("studio-site");

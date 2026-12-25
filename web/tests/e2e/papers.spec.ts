@@ -167,9 +167,9 @@ test("a chat with hundreds of files asks once, and only for what is in sight", a
     page.locator(".paper-name").evaluateAll((all) => all.filter((one) => one.getBoundingClientRect().bottom > 0 && one.getBoundingClientRect().top < innerHeight).length);
   await expect.poll(inSight).toBeGreaterThan(3);
   // What is known already is not asked for once more.
-  const seqs = core.sent("POST /api/chats/safari/papers").flatMap(({ body }) => body.seqs as number[]);
-  expect(seqs.length).toBeGreaterThan(asked[0]);
-  expect(new Set(seqs).size).toBe(seqs.length);
+  const seqs = () => core.sent("POST /api/chats/safari/papers").flatMap(({ body }) => body.seqs as number[]);
+  await expect.poll(() => seqs().length).toBeGreaterThan(asked[0]);
+  expect(new Set(seqs()).size).toBe(seqs().length);
 });
 
 test("what comes into sight while the Mac still looks for the first files is asked for alone", async ({ page, core }) => {

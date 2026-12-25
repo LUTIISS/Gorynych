@@ -34,6 +34,8 @@ async function shortAndLong(page: Page, core: MockCore, short: string, long: str
   claude.finish();
   codex.say(long);
   codex.finish();
+  // At its end the chat is before anything has come as well.
+  for (const words of [short, long]) await expect(page.getByText(words.split("\n\n").at(-1)!, { exact: true })).toBeAttached();
   await isAtEnd(page);
 }
 
