@@ -91,7 +91,19 @@ const ru = {
         id: "delete",
         ask: "Если удалить приложение, чаты пропадут?",
         answer:
-          `Нет. Они лежат в папке \`~/Library/Application Support/${product.latin}\`, и новая установка найдёт их на месте. Осторожно с чистильщиками: они удаляют и эту папку, а с ней чаты и входы в дополнительные подписки. Разговоры основных подписок хранятся у самих программ и останутся в любом случае.`,
+          `Нет. Они лежат в папке \`~/Library/Application Support/${product.latin}\`, и новая установка найдёт их на месте. Чистильщики стирают и эту папку, поэтому раз в день ${product.name} кладёт копию рядом, в \`~/${product.latin} Backups\`. Если чатов нет, а копия есть, он сам предложит всё вернуть. Входов и ключей в копиях нет, в подписки войдёшь заново.`,
+      },
+      {
+        id: "newmac",
+        ask: "Как перенести чаты на новый Mac?",
+        answer:
+          `Скопируй папку \`${product.latin} Backups\` в домашнюю папку нового Mac. При первом запуске ${product.name} найдёт её и вернёт чаты, проекты, роли и историю скиллов. Копии можно держать и в iCloud Drive: тогда на новом Mac покажи эту папку в настройках, «Где мои чаты».`,
+      },
+      {
+        id: "files",
+        ask: "Можно забрать чаты с собой?",
+        answer:
+          "Да: настройки, «Где мои чаты», «Чаты как файлы». Получится архив, в нём каждый чат отдельным файлом Markdown, в папках по проектам. Его прочтёт любой редактор.",
       },
       {
         id: "where",
@@ -241,7 +253,19 @@ const en: Words = {
         id: "delete",
         ask: "If I delete the app, are my chats gone?",
         answer:
-          `No. They are in \`~/Library/Application Support/${product.latin}\`, and a new installation finds them there. Be careful with cleaners: they delete that folder too, and with it the chats and the sign-ins of further subscriptions. The conversations of your main subscriptions are kept by the programs themselves and stay in any case.`,
+          `No. They are in \`~/Library/Application Support/${product.latin}\`, and a new installation finds them there. Cleaners delete that folder too, so once a day ${product.latin} puts a copy into \`~/${product.latin} Backups\`. When there are no chats but a copy, it offers to bring everything back. Copies have no sign-ins and no keys, so you sign in to your subscriptions once more.`,
+      },
+      {
+        id: "newmac",
+        ask: "How do I move my chats to a new Mac?",
+        answer:
+          `Copy the folder \`${product.latin} Backups\` into the home folder of the new Mac. At its first start ${product.latin} finds it and brings back chats, projects, roles and the history of your skills. The copies can also be kept in iCloud Drive: on the new Mac choose that folder in Settings, “Where my chats are”.`,
+      },
+      {
+        id: "files",
+        ask: "Can I take my chats away?",
+        answer:
+          "Yes: Settings, “Where my chats are”, “Chats as files”. You get an archive with every chat as a Markdown file, in folders by project. Any editor reads it.",
       },
       {
         id: "where",
