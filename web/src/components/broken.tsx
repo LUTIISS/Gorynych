@@ -3,7 +3,7 @@ import { readApp } from "@/api/calls";
 import { CopyButton } from "@/components/copy-button";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { detailsOf, report, type Trouble, troubleOf } from "@/state/trouble";
+import { chatHere, detailsOf, report, type Trouble, troubleOf } from "@/state/trouble";
 import { text } from "@/text";
 
 interface BrokenProps {
@@ -70,6 +70,7 @@ function BrokenPage({ trouble }: { trouble: Trouble }) {
               {text.page.reload}
             </Button>
             <CopyDetails trouble={trouble} />
+            <ToPlain />
           </div>
         }
       >
@@ -94,4 +95,14 @@ export function CopyDetails({ trouble }: { trouble: Trouble }) {
     );
   }, []);
   return <CopyButton worded value={detailsOf(trouble, version)} label={text.page.copyDetails} />;
+}
+
+/** The service writes that page by itself, without any of ours. So it opens as well when this one does not. */
+function ToPlain() {
+  const chat = chatHere();
+  return (
+    <Button asChild variant="ghost">
+      <a href={chat ? `/state/chat/${chat}` : "/state"}>{chat ? text.page.plainChat : text.page.whatIsBroken}</a>
+    </Button>
+  );
 }

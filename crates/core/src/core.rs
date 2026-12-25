@@ -24,6 +24,7 @@ use crate::copies;
 use crate::ear::Ear;
 use crate::ends::{self, Between, Leaving};
 use crate::folder;
+use crate::health::{DoingNow, Looked};
 use crate::here::Here;
 use crate::language;
 use crate::library::Archive;
@@ -156,6 +157,7 @@ pub struct Core {
     /// Whoever takes up an answer that has broken off, before anything that waits in their queue, and after what.
     going_on: Mutex<HashMap<String, Between>>,
     leaving: Mutex<Leaving>,
+    pub(crate) looked: Mutex<Looked>,
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
     hearing: Mutex<Option<Ear>>,
@@ -308,6 +310,11 @@ struct Now {
     /// What is on the page is about to be noted down, or has been.
     noting: bool,
     noted: bool,
+    /// When something has come from it the last time, and when it has finished.
+    heard: Option<Instant>,
+    quiet: Option<Instant>,
+    /// Its program has something of its own going on, and is not closed.
+    holds: bool,
 }
 
 /// How long the words on the page may be in memory alone. What is said in this time is lost with a sudden end.
@@ -373,6 +380,7 @@ impl Core {
             looks_for_left: AtomicBool::new(true),
             going_on: Mutex::default(),
             leaving: Mutex::default(),
+            looked: Mutex::default(),
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
             hearing: Mutex::default(),
@@ -627,6 +635,9 @@ impl Core {
         let (between, may_go_on) = ends::last_end(&self.data);
         if between == Between::Sudden {
             log::sudden_end();
+            if let Err(problem) = self.note_a_sudden_end() {
+                note!("the sudden end was not noted: {problem:#}");
+            }
         }
         let may_go_on = may_go_on && self.may_go_on();
         let mut inner = self.lock();
@@ -1357,6 +1368,20 @@ impl Core {
         Ok(account)
     }
 
+    /// Its program has something of its own going on, like a server that the person has asked for.
+    pub(crate) fn holds(&self, member: &str, going: bool) {
+        if let Some(now) = self.lock().live.get_mut(member) {
+            now.holds = going;
+        }
+    }
+
+    /// In which chat somebody is, and what their program has to do.
+    pub(crate) fn doing(&self, member: &str) -> Option<(String, DoingNow)> {
+        let inner = self.lock();
+        let now = inner.live.get(member)?;
+        Some((now.chat.clone(), DoingNow::of(now.state, now.heard, now.quiet, now.holds)))
+    }
+
     pub(crate) fn state_of(&self, member: &str) -> MemberState {
         self.lock().live.get(member).map(|now| now.state).unwrap_or_default()
     }
@@ -1688,6 +1713,8 @@ impl Core {
         let now = inner.live.entry(id.to_owned()).or_default();
         now.chat.clone_from(&row.chat);
         now.state = state;
+        now.heard = Some(Instant::now());
+        now.quiet = (state == MemberState::Idle).then(|| now.quiet.unwrap_or_else(Instant::now));
         if let Ok(chat) = inner.chat(&row.chat) {
             self.send(Push::Chat { chat });
         }
@@ -1702,6 +1729,7 @@ impl Core {
         let Some(now) = inner.live.get_mut(id) else { return };
         let at = now.text.encode_utf16().count();
         now.text.push_str(text);
+        now.heard = Some(Instant::now());
         let (chat_id, block) = (now.chat.clone(), now.block);
         self.send(Push::Live { chat_id, member_id: id.to_owned(), block, at, text: text.to_owned() });
         self.note_soon(&mut inner, id);
@@ -1744,6 +1772,7 @@ impl Core {
         let mut inner = self.lock();
         let Some(now) = inner.live.get_mut(id) else { return };
         now.tool.clone_from(&tool);
+        now.heard = Some(Instant::now());
         self.send(Push::LiveTool { chat_id: now.chat.clone(), member_id: id.to_owned(), tool });
         self.note_soon(&mut inner, id);
     }

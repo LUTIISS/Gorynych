@@ -12,7 +12,7 @@ use crate::{note, word};
 const LITTLE: u64 = 2_000_000_000;
 
 /// How much there is, in bytes. What macOS could throw away if it had to does not count: it does so in its own time.
-fn left_beside(path: &Path) -> Option<u64> {
+pub(crate) fn left_beside(path: &Path) -> Option<u64> {
     let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     // SAFETY: a struct of plain numbers, and the call fills it in for a path that ends with a zero.
     unsafe {

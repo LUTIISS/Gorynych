@@ -42,6 +42,10 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | The address for a phone | `outside` |
 | Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
 
+When the usual page does not open, “Help, What Is Broken…” in the menu opens a plain one, which the app writes itself. The chat that did not
+open is the first thing there, then what went wrong and what to do about it, what lives, and every chat as plain text. One can read it, write
+on, answer an agent that waits, and restart the app from there.
+
 What went wrong stands in `~/Library/Logs/Gorynych`, one file for each day and a week of them. The app Console of macOS shows it. There are no
 words of chats, names, paths or addresses in it, so it can be sent to whoever repairs this.
 
@@ -66,3 +70,6 @@ days. The chat goes on all the same: the agent is told what stands in it.
 | The app is deleted | Stay in the folder, and a new installation finds them. When a cleaner has taken the folder along, there are the copies | |
 
 After a restart the Mac waits for the password. Until somebody has typed it nothing runs, and no phone gets in. That is how a Mac protects itself.
+
+All of this can be looked up: Settings, Status. There it says who works at the moment and for which chat, how much each holds, what lies on the
+disk, and what went wrong in the last week. A report can be copied from there, without names, places and addresses.

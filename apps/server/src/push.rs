@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use aes_gcm::aead::Aead as _;
 use aes_gcm::{Aes128Gcm, KeyInit as _};
 use anyhow::{Context as _, Result, ensure};
-use gorynych_core::{PushTo, language};
-use gorynych_core::{note, word};
+use gorynych_core::log::{self, Speaker};
+use gorynych_core::{PushTo, language, word};
 use hmac::{Hmac, Mac as _};
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -144,16 +144,35 @@ async fn tell(server: &Arc<Server>, news: &News, count: usize) {
     let origin = server.place().map(|place| place.origin.clone());
     let said = in_words(news, count.max(1), origin.as_deref());
     for (device, to) in phones {
+        // Nobody on the Mac sees that nothing has come, so whatever does not get there is written down.
         match send(server, &to, news, &said.to_string()).await {
             // The page was removed from the phone, or the person has taken the permission back.
-            Ok(404 | 410) => {
+            Ok((404 | 410, _)) => {
+                log::event("push", "a phone does not take them any more, and gets none from now on");
                 let _ = server.core.set_push(&device, None);
             }
-            Ok(200..300) => {}
-            Ok(status) => note!("the push service has said {status}"),
-            Err(problem) => note!("a push was not handed over: {problem:#}"),
+            Ok((200..300, _)) => {}
+            Ok((status, why)) => {
+                log::heard(Speaker::Us, "push", &format!("was refused, {status} {}", reason(&why, &to)), "");
+            }
+            Err(problem) => log::heard(Speaker::Us, "push", &format!("was not handed over: {problem:#}"), ""),
         }
     }
+}
+
+/// Why a service does not want it, in its own words and without the address of the phone, if that is in them. Apple says
+/// `{"reason":"BadJwtToken"}`, Mozilla has a `message`, and Google only words.
+fn reason(said: &str, to: &PushTo) -> String {
+    let read: Option<Value> = serde_json::from_str(said).ok();
+    let named =
+        |read: &Value| ["reason", "message", "error"].iter().find_map(|name| read[name].as_str().map(str::to_owned));
+    let mut words = read.as_ref().and_then(named).unwrap_or_else(|| said.to_owned());
+    // The name of the phone is what stands behind the host.
+    let names = to.endpoint.split('/').skip(3).filter(|name| name.len() > 4);
+    for name in names {
+        words = words.replace(name, "…");
+    }
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// In the shape that iOS understands by itself from 18.4 on (Declarative Web Push): it shows the notice also when it could
@@ -180,7 +199,8 @@ fn in_words(news: &News, count: usize, origin: Option<&str>) -> Value {
     said
 }
 
-async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Result<u16> {
+/// Gives what the service has answered, and why when it does not want it.
+async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Result<(u16, String)> {
     check(to)?;
     let sealed = seal(said.as_bytes(), to, &secret_key(), &random())?;
     let from =
@@ -197,8 +217,7 @@ async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Res
         ("topic", encode(&Sha256::digest(&news.name)[..24])),
     ];
     let endpoint = to.endpoint.clone();
-    let (status, _) = tokio::task::spawn_blocking(move || hand_over(&endpoint, &words, &sealed)).await??;
-    Ok(status)
+    tokio::task::spawn_blocking(move || hand_over(&endpoint, &words, &sealed)).await?
 }
 
 /// The library speaks TLS only when it was told with what. Otherwise it opens the line, finds that it must not say anything on it and
@@ -213,7 +232,6 @@ static WAYS: LazyLock<[Agent; 2]> = LazyLock::new(|| {
     })
 });
 
-/// Gives what the service has answered, and why when it does not want it.
 fn hand_over(endpoint: &str, words: &[(&str, String)], sealed: &[u8]) -> Result<(u16, String)> {
     let mut first = None;
     for way in WAYS.iter() {

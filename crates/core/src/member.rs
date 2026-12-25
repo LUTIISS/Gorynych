@@ -415,7 +415,10 @@ impl Work {
             // Late: the next message is being answered already.
             Out::Suggest(_) if self.busy => {}
             Out::Suggest(words) => core.suggest(&id, words),
-            Out::Background(going) => self.background = going,
+            Out::Background(going) => {
+                self.background = going;
+                core.holds(&id, going);
+            }
             Out::Taken(name) => {
                 self.given.retain(|other| *other != name);
                 // What it has written until now stands before the message, and what follows after it.

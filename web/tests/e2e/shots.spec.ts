@@ -128,6 +128,17 @@ const scenes: Scene[] = [
     },
   },
   { name: "settings-page", path: "/settings" },
+  { name: "health", path: "/settings/state", act: (page) => page.getByText(word("Подробнее", "Details")).click() },
+  {
+    name: "health-wants",
+    path: "/settings/state",
+    before: (core) => {
+      core.itself.wantsAHand([core.chat("safari"), core.chat("video")]);
+      core.leaveRunning("safari", "npm run dev", [5173]);
+      core.setRoom({ left: 1_400_000_000, waiting: 0 });
+      core.itself.disk.left = 1_430_000_000;
+    },
+  },
   {
     name: "settings-keys",
     path: "/settings/keys",

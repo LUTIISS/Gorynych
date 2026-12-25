@@ -110,10 +110,11 @@ fn is_address(path: &str) -> bool {
 /// What stands in the page and in what a phone installs before any script runs. As it was built it is Russian. The page reads
 /// from it in which language it has to begin.
 fn spoken(page: &str, language: Language) -> String {
-    const WORDS: [(&str, &str); 5] = [
+    const WORDS: [(&str, &str); 6] = [
         ("<html lang=\"ru\"", "<html lang=\"en\""),
         ("\"lang\": \"ru\"", "\"lang\": \"en\""),
         ("Mac отвечает медленно. Горыныч откроется сам.", "The Mac is slow to answer. Gorynych opens on its own."),
+        ("Что сломалось", "What is broken"),
         ("Горыныч", "Gorynych"),
         ("Разговор с несколькими агентами сразу", "One chat with several agents at once"),
     ];

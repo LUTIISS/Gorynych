@@ -21,6 +21,7 @@ import type {
   Device,
   Diary,
   Digest,
+  Disk,
   Extent,
   Face,
   FaceQuestion,
@@ -28,6 +29,7 @@ import type {
   FolderList,
   Folders,
   Found,
+  Health,
   Hello,
   InsideCopy,
   KeyQuestion,
@@ -36,6 +38,7 @@ import type {
   Member,
   Mended,
   Mending,
+  Mishap,
   Mode,
   Move,
   Moves,
@@ -100,6 +103,14 @@ export const askForFace = () => request<FaceQuestion>("POST", "/api/face");
 
 /** Brings a new cookie. The old one is dead from that moment on, and so are the streams that were opened with it. */
 export const handFace = (face: Face) => request("POST", "/api/face/done", { body: face });
+
+export const readHealth = () => request<Health>("GET", "/api/health");
+export const readDisk = () => request<Disk>("GET", "/api/health/disk");
+export const readTroubles = () => request<Mishap[]>("GET", "/api/health/troubles");
+export const readReport = () => request<{ report: string }>("GET", "/api/health/report");
+
+/** `memory`: the programs that only wait. `disk`: what comes back by itself. */
+export const free = (what: "memory" | "disk") => request("POST", "/api/health/free", { body: { what } });
 
 export const readOutside = () => request<Outside>("GET", "/api/outside");
 
@@ -619,7 +630,7 @@ export const readApp = () => request<AppFacts>("GET", "/api/app");
 export const renewApp = () => request("POST", "/api/app/update");
 
 /** Something of the page has broken, and the Mac writes it down. */
-export const tellTrouble = (trouble: Trouble) => request("POST", "/api/trouble", { body: trouble });
+export const tellTrouble = (trouble: Trouble & { chat?: string }) => request("POST", "/api/trouble", { body: trouble });
 
 export const setUpApp = (change: { atLogin: boolean }) => request<AppSetup>("PATCH", "/api/app", { body: change });
 

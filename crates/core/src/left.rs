@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn what_goes_on_without_its_agent_is_told_apart_from_what_ends_with_it() {
         let agents = Agents::default();
-        let _runs = agents.enter(10);
+        let _runs = agents.enter(10, None);
         let everybody = [
             // The agent has a helper of its own, and a server under a shell.
             one(10, 1, Some("a"), "/bin/claude -p"),

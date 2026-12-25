@@ -310,6 +310,13 @@ impl Ready {
     }
 }
 
+/// Opens this very app as soon as it has ended.
+pub fn open_again() -> Result<()> {
+    let program = std::env::current_exe()?.canonicalize()?;
+    let app = program.ancestors().find(|folder| folder.extension() == Some(OsStr::new("app")));
+    open_after(std::process::id(), Path::new("/usr/bin/open"), app.context("there is no app around it")?)
+}
+
 /// What macOS keeps under the id of the app is handed on by the last one that has the old id.
 pub fn leave_a_note(data: &Path) {
     if let Err(problem) = std::fs::write(data.join(AT_LOGIN), "") {

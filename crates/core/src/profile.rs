@@ -89,6 +89,7 @@ const OF_THE_PERSON: &[(Part, &[&str])] = &[
 /// Those of this Mac, of its subscriptions, projects and microphones, and what was only asked once.
 #[cfg(test)]
 const OF_THIS_MAC: &[&str] = &[
+    "askAtLogin",
     "awake",
     "boardsReminder",
     // Overviews of chats are written with a model once the person has agreed to it, and that is asked on every Mac.

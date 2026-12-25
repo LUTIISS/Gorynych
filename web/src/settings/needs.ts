@@ -1,3 +1,4 @@
+import { useTrouble } from "@/health/known";
 import { onThisMac } from "@/lib/link";
 import { accountName } from "@/lib/names";
 import { inApp } from "@/lib/windows";
@@ -25,6 +26,7 @@ export function useNeeds(): Need[] {
   const kind = useSetting("notices", readNotices);
   const isHere = useStore(here, (state) => state);
   const shown = useApp().facts?.window?.notices;
+  const trouble = useTrouble();
   const words = text.setup.needs;
   const need = (section: SettingsSection, words: string, line?: string): Need => ({ section, words, to: settingsAddress(section, line) });
 
@@ -34,5 +36,6 @@ export function useNeeds(): Need[] {
     ...(way?.step === "broken" ? [need("devices", words.outside)] : []),
     ...(isMute && kind !== "none" ? [need("notices", onThisMac() ? words.notices : words.noticesHere)] : []),
     ...(update && update.problem === undefined && inApp() ? [need("app", words.update(update.version), "update")] : []),
+    ...(trouble ? [need("state", trouble.words)] : []),
   ];
 }

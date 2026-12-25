@@ -25,7 +25,16 @@ async fn ask(door: &Router, cookie: &str, path: &str, body: Value) -> (StatusCod
 /// The last one about this.
 fn found(place: &str) -> Entry {
     let all = log::last(100);
-    all.iter().find(|entry| entry.place == place).unwrap_or_else(|| panic!("nothing about {place}: {all:#?}")).clone()
+    let named = |entry: &&Entry| {
+        entry.name().map_or(&*entry.place, |name| entry.place[..].trim_end_matches(name).trim_end()) == place
+    };
+    all.iter().find(named).unwrap_or_else(|| panic!("nothing about {place}: {all:#?}")).clone()
+}
+
+async fn read(door: &Router, cookie: &str, path: &str) -> String {
+    let request = Request::get(path).header("host", "gorynych.localhost:8800").header("cookie", cookie);
+    let answer = door.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+    String::from_utf8(axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap()
 }
 
 #[test(flavor = "multi_thread")]
@@ -69,6 +78,26 @@ async fn whatever_goes_wrong_anywhere_is_found_in_the_log_and_nothing_private_is
         (agent.what.as_str(), agent.trace.as_str()),
         ("has ended by itself, exit status: 3", "everything is lost\n")
     );
+    // Beside it stands whose it was, but only as much of the name as this Mac needs to find the chat again.
+    assert_eq!(agent.name(), Some(&chat.members[0].id[..8]));
+    let state = read(&door, &cookie, "/state").await;
+    assert!(state.contains("Claude: программа закрылась сама"), "{state}");
+    assert!(state.contains(&format!("Ответ можно продолжить в чате <a href=\"/chat/{}\">", chat.id)), "{state}");
+    assert!(!state.contains("Этот чат не открылся"), "{state}");
+
+    // The chat that a page could not show is the first thing on the plain one.
+    let told = json!({ "where": "thread", "what": "TypeError: no", "trace": "", "chat": chat.id });
+    for _ in 0..3 {
+        assert_eq!(ask(&door, &cookie, "/api/trouble", told.clone()).await.0, StatusCode::OK);
+    }
+    let report = core.report(None, "off");
+    assert!(report.contains("mistake x3") && report.matches("TypeError: no").count() == 1, "{report}");
+    let state = read(&door, &cookie, "/state").await;
+    let [chat_first, then_why] = ["Этот чат не открылся: ", "Последние ошибки"].map(|words| state.find(words));
+    assert!(chat_first.is_some() && chat_first < then_why, "{state}");
+    assert!(state.contains("Страница не показала чат</p><p class=\"quiet\">сегодня, "), "{state}");
+    assert!(state.contains(", за неделю 3 раза</p>"), "{state}");
+    assert!(state.contains("\nTypeError: no\n"), "the exact words are under the fold: {state}");
 
     // A no in our own words is no mistake, and one of the store is. The address of the request is told without its names.
     let messages = format!("/api/chats/{}/messages", chat.id);

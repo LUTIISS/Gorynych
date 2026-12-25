@@ -242,6 +242,7 @@ impl Desk {
                     log::event("update", &format!("{} is ready", ready.version));
                     self.ready = Some(ready);
                 }
+                Event::UserEvent(Wish::Asked(Asked::Restart)) => self.restart(&runtime),
                 Event::UserEvent(Wish::Asked(asked)) => {
                     self.asked(asked, core);
                     if let Some((Ok((_, at_login)), _)) = &kept {
@@ -411,6 +412,20 @@ impl Desk {
         }
     }
 
+    /// For whoever hopes that a new beginning helps. Nobody is asked and nothing is waited for: what makes one press here may be
+    /// a core that does not answer any more.
+    fn restart(&mut self, runtime: &Runtime) {
+        const LONGEST: Duration = Duration::from_secs(12);
+        if std::mem::replace(&mut self.asking, true) {
+            return;
+        }
+        log::event("app", "is to be opened again");
+        // A newer one takes its turn when nothing is wrong.
+        (self.ready, self.renews) = (None, true);
+        let _ = self.wishes.send_event(Wish::Leave(true));
+        self.later(runtime, LONGEST, || Wish::Closed);
+    }
+
     /// Puts the new version in the place of this one, which goes on until it is closed. When macOS does not let it, nothing
     /// is closed.
     fn takes_over(&mut self) -> bool {
@@ -427,16 +442,21 @@ impl Desk {
 
     /// The last thing before the end. A version that has waited all the time is there the next time the app is opened.
     fn make_room(&self, data: &Path) {
-        let Some(ready) = &self.ready else { return };
-        let done = if self.renews { ready.open_after_us() } else { ready.take_over() };
+        let done = match &self.ready {
+            Some(ready) if self.renews => ready.open_after_us(),
+            Some(ready) => ready.take_over(),
+            None if self.renews => update::open_again(),
+            None => return,
+        };
+        let has_new_id = self.ready.as_ref().is_some_and(|ready| ready.has_new_id);
         match done {
             // Under a new id it is another app for macOS, and this one will never be opened again.
-            Ok(()) if ready.has_new_id && login::is_on() => {
+            Ok(()) if has_new_id && login::is_on() => {
                 update::leave_a_note(data);
                 let _ = login::set(false);
             }
             Ok(()) => {}
-            Err(problem) => note!("the new version was not put in place: {problem:#}"),
+            Err(problem) => note!("the app was not opened again, or not as the new one: {problem:#}"),
         }
     }
 
@@ -499,6 +519,7 @@ impl Desk {
     fn asked(&mut self, asked: Asked, core: &Core) {
         match asked {
             Asked::Renew => self.renew(core),
+            Asked::Restart => {}
             Asked::Microphone => open_microphone_settings(),
             Asked::Folder(chosen) => panel::choose_folder(self.in_front().native(), move |path| {
                 let _ = chosen.send(path);
@@ -585,7 +606,7 @@ impl Desk {
     fn add(&mut self, target: &EventLoopWindowTarget<Wish>, path: &str) -> Option<WindowId> {
         let size = match path.get(..3) {
             Some("/o/") => OVERVIEW_SIZE,
-            Some("/f/") => FILE_SIZE,
+            Some("/f/" | "/st") => FILE_SIZE,
             _ => CHAT_SIZE,
         };
         let kind = Kind { path, size, check: false };
@@ -625,6 +646,7 @@ impl Desk {
             Pick::NewChat => self.main.go("/new"),
             Pick::Devices => self.main.go("/settings/devices"),
             Pick::Settings => self.main.go("/settings"),
+            Pick::Broken => self.open(target, "/state"),
             Pick::Detach => {
                 let place = self.main.place().replacen("/chat/", "/w/", 1);
                 let path = place.split(['?', '#']).next().unwrap_or_default();

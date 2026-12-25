@@ -15,6 +15,7 @@ mod outside;
 mod page;
 mod papers;
 mod pauses;
+mod plain;
 mod power;
 mod profile;
 pub mod push;
@@ -112,6 +113,8 @@ pub enum Wish {
     Facts { at_login: Option<bool>, tell: oneshot::Sender<Result<Facts>> },
     /// Closes the app and opens the newer version of it.
     Renew,
+    /// Closes the app and opens it again.
+    Restart,
     /// Opens the settings of macOS where it is allowed to use the microphone.
     Microphone,
 }
@@ -190,6 +193,7 @@ pub fn router(server: Arc<Server>, door: Door) -> Router {
     let open = api::open_routes();
     Router::new()
         .nest("/api", guarded.merge(open).fallback(api::nothing_here))
+        .merge(plain::routes())
         .fallback(page::page)
         .layer(from_fn_with_state(server.clone(), guard::from_our_page))
         .layer(Extension(door))

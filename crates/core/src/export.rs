@@ -6,12 +6,12 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::core::Core;
-use crate::model::{Attachment, Body, ChatEvent, TurnStatus};
+use crate::model::{Attachment, Body, ChatEvent, MemberState, TurnStatus};
 use crate::store::ChatRow;
 use crate::{say, word};
 
@@ -24,6 +24,29 @@ const LONGEST_NAME: usize = 60;
 pub struct Exported {
     pub file: PathBuf,
     _dir: tempfile::TempDir,
+}
+
+/// A chat without any form, for the page that opens when the real one does not.
+pub struct Plain {
+    pub title: String,
+    pub said: Vec<Said>,
+    /// There is more before this one.
+    pub before: Option<i64>,
+    /// Whom the person has spoken to last, or everybody.
+    pub to: Vec<String>,
+    /// Who is at work, with the name.
+    pub at_work: Vec<(String, String)>,
+}
+
+pub struct Said {
+    pub at: String,
+    /// `None` is the person.
+    pub who: Option<String>,
+    pub words: String,
+    /// What was done, and how it went. Otherwise it is a message or an answer.
+    pub is_small: bool,
+    /// It is a question that somebody waits with, and it can be answered with a yes or a no.
+    pub ask: Option<String>,
 }
 
 /// "2026-12-24 21:30" in the time of this Mac. It reads the same in every language.
@@ -51,6 +74,47 @@ fn unlike_others(name: String, taken: &mut HashSet<String>) -> String {
         own = format!("{name} {number}");
     }
     own
+}
+
+fn in_words(event: &ChatEvent, name: impl Fn(&String) -> String, open: &HashSet<String>) -> Option<Said> {
+    let mut ask = None;
+    let (words, is_small) = match &event.body {
+        Body::User { text, files, .. } => {
+            let files = files.iter().map(|file| format!("[{}]", file.name));
+            (
+                std::iter::once(text.clone())
+                    .chain(files)
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                false,
+            )
+        }
+        Body::Answer { text } => (text.clone(), false),
+        Body::Tool { name, title, failed, .. } => {
+            let how = if *failed { word!(", не вышло", ", failed") } else { "" };
+            (format!("{name}: {title}{how}"), true)
+        }
+        Body::Ask { id, tool, title, detail, questions, .. } => {
+            ask = Some(id.clone()).filter(|id| questions.is_none() && open.contains(id));
+            let more = if detail.trim() == title.trim() { String::new() } else { format!("\n{detail}") };
+            (format!("{tool}: {title}{more}"), !open.contains(id))
+        }
+        Body::Refused { tool, title, .. } => {
+            (say!("{tool}: {title}, остановлено границами", "{tool}: {title}, stopped by the boundaries"), true)
+        }
+        Body::Turn { problem: Some(problem), .. } => (problem.clone(), true),
+        Body::Note { text } => (text.clone(), true),
+        Body::Moved { from, to } => {
+            let (from, to) = (&from.name, &to.folder);
+            (
+                say!("Чат переехал из {from}, теперь он в {to}", "The chat has moved from {from}, now it is in {to}"),
+                true,
+            )
+        }
+        Body::Turn { .. } | Body::Relay { .. } | Body::AskDone { .. } | Body::Read { .. } => return None,
+    };
+    Some(Said { at: event.at.clone(), who: event.member_id.as_ref().map(name), words, is_small, ask })
 }
 
 /// One event in words. `None`: it says nothing by itself, like the end of an answer.
@@ -104,6 +168,31 @@ fn told(event: &ChatEvent, names: &HashMap<String, String>, link: impl Fn(&Attac
 }
 
 impl Core {
+    /// The last of what was said, or what stands before an event.
+    pub fn plain(&self, chat: &str, before: Option<i64>) -> Result<Plain> {
+        let inner = self.lock();
+        let known = inner.chat(chat)?;
+        let names: HashMap<String, String> = inner.names(chat)?.into_iter().collect();
+        let mut open = HashSet::new();
+        for member in &known.members {
+            open.extend(inner.store.open_asks(&member.id)?.into_iter().map(|ask| ask.id));
+        }
+        let events = inner.store.page(chat, before.unwrap_or(i64::MAX), PART)?;
+        let to = inner.store.last_said(chat)?;
+        drop(inner);
+        let ids: Vec<String> = known.members.iter().map(|member| member.id.clone()).collect();
+        let to: Vec<String> = ids.iter().filter(|id| to.is_empty() || to.contains(id)).cloned().collect();
+        let at_work = known.members.iter().filter(|member| member.state != MemberState::Idle);
+        let name = |id: &String| names.get(id).cloned().unwrap_or_default();
+        Ok(Plain {
+            title: known.title,
+            before: events.first().map(|event| event.seq).filter(|_| events.len() == PART),
+            said: events.iter().filter_map(|event| in_words(event, name, &open)).collect(),
+            to: if to.is_empty() { ids } else { to },
+            at_work: at_work.map(|member| (member.id.clone(), name(&member.id))).collect(),
+        })
+    }
+
     /// All of them, also those in the archive. What lies in the trash was thrown away.
     pub fn export_chats(&self) -> Result<Exported> {
         let dir = tempfile::tempdir()?;
@@ -146,17 +235,8 @@ impl Core {
         Ok(Exported { file, _dir: dir })
     }
 
-    /// One chat, a part after another: a long one need not lie in the memory as a whole.
+    /// One chat with the files that were sent in it, in a folder beside it.
     fn write_out(&self, chat: &ChatRow, project: &str, folder: &Path, name: &str) -> Result<()> {
-        let names: Vec<(String, String)> = self.lock().names(&chat.id)?;
-        let members = names.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
-        let names: HashMap<String, String> = names.into_iter().collect();
-        let mut text = format!("# {}\n\n", chat.title.trim());
-        let place = chat.folder.as_deref().unwrap_or(project);
-        writeln!(text, "- {}: {place}", word!("Папка", "Folder"))?;
-        writeln!(text, "- {}: {}", word!("Начат", "Begun"), moment(&chat.created))?;
-        writeln!(text, "- {}: {}", word!("Последнее слово", "Last word"), moment(&chat.updated))?;
-        writeln!(text, "- {}: {members}", word!("Кто отвечал", "Who answered"))?;
         let beside = format!("{} {name}", word!("Файлы", "Files"));
         let link = |file: &Attachment| {
             let from = self.paths_of(std::slice::from_ref(file)).into_iter().next();
@@ -170,20 +250,46 @@ impl Core {
             let way = format!("<{beside}/{} {own}>", file.id.get(..8).unwrap_or_default());
             if is_there { format!("{sign}[{own}]({way})") } else { format!("[{own}]") }
         };
+        std::fs::write(folder.join(format!("{name}.md")), self.markdown(chat, project, link)?)?;
+        Ok(())
+    }
+
+    /// One chat alone, with a name for its file. Of files that were sent in it only the names are there.
+    pub fn export_chat(&self, id: &str) -> Result<(String, String)> {
+        let (chat, path) = {
+            let inner = self.lock();
+            let chat = inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?;
+            let path = inner.store.project_path(&chat.project)?.unwrap_or_default();
+            (chat, path)
+        };
+        let text = self.markdown(&chat, &path, |file| format!("[{}]", file.name))?;
+        Ok((format!("{}.md", file_name(&chat.title)), text))
+    }
+
+    /// A part after another: a long one need not lie in the memory twice.
+    fn markdown(&self, chat: &ChatRow, project: &str, link: impl Fn(&Attachment) -> String) -> Result<String> {
+        let names: Vec<(String, String)> = self.lock().names(&chat.id)?;
+        let members = names.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ");
+        let names: HashMap<String, String> = names.into_iter().collect();
+        let mut text = format!("# {}\n\n", chat.title.trim());
+        let place = chat.folder.as_deref().unwrap_or(project);
+        writeln!(text, "- {}: {place}", word!("Папка", "Folder"))?;
+        writeln!(text, "- {}: {}", word!("Начат", "Begun"), moment(&chat.created))?;
+        writeln!(text, "- {}: {}", word!("Последнее слово", "Last word"), moment(&chat.updated))?;
+        writeln!(text, "- {}: {members}", word!("Кто отвечал", "Who answered"))?;
         let mut before = i64::MAX;
         let mut parts: Vec<String> = Vec::new();
         loop {
             let events = self.lock().store.page(&chat.id, before, PART)?;
             let Some(first) = events.first() else { break };
             before = first.seq;
-            let said = events.iter().filter_map(|event| told(event, &names, link)).collect::<Vec<_>>().join("\n\n");
+            let said = events.iter().filter_map(|event| told(event, &names, &link)).collect::<Vec<_>>().join("\n\n");
             parts.push(said);
         }
         for part in parts.into_iter().rev().filter(|part| !part.is_empty()) {
             write!(text, "\n{part}\n")?;
         }
-        std::fs::write(folder.join(format!("{name}.md")), text)?;
-        Ok(())
+        Ok(text)
     }
 }
 
@@ -200,5 +306,35 @@ mod tests {
         let mut taken = HashSet::new();
         let names = ["Чат", "чат", "Чат"].map(|name| unlike_others(name.into(), &mut taken));
         assert_eq!(names, ["Чат", "чат 2", "Чат 3"]);
+    }
+
+    #[test]
+    fn in_plain_words_stands_as_well_what_was_refused_and_where_the_chat_has_moved() {
+        let said = |body: Body| {
+            let event = ChatEvent {
+                seq: 1,
+                chat_id: "a".into(),
+                member_id: Some("b".into()),
+                at: "2026-12-25T15:17:00Z".into(),
+                body,
+            };
+            in_words(&event, |_| "Claude".into(), &HashSet::new()).map(|said| (said.words, said.is_small))
+        };
+        let refused = Body::Refused {
+            id: "c".into(),
+            tool: "Команда".into(),
+            title: "git push".into(),
+            detail: None,
+            beyond: Vec::new(),
+        };
+        assert_eq!(said(refused), Some(("Команда: git push, остановлено границами".into(), true)));
+        let spot = |name: &str| crate::model::Spot {
+            project_id: "d".into(),
+            name: name.into(),
+            folder: format!("/work/{name}"),
+        };
+        let moved = Body::Moved { from: spot("shop"), to: spot("site") };
+        assert_eq!(said(moved), Some(("Чат переехал из shop, теперь он в /work/site".into(), true)));
+        assert_eq!(said(Body::Read { of: 1, during: None }), None);
     }
 }

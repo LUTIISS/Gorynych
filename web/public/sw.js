@@ -23,7 +23,9 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const { origin, pathname } = new URL(request.url);
-  if (request.method !== "GET" || origin !== self.location.origin || pathname.startsWith("/api/")) return;
+  // The plain page is never kept, least of all in the place of the real one: it says how things are right now.
+  const isPlain = pathname === "/state" || pathname.startsWith("/state/");
+  if (request.method !== "GET" || origin !== self.location.origin || pathname.startsWith("/api/") || isPlain) return;
   if (request.mode === "navigate") {
     const fresh = Promise.resolve(event.preloadResponse).then((answer) => answer ?? fetch(request));
     // Copied before anybody reads it, and kept also when it comes too late for this time.

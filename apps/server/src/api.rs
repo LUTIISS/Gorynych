@@ -21,6 +21,7 @@ use gorynych_core::context::ContextFolder;
 use gorynych_core::core::{Beginning, Said};
 use gorynych_core::digest::{Change, Digest};
 use gorynych_core::folder::{Finds, Folders};
+use gorynych_core::health::{Disk, Health, Mishap};
 use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::log;
@@ -59,6 +60,7 @@ use crate::misses::{Diary, Miss};
 use crate::outside::Trial;
 use crate::papers;
 use crate::pauses::Pauses;
+use crate::plain;
 use crate::profile;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
@@ -138,6 +140,10 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/chats/{id}/look", post(look))
         .route("/page", post(turn_page))
         .route("/left/{id}", delete(end_left))
+        .route("/health", get(health))
+        .route("/health/disk", get(disk))
+        .route("/health/troubles", get(troubles))
+        .route("/health/free", post(free))
         .route("/settings", patch(set))
         .route("/voice", post(hear).layer(DefaultBodyLimit::max(LONGEST_VOICE)))
         .route("/voice/model", post(fetch_model))
@@ -182,6 +188,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/repeats/{id}", put(change_repeat).delete(drop_repeat))
         .route("/app", get(facts).patch(set_up))
         .route("/app/update", post(renew))
+        .route("/app/restart", post(restart))
+        .route("/log/reveal", post(reveal_log))
+        .route("/health/report", get(report))
         .route("/app/microphone", post(allow_microphone))
         .route("/trouble", post(trouble))
         .route("/chats/{id}/events", get(events))
@@ -325,11 +334,13 @@ struct Trouble {
     what: String,
     #[serde(default)]
     trace: String,
+    /// The one that was open.
+    chat: Option<String>,
 }
 
-async fn trouble(headers: HeaderMap, Json(Trouble { place, what, trace }): Json<Trouble>) -> Answer<Value> {
+async fn trouble(headers: HeaderMap, Json(Trouble { place, what, trace, chat }): Json<Trouble>) -> Answer<Value> {
     let browser = headers.get(header::USER_AGENT).and_then(|name| name.to_str().ok()).unwrap_or_default();
-    log::of_a_page(&place, &what, &trace, browser);
+    log::of_a_page(&place, &what, &trace, browser, chat.as_deref());
     Ok(done())
 }
 
@@ -1186,6 +1197,46 @@ async fn turn_page(State(server): Shared, Json(Turned { page, seen }): Json<Turn
     done()
 }
 
+/// Every program of this person is looked at, which takes some milliseconds.
+async fn health(State(server): Shared) -> Answer<Health> {
+    Ok(Json(tokio::task::spawn_blocking(move || server.core.health()).await?))
+}
+
+async fn disk(State(server): Shared) -> Answer<Disk> {
+    Ok(Json(tokio::task::spawn_blocking(move || server.core.disk()).await?))
+}
+
+async fn troubles(State(server): Shared) -> Answer<Vec<Mishap>> {
+    Ok(Json(tokio::task::spawn_blocking(move || server.core.troubles()).await??))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Free {
+    /// The programs that only wait.
+    Memory,
+    /// What comes back by itself.
+    Disk,
+}
+
+#[derive(Deserialize)]
+struct Freed {
+    what: Free,
+}
+
+async fn free(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(Freed { what }): Json<Freed>,
+) -> Answer<Value> {
+    on_this_mac(&visitor)?;
+    match what {
+        Free::Memory => server.core.let_all_rest(),
+        Free::Disk => tokio::task::spawn_blocking(move || server.core.free_the_disk()).await??,
+    }
+    Ok(done())
+}
+
 /// It takes up to three seconds, and nobody else is to wait for it.
 async fn end_left(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
     tokio::task::spawn_blocking(move || server.core.end_left(&id)).await??;
@@ -1341,6 +1392,24 @@ async fn renew(State(server): Shared, Extension(visitor): Extension<Visitor>) ->
     }
     app(Wish::Renew);
     Ok(done())
+}
+
+async fn restart(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
+    app(&server, &visitor)?(Wish::Restart);
+    Ok(done())
+}
+
+async fn reveal_log(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
+    let log = log::last_file().context(word!("Журнал пока пуст", "The log is still empty"))?;
+    app(&server, &visitor)?(Wish::Reveal(log));
+    Ok(done())
+}
+
+/// The same as on the page for when this one does not open.
+async fn report(State(server): Shared) -> Answer<Value> {
+    let way = plain::step(&server.outside());
+    let write = move || server.core.report(Some((&server.core.health(), &server.core.disk())), way);
+    Ok(Json(json!({ "report": tokio::task::spawn_blocking(write).await? })))
 }
 
 /// After a no macOS never asks again: it can only be allowed in its settings, and a page cannot open them.

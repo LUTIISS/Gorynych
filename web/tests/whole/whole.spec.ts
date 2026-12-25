@@ -58,6 +58,26 @@ test("what was begun and not sent is there again after the Mac was killed and th
   await expect(next.getByRole("textbox", { name: "Сообщение" })).toHaveValue("");
 });
 
+test("without a line of the usual page a chat is found, read and written on, and somebody who waits gets a yes", async ({ page, desk }) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "который раз");
+  await expect(lane(page, "Claude")).toContainText("раз 1");
+  // Nothing of ours but the page that the service writes itself.
+  await page.route("**/assets/**", (route) => route.abort());
+  await page.goto(`${desk.url}/state`);
+  await expect(page.getByRole("heading", { name: "Что живо" })).toBeVisible();
+  await page.getByRole("link", { name: "который раз" }).click();
+  await expect(page.getByText("раз 1", { exact: true })).toBeVisible();
+  await page.getByLabel("Сообщение").fill("команда");
+  await page.getByRole("button", { name: "Отправить" }).click();
+  // The page comes anew by itself while somebody is at work.
+  await page.getByRole("button", { name: "Разрешить" }).click({ timeout: 20_000 });
+  await expect(page.getByText("Ответ был: да")).toBeVisible({ timeout: 20_000 });
+  await page.goto(`${desk.url}/state`);
+  await page.getByText("Что в отчёте").click();
+  await expect(page.locator("#report")).toContainText("the log, the newest first");
+});
+
 test("a crash of the Mac in the middle of an answer: its words stay, and it goes on without a press", async ({ page, desk }) => {
   await connect(page, desk);
   await begin(page, desk, ["Claude Основная"], "медленно 400");

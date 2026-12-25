@@ -313,7 +313,10 @@ fn is_a_file_of_ours(url: &str, origin: &str) -> bool {
     let is_paper = path
         .strip_prefix("/api/chats/")
         .is_some_and(|rest| rest.split_once('/').is_some_and(|(_, rest)| rest.starts_with("papers/file?")));
-    is_paper || ["/api/files/", "/api/library/backup", "/api/chats.zip"].iter().any(|start| path.starts_with(start))
+    let is_a_chat = path.starts_with("/state/chat/") && path.ends_with("/markdown");
+    is_paper
+        || is_a_chat
+        || ["/api/files/", "/api/library/backup", "/api/chats.zip"].iter().any(|start| path.starts_with(start))
 }
 
 /// A link may come from an agent. Only what a browser is for is handed on, never a file or a program.
@@ -405,6 +408,7 @@ mod tests {
         assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/files/1", origin));
         assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/library/backup", origin));
         assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/chats.zip", origin));
+        assert!(is_a_file_of_ours("http://127.0.0.1:8800/state/chat/a-1/markdown", origin));
         assert!(is_a_file_of_ours("http://127.0.0.1:8800/api/chats/a-1/papers/file?path=%2Fa.pdf&save=true", origin));
         for url in [
             "http://127.0.0.1:8800/api/state",

@@ -62,6 +62,19 @@ const places = (): Place[] => [
   { name: "devices", path: "/settings/devices" },
   { name: "the settings", path: "/settings" },
   { name: "the wardrobe", path: "/settings/wardrobe" },
+  {
+    name: "how Gorynych itself is, with much to do",
+    path: "/settings/state",
+    before: (core) => {
+      core.itself.wantsAHand([core.chat("safari"), core.chat("video")]);
+      core.leaveRunning("safari", "npm run dev", [5173, 24678]);
+      core.setRoom({ left: 1_400_000_000, waiting: 0 });
+    },
+    act: async (page) => {
+      await page.getByText(word("Подробнее", "Details")).click();
+      await expect(page.getByRole("table")).toBeVisible();
+    },
+  },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "folders", path: "/projects?open=folders" },
   {

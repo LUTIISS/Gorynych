@@ -66,6 +66,7 @@ A name without a folder lies in `crates/core/src`. `--test line` is `cargo test 
 | a setting, its page, and how it is found | `OF_THE_PERSON` in `profile.rs` | `web/src/settings`: `map.ts` has the sections, `pages.tsx` what stands on each, `find.ts` the words | `find.test.ts`, `settings.spec.ts` |
 | the chronicle | `chronicle.rs` | `web/src/chronicle` | `--test chronicle`, `chronicle.spec.ts` |
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |
+| how Gorynych itself is, and the page for when the page does not open | `health.rs`, `processes.rs`, `room.rs`, `apps/server/src/plain.rs` | `web/src/health` | `--test health`, the tests in `plain.rs`, `health.spec.ts` |
 | the landing page | | `site/src`, `site/scenes` | `pnpm test` in `site` |
 
 ## You want to see it

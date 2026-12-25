@@ -33,6 +33,7 @@ pub mod folder;
 mod github;
 mod ground;
 pub mod habits;
+pub mod health;
 mod here;
 pub mod inside;
 mod keys;

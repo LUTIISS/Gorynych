@@ -6,6 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use anyhow::Result;
+
 use crate::core::Core;
 use crate::log;
 use crate::member::Order;
@@ -16,6 +18,9 @@ use crate::word;
 /// Its time is the last one at which somebody was at work or the app has ended, and in it stands how it has ended. Nothing: all of
 /// a sudden.
 const SIGN: &str = "last-sign";
+/// The last times that it was all of a sudden, for whoever wants to know (health.rs).
+const ENDS: &str = "sudden-ends";
+const MOST_ENDS: usize = 20;
 /// Later the person has gone on in another way, or does not remember what it was about.
 const NOT_LONG: Duration = Duration::from_secs(60 * 60);
 /// A Mac that restarts at night waits for its password until the morning, and nobody can do anything on it before. After more
@@ -127,6 +132,17 @@ fn booted() -> Option<SystemTime> {
     None
 }
 
+/// Whether an answer with this at its end went on by itself: somebody else tells what has happened.
+pub(crate) fn went_on(problem: &str) -> bool {
+    [Between::Renewed, Between::Restarted, Between::Sudden].iter().any(|between| between.in_words(true) == problem)
+}
+
+/// When the app has ended all of a sudden, the last ones.
+pub(crate) fn sudden_ends(core: &Core) -> Result<Vec<String>> {
+    let kept = core.lock().store.own(ENDS)?;
+    Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default())
+}
+
 /// How the last run has ended, and whether what broke off with it goes on by itself.
 pub(crate) fn last_end(data: &Path) -> (Between, bool) {
     let sign = data.join(SIGN);
@@ -144,6 +160,14 @@ fn signed_in() -> Option<SystemTime> {
 }
 
 impl Core {
+    pub(crate) fn note_a_sudden_end(&self) -> Result<()> {
+        let at = std::fs::metadata(self.data().join(SIGN)).and_then(|about| about.modified())?;
+        let mut ends = sudden_ends(self)?;
+        ends.push(jiff::Timestamp::try_from(at)?.to_string());
+        let ends = &ends[ends.len().saturating_sub(MOST_ENDS)..];
+        self.lock().store.keep_own(ENDS, &serde_json::to_vec(ends)?)
+    }
+
     /// Somebody is at work right now. After a sudden end this says when that was.
     pub(crate) fn give_a_sign(&self) {
         // While the app is closing, why it does so is about to be written there.

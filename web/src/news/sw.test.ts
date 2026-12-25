@@ -264,6 +264,18 @@ describe("the page itself", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("is not what the plain one is kept as, which is there for when it does not open", async () => {
+    const { send, get, files, fetch, kept } = start();
+    serve(files, 1);
+    await send("install");
+    const before = kept();
+    fetch.mockClear();
+    for (const path of ["/state", "/state/chat/c1"]) expect(await get(path, "navigate"), "the browser asks the Mac itself").toBeUndefined();
+    expect(await get("/state/own.js")).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(kept()).toEqual(before);
+  });
+
   it("is all that is kept: answers of the Mac and changes go past it", async () => {
     const { get, fetch, kept } = start();
     expect(await get("/api/state")).toBeUndefined();

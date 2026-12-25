@@ -29,15 +29,21 @@ export function detailsOf({ where, what, trace }: Trouble, version = "", browser
   return [`Gorynych ${version}`.trim(), `${where}: ${what}`, browser, "", trace.trim()].join("\n");
 }
 
+/** The one that is open on this page, by its address. */
+export function chatHere(path = globalThis.location?.pathname ?? ""): string | undefined {
+  return /^\/(?:chat|w)\/([\w-]+)/.exec(path)?.[1];
+}
+
 /** What breaks with every drawing would fill the log with the same words. */
 const told = new Set<string>();
 
 export function report(trouble: Trouble) {
-  const key = `${trouble.where} ${trouble.what}`;
+  const chat = chatHere();
+  const key = `${trouble.where} ${trouble.what} ${chat}`;
   if (told.has(key) || told.size >= 50) return;
   told.add(key);
   // The page is broken already, and nobody waits for this.
-  tellTrouble(trouble).catch(() => {});
+  tellTrouble({ ...trouble, chat }).catch(() => {});
 }
 
 /** What breaks outside of any drawing leaves the page as it is, and would never be heard of. */

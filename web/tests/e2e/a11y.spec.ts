@@ -257,6 +257,15 @@ const places = (): Place[] => [
       core.state.settings = { limitsFolded: true, folded: core.state.projects.map(({ id }) => id) };
     },
   },
+  {
+    name: "how Gorynych itself is, with much to do",
+    path: "/settings/state",
+    before: (core) => core.itself.wantsAHand([core.chat("safari"), core.chat("video")]),
+    act: async (page) => {
+      await page.getByText(word("Подробнее", "Details")).click();
+      await expect(page.getByRole("table")).toBeVisible();
+    },
+  },
   { name: "the settings in the app", path: "/settings", before: (core) => core.setUpdate({ version: "0.3.0" }) },
   { name: "the first meeting", path: "/", before: (core) => void Object.assign(core.state, { chats: [], projects: [], settings: {} }) },
   { name: "the first page, with everything as it was", path: "/", before: (core) => void begin(core) },

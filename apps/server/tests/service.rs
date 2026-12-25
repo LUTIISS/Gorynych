@@ -119,6 +119,7 @@ impl Desk {
         self.server.belongs_to(Box::new(move |wish| match wish {
             Wish::Folder(chosen) => chosen.send(Some("/Users/me/site".into())).unwrap(),
             Wish::Renew => done.lock().unwrap().push("the newer version".into()),
+            Wish::Restart => done.lock().unwrap().push("once more".into()),
             Wish::Microphone => done.lock().unwrap().push("the settings of the microphone".into()),
             Wish::Reveal(path) | Wish::Open(path) => done.lock().unwrap().push(path),
             Wish::Facts { at_login, tell } => {
@@ -405,6 +406,139 @@ async fn open_pages_hear_that_there_is_news_and_a_browser_beside_the_app_leaves_
     desk.server.tell_update(Update { version: "9.0.0".into(), problem: None });
     let heard = browser.until("update").await;
     assert!(heard.iter().all(|push| push["type"] != "rings"), "{heard:?}");
+}
+
+#[test(flavor = "multi_thread")]
+async fn how_the_app_itself_is_can_be_seen_from_everywhere_and_only_the_mac_acts() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let phone = desk.phone(&Phone::new(1)).await;
+    std::fs::create_dir_all(desk.dir.path().join("data/drawn/x")).unwrap();
+    for path in ["/api/health", "/api/health/disk", "/api/health/troubles"] {
+        let (here, there) = (desk.get(&mac, path).await, desk.look(&phone, path).await);
+        assert_eq!((here.status, there.status), (StatusCode::OK, StatusCode::OK), "{path}");
+    }
+    assert!(desk.look(&phone, "/api/health").await.body["since"].is_string());
+    let said = desk.outside(&phone, "/api/health/free", json!({ "what": "disk" })).await;
+    assert!(said.body["problem"].as_str().unwrap().contains("только на самом Mac"), "{}", said.body);
+    assert!(desk.dir.path().join("data/drawn").exists());
+    for what in ["memory", "disk"] {
+        assert_eq!(desk.post(&mac, "/api/health/free", json!({ "what": what })).await.status, StatusCode::OK);
+    }
+    assert!(!desk.dir.path().join("data/drawn").exists());
+}
+
+#[test(flavor = "multi_thread")]
+async fn when_the_page_does_not_open_a_plain_one_says_what_lives_and_shows_every_chat() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let phone = desk.phone(&Phone::new(1)).await;
+    let member = |account: &str| NewMember { account_id: account.into(), model: None, mode: Mode::Ask, role: None };
+    let words = "<script>alert(1)</script> & 'команда'";
+    let members = [member("claude/own"), member("codex/own")];
+    let chat = desk.core.create_chat(&desk.project, &members, Some(words)).unwrap();
+    let title = Some("Чат <b>жирный</b>".to_owned());
+    desk.core.change_chat(&chat.id, &ChatChange { title, ..ChatChange::default() }).unwrap();
+    let ends = async {
+        while desk.core.events(&chat.id, None, 100).unwrap().0.iter().filter(|event| event.member_id.is_some()).count()
+            < 4
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), ends).await.unwrap();
+    let place = format!("/state/chat/{}", chat.id);
+    let read = async |cookie: &str, path: &str| desk.get(cookie, path).await.body.as_str().unwrap().to_owned();
+
+    for path in ["/state", "/state/log", &place, &format!("{place}/markdown")] {
+        for said in [read("", path).await, desk.look("", path).await.body.as_str().unwrap().to_owned()] {
+            assert!(
+                said.contains("Сначала войди") && !said.contains("alert") && !said.contains("жирный"),
+                "{path}: {said}"
+            );
+        }
+    }
+    for page in [read(&mac, "/state").await, desk.look(&phone, "/state").await.body.as_str().unwrap().to_owned()] {
+        assert!(page.contains("на месте, всего 1"), "{page}");
+        // It is switched off, and nothing is wrong with that.
+        assert!(page.contains("Дорога к телефону: <span>доступ снаружи выключен</span>"), "{page}");
+        let places =
+            ["Последние ошибки", "Скопировать отчёт", "Что живо", "Чаты простым текстом"].map(|words| page.find(words));
+        assert!(places.iter().all(Option::is_some) && places.is_sorted(), "{places:?} {page}");
+        assert!(
+            page.contains("запущен сегодня в ") || page.contains("запущен вчера в ") || cfg!(not(target_os = "macos")),
+            "{page}"
+        );
+        assert!(page.contains(&format!("href=\"{place}\"><u>Чат &lt;b&gt;жирный&lt;/b&gt;</u>")), "{page}");
+        // Nothing of the built page is in it, and only the window of the app can begin anew.
+        assert!(!page.contains("/assets/") && !page.contains("Перезапустить"), "{page}");
+        assert!(page.contains("Gorynych ") && page.contains("disk: "), "the report: {page}");
+    }
+    let page = read(&mac, &place).await;
+    assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &#39;команда&#39;"), "{page}");
+    assert!(page.contains("<b>Claude</b>") && page.contains("Ты сказал: ") && page.contains("<b>Codex</b>"), "{page}");
+    // What is written there goes to whom the person has spoken last.
+    let [first, second] = [0, 1].map(|place| &chat.members[place].id);
+    assert!(page.contains(&format!("data-to=\"[&quot;{first}&quot;,&quot;{second}&quot;]\"")), "{page}");
+    let file = desk.get(&mac, &format!("{place}/markdown")).await;
+    assert!(file.headers[header::CONTENT_DISPOSITION].to_str().unwrap().starts_with("attachment; filename*="));
+    assert!(file.body.as_str().unwrap().starts_with("# Чат <b>жирный</b>\n\n- Папка: "), "{}", file.body);
+    assert!(read(&mac, "/state/chat/nobody").await.contains("Этот чат не открылся"));
+
+    let done = desk.app();
+    let window = desk.window();
+    assert!(window("GET", "/state", json!({})).await.body.as_str().unwrap().contains("Перезапустить"));
+    assert_eq!(desk.post(&mac, "/api/app/restart", json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(window("POST", "/api/app/restart", json!({})).await.status, StatusCode::OK);
+    assert_eq!(*done.lock().unwrap(), [PathBuf::from("once more")]);
+}
+
+#[test(flavor = "multi_thread")]
+async fn on_the_plain_page_somebody_who_waits_gets_a_yes_and_is_stopped() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask, role: None };
+    let chat = desk.core.create_chat(&desk.project, &[member], Some("команда")).unwrap();
+    let place = format!("/state/chat/{}", chat.id);
+    let wait = async {
+        loop {
+            let page = desk.get(&mac, &place).await.body.as_str().unwrap().to_owned();
+            if page.contains("Разрешить") {
+                return page;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let page = tokio::time::timeout(Duration::from_secs(30), wait).await.unwrap();
+    assert!(page.contains("rm -rf dist") && page.contains("data-goes-on") && page.contains("Остановить"), "{page}");
+    // The buttons say themselves what they ask for.
+    let ask = page.split("data-ask=\"").find(|part| part.starts_with("/api/asks/")).unwrap().split('"').next().unwrap();
+    assert_eq!(desk.post(&mac, ask, json!({ "allow": true })).await.status, StatusCode::OK);
+    let ends = async {
+        while !desk.get(&mac, &place).await.body.as_str().unwrap().contains("Ответ был: да") {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(30), ends).await.unwrap();
+    assert!(!desk.get(&mac, &place).await.body.as_str().unwrap().contains("Разрешить"), "it was answered");
+}
+
+/// Every other page stands still then, and nobody could say why.
+#[test(flavor = "multi_thread")]
+async fn while_somebody_holds_the_core_the_plain_page_comes_all_the_same_and_says_so() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    // Another program has the tables in its hand. Whoever writes waits five seconds for them, and has the core meanwhile.
+    let other = rusqlite::Connection::open(desk.dir.path().join("data/gorynych.db")).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let core = desk.core.clone();
+    let writes = std::thread::spawn(move || drop(core.set(json!({ "theme": "dark" }).as_object().unwrap())));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let page = desk.get(&mac, "/state").await.body.as_str().unwrap().to_owned();
+    assert!(page.contains("Служба жива, но чаты не отвечают"), "{page}");
+    drop(other);
+    writes.join().unwrap();
+    assert!(desk.get(&mac, "/state").await.body.as_str().unwrap().contains("Чаты: <span class=\"good\">на месте"));
 }
 
 #[test(flavor = "multi_thread")]

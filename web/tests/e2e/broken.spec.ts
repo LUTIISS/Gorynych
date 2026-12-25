@@ -51,7 +51,7 @@ test("a chat that cannot be drawn at all is read as plain text, and goes on", as
   core.actor("order").say("Да, и всё цело.");
   await expect(page.getByText("Да, и всё цело.")).toBeVisible();
   const [told] = core.sent("POST /api/trouble").map(({ body }) => body as { where: string; what: string; trace: string });
-  expect(told).toMatchObject({ where: "thread", what: expect.stringContaining("TypeError") });
+  expect(told).toMatchObject({ where: "thread", what: expect.stringContaining("TypeError"), chat: "order" });
   expect(told!.trace).not.toContain(core.url);
   expect(JSON.stringify(told)).not.toContain("Это сломает");
   await expect(page.getByRole("button", { name: "Скопировать подробности" })).toBeVisible();
@@ -103,4 +103,13 @@ test("a page of the settings that breaks takes neither the list with it nor the 
   await page.getByRole("main").getByRole("link", { name: /^Чаты/ }).click();
   await expect(page.getByRole("radio", { name: "Решает сам" })).toBeChecked();
   expected(complaints, /is not a function|is not a string|undefined/);
+});
+
+test("a page that is broken as a whole leads to the plain one, which the service writes itself", async ({ page, core, complaints }) => {
+  const device = { id: "x", name: { nobody: "has expected this" }, createdAt: new Date().toISOString(), seenAt: new Date().toISOString(), current: false };
+  await page.route("**/api/devices", (route) => route.fulfill({ json: [device] }));
+  await page.goto(`${core.url}/devices`);
+  const broken = page.getByRole("alert").filter({ hasText: "Страница сломалась" });
+  await expect(broken.getByRole("link", { name: "Что сломалось" })).toHaveAttribute("href", "/state");
+  expected(complaints, /React error #31/);
 });

@@ -181,6 +181,8 @@ flowchart LR
   the tables that go in; a new one stays out until somebody has thought about it.
 - **The log** (`log.rs`), in `~/Library/Logs/Gorynych`, a file a day. `note!` writes what could not be told to anybody, with its place in the code.
   Everything goes through `clean`, which takes out paths, names, addresses and keys.
+- **How it is** (`health.rs`): who works, how much each holds, what lies on the disk. Nobody keeps an eye on that. It is looked at while somebody
+  reads it, in Settings, Status.
 - **Foreign files** (`papers.rs`, `drawer.rs`). Whether a chat may look at a file is decided anew for every request, on the file that was opened. It is
   read by `gorynych-draw` in a sandbox without files and without a net.
 - **By the clock**: `follow_the_clock` every 15 seconds (repeats, limits that are back, room on the disk, what was left running), `watch_accounts`,
@@ -199,4 +201,5 @@ theme into it before the first frame.
   (`web/public/sw.js`), and a phone remembers when it did not get through (`web/src/way/kept.ts`).
 - **Every request** is a function in `web/src/api/calls.ts` and goes through `request`, which waits for a face where one is asked for.
 - **One broken piece does not take the page along**: `Broken` and `Extra` stand around the parts (`web/src/components/broken.tsx`), and what broke
-  goes into the log of the Mac.
+  goes into the log of the Mac. Below all of it lies `/state`, which the service writes itself without any script of the page
+  (`apps/server/src/plain.rs`): what went wrong, and every chat as plain text.

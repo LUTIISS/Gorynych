@@ -229,6 +229,31 @@ restart of the Mac within an hour of the sign-in and a day of the end. After tho
 begins after another, and until its turn has come its state is `starting`, so the line of the chat waits for it. It does not go on
 when the person has closed the app, nor with the setting `goOn: false`: then there is `POST /api/members/:id/again`.
 
+### How the app itself is
+
+Nobody keeps an eye on it. The page asks every five seconds while the person looks at that place, and not at all otherwise.
+
+- `GET /api/health` is `Health`: `{ since, programs, parts, isTight }`. `programs` are those of the agents, each
+  `{ memberId, chatId, since, memory, processor?, silentSince?, restsUntil? }` with everything that it has started. `memory` is in bytes,
+  `processor` in percent of one core since the last question, so the first answer has none. `silentSince` is there when somebody at work
+  has not said or done anything for ten minutes and no processor is busy with it either. `restsUntil` is there when it has finished: it is
+  closed then. `parts` are ours: `{ what: "app" | "window" | "tunnel" | "ear", memory, processor? }`. `isTight`: macOS is short of memory.
+- `GET /api/health/disk` is `Disk`: `{ left, places: { what, size }[], spare }`, the largest first. `spare` comes back by itself when it is
+  needed again.
+- `GET /api/health/troubles` is `Mishap[]`: `{ at, times, problem?, chatId?, memberId? }`, what has gone wrong in the last seven days, once
+  for all the times that it was the same. Without `problem` the app itself has ended all of a sudden.
+- `GET /api/health/report` is `{ report }`: all of it and the last lines of the log in words, for whoever repairs this. In English, and
+  without anything that says whose Mac it is.
+
+### When the page does not open
+
+`/state` is a page that the service writes itself (`apps/server/src/plain.rs`), with nothing of the built one in it: first the chat that a
+page could not show within the last day, by its name, then the last mistakes with what to do about them and their traces, the report, the
+log (`/state/log`), what lives, and every chat as plain words at `/state/chat/:id`, where one can go on writing, answer who waits with a
+yes or a no, and stop who works. `/state/chat/:id/markdown` is one chat to take along. Whoever may not see the usual page sees nothing
+here either. When the core does not answer within four seconds the page comes without the chats and says so. In the app it is behind
+“Help, What Is Broken…”.
+
 ## Changing
 
 | Request | Body | Answer |
@@ -265,6 +290,7 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
 | `POST /api/here` | `{}` | `{ since?, until? }`; the person is here, see "A project from above, and a chat" |
 | `POST /api/page` | `{ page, seen }` | `{}`; see "Who looks" |
+| `POST /api/health/free` | `{ what: "memory" \| "disk" }` | `{}`; closes the programs that only wait, or throws away what comes back by itself. Only on the Mac itself |
 | `DELETE /api/left/:id` | | `{}`; ends it with everything it has started, after three seconds by force |
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
@@ -292,6 +318,8 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `POST /api/folders/choose` | | `{ path: string \| null }`; opens the window of macOS for choosing a folder and waits for it. Only for a window of the app |
 | `POST /api/projects/:id/reveal?path=PATH` | | `{}`; shows the folder in the Finder, with `path` one of its working copies. Only for a window of the app |
 | `PATCH /api/app` | `{ atLogin? }` | `{ atLogin, notices? }`; whether the app opens at the sign-in to the Mac. Only for a window of the app |
+| `POST /api/app/restart` | | `{}`; closes the app and opens it again. Answers that have begun go on by themselves, and nobody is asked: it is there for when the core does not answer. Only for a window of the app |
+| `POST /api/log/reveal` | | `{}`; shows the file of the log in the Finder. Only for a window of the app |
 | `POST /api/app/update` | | `{}`; closes the app and opens the newer version of it. While somebody works the app asks in a window of macOS first. Only for a window of the app |
 | `POST /api/app/microphone` | | `{}`; opens the settings of macOS where the microphone is allowed. Only for a window of the app |
 | `DELETE /api/projects/:id` | | `{}`; the folder itself is never touched |
@@ -301,7 +329,7 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `POST /api/accounts/:id/login` | | `Login` |
 | `POST /api/logins/:id/code` | `{ code }` | `Login` |
 | `DELETE /api/logins/:id` | | `{}`; everybody hears `login_gone` |
-| `POST /api/trouble` | `{ where, what, trace }` | `{}`; something of a page has broken, and it is written into the log (`crates/core/src/log.rs`). `where` is a short word of ours for the part. Whatever looks like something of the person is taken out here once more |
+| `POST /api/trouble` | `{ where, what, trace, chat? }` | `{}`; something of a page has broken, and it is written into the log (`crates/core/src/log.rs`). `where` is a short word of ours for the part, and `chat` the id of the one that was open, of which the log keeps only the beginning. Whatever looks like something of the person is taken out here once more |
 | `PATCH /api/settings` | `{ name: value }` | `{}`; changes what is named, `null` forgets it. Everybody hears `settings` |
 | `POST /api/voice/model` | | `Voice`; begins to fetch the model, 574 MB. How far it is comes as `voice` |
 | `POST /api/voice/ready` | | `{}`, once the model is in memory: a second or two, the very first time up to 15. Sent when the person begins to speak, so that the words come soon after the last one |

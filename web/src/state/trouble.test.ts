@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detailsOf, troubleOf } from "./trouble";
+import { chatHere, detailsOf, troubleOf } from "./trouble";
 
 describe("what is told of something that has broken", () => {
   it("says what the browser has said, and where in the program", () => {
@@ -22,6 +22,11 @@ describe("what is told of something that has broken", () => {
     expect(troubleOf("page", "x".repeat(9000)).what).toHaveLength(300);
     expect(troubleOf("page", undefined).what).toBe("undefined");
     expect(troubleOf("page", { a: 1 }).what).toBe("[object Object]");
+  });
+
+  it("says which chat was open, so that this one can be found again by its name", () => {
+    expect(["/chat/3f2a-1", "/w/3f2a-1", "/chat/3f2a-1/more"].map(chatHere)).toEqual(["3f2a-1", "3f2a-1", "3f2a-1"]);
+    expect(["/", "/devices", "/project/3f2a-1", "/chats"].map(chatHere)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it("has the version and the browser for whoever repairs it", () => {

@@ -28,6 +28,12 @@
         opacity: 0.65;
         animation: wait 0.4s 2.5s both;
       }
+      .wait a {
+        display: block;
+        margin-top: 1rem;
+        color: inherit;
+        animation: wait 0.4s 12s both;
+      }
       @keyframes wait {
         from {
           opacity: 0;
@@ -66,7 +72,7 @@
   <body>
     <div id="root">
       <!-- For whoever has to wait. The app takes its place as soon as its script is there. -->
-      <p class="wait">Mac отвечает медленно. Горыныч откроется сам.</p>
+      <p class="wait">Mac отвечает медленно. Горыныч откроется сам. <a href="/state">Что сломалось</a></p>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

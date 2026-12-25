@@ -60,11 +60,28 @@ pub struct Entry {
     pub mistake: bool,
     /// How often by then on that day.
     pub times: u32,
-    /// The place in the code, or the helper or the program that it is about.
+    /// The place in the code, or the helper or the program that it is about, and at the end which chat it was in (see [`about`]).
     pub place: String,
     pub what: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub trace: String,
+}
+
+/// So much of a random name is enough to see that two are the same.
+const NAME: usize = 8;
+
+/// A place with the beginning of the name of a chat, or of a member of one. Only this Mac knows which chat that is.
+pub fn about(place: &str, name: Option<&str>) -> String {
+    let name = name.filter(|name| short_id(name).is_some()).and_then(|name| name.get(..NAME));
+    name.map_or_else(|| place.to_owned(), |name| format!("{place} {name}"))
+}
+
+impl Entry {
+    /// How the name of the chat begins, or that of the member, where it was in one.
+    pub fn name(&self) -> Option<&str> {
+        let last = self.place.rsplit(' ').next()?;
+        (last.len() == NAME && last.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(last)
+    }
 }
 
 /// Something went wrong that nobody could be told at this moment, as `format!`. It is written down with its place in the code.
@@ -159,15 +176,16 @@ pub fn is_mistake(problem: &anyhow::Error) -> bool {
     })
 }
 
-/// Something has broken on a page. `place` is a short word of ours for the part of it, `browser` what the browser calls itself.
-pub fn of_a_page(place: &str, what: &str, trace: &str, browser: &str) {
+/// Something has broken on a page. `place` is a short word of ours for the part of it, `chat` the one that was open, and `browser`
+/// what the browser calls itself.
+pub fn of_a_page(place: &str, what: &str, trace: &str, browser: &str, chat: Option<&str>) {
     // What does not look like one of our words is not believed.
     let plain = |words: &str, also: &str, most: usize| -> String {
         words.chars().filter(|letter| letter.is_ascii_alphanumeric() || also.contains(*letter)).take(most).collect()
     };
     let trace = format!("{}\nin {}", clean(trace, Speaker::Page).trim_end(), plain(browser, " ;:,./()_-", 200));
     let place = format!("page {}", plain(place, "/_-", 40));
-    write_down(place.trim(), &clean(what, Speaker::Page), &trace, true);
+    write_down(&about(place.trim(), chat), &clean(what, Speaker::Page), &trace, true);
 }
 
 /// `gorynych_core::line` and `349` are `core line:349`.
@@ -271,13 +289,23 @@ pub fn last(most: usize) -> Vec<Entry> {
     folder().map(|folder| last_in(&folder, most)).unwrap_or_default()
 }
 
-fn last_in(folder: &Path, most: usize) -> Vec<Entry> {
+/// Today's, or that of the last day on which anything was written.
+pub fn last_file() -> Option<PathBuf> {
+    let folder = folder()?;
+    days_in(&folder).pop()
+}
+
+/// They are called by their days.
+fn days_in(folder: &Path) -> Vec<PathBuf> {
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path());
     let mut days: Vec<PathBuf> = files.filter(|path| path.extension().is_some_and(|end| end == "log")).collect();
-    // They are called by their days.
     days.sort();
+    days
+}
+
+fn last_in(folder: &Path, most: usize) -> Vec<Entry> {
     let mut found = Vec::new();
-    for day in days.iter().rev() {
+    for day in days_in(folder).iter().rev() {
         let mut entries = read(&String::from_utf8_lossy(&std::fs::read(day).unwrap_or_default()));
         entries.reverse();
         found.extend(entries);
@@ -523,11 +551,10 @@ fn is_address(word: &str) -> bool {
         && host.bytes().all(|byte| byte.is_ascii_hexdigit() || byte == b':')
 }
 
-/// Enough of a random name to see that two are the same.
 fn short_id(word: &str) -> Option<String> {
     let lengths: Vec<usize> = word.split('-').map(str::len).collect();
     let is_id = lengths == [8, 4, 4, 4, 12] && word.bytes().all(|byte| byte == b'-' || byte.is_ascii_hexdigit());
-    is_id.then(|| format!("<id {}>", &word[..8]))
+    is_id.then(|| format!("<id {}>", &word[..NAME]))
 }
 
 /// `report.docx`, but neither `0.12.0` nor `e.g.`
@@ -681,6 +708,28 @@ mod tests {
         let left = clean_for(said, Speaker::Helper, Some("anna"));
         assert_eq!(left, "panic: no net\n\nnet/http.(*conn).serve(...)\n\twork/helpers/tunnel/main.go:120");
         assert_eq!(clean_for("at /Users/anna/shop/pay.go:12", Speaker::Program, None), "at <path>");
+    }
+
+    #[test]
+    fn a_place_says_which_chat_it_was_in_and_only_this_mac_knows_that_chat() {
+        let named = |place: &str| Entry {
+            at: String::new(),
+            version: String::new(),
+            mistake: true,
+            times: 1,
+            place: place.into(),
+            what: String::new(),
+            trace: String::new(),
+        };
+        let place = about("page thread", Some("3f2a9c1e-8d4b-4c1a-9f00-aabbccddeeff"));
+        assert_eq!((&*place, named(&place).name()), ("page thread 3f2a9c1e", Some("3f2a9c1e")));
+        // What is no name of ours is not written down.
+        for told in [None, Some("Письмо Антону"), Some("../../etc/passwd"), Some("3f2a9c1e")] {
+            assert_eq!(about("page thread", told), "page thread");
+        }
+        for place in ["app", "core line:349", "service POST /api/trouble", "panic tests/log.rs:12"] {
+            assert_eq!(named(place).name(), None, "{place}");
+        }
     }
 
     #[test]

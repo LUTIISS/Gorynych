@@ -24,10 +24,12 @@ pub enum Pick {
     Smaller,
     UsualSize,
     Close,
+    /// The page that also opens when the others do not.
+    Broken,
     Quit,
 }
 
-const ALL: [(Pick, &str); 15] = [
+const ALL: [(Pick, &str); 16] = [
     (Pick::Show, "show"),
     (Pick::NewChat, "new-chat"),
     (Pick::Detach, "detach"),
@@ -42,6 +44,7 @@ const ALL: [(Pick, &str); 15] = [
     (Pick::Smaller, "smaller"),
     (Pick::UsualSize, "usual-size"),
     (Pick::Close, "close"),
+    (Pick::Broken, "broken"),
     (Pick::Quit, "quit"),
 ];
 
@@ -144,7 +147,12 @@ pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
             &Pick::Show.item(word!("Показать Горыныча", "Show Gorynych"), None),
         ],
     )?;
-    let menu = Menu::with_items(&[&app, &chat, &edit, &view, &window])?;
+    let help = Submenu::with_items(
+        word!("Справка", "Help"),
+        true,
+        &[&Pick::Broken.item(word!("Что сломалось…", "What Is Broken…"), None)],
+    )?;
+    let menu = Menu::with_items(&[&app, &chat, &edit, &view, &window, &help])?;
     menu.init_for_nsapp();
     window.set_as_windows_menu_for_nsapp();
     Ok((menu, at_login))

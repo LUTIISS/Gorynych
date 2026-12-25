@@ -3,6 +3,7 @@ import { useBoundsHere } from "@/bounds/use-bounds-here";
 import { useBubbles } from "@/bubbles/settings";
 import { readHow, readNames, SEEN } from "@/chronicle/known";
 import { useCopies } from "@/copies/copies";
+import { useStateWord } from "@/health/known";
 import { useNow } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { ago } from "@/lib/time";
@@ -67,6 +68,7 @@ const values: Partial<Record<SettingsSection, () => string | undefined>> = {
     const time = useNow();
     return list && (list[0] ? ago(list[0].at, time) : now.some(0));
   },
+  state: useStateWord,
   app: () => useApp().facts?.version,
 };
 

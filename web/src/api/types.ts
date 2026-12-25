@@ -876,6 +876,57 @@ export interface Left {
   since: string;
 }
 
+/** `GET /api/health`: what works at this moment, and how much it holds. */
+export interface Health {
+  /** Since when the app runs. */
+  since: string;
+  /** The programs of the agents, with everything they have started. */
+  programs: Running[];
+  /** What is ours, apart from the agents. */
+  parts: Part[];
+  /** The Mac is short of memory: everything on it waits for the disk. */
+  isTight: boolean;
+}
+
+export interface Running {
+  memberId: string;
+  chatId: string;
+  since: string;
+  /** In bytes. */
+  memory: number;
+  /** Percent of one core since the last question. Missing the first time. */
+  processor?: number;
+  /** At work, and since then nothing has come from it and nothing goes on in it. */
+  silentSince?: string;
+  /** It has finished, and is closed then. */
+  restsUntil?: string;
+}
+
+export interface Part {
+  what: "app" | "window" | "tunnel" | "ear";
+  memory: number;
+  processor?: number;
+}
+
+/** `GET /api/health/disk`: what of ours lies there, the largest first. In bytes. */
+export interface Disk {
+  left: number;
+  places: { what: "chats" | "files" | "skills" | "voice" | "accounts" | "drawn" | "copies" | "other"; size: number }[];
+  /** So much of it comes back by itself when it is needed again. */
+  spare: number;
+}
+
+/** `GET /api/health/troubles`: one line for all the times that it was the same, within a week. */
+export interface Mishap {
+  /** The last time. */
+  at: string;
+  times: number;
+  /** Missing when the app itself has ended all of a sudden. */
+  problem?: string;
+  chatId?: string;
+  memberId?: string;
+}
+
 /** How things are with the disk that has the chats. */
 export interface Room {
   /** Bytes that are left. */

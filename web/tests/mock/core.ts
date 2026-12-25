@@ -50,6 +50,7 @@ import { ProfileShelf } from "./profile.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
+import { HowItIs } from "./health.ts";
 import { action, type Language, speak, spoken, translated, word } from "./language.ts";
 import { Ground } from "./ground.ts";
 import { Line } from "./line.ts";
@@ -157,6 +158,7 @@ export class MockCore {
   /** Whom news are sent to, by device. */
   readonly news = new Map<string, PushSubscriptionJSON>();
   readonly guard = new Guard(() => this.devices);
+  readonly itself = new HowItIs(() => this.state);
   /** How long the answer to a face is on its way. The cookie from before is dead from the moment the face has come. */
   slowness = 60;
   /** The first language of this Mac that the app has. */
@@ -852,7 +854,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile]) {
+    for (const part of [this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.itself]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }
@@ -1128,6 +1130,9 @@ export class MockCore {
         const address = isHere ? this.url : (this.outside as { address: string }).address;
         return { url: `${address}/connect#${code}`, expiresAt: new Date(Date.now() + this.linkLives).toISOString() };
       }
+      case "POST health/:id":
+        if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));
+        return this.itself.free(body.what);
       case "GET outside":
         return this.outside;
       case "GET outside/:id":

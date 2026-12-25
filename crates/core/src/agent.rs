@@ -15,7 +15,7 @@ use tokio::time::Instant;
 use crate::bounds::Fence;
 use crate::log::{self, Speaker};
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
-use crate::processes::Agents;
+use crate::processes::{Agents, MARK};
 use crate::program::{ENDING, Program};
 use crate::provider::Provider;
 use crate::risk::Need;
@@ -58,6 +58,14 @@ pub struct Launch {
     pub running: Arc<AtomicUsize>,
     /// Here it is known by its number.
     pub agents: Agents,
+}
+
+impl Launch {
+    /// Whose program it is, as it is written on it.
+    fn member(&self) -> Option<String> {
+        let mark = self.run.as_std().get_envs().find(|(name, _)| *name == MARK);
+        mark.and_then(|(_, member)| Some(member?.to_string_lossy().into_owned()))
+    }
 }
 
 /// The words of a message, with everything that the program has to be told besides, and the pictures beside them.
@@ -212,17 +220,19 @@ pub fn start(launch: Launch) -> Agent {
 async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: mpsc::UnboundedSender<Out>) {
     let mut protocol = protocol(&launch);
     let arguments = protocol.arguments(&launch);
+    let member = launch.member();
+    let place = log::about(launch.provider.program(), member.as_deref());
     let mut run = std::mem::replace(&mut launch.run, Command::new(""));
     run.args(arguments).current_dir(&launch.folder);
     let mut program = match Program::start(run) {
         Ok(program) => program,
         Err(error) => {
-            log::heard(Speaker::Us, launch.provider.program(), &format!("did not start: {error:#}"), "");
+            log::heard(Speaker::Us, &place, &format!("did not start: {error:#}"), "");
             let _ = said.send(Out::Gone(Some(format!("{error:#}"))));
             return;
         }
     };
-    let _inside = launch.agents.enter(program.pid());
+    let _inside = launch.agents.enter(program.pid(), member);
     let mut io = Io::default();
     let mut give_up: Option<Instant> = None;
     protocol.hello(&launch, &mut io);
@@ -248,7 +258,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 None => {
                     let words = program.last_words().await;
                     let how = format!("has ended by itself, {}", program.status().await);
-                    log::heard(Speaker::Program, launch.provider.program(), &how, &words);
+                    log::heard(Speaker::Program, &place, &how, &words);
                     let _ = said.send(Out::Gone(Some(words)));
                     return;
                 }

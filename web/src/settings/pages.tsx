@@ -5,6 +5,7 @@ import { BubblesSettings } from "@/bubbles/bubbles-settings";
 import { RepeatsSettings } from "@/clock/repeats-settings";
 import { ContextSettings } from "@/context/context-settings";
 import { CopiesSettings } from "@/copies/copies-settings";
+import { HealthSettings } from "@/health/health-settings";
 import { TerminalSettings } from "@/sessions/bring/terminal-settings";
 import { OverviewSettings } from "@/overview/overview-settings";
 import { ProfileSettings } from "@/profile/profile-settings";
@@ -55,5 +56,6 @@ export const pages: Partial<Record<SettingsSection, ComponentType>> = {
   devices: DevicesSettings,
   terminal: TerminalSettings,
   copies: CopiesSettings,
+  state: HealthSettings,
   app: () => <AppSettings {...useApp()} />,
 };

@@ -966,6 +966,17 @@ impl Store {
         Ok(self.db.query_row(&sql, [chat], event).optional()?.map(|event| event.body))
     }
 
+    /// Answers that have failed since then, the newest first.
+    pub fn failures(&self, since: &str) -> Result<Vec<ChatEvent>> {
+        // Numbers follow the time, and nothing is looked for in the years before.
+        const LAST: i64 = 50_000;
+        let sql = format!(
+            "{EVENT} WHERE kind = 'turn' AND at >= ? AND seq > (SELECT coalesce(max(seq), 0) FROM event) - ?
+            AND json_extract(body, '$.status') = 'failed' ORDER BY seq DESC LIMIT 200"
+        );
+        self.all(&sql, params![since, LAST], event)
+    }
+
     // Settings
 
     pub fn settings(&self) -> Result<serde_json::Map<String, serde_json::Value>> {

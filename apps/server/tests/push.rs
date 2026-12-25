@@ -12,7 +12,7 @@ use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use gorynych_core::model::{Mode, NewMember};
-use gorynych_core::{Core, Paths};
+use gorynych_core::{Core, Paths, log};
 use gorynych_server::{Server, push};
 use hmac::{Hmac, Mac as _};
 use p256::elliptic_curve::sec1::ToEncodedPoint as _;
@@ -29,17 +29,17 @@ struct Phone {
     key: SecretKey,
     address: String,
     came: Arc<Mutex<Vec<(HeaderMap, Bytes)>>>,
-    answers: Arc<Mutex<StatusCode>>,
+    answers: Arc<Mutex<(StatusCode, String)>>,
 }
 
-type Kept = State<(Arc<Mutex<Vec<(HeaderMap, Bytes)>>>, Arc<Mutex<StatusCode>>)>;
+type Kept = State<(Arc<Mutex<Vec<(HeaderMap, Bytes)>>>, Arc<Mutex<(StatusCode, String)>>)>;
 
 impl Phone {
     async fn new() -> Self {
-        let (came, answers) = (Arc::default(), Arc::new(Mutex::new(StatusCode::CREATED)));
-        async fn take(State((came, answers)): Kept, headers: HeaderMap, body: Bytes) -> StatusCode {
+        let (came, answers) = (Arc::default(), Arc::new(Mutex::new((StatusCode::CREATED, String::new()))));
+        async fn take(State((came, answers)): Kept, headers: HeaderMap, body: Bytes) -> (StatusCode, String) {
             came.lock().unwrap().push((headers, body));
-            *answers.lock().unwrap()
+            answers.lock().unwrap().clone()
         }
         let service =
             axum::Router::new().route("/{*path}", post(take)).with_state((Arc::clone(&came), Arc::clone(&answers)));
@@ -215,7 +215,7 @@ async fn whoever_sees_it_on_the_mac_is_not_told_again() {
 async fn a_page_that_was_removed_from_the_phone_is_forgotten() {
     let (desk, phone) = (Desk::new(), Phone::new().await);
     desk.give(&phone);
-    *phone.answers.lock().unwrap() = StatusCode::GONE;
+    phone.answers.lock().unwrap().0 = StatusCode::GONE;
     push::follow(&desk.server, Some(Duration::ZERO)).unwrap();
     desk.ask("привет");
     phone.next().await;
@@ -225,4 +225,41 @@ async fn a_page_that_was_removed_from_the_phone_is_forgotten() {
         }
     };
     tokio::time::timeout(Duration::from_secs(10), forgotten).await.unwrap();
+}
+
+/// For two days `eprintln!` had said that no push ever left the Mac, and nobody was there to read it.
+#[test(flavor = "multi_thread")]
+async fn a_push_that_did_not_get_there_is_in_the_log_with_the_reason_and_without_the_phone() {
+    let kept = tempfile::tempdir().unwrap();
+    log::begin(kept.path());
+    let found = async |what: &str| {
+        let looks = async {
+            loop {
+                if let Some(found) = log::last(100).into_iter().find(|entry| entry.what.starts_with(what)) {
+                    return found;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), looks).await.expect("nothing is written down")
+    };
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    let address = phone.address.replace("/phone/1", "/QGuQyavXutnMH");
+    let why = json!({ "reason": format!("BadJwtToken of {address}, that is QGuQyavXutnMH") }).to_string();
+    *phone.answers.lock().unwrap() = (StatusCode::FORBIDDEN, why);
+    let phone = Phone { address, ..phone };
+    desk.give(&phone);
+    push::follow(&desk.server, Some(Duration::ZERO)).unwrap();
+    desk.ask("привет");
+    phone.next().await;
+    let refused = found("was refused").await;
+    assert_eq!((refused.place.as_str(), refused.mistake), ("push", true));
+    assert_eq!(refused.what, "was refused, 403 BadJwtToken of <address>, that is …");
+
+    // Nobody listens there any more.
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    desk.give(&Phone { address: format!("http://{nobody}/QGuQyavXutnMH"), ..phone });
+    desk.ask("привет ещё раз");
+    let lost = found("was not handed over: ").await;
+    assert!(lost.mistake && !lost.what.contains("QGuQ") && !lost.what.contains(&nobody.to_string()), "{lost:?}");
 }

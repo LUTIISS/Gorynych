@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 /// Every agent gets it with the name of its member, and whatever it starts inherits it. So a server is still known by it when
 /// nobody is there any more who could say where it is from.
@@ -22,25 +23,30 @@ pub struct Process {
     pub words: Vec<String>,
 }
 
-/// The programs of the agents themselves, as long as they run.
+/// The programs of the agents themselves, as long as they run, and the member that each is for. Without a name it is one that
+/// answers only once: for the limits, for an overview.
 #[derive(Clone, Default)]
-pub struct Agents(Arc<Mutex<HashMap<i32, usize>>>);
+pub struct Agents(Arc<Mutex<HashMap<i32, Option<String>>>>);
 
 pub struct Inside(Agents, i32);
 
 impl Agents {
-    fn all(&self) -> MutexGuard<'_, HashMap<i32, usize>> {
+    fn all(&self) -> MutexGuard<'_, HashMap<i32, Option<String>>> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Over when it is dropped.
-    pub fn enter(&self, pid: i32) -> Inside {
-        *self.all().entry(pid).or_default() += 1;
+    pub fn enter(&self, pid: i32, member: Option<String>) -> Inside {
+        self.all().insert(pid, member);
         Inside(self.clone(), pid)
     }
 
     pub fn has(&self, pid: i32) -> bool {
         self.all().contains_key(&pid)
+    }
+
+    pub fn members(&self) -> Vec<(i32, String)> {
+        self.all().iter().filter_map(|(pid, member)| Some((*pid, member.clone()?))).collect()
     }
 }
 
@@ -107,20 +113,69 @@ pub fn all() -> Vec<Process> {
     Vec::new()
 }
 
-/// How much memory a process has at this moment, in bytes.
+/// What a process has of this Mac.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Used {
+    /// At this moment, in bytes.
+    pub memory: u64,
+    /// The time of one core, since it began.
+    pub processor: Duration,
+}
+
+/// Nothing for one that is gone.
 #[cfg(target_os = "macos")]
-pub fn memory(pid: i32) -> u64 {
-    // SAFETY: a struct of plain numbers, and the call fills in the version of it that it is asked for.
+pub fn used(pid: i32) -> Used {
+    #[repr(C)]
+    #[derive(Default)]
+    struct Step {
+        numer: u32,
+        denom: u32,
+    }
+    unsafe extern "C" {
+        fn mach_timebase_info(step: *mut Step) -> i32;
+    }
+    // SAFETY: structs of plain numbers. The calls fill them in, the first one in the version that it is asked for.
     unsafe {
         let mut about: libc::rusage_info_v2 = std::mem::zeroed();
         let to = (&raw mut about).cast::<libc::rusage_info_t>();
-        if libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, to) == 0 { about.ri_phys_footprint } else { 0 }
+        if libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, to) != 0 {
+            return Used::default();
+        }
+        // The processor counts in steps of its own.
+        let mut step = Step::default();
+        mach_timebase_info(&mut step);
+        let steps = u128::from(about.ri_user_time) + u128::from(about.ri_system_time);
+        let nanos = steps * u128::from(step.numer) / u128::from(step.denom.max(1));
+        Used { memory: about.ri_phys_footprint, processor: Duration::from_nanos(nanos as u64) }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn memory(_: i32) -> u64 {
-    0
+pub fn used(_: i32) -> Used {
+    Used::default()
+}
+
+/// How much memory a process has at this moment, in bytes.
+pub fn memory(pid: i32) -> u64 {
+    used(pid).memory
+}
+
+/// The app that a process works for. WebKit draws the pages of all apps in processes that nobody seems to have started. macOS
+/// knows whose each of them is, and shows it in the Activity Monitor.
+#[cfg(target_os = "macos")]
+pub fn answers_for(pid: i32) -> Option<i32> {
+    type Ask = unsafe extern "C" fn(libc::pid_t) -> libc::pid_t;
+    // SAFETY: a function of the system that takes a number and gives one back. Without it there is no answer.
+    unsafe {
+        let ask = libc::dlsym(libc::RTLD_DEFAULT, c"responsibility_get_pid_responsible_for_pid".as_ptr());
+        let whose = if ask.is_null() { -1 } else { std::mem::transmute::<*mut libc::c_void, Ask>(ask)(pid) };
+        (whose > 0).then_some(whose)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn answers_for(_: i32) -> Option<i32> {
+    None
 }
 
 #[cfg(test)]
@@ -156,9 +211,10 @@ mod tests {
     #[test]
     fn an_agent_is_known_as_long_as_it_runs() {
         let agents = Agents::default();
-        let inside = agents.enter(7);
-        assert!(agents.has(7) && !agents.has(8));
+        let inside = (agents.enter(7, Some("m".into())), agents.enter(8, None));
+        assert!(agents.has(7) && agents.has(8) && !agents.has(9));
+        assert_eq!(agents.members(), [(7, "m".to_owned())], "one that answers only once is for nobody in a chat");
         drop(inside);
-        assert!(!agents.has(7));
+        assert!(!agents.has(7) && agents.members().is_empty());
     }
 }

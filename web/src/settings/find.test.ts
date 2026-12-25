@@ -8,9 +8,6 @@ const first = (words: string) => {
   return best && idOf(best);
 };
 
-/** Its page is still on its way. */
-const WAITING = "state";
-
 describe("the search in the settings", () => {
   it("finds by the name, in both languages whichever is spoken", () => {
     expect(["Тема", "theme", "Роли", "roles", "размер текста", "Wardrobe"].map(first)).toEqual([
@@ -51,6 +48,14 @@ describe("the search in the settings", () => {
       "too small": "look/text",
       "the Mac falls asleep": "devices/awake",
       "перенести на новый mac": "profile",
+      "тормозит": "state",
+      "зависло": "state",
+      "место на диске": "state/disk",
+      "процессор": "state/programs",
+      "сломалось": "state/failures",
+      "отчёт": "state/report",
+      slow: "state",
+      frozen: "state",
       "экспорт настроек": "profile",
     };
     expect(Object.fromEntries(Object.keys(said).map((words) => [words, first(words)]))).toEqual(said);
@@ -87,8 +92,8 @@ describe("the search in the settings", () => {
     const all = places.map(idOf);
     expect(new Set(all).size).toBe(all.length);
     for (const { text } of Object.values(allWords)) {
-      expect(Object.keys(text.setup.find).filter((id) => !all.includes(id) && id !== WAITING)).toEqual([]);
+      expect(Object.keys(text.setup.find).filter((id) => !all.includes(id))).toEqual([]);
     }
-    for (const { sections } of groups) for (const section of sections) if (section !== WAITING) expect(all).toContain(section);
+    for (const { sections } of groups) for (const section of sections) expect(all).toContain(section);
   });
 });
