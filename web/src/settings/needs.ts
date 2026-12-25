@@ -2,7 +2,8 @@ import { useTrouble } from "@/health/known";
 import { onThisMac } from "@/lib/link";
 import { accountName } from "@/lib/names";
 import { inApp } from "@/lib/windows";
-import { here } from "@/news/here";
+import { lastSent, useNewsHere } from "@/news/here";
+import { isTaken } from "@/news/sent";
 import { useOutside } from "@/outside/use-outside";
 import { useApp } from "@/settings/app-settings";
 import { type SettingsSection, settingsAddress } from "@/settings/map";
@@ -24,7 +25,8 @@ export function useNeeds(): Need[] {
   const update = useData((data) => data.update);
   const way = useOutside();
   const kind = useSetting("notices", readNotices);
-  const isHere = useStore(here, (state) => state);
+  const isHere = useNewsHere();
+  const last = useStore(lastSent, (sent) => sent);
   const shown = useApp().facts?.window?.notices;
   const trouble = useTrouble();
   const words = text.setup.needs;
@@ -35,6 +37,8 @@ export function useNeeds(): Need[] {
     ...accounts.filter(({ status }) => status === "signed_out").map((account) => need("accounts", words.signedOut(accountName(account)))),
     ...(way?.step === "broken" ? [need("devices", words.outside)] : []),
     ...(isMute && kind !== "none" ? [need("notices", onThisMac() ? words.notices : words.noticesHere)] : []),
+    // The switch is on, and all the same nothing comes.
+    ...(isHere === "on" && last && !isTaken(last) ? [need("notices", words.noticesLost, "phone")] : []),
     ...(update && update.problem === undefined && inApp() ? [need("app", words.update(update.version), "update")] : []),
     ...(trouble ? [need("state", trouble.words)] : []),
   ];

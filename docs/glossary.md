@@ -54,6 +54,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | digest | The overview of a project, and the table that both lie in (`digest.rs`) | «Сводка проекта», “Project overview” |
 | traces | What a chat has left behind, counted: commits, files, a pull request (`traces.rs`) | |
 | news | What is worth telling the person, in words and with a sound (`apps/server/src/news.rs`). In `lib.rs` beside it `News` is what the service itself pushes | «Уведомления», “Notifications” |
+| sent | What has become of a notice to a phone: when it went, and what the service has answered (`apps/server/src/sent.rs`) | «Прислать пробное», “Send a test” |
 | health | Who works, how much it holds, what has broken (`health.rs`) | «Состояние», “Status” |
 | here | Whether the person has just come back, and what has ended meanwhile (`here.rs`) | |
 | chronicle, deed | What was done together, counted, as gingerbreads on a shelf (`chronicle.rs`) | «Летопись», “The Chronicle” |

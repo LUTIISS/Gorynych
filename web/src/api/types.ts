@@ -854,6 +854,27 @@ export interface NewsHere {
   /** What `applicationServerKey` has to be. */
   key: string;
   on: boolean;
+  /** The person does not want them there, and has said so. Otherwise a lost subscription is made anew. */
+  refused: boolean;
+  last?: Sent;
+}
+
+/** What has become of a push. No word of a chat is in it. */
+export interface Sent {
+  at: string;
+  what: "ask" | "done" | "try";
+  /** What the service of the browser has answered, in the numbers of HTTP. Missing when it has not. */
+  status?: number;
+  /** Why not, in its own words, English. */
+  why?: string;
+}
+
+/** Another device, as the Mac sees it: only those that get news or have got some. */
+export interface PhoneNews {
+  id: string;
+  name: string;
+  on: boolean;
+  last?: Sent;
 }
 
 export type LoginStep = "starting" | "open_link" | "show_code" | "done" | "failed";

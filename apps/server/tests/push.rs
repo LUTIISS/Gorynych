@@ -91,6 +91,11 @@ impl Phone {
     }
 }
 
+/// Nobody waits for minutes in a test.
+fn pace(patience: Duration) -> push::Pace {
+    push::Pace { patience, again: [Duration::from_millis(100); 3] }
+}
+
 struct Desk {
     core: Arc<Core>,
     server: Arc<Server>,
@@ -126,7 +131,7 @@ impl Desk {
 async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     let (desk, phone) = (Desk::new(), Phone::new().await);
     desk.give(&phone);
-    push::follow(&desk.server, Some(Duration::from_millis(30))).unwrap();
+    push::follow(&desk.server, pace(Duration::from_millis(30))).unwrap();
     let chat = desk.ask("команда");
     let (headers, asked) = phone.next().await;
     assert_eq!(headers["content-encoding"], "aes128gcm");
@@ -147,7 +152,8 @@ async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     desk.core.answer(ask, true, None, Default::default()).unwrap();
     let (headers, done) = phone.next().await;
     let done = &done["notification"];
-    assert_eq!((&headers["urgency"], &done["tag"]), (&"normal".parse().unwrap(), &json!(format!("done:{chat}"))));
+    // Anything less than high may wait until somebody takes the phone into the hand.
+    assert_eq!((&headers["urgency"], &done["tag"]), (&"high".parse().unwrap(), &json!(format!("done:{chat}"))));
     assert_eq!(done["body"], "Claude закончил\nОтвет был: да");
 }
 
@@ -158,7 +164,7 @@ async fn the_line_to_a_real_service_is_sealed_and_something_is_said_on_it() {
     let (desk, listener) = (Desk::new(), tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
     let address = format!("https://{}/phone/1", listener.local_addr().unwrap());
     desk.give(&Phone { address, ..Phone::new().await });
-    push::follow(&desk.server, Some(Duration::ZERO)).unwrap();
+    push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
     desk.ask("привет");
     let first = async {
         let (mut line, _) = listener.accept().await.unwrap();
@@ -174,7 +180,7 @@ async fn the_line_to_a_real_service_is_sealed_and_something_is_said_on_it() {
 async fn a_phone_makes_no_sound_for_what_is_switched_off_and_one_for_several_that_end_at_once() {
     let (desk, phone) = (Desk::new(), Phone::new().await);
     desk.give(&phone);
-    push::follow(&desk.server, Some(Duration::from_millis(30))).unwrap();
+    push::follow(&desk.server, pace(Duration::from_millis(30))).unwrap();
     let is_silent = async |text: &str| {
         let chat = desk.ask(text);
         let (_, said) = phone.next().await;
@@ -196,7 +202,7 @@ async fn a_phone_makes_no_sound_for_what_is_switched_off_and_one_for_several_tha
 async fn whoever_sees_it_on_the_mac_is_not_told_again() {
     let (desk, phone) = (Desk::new(), Phone::new().await);
     desk.give(&phone);
-    push::follow(&desk.server, Some(Duration::from_millis(400))).unwrap();
+    push::follow(&desk.server, pace(Duration::from_millis(400))).unwrap();
     let (first, mut pushes) = desk.core.subscribe(None).unwrap();
     drop(first);
     let chat = desk.ask("привет");
@@ -216,7 +222,7 @@ async fn a_page_that_was_removed_from_the_phone_is_forgotten() {
     let (desk, phone) = (Desk::new(), Phone::new().await);
     desk.give(&phone);
     phone.answers.lock().unwrap().0 = StatusCode::GONE;
-    push::follow(&desk.server, Some(Duration::ZERO)).unwrap();
+    push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
     desk.ask("привет");
     phone.next().await;
     let forgotten = async {
@@ -249,10 +255,10 @@ async fn a_push_that_did_not_get_there_is_in_the_log_with_the_reason_and_without
     *phone.answers.lock().unwrap() = (StatusCode::FORBIDDEN, why);
     let phone = Phone { address, ..phone };
     desk.give(&phone);
-    push::follow(&desk.server, Some(Duration::ZERO)).unwrap();
+    push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
     desk.ask("привет");
     phone.next().await;
-    let refused = found("was refused").await;
+    let refused = found("was refused, 403 Bad").await;
     assert_eq!((refused.place.as_str(), refused.mistake), ("push", true));
     assert_eq!(refused.what, "was refused, 403 BadJwtToken of <address>, that is …");
 
@@ -262,4 +268,74 @@ async fn a_push_that_did_not_get_there_is_in_the_log_with_the_reason_and_without
     desk.ask("привет ещё раз");
     let lost = found("was not handed over: ").await;
     assert!(lost.mistake && !lost.what.contains("QGuQ") && !lost.what.contains(&nobody.to_string()), "{lost:?}");
+}
+
+/// Behind a VPN the net of a Mac is gone for half a minute now and then.
+#[test(flavor = "multi_thread")]
+async fn a_push_that_nobody_has_taken_goes_again_as_long_as_it_is_news() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    let answer = |status| phone.answers.lock().unwrap().0 = status;
+    answer(StatusCode::SERVICE_UNAVAILABLE);
+    push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
+    let chat = desk.ask("привет");
+    let first = phone.next().await.1;
+    answer(StatusCode::CREATED);
+    assert_eq!(phone.next().await.1, first, "the same once more");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(phone.came.lock().unwrap().is_empty(), "it was taken, and once is enough");
+
+    // The next one is read on the Mac before anybody has taken it.
+    answer(StatusCode::SERVICE_UNAVAILABLE);
+    desk.core.say_again(&chat, "привет").unwrap();
+    phone.next().await;
+    desk.core.saw(&chat, i64::MAX).unwrap();
+    phone.came.lock().unwrap().clear();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(phone.came.lock().unwrap().is_empty(), "it is no news any more");
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_the_service_refuses_is_not_sent_again_and_one_can_read_why() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    phone.answers.lock().unwrap().0 = StatusCode::FORBIDDEN;
+    let tried = push::try_it(&desk.server, "phone").await.unwrap();
+    assert_eq!((tried.what.as_str(), tried.status, tried.is_taken()), ("try", Some(403), false));
+    push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
+    desk.ask("привет");
+    phone.next().await;
+    phone.next().await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(phone.came.lock().unwrap().is_empty(), "whoever says no says it again");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_push_to_try_shows_something_and_leaves_the_number_on_the_icon_alone() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    assert!(push::try_it(&desk.server, "phone").await.is_err(), "nobody has asked for news there");
+    desk.give(&phone);
+    let tried = push::try_it(&desk.server, "phone").await.unwrap();
+    assert!(tried.is_taken() && tried.why.is_none(), "{tried:?}");
+    let (headers, said) = phone.next().await;
+    assert_eq!((&headers["urgency"], &said["web_push"]), (&"high".parse().unwrap(), &json!(8030)));
+    assert!(said["app_badge"].is_null() && said["notification"]["app_badge"].is_null(), "{said}");
+    assert_eq!(said["notification"]["title"], "Уведомления доходят");
+    assert_eq!(said["notification"]["navigate"], "https://hq.example.com/settings/notices");
+}
+
+/// What agents write is nothing for whoever has found the phone.
+#[test(flavor = "multi_thread")]
+async fn a_lost_phone_gets_nothing_more_also_when_something_was_on_its_way() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    phone.answers.lock().unwrap().0 = StatusCode::SERVICE_UNAVAILABLE;
+    push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
+    desk.ask("привет");
+    phone.next().await;
+    // The person disconnects it on the Mac, and with that its address is gone.
+    desk.core.set_push("phone", None).unwrap();
+    phone.came.lock().unwrap().clear();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(phone.came.lock().unwrap().is_empty());
 }

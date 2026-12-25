@@ -4,6 +4,7 @@ import { hello, pair } from "@/api/calls";
 import { isRefusal, problemText } from "@/api/request";
 import type { Needs } from "@/api/types";
 import { CopyButton } from "@/components/copy-button";
+import { FullAccess } from "@/components/full-access";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { knowsKeys } from "@/face/keys";
@@ -108,15 +109,19 @@ export function ConnectScreen() {
       </Calm>
     );
   }
+  // A browser on the Mac itself gets nothing that is not there already.
+  const isFar = needs !== null;
   return (
     <Calm
-      step={needs === null ? undefined : text.connect.step(1, allSteps())}
+      step={isFar ? text.connect.step(1, allSteps()) : undefined}
       title={text.connect.title}
-      lead={text.connect.text}
+      lead={isFar ? text.fullAccess.titleThere : text.connect.text}
     >
+      {isFar ? <FullAccess /> : null}
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field
           label={text.connect.name}
+          hint={isFar ? text.connect.text : undefined}
           value={name}
           onChange={(event) => setName(event.target.value)}
           problem={problem}
@@ -125,7 +130,7 @@ export function ConnectScreen() {
           enterKeyHint="go"
         />
         <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-          {busy ? text.connect.going : text.connect.go}
+          {busy ? text.connect.going : isFar ? text.fullAccess.yes : text.connect.go}
         </Button>
       </form>
     </Calm>

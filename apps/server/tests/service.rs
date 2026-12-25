@@ -3,6 +3,7 @@
 mod phone;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -352,6 +353,98 @@ async fn a_chat_is_found_thrown_away_brought_back_and_erased() {
     assert_eq!(desk.get(&cookie, "/api/state").await.body["chats"], json!([]));
 }
 
+/// The person has gone away and left the chat open on the Mac. The window still lies in front, and until 0.12.1 everything that came there
+/// counted as read: the phone heard nothing of the very chat that mattered most.
+#[test(flavor = "multi_thread")]
+async fn a_chat_that_lies_open_before_nobody_is_not_read_until_somebody_is_back() {
+    let desk = Desk::new().await;
+    let is_here = Arc::new(AtomicBool::new(false));
+    let sense = is_here.clone();
+    desk.server.feel(move || sense.load(Ordering::Relaxed));
+    let (mac, phone) = (desk.device("Mac").await, desk.phone(&Phone::new(1)).await);
+    let new =
+        json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "text": "привет" });
+    let made = desk.post(&mac, "/api/chats", new).await.body;
+    let chat = made["id"].as_str().unwrap().to_owned();
+    let unread = async || desk.get(&mac, "/api/state").await.body["chats"][0]["unread"].clone();
+    // How far the window shows the chat.
+    let end = async || {
+        let page = desk.get(&mac, &format!("/api/chats/{chat}/events?limit=1")).await.body;
+        json!({ "seq": page["events"][0]["seq"] })
+    };
+    let until = async |wanted: bool| {
+        let looked = async {
+            while unread().await != wanted {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), looked).await.expect("it stays as it was");
+    };
+    until(true).await;
+    let path = format!("/api/chats/{chat}/look");
+    assert_eq!(desk.post(&mac, &path, end().await).await.status, StatusCode::OK);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(unread().await, true, "nobody sits there");
+    is_here.store(true, Ordering::Relaxed);
+    until(false).await;
+
+    // Whoever holds a phone in the hand is there.
+    is_here.store(false, Ordering::Relaxed);
+    let more = json!({ "key": "m", "text": "ещё", "to": [made["members"][0]["id"]] });
+    assert_eq!(desk.post(&mac, &format!("/api/chats/{chat}/messages"), more).await.status, StatusCode::OK);
+    until(true).await;
+    assert_eq!(desk.outside(&phone, &path, end().await).await.status, StatusCode::OK);
+    until(false).await;
+}
+
+#[test(flavor = "multi_thread")]
+async fn whether_news_come_to_a_phone_can_be_read_and_a_no_is_remembered() {
+    let desk = Desk::new().await;
+    let (mac, phone) = (desk.device("Mac").await, desk.phone(&Phone::new(1)).await);
+    let here = async || desk.look(&phone, "/api/push").await.body;
+    let first = here().await;
+    assert_eq!((&first["on"], &first["refused"], &first["last"]), (&json!(false), &json!(false), &Value::Null));
+    assert_eq!(desk.get(&mac, "/api/push/phones").await.body, json!([]), "nobody has asked for any");
+    // Nobody listens at this address, so the service does not answer.
+    let keys = json!({ "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", "auth": "BTBZMqHH6r4Tts7J_aSIgg" });
+    let mine = json!({ "endpoint": "http://127.0.0.1:9/phone", "keys": keys });
+    assert_eq!(desk.outside(&phone, "/api/push", mine).await.status, StatusCode::OK);
+    let id = desk
+        .get(&mac, "/api/devices")
+        .await
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|one| one["name"] == "iPhone")
+        .unwrap()["id"]
+        .clone();
+    let tried = desk.post(&mac, "/api/push/try", json!({ "device": id })).await.body;
+    assert!(tried["what"] == "try" && tried["status"].is_null() && tried["why"].is_string(), "{tried}");
+    assert_eq!(here().await["last"], tried);
+    let phones = desk.get(&mac, "/api/push/phones").await.body;
+    assert_eq!((&phones[0]["name"], &phones[0]["on"], &phones[0]["last"]), (&json!("iPhone"), &json!(true), &tried));
+    // A phone tries itself, and nobody else.
+    let foreign = desk.get(&mac, "/api/devices").await.body[0]["id"].clone();
+    if foreign != id {
+        assert_eq!(
+            desk.outside(&phone, "/api/push/try", json!({ "device": foreign })).await.status,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    let no = Request::delete("/api/push").header("host", OUTSIDE).header("cookie", &phone).header("x-gorynych", "1");
+    desk.through(&desk.outside, no.body(Body::empty()).unwrap()).await;
+    let after = here().await;
+    assert_eq!(
+        (&after["on"], &after["refused"]),
+        (&json!(false), &json!(true)),
+        "the page must not ask for another address"
+    );
+    let mine = json!({ "endpoint": "http://127.0.0.1:9/phone", "keys": keys });
+    desk.outside(&phone, "/api/push", mine).await;
+    assert_eq!(here().await["refused"], false);
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_disconnected_device_is_cut_off_at_once() {
     let desk = Desk::new().await;
@@ -382,7 +475,7 @@ async fn a_refusal_is_in_words_for_the_person() {
 #[test(flavor = "multi_thread")]
 async fn open_pages_hear_that_there_is_news_and_a_browser_beside_the_app_leaves_the_sound_to_the_app() {
     let desk = Desk::new().await;
-    push::follow(&desk.server, None).unwrap();
+    push::follow(&desk.server, push::Pace::default()).unwrap();
     let browser = desk.device("Mac").await;
     let mut browser = Stream::open(&desk, &browser, "/api/stream").await;
     let say = |text: &str| {

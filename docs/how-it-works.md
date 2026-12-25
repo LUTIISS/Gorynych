@@ -41,6 +41,7 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | Further subscriptions: their sign-ins and conversations | `accounts` |
 | The address for a phone | `outside` |
 | Where agents ask before they do something, while there are boundaries for them | `gates` |
+| When nobody could come in, and what became of the notifications: a week of each, without a word of any chat | `pauses.json`, `misses.json`, `pushes.json` |
 | Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
 
 When the usual page does not open, “Help”, “What Is Broken…” in the menu opens a plain one, which the app writes itself. The chat that did not

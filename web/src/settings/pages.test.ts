@@ -37,6 +37,7 @@ const every = Object.keys(pages) as SettingsSection[];
 
 /** They come only with an answer of the Mac, and nobody answers here. That they do come is seen in settings.spec.ts. */
 const LATER = new Set([
+  "notices/phone",
   "voice/microphone",
   "devices/outside",
   "devices/awake",

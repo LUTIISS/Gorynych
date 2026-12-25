@@ -40,6 +40,10 @@ test("the page on the Home Screen offers news once, and the system is asked righ
   await expect(here(page)).not.toBeChecked();
   expect(core.news.size).toBe(0);
   expect((await news(page)).subscribed).toBe(false);
+  // iOS lets a page subscribe again without a word, so a no has to be remembered.
+  await page.reload();
+  await expect(here(page)).not.toBeChecked();
+  expect((await news(page)).subscribed).toBe(false);
   // Whoever has switched it off has been asked, and is not asked again.
   await page.goto(`${core.phoneUrl}/chats`);
   await expect(page.getByRole("link", { name: /Порядок лимитов/ }).first()).toBeVisible();
@@ -76,14 +80,97 @@ test("a no of the system is told together with the place where it can be taken b
   await expect(page.getByRole("link", { name: /Порядок лимитов/ }).first()).toBeVisible();
   await expect(page.getByText(OFFER)).toHaveCount(0);
 
-  // It is allowed there, and the page sees it when the person is back.
+  // It is allowed there, and that is a yes. Nobody has to say it a second time here.
   await page.goto(`${core.phoneUrl}/settings/notices`);
   await expect(here(page)).toBeDisabled();
   await setNews(page, { permission: "granted", says: "granted" });
   await comeBack(page);
-  await here(page).click();
   await expect(here(page)).toBeChecked();
   expect(core.news.has("iphone")).toBe(true);
+});
+
+test("what iOS has taken back is asked for anew, and an address that the Mac does not have any more is not given out again", async ({
+  page,
+  context,
+  core,
+  phone,
+}) => {
+  await install(page);
+  await letIn(context, core, phone);
+  // The person had said yes, and iOS has dropped the subscription without a word.
+  await pretendNews(page, { permission: "granted" });
+  await page.goto(`${core.phoneUrl}/settings/notices`);
+  await expect(here(page)).toBeChecked();
+  expect(core.news.get("iphone")).toMatchObject({ endpoint: "https://web.push.apple.com/abc" });
+  // The service has said that nobody is there any more, so the Mac has forgotten it, and only the phone still believes in it.
+  core.news.clear();
+  await page.reload();
+  await expect.poll(() => core.news.get("iphone")?.endpoint).toBe("https://web.push.apple.com/abc2");
+  expect((await news(page)).asked).toEqual([]);
+});
+
+test("a page that has slept for hours on the phone looks after its subscription when it is wanted again", async ({ page, context, core, phone }) => {
+  await page.clock.install();
+  await install(page);
+  await letIn(context, core, phone);
+  await pretendNews(page, { permission: "granted", subscribed: true, made: 1 });
+  core.news.set("iphone", {});
+  await page.goto(`${core.phoneUrl}/chats`);
+  await expect(page.getByRole("link", { name: /Порядок лимитов/ }).first()).toBeVisible();
+  await setNews(page, { subscribed: false });
+  await comeBack(page);
+  await page.waitForTimeout(300);
+  expect((await news(page)).subscribed).toBe(false);
+  // Not at every glance, and not longer than an hour.
+  await page.clock.fastForward(61 * 60_000);
+  await comeBack(page);
+  await expect.poll(async () => (await news(page)).subscribed).toBe(true);
+});
+
+test("one can see whether anything arrives at all, and what to do when nothing does", async ({ page, context, core, phone, isMobile }) => {
+  await install(page);
+  await letIn(context, core, phone);
+  await pretendNews(page, { permission: "granted", subscribed: true, made: 1 });
+  core.news.set("iphone", {});
+  await page.goto(`${core.phoneUrl}/settings/notices`);
+  await expect(settings(page)).toContainText("Сюда ещё ничего не уходило.");
+  const answer = core.hold("/api/push/try");
+  await settings(page).getByRole("button", { name: "Прислать пробное" }).click();
+  await expect(settings(page).getByRole("status")).toHaveText("Сверни Горыныча или заблокируй экран. Придёт через пять секунд.");
+  answer();
+  await expect(settings(page).getByRole("status")).toContainText(/Последнее: \d\d:\d\d, пробное\.\s*Служба уведомлений приняла его\./);
+  if (isMobile) {
+    await settings(page).getByText("Не приходят?").click();
+    await expect(settings(page).getByRole("listitem")).toHaveCount(5);
+    await expect(settings(page)).toContainText("Выбери её в «Доставке уведомлений», а не «Сводку по расписанию».");
+  }
+  // Until 0.12.1 nobody could see that.
+  core.service = { why: "TLS required, but transport is unsecured" };
+  await settings(page).getByRole("button", { name: "Прислать пробное" }).click();
+  await expect(settings(page).getByRole("status")).toContainText("Mac не дозвонился до службы уведомлений.");
+  core.service = { status: 403, why: "BadJwtToken" };
+  await settings(page).getByRole("button", { name: "Прислать пробное" }).click();
+  await expect(settings(page).getByRole("status")).toContainText("Служба уведомлений не приняла его: BadJwtToken.");
+  // The service does not know the address any more. The page has another one before the person has read that.
+  core.service = { status: 410, why: "Unregistered" };
+  await settings(page).getByRole("button", { name: "Прислать пробное" }).click();
+  await expect(settings(page).getByRole("status")).toContainText("больше не знает этот адрес");
+  await expect.poll(() => core.news.get("iphone")?.endpoint).toBe("https://web.push.apple.com/abc2");
+});
+
+test("the Mac says which phones get news, and can try one while it lies beside it", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings/notices`);
+  await expect(settings(page)).toContainText("Ни один телефон ещё не просил уведомлений.");
+  core.news.set("iphone", {});
+  await page.reload();
+  const row = settings(page).getByRole("listitem").filter({ hasText: "iPhone" });
+  await expect(row).toContainText("Туда ещё ничего не уходило.");
+  await row.getByRole("button", { name: "Прислать пробное" }).click();
+  await expect(row).toContainText("Ушло. Посмотри на iPhone.");
+  expect(core.sent("POST /api/push/try").at(-1)!.body).toEqual({ device: "iphone" });
+  core.service = { status: 410 };
+  await row.getByRole("button", { name: "Прислать пробное" }).click();
+  await expect(row).toContainText("На самом телефоне сейчас выключены.");
 });
 
 test("in Safari it is said that iOS wants the Home Screen first, and how to get there", async ({ page, context, core, phone, isMobile }) => {
@@ -91,10 +178,8 @@ test("in Safari it is said that iOS wants the Home Screen first, and how to get 
   await letIn(context, core, phone);
   await page.goto(`${core.phoneUrl}/settings/notices`);
   await expect(settings(page)).toContainText("только когда Горыныч стоит на экране «Домой»");
-  await settings(page).getByRole("button", { name: "Как поставить на экран «Домой»" }).click();
-  const dialog = page.getByRole("dialog", { name: /Поставь Горыныча/ });
-  await expect(dialog.getByRole("listitem")).toHaveCount(3);
-  await expect(dialog).toContainText("Выбери «На экран „Домой“»");
+  await expect(settings(page).getByRole("listitem")).toHaveCount(3);
+  await expect(settings(page)).toContainText("Выбери «На экран „Домой“»");
   // In the list it is not said: there one looks for a chat.
   await page.goto(`${core.phoneUrl}/chats`);
   await expect(page.getByRole("link", { name: /Порядок лимитов/ }).first()).toBeVisible();

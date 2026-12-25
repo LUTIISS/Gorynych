@@ -7,18 +7,28 @@ import { data } from "@/state/data";
 import { reading } from "@/state/reading";
 import { session } from "@/state/session";
 
+/** iOS may take the subscription back while the page sleeps, and one that sleeps for days is not loaded anew when it is wanted again. */
+const LONG_AGO = 60 * 60_000;
+
 /** News on the screen of a phone, and everything that follows from them. */
 export function watchNews() {
   // Before that the Mac answers nobody, and a face may have made this browser another device.
   let { phase } = session.get();
+  let looked = Number.NEGATIVE_INFINITY;
+  const look = () => {
+    looked = Date.now();
+    void lookHere();
+  };
   session.subscribe(() => {
     const before = phase;
     phase = session.get().phase;
-    if (phase === "connected" && before !== phase) void lookHere();
+    if (phase === "connected" && before !== phase) look();
   });
   document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible" || phase !== "connected") return;
     // The person has been in the settings of the system, and what was forbidden there may be allowed now.
-    if (here.get() === "denied" && Notification.permission !== "denied") void lookHere();
+    const isAllowedNow = here.get() === "denied" && Notification.permission !== "denied";
+    if (isAllowedNow || Date.now() - looked > LONG_AGO) look();
   });
   worker().then(
     (registration) => {

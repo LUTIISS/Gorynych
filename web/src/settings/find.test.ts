@@ -22,11 +22,11 @@ describe("the search in the settings", () => {
 
   it("finds by what people call it, and by what they complain about", () => {
     const said = {
-      "уведомления не приходят": "notices",
+      "уведомления не приходят": "notices/phone",
       "нет звука": "notices/sounds",
       "beep": "notices/sounds",
       "громкость": "notices/sounds",
-      push: "notices",
+      push: "notices/phone",
       sound: "notices/sounds",
       "mute": "notices/sounds",
       "шрифт": "look/text",

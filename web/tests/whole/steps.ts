@@ -53,6 +53,7 @@ export async function linkForPhone(page: Page, desk: Desk): Promise<string> {
   const way = page.getByRole("region", { name: /Доступ снаружи/ });
   await way.getByRole("button", { name: "Включить" }).click();
   await way.getByRole("button", { name: "Подключить iPhone" }).click();
+  await page.getByRole("button", { name: "Понимаю, подключить" }).click();
   const code = page.getByRole("dialog").getByText(/^https:\/\/\S+#/);
   await expect(page.getByRole("img", { name: /QR-код/ })).toBeVisible();
   return code.innerText();

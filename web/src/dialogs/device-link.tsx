@@ -3,6 +3,7 @@ import { createDeviceLink, type DeviceLink, openOutside, readDevices } from "@/a
 import { problemText } from "@/api/request";
 import type { Device, Outside } from "@/api/types";
 import { CopyButton } from "@/components/copy-button";
+import { FullAccess } from "@/components/full-access";
 import { QrCode } from "@/components/qr";
 import { Failure } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,7 @@ import { useTrial, WhatWasTried } from "@/outside/try-the-way";
 import { mayGetThrough, useOutside } from "@/outside/use-outside";
 import { useData } from "@/state/data";
 import { askOutside } from "@/state/outside";
+import { setSettings, useSetting } from "@/state/settings";
 import { text } from "@/text";
 
 interface DeviceLinkDialogProps {
@@ -46,6 +48,7 @@ function Choice({ onClose }: { onClose(): void }) {
   const [links, setLinks] = useState<Partial<Record<Kind, Made>>>({});
   const [wished, setWished] = useState<Kind>("phone");
   const atHome = onThisMac();
+  const isWarned = useSetting("knowsPhones", (value) => value === true);
   if (!way && atHome) return <Loading />;
 
   const canOpen = way !== undefined && way.step !== "missing";
@@ -68,6 +71,8 @@ function Choice({ onClose }: { onClose(): void }) {
     <div className="flex flex-col gap-4">
       {kind === "phone" && atHome && !mayGetThrough(way) ? (
         <FirstOutside way={way} onClose={onClose} />
+      ) : kind === "phone" && !isWarned ? (
+        <Warning />
       ) : (
         <Link key={kind} kind={kind} link={links[kind]} onMade={(made) => setLinks({ ...links, [kind]: made })} />
       )}
@@ -79,6 +84,20 @@ function Choice({ onClose }: { onClose(): void }) {
           {kind === "phone" ? words.here : words.phone}
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+/** Once, and before there is a link: whoever has one can come in. */
+function Warning() {
+  const words = text.fullAccess;
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <p className="font-medium">{words.title}</p>
+      <FullAccess />
+      <Button variant="primary" className="max-sm:w-full" onClick={() => void setSettings({ knowsPhones: true })}>
+        {words.yes}
+      </Button>
     </div>
   );
 }
@@ -176,7 +195,10 @@ function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMa
         <code className="min-w-0 flex-1 truncate font-mono text-small select-all">{link.url}</code>
         <CopyButton value={link.url} label={words.copyLink} />
       </div>
-      <p className="text-small text-muted-foreground tabular-nums">{words.validFor(countdown(left))}</p>
+      <div className="text-small text-muted-foreground">
+        <p className="tabular-nums">{words.validFor(countdown(left))}</p>
+        {kind === "phone" ? <p>{text.fullAccess.short}</p> : null}
+      </div>
       {kind === "phone" && now - link.since > LONG ? <NobodyComes /> : null}
     </>
   );

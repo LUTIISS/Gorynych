@@ -56,6 +56,7 @@ import type {
   PaperTable,
   PaperText,
   Pauses,
+  PhoneNews,
   Profile,
   ProfileInside,
   ProfilePart,
@@ -64,6 +65,7 @@ import type {
   Repeat,
   Reply,
   Role,
+  Sent,
   Sessions,
   Settings,
   Sight,
@@ -132,6 +134,11 @@ export const readNewsHere = () => request<NewsHere>("GET", "/api/push");
 export const sendNewsHere = (to: PushSubscriptionJSON) => request("POST", "/api/push", { body: to });
 
 export const stopNewsHere = () => request("DELETE", "/api/push");
+
+/** One to look at. Without a device it goes to this very one, after five seconds. It is there when the service has answered the Mac. */
+export const tryNews = (device?: string) => request<Sent>("POST", "/api/push/try", { body: { device }, timeout: 60_000 });
+
+export const readNewsOfPhones = () => request<PhoneNews[]>("GET", "/api/push/phones");
 
 export const readEvents = (chatId: string, limit: number, before?: number) =>
   request<{ events: ChatEvent[]; more: boolean }>(

@@ -176,6 +176,8 @@ flowchart LR
   face is asked for again after an hour without use, once a day, and right before anything that opens the door wider.
 - **What is kept**: only hashes of cookies and codes. The window of the app has a key in its `User-Agent`, new at every start and written nowhere.
 - **News** to a closed page are sealed for the phone and handed to its push service, which sees whom to wake and not what for (`push.rs`).
+  What has become of each is kept for a week (`sent.rs`). A chat that lies open on the Mac counts as read only when somebody is there
+  (`somebody.rs`), or the phone would hear nothing of the very chat that was left open.
 
 ## Around it
 

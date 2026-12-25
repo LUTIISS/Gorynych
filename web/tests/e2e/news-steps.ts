@@ -8,13 +8,15 @@ export interface News {
   /** Whether each question of the system has come right from a touch. */
   asked: boolean[];
   subscribed: boolean;
+  /** How many subscriptions there have been. Each has an address of its own. */
+  made: number;
   /** Those that lie on the locked screen, by chat. */
   notices: string[];
   /** The number on the icon. */
   badge?: number;
 }
 
-const start: News = { permission: "default", says: "granted", asked: [], subscribed: false, notices: [] };
+const start: News = { permission: "default", says: "granted", asked: [], subscribed: false, made: 0, notices: [] };
 
 /**
  * Gives the page what an iPhone gives to a page on its Home Screen. It lies in the storage of the browser, because it has
@@ -29,7 +31,11 @@ export async function pretendNews(page: Page, given: Partial<News> = {}) {
 
       const subscription = {
         options: { applicationServerKey: null },
-        toJSON: () => ({ endpoint: "https://web.push.apple.com/abc", expirationTime: null, keys: { p256dh: "BC", auth: "BT" } }),
+        toJSON: () => ({
+          endpoint: `https://web.push.apple.com/abc${read().made > 1 ? read().made : ""}`,
+          expirationTime: null,
+          keys: { p256dh: "BC", auth: "BT" },
+        }),
         unsubscribe: async () => {
           write({ subscribed: false });
           return true;
@@ -39,7 +45,7 @@ export async function pretendNews(page: Page, given: Partial<News> = {}) {
         getSubscription: async () => (read().subscribed ? subscription : null),
         async subscribe() {
           if (read().permission !== "granted") throw new DOMException("", "NotAllowedError");
-          write({ subscribed: true });
+          if (!read().subscribed) write({ subscribed: true, made: read().made + 1 });
           return subscription;
         },
       };

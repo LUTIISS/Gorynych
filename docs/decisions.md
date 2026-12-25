@@ -128,6 +128,15 @@ silence.
 at once are heard once, and then it is quiet for five seconds: with three agents in five chats it would ring all day. Only a question breaks
 that, because somebody waits. *Not:* a sound for each agent, and sounds that a page decides on by itself.
 
+**A chat that lies open counts as read only when somebody is there** (`apps/server/src/somebody.rs`). The window lies in front with the lid
+closed and before an empty chair as well, and the phone would hear nothing of the very chat that was left open. So the screen has to be
+open and awake, this account in use, and a key, the mouse or the trackpad touched in the last three minutes. That is long enough to read an
+answer without a touch, and who has read for longer gets one notice too many. With ten minutes whoever has left would hear of it too late.
+*Not:* the window that has the focus, which it has for nobody too.
+
+**A notice that nobody has taken goes again, one that was refused does not** (`Pace` in `apps/server/src/push.rs`): after 10 seconds, a minute and
+five minutes, as long as it is news. *Not:* for hours. A notice about something that was answered long ago is worse than none.
+
 ## From outside
 
 **No port is open.** The Mac calls out, and Tailscale Funnel hands over what comes. TLS ends on the Mac, so whoever is in between sees
@@ -149,6 +158,10 @@ first words, and the script that asks again, stand in `web/index.html` itself.
 **Nobody in the house can knock.** The library of Tailscale would open a port for the whole network at home and does not need one
 (`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one: through it a phone is reached without a relay, and it does
 not answer strangers.
+
+**What a connected phone can do is said before the first link** (`web/src/components/full-access.tsx`), once: all that this Mac can, what protects
+it, what to do when the phone is lost. There is no link until somebody has agreed, and the phone says the same before it is connected. *Not:*
+a line under the code, which nobody reads with the camera in the hand.
 
 **A link connects once, and from outside a face is needed too.** The name of the address is public, so it protects nothing. The data has
 only hashes, and a disconnected device is cut off at once.

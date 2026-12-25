@@ -12,6 +12,7 @@ use anyhow::{Context as _, Result, ensure};
 use gorynych_core::log::{self, Speaker};
 use gorynych_core::{PushTo, language, word};
 use hmac::{Hmac, Mac as _};
+use jiff::Timestamp;
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::elliptic_curve::sec1::ToEncodedPoint as _;
@@ -19,7 +20,7 @@ use p256::{PublicKey, SecretKey, ecdh};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::broadcast::error::RecvError;
-use tokio::task::AbortHandle;
+use tokio::task::{AbortHandle, JoinSet};
 use ureq::Agent;
 use ureq::config::IpFamily;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
@@ -27,9 +28,23 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use crate::Server;
 use crate::face::{decode, encode};
 use crate::news::{Bell, Can, News, Watch, Word};
+use crate::sent::{self, Sent};
 
-/// Somebody who sees it on the Mac at once does not need it on the phone as well.
-const PATIENCE: Duration = Duration::from_secs(8);
+/// How long everything takes. Tests have less time.
+#[derive(Clone, Copy)]
+pub struct Pace {
+    /// Somebody who sees it on the Mac at once does not need it on the phone as well.
+    pub patience: Duration,
+    /// After these pauses one goes again that nobody has taken: the net of the Mac was gone, or the service has too much to do.
+    pub again: [Duration; 3],
+}
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self { patience: Duration::from_secs(8), again: [10, 60, 300].map(Duration::from_secs) }
+    }
+}
+
 /// After that it is no news any more.
 const LIVES: Duration = Duration::from_secs(12 * 3600);
 /// The name of our own key among the things that the service keeps for itself.
@@ -82,9 +97,9 @@ pub fn public_key(server: &Server) -> Result<String> {
 }
 
 /// Tells the open pages at once and the phones after a while what happens, until the core is gone.
-pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
+pub fn follow(server: &Arc<Server>, pace: Pace) -> Result<()> {
     let (first, mut pushes) = server.core.subscribe(None)?;
-    let (server, patience) = (Arc::downgrade(server), patience.unwrap_or(PATIENCE));
+    let server = Arc::downgrade(server);
     tokio::spawn(async move {
         let mut watch = Watch::default();
         let mut waiting: HashMap<String, AbortHandle> = HashMap::new();
@@ -116,15 +131,17 @@ pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
                         // When the first of this name has not gone yet, nobody has heard anything.
                         news.quiet &= !waiting.get(&name).is_some_and(|task| !task.is_finished());
                         let bell = bell.clone();
+                        // It ends when somebody has answered, read or taken it back, and then nothing of it goes out any more.
                         let task = tokio::spawn(async move {
-                            tokio::time::sleep(patience).await;
+                            tokio::time::sleep(pace.patience).await;
+                            let says_more = news.quiet;
                             // A phone has only the sound of its own system, and that is asked for as rarely as ours.
                             let rings = |sound| {
                                 let mut bell = bell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
                                 bell.rings(sound, Instant::now())
                             };
                             news.quiet = news.quiet || !news.sound.is_some_and(rings);
-                            tell(&server, &news, count).await;
+                            tell(&server, &news, says_more, count, pace).await;
                         });
                         if let Some(older) = waiting.insert(name, task.abort_handle()) {
                             older.abort();
@@ -139,25 +156,137 @@ pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
     Ok(())
 }
 
-async fn tell(server: &Arc<Server>, news: &News, count: usize) {
+/// What goes to one phone after another.
+struct Letter {
+    /// A later one of the same name takes the place of one that has not arrived yet.
+    name: String,
+    said: String,
+    /// Anything less than high may wait until somebody takes the phone into the hand.
+    urgency: &'static str,
+}
+
+/// `says_more`: only about what was told already.
+async fn tell(server: &Arc<Server>, news: &News, says_more: bool, count: usize, pace: Pace) {
     let Ok(phones) = server.core.pushes() else { return };
     let origin = server.place().map(|place| place.origin.clone());
-    let said = in_words(news, count.max(1), origin.as_deref());
-    for (device, to) in phones {
-        // Nobody on the Mac sees that nothing has come, so whatever does not get there is written down.
-        match send(server, &to, news, &said.to_string()).await {
-            // The page was removed from the phone, or the person has taken the permission back.
-            Ok((404 | 410, _)) => {
-                log::event("push", "a phone does not take them any more, and gets none from now on");
-                let _ = server.core.set_push(&device, None);
+    let said = in_words(news, Some(count.max(1)), origin.as_deref()).to_string();
+    let urgency = if says_more { "normal" } else { "high" };
+    let letter = Arc::new(Letter { name: news.name.clone(), said, urgency });
+    // Each for itself: one that does not get through makes nobody else wait. All of them end with this one.
+    let mut all = JoinSet::new();
+    for (device, to) in phones.into_iter().filter(|(_, to)| !says_more || takes_the_place(&to.endpoint)) {
+        let (server, letter) = (server.clone(), letter.clone());
+        all.spawn(async move {
+            for pause in [Duration::ZERO].into_iter().chain(pace.again) {
+                tokio::time::sleep(pause).await;
+                // The phone may be lost and disconnected by now, and what agents write is nothing for whoever has found it.
+                if !gets_news(&server, &device, &to) {
+                    return;
+                }
+                let sent = send(&server, &device, &to, &letter).await;
+                // Whoever has said no says it again. Only silence, and a service that has too much to do, are worth another try.
+                if sent.status.is_some_and(|status| status != 429 && status < 500) {
+                    return;
+                }
             }
-            Ok((200..300, _)) => {}
-            Ok((status, why)) => {
-                log::heard(Speaker::Us, "push", &format!("was refused, {status} {}", reason(&why, &to)), "");
-            }
-            Err(problem) => log::heard(Speaker::Us, "push", &format!("was not handed over: {problem:#}"), ""),
-        }
+        });
     }
+    while all.join_next().await.is_some() {}
+}
+
+/// A later notice of the same name takes the place of the earlier one, everywhere but on an iPhone and an iPad: there both would lie side by
+/// side (WebKit bug 319860). So one that only says more about what was told already does not go there.
+fn takes_the_place(endpoint: &str) -> bool {
+    let host = endpoint.split('/').nth(2).unwrap_or_default();
+    host != "push.apple.com" && !host.ends_with(".push.apple.com")
+}
+
+/// Whether this device still wants them, at this very address.
+fn gets_news(server: &Server, device: &str, to: &PushTo) -> bool {
+    let now = server.core.pushes().unwrap_or_default();
+    now.iter().any(|(one, there)| one == device && there.endpoint == to.endpoint)
+}
+
+/// Something to look at, because the person wants to see whether anything comes at all. It does not wait and goes only once.
+pub async fn try_it(server: &Arc<Server>, device: &str) -> Result<Sent> {
+    let to = server.core.pushes()?.into_iter().find(|(one, _)| one == device).map(|(_, to)| to);
+    let to = to.context(word!("Сюда уведомления не включены", "Notifications are not turned on there"))?;
+    let news = News {
+        name: TRY.into(),
+        chat: String::new(),
+        title: word!("Уведомления доходят", "Notifications arrive").into(),
+        who: String::new(),
+        text: word!(
+            "Так Горыныч позовёт, когда агент закончит или спросит.",
+            "This is how Gorynych calls you when an agent finishes or has a question."
+        )
+        .into(),
+        can: Can::Open,
+        quiet: false,
+        sound: None,
+    };
+    let origin = server.place().map(|place| place.origin.clone());
+    let said = in_words(&news, None, origin.as_deref()).to_string();
+    Ok(send(server, device, &to, &Letter { name: news.name, said, urgency: "high" }).await)
+}
+
+const TRY: &str = "try";
+
+/// In the shape that iOS understands by itself from 18.4 on (Declarative Web Push): it shows the notice also when it could
+/// not start the page's own worker, and a touch leads to the chat, which the way through the worker does not always do.
+/// `count` is the number on the icon, and without it that stays as it is.
+fn in_words(news: &News, count: Option<usize>, origin: Option<&str>) -> Value {
+    let mut said = json!({
+        "notification": {
+            "title": news.title,
+            "body": format!("{}\n{}", news.who, news.text).trim(),
+            "tag": news.name,
+            "lang": language::now(),
+            "silent": news.quiet,
+            "data": { "chat": news.chat },
+        },
+    });
+    if let Some(count) = count {
+        said["app_badge"] = json!(count);
+        // Where iOS 18 looks for it.
+        said["notification"]["app_badge"] = json!(count.to_string());
+    }
+    // Without an address to lead to it would be a broken one. Then the worker of the page shows it.
+    if let Some(origin) = origin {
+        said["web_push"] = json!(8030);
+        let there = if news.chat.is_empty() { "settings/notices".into() } else { format!("chat/{}", news.chat) };
+        said["notification"]["navigate"] = json!(format!("{origin}/{there}"));
+    }
+    said
+}
+
+/// Nobody on the Mac sees that nothing has come, so whatever becomes of it is written down.
+async fn send(server: &Arc<Server>, device: &str, to: &PushTo, letter: &Letter) -> Sent {
+    let (status, said) = match knock(server, to, letter).await {
+        Ok((status, said)) => (Some(status), said),
+        Err(problem) => (None, format!("{problem:#}")),
+    };
+    let what = letter.name.split(':').next().unwrap_or_default().to_owned();
+    let mut sent = Sent { at: Timestamp::now(), device: device.to_owned(), what, status, why: None };
+    if !sent.is_taken() {
+        sent.why = sent::short(&reason(&said, to));
+    }
+    let why = sent.why.as_deref().unwrap_or("without a reason");
+    match status {
+        Some(200..300) => {}
+        // The page was removed from the phone, or the person has taken the permission back. The page asks for another address at its
+        // next opening, because the Mac has none.
+        Some(404 | 410) => {
+            log::event("push", "a phone does not take them any more, and gets none from now on");
+            if gets_news(server, device, to) {
+                let _ = server.core.set_push(device, None);
+            }
+        }
+        Some(status) => log::heard(Speaker::Us, "push", &format!("was refused, {status} {why}"), ""),
+        None => log::heard(Speaker::Us, "push", &format!("was not handed over: {why}"), ""),
+    }
+    server.keep_sent(sent.clone());
+    sent
 }
 
 /// Why a service does not want it, in its own words and without the address of the phone, if that is in them. Apple says
@@ -175,34 +304,10 @@ fn reason(said: &str, to: &PushTo) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// In the shape that iOS understands by itself from 18.4 on (Declarative Web Push): it shows the notice also when it could
-/// not start the page's own worker, and a touch leads to the chat, which the way through the worker does not always do.
-fn in_words(news: &News, count: usize, origin: Option<&str>) -> Value {
-    let mut said = json!({
-        "app_badge": count,
-        "notification": {
-            "title": news.title,
-            "body": format!("{}\n{}", news.who, news.text).trim(),
-            "tag": news.name,
-            "lang": language::now(),
-            "silent": news.quiet,
-            "data": { "chat": news.chat },
-            // Where iOS 18 looks for the number.
-            "app_badge": count.to_string(),
-        },
-    });
-    // Without an address to lead to it would be a broken one. Then the worker of the page shows it.
-    if let Some(origin) = origin {
-        said["web_push"] = json!(8030);
-        said["notification"]["navigate"] = json!(format!("{origin}/chat/{}", news.chat));
-    }
-    said
-}
-
 /// Gives what the service has answered, and why when it does not want it.
-async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Result<(u16, String)> {
+async fn knock(server: &Arc<Server>, to: &PushTo, letter: &Letter) -> Result<(u16, String)> {
     check(to)?;
-    let sealed = seal(said.as_bytes(), to, &secret_key(), &random())?;
+    let sealed = seal(letter.said.as_bytes(), to, &secret_key(), &random())?;
     let from =
         server.place().map_or_else(|| "https://github.com/LUTIISS/Gorynych".into(), |place| place.origin.clone());
     let now = jiff::Timestamp::now().as_second();
@@ -212,9 +317,8 @@ async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Res
         ("content-encoding", "aes128gcm".into()),
         ("content-type", "application/octet-stream".into()),
         ("ttl", LIVES.as_secs().to_string()),
-        ("urgency", if news.can == Can::Reply { "normal" } else { "high" }.into()),
-        // What has not arrived yet is replaced by the newer of the same name.
-        ("topic", encode(&Sha256::digest(&news.name)[..24])),
+        ("urgency", letter.urgency.into()),
+        ("topic", encode(&Sha256::digest(&letter.name)[..24])),
     ];
     let endpoint = to.endpoint.clone();
     tokio::task::spawn_blocking(move || hand_over(&endpoint, &words, &sealed)).await?
@@ -333,6 +437,15 @@ mod tests {
     }
 
     #[test]
+    fn a_no_is_told_in_the_words_of_the_service_and_without_the_name_of_the_phone() {
+        let name = "QGuQyavXutnMH";
+        let to = PushTo { endpoint: format!("https://web.push.apple.com/{name}"), key: vec![], secret: vec![] };
+        assert_eq!(reason(r#"{"reason":"BadJwtToken"}"#, &to), "BadJwtToken");
+        assert_eq!(reason(&format!(r#"{{"code":410,"message":"{name} is gone"}}"#), &to), "… is gone");
+        assert_eq!(reason("<html>\n  Bad gateway", &to), "<html> Bad gateway");
+    }
+
+    #[test]
     fn the_pass_names_the_service_and_is_signed_by_us() {
         let key = SigningKey::from_slice(&[7; 32]).unwrap();
         let pass = pass(&key, "https://web.push.apple.com/abc/def", "https://hq.example.com", 1_000).unwrap();
@@ -368,6 +481,16 @@ mod tests {
         let answer = hand_over(&to.endpoint, &words, &sealed).unwrap();
         println!("{answer:?}");
         assert!((400..500).contains(&answer.0) && !answer.1.contains("Jwt"), "{answer:?}");
+    }
+
+    #[test]
+    fn an_iphone_does_not_get_a_second_notice_about_the_same() {
+        assert!(!takes_the_place("https://web.push.apple.com/abc/def"));
+        for other in
+            ["https://fcm.googleapis.com/fcm/send/x", "https://push.apple.com.example/a", "http://127.0.0.1:9/a"]
+        {
+            assert!(takes_the_place(other), "{other}");
+        }
     }
 
     #[test]

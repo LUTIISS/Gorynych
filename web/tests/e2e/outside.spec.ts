@@ -183,6 +183,31 @@ test("a build that cannot do it does not speak of it, and a phone only sees how 
   await expect(block(page).getByRole("button")).toHaveCount(0);
 });
 
+test("before the first link it is said what a connected phone can do, and nobody has a link until that is read", async ({ page, core }) => {
+  core.isFirstPhone = true;
+  core.outside = { step: "open", address: ADDRESS };
+  await page.goto(`${core.url}/settings/devices`);
+  await block(page).getByRole("button", { name: "Подключить iPhone" }).click();
+  await expect(link(page)).toContainText("Телефон получит полный доступ к этому Mac");
+  await expect(link(page).getByRole("listitem")).toHaveText([
+    /выполняют команды от твоего имени.*Это бета, пользуйся ей с умом/,
+    /Ссылка сработает один раз и живёт пять минут/,
+    /Потеряешь телефон, отключи его на Mac в настройках, раздел «Телефон и доступ»/,
+  ]);
+  await expect(link(page).getByRole("img")).toHaveCount(0);
+  expect(core.sent("POST /api/devices/link")).toHaveLength(0);
+  // A browser on this Mac gets nothing that is not there already.
+  await link(page).getByRole("button", { name: "Подключить браузер на этом Mac" }).click();
+  await expect(link(page).getByText(`${core.url}/connect#`)).toBeVisible();
+  await link(page).getByRole("button", { name: "Подключить телефон" }).click();
+  await link(page).getByRole("button", { name: "Понимаю, подключить" }).click();
+  await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
+  // Once is enough. Later one line under the code says it.
+  await page.reload();
+  await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
+  await expect(link(page)).toContainText("Кто подключится, сможет на этом Mac всё то же, что и ты.");
+});
+
 test("a phone needs the way from outside first, and the dialog with the link opens it", async ({ page, core }) => {
   core.outside = { step: "off" };
   await page.goto(`${core.url}/settings/devices`);

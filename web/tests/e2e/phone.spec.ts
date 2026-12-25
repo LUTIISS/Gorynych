@@ -463,7 +463,7 @@ test("a key that the Mac has forgotten is told about, and a new link is the way 
   // The Mac still knows this device by its cookie, and somebody who has lost the key must not be sent back to it.
   await expect(heading(page, "Это устройство уже подключено")).toBeVisible();
   await page.getByRole("button", { name: "Подключить заново" }).click();
-  await page.getByRole("button", { name: "Подключить", exact: true }).click();
+  await page.getByRole("button", { name: "Понимаю, подключить" }).click();
   await expect(heading(page, "Осталось подтвердить, что это ты")).toBeVisible();
 });
 

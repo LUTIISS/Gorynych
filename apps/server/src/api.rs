@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use axum::body::{Body, Bytes};
@@ -62,6 +63,7 @@ use crate::papers;
 use crate::pauses::Pauses;
 use crate::plain;
 use crate::profile;
+use crate::sent::Sent;
 use crate::trust;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
@@ -237,6 +239,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/devices/link", post(link))
         .route("/devices/{id}", delete(remove_device))
         .route("/push", get(push).post(take_push).delete(drop_push))
+        .route("/push/phones", get(phones))
+        .route("/push/try", post(try_push))
         .route("/outside", get(outside).post(open_outside).delete(forget_outside))
         .route("/outside/pauses", get(pauses))
         .route("/outside/misses", post(take_diary))
@@ -1074,9 +1078,96 @@ async fn remove_device(State(server): Shared, Path(id): Path<String>) -> Answer<
 }
 
 /// Whether news come to this device, and the key that its browser wants to know first.
-async fn push(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
-    let on = server.core.pushes()?.iter().any(|(device, _)| *device == visitor.device);
-    Ok(Json(json!({ "key": push::public_key(&server)?, "on": on })))
+#[derive(Serialize)]
+struct NewsHere {
+    key: String,
+    on: bool,
+    /// The person does not want them there, and has said so.
+    refused: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last: Option<Sent>,
+}
+
+async fn push(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<NewsHere> {
+    let device = &visitor.device;
+    Ok(Json(NewsHere {
+        key: push::public_key(&server)?,
+        on: server.core.pushes()?.iter().any(|(one, _)| one == device),
+        refused: refusing(&server).contains(device),
+        last: server.last_sent(device),
+    }))
+}
+
+/// The devices whose owner does not want news there. It is a setting like the others, and the page writes it too (web/src/news/news-offer.tsx).
+const NO_NEWS_ON: &str = "noNewsOn";
+
+fn refusing(server: &Server) -> Vec<String> {
+    let list = server.core.setting(NO_NEWS_ON).and_then(|list| serde_json::from_value(list).ok());
+    list.unwrap_or_default()
+}
+
+/// iOS takes an address back without a word now and then, and the page asks for another one. Not where the person has said no.
+fn say_no(server: &Server, device: &str, is_no: bool) -> anyhow::Result<()> {
+    let known: Vec<String> = server.core.devices(device)?.into_iter().map(|device| device.id).collect();
+    let mut list = refusing(server);
+    let before = list.clone();
+    list.retain(|one| one != device && known.contains(one));
+    list.extend(is_no.then(|| device.to_owned()));
+    if list != before {
+        let changes = [(NO_NEWS_ON.to_owned(), if list.is_empty() { Value::Null } else { json!(list) })];
+        server.core.set(&changes.into_iter().collect())?;
+    }
+    Ok(())
+}
+
+/// Another device, as this Mac sees it.
+#[derive(Serialize)]
+struct PhoneNews {
+    id: String,
+    name: String,
+    on: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last: Option<Sent>,
+}
+
+/// Those that get news, or have got some. Whoever has never asked for any is not there.
+async fn phones(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Vec<PhoneNews>> {
+    let pushes = server.core.pushes()?;
+    let all = server.core.devices(&visitor.device)?.into_iter().map(|device| PhoneNews {
+        on: pushes.iter().any(|(one, _)| *one == device.id),
+        last: server.last_sent(&device.id),
+        id: device.id,
+        name: device.name,
+    });
+    Ok(Json(all.filter(|phone| phone.on || phone.last.is_some()).collect()))
+}
+
+#[derive(Deserialize)]
+struct Try {
+    /// Missing on the device itself.
+    device: Option<String>,
+}
+
+/// One to look at. On the phone itself there is time to put Gorynych away first, as it is when a real one comes.
+async fn try_push(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(wanted): Json<Try>,
+) -> Answer<Sent> {
+    const TO_PUT_IT_AWAY: Duration = Duration::from_secs(5);
+    let device = wanted.device.unwrap_or_else(|| visitor.device.clone());
+    let is_here = device == visitor.device;
+    if !is_here {
+        on_this_mac(&visitor)?;
+    }
+    // iOS stops the page that has asked as soon as it is out of sight, and the push has to go out all the same.
+    let work = tokio::spawn(async move {
+        if is_here {
+            tokio::time::sleep(TO_PUT_IT_AWAY).await;
+        }
+        push::try_it(&server, &device).await
+    });
+    Ok(Json(work.await.map_err(anyhow::Error::from)??))
 }
 
 /// As browsers write it.
@@ -1099,11 +1190,13 @@ async fn take_push(
 ) -> Answer<Value> {
     let to = push::read(new.endpoint, &new.keys.p256dh, &new.keys.auth)?;
     server.core.set_push(&visitor.device, Some(&to))?;
+    say_no(&server, &visitor.device, false)?;
     Ok(done())
 }
 
 async fn drop_push(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
     server.core.set_push(&visitor.device, None)?;
+    say_no(&server, &visitor.device, true)?;
     Ok(done())
 }
 
@@ -1194,8 +1287,14 @@ struct Look {
     seq: i64,
 }
 
-async fn look(State(server): Shared, Path(id): Path<String>, Json(look): Json<Look>) -> Answer<Value> {
-    server.core.saw(&id, look.seq)?;
+/// A window that shows the end of a chat. On this Mac it may do that for hours while nobody is there.
+async fn look(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(look): Json<Look>,
+) -> Answer<Value> {
+    if visitor.is_on_this_mac() { server.lies_open(id, look.seq) } else { server.core.saw(&id, look.seq) }?;
     Ok(done())
 }
 

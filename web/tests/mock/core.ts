@@ -5,8 +5,8 @@ import type { Socket } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import type {
-  Act,
   Account,
+  Act,
   ActionName,
   AppSetup,
   Away,
@@ -33,6 +33,7 @@ import type {
   Question,
   Repeat,
   Room,
+  Sent,
   Settings,
   Skill,
   State,
@@ -159,6 +160,9 @@ export class MockCore {
   onBattery = false;
   /** Whom news are sent to, by device. */
   readonly news = new Map<string, PushSubscriptionJSON>();
+  /** What the service of the browser says to a push, and what has become of the last one of each device. */
+  service: Pick<Sent, "status" | "why"> = { status: 201 };
+  readonly lastPush = new Map<string, Sent>();
   readonly guard = new Guard(() => this.devices);
   readonly itself = new HowItIs(() => this.state);
   /** How long the answer to a face is on its way. The cookie from before is dead from the moment the face has come. */
@@ -355,8 +359,14 @@ export class MockCore {
   hasPresents = false;
   /** What was done together. A test says what: nothing here reads the chats, as crates/core/src/chronicle.rs does. */
   chronicle: Chronicle = { done: [], near: [] };
+  /** Nobody has read yet what a connected phone can do. Other tests are about what comes after that. */
+  isFirstPhone = false;
   private told<T extends { settings: Settings }>(said: T): T {
-    return this.hasPresents ? said : { ...said, settings: { present: { year: 9999, isDone: true }, ...said.settings } };
+    const known = {
+      ...(this.hasPresents ? {} : { present: { year: 9999, isDone: true } }),
+      ...(this.isFirstPhone ? {} : { knowsPhones: true }),
+    };
+    return { ...said, settings: { ...known, ...said.settings } };
   }
 
   push(said: Push) {
@@ -440,6 +450,14 @@ export class MockCore {
   setRoom(room?: Room) {
     this.state.room = room;
     this.push({ type: "room", room: room ?? null });
+  }
+
+  private refusing = () => (this.state.settings.noNewsOn as string[] | undefined) ?? [];
+  /** The person does not want news on this device, or wants them after all. */
+  private refuse(device: string, isRefused: boolean) {
+    const others = this.refusing().filter((one) => one !== device);
+    const { noNewsOn: _, ...rest } = this.state.settings;
+    this.state.settings = isRefused || others.length > 0 ? { ...rest, noNewsOn: isRefused ? [...others, device] : others } : rest;
   }
 
   setOutside(outside: Outside): Outside {
@@ -1155,13 +1173,27 @@ export class MockCore {
         if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));
         return this.setOutside({ step: method === "POST" && body.on ? "starting" : "off" });
       case "GET push":
-        return { key: NEWS_KEY, on: this.news.has(device) };
+        return { key: NEWS_KEY, on: this.news.has(device), refused: this.refusing().includes(device), last: this.lastPush.get(device) };
+      case "GET push/:id":
+        return this.devices
+          .filter(({ id }) => this.news.has(id) || this.lastPush.has(id))
+          .map(({ id, name }) => ({ id, name, on: this.news.has(id), last: this.lastPush.get(id) }));
+      case "POST push/:id": {
+        const to = body.device ?? device;
+        if (!this.news.has(to)) throw new Refusal(word("Сюда уведомления не включены", "Notifications are not turned on there"));
+        const sent: Sent = { at: new Date().toISOString(), what: "try", ...this.service };
+        this.lastPush.set(to, sent);
+        if (sent.status === 410) this.news.delete(to);
+        return sent;
+      }
       case "POST push":
         if (!new URL(body.endpoint).host.endsWith("push.apple.com")) throw new Refusal(word("Такой службы уведомлений я не знаю", "I do not know this notification service"));
         this.news.set(device, body);
+        this.refuse(device, false);
         return {};
       case "DELETE push":
         this.news.delete(device);
+        this.refuse(device, true);
         return {};
       case "DELETE devices/:id":
         for (const gone of this.guard.goneWith(id)) {

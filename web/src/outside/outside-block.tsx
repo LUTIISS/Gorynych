@@ -104,6 +104,7 @@ function Offer({ name }: { name: string }) {
           </li>
         ))}
       </ul>
+      <p className="max-w-read text-soft-foreground">{text.fullAccess.offer}</p>
       <p className="text-small text-muted-foreground">{words.needs}</p>
       <Button variant="primary" className="self-start max-sm:w-full" disabled={busy} onClick={() => void wish(() => openOutside(true))}>
         {words.turnOn}

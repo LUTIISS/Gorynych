@@ -192,8 +192,9 @@ Tailscale with a free account, a yes to a public address for this Mac, and up to
 behind its Face ID and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news. If it has the
 app of Tailscale anyway, the same address works through that as well. All of this is a beta.
 
-An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. When the phone does not get
-through, the page says where the way ends, at the internet, at Tailscale, at the address or at the Mac itself, and what helps.
+An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. In the settings one can send a
+test, see what the service of Apple has answered to the last one, and read what to look at in iOS when nothing comes. When the phone does not
+get through, the page says where the way ends, at the internet, at Tailscale, at the address or at the Mac itself, and what helps.
 It goes on by itself as soon as the Mac answers, and hands over what it has written down meanwhile. “Phone and access” lays
 that beside what the Mac has noticed itself and says on which side the fault was. All of it stays on your Mac, for a week.
 “Try the way” there does the same from the other end: the Mac goes to its own address as a phone would, with the app of

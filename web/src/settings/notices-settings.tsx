@@ -1,20 +1,20 @@
 import type { AppFacts } from "@/api/types";
 import { onThisMac } from "@/lib/link";
 import { inApp } from "@/lib/windows";
-import { here } from "@/news/here";
+import { useNewsHere } from "@/news/here";
 import { NewsHere } from "@/news/news-here";
+import { NewsOfPhones } from "@/news/news-of-phones";
 import { SoundSettings } from "@/news/sound-settings";
 import { Choice } from "@/settings/choice";
-import { Line } from "@/settings/parts";
+import { Labelled, Line } from "@/settings/parts";
 import { type NoticeKind, noticeKinds, readNotices } from "@/settings/notices";
 import { setSettings, useSetting } from "@/state/settings";
-import { useStore } from "@/state/store";
 import { text } from "@/text";
 
 /** What is told, and where. */
 export function NoticesSettings({ facts }: { facts: AppFacts | undefined }) {
   const kind = useSetting("notices", readNotices);
-  const isHere = useStore(here, (state) => state);
+  const isHere = useNewsHere();
   const words = text.setup;
   const known = facts?.window !== undefined;
   const shown = facts?.window?.notices;
@@ -52,6 +52,13 @@ export function NoticesSettings({ facts }: { facts: AppFacts | undefined }) {
         </Choice>
       </Line>
       <SoundSettings />
+      {atHome ? (
+        <Line id="phone">
+          <Labelled label={words.lines.phoneNotices}>
+            <NewsOfPhones />
+          </Labelled>
+        </Line>
+      ) : null}
     </>
   );
 }

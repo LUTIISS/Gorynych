@@ -216,7 +216,8 @@ overview of the chat loses the lines that came from there, and is written anew f
 | `GET /api/devices` | `Device[]` |
 | `GET /api/outside` | `Outside`, see "From outside" |
 | `GET /api/outside/pauses` | `Pauses`, see "From outside" |
-| `GET /api/push` | `{ key, on }`: what `applicationServerKey` has to be, and whether news come to this device |
+| `GET /api/push` | `{ key, on, refused, last? }`: what `applicationServerKey` has to be, whether news come to this device, whether the person has said no there, and what has become of the last one, a `Sent`: see "Notices" |
+| `GET /api/push/phones` | `{ id, name, on, last? }[]`: the devices that get news, or have got some |
 | `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
 | `GET /api/chats/:id/papers` | see "Files that a chat speaks of", as all that follow with `papers` |
@@ -413,7 +414,8 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/voice?language=ru&words=NAMES` | a WAV file | `{ text }`; a recording as a whole, up to half an hour. A page that was opened before the app was renewed still sends that |
 | `POST /api/devices/link?here=true` | | `{ url, expiresAt }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac |
 | `POST /api/push` | what `PushSubscription.toJSON()` gives | `{}`; news come to this device from now on |
-| `DELETE /api/push` | | `{}` |
+| `DELETE /api/push` | | `{}`; no more of them, and the page does not ask for another address by itself |
+| `POST /api/push/try` | `{ device? }` | `Sent`; one to look at, once the service has answered. To the device itself it goes after 5 seconds, so that Gorynych can be put away. Another device only from the Mac |
 | `POST /api/outside` | `{ on }` | `Outside`; opens or closes the way from outside. Only on the Mac itself |
 | `DELETE /api/outside` | | `Outside`; closes it and gives the address back: no phone will find the next one. Only on the Mac itself |
 | `POST /api/outside/try` | | `Trial`: the Mac goes through both doors as a phone would, see "From outside". It takes 12 seconds at most. Only on the Mac itself |
@@ -1075,8 +1077,24 @@ body, tag, lang, navigate, data: { chat } } }`. iOS shows it by itself from 18.4
 the worker of the page (`web/public/sw.js`), which shows the same. A later one with the same `tag` takes the place of the
 earlier, `app_badge` is how many chats have something for the person. It is sent when nobody has looked at the chat for 8
 seconds, about the same things and under the same setting. When the overview of the finished work is there (`Brief`), the same
-notice says in its place and without a sound what the work leaves to the person. An iPhone knows pushes from iOS 16.4 on and only for a page on
-its Home Screen, and asks for permission only after a touch.
+notice says in its place and without a sound what the work leaves to the person. An iPhone would show both side by side (WebKit bug 319860),
+so it gets only the first. It knows pushes from iOS 16.4 on and only for a page on its Home Screen, and asks for permission only after a
+touch.
+
+**Somebody has looked** means somebody who is there. A window on the Mac lies in front also with the lid closed, the screen locked or nobody
+in the room. So `POST /api/chats/:id/look` from the Mac itself counts at once only when the screen is open and awake and somebody has
+touched the keyboard, the mouse or the trackpad in the last three minutes. Otherwise it counts as soon as somebody is back
+(`apps/server/src/somebody.rs`).
+
+A push that the service of the browser has not taken, because nobody has answered or it has too much to do, goes again after 10 seconds, a
+minute and five minutes, as long as it is news: what was answered, read or taken back meanwhile does not go out, and neither does
+anything to a device that was disconnected. What the service refuses is not sent again. An address that it does not know any more is
+forgotten, and the page asks its browser for another one at the next opening. It does the same when iOS has taken the address back without
+a word, unless the person has said no there: `refused`, kept in the setting `noNewsOn`.
+
+What has become of a push is kept for a week, without a word of any chat: `Sent` is `{ at, what, status?, why? }`. `what` is `ask`, `done`
+or `try`, `status` the answer of the service in the numbers of HTTP (missing when there was none), `why` its reason, English. Whether the
+phone has shown it nobody can know but the person.
 
 **What is heard.** News have one of three sounds: `asks` when somebody waits for the person, `ready` when everybody in a chat has
 finished, `wrong` when an answer has failed. `soundAsks`, `soundReady` and `soundWrong` are on unless they are `false`. After a sound
@@ -1104,6 +1122,10 @@ lie on it at the left, and it moves the window, so nothing of the page may stand
 The service has two doors (`Door` in `apps/server/src/lib.rs`), and the listener decides which one a request has come
 through, never the request. Through the outer one a link is not enough: the person also shows a face (WebAuthn, ES256,
 the person always verified). On the Mac itself none of this is asked, and `needs` is always `null`.
+
+Before the first link the page says what a connected phone can do, what protects that and what to do when it is lost. There is no link until
+the person has read it, which the setting `knowsPhones` remembers. A device that is disconnected (`DELETE /api/devices/:id`) is out at once:
+its streams end, every later request gets 401, its keys are forgotten, and no push goes there any more, not even one on its way.
 
 While the way is open the Mac does not fall asleep on the charger, because nothing from outside could wake it up. The
 setting `awake: false` ends that. On the battery it sleeps as usual.
@@ -1187,7 +1209,7 @@ this Mac), `busy` or `answered`. `why` is the step that follows from it:
 | `asleep` | The Mac was last heard on its battery, so it has most likely fallen asleep |
 
 Where a miss and a pause overlap, both sides say the same. Where the Mac was well all the time, the fault was on the side of the phone,
-and "Devices" says so.
+and "Phone and access" says so.
 
 `{ type: "devices" }` says that a device came or went: ask for `GET /api/devices` again.
 

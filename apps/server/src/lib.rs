@@ -19,6 +19,8 @@ mod plain;
 mod power;
 mod profile;
 pub mod push;
+mod sent;
+mod somebody;
 mod stream;
 mod trust;
 
@@ -68,6 +70,9 @@ pub struct Server {
     app: OnceLock<App>,
     update: Mutex<Option<Update>>,
     news: broadcast::Sender<News>,
+    somebody: somebody::Somebody,
+    /// What has become of the pushes lies in a file, and whoever changes it does so alone.
+    sent: Mutex<()>,
 }
 
 /// What happens to the service itself and not to a chat. Open pages hear it with everything else.
@@ -146,7 +151,20 @@ impl Server {
             app: OnceLock::new(),
             update: Mutex::new(None),
             news: broadcast::channel(64).0,
+            somebody: Default::default(),
+            sent: Default::default(),
         })
+    }
+
+    fn keep_sent(&self, sent: sent::Sent) {
+        let _alone = self.sent.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut known = sent::read(self.core.data());
+        sent::add(&mut known, sent);
+        sent::write(self.core.data(), &known);
+    }
+
+    fn last_sent(&self, device: &str) -> Option<sent::Sent> {
+        sent::last(&sent::read(self.core.data()), device)
     }
 
     /// The service is a part of an app with windows of its own.
@@ -225,7 +243,7 @@ impl Service {
         core.learn_by_the_clock();
         let server = Server::new(core, port, None);
         server.open_outside_again();
-        push::follow(&server, None)?;
+        push::follow(&server, push::Pace::default())?;
         for listener in home.listeners {
             tokio::spawn(axum::serve(listener, router(server.clone(), Door::Home)).into_future());
         }

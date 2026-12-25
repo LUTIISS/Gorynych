@@ -125,6 +125,16 @@ remembers and greets them, and a helper that ends says goodbye to every line (`s
 **A cookie of `localhost` goes to every port of the Mac**, and so to every other server that somebody develops there. *Now:* the page lives
 at `gorynych.localhost`, and a page that asks by number is refused.
 
+**A chat that was left open on the Mac was never told to the phone, up to 0.12.1.** The window still lay in front, before nobody, so every
+answer counted as read at once. *Now:* `lies_open` in `somebody.rs` asks macOS whether somebody is there.
+
+**iOS takes the address for notices back without a word.** The page then said that they are off, for ever, because the person had been asked
+already. *Now:* whoever has said yes and never no gets another one at the next opening (`web/src/news/here.ts`), and one that Apple does not know
+any more is forgotten.
+
+**An iPhone shows two notices of one name side by side** (WebKit bug 319860), where everybody else puts the second in the place of the first.
+*Now:* one that only adds to the first does not go there (`takes_the_place` in `push.rs`).
+
 **Builds made the phone wait.** macOS runs a VPN in the class "utility", and beside a build in the usual class it waits at every packet.
 `nice` does not change the class. *Now:* `worker` in `program.rs` puts agents and all they start behind the rest. Your own builds want
 `taskpolicy -c utility`.

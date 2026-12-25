@@ -93,10 +93,11 @@ const tried = (name: string, title: () => string, trial: Partial<Trial>): PhoneS
     (core) => Object.assign(core.trial, trial),
   );
 
-const link = (name: string, outside: Outside, act: (stage: Stage) => Promise<unknown>): PhoneScene => ({
+const link = (name: string, outside: Outside, act: (stage: Stage) => Promise<unknown>, isFirst = false): PhoneScene => ({
   name: `link-${name}`,
   async go(stage) {
     stage.core.outside = outside;
+    stage.core.isFirstPhone = isFirst;
     await stage.page.goto(`${stage.core.url}/settings/devices?open=device-link`);
     await act(stage);
   },
@@ -174,6 +175,12 @@ export const phoneScenes: PhoneScene[] = [
   tried("alone", () => word("Через интернет адрес не отвечает", "The address does not answer over the internet"), { outer: { why: "silence" } }),
   tried("offline", () => word("Mac без интернета", "The Mac has no internet"), { net: false, relay: undefined, outer: { why: "name" } }),
   way("broken", { step: "broken", problem: 'Get "http://local-tailscaled.sock/localapi/v0/status": context deadline exceeded' }),
+  link(
+    "warned",
+    { step: "open", address: ADDRESS },
+    ({ page }) => expect(page.getByRole("button", { name: word("Понимаю, подключить", "I understand, connect") })).toBeVisible(),
+    true,
+  ),
   link("phone", { step: "open", address: ADDRESS }, ({ page }) => expect(page.getByRole("img", { name: word(/QR-код/, /QR code/) })).toBeVisible()),
   link("here", { step: "open", address: ADDRESS }, async ({ page }) => {
     await page.getByRole("button", { name: word("Подключить браузер на этом Mac", "Connect a browser on this Mac") }).click();
@@ -276,8 +283,32 @@ export const phoneScenes: PhoneScene[] = [
   {
     name: "news-on",
     async go(stage) {
-      await asApp(stage, "/settings/notices", { permission: "granted", subscribed: true });
+      stage.core.news.set("iphone", {});
+      await asApp(stage, "/settings/notices", { permission: "granted", subscribed: true, made: 1 });
       await expect(stage.page.getByRole("switch", { name: word(/^Присылать на/, /^Notifications on this/) })).toBeChecked();
+    },
+  },
+  {
+    name: "news-tried",
+    async go(stage) {
+      stage.core.news.set("iphone", {});
+      stage.core.service = { status: 403, why: "BadJwtToken" };
+      await asApp(stage, "/settings/notices", { permission: "granted", subscribed: true, made: 1 });
+      await stage.page.getByRole("button", { name: word("Прислать пробное", "Send a test") }).click();
+      await expect(stage.page.getByText("BadJwtToken")).toBeVisible();
+      const steps = stage.page.getByText(word("Не приходят?", "Nothing comes?"));
+      // Only an iPhone and an iPad have them: other browsers have settings of their own.
+      if (await steps.isVisible()) await steps.click();
+    },
+  },
+  {
+    name: "news-of-phones",
+    async go({ page, core }) {
+      const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+      core.news.set("iphone", {}).set("ipad", {});
+      core.lastPush.set("iphone", { at: at(12), what: "done", status: 201 }).set("ipad", { at: at(90), what: "ask" });
+      await page.goto(`${core.url}/settings/notices`);
+      await expect(page.getByRole("button", { name: word("Прислать пробное", "Send a test") }).first()).toBeVisible();
     },
   },
   {
@@ -293,8 +324,7 @@ export const phoneScenes: PhoneScene[] = [
     async go({ page, context, core, phone }) {
       await letIn(context, core, phone);
       await page.goto(`${core.phoneUrl}/settings/notices`);
-      await page.getByRole("button", { name: word("Как поставить на экран «Домой»", "How to add it to the Home Screen") }).click();
-      await expect(page.getByRole("dialog", { name: word(/Поставь Горыныча/, /Add Gorynych/) })).toBeVisible();
+      await expect(page.getByText(word("Как поставить на экран «Домой»", "How to add it to the Home Screen"))).toBeVisible();
     },
   },
   lost("at-once", () => word("Дорога до Mac обрывается сразу", "The way to the Mac breaks off at once"), ({ core }) => core.stop()),

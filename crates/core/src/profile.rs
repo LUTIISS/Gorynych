@@ -102,6 +102,8 @@ const OF_THIS_MAC: &[&str] = &[
     "copiesOffered",
     "digest",
     "folded",
+    // What a connected phone can do has to be read on every Mac that one is connected to.
+    "knowsPhones",
     "limitsFolded",
     "meeting",
     "metReplies",
