@@ -62,7 +62,7 @@ function Head({ member, stand, isChecker, inSight }: { member: Member; stand: St
   return (
     <g data-doing={doing} transform={`translate(${stand.x} ${stand.row}) scale(${stand.side} 1)`}>
       <path d={way} fillRule="evenodd" className={cn(colors[member.provider], speaks && inSight && "animate-nod")} />
-      {doing === "waits" ? <circle cx={mouth[0]} cy={mouth[1]} r="5" className="fill-warning-mark" /> : null}
+      {doing === "waits" ? <circle cx={mouth[0]} cy={mouth[1]} r="5" className="fill-ball" /> : null}
     </g>
   );
 }

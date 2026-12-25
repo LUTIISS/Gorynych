@@ -10,9 +10,9 @@
   --antigravity: #4f9dff;
   --window: #17171a;
   --sheet: #242428;
-  /* No warning of the app has this yellow, and none of the heads */
-  --fire: #fff06e;
-  --heat: #fff;
+  /* Redder than the clay of the first head, and orange inside. Nothing of it is yellow: it often burns beside the blue one */
+  --fire: #ff5426;
+  --heat: #ffb489;
   --smoke: #8f8e8a;
   --soot: #1a1918;
 

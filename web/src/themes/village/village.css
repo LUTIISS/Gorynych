@@ -1,33 +1,33 @@
 /* A village in the snow, and somebody is at home. */
 [data-palette="village"] {
-  --background: light-dark(#f8fafd, #111a2c);
-  --sidebar: light-dark(#ebf0f7, #0b1220);
-  --card: light-dark(#ffffff, #182238);
-  --raised: light-dark(#e0e7f1, #232f49);
-  --sunken: light-dark(#f1f5fa, #0e1525);
-  --selected: light-dark(#ffffff, #232f49);
+  --background: light-dark(#faf9fd, #181627);
+  --sidebar: light-dark(#f0eef7, #100e1c);
+  --card: light-dark(#ffffff, #201d33);
+  --raised: light-dark(#e5e1f0, #2c2942);
+  --sunken: light-dark(#f5f3fa, #131122);
+  --selected: light-dark(#ffffff, #2c2942);
 
-  --border: light-dark(#d8e0ec, #283552);
-  --input: light-dark(#abb8cc, #46577a);
-  --track: light-dark(#d4dce9, #2b3857);
-  --bar: light-dark(#7585a0, #8a9bbd);
+  --border: light-dark(#ddd9ea, #312d49);
+  --input: light-dark(#b2acc6, #524d70);
+  --track: light-dark(#d9d4e6, #342f4d);
+  --bar: light-dark(#7f789a, #9a93bb);
 
-  --foreground: light-dark(#141c2b, #f1f5fc);
-  --soft-foreground: light-dark(#354258, #cad4e6);
-  --muted-foreground: light-dark(#54627c, #a4b2cc);
+  --foreground: light-dark(#1c1929, #f5f3fc);
+  --soft-foreground: light-dark(#3e395a, #d3cee6);
+  --muted-foreground: light-dark(#5f5880, #b0a9c9);
 
-  --primary: light-dark(#1f3152, #eaf0fc);
-  --primary-hover: light-dark(#324a75, #ffffff);
-  --primary-foreground: light-dark(#ffffff, #111a2c);
-  --primary-text: light-dark(#141c2b, #f1f5fc);
-  --primary-tint: light-dark(#d9e3f2, #27344f);
-  --ring: light-dark(#5a7099, #9aaed3);
+  --primary: light-dark(#2c2650, #efeafc);
+  --primary-hover: light-dark(#453d74, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #181627);
+  --primary-text: light-dark(#1c1929, #f5f3fc);
+  --primary-tint: light-dark(#e0dbf0, #312c4c);
+  --ring: light-dark(#6b639a, #a79ed0);
 
-  --lit: light-dark(#e6edf7, #263350);
-  --lit-side: light-dark(#e5ebf5, #1a2439);
+  --lit: light-dark(#ece8f6, #2e2948);
+  --lit-side: light-dark(#ebe7f5, #201c34);
   --sky: radial-gradient(80% 46% at 61% 100%, var(--lit), color-mix(in srgb, var(--lit) 45%, transparent) 50%, transparent);
   --wall: linear-gradient(to top, var(--lit-side), transparent 40%);
-  --sheen: linear-gradient(light-dark(#ffffff, #dfe9ff2e), light-dark(#ffffff, #dfe9ff2e)) top / 100% 1px no-repeat;
+  --sheen: linear-gradient(light-dark(#ffffff, #e6dfff2e), light-dark(#ffffff, #e6dfff2e)) top / 100% 1px no-repeat;
   --fade: 0;
   --shore-day: url("./day.svg");
   --shore-night: url("./night.svg");

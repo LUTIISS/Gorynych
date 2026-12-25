@@ -201,7 +201,7 @@ const places = (): Place[] => [
       await speak(page);
       core.failures.push({ request: "POST /api/voice", how: "refuse", problem: word("Не получилось распознать речь.", "The speech could not be turned into text."), times: 2 });
       await finishButton(page).click();
-      await expect(page.getByRole("button", { name: word("Ещё раз", "Try again") })).toBeVisible();
+      await expect(page.getByRole("button", { name: word("Ещё раз", "Try again"), exact: true })).toBeVisible();
     },
   },
   {

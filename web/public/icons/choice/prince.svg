@@ -3,14 +3,15 @@
        The sheet and the units inside are those of mark.svg. -->
   <defs>
     <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#a9d6f2" />
-      <stop offset="1" stop-color="#5c9fd3" />
+      <stop offset="0" stop-color="#94383a" />
+      <stop offset="1" stop-color="#451619" />
     </linearGradient>
     <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
   </defs>
   <g clip-path="url(#sheet)">
     <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
     <g transform="translate(100 100) scale(12.875)">
+      <path fill="#2a1512" transform="translate(-14.2 1) scale(1.42)" d="M38 18H44.5V25H38Z" />
       <path fill="#7f5c3f" transform="translate(-14.2 1) scale(1.42)" d="M24.4 53h6.6v8h2.4a2.6 2.6 0 0 1 2.6 2.6v.4H24.4Z" />
       <path fill="#7f5c3f" transform="translate(-14.2 1) scale(1.42)" d="M35.6 53h6.6v8h2.4a2.6 2.6 0 0 1 2.6 2.6v.4H35.6Z" />
       <path fill="#f1ece1" transform="translate(-14.2 1) scale(1.42)" d="M25 33H43C44.6 41 45.4 49 45.8 56.6H22.4Z" />
@@ -23,10 +24,10 @@
       <path fill="#a83d38" transform="translate(-14.2 1) scale(1.42)" d="M42 29.8H46.4V31.2H42Z" />
       <path fill="#e6bd74" transform="translate(-14.2 1) scale(1.42)" d="M46.8 15.6C46.2 9.4 40.6 5.6 34.2 5.6C26 5.6 20.8 11.4 20.6 19.4C20.4 26.4 19.6 32 16.6 37.4C21.4 40.2 28.4 40 32.2 36.6C31.4 30.4 32.4 24.4 34.6 18.4Z" />
       <path fill="#ffd27a" transform="translate(-14.2 1) scale(1.42)" d="M21.2 14.4C29 12.6 38 12 46.3 12.8L46.9 16C38 15.2 29 15.8 20.7 17.8Z" />
-      <path fill="#efe7d6" transform="translate(-14.2 1) scale(1.42)" d="M38.4 38H44V48.6H38Z" />
+      <path fill="#f0ece6" transform="translate(-14.2 1) scale(1.42)" d="M38.4 38H44V48.6H38Z" />
       <path fill="#f0c39c" transform="translate(-14.2 1) scale(1.42)" d="M40.6 47.6H41.6A2.8 2.8 0 0 1 44.4 50.4V50.4A2.8 2.8 0 0 1 41.6 53.2H40.6A2.8 2.8 0 0 1 37.8 50.4V50.4A2.8 2.8 0 0 1 40.6 47.6Z" />
       <path fill="#ffd27a" fill-rule="evenodd" transform="translate(-14.2 1) scale(1.42)" d="M37 35.8a2.5 2.5 0 1 0 .02 0ZM37 37.4a.9 .9 0 1 1 -.02 0Z" />
     </g>
   </g>
-  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="4" />
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
 </svg>

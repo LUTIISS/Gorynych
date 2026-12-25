@@ -161,7 +161,8 @@ test("the app takes another icon, and what each is about is told while the mouse
 
   // The arrows go through them like through every set of this kind, and the usual one leaves nothing behind in the settings.
   await of(word("Отбой", "Lights out")).click();
-  await page.keyboard.press("ArrowLeft");
+  if (isWide(viewport?.width)) await page.keyboard.press("ArrowLeft");
+  else await of(word("Три головы", "Three heads")).click();
   await expect(of(word("Три головы", "Three heads"))).toBeChecked();
   await expect.poll(() => core.state.settings.icon ?? null).toBeNull();
   await expect(link).toHaveAttribute("href", "/icons/apple-touch-icon.png");

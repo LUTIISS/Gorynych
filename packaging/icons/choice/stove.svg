@@ -3,8 +3,8 @@
        The sheet and the units inside are those of mark.svg. -->
   <defs>
     <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3a6487" />
-      <stop offset="1" stop-color="#172c42" />
+      <stop offset="0" stop-color="#75506c" />
+      <stop offset="1" stop-color="#2f1d32" />
     </linearGradient>
     <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
   </defs>
@@ -16,8 +16,8 @@
       <path fill="#e9e2d3" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M-4.4 34H46.4A1.6 1.6 0 0 1 48 35.6V62.4A1.6 1.6 0 0 1 46.4 64H-4.4A1.6 1.6 0 0 1 -6 62.4V35.6A1.6 1.6 0 0 1 -4.4 34Z" />
       <path fill="#b9c0ca" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M-6.6 32H48.6A1.4 1.4 0 0 1 50 33.4V34.6A1.4 1.4 0 0 1 48.6 36H-6.6A1.4 1.4 0 0 1 -8 34.6V33.4A1.4 1.4 0 0 1 -6.6 32Z" />
       <path fill="#7f5c3f" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M4 60V50A8.5 8.5 0 0 1 21 50V60Z" />
-      <path fill="#ff8a3c" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M11.96 57.6Q8.95 55.68 9.6 52.8Q9.82 51.68 8.97 50.08Q10.63 51.52 11.15 51.04Q11.83 50.4 11.83 50.32Q12.71 50.88 13.27 51.36Q14.21 50.88 14.77 49.53Q15.58 52.16 15.37 53.92Q15.07 56 13.04 57.6Z" />
-      <path fill="#ffd27a" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M12.22 57.6Q10.68 56.45 11.13 54.72Q11.24 54.05 10.73 53.7Q11.65 53.95 11.89 53.66Q12.18 53.28 12.09 52.59Q12.69 53.57 13.01 53.86Q13.46 53.57 13.69 53.32Q14.24 54.34 14.1 55.39Q13.85 56.64 12.78 57.6Z" />
+      <path fill="#f2542d" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M11.96 57.6Q8.95 55.68 9.6 52.8Q9.82 51.68 8.97 50.08Q10.63 51.52 11.15 51.04Q11.83 50.4 11.83 50.32Q12.71 50.88 13.27 51.36Q14.21 50.88 14.77 49.53Q15.58 52.16 15.37 53.92Q15.07 56 13.04 57.6Z" />
+      <path fill="#ffa45e" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M12.22 57.6Q10.68 56.45 11.13 54.72Q11.24 54.05 10.73 53.7Q11.65 53.95 11.89 53.66Q12.18 53.28 12.09 52.59Q12.69 53.57 13.01 53.86Q13.46 53.57 13.69 53.32Q14.24 54.34 14.1 55.39Q13.85 56.64 12.78 57.6Z" />
       <path fill="#b9c0ca" transform="translate(6.7 12) scale(0.83) translate(14 0)" d="M31 46H39A1 1 0 0 1 40 47V52A1 1 0 0 1 39 53H31A1 1 0 0 1 30 52V47A1 1 0 0 1 31 46Z" />
       <path fill="#d9574a" transform="translate(6.7 12) scale(0.83) translate(20 -1.4)" d="M-2 33.4C4 25.6 24 25 34 27.4L35 33.4Z" />
       <path fill="#a83d38" transform="translate(6.7 12) scale(0.83) translate(20 -1.4)" d="M24 33.4L26 26.4L38 25.6V33.4Z" />

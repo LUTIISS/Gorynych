@@ -1,33 +1,33 @@
 /* A lake, and the moon that lies in it. */
 [data-palette="lake"] {
-  --background: light-dark(#f6fafd, #0d1826);
-  --sidebar: light-dark(#e9f1f7, #081120);
-  --card: light-dark(#ffffff, #14202f);
-  --raised: light-dark(#dde8f1, #1e2d40);
-  --sunken: light-dark(#eff5fa, #0a1421);
-  --selected: light-dark(#ffffff, #1e2d40);
+  --background: light-dark(#f6fbfb, #0b1a1e);
+  --sidebar: light-dark(#e8f2f3, #071215);
+  --card: light-dark(#ffffff, #122428);
+  --raised: light-dark(#dbe9eb, #1c3338);
+  --sunken: light-dark(#eef6f7, #09161a);
+  --selected: light-dark(#ffffff, #1c3338);
 
-  --border: light-dark(#d3e0ea, #22334a);
-  --input: light-dark(#a6b9c9, #3f5672);
-  --track: light-dark(#cfdce7, #26384f);
-  --bar: light-dark(#6d869b, #8198b5);
+  --border: light-dark(#d0e1e4, #203a40);
+  --input: light-dark(#a2b9bd, #3c5f66);
+  --track: light-dark(#cbdee1, #24434a);
+  --bar: light-dark(#678a90, #7fa6ad);
 
-  --foreground: light-dark(#0f1d29, #eef4fa);
-  --soft-foreground: light-dark(#2c4153, #c5d2e1);
-  --muted-foreground: light-dark(#4a6174, #9db0c6);
+  --foreground: light-dark(#0e1f22, #edf6f7);
+  --soft-foreground: light-dark(#29444a, #c3d7da);
+  --muted-foreground: light-dark(#47636a, #9cb7bc);
 
-  --primary: light-dark(#16364f, #e3eefb);
-  --primary-hover: light-dark(#25506f, #ffffff);
-  --primary-foreground: light-dark(#ffffff, #0d1826);
-  --primary-text: light-dark(#0f1d29, #eef4fa);
-  --primary-tint: light-dark(#d2e2ef, #22344b);
-  --ring: light-dark(#4e7594, #8fabcb);
+  --primary: light-dark(#143c44, #dff3f5);
+  --primary-hover: light-dark(#235761, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #0b1a1e);
+  --primary-text: light-dark(#0e1f22, #edf6f7);
+  --primary-tint: light-dark(#cfe5e8, #213d43);
+  --ring: light-dark(#4b7a82, #8dbcc3);
 
-  --lit: light-dark(#e0edf8, #24374f);
-  --lit-side: light-dark(#dfeaf4, #142238);
+  --lit: light-dark(#e0f0f1, #1f3b41);
+  --lit-side: light-dark(#dfeeef, #11262b);
   --sky: radial-gradient(48% 74% at 90% 0%, var(--lit), color-mix(in srgb, var(--lit) 42%, transparent) 42%, transparent);
   --wall: linear-gradient(to bottom, var(--lit-side), transparent 40%);
-  --sheen: linear-gradient(light-dark(#ffffff, #d6e8ff2e), light-dark(#ffffff, #d6e8ff2e)) top / 100% 1px no-repeat;
+  --sheen: linear-gradient(light-dark(#ffffff, #d3f0f22e), light-dark(#ffffff, #d3f0f22e)) top / 100% 1px no-repeat;
   --shore-day: url("./day.svg");
   --shore-night: url("./night.svg");
   --peek: 1652;

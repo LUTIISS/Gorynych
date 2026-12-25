@@ -65,17 +65,18 @@
   --ink-bark: light-dark(#6b4a30, #7f5c3f);
   --ink-light: light-dark(#f0a92e, #ffd27a);
   --ink-bone: light-dark(#b9ad95, #e9e2d3);
-  --ink-fire: light-dark(#e0631a, #ff8a3c);
-  --ink-heat: light-dark(#f7b840, #ffd27a);
+  --ink-fire: light-dark(#d8431a, #f2542d);
+  --ink-heat: light-dark(#f08a35, #ffa45e);
+  --ink-moon: light-dark(#a9adb8, #dfe3ec);
   --ink-smoke: light-dark(#a3a6ae, #8d9099);
-  --ink-paper: light-dark(#d9cba9, #efe7d6);
+  --ink-paper: light-dark(#d8d1c6, #f0ece6);
   --ink-seal: var(--ink-red);
   --ink-linen: light-dark(#e4dccb, #f1ece1);
   --ink-frog: light-dark(#5c9e4a, #7cc06a);
   --ink-moss: light-dark(#3c7434, #4f8f4a);
-  --ink-fur: light-dark(#4c5361, #6f7684);
-  --ink-dusk: light-dark(#343a46, #4b5260);
-  --ink-water: light-dark(#5a97c9, #3f7fb5);
+  --ink-fur: light-dark(#4e4a48, #7a7573);
+  --ink-dusk: light-dark(#35312f, #57524f);
+  --ink-water: light-dark(#6fa79c, #4f8078);
 
   /* The colours that a team has given to the columns of its own board: only as a dot, always next to the name */
   --stand-gray: light-dark(#6a737d, #9198a1);
@@ -486,8 +487,11 @@
   --color-claude: var(--claude);
   --color-codex: var(--codex);
   --color-antigravity: var(--antigravity);
-  --color-fire: light-dark(#e0631a, #ff8a3c);
-  --color-heat: light-dark(#f7b840, #ffd27a);
+  /* Red outside and orange inside. None of it is yellow: it often burns beside the blue head */
+  --color-fire: light-dark(#d8431a, #f2542d);
+  --color-heat: light-dark(#f08a35, #ffa45e);
+  /* What somebody who waits for the person holds in its teeth */
+  --color-ball: light-dark(#c2560c, #ff9440);
 
   --color-stand-gray: var(--stand-gray);
   --color-stand-blue: var(--stand-blue);

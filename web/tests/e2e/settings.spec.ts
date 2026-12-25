@@ -13,7 +13,8 @@ test("the look changes with a press, and goes back with a word about it when the
   await page.goto(`${core.url}/settings`);
   const look = section(page, "Вид");
   // The language, the theme, the palette and the size of the letters.
-  await expect(look.getByRole("radio", { checked: true })).toHaveCount(4);
+  // Language, light, palette, size, icon and companion.
+  await expect(look.getByRole("radio", { checked: true })).toHaveCount(6);
   await look.getByRole("radio", { name: "Тёмная" }).check();
   await expect(html(page)).toHaveAttribute("data-theme", "dark");
   await look.getByRole("radio", { name: "Песок" }).check();
