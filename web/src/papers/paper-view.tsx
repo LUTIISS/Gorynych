@@ -1,5 +1,6 @@
-import { AppWindow, Copy, Download, FolderSearch, Share, SquareArrowOutUpRight, X } from "lucide-react";
+import { AppWindow, Copy, Download, FolderSearch, FolderTree, Share, SquareArrowOutUpRight, X } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { useLocation } from "wouter";
 import { openPaperOnMac } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Sight } from "@/api/types";
@@ -11,9 +12,11 @@ import { copyWithWord } from "@/lib/copy";
 import { TOUCH, useNow } from "@/lib/hooks";
 import { sizeText } from "@/lib/size";
 import { ago } from "@/lib/time";
-import { inApp, isPaperAlone, openPaperWindow } from "@/lib/windows";
+import { inApp, isAlone, isPaperAlone, openPaperWindow } from "@/lib/windows";
+import { data } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
+import { lyingAt, showInTree } from "@/tree/show";
 import { Contents } from "./contents";
 import { choose, type Desk, keepPlace, type OpenPaper, paperAt, type Place, putAway } from "./desk";
 import { type About, RemarkContext } from "./foot";
@@ -63,6 +66,7 @@ function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperPr
   const { path, name, whose = chatId } = paper;
   const seen = useSight(whose, path);
   const { sight } = seen;
+  const [, navigate] = useLocation();
   const by = sight?.by ?? paper.by;
   // The person goes on right behind it.
   const say = useMemo(() => onSay && ((about: About) => onSay(`${text.papers.about(name, about)} `, by)), [onSay, name, by]);
@@ -75,7 +79,7 @@ function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperPr
             <Facts seen={seen} />
           </div>
           <SaveButton whose={whose} path={path} name={name} disabled={!sight} />
-          <MoreButton label={text.papers.more(name)} groups={actionsFor(chatId, whose, path, sight)} />
+          <MoreButton label={text.papers.more(name)} groups={actionsFor(chatId, whose, path, sight, navigate)} />
           {onClose ? (
             <Tip label={text.papers.close}>
               <Button variant="ghost" size="icon" aria-label={text.papers.close} onClick={onClose} className="md:[&_svg]:size-4">
@@ -159,8 +163,11 @@ function SaveButton({ whose, path, name, disabled }: { whose: string; path: stri
 }
 
 /** Beside saving, which has a button of its own. */
-function actionsFor(chatId: string, whose: string, path: string, sight: Sight | undefined): MenuGroups {
+function actionsFor(chatId: string, whose: string, path: string, sight: Sight | undefined, navigate: (to: string) => void): MenuGroups {
   const words = text.papers;
+  const { projects, chats } = data.get();
+  // A window of its own has no list of files.
+  const lying = isAlone() ? undefined : lyingAt(path, projects, chats.find(({ id }) => id === chatId));
   const onMac = (show: boolean) => {
     openPaperOnMac(whose, path, show).catch((error: unknown) => showNotice(words.failed(problemText(error))));
   };
@@ -174,6 +181,7 @@ function actionsFor(chatId: string, whose: string, path: string, sight: Sight | 
   };
   return [
     [
+      ...(lying ? [{ label: words.inTree, icon: FolderTree, run: () => showInTree(lying, chatId, navigate) }] : []),
       { label: words.copyPath, icon: Copy, run: () => void copyWithWord(path) },
       ...(canMove ? [{ label: text.windows.open, icon: AppWindow, run: move }] : []),
     ],

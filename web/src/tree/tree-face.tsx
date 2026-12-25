@@ -8,9 +8,11 @@ import { Failure, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { useSlow } from "@/lib/use-slow";
+import { useStore } from "@/state/store";
 import { text } from "@/text";
 import { FoundList } from "./found-list";
 import { PlaceButton } from "./place-button";
+import { wanted as wantedFile } from "./show";
 import { goTo, keyOf, type TreePlace, useOpened, useTree, useTreePlace } from "./state";
 import { TreeList } from "./tree-list";
 import { useLyingActions } from "./use-actions";
@@ -40,6 +42,13 @@ function Files({ place }: { place: TreePlace & { project: Project } }) {
   const changed = tree?.changed ?? 0;
   const ask = wanted ? "find" : isNarrow && changed > 0 ? "changed" : undefined;
   const { finds, failure } = useFinds(place, ask, wanted, changed);
+  // A file is to be shown in its folder, and what narrows the list would hide it.
+  const isAsked = useStore(wantedFile, (one) => one?.key === keyOf(place));
+  useEffect(() => {
+    if (!isAsked) return;
+    setTyped("");
+    setNarrow(false);
+  }, [isAsked]);
   return (
     <>
       <div className="flex shrink-0 gap-1 px-2.5 pb-1.5">

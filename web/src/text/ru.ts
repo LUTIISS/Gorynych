@@ -3019,6 +3019,8 @@ const text = {
     copyPath: "Скопировать путь",
     inProgram: "Открыть в своей программе",
     inFinder: "Показать в Finder",
+    /** In the list of files at the left, with what lies around it. */
+    inTree: "Показать среди файлов",
     failed: (problem: string) => `Не получилось. ${problem}`,
     /** Why a file is not shown: over it, and what can be done. */
     why: {

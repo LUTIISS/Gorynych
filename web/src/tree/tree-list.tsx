@@ -9,8 +9,10 @@ import { KindIcon } from "@/papers/kinds";
 import { MiddleName } from "@/papers/middle-name";
 import { closePreview, pageInPreview, pointAt, pointAway, showByKeys } from "@/papers/pointed";
 import { useHasField } from "@/state/field";
+import { useStore } from "@/state/store";
 import { text } from "@/text";
 import { inSight, isFolder, type Row, rowsOf, step } from "./rows";
+import { wanted as wantedFile } from "./show";
 import { colourOf, HandMark, StateSign } from "./sign";
 import { keyOf, openFolders, type Tree, type TreePlace, useOpened } from "./state";
 import type { Lying, useLyingActions } from "./use-actions";
@@ -45,6 +47,17 @@ export function TreeList({ place, tree, label, actions, deskOf }: TreeListProps)
   const box = useRef<HTMLDivElement>(null);
   const { height, range, look } = useWindow(box, rows.length);
   const { show, wanted, menuOf } = actions;
+
+  // Its folders may still be on their way.
+  const wantedWay = useStore(wantedFile, (one) => (one?.key === key ? one.way : undefined));
+  const wantedAt = wantedWay === undefined ? -1 : rows.findIndex(({ way }) => way === wantedWay);
+  useLayoutEffect(() => {
+    if (wantedAt < 0) return;
+    const { current: element } = box;
+    setActive(wantedWay);
+    if (element) element.scrollTop = wantedAt * height - element.clientHeight / 2;
+    wantedFile.set(null);
+  }, [wantedAt, wantedWay, height]);
 
   const toggle = useCallback((row: Row) => openFolders(key, [row.way], !row.isOpen), [key]);
   const act = (row: Row, name: Element | null) => {

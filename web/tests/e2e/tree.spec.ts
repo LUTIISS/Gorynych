@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { hindrances, inRussian, pastTheEdge, tooSmall } from "./checks.ts";
-import { panel, PROJECT, says, seenIn } from "./paper-steps.ts";
+import { nameIn, panel, PROJECT, says, seenIn } from "./paper-steps.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf, messageBox } from "./steps.ts";
 
@@ -138,6 +138,20 @@ test("the keys lead through the tree as through the Finder", async ({ page, core
   await expect.poll(active).toBe("README.md");
   await page.keyboard.press("Enter");
   await expect(panel(page)).toContainText("README.md");
+});
+
+test("from a file that an agent has named one press leads to its place among the others", async ({ page, core }) => {
+  work(core);
+  // So deep in a long folder that it is far out of sight at first.
+  for (let place = 0; place < 60; place += 1) core.papers.put(`${PROJECT}/src/many/part-${String(place).padStart(2, "0")}.ts`, { kind: "code", text: "1" });
+  says(core, `Смотри ${PROJECT}/src/many/part-41.ts`);
+  await page.goto(`${core.url}/chat/safari`);
+  await nameIn(page, "part-41").click();
+  await seenIn(page).getByRole("button", { name: "Что сделать с файлом part-41.ts" }).click();
+  await page.getByRole("menuitem", { name: "Показать среди файлов" }).click();
+  await expect(line(page, "part-41")).toBeInViewport({ ratio: 1 });
+  await expect(line(page, "part-41")).toHaveAttribute("aria-selected", "true");
+  await expect(line(page, "part-42")).toBeInViewport();
 });
 
 test("one press leaves only what has changed, the latest work of the agents first", async ({ page, core }) => {

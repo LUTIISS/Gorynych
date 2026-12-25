@@ -2714,6 +2714,7 @@ export const en: Words = {
       copyPath: "Copy the path",
       inProgram: "Open in its own app",
       inFinder: "Show in Finder",
+      inTree: "Show among the files",
       failed: (problem) => `That did not work. ${problem}`,
       why: {
         not_named: ["This file cannot be opened from here", "Only what was named in this chat or lies in its project opens here."],
