@@ -477,6 +477,8 @@ pub struct State {
     pub projects: Vec<Project>,
     /// Folders with context that all projects know.
     pub sources: Vec<String>,
+    /// How far agents go by themselves, wherever that is set.
+    pub bounds: crate::bounds::BoundsOfAll,
     pub chats: Vec<Chat>,
     pub logins: Vec<Login>,
     /// What the person has set on any device. The core keeps it and does not understand it.
@@ -574,6 +576,10 @@ pub enum Push {
     },
     Sources {
         sources: Vec<String>,
+    },
+    /// All of them, after a change.
+    Bounds {
+        bounds: crate::bounds::BoundsOfAll,
     },
     Login {
         login: Login,

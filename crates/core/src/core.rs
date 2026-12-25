@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
+use crate::bounds::{self, Bounds, Place};
 use crate::bring::{self, Bringing};
 use crate::changes;
 use crate::context;
@@ -229,6 +230,18 @@ pub enum Said {
     Seq(i64),
     /// It stands in the line under this name.
     Waits(String),
+}
+
+/// What a chat begins with, beside those who are in it.
+#[derive(Default)]
+pub struct Beginning<'a> {
+    /// A working copy of the project, already looked at by `is_tree`.
+    pub folder: Option<&'a str>,
+    /// The first message.
+    pub text: Option<&'a str>,
+    pub files: &'a [String],
+    /// How far they go by themselves here. The first message is told with it.
+    pub bounds: Bounds,
 }
 
 /// What a member is doing at this moment.
@@ -705,6 +718,12 @@ impl Core {
         text: Option<&str>,
         files: &[String],
     ) -> Result<Chat> {
+        self.begin_chat(project, members, &Beginning { folder, text, files, ..Beginning::default() })
+    }
+
+    pub fn begin_chat(self: &Arc<Self>, project: &str, members: &[NewMember], with: &Beginning) -> Result<Chat> {
+        let Beginning { folder, text, files, .. } = *with;
+        let bounds = with.bounds.checked()?;
         if members.is_empty() {
             bail!(word!("Выбери хотя бы одну подписку", "Choose at least one subscription"));
         }
@@ -721,6 +740,9 @@ impl Core {
             inner.store.add_chat(&id, project, word!(NEW_CHAT[0], NEW_CHAT[1]), folder)?;
             for new in members {
                 inner.add_member(&id, new, 0)?;
+            }
+            if bounds != Bounds::default() {
+                inner.keep_bounds(self, Place::Chat(&id), &bounds)?;
             }
             self.send(Push::Chat { chat: inner.chat(&id)? });
         }
@@ -1215,7 +1237,9 @@ impl Core {
         let tell = if anew { talk::story } else { talk::news };
         let news = tell(&member.id, &voices, &missed, &paths);
         let role = member.role.as_ref().map(|id| inner.store.role(id)).transpose()?.flatten();
-        let told = member.role_told.as_deref().filter(|_| !anew);
+        let bounds = inner.words_of_bounds(member)?;
+        let (told, told_bounds) = bounds::apart(member.role_told.as_deref().filter(|_| !anew));
+        let news = bounds::before(news, bounds.as_deref(), told_bounds);
         let last = inner.store.time_of(member.seen)?.filter(|_| !anew);
         let part = roles::part(role.as_ref(), folders, told, last.as_deref().and_then(context::moment));
         let before = [part.words, news].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
@@ -1235,7 +1259,8 @@ impl Core {
             Some(Called::Told(words)) => join(&before, &words),
             None => join(&before, text),
         };
-        Ok((join(&words, &talk::beside(files, &paths).unwrap_or_default()), Some(part.told)))
+        let told = bounds::joined(part.told, bounds);
+        Ok((join(&words, &talk::beside(files, &paths).unwrap_or_default()), Some(told)))
     }
 
     pub(crate) fn settings(&self, id: &str) -> Option<(Provider, member::Settings)> {
@@ -1655,6 +1680,7 @@ impl Inner {
         let settings = self.store.settings()?;
         language::speak(language::chosen(settings.get(language::SETTING)));
         core.send(Push::Settings { settings, language: language::now() });
+        self.tell_bounds(core)?;
         self.tell_begun(core, None)
     }
 
@@ -1664,6 +1690,7 @@ impl Inner {
             accounts: self.known.values().cloned().collect(),
             projects: self.store.projects()?,
             sources: self.store.shared_sources()?,
+            bounds: self.all_bounds()?,
             chats,
             logins: self.logins.values().map(|task| task.login.clone()).collect(),
             settings: self.store.settings()?,
@@ -1767,6 +1794,7 @@ impl Inner {
         }
         self.end_begun_of(core, id)?;
         self.store.erase_chat(id)?;
+        self.forget_bounds(core, id)?;
         core.desk.forget(id);
         core.changes().remove(id);
         core.send(Push::ChatGone { id: id.to_owned() });

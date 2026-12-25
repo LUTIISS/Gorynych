@@ -3,6 +3,7 @@ import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { addMember, changeChat, changeMember, removeMember } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Chat, Check, Member } from "@/api/types";
+import { BoundsOfChat } from "@/bounds/bounds-of-chat";
 import { MemberSettings } from "@/components/member-settings";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
@@ -108,6 +109,12 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
           </div>
         </section>
       ) : null}
+      <section className="-mx-2.5">
+        <SectionLabel>{text.bounds.title}</SectionLabel>
+        <div className="px-2.5">
+          <BoundsOfChat chat={chat} />
+        </div>
+      </section>
       {others.length > 0 ? (
         <section className="-mx-2.5">
           <SectionLabel>{text.settings.add}</SectionLabel>

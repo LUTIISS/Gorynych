@@ -3,6 +3,8 @@ import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense,
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
 import { OtherDraft } from "@/begun/other-draft";
+import { chainOfChat } from "@/bounds/bounds";
+import { useBoundsHere } from "@/bounds/use-bounds-here";
 import { useNextWords } from "@/bubbles/use-next-words";
 import { askToRepeat } from "@/clock/wish";
 import { readCompanion } from "@/companion/mood";
@@ -66,6 +68,7 @@ export function Composer() {
   const recipients = recipientsOf(draft?.choice);
   const at = useSearchParams()[0].get("at");
   const modeOf = useModeOf();
+  const bounds = useBoundsHere(chainOfChat(chat));
   const backTab = useKeysOf()("mode") === BACK_TAB;
   const hint = useId();
 
@@ -263,6 +266,7 @@ export function Composer() {
                 onEach={() => overlay.open("settings")}
                 disabled={to.length === 0}
                 crowded={several}
+                bounds={bounds}
               />
               <ModeAnnouncer mode={mode} />
               {several ? (

@@ -1,7 +1,8 @@
 import type { ListName } from "@/api/calls";
-import type { AccountStatus, Mode, PaperKind, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
+import type { AccountStatus, Finish, Mode, PaperKind, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { View } from "@/board/team";
+import type { Line } from "@/bounds/bounds";
 import type { Companion } from "@/companion/mood";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
@@ -42,7 +43,7 @@ const modeHints: Record<Mode, string> = {
   ask: "Правки и команды сначала показывает тебе.",
   edits: "Меняет файлы без вопросов, команды показывает.",
   auto: "Правит и запускает команды сам. Спросит перед тем, что нельзя вернуть: удалить чужое, git push, опубликовать, трогать ключи.",
-  full: "Разрешает себе всё, даже необратимое. Спросит, только если нужен твой выбор.",
+  full: "Делает всё, что велит задача, даже необратимое: и push, и слияние. Спросит, только если нужен твой выбор.",
   plan: "Ничего не меняет, только присылает план.",
 };
 
@@ -217,6 +218,105 @@ const text = {
     failed: (name: string, problem: string) => `Режим не сменился: ${name}. ${problem}`,
     /** Under a message that was not sent because of it. */
     heldBack: "Режим не сменился.",
+  },
+
+  /** How far agents go by themselves. The limits are another thing here: how much of a subscription is spent. */
+  bounds: {
+    title: "Границы",
+    lead: "Где агент остановится, когда работает сам, и что ему можно. Проект и отдельный чат могут отличаться.",
+    /** Beside the title in the menu of the modes. */
+    none: "не заданы",
+    onlyWords: "своими словами",
+
+    /** Whom they are for. */
+    where: "Для кого",
+    places: { chat: "Этот чат", project: "Проект", everywhere: "Везде" },
+    whom: {
+      chat: "Только для этого чата.",
+      project: (name: string) => `Для чатов проекта ${name}, где не задано другое.`,
+      everywhere: "Для всех проектов, где не задано другое.",
+    },
+    /** Beside something that a place has not set itself. */
+    asIn: { project: "как в проекте", everywhere: "как везде" },
+    backTo: { project: "Вернуть как в проекте", everywhere: "Вернуть как везде" },
+
+    /** The three lines that say what will happen. */
+    will: "Сделает",
+    willNot: "Не сделает",
+    asks: "Спросит",
+    does: {
+      task: "всё, что велит задача, вплоть до push и слияния",
+      files: "правки в файлах",
+      commit: "правки, коммит в своей ветке",
+      branch: "правки, коммит в своей ветке, её push на GitHub",
+      draft: "правки, коммит в своей ветке, push, черновик пул-реквеста",
+      ready: "правки, коммит в своей ветке, push, пул-реквест для ревью",
+    } satisfies Record<Finish, string>,
+    leaves: {
+      task: "ничего не исключено",
+      files: "коммит, push, пул-реквест",
+      commit: "push, пул-реквест, слияние",
+      branch: "пул-реквест, push в main, слияние, публикация",
+      draft: "push в main, слияние, публикация",
+      ready: "push в main, слияние, публикация",
+    } satisfies Record<Finish, string>,
+    asksIn: {
+      full: "только то, что решать тебе",
+      auto: "перед push, публикацией, удалением чужого и ключами",
+      edits: "перед каждой командой",
+      ask: "перед каждой правкой и командой",
+      plan: "можно ли выполнять план",
+      program: "как настроено в самой программе",
+    } satisfies Record<Mode, string>,
+    /** They differ, or it is not about one chat. */
+    asksByMode: "смотря какой у чата режим",
+    asksEach: "у каждого свой режим",
+
+    line: "Где остановится",
+    lines: {
+      task: ["Как сказано в задаче", "Черты нет: если задача велит, запушит и сольёт."],
+      files: ["Правки в папке", "Смотришь и коммитишь ты."],
+      commit: ["Коммит в своей ветке", "С этого Mac ничего не уйдёт."],
+      branch: ["Ветка на GitHub", "Пул-реквест откроешь ты."],
+      draft: ["Черновик пул-реквеста", "Команда его увидит, ревью он ещё не просит."],
+      ready: ["Готовый пул-реквест", "Можно сразу смотреть."],
+    } satisfies Record<Finish, readonly [name: string, hint: string]>,
+    /** Behind the last line. */
+    beyond: ["Слияние и публикация", "Всегда остаются за тобой."],
+    /** On the button of the mode, after its name: "Без вопросов, до черновика PR". */
+    upTo: {
+      files: "до правок",
+      commit: "до коммита",
+      branch: "до ветки на GitHub",
+      draft: "до черновика PR",
+      ready: "до готового PR",
+    } satisfies Record<Line, string>,
+    /** What the mode without questions does then. */
+    full: {
+      files: "Сам внесёт правки и остановится, коммитить будешь ты. Спросит, только если нужен твой выбор.",
+      commit: "Сам дойдёт до коммита в своей ветке и остановится. Спросит, только если нужен твой выбор.",
+      branch: "Сам дойдёт до ветки на GitHub и остановится. Спросит, только если нужен твой выбор.",
+      draft: "Сам дойдёт до черновика пул-реквеста и остановится. Спросит, только если нужен твой выбор.",
+      ready: "Сам дойдёт до готового пул-реквеста и остановится. Спросит, только если нужен твой выбор.",
+    } satisfies Record<Line, string>,
+
+    own: "Своими словами",
+    ownExample: "Например: миграции не трогай, тексты на сайте только предлагай",
+    /** Over the words of the places above, which are told as well. */
+    alsoReads: "Ещё он прочтёт",
+    changeThere: { project: "Проект: изменить", everywhere: "Везде: изменить" },
+    promise: "Агент прочтёт это со следующим сообщением. Это договорённость, а не замок: силой его здесь никто не держит.",
+
+    /** What is set here goes one place up. */
+    raise: { project: "Сделать так во всём проекте", everywhere: "Сделать так везде" },
+    raised: { project: "Теперь так во всём проекте", everywhere: "Теперь так везде" },
+
+    /** In the settings: projects that have some of their own. */
+    projects: "Проекты, где по-своему",
+    ofProject: (name: string) => `Границы проекта ${name}`,
+    change: "Изменить",
+    failed: (problem: string) => `Границы не сохранились. ${problem}`,
+    heldBack: "Границы не сохранились.",
   },
 
   /** Parts that members play. */

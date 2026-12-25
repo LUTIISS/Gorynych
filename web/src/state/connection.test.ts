@@ -19,6 +19,7 @@ const snapshot = (lastSeq: number): Push => ({
     accounts: [],
     projects: [],
     sources: [],
+    bounds: { everywhere: {}, projects: {}, chats: {} },
     chats: [],
     roles: [],
     repeats: [],

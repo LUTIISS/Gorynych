@@ -1,5 +1,6 @@
 import {
   Check,
+  Fence,
   FilePen,
   Hand,
   ListChecks,
@@ -13,6 +14,7 @@ import {
 import { DropdownMenu } from "radix-ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { Mode } from "@/api/types";
+import type { BoundsHere } from "@/bounds/use-bounds-here";
 import { Button } from "@/components/ui/button";
 import { menuItem, menuLine, menuPanel } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
@@ -50,12 +52,18 @@ interface ModeButtonProps {
   disabled?: boolean;
   /** There are other things in the row: on a narrow screen only the icon stays. */
   crowded?: boolean;
+  /** Where the work of those who will answer ends. */
+  bounds: BoundsHere;
 }
 
+/** In these an agent goes on by itself, so how far it goes is said together with them. */
+const ALONE: readonly Mode[] = ["auto", "full"];
+
 /** What those who will answer may do without asking. Always at hand, because it changes from one task to the next. */
-export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeButtonProps) {
+export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }: ModeButtonProps) {
   const Icon = mode ? modeIcons[mode] : Split;
-  const name = mode ? modeShortNames[mode] : text.mode.differ;
+  const upTo = mode && ALONE.includes(mode) ? bounds.upTo : undefined;
+  const name = [mode ? modeShortNames[mode] : text.mode.differ, upTo].filter(Boolean).join(", ");
   const keysOf = useKeysOf();
   return (
     <DropdownMenu.Root>
@@ -68,7 +76,9 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeBu
           className={cn("min-w-0 shrink gap-1.5 px-2.5", mode ? modeTones[mode] : "text-soft-foreground")}
         >
           <Icon />
-          <span className={cn("truncate", crowded && "@max-lg:hidden")}>{name}</span>
+          <span className={cn("truncate", crowded ? "@max-lg:hidden" : upTo && "@max-md:hidden")}>{name}</span>
+          {/* Where there is no room for both, the icon says the mode */}
+          {upTo && !crowded ? <span className="truncate first-letter:uppercase @md:hidden">{upTo}</span> : null}
         </Button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -90,7 +100,7 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeBu
                   aria-describedby={`mode-${one}`}
                   className={cn(menuItem, "items-start gap-3 py-2")}
                 >
-                  <ModeWords mode={one} hintId={`mode-${one}`} />
+                  <ModeWords mode={one} hintId={`mode-${one}`} hint={one === "full" ? bounds.full : undefined} />
                   <DropdownMenu.ItemIndicator className="mt-0.5">
                     <Check />
                   </DropdownMenu.ItemIndicator>
@@ -98,14 +108,17 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeBu
               </Fragment>
             ))}
           </DropdownMenu.RadioGroup>
+          <DropdownMenu.Separator className={menuLine} />
+          <DropdownMenu.Item onSelect={bounds.open} className={cn(menuItem, "gap-3")}>
+            <Fence className="text-muted-foreground" />
+            <span className="min-w-0 flex-1">{text.bounds.title}</span>
+            <span className="text-muted-foreground">{bounds.summary}</span>
+          </DropdownMenu.Item>
           {onEach ? (
-            <>
-              <DropdownMenu.Separator className={menuLine} />
-              <DropdownMenu.Item onSelect={onEach} className={cn(menuItem, "gap-3")}>
-                <SlidersHorizontal className="text-muted-foreground" />
-                {text.mode.each}
-              </DropdownMenu.Item>
-            </>
+            <DropdownMenu.Item onSelect={onEach} className={cn(menuItem, "gap-3")}>
+              <SlidersHorizontal className="text-muted-foreground" />
+              {text.mode.each}
+            </DropdownMenu.Item>
           ) : null}
           <p className="px-2.5 pt-1.5 pb-2 text-muted-foreground pointer-coarse:hidden">
             {text.mode.hint(showCombo(keysOf("mode")))}
@@ -116,8 +129,8 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded }: ModeBu
   );
 }
 
-/** The picture and the name of a mode, and one line about what it means. */
-export function ModeWords({ mode, hintId }: { mode: Mode; hintId: string }) {
+/** The picture and the name of a mode, and one line about what it means. `hint` when that depends on more than the mode. */
+export function ModeWords({ mode, hintId, hint = modeHints[mode] }: { mode: Mode; hintId: string; hint?: string }) {
   const Icon = modeIcons[mode];
   return (
     <>
@@ -125,7 +138,7 @@ export function ModeWords({ mode, hintId }: { mode: Mode; hintId: string }) {
       <span className="min-w-0 flex-1">
         <span className={cn("block font-medium", mode === "full" && "text-danger")}>{modeNames[mode]}</span>
         <span id={hintId} className="mt-0.5 block text-muted-foreground">
-          {modeHints[mode]}
+          {hint}
         </span>
       </span>
     </>

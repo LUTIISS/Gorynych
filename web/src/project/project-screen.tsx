@@ -1,7 +1,8 @@
-import { FolderSearch, FolderX, MessageSquarePlus, NotebookText, Pin, PinOff, SquareTerminal } from "lucide-react";
+import { Fence, FolderSearch, FolderX, MessageSquarePlus, NotebookText, Pin, PinOff, SquareTerminal } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import type { Project } from "@/api/types";
+import { chainOfProject, subjectOf } from "@/bounds/bounds";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton } from "@/components/ui/menu";
@@ -124,6 +125,7 @@ function ProjectMenu({ project }: { project: Project }) {
     [
       { label: text.sessions.title, icon: SquareTerminal, run: () => navigate(sessionsAddress({ projectId: project.id })) },
       { label: text.context.connectLong, icon: NotebookText, run: () => overlay.open("folders", project.id) },
+      { label: text.bounds.title, icon: Fence, run: () => overlay.open("bounds", subjectOf(chainOfProject(project.id))) },
       isPinned
         ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
         : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },

@@ -36,6 +36,7 @@ import { Above } from "./above.ts";
 import { Unsent } from "./begun.ts";
 import { Briefs } from "./briefs.ts";
 import { Books } from "./books.ts";
+import { Fences } from "./bounds.ts";
 import { CopyShelf } from "./copies.ts";
 import { Edited } from "./edited.ts";
 import { Shelf } from "./files.ts";
@@ -173,6 +174,7 @@ export class MockCore {
   /** What is said while somebody is at work. */
   readonly line = new Line(this);
   readonly unsent = new Unsent(this);
+  readonly fences = new Fences(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -195,6 +197,7 @@ export class MockCore {
       accounts: world.accounts ?? [],
       projects: world.projects ?? [],
       sources: [],
+      bounds: { everywhere: {}, projects: {}, chats: {} },
       chats: world.chats ?? [],
       roles: firstRoles(),
       repeats: [],
@@ -749,7 +752,10 @@ export class MockCore {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }
-    const beside = this.replies.answer(`${method} ${place}`, body) ?? this.line.answer(`${method} ${place}`, id, body);
+    const beside =
+      this.replies.answer(`${method} ${place}`, body) ??
+      this.line.answer(`${method} ${place}`, id, body) ??
+      this.fences.answer(`${method} ${place}`, id, body);
     if (beside !== undefined) return beside;
     const unsent = this.unsent.answer(`${method} ${place}`, id, body, device);
     if (unsent !== undefined) return unsent;
@@ -766,8 +772,9 @@ export class MockCore {
         return this.once(body.key, () => {
           this.shelf.look(body.files);
           const now = new Date().toISOString();
-          const { projectId, members, folder } = body;
+          const { projectId, members, folder, bounds } = body;
           const chat = this.addChat({ projectId, members, folder, title: newChat(), createdAt: now, updatedAt: now });
+          if (bounds) this.fences.keep("chats", chat.id, bounds);
           this.pushChat(chat.id);
           if (body.text || body.files?.length) {
             const everyone = chat.members.map((member) => member.id);

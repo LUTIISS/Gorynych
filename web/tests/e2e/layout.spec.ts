@@ -4,6 +4,7 @@ import { fromLibrary } from "../mock/from-library.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
+import { boundsPlaces } from "./bounds-places.ts";
 import { contextPlaces } from "./context-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
 import { draftPlaces } from "./draft-places.ts";
@@ -109,6 +110,7 @@ const places = (): Place[] => [
   ...waitingPlaces(),
   ...abovePlaces(),
   ...contextPlaces(),
+  ...boundsPlaces(),
   ...messagePlaces(),
   ...filePlaces(),
   ...sessionPlaces(),

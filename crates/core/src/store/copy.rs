@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::{INDEX, Store, fold, words_of};
+use crate::bounds::{self, Place};
 use crate::brief::Brief;
 use crate::digest::Lists as _;
 use crate::model::{Begun, Body, Repeat};
@@ -40,8 +41,8 @@ const PATHS: [(&str, &str); 5] = [
     ("unwanted_source", "path"),
 ];
 /// What the core notes for itself, by the beginning of the name: only where conversations of the terminal go on, which quick
-/// replies nobody wants to see again, and what was begun and not sent.
-const NOTED: [&str; 4] = ["session ", "terminal ", REPLIES, begun::KEPT];
+/// replies nobody wants to see again, what was begun and not sent, and how far agents go.
+const NOTED: [&str; 5] = ["session ", "terminal ", REPLIES, begun::KEPT, bounds::KEPT];
 const REPLIES: &str = "replies";
 
 /// Writes a store of its own with everything that belongs into a copy, and says how many chats that are. `live` may be in use.
@@ -111,10 +112,12 @@ impl Store {
                 }
             }
         }
-        // Half an hour of writing that was not sent is worth a copy.
-        for (_, begun) in self.owns(begun::KEPT)? {
-            sum.update((begun.len() as u64).to_le_bytes());
-            sum.update(&begun);
+        // Half an hour of writing that was not sent is worth a copy, and so is a boundary.
+        for (name, kept) in self.owns(begun::KEPT)?.into_iter().chain(self.owns(bounds::KEPT)?) {
+            for bytes in [name.as_bytes(), kept.as_slice()] {
+                sum.update((bytes.len() as u64).to_le_bytes());
+                sum.update(bytes);
+            }
         }
         let sql = "SELECT coalesce(max(seq), 0), count(*) FROM event";
         let (last, many): (i64, i64) = self.db.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -184,6 +187,14 @@ impl Store {
                         WHERE NOT EXISTS (SELECT 1 FROM main.spent);",
                 )?;
             }
+            // Whoever has none gets back those that were there, or an agent would go further than it was let.
+            let sql = "INSERT OR IGNORE INTO main.own(name, value) SELECT ?1 || m.id, o.value FROM copy.own o
+                JOIN copy.project p ON o.name = ?1 || p.id JOIN main.project m ON m.path = p.path
+                WHERE ?2 OR p.id IN (SELECT id FROM comes)";
+            self.db.execute(sql, params![Place::Project("").name(), is_empty])?;
+            if is_empty {
+                self.take_own(&Place::Everywhere.name())?;
+            }
             self.db.execute_batch("DROP TABLE comes")?;
             if is_empty && let Some(kept) = self.noted_in_copy(REPLIES)? {
                 // The rest is counted anew: it speaks of messages by numbers that they do not have here.
@@ -233,6 +244,12 @@ impl Store {
             self.db.execute(sql, params![overview.to_string(), project, body])?;
         }
         self.db.execute_batch("DROP TABLE temp.overview")?;
+        Ok(())
+    }
+
+    fn take_own(&self, name: &str) -> Result<()> {
+        let sql = "INSERT OR REPLACE INTO main.own(name, value) SELECT name, value FROM copy.own WHERE name = ?";
+        self.db.execute(sql, [name])?;
         Ok(())
     }
 
@@ -311,6 +328,7 @@ impl Store {
                 [id],
             )?;
             self.take_begun(Some(id))?;
+            self.take_own(&Place::Chat(id).name())?;
             // What the person has written in its overview is as much theirs as the chat, and every line of it leads to a message.
             let sql = "SELECT body FROM copy.digest WHERE project = ?";
             let brief: Option<String> = db.query_row(sql, [id], |row| row.get(0)).optional()?;

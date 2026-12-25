@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useRoute } from "wouter";
+import { BoundsDialog } from "@/bounds/bounds-dialog";
 import { RepeatDialog } from "@/clock/repeat-dialog";
 import { ReturnDialog } from "@/copies/return-dialog";
 import { AddAccountDialog } from "@/dialogs/add-account";
@@ -45,6 +46,7 @@ export function Overlays() {
   const contextOf = useSubject(name === "folders", overlay.subject);
   const picture = useSubject(name === "picture", overlay.subject);
   const session = useSubject(name === "session", overlay.subject);
+  const boundsOf = useSubject(name === "bounds", overlay.subject);
   const is = (wanted: OverlayName) => name === wanted;
   return (
     <>
@@ -58,6 +60,7 @@ export function Overlays() {
       <FoldersDialog open={is("folders")} contextOf={contextOf ?? undefined} onClose={close} />
       <DeviceLinkDialog open={is("device-link")} onClose={close} />
       <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
+      <BoundsDialog open={is("bounds")} subject={boundsOf} onClose={close} />
       <PictureViewer
         open={is("picture")}
         id={picture}

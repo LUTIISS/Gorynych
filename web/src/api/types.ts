@@ -69,6 +69,26 @@ export interface ContextFolder {
 /** What a member may do without asking, see docs/api.md. "program" leaves it to the settings of the program itself. */
 export type Mode = "program" | "ask" | "edits" | "auto" | "full" | "plan";
 
+/**
+ * Where the work of an agent ends, each a step further than the one before it. "task": there is no line, and the task says it.
+ * Merging and publishing are beyond all of them.
+ */
+export type Finish = "task" | "files" | "commit" | "branch" | "draft" | "ready";
+
+/** How far agents go by themselves in one place. What is missing comes from the place above. */
+export interface Bounds {
+  finish?: Finish;
+  /** What is fine and what is not, as the person has written it. */
+  words?: string;
+}
+
+/** Wherever they are set, by id. */
+export interface BoundsOfAll {
+  everywhere: Bounds;
+  projects: Record<string, Bounds>;
+  chats: Record<string, Bounds>;
+}
+
 export type MemberState = "idle" | "starting" | "working" | "waiting";
 
 export interface Member {
@@ -162,6 +182,7 @@ export type Choice =
       folder?: string;
       members?: Record<string, { model?: string; mode: Mode; role?: string; before?: Mode; byHand?: boolean }>;
       check?: Check | null;
+      bounds?: Bounds;
     }
   /** It was sent and has not reached the Mac. `missing`: the names of files that were still on their way with it. */
   | { kind: "unsent"; to: string[]; now?: boolean; missing?: string[] };
@@ -615,6 +636,7 @@ export interface State {
   projects: Project[];
   /** Folders with context that all projects know. */
   sources: string[];
+  bounds: BoundsOfAll;
   chats: Chat[];
   roles: Role[];
   repeats: Repeat[];
@@ -650,6 +672,8 @@ export type Push =
   | { type: "account_gone"; id: string }
   | { type: "projects"; projects: Project[] }
   | { type: "sources"; sources: string[] }
+  /** All of them, after a change. */
+  | { type: "bounds"; bounds: BoundsOfAll }
   | { type: "login"; login: Login }
   /** Called off by the person, maybe on another device. */
   | { type: "login_gone"; id: string }

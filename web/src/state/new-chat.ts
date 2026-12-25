@@ -1,4 +1,4 @@
-import type { Check } from "@/api/types";
+import type { Bounds, Check } from "@/api/types";
 import type { Settings } from "@/lib/chats";
 import { allModes, USUAL_MODE } from "@/lib/modes";
 import { keeper, NEW } from "./drafts";
@@ -20,6 +20,8 @@ export interface NewChatDraft {
   members?: Record<string, Settings>;
   /** `by` is an account here: there are no members yet. `null` is the person's own "nobody". */
   check?: Check | null;
+  /** How far those in it go by themselves, where that differs from the project. */
+  bounds?: Bounds;
   words: string;
 }
 

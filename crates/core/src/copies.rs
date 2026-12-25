@@ -680,6 +680,7 @@ impl Core {
         self.send(Push::Projects { projects: inner.store.projects()? });
         self.send(Push::Chat { chat });
         self.send(Push::Repeats { repeats: inner.store.repeats()? });
+        inner.tell_bounds(self)?;
         inner.tell_begun(self, Some(id))
     }
 }

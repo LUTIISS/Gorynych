@@ -576,6 +576,42 @@ async fn parts_checks_skills_and_repeats_go_through() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn how_far_agents_go_is_set_everywhere_in_a_project_and_with_a_new_chat() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let put = async |path: &str, bounds: Value| {
+        let request = Request::put(path).header("host", HOST).header("cookie", &mac).header("x-gorynych", "1");
+        desk.send(request.header("content-type", "application/json").body(Body::from(bounds.to_string())).unwrap())
+            .await
+    };
+    let project = desk.project.clone();
+    assert_eq!(put("/api/bounds", json!({ "finish": "commit" })).await.status, StatusCode::OK);
+    let words = json!({ "words": "Миграции не трогай" });
+    assert_eq!(put(&format!("/api/projects/{project}/bounds"), words.clone()).await.status, StatusCode::OK);
+    let new = json!({ "key": "k", "projectId": project, "members": [{ "accountId": "claude/own" }], "bounds": { "finish": "draft" } });
+    let chat = desk.post(&mac, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
+    let bounds = async || desk.get(&mac, "/api/state").await.body["bounds"].clone();
+    let all = json!({ "everywhere": { "finish": "commit" }, "projects": { &project: words }, "chats": { &chat: { "finish": "draft" } } });
+    assert_eq!(bounds().await, all);
+
+    assert_eq!(put(&format!("/api/chats/{chat}/bounds"), json!({})).await.status, StatusCode::OK);
+    assert_eq!(bounds().await["chats"], json!({}), "what is empty is not set any more");
+    for (path, wrong) in
+        [("/api/chats/nowhere/bounds", json!({})), ("/api/bounds", json!({ "words": "я".repeat(4001) }))]
+    {
+        let refused = put(path, wrong).await;
+        assert_eq!(
+            (refused.status, &refused.body["code"]),
+            (StatusCode::UNPROCESSABLE_ENTITY, &json!("refused")),
+            "{path}"
+        );
+    }
+    // A line that nobody knows is not taken for none.
+    assert!(put("/api/bounds", json!({ "finish": "merge" })).await.status.is_client_error());
+    assert_eq!(bounds().await["everywhere"], json!({ "finish": "commit" }));
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_message_waits_is_changed_and_goes_before_the_others() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;

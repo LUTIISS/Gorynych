@@ -4,6 +4,7 @@ import { useLocation, useSearchParams } from "wouter";
 /** Dialogs live in the address, so a reload in the middle of a sign-in comes back to the same place. */
 export type OverlayName =
   | "settings"
+  | "bounds"
   | "sign-in"
   | "add-account"
   | "folders"

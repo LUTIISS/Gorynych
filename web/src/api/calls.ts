@@ -6,6 +6,7 @@ import type {
   Attachment,
   Away,
   Begun,
+  Bounds,
   Brief,
   Bringing,
   BringWish,
@@ -113,6 +114,8 @@ export interface NewChat {
   files?: string[];
   /** A working copy, instead of the folder of the project. */
   folder?: string;
+  /** How far those in it go by themselves, from the first message on. */
+  bounds?: Bounds;
   /** What it was in the form until now. */
   begun?: string;
 }
@@ -322,6 +325,10 @@ export const setUnwanted = (projectId: string, unwanted: string[]) =>
 
 /** The folders that all projects know. */
 export const setSharedSources = (paths: string[]) => request("PUT", "/api/sources", { body: { paths } });
+
+/** `of`: the project or the chat they are set for, "projects/ID" or "chats/ID". Without it they hold everywhere. */
+export const saveBounds = (bounds: Bounds, of?: string) =>
+  request("PUT", of === undefined ? "/api/bounds" : `/api/${of.split("/").map(id).join("/")}/bounds`, { body: bounds });
 
 /** How the folders of a project are, or all there are. A drive that sleeps takes its time. */
 export const readContext = (projectId?: string) =>

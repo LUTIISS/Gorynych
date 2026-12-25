@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { busy, world } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
+import { boundsPlaces } from "./bounds-places.ts";
 import { contextPlaces } from "./context-places.ts";
 import { hindrances, inRussian } from "./checks.ts";
 import { draftPlaces } from "./draft-places.ts";
@@ -263,6 +264,7 @@ const places = (): Place[] => [
   { name: "the first page, with everything as it was", path: "/", before: (core) => void begin(core) },
   ...abovePlaces(),
   ...contextPlaces(),
+  ...boundsPlaces(),
   ...messagePlaces(),
   ...["plum", "sand", "night"].flatMap((palette): Place[] => [
     { name: `a chat, ${palette}`, path: "/chat/order", before: (core) => (core.state.settings = { palette }) },

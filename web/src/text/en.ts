@@ -45,7 +45,7 @@ export const en: Words = {
     ask: "Shows you every edit and every command first.",
     edits: "Changes files without asking, shows you commands first.",
     auto: "Edits and runs commands on its own. Asks before anything that cannot be undone: deleting what is not its own, git push, publishing, touching keys.",
-    full: "Does everything on its own, even what cannot be undone. Asks only when the choice is yours.",
+    full: "Does whatever the task says, even what cannot be undone: pushing and merging too. Asks only when the choice is yours.",
     plan: "Changes nothing, only sends you a plan.",
   },
 
@@ -205,6 +205,93 @@ export const en: Words = {
       laterOne: "This applies from the next answer on.",
       failed: (name, problem) => `The mode did not change: ${name}. ${problem}`,
       heldBack: "The mode did not change.",
+    },
+
+    bounds: {
+      title: "Boundaries",
+      lead: "Where an agent stops when it works on its own, and what is fine with you. A project and a single chat can differ.",
+      none: "not set",
+      onlyWords: "in your words",
+
+      where: "Who they are for",
+      places: { chat: "This chat", project: "Project", everywhere: "Everywhere" },
+      whom: {
+        chat: "Only for this chat.",
+        project: (name) => `For the chats of ${name} that have nothing else set.`,
+        everywhere: "For all projects that have nothing else set.",
+      },
+      asIn: { project: "as in the project", everywhere: "as everywhere" },
+      backTo: { project: "Back to the project", everywhere: "Back to everywhere" },
+
+      will: "Will",
+      willNot: "Will not",
+      asks: "Asks",
+      does: {
+        task: "do all that the task says, up to pushing and merging",
+        files: "change files",
+        commit: "change files, commit on its own branch",
+        branch: "change files, commit on its own branch, push it to GitHub",
+        draft: "change files, commit on its own branch, push, open a draft pull request",
+        ready: "change files, commit on its own branch, push, open a pull request for review",
+      },
+      leaves: {
+        task: "nothing is ruled out",
+        files: "commit, push, open a pull request",
+        commit: "push, open a pull request, merge",
+        branch: "open a pull request, push to main, merge, publish",
+        draft: "push to main, merge, publish",
+        ready: "push to main, merge, publish",
+      },
+      asksIn: {
+        full: "only what is yours to decide",
+        auto: "before a push, publishing, deleting what is not its own, and keys",
+        edits: "before every command",
+        ask: "before every edit and every command",
+        plan: "whether to go ahead with the plan",
+        program: "as the program itself is set up",
+      },
+      asksByMode: "depends on the mode of the chat",
+      asksEach: "each has a mode of its own",
+
+      line: "Where it stops",
+      lines: {
+        task: ["As the task says", "No line: if the task says so, it pushes and merges."],
+        files: ["Changes in the folder", "You look at them and commit."],
+        commit: ["A commit on its own branch", "Nothing leaves this Mac."],
+        branch: ["The branch on GitHub", "You open the pull request."],
+        draft: ["A draft pull request", "The team can see it, nobody is asked to review it yet."],
+        ready: ["A pull request for review", "The review can begin right away."],
+      },
+      beyond: ["Merging and publishing", "Always stay with you."],
+      upTo: {
+        files: "up to changes",
+        commit: "up to a commit",
+        branch: "up to a branch on GitHub",
+        draft: "up to a draft PR",
+        ready: "up to a PR",
+      },
+      full: {
+        files: "Changes the files on its own and stops, you commit. Asks only when the choice is yours.",
+        commit: "Goes as far as a commit on its own branch and stops. Asks only when the choice is yours.",
+        branch: "Goes as far as a branch on GitHub and stops. Asks only when the choice is yours.",
+        draft: "Goes as far as a draft pull request and stops. Asks only when the choice is yours.",
+        ready: "Goes as far as a pull request for review and stops. Asks only when the choice is yours.",
+      },
+
+      own: "In your own words",
+      ownExample: "For example: leave the migrations alone, only suggest changes to the texts on the site",
+      alsoReads: "It also reads",
+      changeThere: { project: "Project: change", everywhere: "Everywhere: change" },
+      promise: "The agent reads this with your next message. It is an agreement and not a lock: nothing here holds it back by force.",
+
+      raise: { project: "Use for the whole project", everywhere: "Use everywhere" },
+      raised: { project: "Now used in the whole project", everywhere: "Now used everywhere" },
+
+      projects: "Projects that differ",
+      ofProject: (name) => `Boundaries of ${name}`,
+      change: "Change",
+      failed: (problem) => `The boundaries were not saved. ${problem}`,
+      heldBack: "The boundaries were not saved.",
     },
 
     roles: {

@@ -6,6 +6,7 @@ const state: State = {
   accounts: [],
   projects: [],
   sources: [],
+  bounds: { everywhere: {}, projects: {}, chats: {} },
   chats: [],
   roles: [],
   repeats: [],
@@ -283,6 +284,14 @@ describe("everything else", () => {
   it("replaces a chat in place and adds an unknown one", () => {
     const data = run(emptyData, snapshot(0), { type: "chat", chat }, { type: "chat", chat: { ...chat, rev: 2, title: "Новое" } });
     expect(data.chats.map(({ title }) => title)).toEqual(["Новое"]);
+  });
+
+  it("takes the boundaries as a whole, so that what is not set any more is gone", () => {
+    const known = { everywhere: { finish: "commit" as const }, projects: {}, chats: { menu: { words: "Коротко" } } };
+    const first = run(emptyData, { type: "bounds", bounds: known });
+    expect(first.bounds).toEqual(known);
+    expect(run(first, { type: "bounds", bounds: { ...known, chats: {} } }).bounds.chats).toEqual({});
+    expect(run(first, snapshot(1)).bounds, "after a break they come with everything else").toEqual(state.bounds);
   });
 
   it("forgets an erased chat with everything it held of it", () => {

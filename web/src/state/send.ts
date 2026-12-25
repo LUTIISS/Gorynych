@@ -6,6 +6,7 @@ import { NOTHING } from "@/files/way";
 import { newKey } from "@/lib/key";
 import { text as words } from "@/text";
 import { onTheWayToLine } from "@/waiting/waiting";
+import { boundsSettled } from "./bounds";
 import { change, data, putChat } from "./data";
 import { keeper } from "./drafts";
 import { beforeLeaving, holdsBack, takesAlong } from "./luggage";
@@ -129,6 +130,7 @@ async function deliver(message: Outgoing, before: (Promise<void> | undefined)[])
   for (;;) {
     // A mode chosen a moment ago has to be there before the message is.
     if (!(await modesSettled(to))) return fail(key, words.mode.heldBack);
+    if (!(await boundsSettled())) return fail(key, words.bounds.heldBack);
     try {
       return await tell(message, there);
     } catch (error) {

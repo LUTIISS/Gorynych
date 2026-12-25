@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use common::{Desk, member};
 use gorynych_core::begun::NewBegun;
+use gorynych_core::bounds::{Bounds, Finish, Place};
 use gorynych_core::copies::Copies;
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
@@ -438,6 +439,41 @@ async fn with_a_chat_comes_what_it_needs_and_no_old_setting() {
     assert_eq!(state.settings.get("mode"), None, "no agent has more rights than before");
     let sources: Vec<_> = state.projects.iter().map(|project| (project.id == desk.project, &project.sources)).collect();
     assert!(sources.contains(&(true, &vec![])) && state.sources.is_empty(), "{sources:?} {:?}", state.sources);
+}
+
+/// Otherwise an agent would go further on the new Mac than it was let on the old one.
+#[test(flavor = "multi_thread")]
+async fn how_far_agents_go_comes_back_with_everything_else() {
+    let mut desk = Desk::new().await;
+    let line = |finish| Bounds { finish: Some(finish), ..Bounds::default() };
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "Раз");
+    desk.turns(&[&chat.members[0].id]).await;
+    let due = async |days: i64| desk.core.copy_if_due(&in_days(days)).await.unwrap();
+    assert!(due(0).await && !due(1).await);
+    desk.core.set_bounds(Place::Everywhere, &line(Finish::Commit)).unwrap();
+    desk.core.set_bounds(Place::Project(&desk.project), &line(Finish::Draft)).unwrap();
+    desk.core.set_bounds(Place::Chat(&chat.id), &line(Finish::Files)).unwrap();
+    assert!(due(1).await, "it is worth a copy");
+    let copy = desk.copy().await.list.remove(0);
+
+    let mac = NewMac::new(desk.folder_of_copies());
+    mac.takes_back(&copy.name).await;
+    let state = mac.core.state().unwrap();
+    let of_project = &state.bounds.projects[&state.projects[0].id];
+    let found = (&state.bounds.everywhere, of_project, &state.bounds.chats[&chat.id]);
+    assert_eq!(found, (&line(Finish::Commit), &line(Finish::Draft), &line(Finish::Files)));
+
+    // Where somebody is at work already only the chat has what it had.
+    desk.chat(&["claude/own"]);
+    desk.core.set_bounds(Place::Everywhere, &Bounds::default()).unwrap();
+    desk.core.set_bounds(Place::Project(&desk.project), &line(Finish::Ready)).unwrap();
+    desk.core.change_chat(&chat.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
+    desk.core.erase_chat(&chat.id).unwrap();
+    ended(&desk.core, || desk.core.return_from_copy(&copy.name).unwrap()).await;
+    let bounds = desk.core.state().unwrap().bounds;
+    let found = (&bounds.everywhere, &bounds.projects[&desk.project], &bounds.chats[&chat.id]);
+    assert_eq!(found, (&Bounds::default(), &line(Finish::Ready), &line(Finish::Files)));
 }
 
 #[test(flavor = "multi_thread")]

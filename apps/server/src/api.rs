@@ -12,11 +12,12 @@ use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use gorynych_core::begun::{Late, NewBegun};
 use gorynych_core::boards::TeamBoard;
+use gorynych_core::bounds::{Bounds, Place};
 use gorynych_core::brief::Brief;
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::changes::Outdated;
 use gorynych_core::context::ContextFolder;
-use gorynych_core::core::Said;
+use gorynych_core::core::{Beginning, Said};
 use gorynych_core::digest::{Change, Digest};
 use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
@@ -121,6 +122,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/skills", get(skills))
         .route("/projects/{id}/sources", put(set_sources))
         .route("/sources", put(set_shared_sources))
+        .route("/bounds", put(set_bounds))
+        .route("/projects/{id}/bounds", put(set_bounds_of_project))
+        .route("/chats/{id}/bounds", put(set_bounds_of_chat))
         .route("/context", get(context))
         .route("/projects/{id}/notes", get(notes))
         .route("/projects/{id}/notes/open", post(open_note))
@@ -235,6 +239,8 @@ struct CreateChat {
     folder: Option<String>,
     /// What it was until now, and is over with it.
     begun: Option<String>,
+    #[serde(default)]
+    bounds: Bounds,
 }
 
 async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Result<Response, Refused> {
@@ -243,10 +249,11 @@ async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Resu
         Some(folder) => core.is_tree(&new.project_id, folder).await?,
         None => None,
     };
-    let CreateChat { project_id, members, text, files, .. } = &new;
-    let make = || core.create_chat_in(project_id, folder.as_deref(), members, text.as_deref(), files);
-    let made = core.once(&new.key, make)?;
-    core.has_come_of_begun(new.begun.as_deref(), &new.key);
+    let CreateChat { key, project_id, members, text, files, bounds, begun, .. } = new;
+    let with = Beginning { folder: folder.as_deref(), text: text.as_deref(), files: &files, bounds };
+    let make = || core.begin_chat(&project_id, &members, &with);
+    let made = core.once(&key, make)?;
+    core.has_come_of_begun(begun.as_deref(), &key);
     Ok(stored(made))
 }
 
@@ -492,6 +499,25 @@ struct SharedSources {
 
 async fn set_shared_sources(State(server): Shared, Json(new): Json<SharedSources>) -> Answer<Value> {
     server.core.set_shared_sources(&new.paths)?;
+    Ok(done())
+}
+
+async fn set_bounds(State(server): Shared, Json(new): Json<Bounds>) -> Answer<Value> {
+    server.core.set_bounds(Place::Everywhere, &new)?;
+    Ok(done())
+}
+
+async fn set_bounds_of_project(
+    State(server): Shared,
+    Path(id): Path<String>,
+    Json(new): Json<Bounds>,
+) -> Answer<Value> {
+    server.core.set_bounds(Place::Project(&id), &new)?;
+    Ok(done())
+}
+
+async fn set_bounds_of_chat(State(server): Shared, Path(id): Path<String>, Json(new): Json<Bounds>) -> Answer<Value> {
+    server.core.set_bounds(Place::Chat(&id), &new)?;
     Ok(done())
 }
 

@@ -2,6 +2,7 @@ import { BookOpen, ChevronRight, Folder, Gauge, type LucideIcon, MonitorSmartpho
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Mode } from "@/api/types";
+import { BoundsSettings } from "@/bounds/bounds-settings";
 import { BubblesSettings } from "@/bubbles/bubbles-settings";
 import { RepeatsSettings } from "@/clock/repeats-settings";
 import { ModeWords } from "@/components/mode-button";
@@ -30,6 +31,7 @@ import { VoiceSettings } from "@/voice/voice-settings";
 const sections = [
   { id: "look", title: text.setup.look },
   { id: "chats", title: text.setup.newChats },
+  { id: "bounds", title: text.bounds.title },
   { id: "context", title: text.context.title },
   { id: "terminal", title: text.sessions.title },
   { id: "roles", title: text.roles.title },
@@ -98,6 +100,9 @@ export function SettingsScreen() {
           <Section id="chats" title={title("chats")}>
             <NewChats />
             <AllowedSettings />
+          </Section>
+          <Section id="bounds" title={title("bounds")}>
+            <BoundsSettings />
           </Section>
           <Section id="context" title={title("context")}>
             <ContextSettings />

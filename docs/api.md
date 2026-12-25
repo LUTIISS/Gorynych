@@ -45,6 +45,24 @@ What the core answers at once is not told, only the action itself is. An `ask` t
 changed ends with an `ask_done` with `auto: true`. A
 change to a wider mode also answers what has been asked before.
 
+### How far an agent goes
+
+The mode says whether an agent asks. `Bounds` say where its work ends (`crates/core/src/bounds.rs`): `{ finish?, words? }`.
+
+- `finish` is the line: `files` (changed files, nothing is committed), `commit` (on a branch of its own), `branch` (that branch on
+  GitHub), `draft` (a draft pull request) or `ready` (one that is ready for review). `task` means that there is none and the task
+  says it, as without anything. Merging and publishing are beyond every line.
+- `words` is what is fine and what is not, as the person has written it, up to 4000 characters.
+
+They are set for everything, for a project and for one chat: `State.bounds` is `{ everywhere, projects, chats }`, the last two by
+id, with only those in it that have any. The `finish` of a chat goes before the one of its project, and that before the one of
+everything. The `words` of all three are told, the nearest last. Every change comes as `{ type: "bounds", bounds }`, all of them.
+
+A member is told with its next message, once in its conversation and again when something has changed. It hears that this is the
+go-ahead of the person for these steps, because many people have a rule for their agents that nothing is committed without one, and
+that the last line of an answer says where the work stands. Whoever checks the others (`Chat.check`) has nothing to finish. All of
+this is said in words, and no program is held back by it.
+
 ### What the person has not seen
 
 `Chat.unread` is true when an answer has ended or something was asked after the last event the person has looked at.
@@ -112,7 +130,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, files?, folder?, begun? }` | `Chat`; `text` and `files` go to all members |
+| `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, files?, folder?, bounds?, begun? }` | `Chat`; `text` and `files` go to all members |
 | `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
@@ -140,6 +158,9 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `POST /api/here` | `{}` | `{ since?, until? }`; the person is here, see "A project from above, and a chat" |
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
+| `PUT /api/bounds` | `Bounds` | `{}`; how far agents go in every project, see "How far an agent goes". What is left out is not set any more |
+| `PUT /api/projects/:id/bounds` | `Bounds` | `{}`; the same for one project |
+| `PUT /api/chats/:id/bounds` | `Bounds` | `{}`; the same for one chat |
 | `POST /api/projects/:id/notes/open` | `{ path }` | `{}`; opens a note in its program. Only for a window of the app |
 | `POST /api/projects/:id/trees` | `{ branch }` | `Tree`; an old branch is taken as it is |
 | `DELETE /api/projects/:id/trees?path=PATH` | | `{}` |
@@ -404,7 +425,8 @@ has come back since the app was started, from when that copy was, and when that 
 What comes back joins what is here, and nothing that is here changes: chats that are missing, with all their events and files, and with the
 projects and parts that they need. Before that, what is here is copied as well. Where there is no chat yet, as on a new Mac, everything
 comes: the settings, all parts and folders with context, what is not to be offered again, and what was begun for a chat that is not there
-yet. Paths into the home folder follow it when it has another name here. A repeat comes back switched off, and a subscription that is not on
+yet. How far agents go comes along with the chat or the project it is set for, or an agent would go further here than it was let there.
+Paths into the home folder follow it when it has another name here. A repeat comes back switched off, and a subscription that is not on
 this Mac appears signed out. The conversations of the programs are not in a copy: an agent whose program has lost its own is told in words
 what was said.
 

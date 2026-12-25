@@ -1,6 +1,7 @@
 import type {
   Account,
   Begun,
+  BoundsOfAll,
   Brief,
   Bringing,
   Chat,
@@ -38,6 +39,8 @@ export interface Data {
   projects: Project[];
   /** Folders with context that all projects know. */
   sources: string[];
+  /** How far agents go by themselves, as the Mac has it: state/bounds.ts knows what is on its way there. */
+  bounds: BoundsOfAll;
   chats: Chat[];
   roles: Role[];
   repeats: Repeat[];
@@ -86,6 +89,7 @@ export const emptyData: Data = {
   accounts: [],
   projects: [],
   sources: [],
+  bounds: { everywhere: {}, projects: {}, chats: {} },
   chats: [],
   roles: [],
   repeats: [],
@@ -146,6 +150,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, projects: push.projects });
     case "sources":
       return whole({ ...data, sources: push.sources });
+    case "bounds":
+      return whole({ ...data, bounds: push.bounds });
     case "login":
       return whole({ ...data, logins: withLogin(data.logins, push.login) });
     case "login_gone":

@@ -5,6 +5,8 @@ import { changeChat, createChat, type NewChat } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Chat, Check, Mode, Project, Skill, Tree } from "@/api/types";
 import { OtherDraft } from "@/begun/other-draft";
+import { chainOfNewChat, isSet } from "@/bounds/bounds";
+import { useBoundsHere } from "@/bounds/use-bounds-here";
 import { useFirstWords } from "@/bubbles/use-next-words";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProjectPicker } from "@/components/project-picker";
@@ -151,6 +153,7 @@ function Form() {
   };
 
   const mode = commonMode(members.map(({ id }) => chosen[id]!.mode));
+  const bounds = useBoundsHere(chainOfNewChat(project?.id));
   // Whoever joins does as the others do: the button below the message speaks for all of them.
   const joining: Settings = { mode: mode ?? usual };
   const setMode = (next: Mode) =>
@@ -226,6 +229,7 @@ function Form() {
       // A task for some of them only is said when the chat is there, because until then nobody in it has a name.
       text: isForAll ? words || undefined : undefined,
       files: isForAll && filesThere.length > 0 ? filesThere.map(({ id }) => id) : undefined,
+      bounds: draft.bounds && isSet(draft.bounds) ? draft.bounds : undefined,
     };
     // The same request again keeps its key, so a chat that was created without an answer is not created twice.
     const content = JSON.stringify(chat);
@@ -324,7 +328,7 @@ function Form() {
           </span>
           <VoiceBar voice={voice} className="flex items-center gap-2 p-2 pt-0">
             <ClipButton onFiles={files.take} />
-            {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded={lacking !== undefined} /> : null}
+            {members.length > 0 ? <ModeButton mode={mode} onChoose={setMode} crowded={lacking !== undefined} bounds={bounds} /> : null}
             <ModeAnnouncer mode={members.length > 0 ? mode : undefined} />
             <p className="min-w-0 flex-1 text-small text-muted-foreground not-first:ps-1 first:ps-1.5 md:first:ps-2">{lacking}</p>
             <VoiceButton voice={voice} />
