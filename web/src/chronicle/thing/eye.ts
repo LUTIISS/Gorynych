@@ -108,7 +108,8 @@ export function standOf({ out, yaw, pitch }: Pick<Pose, "out" | "yaw" | "pitch">
   return {
     at: from(EYE, away, (x * away) / focal, (y * away) / focal),
     // A little from the side, so that the light finds what stands out of it.
-    turn: matrixOf(after(FACING, after(about(0, pitch - 0.05 * out), about(1, yaw + 0.2 * out)))),
+    // Its front looks a little past the window, so that the icing throws shadows. Its back is read, so it looks towards it.
+    turn: matrixOf(after(FACING, after(about(0, pitch - 0.05 * out), about(1, yaw + 0.2 * out * Math.cos(yaw))))),
   };
 }
 

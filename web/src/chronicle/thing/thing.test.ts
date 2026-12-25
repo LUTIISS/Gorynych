@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type Home, meets, type Panel, seenAt, sightOf, standOf } from "./eye";
 import { coloring, STEPS } from "./icing";
 import { beginning, bite, goHome, isMoving, type Pose, release, sideOf, sizeOf, speedOf, step, turnOver } from "./pose";
+import { SUN } from "./room";
 
 /** Runs until it lies still, and says how long that took. */
 function settle(pose: Pose, isStill = false): number {
@@ -102,6 +103,16 @@ describe("the way from the shelf into the hand and back", () => {
     expect(Math.abs(y - panel.y) + size).toBeLessThan(panel.high / 2);
     expect(size * 2).toBeGreaterThan(Math.min(panel.wide, panel.high) * 0.55);
     expect(size * 2).toBeLessThan(panel.wide);
+  });
+
+  it("its back is read, so it looks more towards the window than its front", () => {
+    const panel = panels["a wide window"]!;
+    const light = (yaw: number) => {
+      const [, , , , , , x = 0, y = 0, z = 0] = standOf({ out: 1, yaw, pitch: 0 }, home, panel, sightOf(panel)).turn;
+      return (yaw === 0 ? 1 : -1) * (x * SUN[0] + y * SUN[1] + z * SUN[2]);
+    };
+    expect(light(0)).toBeGreaterThan(0.3);
+    expect(light(Math.PI)).toBeGreaterThan(light(0) + 0.2);
   });
 
   it("a finger finds it where it is seen, on both of its sides", () => {
