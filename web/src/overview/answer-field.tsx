@@ -88,7 +88,7 @@ export function AnswerField({ answer, autoFocus, onWords, onCollect, onSend, onC
           })}
           <span className="sr-only">{said.whom(to.map(name))}</span>
         </span>
-        <span className="ms-auto flex items-center gap-1">
+        <span className="ms-auto flex flex-wrap items-center justify-end gap-1">
           <VoiceButton voice={voice} />
           <Button variant="ghost" size="compact" disabled={!isReady} onClick={send}>
             {said.send}
