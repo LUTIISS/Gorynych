@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"io"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,7 +23,12 @@ const (
 	timeToBegin = 75 * time.Second
 	// On a Mac that is short of memory everything stands still for a while, the service as well.
 	timeToKnock = 30 * time.Second
+	// A page that asks whether anybody is here waits for 15 seconds (web/src/state/session.ts), and the way takes its part of them.
+	timeToServe = 8 * time.Second
 	timeToLeave = 300 * time.Millisecond
+	// What it hears when the service has not said a word by then: this Mac is awake, and the way to it is good.
+	busy = "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n" +
+		"Content-Length: 15\r\n\r\n{\"code\":\"busy\"}"
 )
 
 // guests are all who are inside. Nobody is turned away at the door: when the first request of a page on the Home Screen is
@@ -32,11 +41,17 @@ type guests struct {
 	open func() (net.Conn, error)
 	// Somebody has come through: the address works.
 	reached chan struct{}
+	// Stands in every question that we ask at our own address (watch.go). Whoever brings it is no guest.
+	ours string
+	// When somebody has last come by way of the internet, counted from the start of the program.
+	came atomic.Int64
 }
 
 type guest struct {
 	from string
-	line net.Conn
+	// Has come through the network of Tailscale, and not by way of the internet.
+	isDirect bool
+	line     net.Conn
 	// When something last went through, counted from the start of the program.
 	heard atomic.Int64
 }
@@ -48,11 +63,12 @@ func (g *guest) isHeard() {
 }
 
 func newGuests(open func() (net.Conn, error)) *guests {
-	return &guests{inside: map[*guest]bool{}, open: open, reached: make(chan struct{}, 1)}
+	return &guests{inside: map[*guest]bool{}, open: open, reached: make(chan struct{}, 1), ours: rand.Text()}
 }
 
 func (g *guests) comeIn(line net.Conn) *guest {
-	one := &guest{from: addressOf(line), line: line}
+	_, isPublic := unsealed(line).(*ipn.FunnelConn)
+	one := &guest{from: addressOf(line), isDirect: !isPublic, line: line}
 	one.isHeard()
 	g.Lock()
 	defer g.Unlock()
@@ -93,6 +109,23 @@ func (g *guests) areThere() bool {
 	return len(g.inside) > 0
 }
 
+// hasDirect says whether somebody is inside who does not need the address of the internet.
+func (g *guests) hasDirect() bool {
+	g.Lock()
+	defer g.Unlock()
+	for one := range g.inside {
+		if one.isDirect {
+			return true
+		}
+	}
+	return false
+}
+
+// lastCame is when somebody has got through by way of the internet, other than ourselves.
+func (g *guests) lastCame() time.Time {
+	return born.Add(time.Duration(g.came.Load()))
+}
+
 func (g *guests) goOut(one *guest) {
 	g.Lock()
 	defer g.Unlock()
@@ -125,16 +158,35 @@ func (g *guests) handOver(line net.Conn) {
 		return
 	}
 	line.SetDeadline(time.Time{})
+	first = first[:read]
+	if bytes.Contains(first, []byte(g.ours)) {
+		g.goOut(one)
+	} else if !one.isDirect {
+		g.came.Store(int64(time.Since(born)))
+	}
 	select {
 	case g.reached <- struct{}{}:
 	default:
 	}
-	inside, err := g.knock()
+	// The question whether anybody is here is answered in any case.
+	isHello := bytes.HasPrefix(first, []byte("GET /api/hello "))
+	patience := timeToKnock
+	if isHello {
+		patience = timeToServe
+	}
+	began := time.Now()
+	inside, err := g.knock(patience)
 	if err != nil {
+		if isHello {
+			io.WriteString(line, busy)
+		}
 		return
 	}
 	defer inside.Close()
-	if _, err := inside.Write(first[:read]); err != nil {
+	if _, err := inside.Write(first); err != nil {
+		return
+	}
+	if isHello && !firstWords(line, inside, began.Add(patience)) {
 		return
 	}
 	done := make(chan struct{}, 2)
@@ -147,13 +199,30 @@ func (g *guests) handOver(line net.Conn) {
 	<-done
 }
 
-func (g *guests) knock() (net.Conn, error) {
+func (g *guests) knock(patience time.Duration) (net.Conn, error) {
 	for began := time.Now(); ; time.Sleep(200 * time.Millisecond) {
 		inside, err := g.open()
-		if err == nil || time.Since(began) > timeToKnock {
+		if err == nil || time.Since(began) > patience {
 			return inside, err
 		}
 	}
+}
+
+// firstWords hands over what the service says first. When it says nothing until then, we do it, and that is the end.
+func firstWords(line, inside net.Conn, until time.Time) bool {
+	words := make([]byte, piecesOfData)
+	inside.SetReadDeadline(until)
+	read, err := inside.Read(words)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		io.WriteString(line, busy)
+		return false
+	}
+	inside.SetReadDeadline(time.Time{})
+	if err != nil {
+		return false
+	}
+	_, err = line.Write(words[:read])
+	return err == nil
 }
 
 // noted remembers that this guest has not been silent.

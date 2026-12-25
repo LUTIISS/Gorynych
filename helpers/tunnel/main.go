@@ -73,7 +73,9 @@ func main() {
 	log.SetOutput(io.Discard)
 	// It would also go around the VPN of this Mac, straight to the network card. Follow the ways of the system.
 	netns.SetEnabled(false)
-	if _, err := openRelays(); err != nil {
+	openNoPorts()
+	relays, err := openRelays()
+	if err != nil {
 		say(said{Step: "broken", Problem: err.Error()})
 		os.Exit(1)
 	}
@@ -88,10 +90,20 @@ func main() {
 	guests := newGuests(func() (net.Conn, error) { return net.Dial("unix", os.Args[2]) })
 	entrances := readEntrances(filepath.Join(os.Args[1], "entrances.json"))
 	go listenToTheService(node, client, guests)
+	// For the entrances of Tailscale this node can be gone while everything looks well from here (tailscale/tailscale#21114), and then
+	// only joining the network anew helps. So the program ends as it does with the app, and the service starts another. The address
+	// is not closed first: the names of the world would forget it for minutes.
+	anew := func() {
+		say(said{Step: "broken", Problem: "the address was silent for too long"})
+		time.AfterFunc(10*time.Second, func() { os.Exit(1) })
+		guests.sayGoodbye()
+		node.Close()
+		os.Exit(1)
+	}
 	say(said{Step: "starting"})
 	for wait := 2 * time.Second; ; wait = min(2*wait, time.Minute) {
 		began := time.Now()
-		if err := serve(node, client, guests, entrances); err != nil {
+		if err := serve(node, client, guests, entrances, relays.cut, anew); err != nil {
 			say(said{Step: "broken", Problem: err.Error()})
 		}
 		if time.Since(began) > 10*time.Minute {
@@ -116,8 +128,9 @@ func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests
 	os.Exit(0)
 }
 
-// serve opens the public address and hands over what comes, until something breaks.
-func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *entrances) error {
+// serve opens the public address and hands over what comes, until something breaks. `cut` and `anew` are what may help when the
+// address falls silent (watch.go).
+func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *entrances, cut, anew func()) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	name, err := getReady(ctx, client)
@@ -138,8 +151,12 @@ func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *
 	default:
 	}
 	go func() {
-		sayWhenOpen(ctx, client, name, address, guests.reached)
-		watch := &watch{ask: askAt(address), others: reachesOthers, visited: guests.areThere, state: howItIs, tell: sayPause}
+		ask := askAt(address, guests.ours)
+		isAnswered := sayWhenOpen(ctx, client, name, address, ask, guests.reached)
+		watch := &watch{
+			ask: ask, others: reachesOthers, visited: guests.areThere, came: guests.lastCame, state: howItIs, tell: sayPause,
+			cut: cut, anew: anew, isFree: func() bool { return !guests.hasDirect() }, isTrusted: isAnswered,
+		}
 		watch.run(ctx)
 	}()
 	go func() {
@@ -219,27 +236,30 @@ func mayBeReached(ctx context.Context, client *local.Client, status *ipnstate.St
 // sayWhenOpen asks the way a phone does, through the names and the relay of the outside world. The first certificate
 // takes a minute, and until the name is known everywhere it can take ten. This Mac may be the last to know: a VPN has a
 // memory of its own for names that were not there. So whoever comes in from outside is as good a sign as our own answer,
-// and until then the reason is told.
-func sayWhenOpen(ctx context.Context, client *local.Client, name, address string, reached <-chan struct{}) {
+// and until then the reason is told. It gives whether the address has answered us.
+func sayWhenOpen(
+	ctx context.Context, client *local.Client, name, address string, ask func(context.Context) error, reached <-chan struct{},
+) bool {
 	for wait := 3 * time.Second; ctx.Err() == nil; wait = min(wait+time.Second, 15*time.Second) {
-		why, err := look(ctx, client, name, address)
+		why, err := look(ctx, client, name, ask)
 		if err == nil {
 			say(said{Step: "open", Address: address})
-			return
+			return true
 		}
 		say(said{Step: "opening", Address: address, Why: why, Problem: err.Error()})
 		select {
 		case <-reached:
 			say(said{Step: "open", Address: address})
-			return
+			return false
 		case <-ctx.Done():
 		case <-time.After(wait):
 		}
 	}
+	return false
 }
 
 // look gives the reason in one word, and in the words of the program.
-func look(ctx context.Context, client *local.Client, name, address string) (string, error) {
+func look(ctx context.Context, client *local.Client, name string, ask func(context.Context) error) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	// Kept once it is there. Without it nobody gets through, and everybody who tries waits for it here.
@@ -254,11 +274,11 @@ func look(ctx context.Context, client *local.Client, name, address string) (stri
 			}
 		}
 	}
-	err := askAt(address)(ctx)
+	err := ask(ctx)
 	var unknown *net.DNSError
 	var refusal refusal
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, errBusy):
 		return "", nil
 	case errors.As(err, &unknown):
 		return "name", err

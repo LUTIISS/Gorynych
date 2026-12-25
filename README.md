@@ -242,6 +242,14 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 - **The address has two doors.** Most phones come through the relays. One with the app of Tailscale, signed in to the same account,
   is told an address inside that network for the same name and comes straight to the Mac. With the public door alone it is refused
   there at once, and nothing on the phone says why (`openBothWays` in `helpers/tunnel/main.go`).
+- **A silent address repairs itself.** The helper asks its own address as a phone does, once a minute. When only the address is
+  silent, and nothing else on the net, it opens new lines to the relays after 20 seconds: behind a VPN that has got another server
+  the old ones are dead, and nobody says so. After three minutes it joins the network anew, because an entrance can lose a node that
+  looks well from here. When it is our own service that does not answer, the helper says so in its place, and nobody has to look for
+  the fault on the way (`helpers/tunnel/watch.go`, `guests.go`).
+- **Nobody in the house can knock.** The library of Tailscale would open a port for everybody in the network of the house, and it
+  does not need one, so it gets none (`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one: through it a
+  phone is reached without a relay, and it does not answer strangers.
 - **Nobody is cut off at the public address, however slow they are.** iOS shows any connection that ends too early as one that is
   “not secure” and stays there, so the helper waits longer than an iPhone does, and a full house makes room for whoever comes
   (`helpers/tunnel/guests.go`). The first words of the page and the script that asks again stand in the page itself.

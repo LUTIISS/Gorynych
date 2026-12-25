@@ -10,11 +10,27 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"tailscale.com/net/netns"
 	"tailscale.com/net/tshttpproxy"
 )
+
+// ours are the lines to the relays, for all tests: the library takes them only before it has opened its first connection.
+var ours *relays
+
+func TestMain(m *testing.M) {
+	netns.SetEnabled(false)
+	openNoPorts()
+	var err error
+	if ours, err = openRelays(); err != nil {
+		panic(err)
+	}
+	os.Exit(m.Run())
+}
 
 // echo is a relay that sends back what it hears.
 func echo(t *testing.T) string {
@@ -73,7 +89,8 @@ func TestOnlyRelaysAreReachedAndOnlyByThisProgram(t *testing.T) {
 		}
 		return net.Dial("tcp4", relay)
 	}
-	go http.Serve(listener, &relays{password: "secret", dial: dial})
+	ours := &relays{password: "secret", dial: dial, lines: map[net.Conn]bool{}}
+	go http.Serve(listener, ours)
 	door := listener.Addr().String()
 
 	conn, reader, answer := ask(t, door, "CONNECT", "derp1.tailscale.com:443", "secret")
@@ -101,13 +118,33 @@ func TestOnlyRelaysAreReachedAndOnlyByThisProgram(t *testing.T) {
 			t.Errorf("%+v: %s", refused, answer.Status)
 		}
 	}
+
+	// A line that may be dead is given up, and the next one works.
+	ours.cut()
+	if said, err := reader.ReadString('\n'); err != io.EOF {
+		t.Fatal(said, err)
+	}
+	next, reader, _ := ask(t, door, "CONNECT", "derp1.tailscale.com:443", "secret")
+	io.WriteString(next, "and now\n")
+	if said, err := reader.ReadString('\n'); said != "and now\n" {
+		t.Fatal(said, err)
+	}
+	next.Close()
+	for began := time.Now(); ; time.Sleep(10 * time.Millisecond) {
+		ours.Lock()
+		open := len(ours.lines)
+		ours.Unlock()
+		if open == 0 {
+			break
+		}
+		if time.Since(began) > 5*time.Second {
+			t.Fatal("a line that is closed is still remembered", open)
+		}
+	}
 }
 
 func TestTheLibraryAsksUsForItsRelaysAndForNothingElse(t *testing.T) {
-	proxy, err := openRelays()
-	if err != nil {
-		t.Fatal(err)
-	}
+	proxy := ours.proxy
 	host, _, _ := net.SplitHostPort(proxy.Host)
 	if password, _ := proxy.User.Password(); host != "127.0.0.1" || len(password) < 20 {
 		t.Fatal(proxy.Host)

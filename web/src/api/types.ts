@@ -579,10 +579,11 @@ export interface Pause {
    * - "closed": Gorynych itself was closed, for an update as well;
    * - "asleep": the Mac slept;
    * - "memory", "busy": it was on, and nothing on it moved, because it had no memory left or too much to do;
+   * - "service": the way was good and the Mac awake, and only Gorynych itself has not answered;
    * - "line": nothing else on the net has answered the Mac either;
    * - "way": only the address was silent.
    */
-  why: "closed" | "asleep" | "memory" | "busy" | "line" | "way";
+  why: "closed" | "asleep" | "memory" | "busy" | "service" | "line" | "way";
   /** How many programs on the Mac wanted to work at once. 0 is not known. */
   load: number;
 }

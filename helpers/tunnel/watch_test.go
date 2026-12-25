@@ -22,10 +22,14 @@ type away struct {
 	refuses bool
 	asked   int
 	heard   []pause
+	// What was done about it, in seconds from the beginning.
+	cuts, begins []int
 }
 
+func (a *away) now() int { return int(time.Since(a.began) / time.Second) }
+
 func (a *away) isGone() bool {
-	now := int(time.Since(a.began) / time.Second)
+	now := a.now()
 	for _, span := range a.spans {
 		if now >= span[0] && now < span[1] {
 			return true
@@ -52,8 +56,14 @@ func newAway(spans ...[2]int) *away {
 		},
 		others:  func(context.Context) bool { return true },
 		visited: func() bool { return false },
+		came:    func() time.Time { return time.Time{} },
 		state:   func() (int, pressure) { return 7, 1 },
 		tell:    func(one pause) { a.heard = append(a.heard, one) },
+		cut:     func() { a.cuts = append(a.cuts, a.now()) },
+		anew:    func() { a.begins = append(a.begins, a.now()) },
+		isFree:  func() bool { return true },
+		// As when the address has just been opened.
+		isTrusted: true,
 	}
 	return a
 }
@@ -138,6 +148,110 @@ func TestTheReasonIsTheLineWhenNothingElseAnswersEither(t *testing.T) {
 	})
 }
 
+// On 25 December the service did not answer for a minute, and the page said that it was Tailscale.
+func TestWhenOnlyTheServiceIsSilentItIsNamedAndTheWayIsLeftAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newAway([2]int{50, 500})
+		asks := a.ask
+		a.ask = func(ctx context.Context) error {
+			if a.isGone() {
+				time.Sleep(timeToServe)
+				return errBusy
+			}
+			return asks(ctx)
+		}
+		a.passes(time.Hour)
+		if a.length(t); a.heard[0].Why != "service" || len(a.cuts)+len(a.begins) > 0 {
+			t.Fatalf("%+v, new lines %v, anew %v", a.heard, a.cuts, a.begins)
+		}
+	})
+}
+
+func TestAnAddressThatFallsSilentGetsNewLinesSoonAndBeginsAnewOnlyWhenThatHasNotHelped(t *testing.T) {
+	for name, one := range map[string]struct {
+		helps        string
+		cuts, begins int
+		// The length of the break in seconds.
+		least, most int
+	}{
+		"new lines help":     {"cut", 1, 0, 20, 45},
+		"only the beginning": {"anew", 1, 1, 180, 200},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := newAway([2]int{50, 100_000})
+				cut, anew := a.cut, a.anew
+				a.cut = func() {
+					if cut(); one.helps == "cut" {
+						a.spans = nil
+					}
+				}
+				a.anew = func() {
+					anew()
+					a.spans = nil
+				}
+				a.passes(time.Hour)
+				if len(a.cuts) != one.cuts || len(a.begins) != one.begins {
+					t.Fatalf("new lines %v, anew %v, %+v", a.cuts, a.begins, a.heard)
+				}
+				if long := int(a.length(t).Seconds()); long < one.least || long > one.most || a.heard[0].Why != "way" {
+					t.Fatalf("%d s: %+v", long, a.heard)
+				}
+			})
+		})
+	}
+}
+
+func TestWhatWouldNotHelpOrWouldDoHarmIsNotDone(t *testing.T) {
+	for name, one := range map[string]struct {
+		change       func(a *away)
+		cuts, begins int
+	}{
+		"nothing else on the net answers":                              {func(a *away) { a.others = func(context.Context) bool { return false } }, 0, 0},
+		"the address has never answered this Mac, as behind some VPNs": {func(a *away) { a.isTrusted = false }, 0, 0},
+		"a phone is inside by the other door":                          {func(a *away) { a.isFree = func() bool { return false } }, 1, 0},
+		"the Mac is at the end of its memory":                          {func(a *away) { a.state = func() (int, pressure) { return 300, critical } }, 1, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				a := newAway([2]int{50, 1800})
+				one.change(a)
+				a.passes(time.Hour)
+				if len(a.cuts) != one.cuts || len(a.begins) != one.begins {
+					t.Fatalf("new lines %v, anew %v", a.cuts, a.begins)
+				}
+			})
+		})
+	}
+}
+
+func TestWhenTheNetIsBackTheAddressGetsTimeToComeBackByItself(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newAway([2]int{50, 1212})
+		a.others = func(context.Context) bool { return a.now() >= 1200 }
+		a.passes(time.Hour)
+		if a.length(t); a.heard[0].Why != "line" || len(a.cuts)+len(a.begins) > 0 {
+			t.Fatalf("%+v, new lines %v, anew %v", a.heard, a.cuts, a.begins)
+		}
+	})
+}
+
+// Behind some VPNs this Mac does not reach its own address, and the phones do.
+func TestAPhoneThatComesInMeanwhileShowsThatTheAddressWorks(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := newAway([2]int{50, 100_000})
+		a.came = func() time.Time { return a.began.Add(time.Since(a.began).Truncate(5 * time.Second)) }
+		a.passes(time.Hour)
+		// Once it cannot know that yet, and from then on it says nothing.
+		if len(a.heard) > 1 || a.heard[0].To.Sub(a.heard[0].From) > 20*time.Second {
+			t.Fatalf("%+v", a.heard)
+		}
+		if len(a.cuts)+len(a.begins) > 0 {
+			t.Fatal(a.cuts, a.begins)
+		}
+	})
+}
+
 func TestANameThatThisMacCannotFindSaysNothingAboutThePhone(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a := newAway([2]int{0, 200})
@@ -187,7 +301,7 @@ func TestAMacThatHasStoodStillOrSleptIsNamedAsTheReason(t *testing.T) {
 			if isTold != one.isTold {
 				t.Fatal("told by itself:", isTold)
 			}
-			w.say(noon.Add(-time.Duration(one.before)*time.Second), end.Add(time.Duration(one.after)*time.Second), false)
+			w.say(noon.Add(-time.Duration(one.before)*time.Second), end.Add(time.Duration(one.after)*time.Second), "way")
 			if heard[0].Why != one.why || heard[0].Load != 132 {
 				t.Fatalf("%+v", heard[0])
 			}
@@ -200,7 +314,7 @@ func TestAPauseIsWrittenAsTheServiceReadsIt(t *testing.T) {
 	var heard pause
 	w := &watch{tell: func(one pause) { heard = one }}
 	w.beat(felt{at.Add(time.Second).Round(0), 132, 1}, time.Hour)
-	w.say(at, at.Add(71*time.Second), true)
+	w.say(at, at.Add(71*time.Second), "line")
 	written, _ := json.Marshal(map[string]pause{"pause": heard})
 	var read, wanted any
 	json.Unmarshal(written, &read)
@@ -221,7 +335,7 @@ func TestABreakIsNotBlamedOnWhatWasBeforeOrAfterIt(t *testing.T) {
 		}
 		w.beat(one, time.Duration(second)*time.Second)
 	}
-	w.say(noon.Add(31*time.Second), noon.Add(59*time.Second), true)
+	w.say(noon.Add(31*time.Second), noon.Add(59*time.Second), "line")
 	if heard.Why != "line" || heard.Load != 5 {
 		t.Fatalf("%+v", heard)
 	}

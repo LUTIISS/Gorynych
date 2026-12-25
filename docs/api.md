@@ -779,12 +779,18 @@ inside, and feels whether it stands still itself. What took ten seconds or longe
 | `asleep` | The Mac slept |
 | `memory` | It was on and stood still, because it was short of memory |
 | `busy` | It was on and stood still for another reason |
+| `service` | The way was good and the Mac awake, and only the service has not answered |
 | `line` | Nothing else on the net has answered the Mac either, often because of a VPN |
 | `way` | Only the address was silent |
 
 `load` is how many programs wanted to work at once, 0 when nobody knows. `since` is when somebody has begun to look. A new pause
 comes with the same `{ type: "outside", outside }` as before: ask again then. There is no address and no name in it, so it can be
 shown to others.
+
+When only the address is silent, the program that keeps it does what may help: new lines to the relays after 20 seconds, and after
+three minutes it begins anew. When it is the service that is silent, the program answers `GET /api/hello` in its place, after 8
+seconds, with `503 {"code":"busy"}`: the way is good and the Mac awake, and only Gorynych itself has too much to do. This is so for
+the first request of a connection. A later one waits for the service.
 
 `{ type: "devices" }` says that a device came or went: ask for `GET /api/devices` again.
 

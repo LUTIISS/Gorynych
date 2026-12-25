@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"testing"
 	"testing/synctest"
@@ -18,7 +20,9 @@ type house struct {
 	t *testing.T
 	// How long the service does not open its door.
 	busy time.Duration
-	at   time.Time
+	// It opens and says nothing.
+	isMute bool
+	at     time.Time
 }
 
 func newHouse(t *testing.T) *house {
@@ -30,6 +34,9 @@ func newHouse(t *testing.T) *house {
 		inside, service := net.Pipe()
 		go func() {
 			defer service.Close()
+			if h.isMute {
+				io.Copy(io.Discard, service)
+			}
 			io.Copy(service, service)
 		}()
 		return inside, nil
@@ -124,6 +131,94 @@ func TestTheServiceMayTakeItsTimeToOpen(t *testing.T) {
 		if _, err := io.ReadFull(early, make([]byte, 1)); err != nil {
 			t.Fatal(err)
 		}
+	})
+}
+
+// asksWhetherAnybodyIsHere is what a page does when it opens. It gives the answer and how long it has taken.
+func asksWhetherAnybodyIsHere(t *testing.T, line net.Conn) (*http.Response, time.Duration) {
+	t.Helper()
+	began := time.Now()
+	// As long as the page waits (web/src/state/session.ts).
+	line.SetDeadline(began.Add(15 * time.Second))
+	asked, _ := http.NewRequest("GET", "https://mac.example.ts.net/api/hello", nil)
+	go asked.Write(line)
+	answer, err := http.ReadResponse(bufio.NewReader(line), asked)
+	if err != nil {
+		t.Fatalf("after %v: %v", time.Since(began), err)
+	}
+	return answer, time.Since(began)
+}
+
+func TestAPhoneHearsThatTheMacIsAwakeWhenOnlyTheServiceIsStuck(t *testing.T) {
+	for name, stuck := range map[string]func(*house){
+		"it opens and says nothing": func(h *house) { h.isMute = true },
+		"it does not even open":     func(h *house) { h.busy = time.Hour },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				house := newHouse(t)
+				stuck(house)
+				answer, took := asksWhetherAnybodyIsHere(t, house.comes("192.0.2.1"))
+				said, _ := io.ReadAll(answer.Body)
+				if answer.StatusCode != http.StatusServiceUnavailable || string(said) != `{"code":"busy"}` {
+					t.Fatal(answer.Status, string(said))
+				}
+				if took < 5*time.Second || took > 10*time.Second {
+					t.Fatal(took)
+				}
+			})
+		})
+	}
+}
+
+func TestAServiceThatAnswersIsNotInterrupted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		line := newHouse(t).comes("192.0.2.1")
+		line.SetDeadline(time.Now().Add(time.Second))
+		const asked = "GET /api/hello HTTP/1.1\r\n\r\n"
+		go io.WriteString(line, asked)
+		// This service repeats what it hears.
+		if _, err := io.ReadFull(line, make([]byte, len(asked))); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		if !isInside(line) {
+			t.Fatal("the same line has to serve what the page asks next")
+		}
+	})
+}
+
+func TestOurOwnQuestionIsNoGuest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		house := newHouse(t)
+		house.isMute = true
+		never := house.lastCame()
+		time.Sleep(time.Minute)
+		ours := house.comes("192.0.2.1")
+		io.WriteString(ours, "GET /api/hello HTTP/1.1\r\nUser-Agent: "+house.ours+"\r\n\r\n")
+		synctest.Wait()
+		if house.areThere() || !house.lastCame().Equal(never) {
+			t.Fatal("it counts as somebody")
+		}
+		phone := house.comes("192.0.2.2")
+		io.WriteString(phone, "GET / HTTP/1.1\r\n\r\n")
+		synctest.Wait()
+		if !house.areThere() || !house.lastCame().Equal(time.Now()) || house.hasDirect() {
+			t.Fatal("nobody has come", house.lastCame())
+		}
+		phone.Close()
+		synctest.Wait()
+		before := house.lastCame()
+		time.Sleep(time.Minute)
+		// With the app of Tailscale one comes by another door, which says nothing about the address in the internet.
+		theirs, there := net.Pipe()
+		go house.handOver(there)
+		io.WriteString(theirs, "GET / HTTP/1.1\r\n\r\n")
+		synctest.Wait()
+		if !house.hasDirect() || !house.lastCame().Equal(before) {
+			t.Fatal(house.hasDirect(), house.lastCame())
+		}
+		theirs.Close()
 	})
 }
 

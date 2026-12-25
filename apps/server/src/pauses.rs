@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub struct Pause {
     pub from: Timestamp,
     pub to: Timestamp,
-    /// `closed`, `asleep`, `memory`, `busy`, `line` or `way`: docs/api.md.
+    /// `closed`, `asleep`, `memory`, `busy`, `service`, `line` or `way`: docs/api.md.
     pub why: String,
     /// How many programs wanted to work at once.
     #[serde(default)]
@@ -39,7 +39,7 @@ const MOST: usize = 500;
 
 /// Of two reasons for the same break the one that explains the other.
 fn weightier(one: String, other: String) -> String {
-    const ORDER: [&str; 6] = ["closed", "asleep", "memory", "busy", "line", "way"];
+    const ORDER: [&str; 7] = ["closed", "asleep", "memory", "busy", "service", "line", "way"];
     let place = |why: &str| ORDER.iter().position(|known| *known == why).unwrap_or(ORDER.len());
     if place(&other) < place(&one) { other } else { one }
 }
@@ -105,6 +105,9 @@ mod tests {
         // The Mac has stood still twice, and only then the question to the address was answered.
         assert_eq!(told(&[(10, 27, "memory"), (30, 41, "memory"), (5, 71, "way")]), [pause(5, 71, "memory")]);
         assert_eq!(told(&[(0, 3600, "asleep"), (3590, 3620, "line")]), [pause(0, 3620, "asleep")]);
+        // Tailscale is not to blame when it was the service that did not answer, and neither is the service when the Mac was full.
+        assert_eq!(told(&[(0, 60, "service"), (62, 70, "way")]), [pause(0, 70, "service")]);
+        assert_eq!(told(&[(0, 60, "service"), (30, 45, "memory")]), [pause(0, 60, "memory")]);
         // The app was restarted, and its program needed two attempts.
         assert_eq!(told(&[(0, 30, "closed"), (12, 30, "way")]), [pause(0, 30, "closed")]);
         assert_eq!(told(&[(0, 20, "way"), (26, 40, "way")]).len(), 2);

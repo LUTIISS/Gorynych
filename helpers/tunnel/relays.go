@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,21 +24,21 @@ import (
 //
 // The library knows one way to let somebody else open a connection for it: a proxy. This one listens on this Mac alone,
 // wants a password that only this program knows, and leads nowhere but to the relays.
-func openRelays() (*url.URL, error) {
+func openRelays() (*relays, error) {
 	door, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	password := rand.Text()
-	go http.Serve(door, &relays{password: password, dial: dialRelay})
-	proxy := &url.URL{Scheme: "http", User: url.UserPassword("gorynych", password), Host: door.Addr().String()}
+	ours := &relays{password: rand.Text(), dial: dialRelay, lines: map[net.Conn]bool{}}
+	ours.proxy = &url.URL{Scheme: "http", User: url.UserPassword("gorynych", ours.password), Host: door.Addr().String()}
+	go http.Serve(door, ours)
 	usual := httpproxy.FromEnvironment().ProxyFunc()
-	return proxy, tshttpproxy.SetProxyFunc(func(there *url.URL) (*url.URL, error) {
+	return ours, tshttpproxy.SetProxyFunc(func(there *url.URL) (*url.URL, error) {
 		// Where everything has to go through a proxy of the house, this does, too.
 		if house, err := usual(there); house != nil || err != nil || !isRelay(there.Hostname()) {
 			return house, err
 		}
-		return proxy, nil
+		return ours.proxy, nil
 	})
 }
 
@@ -46,8 +47,35 @@ func isRelay(name string) bool {
 }
 
 type relays struct {
+	proxy    *url.URL
 	password string
 	dial     func(ctx context.Context, name string) (net.Conn, error)
+	sync.Mutex
+	// Those that are open.
+	lines map[net.Conn]bool
+}
+
+// cut closes every line to a relay. The library opens another at once, by the way that this Mac has now. When a VPN has changed its
+// server, the old line is often dead without a word, and the library would wait for two minutes.
+func (r *relays) cut() {
+	r.Lock()
+	defer r.Unlock()
+	for line := range r.lines {
+		line.Close()
+	}
+}
+
+func (r *relays) keep(line net.Conn) {
+	r.Lock()
+	defer r.Unlock()
+	r.lines[line] = true
+}
+
+func (r *relays) drop(line net.Conn) {
+	line.Close()
+	r.Lock()
+	defer r.Unlock()
+	delete(r.lines, line)
 }
 
 func (r *relays) ServeHTTP(answer http.ResponseWriter, asked *http.Request) {
@@ -61,7 +89,8 @@ func (r *relays) ServeHTTP(answer http.ResponseWriter, asked *http.Request) {
 		http.Error(answer, err.Error(), http.StatusBadGateway)
 		return
 	}
-	defer there.Close()
+	r.keep(there)
+	defer r.drop(there)
 	here, waiting, err := answer.(http.Hijacker).Hijack()
 	if err != nil {
 		return
@@ -87,14 +116,20 @@ func (r *relays) knows(asked *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(password), []byte(r.password)) == 1
 }
 
+// timeToAnswer is how long nothing may come back on a line to a relay. By then the network has forgotten it, also when nobody said so.
+const timeToAnswer = 30 * time.Second
+
 // dialRelay tries IPv4 first, and IPv6 only when that has failed.
 func dialRelay(ctx context.Context, name string) (net.Conn, error) {
 	var first error
 	for _, kind := range []string{"tcp4", "tcp6"} {
-		dialer := net.Dialer{Timeout: 5 * time.Second}
+		dialer := net.Dialer{Timeout: 5 * time.Second, KeepAliveConfig: net.KeepAliveConfig{
+			Enable: true, Idle: timeToAnswer / 2, Interval: timeToAnswer / 6, Count: 3,
+		}}
 		conn, err := dialer.DialContext(ctx, kind, net.JoinHostPort(name, "443"))
 		if err == nil {
 			if err = isThere(conn); err == nil {
+				giveUpAfter(conn, timeToAnswer)
 				return conn, nil
 			}
 			conn.Close()
