@@ -1,0 +1,13 @@
+# The programs in the workflows are named by their commits, and this moves them on. A new version waits a week: what somebody has
+# slipped into one is mostly found by then.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

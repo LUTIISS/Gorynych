@@ -69,8 +69,8 @@ deleting what is not its own, and before a key or a sign-in is opened. “Never 
 **Boundaries** say where an agent stops when it works on its own, and what it leaves alone: the main branch, what cannot be undone, keys, words in
 your name, publishing, dependencies, the internet. They are set for everything, for a project or for one chat. In these two modes the app itself
 holds to them: Claude Code and Codex ask it before every command, whatever their own settings allow, and without an answer nothing is done. What was
-stopped stands in the chat, and can be allowed once or for this chat. What you have allowed for good in Antigravity itself, it does beyond the
-boundaries too. Your own words, and that nothing should cost money, an agent is only asked for.
+stopped stands in the chat, and can be allowed once or for this chat. Your own words, and that nothing should cost money, an agent is only asked
+for. Antigravity is the exception: what you have allowed for good in it, it does beyond the boundaries too, and it reads any file without asking.
 
 **What a project brings along.** A folder can hold hooks, servers, helper commands, variables and rights that the programs would start or follow
 without a question. Gorynych lets them work without all of that and shows you what is there. A yes counts for these very commands together with

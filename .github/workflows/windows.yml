@@ -29,8 +29,8 @@ jobs:
     steps:
       # Git for Windows writes other line ends into every file that it lays there, and the tests compare files letter by letter.
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # First everything that does not even compile, in all crates at once and not only in the first one.
       - run: cargo check --workspace --all-targets --keep-going --message-format short
       - run: cargo test --workspace --no-fail-fast
@@ -48,8 +48,8 @@ jobs:
     steps:
       - run: git config --global core.autocrlf false
         working-directory: .
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: helpers/tunnel/go.mod
           cache-dependency-path: helpers/tunnel/go.sum
