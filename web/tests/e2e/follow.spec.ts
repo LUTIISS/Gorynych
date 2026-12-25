@@ -84,7 +84,7 @@ test("details that are left open do not hold the chat for ever", async ({ page, 
   await expect(news(page)).toHaveCount(0);
 });
 
-test("whoever has answered an ask sees what comes of it", async ({ page, long }) => {
+test("whoever has answered an ask sees what comes of it", async ({ page, long, isMobile }) => {
   await open(page, long);
   await send(page, "Сделайте");
   await expect(messages(page).last()).toContainText("Сделайте");
@@ -92,7 +92,8 @@ test("whoever has answered an ask sees what comes of it", async ({ page, long })
   // Codex, beside it or below it, has written much more meanwhile.
   for (let piece = 0; piece < 5; piece += 1) await goesOn(page, long, 1);
   await isAtEnd(page);
-  await page.getByRole("button", { name: "Claude ждёт ответа" }).click();
+  // Beside the longer answer the ask goes along and stays in sight. On a phone it is further up by now.
+  if (isMobile) await page.getByRole("button", { name: "Claude ждёт ответа" }).click();
   const allow = page.getByRole("button", { name: "Разрешить" });
   await expect(allow).toBeInViewport({ ratio: 1 });
   await allow.click();
