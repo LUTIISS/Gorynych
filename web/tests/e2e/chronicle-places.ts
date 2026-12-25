@@ -37,7 +37,11 @@ export function chroniclePlaces() {
     {
       name: "a new gingerbread, told of in a chat",
       path: "/chat/safari",
-      before: (core: MockCore) => has(core, { companion: "gorynych", chronicleTold: ["fish", "check"] }),
+      before: (core: MockCore) => {
+        has(core, { companion: "gorynych", chronicleTold: ["fish", "check"] });
+        // Nobody is told of anything while somebody works there, and in an earlier place somebody was left at it.
+        for (const { id } of core.chat("safari").members) core.setMember(id, { state: "idle", queued: 0 });
+      },
       act: (page: Page) => expect(page.getByText(word("Испеклось: Колобок", "Baked: The runaway bun"))).toBeVisible({ timeout: 15_000 * SLOWER }),
     },
     { name: "no chronicle", path: "/chronicle", before: (core: MockCore) => has(core, { chronicle: "off" }) },

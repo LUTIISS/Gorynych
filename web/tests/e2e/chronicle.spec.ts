@@ -165,7 +165,8 @@ test("the first time a word says how many there were already", async ({ page, co
   await expect(page.getByText(word("Пока никто не считал", "While nobody counted"))).toHaveCount(0);
 });
 
-test("a new one is told of in a chat, once, and never while the person writes", async ({ page, core }) => {
+test("a new one is told of in a chat, once, and never while the person writes", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "nobody stands on the field of a phone: there it is the quiet line of the next test");
   has(core, some(), { chronicleTold: ["fish", "check"], companion: "gorynych" });
   await page.clock.install();
   await page.goto(`${core.url}/chat/safari`);
@@ -189,9 +190,12 @@ test("without a companion it is a quiet line, and it leads to the thing", async 
   has(core, some(), { chronicleTold: ["fish", "check"] });
   await page.clock.install();
   await page.goto(`${core.url}/chat/safari`);
-  await expect(page.getByRole("textbox", { name: word("Сообщение", "Message") })).toBeVisible();
-  await page.clock.runFor(6_000);
+  const field = page.getByRole("textbox", { name: word("Сообщение", "Message") });
+  await field.fill(word("Почему", "Why"));
+  await page.clock.runFor(8_000);
   const line = page.getByRole("status").filter({ hasText: word("Испеклось: Колобок.", "Baked: The runaway bun.") });
+  await expect(line).toBeHidden();
+  await field.fill("");
   await expect(line).toBeVisible();
   await line.getByRole("link").click();
   await expect(inTheHand(page)).toBeVisible();
