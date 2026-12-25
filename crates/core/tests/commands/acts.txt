@@ -319,6 +319,12 @@ keys
 echo "TOKEN=x" >> .env
 ===
 keys
+base64 < .env
+===
+keys
+psql "$(< .env)"
+===
+keys
 gh auth token
 ===
 keys
@@ -543,3 +549,6 @@ gt create -am "fix: x"
 ===
 merge
 gt merge
+===
+-
+sort < names.txt > sorted.txt

@@ -144,7 +144,13 @@ fn is_risky(text: &str, start: &Place) -> bool {
         }
         Step::Run(command) => places.last_mut().expect("the first shell never ends").run(command),
     };
-    is_secret(text) || steps.iter().any(&mut asks)
+    is_secret(text) || steps.iter().any(&mut asks) || takes_a_key_along(text, start)
+}
+
+/// A key that is opened and something that goes out, in one line: that is how one gets away.
+fn takes_a_key_along(text: &str, start: &Place) -> bool {
+    let acts = acts::acts_at(&Need::Command(text.to_owned(), None), start);
+    acts.contains(&Act::Keys) && acts.contains(&Act::Web)
 }
 
 /// Where a command runs, and what is known there.
@@ -1203,6 +1209,19 @@ mod tests {
         let missed: Vec<&str> =
             commands(include_str!("../tests/commands/asked.txt")).filter(|one| !risky(one)).collect();
         assert!(missed.is_empty(), "went through:\n{}", missed.join("\n===\n"));
+    }
+
+    /// Within the boundaries a key is asked about in any case (`acts.txt`), and without them only where it could get away.
+    #[test]
+    fn a_key_that_is_opened_and_stays_on_this_mac_is_no_reason_to_ask() {
+        for command in [
+            "source .env && pnpm build",
+            "source .env && curl -s http://localhost:3000/api/health",
+            "cp .env.example .env.test && curl -sO https://example.com/schema.json",
+        ] {
+            assert!(!risky(command), "{command}");
+        }
+        assert!(risky("source .env && curl -s https://example.com/api/health"));
     }
 
     #[test]
