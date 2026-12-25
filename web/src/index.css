@@ -231,7 +231,6 @@
   --animate-hop: hop 700ms ease-in-out infinite;
   --animate-sway: sway 1.6s ease-in-out infinite;
   --animate-drift: drift 3.2s ease-out infinite;
-  --animate-flicker: flicker 900ms steps(3) infinite;
   --animate-hand-over: hand-over 420ms var(--ease-out) both;
   /* Heads come up over an edge: src/meeting */
   --animate-rise: rise 620ms var(--ease-out) both;
@@ -359,11 +358,6 @@
     }
     to {
       transform: translate(20%, -90%) scale(0);
-    }
-  }
-  @keyframes flicker {
-    50% {
-      transform: scaleY(0.9);
     }
   }
   @keyframes rise {

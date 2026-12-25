@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- New Year: a hat for each of the three.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#23563f" />
+      <stop offset="1" stop-color="#0d2a1e" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#e9f0ea" d="M5 14a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z" />
+      <path fill="#e9f0ea" d="M18.2 50a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0 -1.6 0Z" />
+      <path fill="#e9f0ea" d="M30.3 7a0.7 0.7 0 1 0 1.4 0a0.7 0.7 0 1 0 -1.4 0Z" />
+      <path fill="#e9f0ea" d="M56.1 27a0.9 0.9 0 1 0 1.8 0a0.9 0.9 0 1 0 -1.8 0Z" />
+      <path fill="#e9f0ea" d="M51.3 6a0.7 0.7 0 1 0 1.4 0a0.7 0.7 0 1 0 -1.4 0Z" />
+      <path fill="#e9f0ea" d="M57 52a1 1 0 1 0 2 0a1 1 0 1 0 -2 0Z" />
+      <path fill="#e9f0ea" d="M7.3 34a0.7 0.7 0 1 0 1.4 0a0.7 0.7 0 1 0 -1.4 0Z" />
+      <path fill="#e9f0ea" d="M24.2 9a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0 -1.6 0Z" />
+      <path fill="#2fc6a6" fill-rule="evenodd" transform="translate(3.84 9.5) scale(0.88)" d="M27.5 90V17.5A8.5 8.5 0 0 1 36 9L36 9L43.6 9L38.44 6.56Q38.3 6.5 38.45 6.5L46.75 6.5Q47.3 6.5 47.66 6.92L50.14 9.78Q50.5 10.2 51.05 10.2L57.05 10.2Q57.5 10.2 57.39 10.64L56.53 14.11Q56.45 14.45 56.1 14.45L49 14.45L49 15.4L54.95 15.4Q55.3 15.4 55.19 15.73L54.65 17.38Q54.45 18 53.8 18L43.6 18L43.6 18L39.5 18L39.5 18A3 3 0 0 0 36.5 21V90ZM44.58 10.69A1.7 1.7 0 1 0 47.82 10.69Z" />
+      <path fill="#4f9dff" fill-rule="evenodd" transform="translate(3.84 9.5) scale(0.88)" d="M36.5 90V37.5A8.5 8.5 0 0 1 43.6 29.12L38.44 26.56Q38.3 26.5 38.45 26.5L46.75 26.5Q47.3 26.5 47.66 26.92L50.14 29.78Q50.5 30.2 51.05 30.2L57.05 30.2Q57.5 30.2 57.39 30.64L56.53 34.11Q56.45 34.45 56.1 34.45L49 34.45L49 35.4L54.95 35.4Q55.3 35.4 55.19 35.73L54.65 37.38Q54.45 38 53.8 38L48.5 38A3 3 0 0 0 45.5 41V90ZM44.58 30.69A1.7 1.7 0 1 0 47.82 30.69Z" />
+      <path fill="#e58c63" fill-rule="evenodd" transform="translate(3.84 9.5) scale(0.88)" d="M27.5 90V27.5A8.5 8.5 0 0 0 20.4 19.12L25.56 16.56Q25.7 16.5 25.55 16.5L17.25 16.5Q16.7 16.5 16.34 16.92L13.86 19.78Q13.5 20.2 12.95 20.2L6.95 20.2Q6.5 20.2 6.61 20.64L7.47 24.11Q7.55 24.45 7.9 24.45L15 24.45L15 25.4L9.05 25.4Q8.7 25.4 8.81 25.73L9.35 27.38Q9.55 28 10.2 28L15.5 28A3 3 0 0 1 18.5 31V90ZM19.42 20.69A1.7 1.7 0 1 1 16.18 20.69Z" />
+      <path fill="#d9443a" transform="translate(3.84 9.5) scale(0.88) translate(20.2 17.2) scale(-0.92 0.92) rotate(-6)" d="M-5.4 0C-5 -5.6 -1.4 -9 3 -9.4C7.6 -9 9.8 -5 10 0Z" />
+      <path fill="#b8352d" transform="translate(3.84 9.5) scale(0.88) translate(20.2 17.2) scale(-0.92 0.92) rotate(-6)" d="M3 -9.4C-1.8 -11 -7.4 -9.8 -10 -5.6L-7.4 -3.8C-5 -6.4 -1.6 -7 1.8 -6.4Z" />
+      <path fill="#f6f1ea" transform="translate(3.84 9.5) scale(0.88) translate(20.2 17.2) scale(-0.92 0.92) rotate(-6)" d="M-9.6 -7.4a2.9 2.9 0 1 0 .02 0Z" />
+      <path fill="#f6f1ea" transform="translate(3.84 9.5) scale(0.88) translate(20.2 17.2) scale(-0.92 0.92) rotate(-6)" d="M-5 -1.8H9.4A2 2 0 0 1 11.4 0.2V0.2A2 2 0 0 1 9.4 2.2H-5A2 2 0 0 1 -7 0.2V0.2A2 2 0 0 1 -5 -1.8Z" />
+      <path fill="#d9443a" transform="translate(3.84 9.5) scale(0.88) translate(43.8 7.2) scale(0.92 0.92) rotate(-6)" d="M-5.4 0C-5 -5.6 -1.4 -9 3 -9.4C7.6 -9 9.8 -5 10 0Z" />
+      <path fill="#b8352d" transform="translate(3.84 9.5) scale(0.88) translate(43.8 7.2) scale(0.92 0.92) rotate(-6)" d="M3 -9.4C-1.8 -11 -7.4 -9.8 -10 -5.6L-7.4 -3.8C-5 -6.4 -1.6 -7 1.8 -6.4Z" />
+      <path fill="#f6f1ea" transform="translate(3.84 9.5) scale(0.88) translate(43.8 7.2) scale(0.92 0.92) rotate(-6)" d="M-9.6 -7.4a2.9 2.9 0 1 0 .02 0Z" />
+      <path fill="#f6f1ea" transform="translate(3.84 9.5) scale(0.88) translate(43.8 7.2) scale(0.92 0.92) rotate(-6)" d="M-5 -1.8H9.4A2 2 0 0 1 11.4 0.2V0.2A2 2 0 0 1 9.4 2.2H-5A2 2 0 0 1 -7 0.2V0.2A2 2 0 0 1 -5 -1.8Z" />
+      <path fill="#d9443a" transform="translate(3.84 9.5) scale(0.88) translate(43.8 27.2) scale(0.92 0.92) rotate(-6)" d="M-5.4 0C-5 -5.6 -1.4 -9 3 -9.4C7.6 -9 9.8 -5 10 0Z" />
+      <path fill="#b8352d" transform="translate(3.84 9.5) scale(0.88) translate(43.8 27.2) scale(0.92 0.92) rotate(-6)" d="M3 -9.4C-1.8 -11 -7.4 -9.8 -10 -5.6L-7.4 -3.8C-5 -6.4 -1.6 -7 1.8 -6.4Z" />
+      <path fill="#f6f1ea" transform="translate(3.84 9.5) scale(0.88) translate(43.8 27.2) scale(0.92 0.92) rotate(-6)" d="M-9.6 -7.4a2.9 2.9 0 1 0 .02 0Z" />
+      <path fill="#f6f1ea" transform="translate(3.84 9.5) scale(0.88) translate(43.8 27.2) scale(0.92 0.92) rotate(-6)" d="M-5 -1.8H9.4A2 2 0 0 1 11.4 0.2V0.2A2 2 0 0 1 9.4 2.2H-5A2 2 0 0 1 -7 0.2V0.2A2 2 0 0 1 -5 -1.8Z" />
+      <path fill="#f1f4f1" d="M-1 58C8 54 18 57.6 28 56.2C40 54.6 50 58 65 54.8V65H-1Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>

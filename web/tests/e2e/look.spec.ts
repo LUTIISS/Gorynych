@@ -10,7 +10,7 @@ const ground = (page: Page) => page.evaluate(() => getComputedStyle(document.bod
 const grounds = {
   graphite: ["rgb(251, 251, 252)", "rgb(23, 23, 26)"],
   plum: ["rgb(245, 244, 241)", "rgb(28, 26, 25)"],
-  night: ["rgb(246, 248, 252)", "rgb(13, 19, 34)"],
+  night: ["rgb(248, 247, 251)", "rgb(20, 18, 27)"],
 } as const;
 
 test("the page has the chosen look from the first frame, and changes with it on every device at once", async ({ page, core }) => {
@@ -138,7 +138,7 @@ test("the app takes another icon, and what each is about is told while the mouse
   const of = (name: string) => group.getByRole("radio", { name, exact: true });
   const about = group.locator("xpath=following-sibling::p[1]");
   await group.scrollIntoViewIfNeeded();
-  await expect(group.getByRole("radio")).toHaveCount(10);
+  await expect(group.getByRole("radio")).toHaveCount(11);
   await expect(of(word("Три головы", "Three heads"))).toBeChecked();
   // Each of them is really there, and none is only its name.
   const seen = await group.locator("img").evaluateAll((all) => Promise.all(all.map(async (one) => (await (one as HTMLImageElement).decode(), (one as HTMLImageElement).naturalWidth))));
@@ -160,7 +160,7 @@ test("the app takes another icon, and what each is about is told while the mouse
   expect((await page.request.get(`${core.url}/icons/choice/egg.png`)).headers()["content-type"]).toContain("image/png");
 
   // The arrows go through them like through every set of this kind, and the usual one leaves nothing behind in the settings.
-  await of(word("Отбой", "Lights out")).click();
+  await of(word("С Новым годом", "Happy New Year")).click();
   if (isWide(viewport?.width)) await page.keyboard.press("ArrowLeft");
   else await of(word("Три головы", "Three heads")).click();
   await expect(of(word("Три головы", "Three heads"))).toBeChecked();
@@ -206,7 +206,7 @@ test("a theme of the library lights the page, draws beside the field where there
 test("all themes are one choice in the settings, those with a light in a part of their own", async ({ page, core }) => {
   await page.goto(`${core.url}/settings`);
   const group = page.getByRole("radiogroup", { name: word("Палитра", "Palette"), exact: true });
-  await expect(group.getByRole("radio")).toHaveCount(11);
+  await expect(group.getByRole("radio")).toHaveCount(12);
   await expect(group).toContainText(word("Опыты", "Experiments"));
   await group.getByRole("radio", { name: word("Шахта", "Mine") }).check({ force: true });
   await expect.poll(() => core.state.settings.palette).toBe("mine");

@@ -15,6 +15,7 @@ import { useFiles } from "@/files/use-files";
 import { cn } from "@/lib/cn";
 import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { readMeeting } from "@/meeting/state";
+import { readPresent, seasonOf, stageOf } from "@/present/season";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
@@ -49,6 +50,8 @@ import { hasToWait, isCall } from "@/waiting/waiting";
 const OverTheField = lazy(() => import("@/companion/companion"));
 /** Only in the first chat there is. */
 const Introduction = lazy(() => import("@/meeting/introduction"));
+/** Only in a few weeks of the year. */
+const Present = lazy(() => import("@/present/present"));
 
 const idsOf = (members: Member[]) => members.map(({ id }) => id);
 
@@ -176,20 +179,32 @@ export function Composer() {
   };
 
   const onlySome = slash.skill !== undefined && able.length < chosen.length;
-  const companion = useCompanion(members, later.length > 0 || onlySome);
+  const isEdgeFree = useEdge(members, later.length > 0 || onlySome);
+  const who = useSetting("companion", readCompanion);
+  const companion = isEdgeFree && who !== "none" ? who : undefined;
   // Not only while the end of the chat is seen, as he is: a row that comes and goes would move that end itself.
   const isRoomy = useMedia(WIDE);
   const isMeeting = useSetting("meeting", readMeeting) === chat.id && isRoomy;
+  const present = useSetting("present", readPresent);
+  const year = isRoomy && !isMeeting ? seasonOf(new Date()) : undefined;
+  const hasBox = year !== undefined && isEdgeFree && stageOf(present, year) === "closed";
+  /** What stands on the edge, in rem. The quick replies end before it. */
+  const edge = (companion ? 5.25 : 0) + (hasBox ? 3 : 0);
 
   return (
     <Dock>
       {/* What is offered lies above all of this, or it would cover a word about somebody who cannot answer */}
-      <div className="relative flex flex-col gap-2" style={companion ? ({ "--companion": "5.25rem" } as CSSProperties) : undefined}>
+      <div className="relative flex flex-col gap-2" style={{ "--taken": `${edge}rem` } as CSSProperties}>
         {next.list}
         {/* On the edge of whatever is the highest here: the field, or the line of messages that wait */}
         {companion ? (
           <Suspense>
             <OverTheField key={chat.id} who={companion} isTyping={words !== ""} />
+          </Suspense>
+        ) : null}
+        {year !== undefined ? (
+          <Suspense>
+            <Present year={year} isFree={isEdgeFree} hasCompanion={companion !== undefined} />
           </Suspense>
         ) : null}
         <SignedOut members={members} />
@@ -325,15 +340,14 @@ function OnlySome({ skill, only, members, able, chosen }: OnlySomeProps) {
 }
 
 /**
- * Who stands over the field. Never where there is something to read: a notice has the same place, and once the person has gone
- * up in the chat, its words go by there. Without a wide window there is no room for him at all.
+ * Whether somebody can stand on the edge of the field. Never where there is something to read: a notice has the same place, and once
+ * the person has gone up in the chat, its words go by there. Without a wide window there is no room at all.
  */
-function useCompanion(members: Member[], isTold: boolean) {
-  const who = useSetting("companion", readCompanion);
+function useEdge(members: Member[], isTold: boolean): boolean {
   const isWide = useMedia(WIDE);
   const isEndSeen = useStore(atEnd, (seen) => seen);
   const isOut = useData(({ accounts }) => accounts.some(({ id, status }) => status === "signed_out" && members.some(({ accountId }) => accountId === id)));
-  return who !== "none" && isWide && isEndSeen && !isTold && !isOut ? who : undefined;
+  return isWide && isEndSeen && !isTold && !isOut;
 }
 
 /** A member whose sign-in has ended cannot answer, and that is better known before the message is written. */

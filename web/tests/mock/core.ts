@@ -301,7 +301,14 @@ export class MockCore {
 
   // What happens on the Mac
 
-  push(push: Push) {
+  /** Before the New Year a box stands on the field, and tests do not know what day it is. So there is one only for those who want it. */
+  hasPresents = false;
+  private told<T extends { settings: Settings }>(said: T): T {
+    return this.hasPresents ? said : { ...said, settings: { present: { year: 9999, isDone: true }, ...said.settings } };
+  }
+
+  push(said: Push) {
+    const push = said.type === "settings" ? this.told(said) : said;
     const event = push.type === "event" ? `id: ${push.event.seq}\n` : "";
     for (const stream of this.streams.keys()) stream.write(`${event}data: ${JSON.stringify(push)}\n\n`);
   }
@@ -656,7 +663,7 @@ export class MockCore {
       const id = push.type === "event" ? `id: ${push.event.seq}\n` : "";
       response.write(`${id}data: ${JSON.stringify(push)}\n\n`);
     };
-    const state = { ...this.state, logins: this.logins };
+    const state = this.told({ ...this.state, logins: this.logins });
     write({ type: "snapshot", state, live: [...this.live.values()], lastSeq: this.lastSeq });
     if (this.update) write({ type: "update", update: this.update });
     const after = url.searchParams.get("after");
@@ -723,7 +730,7 @@ export class MockCore {
     if (beside !== undefined) return beside;
     switch (`${method} ${place}`) {
       case "GET state":
-        return { ...this.state, logins: this.logins };
+        return this.told({ ...this.state, logins: this.logins });
       case "GET chats/:id/events": {
         const before = Number(url.searchParams.get("before") ?? Number.POSITIVE_INFINITY);
         const limit = Number(url.searchParams.get("limit") ?? 100);

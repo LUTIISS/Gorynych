@@ -1,0 +1,35 @@
+/* The New Year: a fir with lights that do not blink, presents, and a snowman. */
+[data-palette="newyear"] {
+  --background: light-dark(#fdfaf9, #1f1114);
+  --sidebar: light-dark(#f6eeec, #150a0d);
+  --card: light-dark(#ffffff, #291a1e);
+  --raised: light-dark(#eee1df, #38242a);
+  --sunken: light-dark(#f9f4f2, #190d10);
+  --selected: light-dark(#ffffff, #38242a);
+
+  --border: light-dark(#e8dad7, #422b31);
+  --input: light-dark(#c6aeab, #694650);
+  --track: light-dark(#e3d4d1, #452e35);
+  --bar: light-dark(#98777a, #b28a92);
+
+  --foreground: light-dark(#26181a, #faf1ef);
+  --soft-foreground: light-dark(#4d3638, #e4d0cf);
+  --muted-foreground: light-dark(#6b5154, #c2a7a8);
+
+  --primary: light-dark(#7a1f2b, #ffe4df);
+  --primary-hover: light-dark(#97303d, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #1f1114);
+  --primary-text: light-dark(#26181a, #faf1ef);
+  --primary-tint: light-dark(#f3dcdb, #452b31);
+  --ring: light-dark(#a2535d, #d39a9f);
+
+  --lit: light-dark(#fbe9e5, #452429);
+  --lit-side: light-dark(#f7e6e3, #2f191e);
+  --sky: radial-gradient(48% 62% at 42% 100%, var(--lit), color-mix(in srgb, var(--lit) 46%, transparent) 42%, transparent);
+  --wall: linear-gradient(to top, var(--lit-side), transparent 45%);
+  --sheen: linear-gradient(light-dark(#ffffff, #ffe0db2b), light-dark(#ffffff, #ffe0db2b)) top / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 772;
+}

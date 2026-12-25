@@ -82,6 +82,7 @@ const text = {
       plum: "Слива",
       sand: "Песок",
       night: "Ночь",
+      newyear: "Новый год",
       aurora: "Сияние",
       stove: "Печь",
       forest: "Рассвет",
@@ -1162,6 +1163,7 @@ const text = {
     hint: "В Dock он стоит, пока приложение открыто: закроешь, и там снова три головы. iPhone возьмёт его, если заново добавить страницу на экран «Домой».",
     all: {
       heads: ["Три головы", "Одна всегда на посту."],
+      hats: ["С Новым годом", "Шапок хватило на всех."],
       asleep: ["Отбой", "Всё сделано. Говори тише."],
       cough: ["Кхе-кхе", "Лимит кончился. Бывает."],
       fire: ["С огнём", "Починилось с первого раза."],
@@ -1172,6 +1174,19 @@ const text = {
       prince: ["Иду на вы", "Предупреждает, прежде чем прийти."],
       egg: ["Игла в яйце", "Где лежит твой вход? Там, где и лежал."],
     } satisfies Record<Icon, readonly [name: string, about: string]>,
+  },
+
+  /** A box on the edge of the field before the New Year, and what is in it. */
+  present: {
+    label: "Подарок к Новому году",
+    title: (year: number, isHere: boolean) => (isHere ? `С Новым ${year} годом` : `С наступающим ${year} годом`),
+    about: "Тема с ёлкой, Дед Мороз и значок, на котором шапок хватило на всех.",
+    tryOn: "Примерить",
+    no: "Не надо",
+    tried: "Как тебе?",
+    triedText: "Снегурочка ждёт там же, где остальные спутники: в настройках, раздел «Вид».",
+    keep: "Оставить",
+    giveBack: "Вернуть, как было",
   },
 
   /** What whoever opens the app for the first time sees. */
@@ -1225,6 +1240,10 @@ const text = {
       hut: "Избушка",
       frog: "Лягушка",
       cat: "Кот учёный",
+      wolf: "Серый волк",
+      bear: "Маша и медведь",
+      frost: "Дед Мороз",
+      maiden: "Снегурочка",
     } satisfies Record<Companion, string>,
     none: "Никого",
     away: "Убрать",

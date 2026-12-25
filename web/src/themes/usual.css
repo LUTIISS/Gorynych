@@ -87,28 +87,28 @@
   --ring: light-dark(#6f6450, #b0a48d);
 }
 
-/* Deep blue at night, cool paper by day */
+/* A violet dusk, cool paper by day. It is not blue: the amber signs of the app stand on it */
 [data-palette="night"] {
-  --background: light-dark(#f6f8fc, #0d1322);
-  --sidebar: light-dark(#e9edf5, #080d18);
-  --card: light-dark(#ffffff, #121a2c);
-  --raised: light-dark(#e2e8f2, #1c2740);
-  --sunken: light-dark(#eef2f8, #0a0f1c);
-  --selected: light-dark(#ffffff, #1c2740);
+  --background: light-dark(#f8f7fb, #14121b);
+  --sidebar: light-dark(#eeecf4, #0d0b12);
+  --card: light-dark(#ffffff, #1b1924);
+  --raised: light-dark(#e5e2ee, #272433);
+  --sunken: light-dark(#f3f1f8, #100e16);
+  --selected: light-dark(#ffffff, #272433);
 
-  --border: light-dark(#d8dfeb, #222e49);
-  --input: light-dark(#aab6c9, #405274);
-  --track: light-dark(#d5ddea, #23304c);
-  --bar: light-dark(#6f80a0, #7f92b8);
+  --border: light-dark(#dcd9e6, #312d3f);
+  --input: light-dark(#b2adc3, #524d67);
+  --track: light-dark(#d8d4e3, #332f42);
+  --bar: light-dark(#7f7996, #968fae);
 
-  --foreground: light-dark(#131a29, #eef2fb);
-  --soft-foreground: light-dark(#36415a, #c1cbe0);
-  --muted-foreground: light-dark(#57637d, #93a0bc);
+  --foreground: light-dark(#1a1724, #f3f1f8);
+  --soft-foreground: light-dark(#3c3750, #cfcadc);
+  --muted-foreground: light-dark(#5d5773, #a7a1ba);
 
-  --primary: light-dark(#1b2a4a, #e8eefb);
-  --primary-hover: light-dark(#2b3f6b, #ffffff);
-  --primary-foreground: light-dark(#ffffff, #0d1322);
-  --primary-text: light-dark(#1b2a4a, #eef2fb);
-  --primary-tint: light-dark(#dbe4f3, #22304f);
-  --ring: light-dark(#5a7099, #8fa6d1);
+  --primary: light-dark(#2c2742, #ece8f7);
+  --primary-hover: light-dark(#453e63, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #14121b);
+  --primary-text: light-dark(#2c2742, #f3f1f8);
+  --primary-tint: light-dark(#e0dcec, #2e2a3d);
+  --ring: light-dark(#6a6386, #a49cc0);
 }

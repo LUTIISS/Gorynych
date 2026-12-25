@@ -23,6 +23,7 @@ fn image(png: &[u8]) -> Result<Retained<NSImage>> {
 /// Made by packaging/icons/make.sh, 512 pixels wide.
 fn drawn(icon: &str) -> Option<&'static [u8]> {
     Some(match icon {
+        "hats" => include_bytes!("../icons/dock/hats.png"),
         "asleep" => include_bytes!("../icons/dock/asleep.png"),
         "cough" => include_bytes!("../icons/dock/cough.png"),
         "fire" => include_bytes!("../icons/dock/fire.png"),
@@ -40,7 +41,7 @@ fn drawn(icon: &str) -> Option<&'static [u8]> {
 mod tests {
     use super::*;
 
-    const ALL: [&str; 9] = ["asleep", "cough", "fire", "stove", "hut", "dark", "dots", "prince", "egg"];
+    const ALL: [&str; 10] = ["hats", "asleep", "cough", "fire", "stove", "hut", "dark", "dots", "prince", "egg"];
 
     #[test]
     fn every_icon_that_can_be_chosen_is_a_picture_with_corners_like_those_of_the_others_in_the_dock() {

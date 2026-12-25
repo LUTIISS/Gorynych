@@ -5,11 +5,11 @@ export const themes = ["system", "light", "dark"] as const;
 /** Themes that are only colours. */
 export const usualPalettes = ["graphite", "plum", "sand", "night"] as const;
 /** And those with a light and mostly a drawing of their own, each a folder in src/themes. They are to be played with. */
-export const experiments = ["aurora", "stove", "forest", "lake", "village", "mine", "birch"] as const;
+export const experiments = ["newyear", "aurora", "stove", "forest", "lake", "village", "mine", "birch"] as const;
 export const palettes = [...usualPalettes, ...experiments] as const;
 export const textSizes = ["small", "usual", "large"] as const;
 /** Pictures of the app, each with files of its name: packaging/icons/make.sh */
-export const icons = ["heads", "asleep", "cough", "fire", "stove", "hut", "dark", "dots", "prince", "egg"] as const;
+export const icons = ["heads", "hats", "asleep", "cough", "fire", "stove", "hut", "dark", "dots", "prince", "egg"] as const;
 
 export type Theme = (typeof themes)[number];
 export type Palette = (typeof palettes)[number];

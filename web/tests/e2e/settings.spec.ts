@@ -26,8 +26,9 @@ test("the look changes with a press, and goes back with a word about it when the
   const pictures = await look
     .locator("[data-palette]")
     .evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
-  // The four palettes and the themes of the library.
-  expect(new Set(pictures).size).toBe(11);
+  // The palettes and the themes of the library: no two of them have the same ground.
+  expect(pictures.length).toBeGreaterThan(4);
+  expect(new Set(pictures).size).toBe(pictures.length);
   expect(pictures[2]).toBe(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
 
   core.failures.push({ request: "PATCH /api/settings", how: "refuse", problem: "Хранилище занято." });

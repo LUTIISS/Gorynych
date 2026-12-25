@@ -3,7 +3,7 @@ import { spentWindow } from "@/heads/fire";
 import { waiting, working } from "@/lib/chats";
 import { oneOf } from "@/state/settings";
 
-export const companions = ["gorynych", "ilya", "svyatoslav", "hut", "frog", "cat"] as const;
+export const companions = ["gorynych", "ilya", "svyatoslav", "hut", "frog", "cat", "wolf", "bear", "frost", "maiden"] as const;
 export type Companion = (typeof companions)[number];
 
 /** Nobody is there until somebody is chosen. */

@@ -9,7 +9,8 @@ import { useData } from "@/state/data";
 import { usePeople } from "@/thread/people";
 import { text } from "@/text";
 import { choicesFor } from "./choices";
-import { type AtWork, Figure, type Pose } from "./figure";
+import { type AtWork, Figure } from "./figure";
+import type { Pose } from "./kit";
 import { type Companion, moodOf, wasHard } from "./mood";
 
 /** How long a salute and a walk take, and how often he stretches his legs. The styles have the same times. */

@@ -1,5 +1,6 @@
 /* The library of themes. One more is a folder with its colours, its light and its drawing, a line here and one in src/state/look.ts. */
 @import "./usual.css";
+@import "./newyear/newyear.css";
 @import "./aurora/aurora.css";
 @import "./stove/stove.css";
 @import "./forest/forest.css";

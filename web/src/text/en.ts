@@ -75,6 +75,7 @@ export const en: Words = {
         plum: "Plum",
         sand: "Sand",
         night: "Night",
+        newyear: "New Year",
         aurora: "Glow",
         stove: "Stove",
         forest: "Daybreak",
@@ -1067,6 +1068,7 @@ export const en: Words = {
       hint: "It is in the Dock while the app is open: close it, and the three heads are back. An iPhone takes it when you add the page to the Home Screen again.",
       all: {
         heads: ["Three heads", "One of them is always on duty."],
+        hats: ["Happy New Year", "There were enough hats for all of them."],
         asleep: ["Lights out", "All done. Keep your voice down."],
         cough: ["Ahem", "Out of its limit. It happens."],
         fire: ["On fire", "It worked on the first try."],
@@ -1077,6 +1079,18 @@ export const en: Words = {
         prince: ["I am coming", "He tells you before he comes."],
         egg: ["Needle in an egg", "Where is your login? Where it has always been."],
       },
+    },
+
+    present: {
+      label: "A present for the New Year",
+      title: (year: number, isHere: boolean) => (isHere ? `Happy New Year ${year}` : `A happy ${year} to you`),
+      about: "A theme with a fir, Father Frost, and an icon with enough hats for all three.",
+      tryOn: "Try it on",
+      no: "No, thanks",
+      tried: "How do you like it?",
+      triedText: "The Snow Maiden waits where the other companions are: in the settings, under “Look”.",
+      keep: "Keep it",
+      giveBack: "Give it back",
     },
 
     meeting: {
@@ -1128,6 +1142,10 @@ export const en: Words = {
         hut: "The hut",
         frog: "The frog",
         cat: "The learned cat",
+        wolf: "The grey wolf",
+        bear: "Masha and the bear",
+        frost: "Father Frost",
+        maiden: "The Snow Maiden",
       },
       none: "Nobody",
       away: "Send away",
