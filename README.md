@@ -136,7 +136,16 @@ the agent who has worked there to save it. A copy never goes with something that
 of the project.
 
 **A chat in the wrong folder** goes to the right project: drag it there, or choose "Move to a project" in its menu. What was said stays, and
-the agents work in the other folder from the next message on. One press takes it back.
+the agents work in the other folder from the next message on. Where somebody is answering it follows as soon as they are done. One press
+takes it back.
+
+**One folder with a dozen different things in it**, like a whole home folder, sorts itself. Gorynych looks at which folders the agents of
+each chat have really worked in, without asking any model, and proposes what goes where: "Sort into projects: 23" stands under its name.
+One page shows all of it, one press moves everything that is ticked, makes the projects that are missing, and one more press takes
+all of it back. A chat about several things stays until you say where it belongs.
+
+**Many chats at once.** "Select several" in the menu of any chat, or Shift and a click, and all of them go to a project, into the archive or into
+the trash together, and come back together.
 
 ## Files that agents write about
 

@@ -1134,6 +1134,54 @@ export interface Worktrees {
   counting?: boolean;
 }
 
+/** A project that is not one thing but a folder full of them, like a whole home folder, and what its chats are really about. */
+export interface Sorting {
+  projectId: string;
+  /** Those with the most chats first. */
+  places: Nook[];
+  /** Chats about several things or about none. `among`: the names of those that they are about, the one with the most work first. */
+  stays: { chatId: string; among: string[] }[];
+}
+
+/** A thing of its own inside of such a folder. */
+export interface Nook {
+  path: string;
+  name: string;
+  /** Missing when it is no project yet. */
+  projectId?: string;
+  chats: Reason[];
+}
+
+/** Why a chat belongs there. Without files the person has named the folder, or commands ran in it. */
+export interface Reason {
+  chatId: string;
+  /** How many files its agents have written there, and how many they have only read. */
+  written: number;
+  read: number;
+  /** The working copy in which all of that was. */
+  folder?: string;
+}
+
+/** Where a chat is to go: to a project, or to a folder that becomes one. */
+export interface Move {
+  chatId: string;
+  projectId?: string;
+  path?: string;
+  /** A working copy of that project. */
+  folder?: string;
+}
+
+/** What has come of it. */
+export interface Moves {
+  /** Where the chats were that have moved: the same request with these takes it back. */
+  back: Move[];
+  /** Somebody answers there. They go as soon as that is over. */
+  waits: string[];
+  stayed: { chatId: string; problem: string }[];
+  /** Projects that were made for it. */
+  made: string[];
+}
+
 /** Where a task stands on a board of the team, in the words and the colour of that board. */
 export interface Stand {
   /** Its id, and the one of the card that stands there for the task. */

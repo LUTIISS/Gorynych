@@ -1,7 +1,7 @@
 import type { Board, Digest, Item, Note, Spent, Stand, Task, TeamBoard, TeamCard, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
-import { earlier } from "./world.ts";
+import { chat, claudeOwn, codexOwn, earlier } from "./world.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -353,6 +353,61 @@ export function manyCopies({ above, state }: MockCore) {
   ];
   const chat = (id: string) => state.chats.find((one) => one.id === id);
   Object.assign(chat("safari") ?? {}, { folder: at("limits-tabs") });
+}
+
+/**
+ * The home folder of the person as a project, with chats about a dozen different things in it, as it is with somebody who has never cared
+ * about projects. Most of them say by their work where they belong.
+ */
+export function manyThings(core: MockCore) {
+  const me = "/Users/me";
+  const accounts = [claudeOwn(), codexOwn()];
+  core.state.projects.push({ id: "me", name: "me", path: me });
+  let days = 0;
+  /** Every next one is a little older. */
+  const one = (id: string, title: string, work: { written?: number; read?: number; folder?: string } = {}) => {
+    days += 0.6;
+    core.state.chats.push(chat(id, title, accounts.slice(0, 1 + (core.state.chats.length % 2)), { projectId: "me", updatedAt: earlier(days * DAY) }));
+    return { chatId: id, written: 0, read: 0, ...work };
+  };
+  const bot = `${me}/github/telegram-bot`;
+  const thesis = word("Диплом", "Thesis");
+  core.sorter.said = [
+    {
+      projectId: "me",
+      places: [
+        {
+          path: `${me}/github/recipes`,
+          name: "recipes",
+          chats: [
+            one("search", word("Поиск по ингредиентам", "Search by ingredients"), { written: 14 }),
+            one("card", word("Карточка рецепта на телефоне", "The card of a recipe on a phone"), { written: 6, read: 3 }),
+            one("photos", word("Почему не грузятся фото", "Why the photos do not load"), { read: 5 }),
+            one("shopping", word("Список покупок", "Shopping list"), { written: 1 }),
+          ],
+        },
+        {
+          path: bot,
+          name: "telegram-bot",
+          chats: [
+            one("twice", word("Бот отвечает дважды", "The bot answers twice"), { written: 3 }),
+            one("tuesdays", word("Напоминания по вторникам", "Reminders on Tuesdays"), { written: 2, folder: `${bot}-trees/reminders` }),
+          ],
+        },
+        {
+          path: `${me}/Projects/studio-site`,
+          name: "studio-site",
+          chats: [one("header", word("Шапка на главной", "The header of the first page"), { written: 5 }), one("english", word("Перевод на английский", "Translation into English"), { written: 9 })],
+        },
+        { path: `${me}/Documents/${thesis}`, name: thesis, chats: [one("contents", word("Оглавление диплома", "Contents of the thesis"))] },
+      ],
+      stays: [
+        { chatId: one("logs", word("Где бот и рецепты хранят логи", "Where the bot and the recipes keep their logs")).chatId, among: ["recipes", "telegram-bot"] },
+        { chatId: one("disk", word("Как освободить место на диске", "How to free some space on the disk")).chatId, among: [] },
+        { chatId: one("keys", word("Удобные клавиши для окон", "Handy keys for windows")).chatId, among: ["telegram-bot"] },
+      ],
+    },
+  ];
 }
 
 /** The first project as it looks after a week of work: an overview, working copies, tasks and notes. */

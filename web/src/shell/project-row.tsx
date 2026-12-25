@@ -1,5 +1,6 @@
 import {
   ChevronRight,
+  FolderInput,
   FolderOpen,
   FolderSearch,
   FoldVertical,
@@ -14,6 +15,8 @@ import {
 import { type DragEvent, type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import type { Project, Session } from "@/api/types";
+import { AllButton } from "@/choosing/choosing-bar";
+import { areIn, press, useChoosing } from "@/choosing/state";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
@@ -21,14 +24,15 @@ import { type Group, headsOf, placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useOverlay } from "@/lib/overlay";
 import type { Status } from "@/lib/status";
-import { inApp, projectAddress, sessionsAddress } from "@/lib/windows";
+import { inApp, projectAddress, sessionsAddress, sortingAddress } from "@/lib/windows";
 import { reveal } from "@/project/actions";
 import { TerminalSign } from "@/sessions/terminal-sign";
+import { useOffer } from "@/sorting/shelf";
 import { ask } from "@/state/chat-actions";
 import { data } from "@/state/data";
-import { fold, foldOthers, pin } from "@/state/sidebar";
+import { fold, foldOthers, pin, showAll } from "@/state/sidebar";
 import { text } from "@/text";
-import { droppedChat, holdsChat } from "@/tree/drag";
+import { droppedChats, holdsChats } from "@/tree/drag";
 
 const newChatIn = (projectId: string) => `/new?project=${encodeURIComponent(projectId)}`;
 
@@ -36,6 +40,7 @@ const newChatIn = (projectId: string) => `/new?project=${encodeURIComponent(proj
 function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGroups {
   const [, navigate] = useLocation();
   const { open } = useOverlay();
+  const { isShelf } = useOffer(project?.id);
   return useMemo(() => {
     if (!project) return [];
     const words = text.projects;
@@ -51,6 +56,8 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
         { label: words.page, icon: FolderOpen, run: () => navigate(projectAddress(project.id)) },
         { label: text.sessions.title, icon: SquareTerminal, run: () => navigate(sessionsAddress({ projectId: project.id })) },
         { label: text.context.connectLong, icon: NotebookText, run: () => open("folders", project.id) },
+        // Only where different things lie in one folder.
+        ...(isShelf ? [{ label: text.sorting.title, icon: FolderInput, run: () => navigate(sortingAddress(project.id)) }] : []),
         pinned
           ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
           : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },
@@ -59,7 +66,7 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
       ],
       [{ label: words.removeFromList, icon: FolderX, run: () => ask({ kind: "project", project }) }],
     ];
-  }, [project, pinned, navigate, open]);
+  }, [project, pinned, isShelf, navigate, open]);
 }
 
 interface ProjectRowProps {
@@ -103,6 +110,15 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
     dense ? "min-h-row" : "min-h-control",
   );
   const { isOver, ...dropping } = useDrop(project);
+  const where = dense ? "sidebar" : "page";
+  const choosing = useChoosing(where);
+  const own = chats.map(({ id }) => id);
+  const chooseAll = () => {
+    press(where, own);
+    // Nobody is chosen without being seen.
+    fold(projectId, false);
+    showAll(projectId, true);
+  };
   return (
     <WithContextMenu groups={menu}>
       <div
@@ -148,7 +164,16 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
             <span className={nameStyle}>{row}</span>
           )}
         </h2>
-        {project ? (
+        {choosing ? (
+          chats.length > 0 ? (
+            <AllButton
+              label={text.choosing.allOf(name)}
+              isOn={areIn(choosing.ids, own)}
+              onPress={chooseAll}
+              className={cn(dense && "h-7 pointer-coarse:h-control")}
+            />
+          ) : null
+        ) : project ? (
           <Side>
             <Button asChild variant="ghost" size="icon" className={cn("[&_svg]:size-4", dense && "size-7 pointer-coarse:hidden")}>
               <Link href={newChatIn(projectId)} aria-label={text.nav.newChatIn(name)} title={text.nav.newChatIn(name)}>
@@ -167,14 +192,14 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
   );
 }
 
-/** A chat that is dropped on the name of a project moves there, after a question. */
+/** Chats that are dropped on the name of a project move there, after a question. */
 function useDrop(project: Project | undefined) {
   const [isOver, setOver] = useState(false);
   if (!project) return { isOver: false };
   return {
     isOver,
     onDragOver(event: DragEvent) {
-      if (!holdsChat(event)) return;
+      if (!holdsChats(event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
       setOver(true);
@@ -184,10 +209,11 @@ function useDrop(project: Project | undefined) {
     },
     onDrop(event: DragEvent) {
       setOver(false);
-      const chat = data.get().chats.find(({ id }) => id === droppedChat(event));
-      if (!chat) return;
+      const ids = droppedChats(event);
+      if (ids.length === 0) return;
       event.preventDefault();
-      if (chat.projectId !== project.id) ask({ kind: "move", chat, to: { projectId: project.id } });
+      const chats = data.get().chats.filter(({ id, projectId }) => ids.includes(id) && projectId !== project.id);
+      if (chats.length > 0) ask({ kind: "move", chats, to: { projectId: project.id } });
     },
   };
 }

@@ -65,6 +65,7 @@ pub mod sessions;
 mod shell;
 pub mod skills;
 mod small;
+pub mod sorting;
 mod speaking;
 mod store;
 pub mod tables;

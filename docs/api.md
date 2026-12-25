@@ -152,6 +152,7 @@ overview of the chat loses the lines that came from there, and is written anew f
 | `GET /api/chats/:id/brief` | `Brief`, see "A project from above, and a chat" |
 | `GET /api/chats/:id/traces` | `Traces`, see there |
 | `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
+| `GET /api/sorting` | `Sorting[]`: chats that stand in a folder full of different things and are about one of them, see "Sorting chats into projects" |
 | `GET /api/projects/:id/worktrees` | `Worktrees`: the same with everything that has to be known before one of them may go, see "Working copies" |
 | `GET /api/projects/:id/tasks?anew=true` | `Tasks`: all that are open in its repository |
 | `GET /api/tasks?anew=true` | `Tasks`: those that are on the person, from every repository |
@@ -231,7 +232,7 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | --- | --- | --- |
 | `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, files?, folder?, bounds?, begun? }` | `Chat`; `text` and `files` go to all members |
 | `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
-| `POST /api/chats/:id/move` | `{ projectId, folder? }` | `Chat`; it goes on in another project, or in this working copy of it, see "Moving a chat" |
+| `POST /api/chats/move` | `{ moves: Move[] }` | `Moves`; chats go on in other projects, or in working copies of them, see "Moving chats" |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
 | `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now?, begun?, instead?, way? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work. `instead` is the `seq` of a message whose place this one takes, and `way` the version of the chat that it is said in: then it is always said, see "Going back" |
@@ -771,16 +772,42 @@ Removing a copy never loses work. It is refused while an agent answers there, fo
 no commit, when commits are in no branch, and when `lose` does not name everything in `unknown`. The branch stays. Chats that work there go
 on in the folder of their project, as if somebody had moved them.
 
-### Moving a chat
+### Moving chats
 
-A chat that has begun in the wrong folder goes on in another one, with everything that was said (`crates/core/src/moving.rs`). It is refused
-while somebody answers. An event of the kind `moved`, `{ from: Spot, to: Spot }` with `Spot = { projectId, name, folder }`, stands in the
-chat from then on, and with the next message everybody in it hears once in which folder they work now.
+A chat that has begun in the wrong folder goes on in another one, with everything that was said (`crates/core/src/moving.rs`).
+`POST /api/chats/move` takes one of them or many, each a `Move = { chatId, projectId?, path?, folder? }`. `folder` is a working copy of that
+project. Without `projectId` it is a `path` inside of the project that the chat is in, and a folder that is no project yet becomes one, with
+the boundaries and the folders with context of the project that it was a part of. Each goes by itself, and one that cannot go holds up no
+other.
+
+The answer is `Moves`: `{ back: Move[], waits, stayed: { chatId, problem }[], made }`. The same request with `back` takes everything back, `made` are
+the projects that were made for it. Where somebody answers the chat `waits`: it goes as soon as they are done. Another request for it, also
+to where it is, takes that back, and so does a new start of the app. The page sends five at a time.
+
+An event of the kind `moved`, `{ from: Spot, to: Spot }` with `Spot = { projectId, name, folder }`, stands in the chat from then on, and with
+the next message everybody in it hears once in which folder they work now.
 
 Claude Code keeps a conversation beside the folder in which it has begun, so a copy of its file goes along and the first one stays as
 it was. Codex and Antigravity are told the new folder when they take up theirs. A program that does not find its conversation there
-is told the whole story anew. Going back is the same request, and the longer of the two files goes on. Names of files that were said
+is told the whole story anew. When the chat goes back, the longer of the two files goes on. Names of files that were said
 before still mean the folder in which they were said; everything else there is no matter of this chat any more.
+
+### Sorting chats into projects
+
+A project can be a whole home folder, or any other folder full of different things. `GET /api/sorting` tells of each such project which of its
+chats are about one of these things (`crates/core/src/sorting.rs`). No model is asked: files that agents have written count most, then paths
+that the person has named, then files that were read and commands. A thing is a project that the person has made, else the outermost
+repository, else the outermost folder with a `package.json`, a `README.md` or the like. A folder in which repositories lie is none, and neither
+are `Documents`, `Desktop` and the others that every home has.
+
+- `Sorting` is `{ projectId, places: Nook[], stays: { chatId, among }[] }`. A project that git looks after, or that is built as a whole, is one
+  thing and not in the list. Chats in the archive, in the trash and in a working copy are left out.
+- `Nook` is `{ path, name, projectId?, chats: Reason[] }`; without `projectId` it is no project yet.
+- `Reason` is `{ chatId, written, read, folder? }`: how many files, and the working copy when all of it was in one.
+- `stays`: less than 60 percent of the work were in one of them, or there was too little of it. `among` are up to three names, or none at all.
+
+What was found out about a chat is kept until something is said there, so asking again costs nothing and wakes no drive. The settings
+`unsorted` (projects) and `settled` (chats) hold those for which the person does not want to hear of it.
 
 ## A project from above, and a chat
 

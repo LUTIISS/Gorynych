@@ -181,7 +181,9 @@ fn tunnel(folder: &Path, door: &Path) {
                 "try" => {
                     // The real one needs a second, and by then somebody else may want to know it as well.
                     std::thread::sleep(Duration::from_millis(200));
-                    write(json!({"trial":{"net":true,"relay":"Frankfurt","outer":{"took":612},"inner":{"why":"refused"}}}));
+                    write(
+                        json!({"trial":{"net":true,"relay":"Frankfurt","outer":{"took":612},"inner":{"why":"refused"}}}),
+                    );
                 }
                 _ => {}
             }

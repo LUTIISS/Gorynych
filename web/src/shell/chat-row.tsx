@@ -5,14 +5,18 @@ import {
   ArchiveRestore,
   Eraser,
   FolderInput,
+  ListChecks,
   PencilLine,
   SquareTerminal,
   Trash2,
   Undo2,
 } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Chat } from "@/api/types";
+import { ChoiceRow } from "@/choosing/choice-row";
+import { begin, reach, useChoosing, type Where } from "@/choosing/state";
+import { actionsFor, useChosen } from "@/choosing/use-chosen";
 import { BegunMark, useBegun } from "@/begun/begun-mark";
 import { ChatLink } from "@/components/chat-link";
 import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
@@ -34,17 +38,18 @@ import { RepeatMark } from "@/clock/repeat-mark";
 import { askToRepeat } from "@/clock/wish";
 import { useData } from "@/state/data";
 import { text } from "@/text";
-import { takeChat } from "@/tree/drag";
+import { takeChats } from "@/tree/drag";
 
-/** What can be done with a chat, wherever it is shown. */
-export function useChatMenu(chat: Chat): MenuGroups {
+/** What can be done with a chat, wherever it is shown. `where`: a list in which many can be chosen at once. */
+export function useChatMenu(chat: Chat, where?: Where): MenuGroups {
   // A phone has no windows to put side by side.
   const windows = useMedia(WIDE);
   return useMemo(() => {
     const words = text.actions;
+    const several = where ? [{ label: text.choosing.begin, icon: ListChecks, run: () => begin(where, chat.id), takesFocus: true }] : [];
     if (placeOf(chat) === "trash") {
       return [
-        [{ label: words.restore, icon: Undo2, run: () => void restore(chat) }],
+        [{ label: words.restore, icon: Undo2, run: () => void restore(chat) }, ...several],
         [{ label: words.erase, icon: Eraser, run: () => ask({ kind: "erase", chat }), danger: true }],
       ];
     }
@@ -53,7 +58,7 @@ export function useChatMenu(chat: Chat): MenuGroups {
       [
         ...(windows ? [inWindow] : []),
         { label: words.rename, icon: PencilLine, run: () => ask({ kind: "rename", chat }) },
-        { label: text.move.menu, icon: FolderInput, run: () => ask({ kind: "move", chat }) },
+        { label: text.move.menu, icon: FolderInput, run: () => ask({ kind: "move", chats: [chat] }) },
         // From the archive nothing is said by itself.
         ...(chat.archived
           ? []
@@ -61,6 +66,7 @@ export function useChatMenu(chat: Chat): MenuGroups {
         chat.archived
           ? { label: words.unarchive, icon: ArchiveRestore, run: () => void archive(chat, false) }
           : { label: words.archive, icon: Archive, run: () => void archive(chat, true) },
+        ...several,
       ],
       chat.members.map((member) => {
         const name = shortName(member, chat.members);
@@ -70,7 +76,7 @@ export function useChatMenu(chat: Chat): MenuGroups {
       }),
       [{ label: words.remove, icon: Trash2, run: () => void remove(chat), danger: true }],
     ];
-  }, [chat, windows]);
+  }, [chat, windows, where]);
 }
 
 /**
@@ -97,6 +103,27 @@ export function useKeptFocus(id: string, name: "data-chat" | "data-session" = "d
   }, [id, name]);
   return { ref: row, [name]: id };
 }
+
+/** Of a row in a list where many are being chosen the menu is about all of them, as soon as it is one of them. */
+function useRowMenu(chat: Chat, where: Where) {
+  const choosing = useChoosing(where);
+  const chosen = useChosen(choosing);
+  const own = useChatMenu(chat, where);
+  const isOneOfThem = choosing?.ids.includes(chat.id) === true;
+  const menu = useMemo(() => (isOneOfThem ? [actionsFor(chosen)] : own), [isOneOfThem, chosen, own]);
+  /** Whatever is dragged takes the others along. */
+  const taken = isOneOfThem ? choosing.ids : [chat.id];
+  // Under a finger a long press opens the menu, and a row that can be dragged would be lifted instead.
+  const isDraggable = !useMedia(TOUCH);
+  return { choosing, menu, taken, isDraggable };
+}
+
+/** With Shift nobody opens a chat: they choose from one to the other. */
+const withShift = (where: Where, chatId: string) => (event: MouseEvent) => {
+  if (!event.shiftKey) return;
+  event.preventDefault();
+  reach(where, event.currentTarget, chatId);
+};
 
 /** Who is in the chat, or who waits or works there right now. */
 export function peopleOf(chat: Chat): string {
@@ -147,7 +174,7 @@ function useNews(chat: Chat, stands: string | undefined): string | undefined {
  */
 export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const [active] = useRoute(`/chat/${chat.id}`);
-  const menu = useChatMenu(chat);
+  const { choosing, menu, taken, isDraggable } = useRowMenu(chat, "sidebar");
   const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
   const stands = useStands(chat, status);
@@ -155,50 +182,57 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const loud = waits || status === "unread" || status === "failed";
   const news = useNews(chat, stands);
   const begun = useBegun(chat.id);
-  // A long press opens the menu there, and a row that can be dragged would be lifted instead.
-  const isTouch = useMedia(TOUCH);
   // Until it is written the place is kept, and says where the chat is from.
   const second = waits ? peopleOf(chat) : isNews ? (news ?? project) : undefined;
   // Opened with the keys, from the search or by a notice, its row may lie past the edge of the list.
   useEffect(() => {
     if (active) kept.ref.current?.scrollIntoView({ block: "nearest" });
   }, [active, kept.ref]);
+  const line = cn("flex min-w-0 flex-1 gap-2 rounded-lg px-2 text-small", second ? "items-start py-1.5" : "min-h-row items-center");
+  const words = (
+    <>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>{titleOf(chat)}</span>
+          <RepeatMark chatId={chat.id} />
+          <BegunMark place={chat.id} isTold />
+        </span>
+        {second ? <span className={cn("truncate", waits ? "text-warning" : "text-muted-foreground")}>{second}</span> : null}
+        <Unseen chat={chat} status={status} />
+        {project && second !== project ? <span className="sr-only">{project}</span> : null}
+      </span>
+      <time dateTime={chat.updatedAt} className={cn("shrink-0 text-label text-muted-foreground tabular-nums", !choosing && yields)}>
+        {shortAgo(chat.updatedAt, now)}
+      </time>
+    </>
+  );
   return (
     <WithContextMenu groups={menu}>
-      <div {...kept} draggable={!isTouch} onDragStart={(event) => takeChat(event, chat.id)} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
-        <Tip label={titleOf(chat)} more={begun ?? stands ?? peopleOf(chat)} side="right" inRow>
-          <ChatLink
-            chatId={chat.id}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex min-w-0 flex-1 gap-2 rounded-lg px-2 text-small pointer-coarse:pe-12",
-              second ? "items-start py-1.5" : "min-h-row items-center",
-            )}
-          >
-            <StatusSlot status={status} {...headsOf(chat)} className={cn(second && "mt-0.5")} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>{titleOf(chat)}</span>
-                <RepeatMark chatId={chat.id} />
-                <BegunMark place={chat.id} isTold />
-              </span>
-              {second ? <span className={cn("truncate", waits ? "text-warning" : "text-muted-foreground")}>{second}</span> : null}
-              <Unseen chat={chat} status={status} />
-              {project && second !== project ? <span className="sr-only">{project}</span> : null}
-            </span>
-            <time
-              dateTime={chat.updatedAt}
-              className={cn("shrink-0 text-label text-muted-foreground tabular-nums", yields)}
-            >
-              {shortAgo(chat.updatedAt, now)}
-            </time>
-          </ChatLink>
-        </Tip>
-        <MoreButton
-          label={text.actions.label(titleOf(chat))}
-          groups={menu}
-          className={cn("absolute end-0.5 top-1/2 size-7 -translate-y-1/2 pointer-coarse:size-control", shy)}
-        />
+      <div {...kept} draggable={isDraggable} onDragStart={(event) => takeChats(event, taken)} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
+        {choosing ? (
+          <ChoiceRow where="sidebar" choosing={choosing} chatId={chat.id} className={line}>
+            {words}
+          </ChoiceRow>
+        ) : (
+          <>
+            <Tip label={titleOf(chat)} more={begun ?? stands ?? peopleOf(chat)} side="right" inRow>
+              <ChatLink
+                chatId={chat.id}
+                aria-current={active ? "page" : undefined}
+                onClick={withShift("sidebar", chat.id)}
+                className={cn(line, "pointer-coarse:pe-12")}
+              >
+                <StatusSlot status={status} {...headsOf(chat)} className={cn(second && "mt-0.5")} />
+                {words}
+              </ChatLink>
+            </Tip>
+            <MoreButton
+              label={text.actions.label(titleOf(chat))}
+              groups={menu}
+              className={cn("absolute end-0.5 top-1/2 size-7 -translate-y-1/2 pointer-coarse:size-control", shy)}
+            />
+          </>
+        )}
       </div>
     </WithContextMenu>
   );
@@ -212,7 +246,7 @@ function Unseen({ chat, status }: { chat: Chat; status: Status }) {
 
 /** On a page of its own: where the chat stands or who is in it, and when something last happened there. */
 export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
-  const menu = useChatMenu(chat);
+  const { choosing, menu, taken, isDraggable } = useRowMenu(chat, "page");
   const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
   const stands = useStands(chat, status);
@@ -221,49 +255,62 @@ export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
   // Who waits comes first. Then what was begun and not sent: nothing else here tells of it, and who works is seen at the left.
   const begun = useBegun(chat.id);
   const line = begun ?? stands;
+  const words = (
+    <>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
+          <RepeatMark chatId={chat.id} />
+          {/* The line below is taken by something that comes first */}
+          {waits || isNews ? <BegunMark place={chat.id} /> : null}
+        </span>
+        {isNews ? (
+          // On a phone there is room for two lines from the beginning, so nothing moves when the words come.
+          <span className="line-clamp-2 text-small text-soft-foreground wrap-anywhere max-sm:min-h-[2lh]">
+            {project ? <span className="me-2 text-muted-foreground">{project}</span> : null}
+            {news ?? peopleOf(chat)}
+          </span>
+        ) : (
+          <span className="flex min-w-0 gap-2 text-small text-muted-foreground">
+            {/* Who waits must be read. Otherwise the marks at the right say who, and the place comes first. */}
+            <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>
+              {waits ? peopleOf(chat) : (line ?? peopleOf(chat))}
+            </span>
+            {project ? (
+              <span className={cn("truncate", !waits && "shrink-0", line ? "max-w-1/3" : !waits && "max-w-2/3")}>{project}</span>
+            ) : null}
+          </span>
+        )}
+        {status === "works" ? null : <Unseen chat={chat} status={status} />}
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-1.5">
+        <time dateTime={chat.updatedAt} className="text-small text-muted-foreground tabular-nums">
+          {shortAgo(chat.updatedAt, now)}
+        </time>
+        <span className="flex items-center gap-1">
+          {chat.members.map(({ id, provider }) => (
+            <ProviderMark key={id} provider={provider} className="size-3.5" />
+          ))}
+        </span>
+      </span>
+    </>
+  );
   return (
     <WithContextMenu groups={menu}>
-      <div {...kept} className={chatRow}>
-        <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg py-2 ps-2">
-          <StatusSlot status={status} {...headsOf(chat)} className="mt-1.25" />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
-              <RepeatMark chatId={chat.id} />
-              {/* The line below is taken by something that comes first */}
-              {waits || isNews ? <BegunMark place={chat.id} /> : null}
-            </span>
-            {isNews ? (
-              // On a phone there is room for two lines from the beginning, so nothing moves when the words come.
-              <span className="line-clamp-2 text-small text-soft-foreground wrap-anywhere max-sm:min-h-[2lh]">
-                {project ? <span className="me-2 text-muted-foreground">{project}</span> : null}
-                {news ?? peopleOf(chat)}
-              </span>
-            ) : (
-              <span className="flex min-w-0 gap-2 text-small text-muted-foreground">
-                {/* Who waits must be read. Otherwise the marks at the right say who, and the place comes first. */}
-                <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>
-                  {waits ? peopleOf(chat) : (line ?? peopleOf(chat))}
-                </span>
-                {project ? (
-                  <span className={cn("truncate", !waits && "shrink-0", line ? "max-w-1/3" : !waits && "max-w-2/3")}>{project}</span>
-                ) : null}
-              </span>
-            )}
-            {status === "works" ? null : <Unseen chat={chat} status={status} />}
-          </span>
-          <span className="flex shrink-0 flex-col items-end gap-1.5">
-            <time dateTime={chat.updatedAt} className="text-small text-muted-foreground tabular-nums">
-              {shortAgo(chat.updatedAt, now)}
-            </time>
-            <span className="flex items-center gap-1">
-              {chat.members.map(({ id, provider }) => (
-                <ProviderMark key={id} provider={provider} className="size-3.5" />
-              ))}
-            </span>
-          </span>
-        </ChatLink>
-        <MoreButton label={text.actions.label(titleOf(chat))} groups={menu} className={shy} />
+      <div {...kept} draggable={isDraggable && choosing !== null} onDragStart={(event) => takeChats(event, taken)} className={chatRow}>
+        {choosing ? (
+          <ChoiceRow where="page" choosing={choosing} chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg px-2 py-2">
+            {words}
+          </ChoiceRow>
+        ) : (
+          <>
+            <ChatLink chatId={chat.id} onClick={withShift("page", chat.id)} className="flex min-w-0 flex-1 gap-2.5 rounded-lg py-2 ps-2">
+              <StatusSlot status={status} {...headsOf(chat)} className="mt-1.25" />
+              {words}
+            </ChatLink>
+            <MoreButton label={text.actions.label(titleOf(chat))} groups={menu} className={shy} />
+          </>
+        )}
       </div>
     </WithContextMenu>
   );
@@ -271,16 +318,29 @@ export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
 
 /** In the trash there are only two things to do, so both are in sight. */
 export function TrashRow({ chat, now, children }: ChatRowProps & { children: ReactNode }) {
-  const menu = useChatMenu(chat);
+  const { choosing, menu } = useRowMenu(chat, "page");
   const kept = useKeptFocus(chat.id);
+  const words = (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="truncate font-medium text-soft-foreground">{titleOf(chat)}</span>
+      <span className="truncate text-small text-muted-foreground tabular-nums">{erasedWhen(chat, now)}</span>
+    </span>
+  );
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} className={cn(chatRow, "gap-1")}>
-        <ChatLink chatId={chat.id} className="flex min-w-0 flex-1 flex-col rounded-lg py-2 ps-2.5">
-          <span className="truncate font-medium text-soft-foreground">{titleOf(chat)}</span>
-          <span className="truncate text-small text-muted-foreground tabular-nums">{erasedWhen(chat, now)}</span>
-        </ChatLink>
-        {children}
+        {choosing ? (
+          <ChoiceRow where="page" choosing={choosing} chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg px-2 py-2">
+            {words}
+          </ChoiceRow>
+        ) : (
+          <>
+            <ChatLink chatId={chat.id} onClick={withShift("page", chat.id)} className="flex min-w-0 flex-1 rounded-lg py-2 ps-2.5">
+              {words}
+            </ChatLink>
+            {children}
+          </>
+        )}
       </div>
     </WithContextMenu>
   );

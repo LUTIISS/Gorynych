@@ -1,8 +1,10 @@
 import { Eraser, FolderTree, Plus, Search, SquareTerminal, Undo2 } from "lucide-react";
 import { Tabs } from "radix-ui";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { Chat, Session } from "@/api/types";
+import { ChoosingBar } from "@/choosing/choosing-bar";
+import { end } from "@/choosing/state";
 import { FilterBar, FilterButton, FilterChips, type FilterGroup, pick, pickAccount, pickProject } from "@/components/filters";
 import { ListHead } from "@/components/list-head";
 import { Message, SkeletonRows } from "@/components/states";
@@ -214,6 +216,9 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
   const words = filters.words?.trim();
   const [many, setMany] = useState(PART);
   useLinesOf(place === "chats" ? found : NO_CHATS);
+  // Whoever goes to another list, or away from here, has nothing chosen there.
+  useEffect(() => () => end("page"), [place]);
+  const bar = <ChoosingBar where="page" all={found.map(({ id }) => id)} className="sticky bottom-3 z-1 mt-3" />;
 
   if (chats.length + terminal.length > 0 && found.length + open.length === 0 && filtered) {
     return (
@@ -246,6 +251,7 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
             {text.sessions.title}
           </Door>
         ) : null}
+        {bar}
       </nav>
     );
   }
@@ -265,6 +271,7 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
             {text.chats.showMore(Math.min(PART, found.length - many))}
           </Button>
         ) : null}
+        {bar}
       </>
     );
   }
@@ -294,6 +301,7 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
           </li>
         ))}
       </ul>
+      {bar}
     </>
   );
 }

@@ -1,7 +1,8 @@
 import { navigate } from "wouter/use-browser-location";
-import { changeChat, emptyTrash, eraseChat, look, stopMember } from "@/api/calls";
+import { type ChatChange, changeChat, emptyTrash, eraseChat, look, stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Chat, Member, Project } from "@/api/types";
+import { end } from "@/choosing/state";
 import { placeOf, waiting, working } from "@/lib/chats";
 import { WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
@@ -15,8 +16,10 @@ import { neighbour } from "./walk";
 /** A question or a form about a chat or a project. It belongs to no row: a row may leave the list while it is open. */
 export type Asked =
   | { kind: "rename" | "remove" | "erase"; chat: Chat }
-  /** `to`: where it was dropped. */
-  | { kind: "move"; chat: Chat; to?: { projectId: string; at?: string } }
+  /** `to`: where they were dropped. */
+  | { kind: "move"; chats: Chat[]; to?: { projectId: string; at?: string } }
+  /** All of them at once. */
+  | { kind: "removeMany" | "eraseMany"; chats: Chat[] }
   | { kind: "project"; project: Project }
   | { kind: "empty" };
 
@@ -74,6 +77,57 @@ export async function removeNow(chat: Chat) {
 export async function restore(chat: Chat) {
   hideNotice();
   await attempt(() => changeChat(chat.id, { deleted: false }));
+}
+
+/** A few at a time: a browser has six lines to one address, and a message must not wait behind twenty chats. */
+const AT_ONCE = 3;
+
+/** Something is done with each of them, and whatever does not work holds up no other. */
+async function forEach(chats: readonly Chat[], act: (chat: Chat) => Promise<void>): Promise<{ done: Chat[]; problem?: string }> {
+  const [left, done] = [[...chats], [] as Chat[]];
+  let problem: string | undefined;
+  const work = async () => {
+    for (let chat = left.shift(); chat; chat = left.shift()) {
+      try {
+        await act(chat);
+        done.push(chat);
+      } catch (error) {
+        problem = problemText(error);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: AT_ONCE }, work));
+  return { done, problem };
+}
+
+/** Says how many, and leaves the way back open for all of them at once. */
+async function changeMany(chats: readonly Chat[], change: ChatChange, words: (n: number) => string, back?: () => ChatChange) {
+  const { done, problem } = await forEach(chats, async ({ id }) => putChat(await changeChat(id, change)));
+  const said = [done.length > 0 ? words(done.length) : undefined, problem === undefined ? undefined : text.actions.failed(problem)];
+  const undo = () => {
+    hideNotice();
+    if (back) void changeMany(done, back(), text.choosing.back);
+  };
+  showNotice(said.filter(Boolean).join(" "), back && done.length > 0 ? { label: text.actions.undo, run: undo } : undefined);
+}
+
+export const archiveMany = (chats: readonly Chat[], archived: boolean) =>
+  changeMany(chats, { archived }, archived ? text.choosing.archived : text.choosing.unarchived, () => ({ archived: !archived }));
+
+/** Into the trash. Asks first only when somebody would be cut off in the middle of work. */
+export function removeMany(chats: readonly Chat[]) {
+  if (chats.some((chat) => atWork(chat).length > 0)) return ask({ kind: "removeMany", chats: [...chats] });
+  end();
+  void removeManyNow(chats);
+}
+
+export const removeManyNow = (chats: readonly Chat[]) => changeMany(chats, { deleted: true }, text.choosing.removed, () => ({ deleted: false }));
+
+export const restoreMany = (chats: readonly Chat[]) => changeMany(chats, { deleted: false }, text.choosing.back);
+
+export async function eraseMany(chats: readonly Chat[]) {
+  const { problem } = await forEach(chats, erase);
+  if (problem !== undefined) showNotice(text.actions.failed(problem));
 }
 
 export async function erase(chat: Chat) {

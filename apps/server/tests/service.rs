@@ -1438,19 +1438,29 @@ async fn a_device_goes_through_the_folder_of_a_project_and_a_chat_moves_to_anoth
     let other = desk.core.add_project(other.to_str().unwrap()).unwrap().id;
     let new = json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "codex/own" }] });
     let chat = desk.post(&cookie, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
-    let to = format!("/api/chats/{chat}/move");
-    let moved = desk.post(&cookie, &to, json!({ "projectId": other })).await;
-    assert_eq!((moved.status, moved.body["projectId"].as_str()), (StatusCode::OK, Some(other.as_str())));
+    let to = |project: &str| json!({ "moves": [{ "chatId": chat, "projectId": project }] });
+    let went =
+        |from: &str| json!({ "back": [{ "chatId": chat, "projectId": from }], "waits": [], "stayed": [], "made": [] });
+    let moved = desk.post(&cookie, "/api/chats/move", to(&other)).await;
+    assert_eq!((moved.status, moved.body), (StatusCode::OK, went(&desk.project)));
     let events = desk.get(&cookie, &format!("/api/chats/{chat}/events")).await.body;
     let body = &events["events"][0]["body"];
     assert_eq!(
         (&body["kind"], &body["from"]["name"], &body["to"]["projectId"]),
         (&json!("moved"), &json!("Проект"), &json!(other))
     );
-    for (path, body) in [(project("files"), json!({ "open": [] })), (to, json!({ "projectId": desk.project }))] {
+    // What each chat of such a folder is about.
+    let sorting = desk.get(&cookie, "/api/sorting").await.body;
+    assert_eq!(sorting, json!([{ "projectId": other, "places": [], "stays": [{ "chatId": chat, "among": [] }] }]));
+    let back = desk.post(&cookie, "/api/chats/move", to(&desk.project)).await;
+    assert_eq!((back.status, back.body), (StatusCode::OK, went(&other)));
+    for (path, body) in [(project("files"), json!({ "open": [] })), ("/api/chats/move".into(), to(&other))] {
         assert_eq!(desk.post("", &path, body).await.status, StatusCode::UNAUTHORIZED, "a stranger");
     }
-    for path in [project("files/find?q=a"), project("files/changed"), project("worktrees"), words("/etc/hosts")] {
+    let sorting = "/api/sorting".to_owned();
+    for path in
+        [project("files/find?q=a"), project("files/changed"), project("worktrees"), words("/etc/hosts"), sorting]
+    {
         assert_eq!(desk.get("", &path).await.status, StatusCode::UNAUTHORIZED, "a stranger");
     }
 }

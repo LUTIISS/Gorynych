@@ -21,6 +21,7 @@ import { useMemo, useState } from "react";
 import { Link, useRoute } from "wouter";
 import type { Chat } from "@/api/types";
 import { BegunDot, BegunMark, useNameWithBegun } from "@/begun/begun-mark";
+import { ChoosingBar } from "@/choosing/choosing-bar";
 import { Broken } from "@/components/broken";
 import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -148,6 +149,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
           )}
         </>
       )}
+      {seen === "chats" ? <ChoosingBar where="sidebar" className="mx-2.5 mb-2" /> : null}
       <BringRow className="mx-2.5 mb-2" />
       <ReturningRow className="mx-2.5 mb-2" />
       <UpdateRow />

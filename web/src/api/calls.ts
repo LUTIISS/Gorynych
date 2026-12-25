@@ -36,6 +36,8 @@ import type {
   Mended,
   Mending,
   Mode,
+  Move,
+  Moves,
   NewKey,
   NewMember,
   NewsHere,
@@ -62,6 +64,7 @@ import type {
   Sight,
   Skill,
   SkillPage,
+  Sorting,
   Spent,
   TakenProfile,
   Tasks,
@@ -323,9 +326,11 @@ export const changeBrief = (chatId: string, change: SheetChange) =>
 export const readTraces = (chatId: string) =>
   request<Traces>("GET", `/api/chats/${id(chatId)}/traces`, { timeout: LONG });
 
-/** The chat goes on in another project, with everything that was said. `folder`: a working copy of that one. */
-export const moveChat = (chatId: string, projectId: string, folder?: string) =>
-  request<Chat>("POST", `/api/chats/${id(chatId)}/move`, { body: { projectId, folder }, timeout: LONG });
+/** Which chats stand in a folder full of different things, and are really about one of them. */
+export const readSorting = () => request<Sorting[]>("GET", "/api/sorting", { timeout: LONG });
+
+/** Chats go on in other projects, with everything that was said. One that cannot go holds up no other. */
+export const moveChats = (moves: readonly Move[]) => request<Moves>("POST", "/api/chats/move", { body: { moves }, timeout: LONG });
 
 const below = (at: string | undefined, more: Record<string, string> = {}) =>
   new URLSearchParams({ ...(at !== undefined && { at }), ...more }).toString();

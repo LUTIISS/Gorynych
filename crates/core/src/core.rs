@@ -42,6 +42,7 @@ use crate::roles;
 use crate::search;
 use crate::sessions;
 use crate::skills::{self, Called};
+use crate::sorting;
 use crate::speaking::Speakers;
 pub use crate::store::Presence;
 use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, now};
@@ -186,6 +187,7 @@ pub struct Core {
     changes: Mutex<HashMap<String, Arc<changes::Told>>>,
     folders: folder::Trees,
     sizes: worktrees::Sizes,
+    sorted: sorting::Sorted,
     seen: Arc<Mutex<context::Seen>>,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
@@ -387,6 +389,7 @@ impl Core {
             changes: Mutex::default(),
             folders: folder::Trees::default(),
             sizes: worktrees::Sizes::default(),
+            sorted: sorting::Sorted::default(),
             seen: Arc::default(),
             making: Mutex::default(),
             habits: Mutex::default(),
@@ -484,6 +487,11 @@ impl Core {
 
     pub(crate) fn changes(&self) -> MutexGuard<'_, HashMap<String, Arc<changes::Told>>> {
         self.changes.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// What is known of the chats of projects that hold many things.
+    pub(crate) fn sorted(&self) -> &sorting::Sorted {
+        &self.sorted
     }
 
     pub(crate) fn sizes(&self) -> &worktrees::Sizes {

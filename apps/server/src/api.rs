@@ -34,6 +34,7 @@ use gorynych_core::replies::{Learning, Reply};
 use gorynych_core::room;
 use gorynych_core::sessions::{OpenSession, Sessions};
 use gorynych_core::skills::Skill;
+use gorynych_core::sorting::{Move, Moves, Sorting};
 use gorynych_core::tasks::Tasks;
 use gorynych_core::traces::Traces;
 use gorynych_core::trees::Tree;
@@ -150,7 +151,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/context", get(context))
         .route("/projects/{id}/notes", get(notes))
         .route("/projects/{id}/notes/open", post(open_note))
-        .route("/chats/{id}/move", post(move_chat))
+        .route("/chats/move", post(move_chats))
+        .route("/sorting", get(sorting))
         .route("/projects/{id}/files", post(files_of_project))
         .route("/projects/{id}/files/changed", get(changed_files))
         .route("/projects/{id}/files/find", get(find_files))
@@ -667,15 +669,16 @@ async fn open_note(
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Moving {
-    project_id: String,
-    /// A working copy of that project.
-    folder: Option<String>,
+struct Many {
+    moves: Vec<Move>,
 }
 
-async fn move_chat(State(server): Shared, Path(id): Path<String>, Json(to): Json<Moving>) -> Answer<Chat> {
-    Ok(Json(server.core.move_chat(&id, &to.project_id, to.folder.as_deref()).await?))
+async fn move_chats(State(server): Shared, Json(many): Json<Many>) -> Answer<Moves> {
+    Ok(Json(server.core.move_chats(&many.moves).await?))
+}
+
+async fn sorting(State(server): Shared) -> Answer<Vec<Sorting>> {
+    Ok(Json(server.core.sorting().await?))
 }
 
 /// Folders of a project that somebody has open in the tree, all in one question.

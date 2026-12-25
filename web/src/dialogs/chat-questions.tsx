@@ -2,16 +2,17 @@ import { type FormEvent, useEffect, useState } from "react";
 import { changeChat, removeProject } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Chat } from "@/api/types";
+import { end } from "@/choosing/state";
 import { Button } from "@/components/ui/button";
 import { Confirm, Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { placeOf } from "@/lib/chats";
 import { shortName } from "@/lib/names";
-import { type Asked, asked, atWork, erase, eraseAll, removeNow, stopAsking, titleOf } from "@/state/chat-actions";
+import { type Asked, asked, atWork, erase, eraseAll, eraseMany, removeManyNow, removeNow, stopAsking, titleOf } from "@/state/chat-actions";
 import { dropProject, putChat, useData } from "@/state/data";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
-import { MoveChat } from "@/tree/move-chat";
+import { MoveChats, whereTo } from "@/sorting/move-chats";
 
 /** Questions about chats and projects, wherever they were asked from: a row, a menu, a header. */
 export function ChatQuestions() {
@@ -24,6 +25,7 @@ export function ChatQuestions() {
   }, [question]);
   const shown = question ?? kept;
   const chat = shown && "chat" in shown ? shown.chat : undefined;
+  const many = shown?.kind === "removeMany" || shown?.kind === "eraseMany" ? shown.chats : [];
   const project = shown?.kind === "project" ? shown.project : undefined;
   const words = text.actions;
   const isOpen = (kind: Asked["kind"]) => question?.kind === kind;
@@ -33,8 +35,8 @@ export function ChatQuestions() {
       <Dialog open={isOpen("rename")} onClose={stopAsking} title={words.renameTitle}>
         {chat ? <Rename chat={chat} /> : null}
       </Dialog>
-      <Dialog open={isOpen("move")} onClose={stopAsking} title={chat ? text.move.title(titleOf(chat)) : ""}>
-        {shown?.kind === "move" ? <MoveChat key={shown.chat.id} chat={shown.chat} to={shown.to} /> : null}
+      <Dialog open={isOpen("move")} onClose={stopAsking} title={shown?.kind === "move" ? whereTo(shown.chats) : ""}>
+        {shown?.kind === "move" ? <MoveChats key={shown.chats.map(({ id }) => id).join()} chats={shown.chats} to={shown.to} /> : null}
       </Dialog>
       <Confirm
         open={isOpen("remove")}
@@ -51,6 +53,28 @@ export function ChatQuestions() {
         text={words.eraseText}
         action={words.erase}
         onConfirm={() => (chat ? erase(chat) : Promise.resolve())}
+      />
+      <Confirm
+        open={isOpen("removeMany")}
+        onClose={stopAsking}
+        title={text.choosing.removeTitle(many.length)}
+        text={text.choosing.removeText(many.filter((one) => atWork(one).length > 0).length)}
+        action={words.removeAction}
+        onConfirm={() => {
+          end();
+          return removeManyNow(many);
+        }}
+      />
+      <Confirm
+        open={isOpen("eraseMany")}
+        onClose={stopAsking}
+        title={text.choosing.eraseTitle(many.length)}
+        text={text.choosing.eraseText}
+        action={words.erase}
+        onConfirm={() => {
+          end();
+          return eraseMany(many);
+        }}
       />
       <Confirm
         open={isOpen("empty")}

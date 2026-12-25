@@ -1,14 +1,26 @@
 import type { DragEvent } from "react";
+import { text } from "@/text";
 
-/** A chat that is dragged to another project. No other program can drop such a thing here, and none understands it. */
-const CHAT = "application/x-gorynych-chat";
+/** Chats that are dragged to another project. No other program can drop such a thing here, and none understands it. */
+const CHATS = "application/x-gorynych-chats";
 
-export function takeChat({ dataTransfer }: DragEvent, chatId: string) {
-  dataTransfer.setData(CHAT, chatId);
+export function takeChats({ dataTransfer }: DragEvent, ids: readonly string[]) {
+  dataTransfer.setData(CHATS, ids.join("\n"));
   dataTransfer.effectAllowed = "move";
+  if (ids.length > 1) dataTransfer.setDragImage(sign(text.choosing.dragged(ids.length)), -12, -8);
 }
 
-/** While it is dragged a page may only know that it is one, and not which. */
-export const holdsChat = ({ dataTransfer }: DragEvent) => dataTransfer.types.includes(CHAT);
+/** Under the pointer: how many are on their way. The browser takes a picture of it at once, and it has to be on the page for that. */
+function sign(words: string): Element {
+  const own = document.createElement("div");
+  own.className = "fixed -top-20 left-0 rounded-lg border bg-card px-3 py-1.5 text-small font-medium shadow-soft";
+  own.textContent = words;
+  document.body.append(own);
+  setTimeout(() => own.remove());
+  return own;
+}
 
-export const droppedChat = ({ dataTransfer }: DragEvent): string | undefined => dataTransfer.getData(CHAT) || undefined;
+/** While they are dragged a page may only know that they are some, and not which. */
+export const holdsChats = ({ dataTransfer }: DragEvent) => dataTransfer.types.includes(CHATS);
+
+export const droppedChats = ({ dataTransfer }: DragEvent): string[] => dataTransfer.getData(CHATS).split("\n").filter(Boolean);

@@ -17,6 +17,7 @@ use crate::digest::Digest;
 use crate::language;
 use crate::log;
 use crate::model::{Body, Branch, ChatEvent, Check, LiveTool, Mode, Project, Repeat, Role, TurnStatus, Yours};
+use crate::sorting::Deed;
 use crate::{note, say, word};
 
 pub mod copy;
@@ -536,9 +537,10 @@ impl Store {
         Ok(self.db.query_row("SELECT name FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
     }
 
-    /// `folder`: a working copy, if it is not the folder of the project.
-    pub fn move_chat(&self, chat: &str, project: &str, folder: Option<&str>) -> Result<()> {
-        self.db.execute("UPDATE chat SET project = ?, folder = ? WHERE id = ?", params![project, folder, chat])?;
+    /// `folder`: a working copy, if it is not the folder of the project. `updated`: when something was said there last.
+    pub fn move_chat(&self, chat: &str, project: &str, folder: Option<&str>, updated: &str) -> Result<()> {
+        let sql = "UPDATE chat SET project = ?, folder = ?, updated = ? WHERE id = ?";
+        self.db.execute(sql, params![project, folder, updated, chat])?;
         Ok(())
     }
 
@@ -1516,6 +1518,17 @@ impl Store {
         );
         let [first, second, third, fourth] = names.map(|name| format!("\"name\":\"{name}\""));
         self.all(&sql, params![chat, after, first, second, third, fourth], event)
+    }
+
+    /// The latest things that were done in a chat with one of these names, and what the person has said there, the latest first.
+    pub fn deeds(&self, chat: &str, names: &[&str], most: usize) -> Result<Vec<Deed>> {
+        // What a command has printed stays where it is: there can be thousands of them, each with a book behind it.
+        let sql = "SELECT json_extract(body, '$.name'), coalesce(json_extract(body, '$.title'), json_extract(body, '$.text'), '')
+            FROM event WHERE chat = ?1 AND (kind = 'user' OR kind = 'tool' AND NOT json_extract(body, '$.failed')
+                AND json_extract(body, '$.name') IN (SELECT value FROM json_each(?2)))
+            ORDER BY seq DESC LIMIT ?3";
+        let names = serde_json::to_string(names)?;
+        self.all(sql, params![chat, names, most as i64], |row| Ok(Deed { name: row.get(0)?, about: row.get(1)? }))
     }
 
     /// The same in all chats of a project, also what was put aside in them: the files are as they were left.

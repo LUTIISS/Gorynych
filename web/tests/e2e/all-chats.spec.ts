@@ -267,7 +267,7 @@ test("the actions are there for a finger and for the keyboard, and the focus doe
     const { width, height } = await boxOf(dots);
     expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
     await dots.click();
-    await expect(page.getByRole("menuitem")).toHaveText(["Переименовать", "Перенести в проект", "Повторять", "В архив", ...back, "Удалить"]);
+    await expect(page.getByRole("menuitem")).toHaveText(["Переименовать", "Перенести в проект", "Повторять", "В архив", "Выбрать несколько", ...back, "Удалить"]);
     return;
   }
   await expect(dots).toHaveCSS("opacity", "0");
@@ -282,6 +282,7 @@ test("the actions are there for a finger and for the keyboard, and the focus doe
     "Перенести в проект",
     "Повторять",
     "В архив",
+    "Выбрать несколько",
     ...back,
     "Удалить",
   ]);

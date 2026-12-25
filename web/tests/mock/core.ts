@@ -55,6 +55,7 @@ import { Line } from "./line.ts";
 import { Papers } from "./papers.ts";
 import { Refusal } from "./refusal.ts";
 import { Replies } from "./replies.ts";
+import { Sorter } from "./sorting.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { Ears, type Heard } from "./voice.ts";
@@ -182,6 +183,7 @@ export class MockCore {
   readonly ground = new Ground(this);
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
+  readonly sorter = new Sorter(this);
   /** What chats are about and where they stand. Empty until a test fills them. */
   readonly briefs = new Briefs(this);
   /** Conversations that were begun without Gorynych. None until a test has some. */
@@ -476,6 +478,25 @@ export class MockCore {
     chat.rev = this.next();
     this.briefs.inShort(chat);
     this.push({ type: "chat", chat });
+    this.sorter.look();
+  }
+
+  moveChat(id: string, projectId: string, folder?: string): Chat {
+    const chat = this.chat(id);
+    const to = this.state.projects.find((project) => project.id === projectId);
+    if (!to) throw new Refusal(word("Такого проекта нет", "There is no such project"));
+    if (chat.members.some(({ state, queued }) => state !== "idle" || queued > 0)) {
+      throw new Refusal(word("Сейчас в чате отвечают. Дождись конца или останови, и чат переедет", "Somebody is answering in this chat. Wait until they are done or stop them, and the chat moves"));
+    }
+    const spot = (projectId: string, folder?: string) => {
+      const { name = "", path = "" } = this.state.projects.find((project) => project.id === projectId) ?? {};
+      return { projectId, name, folder: folder ?? path };
+    };
+    const from = spot(chat.projectId, chat.folder);
+    Object.assign(chat, { projectId: to.id, folder });
+    this.store(id, { kind: "moved", from, to: spot(to.id, folder) });
+    this.pushChat(id);
+    return chat;
   }
 
   setAccount(id: string, change: Partial<Account>) {
@@ -823,7 +844,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.above, this.briefs, this.terminals, this.copies, this.books, this.profile]) {
+    for (const part of [this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }
@@ -879,23 +900,6 @@ export class MockCore {
           // Ending takes a moment, and the answer to this request does not wait for it.
           setImmediate(() => busy.forEach((member) => new Actor(this, member.id).finish("stopped")));
         }
-        return chat;
-      }
-      case "POST chats/:id/move": {
-        const chat = this.chat(id);
-        const to = this.state.projects.find((project) => project.id === body.projectId);
-        if (!to) throw new Refusal(word("Такого проекта нет", "There is no such project"));
-        if (chat.members.some(({ state, queued }) => state !== "idle" || queued > 0)) {
-          throw new Refusal(word("Сейчас в чате отвечают. Дождись конца или останови, и чат переедет", "Somebody is answering in this chat. Wait until they are done or stop them, and the chat moves"));
-        }
-        const spot = (projectId: string, folder?: string) => {
-          const { name = "", path = "" } = this.state.projects.find((project) => project.id === projectId) ?? {};
-          return { projectId, name, folder: folder ?? path };
-        };
-        const from = spot(chat.projectId, chat.folder);
-        Object.assign(chat, { projectId: to.id, folder: body.folder });
-        this.store(id, { kind: "moved", from, to: spot(to.id, body.folder) });
-        this.pushChat(id);
         return chat;
       }
       case "DELETE chats/:id":

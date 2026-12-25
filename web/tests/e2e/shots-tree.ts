@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { manyCopies } from "../mock/from-above.ts";
+import { manyCopies, manyThings } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { PROJECT } from "./paper-steps.ts";
 import { expect, isWide } from "./setup.ts";
@@ -81,6 +81,8 @@ async function open(page: Page) {
   await expect(tree.getByRole("treeitem", { name: /^tree-list/ })).toBeVisible();
 }
 
+const offer = (page: Page) => page.getByRole("link", { name: word("Разложить по проектам: 9", "Sort into projects: 9") });
+
 const moving = async (page: Page) => {
   const row = page.locator('[data-chat="safari"]').first();
   await row.hover();
@@ -148,6 +150,49 @@ export const treeScenes: Scene[] = [
     before: (core) => {
       core.above.trees.gorynych = [{ path: PROJECT, branch: "main", main: true, changed: 3, subject: word("Самый заполненный аккаунт стоит первым", "The fullest account comes first"), at: new Date().toISOString() }];
       core.above.copies[PROJECT] = { size: 1_840_000_000, touched: new Date().toISOString() };
+    },
+  },
+  { name: "sorting-offer", path: "/chats", before: manyThings, act: async (page) => expect(offer(page)).toBeVisible() },
+  { name: "sorting-one", path: "/chat/search", before: manyThings, act: async (page) => expect(page.getByRole("button", { name: word("Перенести туда", "Move it there") })).toBeVisible() },
+  {
+    name: "sorting-choose",
+    path: "/chats",
+    before: manyThings,
+    act: async (page) => {
+      const list = page.locator(isWide(page.viewportSize()?.width) && (page.viewportSize()?.width ?? 0) >= 1024 ? "aside" : "main").first();
+      const row = list.locator('[data-chat="search"]');
+      await row.hover();
+      await row.getByRole("button").last().click();
+      await page.getByRole("menuitem", { name: word("Выбрать несколько", "Select several") }).click();
+      for (const id of ["card", "photos"]) await list.locator(`[data-chat="${id}"]`).getByRole("checkbox").click();
+      await page.mouse.move(0, 0);
+    },
+  },
+  { name: "sorting", path: "/project/me/sort", before: manyThings, act: async (page) => expect(page.locator("main section").first()).toBeVisible() },
+  {
+    name: "sorting-whole",
+    path: "/project/me/sort",
+    size: { width: 1280, height: 1360 },
+    before: (core) => {
+      manyThings(core);
+      core.setMember(core.actor("twice").id, { state: "working" });
+    },
+    act: async (page) => {
+      await page.locator("main section").first().getByRole("listitem").nth(2).getByRole("checkbox").click();
+      await page.mouse.move(0, 0);
+    },
+  },
+  {
+    name: "sorting-done",
+    path: "/project/me/sort",
+    before: (core) => {
+      manyThings(core);
+      core.setMember(core.actor("twice").id, { state: "working" });
+    },
+    act: async (page) => {
+      await page.locator("main").getByRole("button", { name: /^(Перенести|Move) 9/ }).click();
+      await expect(page.getByRole("button", { name: word("Вернуть всё", "Take it all back") })).toBeVisible();
+      await page.waitForTimeout(400);
     },
   },
   {

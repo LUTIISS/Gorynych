@@ -48,13 +48,15 @@ impl Core {
                 let name = inner.store.project_name(project)?.or_else(last).unwrap_or_default();
                 Ok(Spot { project_id: project.to_owned(), name, folder })
             };
-            let before = inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?.project;
-            let from = spot(&before, inner.store.folder_of(id)?.unwrap_or_default())?;
+            let before = inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?;
+            let from = spot(&before.project, inner.store.folder_of(id)?.unwrap_or_default())?;
             let own_folder =
                 (Some(to.as_str()) != inner.store.project_path(project)?.as_deref()).then_some(to.as_str());
             let event = inner.store.all_or_nothing(|| {
-                inner.store.move_chat(id, project, own_folder)?;
-                inner.store.add_event(id, None, &Body::Moved { from, to: spot(project, to.clone())? })
+                let event = inner.store.add_event(id, None, &Body::Moved { from, to: spot(project, to.clone())? })?;
+                // Nobody has said anything there: of twenty that move at once each keeps its place among the others.
+                inner.store.move_chat(id, project, own_folder, &before.updated)?;
+                Ok(event)
             })?;
             self.send(Push::Event { event });
             let chat = inner.chat(id)?;

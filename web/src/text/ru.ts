@@ -1182,7 +1182,9 @@ const text = {
   move: {
     menu: "Перенести в проект",
     title: (title: string) => `Куда перенести «${title}»`,
+    titleMany: (n: number) => `Куда перенести ${n} ${plural(n, "чат", "чата", "чатов")}`,
     about: "Переписка останется целой, а агенты продолжат в другой папке. Файлы прежней папки остаются на месте.",
+    aboutMany: "Переписка в них останется целой, а агенты продолжат в другой папке. Файлы прежних папок остаются на месте.",
     remembers: {
       claude: "помнит весь разговор",
       codex: "продолжит разговор, а если не вспомнит, Горыныч перескажет",
@@ -1190,9 +1192,98 @@ const text = {
     } satisfies Record<Provider, string>,
     action: "Перенести",
     done: (title: string, project: string) => `«${title}» теперь в проекте ${project}`,
+    doneMany: (n: number, project: string) => `${n} ${plural(n, "чат", "чата", "чатов")} теперь в проекте ${project}.`,
+    /** Somebody is answering there. */
+    follows: (title: string, project: string) => `«${title}» переедет в ${project}, как только там закончат отвечать`,
+    allFollow: (n: number, project: string) =>
+      `${n} ${plural(n, "чат", "чата", "чатов")} ${n === 1 ? "переедет" : "переедут"} в ${project}, как только там закончат отвечать.`,
+    othersFollow: (n: number) => `Ещё ${n} ${n === 1 ? "переедет" : "переедут"}, как только там закончат отвечать.`,
+    left: (n: number, problem: string) => `${plural(n, "Остался", "Остались", "Осталось")} ${n}: ${problem}`,
+    /** While many are on their way. */
+    others: "Сейчас переезжают другие чаты. Попробуй через несколько секунд.",
+    /** Under the last answer of a chat that stands in a folder full of different things. */
+    belongs: (name: string) => `Похоже, этот чат о ${name}`,
+    there: "Перенести туда",
+    stays: "Нет",
     /** In the chat itself, from then on. */
     remark: (from: string, to: string, folder: string) => `Чат переехал из ${from} в ${to}. Дальше агенты работают в ${folder}`,
     drop: (project: string) => `Перенести в ${project}`,
+  },
+
+  /** Many chats in a list, to do one thing with all of them. */
+  choosing: {
+    begin: "Выбрать несколько",
+    label: "Выбранные чаты",
+    count: (n: number) => (n === 0 ? "Выбери чаты" : `Выбрано: ${n}`),
+    all: "Все",
+    allOf: (project: string) => `Все чаты проекта ${project}`,
+    allHere: "Все в этом списке",
+    end: "Закончить выбор",
+    unarchive: "Из архива",
+    dragged: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")}`,
+    archived: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")} в архиве.`,
+    unarchived: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")} снова в списке.`,
+    removed: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")} в корзине.`,
+    back: (n: number) => `${plural(n, "Вернулся", "Вернулись", "Вернулись")} ${n} ${plural(n, "чат", "чата", "чатов")}.`,
+    removeTitle: (n: number) => `Удалить ${n} ${plural(n, "чат", "чата", "чатов")}?`,
+    /** In how many of them somebody would be cut off. */
+    removeText: (busy: number) =>
+      `В ${busy} ${plural(busy, "чате", "чатах", "чатах")} ещё работают, и там всё остановится. Чаты полежат в корзине 30 дней.`,
+    eraseTitle: (n: number) => `Стереть ${n} ${plural(n, "чат", "чата", "чатов")} навсегда?`,
+    eraseText: "Вернуть их будет нельзя. Программы хранят историю разговоров у себя, она там останется.",
+  },
+
+  /** Chats of a folder full of different things, each with the one that it is really about. */
+  sorting: {
+    title: "Разложить по проектам",
+    /** Under the name of the folder in the list. */
+    offer: (n: number) => `Разложить по проектам: ${n}`,
+    leave: (project: string) => `Не предлагать для ${project}`,
+    left: "Больше не предложу. Разложить можно в меню проекта.",
+    lead: "Здесь вперемешку чаты о разных делах. Горыныч посмотрел, в каких папках агенты на самом деле работали, и предлагает, что куда.",
+    safe: "Переписка останется целой, файлы не сдвинутся, а агенты помнят разговор. Вернуть можно всё разом.",
+    fresh: "новый проект",
+    /** The tick in front of a whole folder. */
+    all: (name: string) => `Все чаты о ${name}`,
+    written: (n: number) => `правили ${n} ${plural(n, "файл", "файла", "файлов")}`,
+    read: (n: number) => `читали ${n} ${plural(n, "файл", "файла", "файлов")}`,
+    named: "речь об этой папке",
+    inCopy: (name: string) => `в копии ${name}`,
+    given: "место выбрано тобой",
+    answers: "сейчас отвечают, переедет следом",
+    stays: (n: number) => `Остаются здесь: ${n}`,
+    staysAbout: "Они сразу о разном, или по ним не видно, о чём. Если знаешь, куда, выбери место.",
+    several: (names: string) => `о разном: ${names}`,
+    touches: (name: string) => `немного о ${name}`,
+    unknown: "не видно, о какой папке речь",
+    where: (title: string) => `Куда «${title}»`,
+    here: "Остаётся здесь",
+    other: "Другой проект",
+    openChat: "Открыть чат",
+    go: (chats: number, goals: number) =>
+      `Перенести ${chats} ${plural(chats, "чат", "чата", "чатов")} в ${goals} ${plural(goals, "проект", "проекта", "проектов")}`,
+    nobody: "Отметь, что перенести",
+    going: (at: number, of: number) => `Переношу ${at} из ${of}`,
+    none: "Все чаты на своих местах",
+    noneText: "Здесь остались только те, по которым не видно, о какой папке речь.",
+    /** Nobody has to sort anything there. */
+    one: "Это один проект, раскладывать здесь нечего.",
+    noChats: "Здесь нет чатов.",
+    unread: "Не вышло посмотреть, что к чему относится",
+    done: (n: number) =>
+      n === 0 ? "Ни один чат не переехал" : `${plural(n, "Переехал", "Переехали", "Переехали")} ${n} ${plural(n, "чат", "чата", "чатов")}`,
+    goal: (name: string, n: number) => `${name}: ${n} ${plural(n, "чат", "чата", "чатов")}`,
+    waits: (n: number) =>
+      n === 1
+        ? "В одном чате ещё отвечают. Он переедет сам, как только закончат."
+        : `Ещё в ${n} ${plural(n, "чате", "чатах", "чатах")} отвечают. Они переедут сами, как только закончат.`,
+    stayed: (title: string, problem: string) => `«${title}» на прежнем месте. ${problem}`,
+    back: "Вернуть всё",
+    allBack: "Всё снова на прежних местах",
+    backWaits: (n: number) =>
+      `Ещё в ${n} ${plural(n, "чате", "чатах", "чатах")} отвечают. ${n === 1 ? "Он вернётся" : "Они вернутся"} сразу после.`,
+    notBack: (n: number) => `${plural(n, "Не вернулся", "Не вернулись", "Не вернулись")} ${n} ${plural(n, "чат", "чата", "чатов")}. Остальные на прежних местах.`,
+    failed: (problem: string) => `Переехали не все. ${problem}`,
   },
 
   /** The folder of a project in the sidebar. */

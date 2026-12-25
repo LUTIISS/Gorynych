@@ -19,6 +19,8 @@ export function chatAddress(chatId: string, at?: number, alone = false): string 
 export const projectAddress = (projectId: string) => `/project/${encodeURIComponent(projectId)}`;
 /** Its working copies, and what may go of them. `adds` begins a new one. */
 export const worktreesAddress = (projectId: string, adds = false) => `${projectAddress(projectId)}/worktrees${adds ? "?new=1" : ""}`;
+/** Its chats, each with the folder that it is really about. */
+export const sortingAddress = (projectId: string) => `${projectAddress(projectId)}/sort`;
 /** Its folders with calls, plans and notes. */
 export const contextAddress = (projectId: string) => `${projectAddress(projectId)}#context`;
 

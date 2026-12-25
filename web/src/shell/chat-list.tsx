@@ -2,6 +2,7 @@ import { CheckCheck } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Away, Chat, Session } from "@/api/types";
+import { Extra } from "@/components/broken";
 import { GROUP_NAME } from "@/components/list-head";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
@@ -11,12 +12,15 @@ import { cn } from "@/lib/cn";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { statusOf, strongest } from "@/lib/status";
 import { isOvernight } from "@/lib/time";
+import { useSlow } from "@/lib/use-slow";
 import { useStill } from "@/lib/use-still";
 import { agree, useIsOpen, useLinesOf, writeOf } from "@/overview/brief";
 import { useWriterName } from "@/overview/states";
 import { LiveRows } from "@/sessions/live-rows";
 import { ChatRow, DenseChatRow } from "@/shell/chat-row";
 import { ProjectRow } from "@/shell/project-row";
+import { useSortings } from "@/sorting/shelf";
+import { SortingOffer } from "@/sorting/sorting-offer";
 import { forgetAway, openNews, useNewsTime } from "@/state/away";
 import { lookAtAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
@@ -51,6 +55,9 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
   const { still, held, hands } = useStill(fresh, inPlace);
   const { needsMe, meanwhile, groups, elsewhere } = still;
   const Row = dense ? DenseChatRow : ChatRow;
+  // Everything that is on the page comes first.
+  const ready = useData((data) => data.ready);
+  useSortings(useSlow(ready));
 
   return (
     <div data-chats {...hands} className={cn("flex flex-col", dense ? "gap-1.5" : "gap-3")}>
@@ -213,6 +220,11 @@ function Project({ group, held, now, dense, found }: ProjectProps) {
           </li>
         </ul>
       ) : null}
+      {folded || found || !project ? null : (
+        <Extra where="offer">
+          <SortingOffer projectId={projectId} name={name} dense={dense} />
+        </Extra>
+      )}
       {folded || chats.length + terminal.length === 0 ? null : (
         <ul id={list}>
           {shown.map((chat) => (

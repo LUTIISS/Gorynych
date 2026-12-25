@@ -97,3 +97,42 @@ test("a chat takes its memory along to another project", async ({ page, desk }) 
   await say(page, "который раз");
   await expect(lane(page, "Codex").last()).toContainText("раз 3");
 });
+
+/** Different things in one folder, and none of them is the folder itself. */
+function manyThings(desk: Desk) {
+  rmSync(join(desk.project, ".git"), { recursive: true });
+  for (const name of ["site", "shop"]) {
+    desk.put(`Мой проект/github/${name}/src/app.ts`, "export const answer = 1;\n");
+    execFileSync("git", ["-C", join(desk.project, "github", name), "init", "-q", "-b", "main"], { stdio: "pipe" });
+  }
+}
+
+async function edit(page: Page, desk: Desk, way: string) {
+  await begin(page, desk, ["Claude Основная"], `правь: ${way}`);
+  await page.getByRole("button", { name: word("Разрешить", "Allow"), exact: true }).click();
+  await expect(lane(page, "Claude").last()).toBeVisible();
+}
+
+test("a chat says which of many things it is about, and one press puts all of them in their places", async ({ page, desk }) => {
+  test.skip(!wide(page), "the same with fingers");
+  manyThings(desk);
+  await connect(page, desk);
+  await edit(page, desk, "github/site/src/app.ts");
+  await edit(page, desk, "github/shop/src/app.ts");
+  await expect(page.getByText(word("Похоже, этот чат о shop", "This chat seems to be about shop"))).toBeVisible();
+  await page.getByRole("button", { name: word("Перенести туда", "Move it there") }).click();
+  await expect(page.locator("main header").getByRole("link", { name: "shop" })).toBeVisible();
+  await say(page, "среда");
+  await expect(lane(page, "Claude").last()).toContainText("/github/shop");
+
+  await page.getByRole("button", { name: /^Мой проект/ }).first().hover();
+  await page.getByRole("button", { name: word("Действия с проектом Мой проект", "Actions for the project Мой проект") }).click();
+  await page.getByRole("menuitem", { name: word("Разложить по проектам", "Sort into projects") }).click();
+  const site = page.getByRole("region", { name: "site" });
+  await expect(site).toContainText(word("правили 1 файл", "edited 1 file"));
+  await page.getByRole("button", { name: word("Перенести 1 чат в 1 проект", "Move 1 chat into 1 project") }).click();
+  await expect(page.getByRole("region", { name: word("Переехал 1 чат", "1 chat has moved") })).toContainText("site");
+  await page.getByRole("button", { name: word("Вернуть всё", "Take it all back") }).click();
+  await expect(page.getByText(word("Всё снова на прежних местах", "Everything is where it was"))).toBeVisible();
+  await expect(site).toContainText(word("новый проект", "new project"));
+});

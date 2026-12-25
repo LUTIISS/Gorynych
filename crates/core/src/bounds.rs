@@ -446,7 +446,7 @@ pub(crate) fn before(news: Option<String>, now: Option<&str>, told: Option<&str>
 
 impl Inner {
     /// What a newer version of the app has written and this one cannot read is as good as nothing.
-    fn bounds_at(&self, place: Place) -> Result<Bounds> {
+    pub(crate) fn bounds_at(&self, place: Place) -> Result<Bounds> {
         let kept = self.store.own(&place.name())?;
         Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default())
     }

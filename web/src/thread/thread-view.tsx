@@ -1,7 +1,7 @@
 import { ArrowDown, MessageCircleQuestionMark } from "lucide-react";
 import { Fragment, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Chat, EventBody, Versions } from "@/api/types";
-import { Broken } from "@/components/broken";
+import { Broken, Extra } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { waitingIds } from "@/lib/chats";
@@ -12,6 +12,7 @@ import { BranchedOff, CameFrom, useBranches } from "@/messages/branches";
 import { LaterAsked, laterAsked } from "@/messages/later-asked";
 import { leaveLook, useShown } from "@/messages/looking";
 import { YoursLine } from "@/overview/yours";
+import { BelongsLine } from "@/sorting/belongs-line";
 import { useFreshNames } from "@/papers/named";
 import { loadOlder } from "@/state/history";
 import { keepPlace, type Place, placeIn } from "@/state/places";
@@ -250,6 +251,11 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
             </LaterAsked>
           </PeopleOfChat>
           {complete && !isOther && outgoing.length === 0 ? <YoursLine chat={chat} /> : null}
+          {complete && !isOther && outgoing.length === 0 ? (
+            <Extra where="belongs">
+              <BelongsLine chat={chat} />
+            </Extra>
+          ) : null}
           {complete ? outgoing.map((message) => <OutgoingQuestion key={message.key} message={message} />) : null}
         </div>
         <div ref={bottom} />

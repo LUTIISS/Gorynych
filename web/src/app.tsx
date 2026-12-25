@@ -13,6 +13,7 @@ import { onThisMac } from "@/lib/link";
 import { LibraryScreen } from "@/library/library-screen";
 import { OverviewWindow } from "@/overview/window-screen";
 import { PaperWindow } from "@/papers/window-screen";
+import { SortingScreen } from "@/sorting/sorting-screen";
 import { WorktreesScreen } from "@/worktrees/worktrees-screen";
 import { ProjectScreen } from "@/project/project-screen";
 import { AccountsScreen } from "@/screens/accounts";
@@ -103,6 +104,7 @@ function Pages() {
       <Route path="/projects" component={ProjectsScreen} />
       <Route path="/project/:id">{({ id }) => <ProjectScreen id={id} />}</Route>
       <Route path="/project/:id/worktrees">{({ id }) => <WorktreesScreen id={id} />}</Route>
+      <Route path="/project/:id/sort">{({ id }) => <SortingScreen key={id} id={id} />}</Route>
       <Route path="/devices" component={DevicesScreen} />
       <Route path="/settings" component={SettingsScreen} />
       <Route path="/wardrobe">
