@@ -178,6 +178,7 @@ mod macos {
 #[cfg(target_os = "linux")]
 pub fn is_of_this_account(there: SocketAddr, here: SocketAddr) -> bool {
     use std::net::IpAddr;
+    const ESTABLISHED: &str = "01";
     // As the kernel writes them: numbers of 32 bits in the order of this machine.
     let spelled = |end: SocketAddr| {
         let parts: Vec<[u8; 4]> = match end.ip() {
@@ -192,9 +193,9 @@ pub fn is_of_this_account(there: SocketAddr, here: SocketAddr) -> bool {
     let account = unsafe { libc::getuid() }.to_string();
     let ends = [spelled(there), spelled(here)];
     std::fs::read_to_string(file).unwrap_or_default().lines().any(|line| {
-        // Its number, the near end, the far one, and as the eighth word the account.
+        // Its number, the near end, the far one, how it stands, and as the eighth word the account. One that is over is listed for a while.
         let words: Vec<&str> = line.split_whitespace().collect();
-        words.len() > 7 && words[1..3] == ends && words[7] == account
+        words.len() > 7 && words[1..3] == ends && words[3] == ESTABLISHED && words[7] == account
     })
 }
 

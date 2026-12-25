@@ -17,6 +17,11 @@ use tokio::test;
 
 const ALL: [&str; 3] = ["claude/own", "codex/own", "antigravity/own"];
 
+/// Those that can work without what a folder brings. For Antigravity that takes the box of macOS.
+fn those_who_can() -> impl Iterator<Item = &'static str> {
+    ALL.into_iter().filter(|account| cfg!(target_os = "macos") || *account != "antigravity/own")
+}
+
 /// What a program of this subscription starts there, by the marks that it leaves.
 fn marks_of(account: &str) -> &'static [&'static str] {
     match account {
@@ -112,7 +117,7 @@ fn new_ones(brought: &Brought) -> Vec<(Kind, String)> {
 
 #[test(flavor = "multi_thread")]
 async fn nothing_of_a_strange_folder_runs_before_somebody_has_said_yes_and_nobody_waits_for_that() {
-    for account in ALL {
+    for account in those_who_can() {
         let mut desk = Desk::new().await;
         strange(&desk.folder);
         let chat = desk.chat(&[account]);
@@ -138,9 +143,28 @@ async fn nothing_of_a_strange_folder_runs_before_somebody_has_said_yes_and_nobod
     }
 }
 
+/// It would start everything there, so it is not started at all, and says what to do.
+#[cfg(not(target_os = "macos"))]
+#[test(flavor = "multi_thread")]
+async fn where_there_is_no_box_antigravity_waits_for_the_answer() {
+    let mut desk = Desk::new().await;
+    strange(&desk.folder);
+    let chat = desk.chat(&["antigravity/own"]);
+    desk.say(&chat, "привет");
+    let (status, problem) = desk.turns(&[&chat.members[0].id]).await.remove(0);
+    assert!(
+        status == TurnStatus::Failed && problem.as_deref().is_some_and(|said| said.contains("Разреши их")),
+        "{problem:?}"
+    );
+    assert_eq!(marks(&desk.folder), [""; 0]);
+    desk.answer(&chat, true);
+    desk.hears(&chat, "привет").await;
+    assert_eq!(marks(&desk.folder), marks_of("antigravity/own"));
+}
+
 #[test(flavor = "multi_thread")]
 async fn without_them_is_a_way_to_go_on_and_nobody_asks_again() {
-    for account in ALL {
+    for account in those_who_can() {
         let mut desk = Desk::new().await;
         strange(&desk.folder);
         let chat = desk.chat(&[account]);
@@ -209,7 +233,7 @@ async fn a_script_that_a_hook_calls_can_change_too() {
 
 #[test(flavor = "multi_thread")]
 async fn a_strange_branch_in_a_working_copy_asks_and_one_with_the_same_does_not() {
-    for account in ALL {
+    for account in those_who_can() {
         let mut desk = Desk::new().await;
         strange(&desk.folder);
         git(&desk.folder, &["init", "-q", "-b", "main"]);
@@ -386,7 +410,7 @@ async fn a_skill_of_the_project_is_told_in_words_to_a_program_that_does_not_know
 
 #[test(flavor = "multi_thread")]
 async fn nothing_new_gets_into_an_answer_that_is_being_written() {
-    for account in ALL {
+    for account in those_who_can() {
         let mut desk = Desk::new().await;
         let chat = desk.chat(&[account]);
         let id = chat.members[0].id.clone();
