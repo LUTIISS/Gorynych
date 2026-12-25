@@ -41,8 +41,9 @@ export class Broken extends Component<BrokenProps, BrokenState> {
 
   override render() {
     const { trouble } = this.state;
-    if (!trouble) return this.props.children;
-    return this.props.instead?.(trouble, this.again) ?? <BrokenPage trouble={trouble} />;
+    const { children, instead } = this.props;
+    if (!trouble) return children;
+    return instead ? instead(trouble, this.again) : <BrokenPage trouble={trouble} />;
   }
 }
 

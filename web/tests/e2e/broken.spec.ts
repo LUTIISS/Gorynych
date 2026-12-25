@@ -24,12 +24,17 @@ test("an answer that cannot be drawn is there as plain text, and the rest of the
   await expect(piece).toBeVisible();
   await expect(thread(page).getByText("Этот кусок не получилось нарисовать")).toHaveCount(1);
   expect(await thread(page).getByRole("article").count()).toBeGreaterThanOrEqual(before);
+  // What only stands beside the work is missing then, without a word.
+  core.store("safari", odd({ kind: "answer", text: { nobody: "either" } }), core.chat("safari").members[0]!.id);
+  const places = () => core.sent("POST /api/trouble").map(({ body }) => (body as { where: string }).where);
+  await expect.poll(places).toContain("acts");
+  await expect(page.getByText("Страница сломалась")).toHaveCount(0);
   await expect(plain(page)).toHaveCount(0);
   // Whoever repairs it can read where it was.
-  await expect.poll(() => core.sent("POST /api/trouble").map(({ body }) => (body as { where: string }).where)).toContain("note");
+  expect(places()).toContain("note");
   await send(page, "Пишем дальше");
   await expect(page.getByRole("article", { name: "Твоё сообщение" }).last()).toContainText("Пишем дальше");
-  expected(complaints, /React error #31/);
+  expected(complaints, /React error #31|is not a function|Unexpected value/);
 });
 
 test("a chat that cannot be drawn at all is read as plain text, and goes on", async ({ page, core, complaints }) => {
