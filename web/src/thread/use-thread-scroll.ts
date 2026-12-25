@@ -38,6 +38,8 @@ interface Options {
 interface ThreadScroll {
   view: RefObject<HTMLDivElement | null>;
   content: RefObject<HTMLDivElement | null>;
+  /** Empty, right under the content in the view. */
+  below: RefObject<HTMLDivElement | null>;
   /** The person has gone up and new text comes out of sight. */
   away: boolean;
   /** Something was written there since. */
@@ -87,6 +89,14 @@ function bring(box: HTMLElement, piece: Element, wanted: DOMRect) {
 export function useThreadScroll(options: Options): ThreadScroll {
   const view = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const below = useRef<HTMLDivElement>(null);
+  /**
+   * Where a chat ends, the arrows under its last answer may have been pressed higher than the end lets them stand: an answer of three
+   * words has nothing under it but the empty view. So there is room under the longer one for as long as it is in sight.
+   */
+  const giveRoom = useCallback((pixels: number) => {
+    if (below.current) below.current.style.height = `${pixels}px`;
+  }, []);
   // Read by what runs between renders.
   const now = useRef(options);
   const [follower] = useState(() => createFollower(options.fromEnd, () => now.current.complete));
@@ -109,6 +119,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const body = content.current;
     if (!box || !body) return;
     let last = sightOf(box);
+    /** So much of it was the room under the chat. */
+    let lastRoom = 0;
+    const roomBelow = () => below.current?.offsetHeight ?? 0;
     let lastWidth = box.clientWidth;
     let hadEnd = now.current.complete;
     let anchors: Anchor[] = [];
@@ -170,6 +183,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       if (Math.abs(shift) >= 1) box.scrollTop += shift;
     };
     const moveToEnd = () => {
+      giveRoom(0);
       box.scrollTop = box.scrollHeight;
     };
 
@@ -177,6 +191,12 @@ export function useThreadScroll(options: Options): ThreadScroll {
       noteSeen(body, box.getBoundingClientRect(), follower.goes());
       if (follower.goes()) way = undefined;
       last = sightOf(box);
+      // Out of sight nobody misses the room under the chat.
+      lastRoom = roomBelow();
+      if (lastRoom > 0 && last.end - last.top >= lastRoom) {
+        giveRoom(0);
+        [last, lastRoom] = [sightOf(box), 0];
+      }
       lastWidth = box.clientWidth;
       follower.looked(last);
       remember();
@@ -227,8 +247,16 @@ export function useThreadScroll(options: Options): ThreadScroll {
       }
       // One that goes along is not moved by the scroll alone, and the longer one beside it has its own place.
       const answer = name.closest<HTMLElement>("[data-goes]");
-      if (answer && aheadOf(answer) > 0) layBy(answer, top - place());
-      else box.scrollTop += place() - top;
+      if (answer && aheadOf(answer) > 0) {
+        layBy(answer, top - place());
+        return true;
+      }
+      box.scrollTop += place() - top;
+      const missing = place() - top;
+      if (missing >= 1 && name.matches("[data-ways]")) {
+        giveRoom(missing);
+        box.scrollTop += missing;
+      }
       return true;
     };
 
@@ -239,10 +267,12 @@ export function useThreadScroll(options: Options): ThreadScroll {
       // could make its row longer than the longest one, so all of them begin where they were written.
       const isAnew = box.clientWidth !== lastWidth;
       if (isAnew) layAsWritten(body);
+      // What is held now says anew how much it needs.
+      if (pressed && performance.now() - pressed.at <= BY_PRESS) giveRoom(0);
       const { end, height } = sightOf(box);
       if (isAsked || height !== last.height) measureAll(answersIn(body), height);
       const shift = shiftOf(isAnew);
-      const longer = end + height - last.end - last.height - shift;
+      const longer = end - roomBelow() + height - (last.end - lastRoom) - last.height - shift;
       const isChanging = body.querySelector("[data-changing]") !== null;
       // Nor is what has been there all the time and is only drawn now, what the person has unfolded, or what they write themselves.
       const isOld = isAnew || !hadEnd || isChanging || wasChanging || performance.now() - unfolded < BY_PRESS;
@@ -380,6 +410,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const box = view.current;
     if (!box) return;
     follower.go();
+    giveRoom(0);
     // At once: a glide would run against the text that is being added meanwhile, and stop short of the end.
     box.scrollTop = box.scrollHeight;
     lookAgain.current();
@@ -432,5 +463,5 @@ export function useThreadScroll(options: Options): ThreadScroll {
     return true;
   }, []);
 
-  return { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace };
+  return { view, content, below, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace };
 }

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { arrived, attach, isDrawn, paper, picture } from "../e2e/file-steps.ts";
 import { folderDialog, openFolder } from "../e2e/folder-steps.ts";
+import { change, changeField } from "../e2e/message-steps.ts";
 import { finishButton, microphone, pretend } from "../e2e/voice-steps.ts";
 import { expect, test } from "./desk.ts";
 import { begin, connect, lane, say } from "./steps.ts";
@@ -149,10 +150,10 @@ test("a message is changed, both agents forget the old one, and its version has 
   await expect(lane(page, "Codex").last()).toContainText("раз 2");
 
   const message = page.getByRole("article", { name: "Твоё сообщение" });
-  await message.last().hover();
-  await message.last().getByRole("button", { name: "Изменить сообщение" }).click();
-  await page.getByRole("textbox", { name: "Новый текст сообщения" }).fill("иначе\nкоторый раз");
-  await page.keyboard.press("Enter");
+  await change(page);
+  await changeField(page).fill("иначе\nкоторый раз");
+  // On a phone Enter begins a new line.
+  await page.getByRole("form", { name: "Изменение сообщения" }).getByRole("button", { name: "Отправить" }).click();
   await expect(message.last()).toContainText("иначе");
   await expect(message).toHaveCount(2);
   await expect(lane(page, "Claude").last()).toContainText("раз 2");

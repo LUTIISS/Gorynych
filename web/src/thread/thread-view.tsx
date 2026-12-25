@@ -113,7 +113,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const complete = range.to === EVERYTHING.to;
   const isOther = way !== undefined;
   const last = history.events.at(-1)?.seq;
-  const { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace } = useThreadScroll({
+  const { view, content, below, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace } = useThreadScroll({
     complete,
     isOther,
     fromEnd: begins === undefined,
@@ -259,6 +259,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
           {complete ? outgoing.map((message) => <OutgoingQuestion key={message.key} message={message} />) : null}
         </div>
         <div ref={bottom} />
+        <div ref={below} />
       </div>
       <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center gap-2 px-2 *:pointer-events-auto">
         {hiddenAsks.length > 0 ? (
