@@ -219,7 +219,7 @@ test("after an hour the page asks for the face by itself and goes on where it wa
   expect(core.sent("PATCH /api/chats")).toHaveLength(0);
   await expect(page.getByText("Пришло, пока никто не смотрел.")).toHaveCount(1);
   expect(core.sent("GET /api/stream")).toHaveLength(streams + 1);
-  expect(core.sent("GET /api/stream").at(-1)!.path).toMatch(/\?after=\d+$/);
+  expect(core.sent("GET /api/stream").at(-1)!.path).toMatch(/\?after=\d+&/);
   // The face brings a new cookie and the old one dies, but the page was never a stranger in between.
   expect(await seen()).toBe(false);
   expect(phone.asked).toHaveLength(1);

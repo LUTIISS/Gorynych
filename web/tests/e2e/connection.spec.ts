@@ -32,7 +32,7 @@ test("an answer cut in the middle goes on from the same place, with nothing lost
   for (const once of ["Срок задан в настройках прокси.", "Чтение nginx.conf", "Меняю 60 секунд на 600."]) {
     expect(words.split(once), once).toHaveLength(2);
   }
-  expect(core.sent("GET /api/stream").at(-1)!.path).toMatch(/\?after=\d+$/);
+  expect(core.sent("GET /api/stream").at(-1)!.path).toMatch(/\?after=\d+&/);
 });
 
 test("what is sent without a connection waits for it quietly, and goes by itself and in its order", async ({ page, core }) => {
@@ -113,7 +113,7 @@ test("coming back to the page catches up at once", async ({ page, core }) => {
   const before = core.sent("GET /api/stream").length;
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await expect.poll(() => core.sent("GET /api/stream").length).toBe(before + 1);
-  expect(core.sent("GET /api/stream").at(-1)!.path).toBe(`/api/stream?after=${after}`);
+  expect(core.sent("GET /api/stream").at(-1)!.path).toContain(`/api/stream?after=${after}&`);
   await expect.poll(() => core.listeners).toBe(1);
   core.actor("video").say("Уже по новой линии.");
   await expect(page.getByText("Уже по новой линии.")).toHaveCount(1);
