@@ -79,13 +79,13 @@ const ru = {
         id: "terminal",
         ask: "Что станет с моими разговорами в терминале?",
         answer:
-          "Ничего, они останутся у Claude Code, Codex и Antigravity. Здесь откроется тот же разговор. Если он прямо сейчас идёт в терминале, тут продолжится копия, чтобы двое не писали в один файл.",
+          "Ничего, они останутся у Claude Code, Codex и Antigravity. Здесь откроется тот же разговор: один или сразу все, кнопкой «Добавить все», с теми же словами и датами. Если он прямо сейчас идёт в терминале, тут продолжится копия, чтобы двое не писали в один файл.",
       },
       {
         id: "back",
         ask: "Можно начать здесь, а продолжить в терминале?",
         answer:
-          "Да. В меню чата есть «Продолжить в терминале»: команда откроет разговор со всем, что сказано здесь. Слова, сказанные потом в терминале с Claude Code, появятся и в чате. Codex и Antigravity их запомнят, но в чате они пока не видны.",
+          "Да. В меню чата есть «Продолжить в терминале»: команда откроет разговор со всем, что сказано здесь. Слова, сказанные потом в терминале, появятся и в чате, у всех трёх программ.",
       },
       {
         id: "delete",
@@ -109,7 +109,7 @@ const ru = {
         id: "phone",
         ask: "Как открыть его на iPhone?",
         answer:
-          "На Mac включи «Доступ снаружи», один раз понадобится бесплатный аккаунт Tailscale. Потом наведи камеру iPhone на код и подтверди вход лицом. Ни приложения, ни VPN на телефон ставить не нужно, и портов наружу Mac не открывает.",
+          "На Mac включи «Доступ снаружи», один раз понадобится бесплатный аккаунт Tailscale. Потом наведи камеру iPhone на код и подтверди вход лицом. Ни приложения, ни VPN на телефон ставить не нужно, и портов наружу Mac не открывает. Пока это бета, сбои ещё бывают.",
       },
       {
         id: "safe",
@@ -229,13 +229,13 @@ const en: Words = {
         id: "terminal",
         ask: "What happens to my conversations in the terminal?",
         answer:
-          "Nothing, they stay with Claude Code, Codex and Antigravity. The same conversation opens here. If it is running in a terminal at that moment, a copy goes on here, so that two never write into one file.",
+          "Nothing, they stay with Claude Code, Codex and Antigravity. The same conversation opens here: one of them, or all at once with “Add all”, with the same words and dates. If it is running in a terminal at that moment, a copy goes on here, so that two never write into one file.",
       },
       {
         id: "back",
         ask: "Can I start here and go on in the terminal?",
         answer:
-          "Yes. The menu of a chat has “Continue in the terminal”: the command opens the conversation with everything that was said here. What you then say to Claude Code in the terminal comes into the chat as well. Codex and Antigravity remember it, but the chat does not show it yet.",
+          "Yes. The menu of a chat has “Continue in the terminal”: the command opens the conversation with everything that was said here. What you then say in the terminal comes into the chat as well, with all three programs.",
       },
       {
         id: "delete",
@@ -259,7 +259,7 @@ const en: Words = {
         id: "phone",
         ask: "How do I open it on my iPhone?",
         answer:
-          "Turn on “Access from anywhere” on the Mac, which needs a free Tailscale account once. Then point the camera of the iPhone at the code and confirm with your face. There is no app and no VPN to install on the phone, and the Mac opens no ports.",
+          "Turn on “Access from anywhere” on the Mac, which needs a free Tailscale account once. Then point the camera of the iPhone at the code and confirm with your face. There is no app and no VPN to install on the phone, and the Mac opens no ports. This is a beta, and things still go wrong at times.",
       },
       {
         id: "safe",
