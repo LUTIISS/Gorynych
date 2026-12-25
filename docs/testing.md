@@ -1,0 +1,133 @@
+# Testing
+
+Nothing inside of the app is replaced for a test. What is pretended stands outside of it: a program that plays `claude`, `codex` and `agy`
+for the core, and a Mac that is played for the page. So starting, dying, waiting and coming back are tested as they happen, and no test
+costs a limit.
+
+## Which tests there are
+
+| What | Where | Run it | It is for |
+| --- | --- | --- | --- |
+| Units of the core | beside the code, in the same file | `cargo test -p gorynych-core risk::` | protocols, commands, names of files, everything that is a rule |
+| The core | `crates/core/tests` | `cargo test -p gorynych-core --test line` | what a person gets, with programs over real pipes and real git |
+| The service | `apps/server/tests` | `cargo test -p gorynych --test service` | what a browser, a phone and a stranger get, without a port |
+| The app | in `apps/mac/src` | `cargo test -p gorynych-mac dock::` | windows, updates, notices, without showing one |
+| Foreign files | `crates/draw` | `cargo test -p gorynych-draw` | broken and hostile files, what the locked program can reach |
+| The way from outside | `helpers/tunnel` | `cd helpers/tunnel && go test ./...` | relays, guests, silence, with a small Tailscale on this computer |
+| Units of the page | `web/src`, beside the code | `cd web && pnpm exec vitest run src/state` | order, numbers, words, contrast; what can be said without a browser |
+| Screens | `web/tests/e2e` | `cd web && pnpm exec playwright test --project=desktop tests/e2e/chat.spec.ts` | what is seen and pressed, with a pretended Mac |
+| The whole | `web/tests/whole` | `cd web && pnpm whole` | the page with the real service and the stand-ins: both halves mean the same |
+| The landing page | `site/tests` | `cd site && pnpm test` | widths, jokes, light and dark |
+| These documents | `scripts/docs.ts` | `node scripts/docs.ts` | names and links that are gone |
+
+The page has to be built before the screens are tested: `pnpm exec vite build`. The Rust tests do not need it: a service that was built
+without one says so in its place. `desktop` is the Chrome of this Mac, `iphone` is WebKit in the shape of an iPhone
+(`pnpm exec playwright install webkit` once).
+
+**One test in seconds:** a word of its name behind everything: `cargo test -p gorynych-core --test line stop`,
+`pnpm exec vitest run src/lib -t "NAME"`, `pnpm exec playwright test --project=iphone tests/e2e/chat.spec.ts -g "NAME"`,
+`go test -run NAME ./...`. The walk through all screens takes one place alone with `WALK="the settings"`.
+
+## The programs that pretend
+
+`gorynych_stand_in::install()` builds `crates/stand-in` once, lays it into a temporary folder under all the names, and points
+`GORYNYCH_PROGRAMS` there. It speaks the real protocols as they were recorded. git is the real one, and so is the program that draws files.
+In `crates/core/tests/common/mod.rs` a `Desk` has a core with data, a project and everything that is pushed:
+
+```rust
+let mut desk = Desk::new().await;
+let chat = desk.chat(&["claude/own", "codex/own"]);
+desk.say(&chat, "медленно 20");                        // twenty pieces, one every 50 ms
+let (ask, _) = desk.ask().await;                       // waits for a push, never for a time
+desk.restart();                                        // the core dies without a word, and another one takes over
+```
+
+What one subject needs beside that stands at the top of its file of tests, like `set` and `refused` in `crates/core/tests/bounds.rs`. Begin
+with a copy of the nearest test.
+
+**It does what the last line of a message says**, in Russian: `работай 20`, `команда`, `выполни: git push`, `правь: PATH`, `вопрос`, `план`,
+`упади`, `лимит кончился`, `глухо`, `упрямо`. The whole list stands at the top of `crates/stand-in/src/main.rs`. Files in its folder give
+more orders: `refuse`, `slow`, `deaf`, `starts`. If you need another behaviour, teach it there, as the real program does it.
+
+`gh` is played too: its GitHub is a file (`crates/stand-in/src/github.rs`). The one that plays Whisper understands numbers in a sound
+(`crates/stand-in/src/sound.rs`).
+
+**With the real ones** three files run by hand, above all after a new version of a program:
+`cargo test -p gorynych-core --test real -- --ignored`, `--test real_line` and `--test real_bounds`. They have a home of their own and talk to a small server on
+this Mac that plays the model, so there is no login and no limit in them.
+
+## The Mac that pretends
+
+`MockCore` in `web/tests/mock/core.ts` answers every request and pushes. Four of them run at once at most, on ports from 5290.
+`GORYNYCH_TEST_PORT` moves them when somebody else is testing on this Mac.
+
+```ts
+test("a message whose answer was lost is said once", async ({ page, core }) => {
+  core.onTurn = (member) => member.write("…");                             // what a member does with a message
+  core.failures.push({ request: "POST /api/chats/safari/messages", how: "lose" });   // or "drop", or "refuse" with a problem
+  const go = core.hold("GET /api/chats");                                  // a Mac that is slow to answer, until go()
+  await page.goto(`${core.url}/chat/safari`);
+  // …
+  expect(core.sent("POST /api/chats/safari/messages")).toHaveLength(2);     // what the page has asked
+});
+```
+
+- `complaints` is always on: a mistake or a warning in the console of the browser fails the test.
+- `test.use({ language: "en" })` has the Mac and the browser in English. The words come from `word` in `web/tests/mock/language.ts`.
+- `web/tests/e2e/checks.ts` measures: what goes past the edge, what is too small for a finger, words that are cut, Russian in an English
+  page, axe.
+- A wait is a wait for something: `expect(…).toBeVisible()`, `core.sent`. A fixed pause is only right where one shows that nothing comes.
+
+## What a test must never do
+
+| Never | How it is kept |
+| --- | --- |
+| Spend a limit or touch a login | The stand-ins, and `HOME` and `GORYNYCH_DATA` of their own |
+| Touch the data of the person | Every test has a temporary folder. By hand: `GORYNYCH_DATA` |
+| Make a sound or listen | `web/tests/mock/unplugged.ts`, and Chrome with a file for a microphone. WebKit opens the speakers with every `AudioContext`, so no page gets a real one. Whoever wants to hear a sound asks the person before |
+| Show a window or a browser | Headless, and `--check` for the app |
+| Go into the net | No real address. Where the code would look for a newer app, give `GORYNYCH_RELEASES` a server of your own |
+| Leave something running | `Desk` ends with its core. What you have started by hand you also end |
+
+## How much of it here
+
+One or two workers at a time. `pnpm e2e` on a Mac that somebody works at is a bad idea: the WebKit of Playwright gives no memory back, about
+100 MB for every page that is opened anew, and one worker grows to several gigabytes. Run the files that your change can touch, and let
+GitHub run all. A build in the usual class makes a VPN on the same Mac slow: `taskpolicy -c utility cargo test …`.
+
+## On GitHub
+
+`.github/workflows/tests.yml` runs after every push to `main` and for every pull request: `core`, `tunnel`, `page` (types, units, the
+whole), and `screens` eight times, two browsers in four parts. Its machines have no graphics card, so they get four times as long and one
+more try. What passes only then is called flaky, and is worth a look: often two things could happen in either order, and one of them was
+wrong. A change of nothing but documents runs only `.github/workflows/docs.yml`. `.github/workflows/windows.yml` tries the core on Microsoft
+Windows, by hand or with the label `windows`, and may be red. All of them can be started by hand for any branch:
+`gh workflow run Tests --ref BRANCH`, with `--repo LUTIISS/Gorynych` when the clone comes from somewhere else.
+
+**Reading a red run.** They are at https://github.com/LUTIISS/Gorynych/actions. In a clone that comes from somewhere else every line wants
+`--repo LUTIISS/Gorynych`:
+
+```sh
+gh run list --workflow Tests --limit 5
+gh run view NUMBER                                     # which part is red
+gh run view NUMBER --log-failed | tail -60             # the names at the end, the reasons above them
+gh run download NUMBER --name failed-screens-iphone-2 --dir /tmp/red
+cd web && pnpm exec playwright show-trace /tmp/red/FOLDER/trace.zip
+```
+
+The trace has every step with the page as it was, and opens a window, so ask before. The text file beside it, called error-context, has the
+page in words. A cancelled run says nothing.
+
+Red there and green here has mostly been one of these: a disk that tells `File` from `file`, midnight in a made-up "yesterday", no time zone
+and no Russian on the machine, an order that a faster disk hides, a limit of time in the test and not in the app, a browser on Linux that
+knows no passkeys, and something that only macOS has. For the last kind there is `#[cfg(target_os = "macos")]`. Make the test wait for the
+right thing. A longer time is the last answer, and "run it again" is none.
+
+## A good test
+
+- **Its name is a sentence about what the person gets**: `until_it_is_read_it_belongs_to_the_agent_and_a_stop_gives_it_back`. If you cannot
+  find one, there may be nothing to test.
+- **Break the code once and see it red.** A test that was green from the beginning has often looked at the wrong thing.
+- **A mistake gets its test first.** It stays, with a sentence about how it came.
+- **One place for one question.** What a unit can say needs no browser; what two halves have to agree on belongs to the whole.
+- **What came from a real program is recorded and not invented**, with its version and the day.

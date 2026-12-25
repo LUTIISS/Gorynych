@@ -1,0 +1,181 @@
+# Decisions
+
+What was decided and why. Each of these looks like something that one could simplify, so read the reason first. *Not* names the other way
+that comes to mind, tried or only thought through. If you still want to turn one around, say so to the person before you write code.
+Mistakes and how they were found are in [traps.md](traps.md).
+
+## What the app is built on
+
+**Subscriptions, and not keys.** The official programs do the work in the modes that they have for other programs: `claude -p` with
+`stream-json`, `codex app-server`, `agy acp`. People pay for them already. Keys in the environment are taken away before a start, or a
+program would bill them. *Not:* talking to the models ourselves, which costs money again and has no tools.
+
+**The chat is drawn by us.** Not by a terminal in a window: a terminal is of no use on a phone, cannot show three answers side by side, and
+nobody could put a question with buttons into it.
+
+**One conversation for each member, and one subscription for good.** A member never changes its subscription. Its program remembers what it
+did, and nobody else can. Whoever wants another one adds a member, who is told the chat in words. *Not:* one history that is sent to
+whichever model: no program would remember what its own tools have done.
+
+**Members are not kept out of each other's way.** They share the folder, as programs in two terminals do, and are told to read a file again
+before they change it. A working copy of git is there for whoever wants them apart. *Not:* locks on files, which no program would honour.
+
+**A protocol only translates.** The three files of the providers know the shapes and nothing else, so each can be tested on recorded
+messages alone. What is decided stands in one place for all three (`agent.rs`, `member.rs`, `risk.rs`).
+
+**An account is a folder**, and no login is ever read. The variable of the program moves everything it keeps, its login too. So accounts
+cannot mix, and there is no list of them that could be wrong. Further accounts take rules, skills and settings of the main one by links:
+whoever has set up guards expects them everywhere.
+
+**Nothing of ours is in between.** No server, no account, no numbers about use. The app goes into the net for a newer version, for the model
+of speech, and, if somebody turns that on, for the address of a phone and for its notices, which are sealed.
+
+## The core
+
+**One lock, and what is stored is pushed under it.** See [architecture.md](architecture.md). *Not:* a lock for each part. It would be faster
+in theory, and in practice somebody would push before storing, or hold two of them in another order.
+
+**Everything has a number.** Events have `seq`, everything else that changes has `rev`. So a page that was away gets just what it has
+missed, and whatever arrives late is known to be old. *Not:* comparing times. Two things happen in one millisecond, and clocks jump.
+
+**A request can be repeated.** The page gives a `key` with everything that must not happen twice, and the core keeps the answer. On a phone
+an answer gets lost easily, and nobody can tell that from a question that was lost.
+
+**One way for old and for new data.** The tables of a new installation are made by the same steps that an old one goes through, so there is
+only one shape to test. A released step is never edited: there are people with such data.
+
+**Going back in a chat never cuts anything.** What stood after the changed message is put aside, and each program goes on with a copy of its
+conversation that ends there. The files stay as they are, and every agent hears what the other version has changed. *Not:* taking edits
+back. Claude Code could, but it puts back whole files, and with three agents in one folder the work of the others would go along.
+
+**What broke off goes on by itself**, after an update always, after a crash or a restart of the Mac once: whatever it did may be what has
+brought the app down. Whoever has closed the app has been told what breaks off, and finds a button. Agents begin one after another.
+
+**What an agent says on a full disk is kept in memory, what a person does is refused.** Nobody can make an agent say the same again, and a
+person can press again, once they know.
+
+**Copies lie apart from the data**, in the home folder: a program that cleans up behind a deleted app takes the data along. No sign-in, no
+key and no device is in them. What comes back from one never changes what is here.
+
+**No model is asked where counting is enough.** What somebody often says, which chat belongs to which project, what is left running, the
+chronicle: all of it is counted on this Mac. Only overviews and a few quick replies are written by the smallest model, and only once the
+person has agreed or somebody looks.
+
+## What agents may do
+
+**“Decides on its own” is our own rule, the same for all three** (`risk.rs`). The programs work in the mode in which they ask, and the core
+answers. Tried with the real ones: their automatic modes let a push through, or refuse something without a word. It is a list of what people
+regret, not a wall. The working copies of a repository count as its project, and something new may be put anywhere in the home folder.
+
+**Boundaries are held where they can be, and only said where they cannot** (`bounds.rs`, `risk/acts.rs`). What goes too far is refused in
+the mode that never asks, with the reason, and the agent goes on; in “Decides on its own” the person is asked. Claude Code and Codex tell of
+everything first, also of what their own settings allow (`gate.rs`), and every silence there is a no. What a program does without telling is
+only said to it, and the page says which of both it is. *Not:* calling it a guarantee, writing into the settings of the person, and waiting at
+night for somebody who sleeps.
+
+**What an agent hears of the others is quoted line by line**, so nobody's words can pass for those of the person (`talk.rs`).
+
+**What agents leave running is told, and ended only by the person.** Somebody may be looking at that very server. It is known by a mark in
+its environment (`left.rs`), so also after a restart. macOS hides the environment of its own programs: a bare `ruby` of the system is not
+seen.
+
+**Agents give way.** What they start runs a class below the rest (`program::worker`). macOS has a VPN in that very class, and beside builds
+in the usual one a ping through it took 160 ms instead of 40. `nice` made no difference.
+
+**What is in a file is foreign.** A program of its own reads it, one for each drawing, with the open file and nothing else, twelve seconds
+and a gigabyte at most (`drawer.rs`). When it breaks, one page is missing. The chat gets pictures and plain words, never a file as it would
+like to be. Office is read by macOS itself, Quick Look and a WebKit without a window (`office.rs`), once for every version of a file. *Not:*
+libraries for each format inside of the core, and asking for Office.
+
+## The page
+
+**The window of the app is a browser window.** It shows the same page that a phone gets, so there is one interface to build and to test. The
+page has no way into the app, because agents write what stands on it. *Not:* a native interface, and a bridge between page and app.
+
+**A phone needs no app and no VPN.** A link, Face ID, and the page on the Home Screen. An app of our own would have to go through a shop,
+and a VPN on the phone is one more thing that can be off.
+
+**Settings and drafts live on the Mac, not in a browser.** So every device has the same ones, and what was begun on the phone waits on the
+Mac. The core keeps the settings and does not understand them, but for the language and a few that it needs.
+
+**A chat follows its end until the person scrolls up** (`web/src/thread/follow.ts`), also behind another window. One rule in one place:
+several of them had stopped it for reasons that nobody could see.
+
+**Nothing runs from under the hand.** What is read, pressed or selected stays where it is while others write. Whatever changes the height of
+something above has to hold the line that is read (`web/src/thread/use-thread-scroll.ts`).
+
+**Dialogs live in the address** (`web/src/lib/overlay.ts`). A reload in the middle of a sign-in comes back to the same place, and the back
+key closes a dialog.
+
+**The interface has no colour of its own.** Colour means something: a program, a warning, a mistake, a success. Themes are to be played with
+and still have to be readable, and a test measures that.
+
+**Russian and English stand beside each other**, and neither is the translation of the other (`word!`, `say!`, `ru.ts` with `en.ts`).
+Whoever changes one sees the other. A sentence that is missing in one of them does not compile. *Not:* files of a translator, which rot in
+silence.
+
+**Nothing is animated for its own sake**, and what moves stands still for whoever has asked macOS for that.
+
+**What is news is decided once** (`apps/server/src/news.rs`), for the corner of the screen, for the phone and for the ear. Several that end
+at once are heard once, and then it is quiet for five seconds: with three agents in five chats it would ring all day. Only a question breaks
+that, because somebody waits. *Not:* a sound for each agent, and sounds that a page decides on by itself.
+
+## From outside
+
+**No port is open.** The Mac calls out, and Tailscale Funnel hands over what comes. TLS ends on the Mac, so whoever is in between sees
+sealed bytes. Nothing is installed on the phone, the VPN of the Mac stays as it is, and it is free. *Not:* Cloudflare and ngrok, who take
+the seal off on their side; iroh, which cannot go straight from a browser; a relay of our own, because then there would be a server that we
+answer for.
+
+**The address has two doors.** A phone with the app of Tailscale comes straight to the Mac, everybody else through the relays. With the
+public door alone the first kind is refused, and nothing says why (`openBothWays`).
+
+**A silent address repairs itself**, and says whose fault it was (`helpers/tunnel/watch.go`). The helper asks its own address once a minute,
+as a phone does. When only that is silent it opens new lines to the relays after 20 seconds and joins the network anew after three minutes.
+Never while somebody is inside, and not when it is our own service that does not answer.
+
+**Nobody is cut off, however slow they are.** iOS shows a first request that ends too early as a page that is "not secure", and stays there.
+So the helper waits longer than an iPhone does, and a full house lets go of whoever was silent for longest (`helpers/tunnel/guests.go`). The
+first words, and the script that asks again, stand in `web/index.html` itself.
+
+**Nobody in the house can knock.** The library of Tailscale would open a port for the whole network at home and does not need one
+(`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one: through it a phone is reached without a relay, and it does
+not answer strangers.
+
+**A link connects once, and from outside a face is needed too.** The name of the address is public, so it protects nothing. The data has
+only hashes, and a disconnected device is cut off at once.
+
+## Speech
+
+**It is written down on this Mac**, by Whisper, in a program of its own that keeps the model in memory while somebody dictates: reading it
+for every sentence took longer than the sentence. It writes in every pause, each time from the last finished sentence on, so no word is cut
+in two and little is left to wait for at the end. The sound is never written into a file. *Not:* Parakeet, seven times faster, because it
+breaks the English words in Russian speech.
+
+**A sentence is believed when it was read twice with the same words.** Whisper puts a full stop where there was only a breath
+(`dictation.rs`).
+
+## The project
+
+**Programs that pretend, and no mocks inside.** `crates/stand-in` speaks the real protocols over real pipes, so starting, stopping, dying
+and waiting are tested too. The page has a pretended Mac for the same reason.
+
+**The signature is our own.** macOS remembers permissions by it, so they stay from version to version. Apple does not know it, and that is
+why a new installation needs one command in the terminal. An update is believed only with the same certificate, a newer number, and a page
+that shows (`apps/mac/src/update.rs`).
+
+**What went wrong is written down so that it can be given to a stranger** (`log.rs`): everything goes through a sieve that knows paths,
+addresses, keys and whatever stands in quotes, and rather takes too much. Of a chat only the beginning of its id is there, which means
+something on this Mac alone.
+
+**There is a page for when the page does not open.** `/state` is written by the service itself (`apps/server/src/plain.rs`), without React
+and without a file of the build: the chat that did not open first, then what went wrong, what lives, and every chat as plain text that one
+can go on with. A mistake in one answer once took a whole chat away, and nothing said why. *Not:* drawing it with parts of the usual page,
+which may be what is broken.
+
+**Nothing personal is in the public repository.** The work goes on in a private one, and the same history is published without it. So a
+commit has another number there: name it by its first line.
+
+**One lead brings the work together.** Several agents work at once, each in a clone, and hand over patches. The lead is the one whom the
+person has given all of it, and nobody else commits, numbers the versions of the tables, or releases. *Not:* agents that push. Two of them
+could take the same number for a new version of the tables in the same hour.

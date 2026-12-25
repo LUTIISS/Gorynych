@@ -3,6 +3,13 @@
 The core is a Rust service on the Mac. The page is a React app that the core serves. Types live in
 `web/src/api/types.ts`; this file says how they are used.
 
+[How a chat works](#how-a-chat-works), then every request: [reading](#reading), [live](#live), [changing](#changing). Then one thing after
+another: [working together](#working-together), [conversations from a terminal](#conversations-from-a-terminal), [copies](#copies),
+[the profile](#the-profile), [the library of skills](#the-library-of-skills), [pictures and files](#pictures-and-files),
+[files that a chat speaks of](#files-that-a-chat-speaks-of), [what has changed](#what-has-changed),
+[the folder of a project](#the-folder-of-a-project), [overviews](#a-project-from-above-and-a-chat), [speech](#speech), [notices](#notices),
+[windows](#windows), [from outside](#from-outside).
+
 - Times are ISO 8601 strings in UTC. Ids are opaque strings.
 - Every request except `GET /api/hello`, `POST /api/pair` and those under `/api/face` needs the cookie of a connected
   device. Without it the answer is `401 {"code":"not_connected"}` and the page shows how to connect.
@@ -13,7 +20,9 @@ The core is a Rust service on the Mac. The page is a React app that the core ser
 - A request that changes something carries `Content-Type: application/json` and `X-Gorynych: 1`.
 - A refusal is `{ "code": string, "problem": string }`. `problem` is text for the person, in the language of the app. With the
   code `bad_key` it is not: what a browser has sent for a face does not fit, and the page has words of its own for that.
-  `no_room` (507) is a disk that is full.
+  `no_room` (507) is a disk that is full. Most have the code `refused` (422), and their words are enough. The others: `foreign_page` (403)
+  for a change that comes from a page of somebody else or without `X-Gorynych`, `wrong_address` (421) under a name that is not ours and for a
+  link that is opened under `localhost`, `bad_link` (410) for a link that was used or is too old, `not_found` (404) for no such request.
 
 ## How a chat works
 
@@ -22,7 +31,8 @@ conversation of its own, and it stays on that subscription for good. All members
 same time. A message names who should answer it (`to`), one member or several. Before a member answers, the core
 tells it what the others said since its last turn, so everybody knows the whole chat.
 
-A message to a member that is still busy waits in its queue (`Member.queued`).
+What is said while everybody it is for is at work waits in the line of the chat (`Chat.line`, see "Working together"). When one of them
+is free, it is an event of the chat at once, and whoever is still busy has it in a queue of their own (`Member.queued`).
 
 ### What an agent may do without asking
 
@@ -213,7 +223,12 @@ follows and the `snapshot` has `anew: true`: the page forgets the events it hold
 `live` is a piece of the answer being written. `at` is its place in the text of that `block`, counted in UTF-16
 units (JavaScript string length). A piece that starts before the end of what the page has is cut to the new part;
 one that starts after the end means something was missed, and the page asks for a fresh `snapshot` by reconnecting.
-When the block is finished it arrives as a stored `answer` event and its live text goes.
+When the block is finished it arrives as a stored `answer` event and its live text goes. `live_tool` says in the same way what a
+member does at this moment, or `null`.
+
+Everything else that changes comes whole and takes the place of what the page has: `event` one that was stored, `chat` a chat with its
+members, `account` a subscription, `settings`, `roles` and others all of their kind. `chat_gone` and `account_gone` have only the `id`. The
+others stand where their thing is explained, and `Push` in `web/src/api/types.ts` has all of them.
 
 When nothing has happened for 15 seconds, an event with the name `alive` comes, with nothing in it to read. So a page that has heard
 nothing for 25 seconds knows that something is wrong. It leaves the stream open and asks `GET /api/hello` over and over, without
@@ -278,7 +293,7 @@ page could not show within the last day, by its name, then the last mistakes wit
 log (`/state/log`), what lives, and every chat as plain words at `/state/chat/:id`, where one can go on writing, answer who waits with a
 yes or a no, and stop who works. `/state/chat/:id/markdown` is one chat to take along. Whoever may not see the usual page sees nothing
 here either. When the core does not answer within four seconds the page comes without the chats and says so. In the app it is behind
-“Help, What Is Broken…”.
+“Help”, “What Is Broken…”.
 
 ## Changing
 
@@ -404,12 +419,12 @@ A chat in the trash is in `State.chats` like any other, with `deletedAt`. Messag
 keep of it on their side is theirs and stays.
 
 `State.settings` belongs to the page: the core keeps the values, up to 20 000 characters each, and does not look into
-them. They are the same on every device. Nothing about the app is kept in a browser. Two of them have to be there before
+them, but for a few that it needs itself. They are the same on every device. Nothing about the app is kept in a browser. Two of them have to be there before
 the page can ask: the service writes `palette` and `theme` (`light` or `dark`, without it the one of the system) as
 `data-palette` and `data-theme` into `<html>`, if they are words of small latin letters. A window of the app also gets
 `data-app`.
 
-**The language** is the one setting that the core understands. `language` is `"system"`, `"ru"` or `"en"`, for all devices at once.
+**The language** is one of those that the core needs. `language` is `"system"`, `"ru"` or `"en"`, for all devices at once.
 `"system"` is the first of the preferred languages of the Mac that the app has, otherwise English, and new data begin with it.
 Without the setting they are from before there was a choice, and the app goes on in Russian. `State.language` is `"ru"` or `"en"`: what the
 core speaks at this moment. A change comes as `{ type: "settings", settings, language }`. From then on problems, notices and the names of
@@ -1019,7 +1034,7 @@ the setting, and when there is no such microphone, it is the one of the system.
 
 The app tells the person in the corner of the screen that an agent asks for something or that everybody in a chat has
 finished, unless the main window or the window of that chat is in front. The setting `notices` says about what: `all`
-(also without the setting), `asks`, `none`. `apps/server/src/news.rs` decides, the page has nothing to do with it.
+(also without the setting), `asks`, `none`. `apps/server/src/news.rs` decides, and not the page.
 
 On a phone a push comes. Its body, once opened, is a Declarative Web Push: `{ web_push: 8030, app_badge, notification: { title,
 body, tag, lang, navigate, data: { chat } } }`. iOS shows it by itself from 18.4 on, an earlier one and other browsers wake up
@@ -1031,7 +1046,8 @@ its Home Screen, and asks for permission only after a touch.
 
 **What is heard.** News have one of three sounds: `asks` when somebody waits for the person, `ready` when everybody in a chat has
 finished, `wrong` when an answer has failed. `soundAsks`, `soundReady` and `soundWrong` are on unless they are `false`. After a sound
-it is quiet for five seconds, however many agents end. Only a question breaks that, unless another one has just been heard.
+it is quiet for five seconds, however many agents end. Only a question breaks that, and not when another question has just been heard.
+What the person is not told of is not heard either.
 
 A notice of the app takes its sound from the bundle, and macOS plays it as loud as its own alerts. An open page is told with
 `{ type: "rings", chatId, sound }` and makes the same sound, once it was touched and unless this chat is in front of the person. In

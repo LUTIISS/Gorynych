@@ -1,0 +1,29 @@
+# Reads the documents when they have changed. After a change of nothing but documents tests.yml does not run, and with everything
+# else they are read by the units of the page as well. A fork runs nothing by itself.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["**.md", "scripts/docs.ts", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["**.md", "scripts/docs.ts", ".github/workflows/docs.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    if: github.repository == 'LUTIISS/Gorynych'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # With the whole history: some documents name a commit by its first line.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/docs.ts

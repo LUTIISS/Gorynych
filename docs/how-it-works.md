@@ -43,7 +43,7 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | Where agents ask before they do something, while there are boundaries for them | `gates` |
 | Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
 
-When the usual page does not open, “Help, What Is Broken…” in the menu opens a plain one, which the app writes itself. The chat that did not
+When the usual page does not open, “Help”, “What Is Broken…” in the menu opens a plain one, which the app writes itself. The chat that did not
 open is the first thing there, then what went wrong and what to do about it, what lives, and every chat as plain text. One can read it, write
 on, answer an agent that waits, and restart the app from there.
 

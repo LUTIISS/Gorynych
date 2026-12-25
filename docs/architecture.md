@@ -1,6 +1,6 @@
 # Architecture
 
-What runs, what happens after a press on "Send", and which rules hold all of it together. A name without a folder lies in
+What runs, what happens after a press on “Send”, and which rules hold all of it together. A name without a folder lies in
 `crates/core/src`. For whoever only uses the app the same is told in [how-it-works.md](how-it-works.md).
 
 ## Who runs, and who starts whom
@@ -31,7 +31,7 @@ flowchart LR
   nobody has spoken for five minutes.
 - **What agents leave running** is known by `GORYNYCH_MEMBER` in its environment (`left.rs`, `processes.rs`), also after a restart.
 
-## From "Send" to the words on the screen
+## From “Send” to the words on the screen
 
 ```mermaid
 sequenceDiagram
@@ -68,8 +68,9 @@ sequenceDiagram
    input and its lines into `Out`. The loop in `agent.rs` does the waiting, the writing and the ending for all three.
 6. **Words** come as `Out::Text`. `Core::write` adds them to what the member is saying right now, pushes a `live` piece with its place in the
    text, and notes the whole down every two seconds in case of a sudden end (`Draft`). At `Out::TextEnd` they become an `answer` event.
-7. **An ask** comes as `Out::Ask`. `risk::allows` and the boundaries answer for the person where the mode allows it, otherwise it becomes an
-   event and the member waits (`Work::may`, `Work::beyond`).
+7. **An ask** comes as `Out::Ask`. Where the mode allows it the core answers for the person: yes (`risk::allows`, `Work::may`), or in the mode that
+   never asks a no for what is beyond the boundaries (`Work::beyond`), which stands in the chat as `refused` and can be allowed after all
+   (`Core::let_through`). Otherwise it becomes an event and the member waits.
 8. **The stream** (`apps/server/src/stream.rs`) hands every `Push` to every open page as Server-Sent Events.
 9. **The page** puts each into one store by pure functions (`applyPush` in `web/src/state/reduce.ts`). `buildThread`
    (`web/src/thread/rounds.ts`) makes rounds and lanes of the events, `LaneView` draws an answer, and `Now` in the same file what is being
@@ -112,7 +113,7 @@ One SQLite file (`store.rs`), `gorynych.db`, or `shtab.db` for whoever has the a
 conversation in their folders; the events here are what the person sees.
 
 - **The version** is `user_version` and `VERSION`. New data and old data go the same way: each step from the one before (`FIRST`, `SECOND` and so on),
-  all in one transaction, after a copy `before-version-N.db`. Data of a newer app is refused.
+  all in one transaction, after a copy `before-version-N.db`. Data of a newer app is refused. How a step is written: [how-to/store.md](how-to/store.md).
 - **What a person does** is refused when it cannot be written (`add_event`, code `no_room`). **What an agent says** nobody can say again:
   on a full disk it waits in memory with the number it will have, everybody sees it already, and it is written first when there is room
   (`keep_event`, `write_owed`).
@@ -153,7 +154,8 @@ Except for a plan all three are started in the mode in which they ask, and `risk
 there are boundaries (`bounds.rs`) a hook of ours comes with the start: a line for the shell that brings every question to a socket of this one
 program and waits for the answer. Its place in the loop of `agent.rs` is beside the output of the program, and to the core it is one more
 question (`Out::Before`). Without an answer nothing is done. When a conversation is lost, the member is told the whole story of the chat in words
-(`Out::SessionLost`, `Core::whole_story`), so a chat always goes on.
+(`Out::SessionLost`, `Core::whole_story`), so a chat always goes on. What a fourth program would need stands in
+[how-to/provider.md](how-to/provider.md).
 
 ## The way from outside, and what is sealed where
 
@@ -178,7 +180,7 @@ flowchart LR
 
 - **Updates** (`apps/mac/src/update.rs`). A build is found on a shelf of this Mac or among the releases. It is copied, its signature is compared
   with that of the running app, it shows its page once unseen (`--check`), and only then it is offered. The two apps change places in one
-  step.
+  step. See [releasing.md](releasing.md).
 - **After an end** (`ends.rs`). The file `last-sign` says when somebody was last at work and how the app has ended. `Core::recover` closes what was
   open and decides who goes on.
 - **Copies** (`copies.rs`, `store/copy.rs`). Once a day, while nobody works and only when something has changed, a zip in `~/Gorynych Backups`. `COPIED` names
@@ -186,7 +188,7 @@ flowchart LR
 - **The log** (`log.rs`), in `~/Library/Logs/Gorynych`, a file a day. `note!` writes what could not be told to anybody, with its place in the code.
   Everything goes through `clean`, which takes out paths, names, addresses and keys.
 - **How it is** (`health.rs`): who works, how much each holds, what lies on the disk. Nobody keeps an eye on that. It is looked at while somebody
-  reads it, in Settings, Status.
+  reads it, in “Settings”, “Status”.
 - **Foreign files** (`papers.rs`, `drawer.rs`). Whether a chat may look at a file is decided anew for every request, on the file that was opened. It is
   read by `gorynych-draw` in a sandbox without files and without a net.
 - **By the clock**: `follow_the_clock` every 15 seconds (repeats, limits that are back, room on the disk, what was left running), `watch_accounts`,
