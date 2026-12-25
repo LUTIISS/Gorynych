@@ -48,7 +48,8 @@ export function Output({ label, className, children }: CodeProps) {
       aria-label={label}
       tabIndex={0}
       className={cn(
-        "quiet-scrollbar max-h-detail overflow-auto rounded-md border bg-sunken p-3 font-mono text-small",
+        // Somebody may be asked about this. What lies below the edge has to be seen to be there.
+        "quiet-scrollbar shade-around max-h-detail overflow-auto rounded-md border p-3 font-mono text-small",
         "whitespace-pre-wrap wrap-anywhere",
         className,
       )}
