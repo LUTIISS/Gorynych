@@ -186,9 +186,9 @@ CREATE INDEX line_chat ON line(chat, place);
 ALTER TABLE chat ADD COLUMN goes_on TEXT;
 ";
 
+/// Always with three digits behind the seconds: moments are sorted as words, and there `.1Z` comes after `.105Z`.
 pub fn now() -> String {
-    let now = jiff::Timestamp::now();
-    now.round(jiff::Unit::Millisecond).unwrap_or(now).to_string()
+    format!("{:.3}", jiff::Timestamp::now())
 }
 
 fn text_of<T: serde::Serialize>(value: &T) -> String {
@@ -1443,6 +1443,17 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moments_that_are_sorted_as_words_stay_in_their_order() {
+        let mut moments = Vec::new();
+        while moments.len() < 60 {
+            moments.push(now());
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        assert!(moments.is_sorted(), "{moments:?}");
+        assert!(moments.iter().all(|at| at.len() == moments[0].len()));
+    }
 
     #[test]
     fn data_of_a_newer_version_is_left_alone() {
