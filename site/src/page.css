@@ -15,6 +15,16 @@
   --heat: #ffb489;
   --smoke: #8f8e8a;
   --soot: #1a1918;
+  --log: #5a524b;
+  --twig: #6d6258;
+  --sweet: #f0e6da;
+  --toast: #cf9462;
+
+  /* What stands on the colour of the letters, and how strong a shade is */
+  --on-ink: #1b1b1d;
+  --over-ink: #fff;
+  --shade: 1;
+  --lights: #3b3b40;
 
   /* The camp at the end: where its fire burns, and a ninth of the width of a neck */
   --fire-x: 4.25rem;
@@ -32,6 +42,28 @@
   font-family: var(--head);
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+}
+
+/*
+ * The page wears a theme of the app (rooms.ts). The names of the app are there then, and those of the page take their colours from them.
+ * Its ground is the one the app itself lifts out of a window, so everything that can be read there can be read here as well.
+ */
+:root[data-wears] {
+  --ground: var(--raised);
+  --ink: var(--foreground);
+  --soft: var(--soft-foreground);
+  --quiet: var(--muted-foreground);
+  --seam: var(--input);
+  --window: var(--background);
+  --on-ink: var(--background);
+  --over-ink: var(--primary-hover);
+}
+
+:root[data-wears][data-time="day"] {
+  color-scheme: light;
+  --shade: 0.36;
+  --lights: #c9c9cd;
+  --log: #7d6a58;
 }
 
 *,
@@ -83,7 +115,8 @@ a {
   border-radius: 6px;
 }
 
-.ground {
+/* The window over the gingerbreads has a ground of its own (things.js) */
+body > .ground {
   position: fixed;
   z-index: -1;
   top: 0;
@@ -180,6 +213,18 @@ a {
   font-size: 0.9375rem;
 }
 
+/* On an iPhone of the smallest kind the button would go past the edge */
+@media (max-width: 340px) {
+  .head {
+    gap: 0.5rem;
+  }
+
+  .live[data-words="above"] .head .get {
+    padding: 0 0.625rem;
+    font-size: 0.875rem;
+  }
+}
+
 /* Whoever does not read the language of the page looks for the other one first */
 .stranger .head .tongue {
   color: var(--ink);
@@ -221,7 +266,7 @@ a {
   padding: 0 1.375rem;
   background: var(--ink);
   border-radius: 13px;
-  color: #1b1b1d;
+  color: var(--on-ink);
   font-size: 1.0625rem;
   font-weight: 580;
   text-decoration: none;
@@ -231,7 +276,7 @@ a {
 }
 
 .get:hover {
-  background: #fff;
+  background: var(--over-ink);
 }
 
 .get:active {
@@ -294,13 +339,23 @@ a {
   overflow: visible;
 }
 
+/* The fire warms the ground around it, and little more */
+.glow {
+  position: absolute;
+  bottom: calc(var(--part) * -13);
+  left: calc(var(--fire-x) - var(--part) * 62);
+  width: calc(var(--part) * 124);
+  height: calc(var(--part) * 62);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--fire) 17%, transparent), transparent);
+}
+
 .hearth {
   left: calc(var(--fire-x) - var(--part) * 20);
   width: calc(var(--part) * 40);
   height: calc(var(--part) * 38);
 }
 
-.hearth g {
+.hearth g:not(.treat) {
   transform-box: fill-box;
   transform-origin: 50% 100%;
 }
@@ -431,7 +486,7 @@ a {
 }
 
 /* On a tablet every heading has one line, and the longest one is 18.43 of its own size wide */
-.live[data-words="above"][data-face="wide"] :is(h1, h2) {
+.live[data-words="above"][data-face="wide"] .film :is(h1, h2) {
   font-size: min(calc(var(--words) / 18.6), 3.25rem);
 }
 
@@ -451,7 +506,7 @@ a {
 }
 
 /* A heading breaks where one would pause, unless it has room on one line */
-.live[data-words="above"][data-face="wide"] br {
+.live[data-words="above"][data-face="wide"] .film br {
   display: none;
 }
 
@@ -597,7 +652,7 @@ a {
   animation: rise var(--time) var(--late) linear infinite;
 }
 
-.near .hearth g {
+.near .hearth g:not(.treat) {
   animation: lick 0.83s ease-in-out infinite alternate;
 }
 
@@ -697,10 +752,10 @@ a {
   background: var(--window);
   border-radius: var(--r);
   box-shadow:
-    0 0 0 1px rgb(0 0 0 / 0.55),
-    0 2px 3px rgb(0 0 0 / 0.35),
-    8px 18px 32px -6px rgb(0 0 0 / 0.42),
-    26px 58px 90px -10px rgb(0 0 0 / 0.5);
+    0 0 0 1px rgb(0 0 0 / calc(0.55 * var(--shade))),
+    0 2px 3px rgb(0 0 0 / calc(0.35 * var(--shade))),
+    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
+    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
   transform: translate(var(--x), var(--y));
 }
 
@@ -783,7 +838,7 @@ a {
 .lights i {
   width: calc(12px * var(--scale));
   height: calc(12px * var(--scale));
-  background: #3b3b40;
+  background: var(--lights);
   border-radius: 50%;
 }
 
@@ -798,8 +853,8 @@ a {
   box-shadow:
     0 0 0 1.5px #5b5c61,
     0 0 0 3px #1b1b1e,
-    8px 18px 32px -6px rgb(0 0 0 / 0.42),
-    26px 58px 90px -10px rgb(0 0 0 / 0.5);
+    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
+    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
 }
 
 .lock {
@@ -905,6 +960,20 @@ a {
   opacity: 1;
 }
 
+/* Over the app and not over the locked screen */
+.island.open {
+  color: var(--foreground, #f3f3f5);
+}
+
+[data-time="day"] .screen {
+  color-scheme: light;
+}
+
+/* By day the grain makes the ground a little darker, and the line around a neck has to be like the ground */
+[data-time="day"] :is(.necks, .lair, .asleep) {
+  --ground: color-mix(in srgb, var(--raised) 97.5%, #000);
+}
+
 .island i {
   width: calc(118px * var(--k));
   height: calc(34px * var(--k));
@@ -933,6 +1002,11 @@ a {
   font-weight: 560;
   letter-spacing: -0.01em;
   line-height: 1.25;
+}
+
+/* On a tablet it is as large as the headings of the rooms before it (rooms.css) */
+.live[data-words="above"][data-face="wide"] .end h2 {
+  font-size: clamp(1.75rem, 1.35rem + 1.68vw, 3.25rem);
 }
 
 .asked details {
@@ -1030,7 +1104,7 @@ a {
   justify-items: start;
   min-height: 100vh;
   min-height: 100svh;
-  padding: max(3rem, 14svh) max(1.25rem, 9vw) min(66vw, 46svh);
+  padding: max(3rem, 12svh) max(1.25rem, 9vw) min(66vw, 46svh);
   overflow: clip;
   position: relative;
 }

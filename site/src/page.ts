@@ -1,6 +1,7 @@
 import { camp } from "./camp.ts";
 import { culprit } from "./culprit.ts";
 import { product } from "./product.ts";
+import { rooms } from "./rooms-page.ts";
 import { type Language, languages, type SceneName, sceneNames, texts, type Words } from "./text.ts";
 
 /** What the build has made ready: the mark, the styles, the first script and the first screen of the window. */
@@ -13,6 +14,8 @@ export interface Ready {
   /** The first screen, as the Mac and as the phone show it. */
   wide: string;
   phone: string;
+  /** One of the companions of the app, asleep on a stove. */
+  sleeper: string;
 }
 
 /** A short word does not stay behind at the end of a line. */
@@ -158,7 +161,8 @@ ${alternates()}
 <body>
 <div class="ground"></div>
 <a class="skip" href="#yours">${escape(text.skip)}</a>
-<main class="film">
+<main>
+<div class="film">
 <header class="head">
 <span class="name">${ready.mark}${escape(nameIn(language))}</span>
 <a class="quiet-link source" href="${product.repository}">${escape(text.source)}</a>
@@ -168,13 +172,16 @@ ${others(language, up)}
 ${first}
 ${stage(text, ready)}
 ${later.join("\n")}
+</div>
+<link rel="stylesheet" href="${up}rooms.css">
+${rooms(text, ready.sleeper, up, escape)}
 </main>
 <footer class="end">
 ${asked(text.asked)}
 <p class="apart">${escape(text.apart)}</p>
 ${others(language, up)}
 </footer>
-<script src="${up}site.js" defer onerror="document.documentElement.classList.remove('live')"></script>
+<script src="${up}site.js" defer onerror="document.documentElement.classList.remove('live','able')"></script>
 </body>
 </html>
 `;

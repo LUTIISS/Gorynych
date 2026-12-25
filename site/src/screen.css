@@ -106,16 +106,16 @@
 }
 
 [data-part="ready"] > :hover {
-  background-color: #27272c;
-  border-color: #4a4a53;
+  background-color: var(--raised);
+  border-color: var(--input);
 }
 
 [data-part="ready"] > :hover button {
-  color: #f3f3f5;
+  color: var(--foreground);
 }
 
 [data-part="ready"] > :has(:focus-visible) {
-  outline: 2px solid #f3f3f5;
+  outline: 2px solid var(--foreground);
   outline-offset: 2px;
 }
 
@@ -148,7 +148,7 @@
 
 /* A finger on a row */
 .chosen {
-  background-color: #27272c;
+  background-color: var(--raised);
 }
 
 /* A finger on a button */

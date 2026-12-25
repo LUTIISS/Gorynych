@@ -1,0 +1,749 @@
+/*
+ * What comes after the film. Every window here is a part of the app itself (scenes/freeze-rooms.ts) in a place of its own (rooms.ts).
+ */
+
+.room-part {
+  --side: 1.25rem;
+  /* Between the edge of a window and what stands around it */
+  --air: 1.5rem;
+
+  padding: 4.5rem var(--side) 0;
+  /* On the narrowest phones a snowflake or a spark is beyond the edge */
+  overflow-x: clip;
+}
+
+.live .room-part {
+  --side: var(--pad);
+}
+
+/* Whoever lives there rests until somebody comes. The windows hear of it as well (room-inside.css) */
+.room-part {
+  --moves: paused;
+}
+
+.room-part.seen {
+  --moves: running;
+}
+
+.room-part * {
+  animation-play-state: var(--moves);
+}
+
+/* What only works with the script is not there before it, but has its place */
+.room-part [hidden] {
+  display: none;
+}
+
+.able :is(.wardrobe, .moods)[hidden] {
+  display: grid;
+  visibility: hidden;
+}
+
+.room-part h2 {
+  font-size: clamp(1.75rem, 1.35rem + 1.68vw, 3.25rem);
+}
+
+.room-part .lead {
+  max-width: 34rem;
+}
+
+.pane {
+  position: relative;
+  overflow: clip;
+  background: var(--window);
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / calc(0.55 * var(--shade))),
+    0 2px 3px rgb(0 0 0 / calc(0.35 * var(--shade))),
+    8px 18px 32px -6px rgb(0 0 0 / calc(0.42 * var(--shade))),
+    26px 58px 90px -10px rgb(0 0 0 / calc(0.5 * var(--shade)));
+}
+
+.pane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.075);
+  pointer-events: none;
+}
+
+.room {
+  position: absolute;
+  top: 0;
+  left: 0;
+  contain: strict;
+  color-scheme: dark;
+  transform-origin: 0 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+[data-time="day"] .room {
+  color-scheme: light;
+}
+
+.pane .lights {
+  z-index: 1;
+  top: calc(19px * var(--size, 1));
+  left: calc(20px * var(--size, 1));
+  gap: calc(8px * var(--size, 1));
+  opacity: 1;
+}
+
+.pane .lights i {
+  width: calc(12px * var(--size, 1));
+  height: calc(12px * var(--size, 1));
+}
+
+.before,
+.before img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 100% 100%;
+}
+
+/* The window and its clothes */
+
+#looks .pane {
+  height: clamp(20rem, 56svh, 27rem);
+  margin-inline: calc(12px - var(--side));
+}
+
+.wardrobe {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0 var(--air);
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.875rem 0.75rem;
+}
+
+.swatch {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--quiet);
+  font: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  text-align: start;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.swatch:hover,
+.swatch[aria-pressed="true"] {
+  color: var(--ink);
+}
+
+/* The app in small: its side, a card and the field, on the ground of the theme and with its drawing */
+.small {
+  --part: 0.36;
+
+  position: relative;
+  display: block;
+  height: 3.5rem;
+  overflow: hidden;
+  background: var(--sky, none), var(--background, #17171a);
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--seam);
+  transition: box-shadow 0.2s;
+}
+
+.small::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 82% 0 0;
+  background: var(--trunk-day, none) 0 0 / 34px 180px repeat-y, var(--wall, none), var(--sidebar, #101013);
+}
+
+.small::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 18%;
+  background: var(--shore-day, none) calc((var(--peek, 0) - 20) * var(--part) * -1px) 100% / calc(2400px * var(--part)) calc(112px * var(--part)) no-repeat;
+}
+
+.small i,
+.small b {
+  position: absolute;
+  z-index: 1;
+  right: 9%;
+  background: var(--card, #1d1d21);
+  border: 1px solid var(--border, #2b2b31);
+  border-radius: 3px;
+}
+
+.small i {
+  top: 18%;
+  left: 27%;
+  height: 22%;
+}
+
+.small b {
+  bottom: 12%;
+  left: 62%;
+  height: 22%;
+}
+
+.swatch:hover .small {
+  box-shadow: 0 0 0 1px var(--quiet);
+}
+
+.swatch[aria-pressed="true"] .small {
+  box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--ink);
+}
+
+.hours {
+  display: inline-flex;
+  justify-self: start;
+  padding: 3px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--seam);
+}
+
+.hours button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  background: none;
+  border: 0;
+  border-radius: 9px;
+  color: var(--quiet);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.hours svg {
+  width: 1.125rem;
+  fill: currentColor;
+}
+
+.hours button:hover {
+  color: var(--ink);
+}
+
+.hours [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.hours [aria-pressed="true"]:hover {
+  color: var(--on-ink);
+}
+
+/* Whoever stands on the field, in everything that can happen there */
+
+.moods {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.75rem;
+}
+
+.who {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+
+.moods .who button {
+  display: block;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--seam);
+  font-size: 0.9375rem;
+}
+
+.moods p {
+  max-width: 34rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.moods b {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.moods [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.moods button {
+  display: grid;
+  gap: 0.625rem;
+  align-content: start;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--quiet);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.moods button:hover,
+.moods [aria-pressed="true"] {
+  color: var(--ink);
+}
+
+/* They stand on one line, and it is thicker where the window is */
+.figure {
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  height: 3.5rem;
+  border-bottom: 2px solid var(--seam);
+  transition: border-color 0.2s;
+}
+
+.moods [aria-pressed="true"] .figure {
+  border-color: var(--ink);
+}
+
+.figure svg {
+  width: 100%;
+  height: 3rem;
+  opacity: 0.62;
+  overflow: visible;
+  transition: opacity 0.2s;
+}
+
+.moods button:hover svg,
+.moods [aria-pressed="true"] svg {
+  opacity: 1;
+}
+
+/* What is new: beside each other on a phone, one window for all of them where there is room */
+
+.fresh {
+  display: flex;
+  gap: 0.875rem;
+  margin: 1.5rem calc(-1 * var(--side)) 0;
+  padding: 0 var(--side) 1.5rem;
+  overflow-x: auto;
+  list-style: none;
+  scroll-padding-inline: var(--side);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.fresh::-webkit-scrollbar {
+  display: none;
+}
+
+.fresh li {
+  display: flex;
+  flex: none;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 1rem;
+  width: min(80vw, 20rem);
+  scroll-snap-align: start;
+}
+
+.fresh .pane {
+  height: 24rem;
+  border-radius: 20px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / calc(0.55 * var(--shade))), 6px 12px 22px -6px rgb(0 0 0 / calc(0.4 * var(--shade)));
+}
+
+.fresh h3,
+.shelves h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 580;
+  line-height: 1.3;
+}
+
+.fresh h3 button {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.fresh p {
+  margin-top: 0.25rem;
+  color: var(--soft);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+.all {
+  margin-top: 0.5rem;
+}
+
+/* What is smaller than the rest of it: a line each */
+
+.room-part.tea {
+  padding-top: 3rem;
+}
+
+.tea ul {
+  display: grid;
+  gap: 1.5rem;
+  margin-top: 1rem;
+  list-style: none;
+}
+
+.tea h3 {
+  margin: 0;
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--seam);
+  color: var(--ink);
+  font-size: 1.0625rem;
+  font-weight: 580;
+  line-height: 1.3;
+}
+
+.tea li {
+  max-width: 34rem;
+  color: var(--soft);
+  font-size: 1rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.tea b {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+.tunes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.tunes button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.875rem 0 0.75rem;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--seam);
+  color: var(--soft);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.tunes button:hover {
+  color: var(--ink);
+}
+
+.tunes svg {
+  width: 0.75rem;
+  fill: currentColor;
+}
+
+/* The oven */
+
+#oven {
+  padding-bottom: 3.5rem;
+}
+
+#oven .intro {
+  display: flex;
+  gap: 1.25rem;
+  align-items: end;
+}
+
+.sleeper {
+  flex: none;
+  width: 6.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.sleeper svg {
+  display: block;
+  width: 100%;
+}
+
+/* The stove is white, and by day so is nearly everything around it */
+[data-time="day"] .sleeper svg {
+  filter: drop-shadow(0 0 1px rgb(60 38 20 / 0.6));
+}
+
+.shelves {
+  display: grid;
+  gap: 1.75rem;
+  margin-top: 1.75rem;
+}
+
+.shelves h3 {
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--seam);
+}
+
+.shelves ul {
+  list-style: none;
+}
+
+.shelves li {
+  padding-top: 0.75rem;
+  color: var(--soft);
+  font-size: 1rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.shelves b {
+  color: var(--ink);
+  font-weight: 560;
+}
+
+@media (min-width: 700px) {
+  .room-part {
+    padding-top: 7rem;
+  }
+
+  .room-part h2 br {
+    display: none;
+  }
+
+  #looks .pane {
+    height: clamp(26rem, 56svh, 42rem);
+    margin-inline: 0;
+  }
+
+  .wardrobe {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 1.5rem;
+    align-items: end;
+  }
+
+  .swatches {
+    grid-template-columns: repeat(6, minmax(0, 7rem));
+  }
+
+  .hours {
+    /* In one line with the small windows, not with their names */
+    margin-bottom: 1.625rem;
+  }
+
+  .small {
+    height: 4rem;
+  }
+
+  .moods button {
+    font-size: 0.9375rem;
+  }
+
+  .figure {
+    height: 5.5rem;
+  }
+
+  .figure svg {
+    height: 4.75rem;
+  }
+
+  .sleeper {
+    width: 9rem;
+  }
+
+  .shelves {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3rem;
+  }
+}
+
+@media (min-width: 1000px) {
+  .room-part {
+    --side: 4%;
+
+    padding-top: clamp(7rem, 11vw, 11rem);
+  }
+
+  .moods {
+    grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
+    gap: 3.5rem;
+    align-items: end;
+  }
+
+  /* High enough for all there is to read beside the window, so nothing below it moves when another one is opened */
+  #news {
+    --above: clamp(7rem, 11vw, 11rem);
+
+    position: relative;
+    min-height: calc(var(--above) + 43rem);
+    padding-right: 67.5%;
+  }
+
+  .fresh {
+    display: block;
+    margin: 2rem 0 0;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .fresh li {
+    display: block;
+    width: auto;
+    border-top: 1px solid var(--seam);
+    cursor: pointer;
+  }
+
+  .fresh li:last-child {
+    border-bottom: 1px solid var(--seam);
+  }
+
+  .piece {
+    padding: 1rem 0 1.125rem;
+  }
+
+  .fresh h3 {
+    transition: color 0.2s;
+  }
+
+  /* One of them is open, and its window stands beside it. Without scripts all of them are */
+  .able .fresh li:not(.shown) p {
+    display: none;
+  }
+
+  .able .fresh li:not(.shown, :hover) h3 {
+    color: var(--soft);
+  }
+
+  .fresh h3 button {
+    cursor: pointer;
+  }
+
+  .fresh .pane {
+    position: absolute;
+    top: calc(var(--above) + 0.375rem);
+    right: var(--side);
+    width: 59%;
+    height: 42.5rem;
+    border-radius: 14px;
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity 0.25s,
+      visibility 0s 0.25s;
+  }
+
+  .fresh .shown .pane {
+    visibility: visible;
+    opacity: 1;
+    transition: opacity 0.25s;
+  }
+
+  .room-part.tea {
+    padding-top: 4.5rem;
+  }
+
+  .tea ul {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3.5rem;
+  }
+
+  #oven {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+    gap: 4rem;
+    align-items: start;
+    padding-bottom: 5rem;
+  }
+
+  #oven .intro {
+    display: block;
+  }
+
+  .sleeper {
+    margin-bottom: 1.5rem;
+  }
+
+  .shelves {
+    margin-top: 0.5rem;
+  }
+}
+
+/* From here on the clothes have room beside the words, and the words are in a column */
+@media (min-width: 1200px) {
+  .room-part h2 br {
+    display: inline;
+  }
+
+  #looks .intro {
+    display: grid;
+    grid-template-columns: minmax(18rem, 1fr) minmax(0, auto);
+    gap: 2rem 3.5rem;
+    align-items: end;
+    margin-bottom: 1.75rem;
+  }
+
+  .wardrobe {
+    margin: 0;
+  }
+
+  .swatches {
+    grid-template-columns: repeat(6, minmax(0, 5.75rem));
+  }
+}
+
+/* Whoever wants no motion gets none here either, and another theme is there at once on the whole page */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* A theme spreads over the page from where it was pressed. Both pictures lie still, and only the edge of the new one goes on */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+.wearing::view-transition-new(root) {
+  animation: spreads 0.75s cubic-bezier(0.3, 0.1, 0.2, 1);
+}
+
+@keyframes spreads {
+  from {
+    clip-path: circle(0 at var(--from-x) var(--from-y));
+  }
+
+  to {
+    clip-path: circle(var(--reach) at var(--from-x) var(--from-y));
+  }
+}
+
+@media (forced-colors: active) {
+  .swatch[aria-pressed="true"] .small,
+  .hours [aria-pressed="true"],
+  .moods [aria-pressed="true"] .figure {
+    outline: 2px solid;
+  }
+}

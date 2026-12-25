@@ -15,12 +15,16 @@ const time = outputFiles[0]!.text;
 
 /** Scrolls to a moment of the film (src/time.ts) and waits until everything has come to rest. */
 export async function goTo(page: Page, moment: number, wait = 900) {
-  await page.evaluate(`{
+  // A busy browser tells the page later than it has scrolled.
+  await page.evaluate(`new Promise((heard) => {
     ${time}
     const clock = new time.Clock();
     clock.measure([...document.querySelectorAll(".scene")]);
+    const before = scrollY;
+    addEventListener("scroll", heard, { once: true });
     scrollTo(0, clock.scrollTo(${moment}));
-  }`);
+    if (scrollY === before) heard();
+  }).then(() => {})`);
   await page.waitForTimeout(wait);
 }
 

@@ -61,7 +61,8 @@ that they come from (`web`):
 ## Photographs
 
 The gingerbreads of the chronicle are lit by a room and lie on a table that exist: "Church Museum Table" and "Wood Table Worn" from
-https://polyhaven.com, CC0. The pictures in `web/src/chronicle/thing/photos` were computed from them.
+https://polyhaven.com, CC0. The pictures in `web/src/chronicle/thing/photos` and in `site/things/room` were
+computed from them.
 
 ## The way from outside
 

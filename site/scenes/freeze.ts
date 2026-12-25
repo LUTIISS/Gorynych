@@ -1,9 +1,9 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Browser, chromium, devices, type Page } from "@playwright/test";
-import { MockCore } from "../../web/tests/mock/core.ts";
-import { type Language, speak, word } from "../../web/tests/mock/language.ts";
-import { type Freezer, installFreezer, type Kept } from "./in-page.ts";
+import { type Browser, chromium, type Page } from "@playwright/test";
+import { speak, word } from "../../web/tests/mock/language.ts";
+import { both, drawAgain, faces, nameIn, openApp } from "./camera.ts";
+import { installFreezer, type Kept } from "./in-page.ts";
 import { difference } from "./pictures.ts";
 import { type Moment, tell } from "./world.ts";
 
@@ -14,25 +14,7 @@ import { type Moment, tell } from "./world.ts";
  * Needs the built page: `pnpm build` in web/.
  */
 
-const PORT = 5709;
 const OUT = join(import.meta.dirname, "frozen");
-const APP = join(import.meta.dirname, "../../web");
-
-/** What the app calls itself. For a while that may be another name than the one in src/product.ts. */
-const nameIn = async (language: Language) =>
-  /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(APP, `src/text/${language}.ts`), "utf8"))![1]!;
-
-// Every scene is taken at the same moment, or each run would change the times of day in it.
-let start = Date.now();
-const moment = new Date(2026, 11, 24, 14, 39).getTime();
-const RealDate = Date;
-const SameDate = class extends RealDate {
-  constructor(...given: [] | [number | string]) {
-    super(...((given.length > 0 ? given : [Date.now()]) as [number]));
-  }
-  static now = () => moment + RealDate.now() - start;
-} as DateConstructor;
-globalThis.Date = SameDate;
 
 type Size = "wide" | "phone";
 
@@ -143,77 +125,19 @@ const scenes = (): Scene[] => [
 ];
 
 async function open(browser: Browser, scene: Scene, size: Size) {
-  start = RealDate.now();
-  const core = new MockCore();
-  core.dist = join(APP, "dist");
-  tell(core, scene.moment, scene.ahead);
-  if (size === "wide") core.app = { atLogin: false };
-  if (scene.short) core.state.settings.limitsFolded = true;
-  await core.start(PORT);
-  const phone = size === "phone";
-  const context = await browser.newContext({
-    viewport: sizes[size],
-    locale: word("ru-RU", "en-US"),
-    colorScheme: "dark",
-    deviceScaleFactor: 2,
-    hasTouch: phone,
-    isMobile: phone,
-    // On an iPhone the page speaks of the face.
-    userAgent: phone ? devices["iPhone 15"].userAgent : undefined,
+  const view = { path: scene.path, ...sizes[size], phone: size === "phone", outside: scene.outside };
+  const opened = await openApp(browser, view, (core) => {
+    tell(core, scene.moment, scene.ahead);
+    if (size === "wide") core.app = { atLogin: false };
+    if (scene.short) core.state.settings.limitsFolded = true;
   });
-  // The browser reckons from the clock of this process to the one it is given, so here that has to be the real one.
-  globalThis.Date = RealDate;
-  await context.clock.install({ time: moment });
-  globalThis.Date = SameDate;
-  await context.addCookies([scene.outside ? core.phoneCookie() : core.cookie]);
-  // Nobody is asked for a real face here.
-  await context.addInitScript(() => {
-    CredentialsContainer.prototype.get = () => Promise.reject(new DOMException("", "NotAllowedError"));
-  });
-  if (scene.outside) core.pass(70);
-  const page = await context.newPage();
-  page.on("pageerror", (error) => {
-    throw new Error(`${size} ${scene.name}: ${error.message}`);
-  });
-  await page.goto((scene.outside ? core.phoneUrl : core.url) + scene.path);
-  await page.getByRole("heading").first().waitFor();
-  await page.waitForTimeout(400);
-  await scene.act?.(page, size);
-  await page.mouse.move(0, 0);
-  await page.waitForTimeout(300);
-  return { page, core };
+  await scene.act?.(opened.page, size);
+  await opened.page.mouse.move(0, 0);
+  await opened.page.waitForTimeout(300);
+  return opened;
 }
 
-declare global {
-  interface Window {
-    freezer: Freezer;
-  }
-}
-
-const both = (one: Kept, other: Kept): Kept => {
-  const all: Kept = { ...one };
-  for (const [id, places] of Object.entries(other)) {
-    all[Number(id)] = [...new Set([...(all[Number(id)] ?? []), ...places])].sort((a, b) => a - b);
-  }
-  return all;
-};
-
-/** The type of the app, for the page that draws a frozen scene again. */
-async function faces(): Promise<string> {
-  const ranges = { latin: "U+0000-00FF,U+2000-206F", cyrillic: "U+0301,U+0400-045F,U+0490-0491,U+2116" };
-  const all: string[] = [];
-  for (const [family, folder] of [["Geist Variable", "geist"], ["Geist Mono Variable", "geist-mono"]]) {
-    for (const [script, range] of Object.entries(ranges)) {
-      const path = `../node_modules/@fontsource-variable/${folder}/files/${folder}-${script}-wght-normal.woff2`;
-      const data = (await readFile(join(import.meta.dirname, path))).toString("base64");
-      const source = `src:url(data:font/woff2;base64,${data})`;
-      all.push(`@font-face{font-family:"${family}";${source};font-weight:100 900;unicode-range:${range}}`);
-    }
-  }
-  return all.join("");
-}
-
-await rm(OUT, { recursive: true, force: true });
+for (const language of ["ru", "en"]) await rm(join(OUT, language), { recursive: true, force: true });
 const type = await faces();
 const browser = await chromium.launch({ channel: "chrome" });
 let isTrue = true;
@@ -245,27 +169,7 @@ for (const [language, size] of [["ru", "wide"], ["ru", "phone"], ["en", "wide"],
   const { width, height } = sizes[size];
   for (const { name, html, real } of taken) {
     await writeFile(join(out, `${size}-${name}.html`), html);
-    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
-    await page.setContent(`<style>
-      ${type}
-      body { margin: 0; background: #17171a }
-      #host { width: ${width}px; height: ${height}px; contain: strict; color-scheme: dark }
-      #host { --app-height: ${height}px; --spacing-app: ${height}px }
-    </style><div id="host"></div>`);
-    await page.evaluate(
-      async ([html, css]) => {
-        const host = document.getElementById("host")!;
-        const root = host.attachShadow({ mode: "open" });
-        root.innerHTML = `<style>${css}</style><div class="body" style="position:absolute;inset:0">${html}</div>`;
-        // With another type the text may be shorter, and then nothing can be scrolled as far. Measuring makes it ask for its own.
-        host.getBoundingClientRect();
-        await document.fonts.ready;
-        for (const one of root.querySelectorAll<HTMLElement>("[data-scroll]")) {
-          [one.scrollLeft, one.scrollTop] = one.dataset.scroll!.split(" ").map(Number) as [number, number];
-        }
-      },
-      [html.replaceAll("%name%", appName), styles] as const,
-    );
+    const page = await drawAgain(browser, { width, height, html: html.replaceAll("%name%", appName), styles, type });
     const again = await page.screenshot({ animations: "disabled" });
     const share = await difference(page, real, again);
     if (share > 0.002) {

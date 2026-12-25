@@ -1,0 +1,50 @@
+/* What the page adds to the parts of the app in its rooms. The film has its own: screen.css */
+
+.body {
+  position: absolute;
+  inset: 0;
+}
+
+/* A theme comes over all of it at once */
+* {
+  transition: none !important;
+}
+
+/* The page scrolls, not the parts inside a window */
+[data-scroll],
+.scroller {
+  overflow: hidden !important;
+}
+
+/* As on a device with a finger: light that stays in place while something scrolls is more than a frame can do */
+.theme-fade::before {
+  background: linear-gradient(to top, var(--background), transparent) !important;
+  mask: none !important;
+  opacity: var(--fade, 1);
+}
+
+/* Out of sight nothing moves (rooms.css) */
+* {
+  animation-play-state: var(--moves) !important;
+}
+
+[data-part="companion"] svg {
+  height: 3rem;
+  overflow: visible;
+}
+
+/* The yes that Claude waits for */
+[data-part="allow"]:hover {
+  background-color: var(--primary-hover);
+}
+
+[data-part="allow"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
+}

@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "scenes": "node scenes/freeze.ts",
+    "scenes": "node scenes/freeze.ts && node scenes/freeze-rooms.ts",
     "stills": "node build.ts && node scenes/stills.ts && node build.ts",
     "build": "node build.ts",
     "serve": "node serve.ts",

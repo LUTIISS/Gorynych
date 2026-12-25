@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, moments } from "../scenes/film.ts";
 import { detail, difference } from "../scenes/pictures.ts";
+import { deeds, looks, moods, sounds } from "../src/looks.ts";
 import { folderOf } from "../src/page.ts";
 import { product } from "../src/product.ts";
 import { type Language, languages, type SceneName, sceneNames, texts } from "../src/text.ts";
@@ -229,14 +230,31 @@ test("the Tab key leads from the download over the prepared questions to the end
   test.skip(browserName === "webkit", "Safari goes to links only when the person has asked for it");
   await open(page);
   await expect(page.getByRole("button", { name: "Напиши тест" })).toBeVisible();
+  // What comes after the film is there only for those who have been near it.
+  await page.locator("#looks").scrollIntoViewIfNeeded();
+  await expect(page.locator(".wardrobe")).toBeVisible();
+  await page.evaluate(() => scrollTo(0, 0));
+  // The film needs a moment to come back to its beginning, and only there the questions can be asked.
+  await expect.poll(() => page.getByRole("button", { name: "Напиши тест" }).count()).toBe(1);
+  const rooms = [
+    ...looks.map((look) => text.looks.themes[look]),
+    text.looks.day,
+    text.looks.night,
+    text.looks.next,
+    ...moods.map((name) => text.looks.moods[name]),
+    ...deeds.map((name) => text.deeds.names[name]),
+    ...Object.values(text.news.items).map(([title]) => title!),
+    text.news.all,
+    ...sounds.map((name) => text.tea.tunes[name]),
+  ];
   const way: string[] = [];
-  for (let press = 0; press < 10 + text.asked.questions.length; press += 1) {
+  for (let press = 0; press < 10 + rooms.length + text.asked.questions.length; press += 1) {
     await page.keyboard.press("Tab");
     way.push(
       await page.evaluate(() => {
         let at = document.activeElement;
         while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-        return at?.textContent?.replace(/\s/g, " ") ?? "";
+        return at?.textContent?.replace(/\s+/g, " ").trim() ?? "";
       }),
     );
   }
@@ -250,6 +268,7 @@ test("the Tab key leads from the download over the prepared questions to the end
     "Что ещё сломается?",
     text.download,
     text.full,
+    ...rooms,
     ...text.asked.questions.map(({ ask }) => ask),
     texts.en.language,
   ]);
@@ -315,6 +334,19 @@ for (const [language, sizes] of [["ru", everySize], ["en", narrowSizes]] as cons
     }
   });
 }
+
+test("on the narrowest phone the name and the button have room beside each other", async ({ browser }, info) => {
+  test.skip(info.project.name !== "chrome", "the sizes are the same everywhere");
+  for (const language of languages) {
+    const page = await browser.newPage({ viewport: { width: 320, height: 568 }, locale: language, isMobile: true, hasTouch: true });
+    await page.goto(`${info.project.use.baseURL}/${folderOf(language)}`);
+    await expect(page.locator(".head .get")).toBeVisible();
+    const { right } = await page.locator(".head .get").evaluate((one) => one.getBoundingClientRect().toJSON());
+    expect(right, language).toBeLessThanOrEqual(320 - 12);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), language).toBe(320);
+    await page.close();
+  }
+});
 
 async function expectInPlace(page: Page, size: string) {
   await page.waitForFunction(() => document.querySelectorAll(".screen").length > 5);
@@ -530,10 +562,10 @@ test("the name and the address stand in one file only", async () => {
   expect(told).toEqual(["src/product.ts"]);
   // The app may be called otherwise for a while, but not here.
   const called = /app: \{\s*name: "([^"]+)"/.exec(await readFile(join(site, "../web/src/text/ru.ts"), "utf8"))![1]!;
-  const own = ["index.html", "wide.js", "phone.js"];
+  const own = ["index.html", "wide.js", "phone.js", "rooms-wide.js", "rooms-phone.js"];
   for (const file of ["404.html", "site.js", ...languages.flatMap((one) => own.map((name) => folderOf(one) + name))]) {
     const words = await readFile(join(site, "dist", file), "utf8");
-    expect(words, file).not.toContain("%name%");
+    expect(words, file).not.toMatch(/%(name|latin)%/);
     if (called !== name && called !== latin) expect(words, file).not.toContain(called);
   }
   expect(await readFile(join(site, "dist/index.html"), "utf8")).toContain(`<title>${name}`);
@@ -544,10 +576,11 @@ test("an address where nothing is says so, shows who it was, and leads back", as
   const answer = await page.goto("/some/where/else");
   expect(answer!.status()).toBe(404);
   await expect(page.getByRole("heading", { name: plain(text.missing.title) })).toBeVisible();
-  await expect(page.getByRole("img", { name: plain(text.missing.picture) })).toBeInViewport({ ratio: 0.99 });
-  await expect(page.locator(".culprit [fill='var(--smoke)']")).toHaveCount(1);
+  // With the letters of the page a heading may take two lines.
   await page.evaluate(() => document.fonts.ready.then(() => {}));
   expect(await page.evaluate(() => [...document.fonts].some(({ status }) => status === "loaded"))).toBe(true);
+  await expect(page.getByRole("img", { name: plain(text.missing.picture) })).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator(".culprit [fill='var(--smoke)']")).toHaveCount(1);
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations.map(({ id }) => id)).toEqual([]);
   const back = page.getByRole("link", { name: plain(text.missing.back) });
@@ -593,14 +626,14 @@ test("whatever a page asks for is there, and the English one has nothing Russian
     const folder = folderOf(language);
     const page = await read(`${folder}index.html`);
     const around = page.replace(/<(template|style)\b[^]*?<\/\1>/g, "");
-    const near = all(around, /(?:src|srcset|href)="([^":#]+)"/g);
+    const near = all(around, /(?:src|srcset|href|data-sound)="([^":#]+)"/g);
     expect(near.length).toBeGreaterThan(15);
-    for (const one of [...near, ...all(page, /url\("([^"]+)"\)/g), "wide.js", "phone.js"]) {
+    for (const one of [...near, ...all(page, /url\("([^"]+)"\)/g), "wide.js", "phone.js", "rooms-wide.js", "rooms-phone.js"]) {
       const file = join(site, "dist", folder, one);
       await expect(readFile(file.endsWith("/") ? join(file, "index.html") : file), `${folder}${one}`).resolves.toBeTruthy();
     }
   }
-  const words = await Promise.all(["index.html", "wide.js", "phone.js"].map((file) => read(`en/${file}`)));
+  const words = await Promise.all(["index.html", "wide.js", "phone.js", "rooms-wide.js", "rooms-phone.js"].map((file) => read(`en/${file}`)));
   const ways = /lang="ru">[^<]+</g;
   expect(all(words.join("").replace(ways, ""), /(.{0,40}[а-яё].{0,40})/gi)).toEqual([]);
   const missing = await read("404.html");

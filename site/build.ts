@@ -6,7 +6,9 @@ import { fontFaces, writeFonts } from "./build/fonts.ts";
 import { grain, mottle } from "./build/grain.ts";
 import { cut, inside } from "./build/html.ts";
 import { folderOf, missing, nameIn, page, robots, sitemap } from "./src/page.ts";
+import { news, sounds } from "./src/looks.ts";
 import { product } from "./src/product.ts";
+import type { RoomPack } from "./src/rooms.ts";
 import { scores } from "./src/scores.ts";
 import { type Language, languages, sceneNames, texts } from "./src/text.ts";
 
@@ -88,11 +90,45 @@ async function scenesOf(language: Language, size: "wide" | "phone") {
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 
+const rooms = (path: string) => source(`scenes/frozen/rooms/${path}`);
+const figures = JSON.parse(await rooms("figures.json")) as Record<string, Record<string, string>>;
+const figureStyles = await rooms("figures.css");
+const colours = await rooms("palettes.css");
+/** What the figures are made of, for the page as it comes. */
+const inks = /(?<=^:root\{)[^}]+/.exec(colours)![0];
+
+/** The rooms after the film, with the windows of a Mac or with those of a phone. The chat that wears the themes is the same in both. */
+async function roomsOf(language: Language, size: "wide" | "phone"): Promise<RoomPack> {
+  const taken = async (name: string) =>
+    (await rooms(`${language}/${name}.html`)).replaceAll("%name%", nameIn(language)).replaceAll("%latin%", product.latin);
+  const part = async (name: string) => {
+    const html = await taken(`wide-${name}`);
+    const [talk, dock] = ["talk", "dock"].map((one) => cut(html, one)[0]!).map(({ from, end }) => html.slice(from, end));
+    return { talk: talk!, dock: dock! };
+  };
+  const own = tight(await source("src/room-inside.css")) + figureStyles;
+  const styles = await rooms(`${language}/${size}.css`);
+  const chat = size === "wide" ? styles : await rooms(`${language}/wide.css`);
+  const up = folderOf(language) && "../";
+  return {
+    palettes: colours.replaceAll('url("drawings/', `url("${up}drawings/`),
+    names: texts[language].looks.heroes,
+    figures: figures as RoomPack["figures"],
+    chat: { styles: chat + own, html: await taken("wide-chat"), moods: { works: await part("works"), needed: await part("needed"), spent: await part("spent") } },
+    news: {
+      // The same as those of the chat, unless these windows are of another size.
+      styles: size === "wide" ? undefined : styles + own,
+      html: Object.fromEntries(await Promise.all(news.map(async (name) => [name, await taken(`${size}-${name}`)]))) as RoomPack["news"]["html"],
+    },
+  };
+}
+
 const windows = await Promise.all(
   languages.map(async (language) => ({
     language,
     wide: await scenesOf(language, "wide"),
     phone: await scenesOf(language, "phone"),
+    rooms: { wide: await roomsOf(language, "wide"), phone: await roomsOf(language, "phone") },
   })),
 );
 const words = languages.map((language) => texts[language]);
@@ -102,15 +138,19 @@ const fonts = await writeFonts(join(out, "fonts"), {
 });
 const css = tight(await source("src/page.css"));
 const early = await script("src/early.ts");
-const stills = sceneNames.slice(0, -1).flatMap((name) => [`stills/${name}-wide.webp`, `stills/${name}-phone.webp`]);
-for (const { language, wide, phone } of windows) {
+const stills = [...sceneNames.slice(0, -1), "looks"].flatMap((name) => [`stills/${name}-wide.webp`, `stills/${name}-phone.webp`]);
+for (const { language, wide, phone, rooms } of windows) {
   const folder = join(out, folderOf(language));
   await mkdir(join(folder, "stills"), { recursive: true });
   const styles = (fontFaces(fonts) + css).replaceAll('url("', `url("${folderOf(language) && "../"}`);
-  const html = page(language, { mark, paths: paths.join(""), styles, early, wide: wide.first, phone: phone.first });
+  const sleeper = figures.ilya!.sleeps!;
+  const html = page(language, { mark, paths: paths.join(""), styles, early, wide: wide.first, phone: phone.first, sleeper });
   await writeFile(join(folder, "index.html"), html);
   for (const [size, { pack }] of Object.entries({ wide, phone })) {
     await writeFile(join(folder, `${size}.js`), `scenes(${JSON.stringify(size)},${JSON.stringify(pack)})`);
+  }
+  for (const [size, pack] of Object.entries(rooms)) {
+    await writeFile(join(folder, `rooms-${size}.js`), `rooms(${JSON.stringify(pack)})`);
   }
   for (const name of ["picture.png", ...stills]) {
     const kept = join("scenes/kept", language, name);
@@ -122,14 +162,22 @@ await writeFile(join(out, "sitemap.xml"), sitemap());
 await writeFile(join(out, "robots.txt"), robots());
 await writeFile(join(out, "CNAME"), new URL(product.address).hostname);
 await writeFile(join(out, "site.js"), await script("src/main.ts"));
+// Nobody needs it for the first screen, so it is a file of its own.
+await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")))}`);
 await writeFile(join(out, "grain.png"), grain());
 await writeFile(join(out, "mottle.png"), mottle());
 await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));
 await cp(join(app, "web/public/icons/apple-touch-icon.png"), join(out, "icon.png"));
 
+await cp(join(here, "scenes/frozen/rooms/drawings"), join(out, "drawings"), { recursive: true });
+// Ready as it comes from the workshop: the engine, a room with a table, and a picture of each gingerbread.
+await cp(join(here, "things"), join(out, "things"), { recursive: true });
+await mkdir(join(out, "sounds"));
+for (const name of sounds) await cp(join(app, `web/src/news/sounds/${name}.wav`), join(out, `sounds/${name}.wav`));
+
 const kilo = (bytes: number) => `${(bytes / 1024).toFixed(1)} kB`;
 const weigh = async (name: string) => `${name} ${kilo(gzipSync(await readFile(join(out, name))).length)}`;
-const own = ["index.html", "wide.js", "phone.js"];
-const files = [...languages.flatMap((language) => own.map((name) => folderOf(language) + name)), "site.js", "grain.png", "mottle.png"];
+const own = ["index.html", "wide.js", "phone.js", "rooms-wide.js", "rooms-phone.js"];
+const files = [...languages.flatMap((language) => own.map((name) => folderOf(language) + name)), "site.js", "rooms.css", "grain.png", "mottle.png"];
 console.log((await Promise.all(files.map(weigh))).join(", "), "packed");
 console.log(fonts.map(({ path, bytes }) => `${path} ${kilo(bytes)}`).join(", "));

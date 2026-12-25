@@ -53,9 +53,10 @@ async function small(page: Page, picture: Buffer): Promise<Buffer> {
 
 const browser = await chromium.launch({ channel: "chrome" });
 // The ground is left out: the page has its own behind the picture.
-const alone = "html,.ground,.plate{background:none!important}.words,.head,.end{visibility:hidden!important}";
-for (const language of languages) {
-  const out = join(OUT, language);
+const alone = "html,.ground,.plate{background:none!important}.words,.head,.end,.room-part{visibility:hidden!important}";
+
+/** The scenes of the film, and the picture for messengers. */
+async function film(language: Language, out: string) {
   await rm(out, { recursive: true, force: true });
   await mkdir(join(out, "stills"), { recursive: true });
   for (const [size, { width, height, clip }] of Object.entries(sizes)) {
@@ -74,5 +75,29 @@ for (const language of languages) {
   const card = await open(browser, pageIn(language), [1200, 630], 1, ".ways,.scene:not(#answers){visibility:hidden!important}");
   await writeFile(join(out, "picture.png"), await card.screenshot());
   await card.close();
+}
+
+/** The window that wears the themes, as somebody finds it who comes there. */
+async function looks(language: Language, out: string) {
+  for (const [size, width] of [["wide", 1440], ["phone", 390]] as const) {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce" });
+    await page.goto(pageIn(language));
+    const pane = page.locator("#looks .pane");
+    await pane.scrollIntoViewIfNeeded();
+    await page.locator("#looks .room").waitFor({ state: "attached" });
+    await page.waitForTimeout(600);
+    const picture = await small(page, await pane.screenshot());
+    await writeFile(join(out, `stills/looks-${size}.webp`), picture);
+    console.log(`${language} looks-${size}.webp ${Math.round(picture.length / 1024)} kB`);
+    await page.close();
+  }
+}
+
+// `pnpm stills looks` leaves the film as it is.
+const [, , only] = process.argv;
+for (const language of languages) {
+  const out = join(OUT, language);
+  if (only !== "looks") await film(language, out);
+  await looks(language, out);
 }
 await browser.close();

@@ -56,11 +56,18 @@ const sparks = Array.from({ length: 12 }, (_, place) => {
   return `<i style="${Object.entries(style).map(([name, value]) => `${name}:${value}`).join(";")}"></i>`;
 });
 
+/** Somebody was going to have a sweet, and has fallen asleep over it. It is brown on the side of the fire. */
+const forgotten = `<g class="treat"><path d="M-19.4 1-10.4-22.6" stroke="var(--twig)" stroke-width="1.1" stroke-linecap="round"/>
+<path d="M-12.9-22.3-9.7-30.7a1.7 1.7 0 0 1 2.2-1l3.4 1.3a1.7 1.7 0 0 1 1 2.2L-6.3-19.8a1.7 1.7 0 0 1-2.2 1l-3.4-1.3a1.7 1.7 0 0 1-1-2.2z" fill="var(--sweet)"/>
+<path d="M-6.3-19.8a1.7 1.7 0 0 1-2.2 1l-3.4-1.3a1.7 1.7 0 0 1-1-2.2l.9-2.4 7 2.7z" fill="var(--toast)"/></g>`;
+
 export const camp = () => `<div class="camp" aria-hidden="true">
+<b class="glow"></b>
 ${sparks.join("")}
 <svg class="hearth" viewBox="-20 -36 40 38">
 ${tongue(-7, 17, 5, 0.02)}${tongue(7.5, 14, 4.4, 0.09)}${tongue(0, 27, 7.6, 0.05)}
-<path d="M-15-.6 13-5.4M15-.6-13-5.4" stroke="#5a524b" stroke-width="4.2" stroke-linecap="round"/>
+<path d="M-15-.6 13-5.4M15-.6-13-5.4" stroke="var(--log)" stroke-width="4.2" stroke-linecap="round"/>
+${forgotten}
 </svg>
 <svg class="asleep" viewBox="0 -${HIGH * PART} ${LONG * PART} ${HIGH * PART}">${sleepers().join("")}</svg>
 <svg class="lair"></svg>

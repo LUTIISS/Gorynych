@@ -73,7 +73,9 @@ export function installFreezer() {
       }
       return out;
     };
-    return [...document.styleSheets].map((sheet) => go(sheet.cssRules)).join("");
+    // Only what the app has brought along. A dialog puts styles of its own into the page, and then every number would be another one.
+    const own = [...document.styleSheets].filter(({ href }) => href !== null);
+    return own.map((sheet) => go(sheet.cssRules)).join("");
   };
 
   const HANDS = /(?<!\\):(hover|active|focus|focus-visible|focus-within|autofill)\b/;
@@ -101,7 +103,7 @@ export function installFreezer() {
   // Drawing itself needs these, whatever the styles say.
   const DRAWS = new Set([
     ..."class style placeholder rows type checked disabled width height".split(" "),
-    ..."viewBox preserveAspectRatio vector-effect fill stroke d x y r points".split(" "),
+    ..."viewBox preserveAspectRatio vector-effect transform fill stroke d x y r points".split(" "),
   ]);
   const isDrawn = (name: string) =>
     DRAWS.has(name) || /^(stroke|fill)-|^(c|r)[xy]$|^[xy][12]$|^data-(part|scroll|chat)$/.test(name);

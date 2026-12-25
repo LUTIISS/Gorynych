@@ -59,6 +59,101 @@ const ru = {
     },
   },
 
+  /** The rooms after the film. Whatever they show can be downloaded today, except for what is in the oven. */
+  looks: {
+    title: "Переоденется\nпо\u00a0погоде",
+    words: "Двенадцать тем, и у каждой днём и ночью другой свет. Нажми, и вместе с окном переоденется вся страница.",
+    group: "Темы",
+    themes: { graphite: "Графит", newyear: "Новый год", stove: "Печь", lake: "Озеро", village: "Деревня", birch: "Берёста" },
+    /** The switch between the two. */
+    day: "День",
+    night: "Ночь",
+    time: "Время суток",
+    companion: "Спутник",
+    companionWords: "Стоит на краю поля и показывает, как идут дела. Молчит. Всего в гардеробе семнадцать.",
+    next: "Кто ещё?",
+    /** By the names they have in the app. */
+    heroes: {
+      gorynych: product.name,
+      ilya: "Илья",
+      svyatoslav: "Святослав",
+      hut: "Избушка",
+      frog: "Лягушка",
+      cat: "Кот учёный",
+      wolf: "Серый волк",
+      bear: "Маша и медведь",
+      bun: "Колобок",
+      fish: "Золотая рыбка",
+      emelya: "Емеля со щукой",
+      sack: "Двое из сумы",
+      koschei: "Кощей",
+      yaga: "Баба-яга",
+      firebird: "Жар-птица",
+      frost: "Дед Мороз",
+      maiden: "Снегурочка",
+    },
+    moods: { works: "Работают", needed: "Нужен ты", done: "Готово", spent: "Кончился лимит", sleeps: "Ночь" },
+    picture: "Окно с чатом в новогодней теме: у поля ёлка и снеговик, на краю поля Снегурочка.",
+  },
+  deeds: {
+    title: "Пряники есть,\nкнута не завезли",
+    words: "Каждый заработан настоящей работой и на обороте шутит о ней. Бери любой в руку. Кусать тоже можно.",
+    names: {
+      fish: "Золотая рыбка",
+      head: "Отрубили голову, выросла другая",
+      check: "Доверяй, но проверяй",
+      turnip: "Репка",
+      thirty: "Тридцать три богатыря",
+      bun: "Колобок",
+    },
+  },
+  news: {
+    title: "Свежее из печи",
+    words: "Последние пять противней. Всё уже можно скачать.",
+    list: "Что нового",
+    items: {
+      files: ["Файлы рядом с чатами", "Проект деревом сбоку, и каждая рабочая копия тоже. У правки видно, кто её сделал и в каком чате."],
+      ways: ["Сказанное можно переделать", "Измени сообщение, отправь его ещё раз или отдай другой голове. Прежний ответ никуда не денется."],
+      bounds: [
+        "Границы для агента",
+        `Черту проводишь ты. Дальше ${product.name} его не пустит: команду за черту он остановит и покажет тебе. Не видно ему одного: что программа делает внутри себя. В Antigravity он не остановит то, что ты сам разрешил там навсегда.`,
+      ],
+      trust: ["Чужой проект сначала спросит", "Хуки, серверы и служебные команды из чужой папки запустятся только после твоего «да». А пока агенты работают без них."],
+      goon: [
+        "Оборвалось? Продолжит сам",
+        `${product.name} обновился или Mac перезагрузился посреди ответа, и агент берётся за него с того же места. После лимита очередь пойдёт сама, хватит одного нажатия.`,
+      ],
+    },
+    all: "Все выпуски на GitHub",
+  },
+  tea: {
+    title: "И к чаю",
+    sounds: ["Звуки", "Гусли: агент ждёт ответа. Колокол: всё готово. Горшок: не вышло."],
+    listen: "Послушать",
+    tunes: { strum: "Гусли", bell: "Колокол", pot: "Горшок" },
+    items: [
+      ["Состояние", `Страница о том, как себя чувствует сам ${product.name}: кто работает, сколько занимает места и что ломалось за неделю.`],
+      ["Итог задачи", "Что вышло, что проверить и что решить. Отметь строку или скажи, что не так."],
+    ],
+  },
+  oven: {
+    title: "Ещё в печи",
+    words: "Сроков не называем: сырым не подаём.",
+    beta: "В бете, уже можно пробовать",
+    betaItems: [
+      [
+        "Доступ с iPhone откуда угодно",
+        "Кто войдёт с телефона, работает на всём Mac со всем, что можно агентам. Поэтому это бета. Путь снаружи уже пробовал тот, кто хотел войти без спроса, и ни одного порта Mac не открывает.",
+      ],
+    ],
+    soon: "Скоро",
+    soonItems: [
+      ["Спутник на рабочем столе", "Берёт задачи, а сказать агенту «да» можно, не открывая окно."],
+      ["Файлы вернутся вместе с сообщением", "Изменишь сообщение, и проект станет таким, каким был до него. Сначала список, потом твоё «да»."],
+      ["Другие Mac", "Чаты с рабочего и домашнего в одном списке."],
+    ],
+  },
+
   full: "Исходный код на GitHub",
   asked: {
     title: "Спроси Змея",
@@ -109,25 +204,25 @@ const ru = {
         id: "where",
         ask: "Куда уходит то, что я пишу?",
         answer:
-          "Создателям моделей, как и из терминала, и больше никуда. Нашего сервера нет, телеметрии нет, а речь превращается в текст прямо на Mac.",
+          "Создателям моделей, как и из терминала. С телефона слова идут к Mac через Tailscale, а уведомления на телефон приносит Apple. Нашего сервера нет, телеметрии нет, а речь превращается в текст прямо на Mac.",
       },
       {
         id: "keys",
         ask: `${product.name} видит мои пароли и ключи?`,
         answer:
-          `Входа в подписки он не читает и не хранит, его делают сами программы. Если агент потянется к файлу с ключами, ${product.name} в обычном режиме сначала спросит тебя.`,
+          `Входа в подписки он не читает и не хранит, его делают сами программы. Если к файлу с ключами потянется Claude Code или Codex, ${product.name} в обычном режиме сначала спросит тебя. Antigravity читает файлы без вопроса, его об этом можно только попросить.`,
       },
       {
         id: "phone",
         ask: "Как открыть его на iPhone?",
         answer:
-          "На Mac включи «Доступ снаружи», один раз понадобится бесплатный аккаунт Tailscale. Потом наведи камеру iPhone на код и подтверди вход лицом. Ни приложения, ни VPN на телефон ставить не нужно, и портов наружу Mac не открывает. Пока это бета, сбои ещё бывают.",
+          "На Mac включи «Доступ снаружи», один раз понадобится бесплатный аккаунт Tailscale. Потом наведи камеру iPhone на код и подтверди вход лицом. Ни приложения, ни VPN на телефон ставить не нужно, и портов наружу Mac не открывает. Это бета: кто войдёт с телефона, работает на всём Mac со всем, что можно агентам.",
       },
       {
         id: "safe",
         ask: "Агент может что-нибудь сломать?",
         answer:
-          "Правки, тесты и коммиты идут сами. Перед тем, что нельзя отменить или что уходит с Mac, он спросит: push, публикация, удаление за пределами проекта. Режим выбираешь ты. Это защита от ошибок, а не стена: команды идут с твоими правами.",
+          `Правки, тесты и коммиты идут сами. Перед тем, что нельзя отменить или что уходит с Mac, агент спросит: push, публикация, удаление за пределами проекта. Черту можно провести и раньше, в «Границах». Дальше ${product.name} его не пустит: команду за черту он остановит и покажет тебе. Не видно ему одного: что программа делает внутри себя. В Antigravity он не остановит то, что ты сам разрешил там навсегда. Это защита от ошибок, а не стена.`,
       },
       {
         id: "skills",
@@ -221,6 +316,98 @@ const en: Words = {
     },
   },
 
+  looks: {
+    title: "Dresses for\nthe weather",
+    words: "Twelve themes, each with another light by day and by night. Press one, and the whole page changes clothes along with the window.",
+    group: "Themes",
+    themes: { graphite: "Graphite", newyear: "New Year", stove: "Stove", lake: "Lake", village: "Village", birch: "Birch" },
+    day: "Day",
+    night: "Night",
+    time: "Time of day",
+    companion: "Companion",
+    companionWords: "Stands on the edge of the field and shows how things are going. Says nothing. There are seventeen in the wardrobe.",
+    next: "Who else?",
+    heroes: {
+      gorynych: product.latin,
+      ilya: "Ilya",
+      svyatoslav: "Svyatoslav",
+      hut: "The hut",
+      frog: "The frog",
+      cat: "The learned cat",
+      wolf: "The grey wolf",
+      bear: "Masha and the bear",
+      bun: "The runaway bun",
+      fish: "The golden fish",
+      emelya: "Emelya and the pike",
+      sack: "Two from the sack",
+      koschei: "Koschei",
+      yaga: "Baba Yaga",
+      firebird: "The firebird",
+      frost: "Father Frost",
+      maiden: "The Snow Maiden",
+    },
+    moods: { works: "At work", needed: "Needs you", done: "Done", spent: "Out of its limit", sleeps: "Night" },
+    picture: "The window with a chat in the New Year theme: a fir and a snowman beside the field, the Snow Maiden on its edge.",
+  },
+  deeds: {
+    title: "All gingerbread,\nno stick",
+    words: "Each one is earned by real work and jokes about it on its back. Take any of them into your hand. Biting is fine too.",
+    names: {
+      fish: "The golden fish",
+      head: "Cut one off, another grows",
+      check: "Trust, but verify",
+      turnip: "The turnip",
+      thirty: "Thirty-three warriors",
+      bun: "The runaway bun",
+    },
+  },
+  news: {
+    title: "Fresh from the oven",
+    words: "The last five trays, all ready for download.",
+    list: "What is new",
+    items: {
+      files: ["Files beside the chats", "The project as a tree at the side, and every working copy too. A change says who made it, and in which chat."],
+      ways: ["Say it differently", "Change a message, send it again or give it to another head. The earlier answer stays at hand."],
+      bounds: [
+        "Boundaries for an agent",
+        `You draw the line. ${product.latin} lets no agent past it: a command that goes too far is stopped and shown to you. One thing it cannot see: what a program does inside itself. In Antigravity it does not stop what you have allowed there for good.`,
+      ],
+      trust: ["A foreign project asks first", "Hooks, servers and helper commands from somebody else’s folder run only after your yes. Meanwhile the agents work without them."],
+      goon: [
+        "Broken off? It goes on by itself",
+        `${product.latin} was updated or the Mac restarted in the middle of an answer, and the agent takes it up from the same place. After a limit one press is enough, and the line goes on when it is back.`,
+      ],
+    },
+    all: "All releases on GitHub",
+  },
+  tea: {
+    title: "And with the tea",
+    sounds: ["Sounds", "A gusli: an agent waits for you. A bell: all done. A clay pot: it went wrong."],
+    listen: "Listen",
+    tunes: { strum: "Gusli", bell: "Bell", pot: "Clay pot" },
+    items: [
+      ["Status", `How ${product.latin} itself is doing: who is at work, how much room it takes and what broke in the last week.`],
+      ["What a task has brought", "What came of it, what to check and what to decide. Tick a line, or say what is wrong with it."],
+    ],
+  },
+  oven: {
+    title: "Still in the oven",
+    words: "No dates: nothing leaves the oven raw.",
+    beta: "In beta, ready to be tried",
+    betaItems: [
+      [
+        "Your iPhone, from anywhere",
+        "Whoever gets in from a phone works on the whole Mac, with everything the agents may do. That is why it is a beta. The way from outside was tried by somebody who wanted to get in, and no port is open.",
+      ],
+    ],
+    soon: "Soon",
+    soonItems: [
+      ["A companion on the desktop", "Takes tasks, and you can say yes to an agent without opening the window."],
+      ["Files that go back with a message", "Change a message, and the project is as it was before it. First the list, then your yes."],
+      ["Other Macs", "Chats from work and from home in one list."],
+    ],
+  },
+
   full: "Source code on GitHub",
   asked: {
     title: "Ask the dragon",
@@ -271,25 +458,25 @@ const en: Words = {
         id: "where",
         ask: "Where does what I write go?",
         answer:
-          "To the makers of the models, as from a terminal, and nowhere else. There is no server of ours and no telemetry, and speech becomes text right on your Mac.",
+          "To the makers of the models, as from a terminal. Words from your phone reach the Mac through Tailscale, and notices on the phone are brought by Apple. There is no server of ours and no telemetry, and speech becomes text right on your Mac.",
       },
       {
         id: "keys",
         ask: `Does ${product.latin} see my passwords and keys?`,
         answer:
-          `It does not read or keep the sign-ins of your subscriptions, the programs do that themselves. When an agent reaches for a file with keys, ${product.latin} asks you first in its usual mode.`,
+          `It does not read or keep the sign-ins of your subscriptions, the programs do that themselves. When Claude Code or Codex reaches for a file with keys, ${product.latin} asks you first in its usual mode. Antigravity reads files without a question, so it can only be asked not to.`,
       },
       {
         id: "phone",
         ask: "How do I open it on my iPhone?",
         answer:
-          "Turn on “Access from anywhere” on the Mac, which needs a free Tailscale account once. Then point the camera of the iPhone at the code and confirm with your face. There is no app and no VPN to install on the phone, and the Mac opens no ports. This is a beta, and things still go wrong at times.",
+          "Turn on “Access from anywhere” on the Mac, which needs a free Tailscale account once. Then point the camera of the iPhone at the code and confirm with your face. There is no app and no VPN to install on the phone, and the Mac opens no ports. This is a beta: whoever gets in from the phone works on the whole Mac, with everything the agents may do.",
       },
       {
         id: "safe",
         ask: "Can an agent break something?",
         answer:
-          "Edits, tests and commits go on by themselves. It asks before what cannot be undone or leaves your Mac: a push, a publish, a deletion outside of the project. You choose the mode. This helps against mistakes and is no wall: commands run with your rights.",
+          `Edits, tests and commits go on by themselves. An agent asks before what cannot be undone or leaves your Mac: a push, a publish, a deletion outside of the project. You can draw the line earlier, in “Boundaries”. ${product.latin} lets no agent past it: a command that goes too far is stopped and shown to you. One thing it cannot see: what a program does inside itself. In Antigravity it does not stop what you have allowed there for good. This helps against mistakes and is no wall.`,
       },
       {
         id: "skills",

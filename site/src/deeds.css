@@ -1,0 +1,263 @@
+
+/* Gingerbreads on an old table, from one edge of the page to the other. It is a photograph, so its colours are the same in every theme */
+
+.deeds {
+  --cream: #fff3e2;
+
+  position: relative;
+  margin-top: 5rem;
+  padding: 3.5rem var(--side) 3rem;
+  overflow: clip;
+  background: #3a1f0f;
+  color: var(--cream);
+}
+
+.wood {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The light comes from the window at the left, and there is more shade where somebody reads */
+.deeds::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background: linear-gradient(rgb(20 9 2 / 0.72), rgb(20 9 2 / 0.12) 22rem, rgb(20 9 2 / 0.34));
+}
+
+.deeds > :not(.wood) {
+  position: relative;
+  z-index: 2;
+}
+
+.deeds h2 {
+  color: var(--cream);
+}
+
+.deeds .lead {
+  color: rgb(255 243 226 / 0.9);
+}
+
+.tray {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.75rem 0.75rem;
+  margin-top: 1.5rem;
+  list-style: none;
+}
+
+.tray li:first-child {
+  grid-column: 1 / -1;
+}
+
+/* On a phone five of them are enough */
+.tray li:nth-child(6) {
+  display: none;
+}
+
+.tray [data-thing] {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: center;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--cream);
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  text-align: center;
+  text-shadow: 0 1px 2px rgb(18 7 0 / 0.9), 0 0 14px rgb(18 7 0 / 0.75);
+  text-wrap: balance;
+  touch-action: manipulation;
+}
+
+.tray button {
+  cursor: pointer;
+}
+
+.tray button:focus-visible {
+  border-radius: 24px;
+  outline: 2px solid var(--cream);
+  outline-offset: 2px;
+}
+
+/* They lie on it: a dark line where they touch, and a soft shadow away from the window */
+.thing-card {
+  display: block;
+  width: min(11rem, 100%);
+  filter: drop-shadow(2px 4px 3px rgb(18 7 0 / 0.8)) drop-shadow(10px 15px 14px rgb(18 7 0 / 0.55));
+}
+
+.tray li:first-child .thing-card {
+  width: min(19rem, 92%);
+}
+
+.thing-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* As they were put there. Nobody has aligned them */
+.thing-card > span {
+  display: block;
+  rotate: var(--turn, 0deg);
+}
+
+.tray li:nth-child(1) {
+  --turn: -5deg;
+}
+
+.tray li:nth-child(2) {
+  --turn: 7deg;
+}
+
+.tray li:nth-child(3) {
+  --turn: 4deg;
+}
+
+.tray li:nth-child(4) {
+  --turn: -7deg;
+}
+
+.tray li:nth-child(5) {
+  --turn: 9deg;
+}
+
+.tray li:nth-child(6) {
+  --turn: -9deg;
+}
+
+/* The window over the page, in the colours of the page. The rest of it is in things.js */
+.thing-window {
+  --sheet: var(--window);
+  --line: var(--seam);
+  --raised: var(--ground);
+  --veil: rgb(8 8 10 / 0.62);
+
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+@media (min-width: 700px) {
+  .deeds {
+    margin-top: 7rem;
+    padding-block: 5rem 4rem;
+  }
+
+  .tray {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+    margin-top: 2rem;
+  }
+
+  .tray li:first-child {
+    grid-area: 1 / 1 / span 2 / span 2;
+    place-self: center;
+  }
+
+  .tray li:nth-child(6) {
+    display: block;
+  }
+
+  .tray li:first-child .thing-card {
+    width: min(27rem, 100%);
+  }
+
+  .thing-card {
+    width: min(13rem, 100%);
+  }
+}
+
+@media (min-width: 1000px) {
+  /* The table is as high as it is wide, so everything on it keeps its place at every size */
+  .deeds {
+    margin-top: clamp(7rem, 11vw, 11rem);
+    padding: 0;
+  }
+
+  .deeds::before {
+    background:
+      linear-gradient(98deg, rgb(20 9 2 / 0.7), rgb(20 9 2 / 0.3) 36%, transparent 58%),
+      radial-gradient(90% 110% at 46% 30%, transparent 45%, rgb(16 6 0 / 0.5));
+  }
+
+  /* Beside the fish there is no room for all of it in one line */
+  .room-part.deeds h2 br {
+    display: inline;
+  }
+
+  .deeds .intro {
+    position: absolute;
+    z-index: 3;
+    top: 9vw;
+    left: 4%;
+    width: 34%;
+  }
+
+  .tray {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 1440 / 880;
+    margin: 0;
+  }
+
+  .tray li,
+  .tray li:first-child {
+    position: absolute;
+    top: var(--down);
+    left: var(--along);
+    place-self: auto;
+    width: var(--wide);
+  }
+
+  .tray .thing-card,
+  .tray li:first-child .thing-card {
+    width: 100%;
+    filter: drop-shadow(0.15vw 0.3vw 0.2vw rgb(18 7 0 / 0.8)) drop-shadow(1vw 1.4vw 1.2vw rgb(18 7 0 / 0.55));
+  }
+
+  .tray li:nth-child(1) {
+    --along: 41%;
+    --down: 8%;
+    --wide: 27%;
+  }
+
+  .tray li:nth-child(2) {
+    --along: 74.5%;
+    --down: 5%;
+    --wide: 18%;
+  }
+
+  .tray li:nth-child(3) {
+    --along: 65.5%;
+    --down: 45%;
+    --wide: 16.5%;
+  }
+
+  .tray li:nth-child(4) {
+    --along: 43.5%;
+    --down: 65%;
+    --wide: 15%;
+  }
+
+  .tray li:nth-child(5) {
+    --along: 82%;
+    --down: 61%;
+    --wide: 15.5%;
+  }
+
+  .tray li:nth-child(6) {
+    --along: 21%;
+    --down: 59%;
+    --wide: 16%;
+  }
+}

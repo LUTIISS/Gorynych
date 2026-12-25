@@ -1,9 +1,12 @@
+import { serve } from "./deeds.ts";
 import { find } from "./dress.ts";
 import { Film, type Pack } from "./film.ts";
 import { apply, type Face, type Layout, layoutOf } from "./layout.ts";
 import { Questions } from "./questions.ts";
+import { furnish } from "./rooms.ts";
 import type { Bar } from "./talk.ts";
 import { clamp, Clock } from "./time.ts";
+import { tune } from "./tunes.ts";
 
 declare global {
   /** Called by the files with the later scenes. */
@@ -180,5 +183,9 @@ if (page.classList.contains("live")) {
     throw error;
   }
 }
+// The rooms after it do not need it.
+furnish();
+serve();
+tune();
 // Who asks for less motion, or no longer does, gets the other page.
 matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", () => location.reload());
