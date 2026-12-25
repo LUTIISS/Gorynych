@@ -196,8 +196,8 @@ test("new ones come by themselves once that is switched on, here or in the setti
   // The moment since when: what was there before stays where it is.
   await expect.poll(() => Date.now() - Date.parse(String(core.state.settings.bringNew))).toBeLessThan(60_000);
 
-  await page.goto(`${core.url}/settings#terminal`);
-  const section = page.getByRole("region", { name: "Из терминала" });
+  await page.goto(`${core.url}/settings/terminal`);
+  const section = page.getByRole("region", { name: "Разговоры из терминала" });
   await section.getByRole("switch").click();
   await expect.poll(() => core.state.settings.bringNew).toBeUndefined();
   await section.getByRole("button", { name: "Добавить все" }).click();

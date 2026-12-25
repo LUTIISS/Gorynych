@@ -14,6 +14,7 @@ import { messagePlaces } from "./message-places.ts";
 import { profilePlaces } from "./profile-places.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
+import { settingsPlaces } from "./settings-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
@@ -58,9 +59,9 @@ const places = (): Place[] => [
   { name: "adding a subscription", path: "/new?open=add-account" },
   { name: "subscriptions", path: "/accounts" },
   { name: "projects", path: "/projects" },
-  { name: "devices", path: "/devices" },
+  { name: "devices", path: "/settings/devices" },
   { name: "the settings", path: "/settings" },
-  { name: "the wardrobe", path: "/wardrobe" },
+  { name: "the wardrobe", path: "/settings/wardrobe" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "folders", path: "/projects?open=folders" },
   {
@@ -90,7 +91,7 @@ const places = (): Place[] => [
     },
   },
   { name: "a mute microphone", path: "/chat/cases", act: speakIntoNothing },
-  { name: "a link for a device", path: "/devices?open=device-link" },
+  { name: "a link for a device", path: "/settings/devices?open=device-link" },
   {
     name: "a sign-in",
     path: `/accounts?open=sign-in&for=codex%2F${word("Вторая", "Second")}`,
@@ -112,6 +113,7 @@ const places = (): Place[] => [
   ...libraryPlaces(),
   ...draftPlaces(),
   ...chroniclePlaces(),
+  ...settingsPlaces(),
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",
@@ -355,7 +357,7 @@ test("the phone keeps four places and a new chat under the thumb", async ({ page
   await expect(bar.getByRole("link")).toHaveText([/Чаты/, "Доска", "Подписки", "Настройки", ""]);
   expect((await boxOf(bar)).y).toBeGreaterThan(viewport!.height * 0.85);
   await bar.getByRole("link", { name: "Настройки" }).click();
-  await page.getByRole("main").getByRole("link", { name: "Устройства" }).click();
+  await page.getByRole("main").getByRole("link", { name: /^Телефон и доступ/ }).click();
   await expect(bar.getByRole("link", { name: "Настройки" })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Назад" }).click();
   await bar.getByRole("link", { name: /^Чаты/ }).click();

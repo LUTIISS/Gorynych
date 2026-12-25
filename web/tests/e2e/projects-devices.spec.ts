@@ -41,7 +41,7 @@ test("many projects are searched, and each leads to its chats", async ({ page, c
 });
 
 test("a link for a new device is shown as a code, counts down, and tells when it was used", async ({ page, core }) => {
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await page.getByRole("button", { name: "Подключить устройство" }).click();
   const dialog = page.getByRole("dialog", { name: "Подключить устройство" });
   await expect(dialog.getByRole("img", { name: "QR-код со ссылкой подключения" })).toBeVisible();
@@ -64,7 +64,7 @@ test("a link for a new device is shown as a code, counts down, and tells when it
 
 test("an old link is replaced by a new one", async ({ page, core }) => {
   core.linkLives = 1500;
-  await page.goto(`${core.url}/devices?open=device-link`);
+  await page.goto(`${core.url}/settings/devices?open=device-link`);
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByText("Ссылка больше не действует")).toBeVisible();
   await expect(dialog.getByRole("img")).toHaveCount(0);
@@ -76,7 +76,7 @@ test("an old link is replaced by a new one", async ({ page, core }) => {
 test("the link can be copied where the browser gives no access to the clipboard", async ({ page, core }) => {
   // So it is when the page is opened by the address of the Mac in the local network.
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
-  await page.goto(`${core.url}/devices?open=device-link`);
+  await page.goto(`${core.url}/settings/devices?open=device-link`);
   await page.evaluate(() => {
     document.addEventListener("copy", () => {
       (window as unknown as { copied: string }).copied = document.activeElement instanceof HTMLTextAreaElement
@@ -92,7 +92,7 @@ test("the link can be copied where the browser gives no access to the clipboard"
 });
 
 test("a device is disconnected after a question, and this one goes to the calm screen", async ({ page, core }) => {
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(page.getByRole("listitem").filter({ hasText: "Mac" })).toContainText("Это устройство");
   await expect(page.getByRole("listitem").filter({ hasText: "iPad на кухне" })).toContainText("На связи вчера");
   await page.getByRole("button", { name: "Отключить iPad на кухне" }).click();
@@ -108,13 +108,13 @@ test("a device is disconnected after a question, and this one goes to the calm s
 
 test("in the app, before anything was connected, the page says so instead of showing an empty box", async ({ page, core }) => {
   await page.route("**/api/devices", (route) => route.fulfill({ json: [] }));
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(page.getByText("Пока только окно на этом Mac.")).toBeVisible();
 });
 
 test("a list of devices that did not load can be asked for again", async ({ page, core }) => {
   core.failures.push({ request: "GET /api/devices", how: "refuse", problem: "Хранилище занято", times: 2 });
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(page.getByText("Список не загрузился")).toBeVisible();
   await expect(page.getByText("Хранилище занято")).toBeVisible();
   core.failures.length = 0;

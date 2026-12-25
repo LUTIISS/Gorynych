@@ -632,6 +632,35 @@
 
 /* ------------------------------------------------------------------ pieces */
 
+/* A line of the settings that somebody was led to (src/settings/arrival.ts). Its light goes slowly, and comes at once */
+[data-setting]:not(button) {
+  transition: background-color 600ms, box-shadow 600ms;
+
+  &[data-arrived] {
+    background-color: var(--primary-tint);
+    transition-duration: 0ms;
+  }
+
+  /* What stands by itself needs some air around it. A row of a card has its own, and fills the card from side to side */
+  :not(.divide-y) > & {
+    border-radius: var(--radius-md);
+
+    &[data-arrived] {
+      box-shadow: 0 0 0 0.375rem var(--primary-tint);
+    }
+  }
+
+  .divide-y > &:first-child {
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+  }
+
+  .divide-y > &:last-child {
+    border-bottom-left-radius: inherit;
+    border-bottom-right-radius: inherit;
+  }
+}
+
 /* Answers stand side by side while each keeps a readable width, otherwise one under another */
 @utility lanes {
   display: grid;

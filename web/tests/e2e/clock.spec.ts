@@ -81,7 +81,7 @@ test("what is written is repeated from the send button, and leaves the field for
 test("the settings show everything that is repeated, switch it, and say why something is silent", async ({ page, core }) => {
   repeats(core, "video");
   repeats(core, "old", { text: "Собери список задач", rule: { kind: "at", time: "18:00", days: [5] } });
-  await page.goto(`${core.url}/settings#clock`);
+  await page.goto(`${core.url}/settings/clock`);
   const list = page.getByRole("list", { name: "Расписание" });
   const [video, old] = [list.getByRole("listitem").first(), list.getByRole("listitem").last()];
   await expect(video).toContainText("Каждые 3 часа, Загрузка видео обрывается на 90%");
@@ -120,7 +120,7 @@ test("a chat that repeats something leads to it, and an erased chat takes its sc
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
 
-  await page.goto(`${core.url}/settings#clock`);
+  await page.goto(`${core.url}/settings/clock`);
   const list = page.getByRole("list", { name: "Расписание" });
   await expect(list).toContainText("Чат в корзине, оттуда ничего не говорится");
   const gone = core.chat("thrown");

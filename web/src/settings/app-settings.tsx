@@ -4,10 +4,10 @@ import { problemText } from "@/api/request";
 import type { AppFacts } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Card, Line } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { useSession } from "@/state/session";
-import { setSettings, unlessNo, useSetting } from "@/state/settings";
 import { useStore } from "@/state/store";
 import { isRenewing, renew } from "@/state/update";
 import { text } from "@/text";
@@ -48,39 +48,36 @@ export function useApp(): App {
 }
 
 export function AppSettings({ facts, openAtLogin }: App) {
+  const words = text.setup;
   return (
     <>
       {facts?.window ? (
-        <Switch label={text.setup.atLogin} on={facts.window.atLogin} onChange={openAtLogin} />
+        <Card>
+          <Line id="login" className="px-4 py-1.5">
+            <Switch label={words.atLogin} on={facts.window.atLogin} onChange={openAtLogin} />
+          </Line>
+        </Card>
       ) : null}
-      <GoesOn />
-      <p className="flex min-h-6 items-center justify-between gap-4 text-soft-foreground">
-        {text.setup.version}
-        <span className="text-muted-foreground tabular-nums">{facts?.version}</span>
-      </p>
-      {facts?.window ? <Newer /> : null}
+      <Line id="update" className="flex flex-col gap-3">
+        <Card below={facts?.window ? <NoNewer /> : undefined}>
+          <p className="flex min-h-12 items-center justify-between gap-4 px-4">
+            {words.version}
+            <span className="text-muted-foreground tabular-nums">{facts?.version}</span>
+          </p>
+        </Card>
+        {facts?.window ? <Newer /> : null}
+      </Line>
     </>
   );
 }
 
-/** An answer that breaks off together with the app is nobody's wish, so this is on until somebody does not want it. */
-function GoesOn() {
-  const on = useSetting("goOn", unlessNo);
-  return (
-    <Switch
-      label={text.setup.goesOn}
-      hint={text.setup.goesOnHint}
-      on={on}
-      onChange={(on) => void setSettings({ goOn: on ? null : false })}
-    />
-  );
-}
+const NoNewer = () => (useData((data) => data.update) ? null : text.update.comes);
 
 function Newer() {
   const update = useData((data) => data.update);
   const busy = useStore(isRenewing, (is) => is);
   const words = text.update;
-  if (!update) return <p className="text-small text-muted-foreground">{words.comes}</p>;
+  if (!update) return null;
   if (update.problem !== undefined) {
     return <p className="text-small text-soft-foreground">{words.refused(update.version, update.problem)}</p>;
   }

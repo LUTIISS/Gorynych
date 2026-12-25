@@ -180,7 +180,7 @@ test("a second subscription is signed in from the page, and both answer in one c
 
 test("the device that is disconnected sees nothing more", async ({ page, desk }) => {
   await connect(page, desk);
-  await page.goto(`${desk.url}/devices`);
+  await page.goto(`${desk.url}/settings/devices`);
   await page.getByRole("button", { name: /^Отключить/ }).click();
   await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Отключить" }).click();
   await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
@@ -329,7 +329,7 @@ test("a tool of a connected service that is allowed for good is not asked about 
   await expect(lane(page, "Claude").last()).toContainText("Ответ был: да");
   await expect(allow).toHaveCount(0);
 
-  await page.goto(`${desk.url}/settings`);
+  await page.goto(`${desk.url}/settings/bounds`);
   await page.getByRole("button", { name: "Убрать figma: use_figma" }).click();
   await expect(page.getByRole("list", { name: "Не спрашивать об этом" })).toHaveCount(0);
   await page.goBack();
@@ -475,11 +475,11 @@ test.describe("on a Mac in English", () => {
     const other = await page.context().newPage();
     await other.goto(chat);
     await other.getByRole("textbox", { name: "Message" }).fill("который раз");
-    await page.goto(`${desk.url}/settings`);
+    await page.goto(`${desk.url}/settings/look`);
     const languages = page.getByRole("radiogroup", { name: "Language" });
     await expect(languages.getByRole("radio", { name: "Same as the Mac" })).toBeChecked();
     await languages.getByRole("radio", { name: "Русский" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Настройки" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Вид" })).toBeVisible();
     await expect(html).toHaveAttribute("lang", "ru");
     expect(await about()).toMatchObject({ name: "Горыныч", lang: "ru" });
     expect((await (await page.request.get(`${desk.url}/api/projects/nowhere/skills`)).json()) as object).toMatchObject({ problem: "Такого проекта нет" });

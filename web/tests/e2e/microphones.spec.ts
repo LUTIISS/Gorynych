@@ -248,7 +248,7 @@ test("a quiet voice is never taken for silence", async ({ page, core }) => {
 
 test("the microphone is chosen in the settings as well, and only there somebody has to ask for the names", async ({ page, core, isMobile }) => {
   await pretend(page, { names: [BUILT_IN, RAZER] });
-  await page.goto(`${core.url}/settings#voice`);
+  await page.goto(`${core.url}/settings/voice`);
   const list = page.getByRole("combobox", { name: "Микрофон" });
   await expect(list).toHaveText("Как в системе");
   await list.click();
@@ -286,7 +286,7 @@ test("in the app, whoever is kept from the microphone is led to the settings of 
   await expect(page.getByRole("button", { name: "Ещё раз" })).toBeVisible();
 
   // The same in the settings, for whoever asks there for the names.
-  await page.goto(`${core.url}/settings#voice`);
+  await page.goto(`${core.url}/settings/voice`);
   await page.getByRole("combobox", { name: "Микрофон" }).click();
   await page.getByRole("option", { name: "Показать все микрофоны" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Горыныча не пускают к микрофону." })).toBeVisible();

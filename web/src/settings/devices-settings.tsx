@@ -13,11 +13,12 @@ import { useOverlay } from "@/lib/overlay";
 import { ago, day } from "@/lib/time";
 import { OutsideBlock } from "@/outside/outside-block";
 import { useOutside } from "@/outside/use-outside";
-import { Screen } from "@/shell/screen";
+import { Line } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { text } from "@/text";
 
-export function DevicesScreen() {
+/** The phones and browsers that may come in, and the way for them. */
+export function DevicesSettings() {
   const overlay = useOverlay();
   const now = useNow();
   const way = useOutside();
@@ -40,36 +41,38 @@ export function DevicesScreen() {
   useEffect(() => void load(), [asOf, load]);
 
   return (
-    <Screen title={text.devices.title} back="/settings">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-soft-foreground">{text.devices.lead}</p>
-          <Button variant={isMain ? "primary" : "secondary"} onClick={() => overlay.open("device-link")}>
-            <MonitorSmartphone />
-            {text.devices.add}
-          </Button>
-        </div>
-        {way ? <OutsideBlock way={way} /> : null}
-        {problem !== undefined ? (
-          <Failure title={text.devices.loadFailed} problem={problem} onRetry={() => void load()} />
-        ) : !devices ? (
-          <SkeletonRows count={3} className="h-16 rounded-xl" />
-        ) : devices.length === 0 ? (
-          <p className="text-small text-muted-foreground">{text.devices.none}</p>
-        ) : (
-          <ul className="flex flex-col divide-y rounded-xl border bg-card">
-            {devices.map((device) => (
-              <DeviceRow
-                key={device.id}
-                device={device}
-                now={now}
-                onGone={() => setDevices(devices.filter(({ id }) => id !== device.id))}
-              />
-            ))}
-          </ul>
-        )}
+    <>
+      <div data-setting="link" className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 basis-60 text-small text-pretty text-muted-foreground">{text.devices.lead}</p>
+        <Button variant={isMain ? "primary" : "secondary"} onClick={() => overlay.open("device-link")}>
+          <MonitorSmartphone />
+          {text.devices.add}
+        </Button>
       </div>
-    </Screen>
+      {way ? (
+        <Line id="outside">
+          <OutsideBlock way={way} />
+        </Line>
+      ) : null}
+      {problem !== undefined ? (
+        <Failure title={text.devices.loadFailed} problem={problem} onRetry={() => void load()} />
+      ) : !devices ? (
+        <SkeletonRows count={3} className="h-16 rounded-xl" />
+      ) : devices.length === 0 ? (
+        <p className="text-small text-muted-foreground">{text.devices.none}</p>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-xl border bg-card">
+          {devices.map((device) => (
+            <DeviceRow
+              key={device.id}
+              device={device}
+              now={now}
+              onGone={() => setDevices(devices.filter(({ id }) => id !== device.id))}
+            />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

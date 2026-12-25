@@ -4,18 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Labelled } from "@/components/ui/labelled";
 import { menuPanel } from "@/components/ui/menu";
-import { type Option, Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tick } from "@/components/ui/tick";
 import { cn } from "@/lib/cn";
-import { accountLabel } from "@/lib/names";
 import { keepOff } from "@/lib/windows";
 import { allBlocks, arrange, type BlockId, type Face, moved, useArrangement, without } from "@/overview/arrangement";
 import { agree, useAgreed } from "@/overview/brief";
-import { type Chosen, readChosen, usualWriter, writerName } from "@/overview/writer";
-import { useData } from "@/state/data";
-import { setSettings, useSetting } from "@/state/settings";
-import { providerNames, text } from "@/text";
+import { useHasWriter, WriterChoice } from "@/overview/writer-choice";
+import { text } from "@/text";
 
 /**
  * What the overview consists of and in which order, and who writes it: the same for every project. The one of a chat has always
@@ -39,7 +35,7 @@ export function ArrangeMenu({ face = "project" }: { face?: Face }) {
           className={cn(menuPanel, "w-80 p-0 outline-none")}
         >
           {face === "project" ? <Blocks /> : <ByItself />}
-          <WriterChoice />
+          <Writer />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
@@ -131,40 +127,13 @@ function Blocks() {
   );
 }
 
-/** The select cannot hold an empty value. No id of an account or a model has a line break in it. */
-const USUAL = "\n";
-const asValue = ({ account, model = "" }: Chosen) => `${account}\n${model}`;
-
-/** Any model of any subscription that is signed in. The lightest one is asked unless the person wants another. */
-function WriterChoice() {
-  const accounts = useData((data) => data.accounts);
-  const value = useSetting("digest", (value) => value);
-  const chosen = readChosen(value);
-  const usual = usualWriter(accounts);
-  if (!usual) return null;
-  const words = text.overview;
-  const options: Option[] = accounts
-    .filter(({ status }) => status === "ready")
-    .flatMap(({ id, provider, name, models }) =>
-      models.map((model) => ({
-        value: asValue({ account: id, model: model.id }),
-        label: `${providerNames[provider]} ${model.name}`,
-        hint: accountLabel({ provider, accountName: name }),
-      })),
-    );
-  const current = chosen && asValue(chosen);
+/** The same choice as in the settings: here one is when one wonders who has written this. */
+function Writer() {
+  if (!useHasWriter()) return null;
   return (
     <div className="border-t p-2.5 pt-2">
-      <Labelled label={words.writer}>
-        <Select
-          label={words.writer}
-          value={options.some((option) => option.value === current) ? current : USUAL}
-          options={[{ value: USUAL, label: words.writerUsual, hint: writerName(usual) }, ...options]}
-          onChange={(next) => {
-            const [account, model] = next.split("\n");
-            void setSettings({ digest: next === USUAL ? null : { account, model } });
-          }}
-        />
+      <Labelled label={text.overview.writer}>
+        <WriterChoice />
       </Labelled>
     </div>
   );

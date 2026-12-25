@@ -85,7 +85,7 @@ what differs, skills and permissions are shown one by one, and one press takes a
 The chats stay in the folder above, and a new installation finds them there. A cleaner deletes that folder as well, so there are copies:
 once a day, while nobody works and only when something has changed, Gorynych writes a zip into `~/Gorynych Backups`, or into a folder
 that you choose, for example in iCloud Drive. The last ones of seven days and of four weeks stay, and files from chats lie beside them
-once. “Settings”, “Where my chats are” says when the last copy was made, makes one at once and brings chats back: those that are
+once. “Settings”, “Copies” says when the last copy was made, makes one at once and brings chats back: those that are
 missing return, and nothing that is there changes. A new installation that finds copies offers them at its first start.
 
 Sign-ins, keys and connected devices are never in a copy. On a new Mac you sign in to your subscriptions and connect your phone once
@@ -181,23 +181,23 @@ as plain folders. No link that leads out of a skill is followed, and what the li
 
 ## On an iPhone
 
-In the app, “Devices”, “Access from anywhere”, “Turn on”. It takes three steps, once: signing in to Tailscale with a free
-account, a yes to a public address for this Mac, and up to ten minutes until the address is known. Then “Connect an iPhone”
-shows a code for the camera. The phone needs no app and no VPN: it opens the page in Safari, makes a key behind its Face ID
-and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news. If it has the app of Tailscale
-anyway, the same address works through that as well. All of this is a beta.
+In the app, “Settings”, “Phone and access”, “Access from anywhere”, “Turn on”. It takes three steps, once: signing in to
+Tailscale with a free account, a yes to a public address for this Mac, and up to ten minutes until the address is known. Then
+“Connect an iPhone” shows a code for the camera. The phone needs no app and no VPN: it opens the page in Safari, makes a key
+behind its Face ID and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news. If it has the
+app of Tailscale anyway, the same address works through that as well. All of this is a beta.
 
-An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. When the phone does not get through,
-the page says where the way ends, at the internet, at Tailscale, at the address or at the Mac itself, and what helps. It goes on by
-itself as soon as the Mac answers, and hands over what it has written down meanwhile. “Devices” lays that beside what the Mac has
-noticed itself and says on which side the fault was. All of it stays on your Mac, for a week. “Try the way” there does the same from the
-other end: the Mac goes to its own address as a phone would, with the app of Tailscale and without it. Closing the access leaves the
-address to this Mac, giving it up makes the next one another.
+An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. When the phone does not get
+through, the page says where the way ends, at the internet, at Tailscale, at the address or at the Mac itself, and what helps.
+It goes on by itself as soon as the Mac answers, and hands over what it has written down meanwhile. “Phone and access” lays
+that beside what the Mac has noticed itself and says on which side the fault was. All of it stays on your Mac, for a week.
+“Try the way” there does the same from the other end: the Mac goes to its own address as a phone would, with the app of
+Tailscale and without it. Closing the access leaves the address to this Mac, giving it up makes the next one another.
 
 The page keeps a copy of itself on the phone, so from the second time on it opens at once, also while the Mac is busy or away.
 The very first opening from the Home Screen has none yet and needs an answer. If the iPhone says “This Connection Is Not
 Secure” then, nothing is wrong with the address: it says that whenever a page has not come at all. Swipe Gorynych away in the
-app switcher and open it again. “Devices” tells when a phone could not get in during the last day, for how long and why.
+app switcher and open it again. “Phone and access” tells when a phone could not get in during the last day, for how long and why.
 
 ## Parts of the code
 
@@ -336,7 +336,7 @@ What comes next stands in [ROADMAP.md](ROADMAP.md). Known gaps:
 
 - Antigravity does not tell who has said what. When it has shortened a conversation, what was said in a terminal cannot be shown
   here. The chat says so, and the agent knows it all the same.
-- The sign-in to Tailscale ends after half a year. Only “Devices” says so then.
+- The sign-in to Tailscale ends after half a year. Only the settings say so then.
 
 Anthropic, OpenAI and Google have nothing to do with this project. What comes from others is named in
 [THIRD-PARTY.md](THIRD-PARTY.md). The code is under the [MIT license](LICENSE).

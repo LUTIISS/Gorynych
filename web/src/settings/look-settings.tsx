@@ -1,10 +1,10 @@
-import { ChevronRight, Cookie, Monitor, Moon, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronRight, Monitor, Moon, Sun } from "lucide-react";
 import { Link } from "wouter";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
 import { language, languageChoices } from "@/lib/language";
-import { Labelled } from "@/settings/parts";
+import { settingsAddress } from "@/settings/map";
+import { Card, Setting } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { isLate } from "@/state/language";
 import {
@@ -29,36 +29,35 @@ export function LookSettings() {
   const size = useSetting("text", readTextSize);
   return (
     <>
-      <Languages />
-      <Labelled label={words.theme}>
-        <Segmented
-          label={words.theme}
-          value={theme}
-          options={themes.map((value) => ({ value, label: words.themes[value], icon: themeIcons[value] }))}
-          // Without the setting it is the theme of the system.
-          onChange={(value) => void setSettings({ theme: value === "system" ? null : value })}
-        />
-      </Labelled>
-      <Labelled label={words.textSize}>
-        <Segmented
-          label={words.textSize}
-          value={size}
-          options={textSizes.map((value) => ({
-            value,
-            label: words.textSizes[value],
-            picture: (
-              <span aria-hidden="true" className={cn("px-2 leading-none", letterSizes[value])}>
-                {words.letters}
-              </span>
-            ),
-          }))}
-          onChange={(value) => void setSettings({ text: value === "usual" ? null : value })}
-        />
-      </Labelled>
+      <Card>
+        <Setting id="theme" label={words.theme}>
+          <Segmented
+            label={words.theme}
+            value={theme}
+            options={themes.map((value) => ({ value, label: words.themes[value], icon: themeIcons[value] }))}
+            // Without the setting it is the theme of the system.
+            onChange={(value) => void setSettings({ theme: value === "system" ? null : value })}
+          />
+        </Setting>
+        <Setting id="text" label={words.textSize}>
+          <Segmented
+            label={words.textSize}
+            value={size}
+            options={textSizes.map((value) => ({
+              value,
+              label: words.textSizes[value],
+              picture: (
+                <span aria-hidden="true" className={cn("px-2 leading-none", letterSizes[value])}>
+                  {words.letters}
+                </span>
+              ),
+            }))}
+            onChange={(value) => void setSettings({ text: value === "usual" ? null : value })}
+          />
+        </Setting>
+        <Languages />
+      </Card>
       <ToWardrobe />
-      <ToRoom href="/chronicle" title={text.chronicle.title} lead={text.chronicle.hint}>
-        <Cookie className="size-7 text-muted-foreground" />
-      </ToRoom>
     </>
   );
 }
@@ -71,7 +70,7 @@ function Languages() {
   const chosen = useSetting("language", oneOf(languageChoices, spoken));
   const waits = useStore(isLate, (late) => late);
   return (
-    <Labelled label={words.language}>
+    <Setting id="language" label={words.language} hint={waits ? <span role="status">{words.languageWaits}</span> : undefined}>
       <Segmented
         label={words.language}
         value={chosen}
@@ -82,40 +81,25 @@ function Languages() {
         }))}
         onChange={(value) => void setSettings({ language: value })}
       />
-      <p role="status" className="text-small text-muted-foreground empty:hidden">
-        {waits ? words.languageWaits : null}
-      </p>
-    </Labelled>
+    </Setting>
   );
 }
 
 /** What the app wears has a page of its own, where one sees it: a theme draws beside the field for a message, and there is none here. */
 function ToWardrobe() {
+  const words = text.wardrobe;
   const icon = useSetting("icon", readIcon);
   return (
-    <ToRoom href="/wardrobe" {...text.wardrobe}>
-      <img src={`/icons/choice/${icon}.svg`} alt="" className="size-9 scale-[1.243]" />
-    </ToRoom>
-  );
-}
-
-interface ToRoomProps {
-  href: string;
-  title: string;
-  lead: string;
-  /** A picture of what is there. */
-  children: ReactNode;
-}
-
-function ToRoom({ href, title, lead, children }: ToRoomProps) {
-  return (
-    <Link href={href} className="flex w-full items-center gap-4 rounded-xl border bg-card p-3 pe-4 transition-colors duration-150 hover:border-input">
+    <Link
+      href={settingsAddress("wardrobe")}
+      className="flex w-full items-center gap-4 rounded-xl border bg-card p-3 pe-4 transition-colors duration-150 hover:border-input"
+    >
       <span aria-hidden="true" className="theme-ground flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-lg border">
-        {children}
+        <img src={`/icons/choice/${icon}.svg`} alt="" className="size-9 scale-[1.243]" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block font-medium">{title}</span>
-        <span className="block text-small text-pretty text-muted-foreground">{lead}</span>
+        <span className="block font-medium">{words.title}</span>
+        <span className="block text-small text-pretty text-muted-foreground">{words.lead}</span>
       </span>
       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
     </Link>

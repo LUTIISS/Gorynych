@@ -34,7 +34,7 @@ test("the page on the Home Screen offers news once, and the system is asked righ
   expect(await news(page)).toMatchObject({ asked: [true], subscribed: true });
   expect(core.news.get("iphone")).toMatchObject({ endpoint: "https://web.push.apple.com/abc", keys: { p256dh: "BC", auth: "BT" } });
 
-  await page.goto(`${core.phoneUrl}/settings#notices`);
+  await page.goto(`${core.phoneUrl}/settings/notices`);
   await expect(here(page)).toBeChecked();
   await here(page).click();
   await expect(here(page)).not.toBeChecked();
@@ -67,7 +67,7 @@ test("a no of the system is told together with the place where it can be taken b
   await install(page);
   await letIn(context, core, phone);
   await pretendNews(page, { says: "denied" });
-  await page.goto(`${core.phoneUrl}/settings#notices`);
+  await page.goto(`${core.phoneUrl}/settings/notices`);
   await here(page).click();
   await expect(here(page)).toBeDisabled();
   await expect(settings(page)).toContainText(isMobile ? "Настройки, Уведомления, Горыныч" : "Разреши их в настройках сайта");
@@ -77,7 +77,7 @@ test("a no of the system is told together with the place where it can be taken b
   await expect(page.getByText(OFFER)).toHaveCount(0);
 
   // It is allowed there, and the page sees it when the person is back.
-  await page.goto(`${core.phoneUrl}/settings#notices`);
+  await page.goto(`${core.phoneUrl}/settings/notices`);
   await expect(here(page)).toBeDisabled();
   await setNews(page, { permission: "granted", says: "granted" });
   await comeBack(page);
@@ -89,7 +89,7 @@ test("a no of the system is told together with the place where it can be taken b
 test("in Safari it is said that iOS wants the Home Screen first, and how to get there", async ({ page, context, core, phone, isMobile }) => {
   test.skip(!isMobile, "other browsers get news without that");
   await letIn(context, core, phone);
-  await page.goto(`${core.phoneUrl}/settings#notices`);
+  await page.goto(`${core.phoneUrl}/settings/notices`);
   await expect(settings(page)).toContainText("только когда Горыныч стоит на экране «Домой»");
   await settings(page).getByRole("button", { name: "Как поставить на экран «Домой»" }).click();
   const dialog = page.getByRole("dialog", { name: /Поставь Горыныча/ });
@@ -103,7 +103,7 @@ test("in Safari it is said that iOS wants the Home Screen first, and how to get 
 
 test("on the Mac there is nothing of it: the app has notices of its own", async ({ page, core }) => {
   await pretendNews(page);
-  await page.goto(`${core.url}/settings#notices`);
+  await page.goto(`${core.url}/settings/notices`);
   await expect(settings(page)).toContainText("Их показывает приложение на Mac");
   await expect(here(page)).toHaveCount(0);
   expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);

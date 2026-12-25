@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
+import { places } from "../../src/settings/find.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, commandKey, messageBox, setUp } from "./steps.ts";
+import { commandKey, messageBox, setUp } from "./steps.ts";
 
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 const html = (page: Page) => page.locator("html");
@@ -10,7 +11,7 @@ test("the look changes with a press, and goes back with a word about it when the
   core,
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  await page.goto(`${core.url}/settings`);
+  await page.goto(`${core.url}/settings/look`);
   const look = section(page, "Вид");
   // The language, light or dark, and the size of the letters.
   await expect(look.getByRole("radio", { checked: true })).toHaveCount(3);
@@ -35,7 +36,7 @@ test("the look changes with a press, and goes back with a word about it when the
 
   // Everything that is worn has a page of its own.
   await look.getByRole("link", { name: /^Гардероб/ }).click();
-  await expect(page).toHaveURL(`${core.url}/wardrobe`);
+  await expect(page).toHaveURL(`${core.url}/settings/wardrobe`);
   await expect(page.getByRole("heading", { level: 1, name: "Гардероб" })).toBeVisible();
 });
 
@@ -44,9 +45,9 @@ test("new chats begin with the chosen mode, and until then the agents decide by 
   const mode = page.getByRole("combobox", { name: "Режим: Claude Основная" });
   await setUp(page, "Claude Основная");
   await expect(mode).toHaveText("Решает сам");
-  await page.goto(`${core.url}/settings`);
-  await expect(section(page, "Новые чаты").getByRole("radio", { checked: true })).toHaveAccessibleName("Решает сам");
-  await section(page, "Новые чаты").getByRole("radio", { name: "Только план" }).check();
+  await page.goto(`${core.url}/settings/chats`);
+  await expect(section(page, "Чаты").getByRole("radio", { checked: true })).toHaveAccessibleName("Решает сам");
+  await section(page, "Чаты").getByRole("radio", { name: "Только план" }).check();
   await expect.poll(() => core.state.settings).toEqual({ mode: "plan" });
   await page.goto(`${core.url}/new?project=gorynych`);
   await setUp(page, "Claude Основная");
@@ -62,13 +63,11 @@ test("new chats begin with the chosen mode, and until then the agents decide by 
 });
 
 test("notices are chosen, and in the app it is said when macOS does not show them", async ({ page, core }) => {
-  await page.goto(`${core.url}/settings`);
+  await page.goto(`${core.url}/settings/notices`);
   const notices = section(page, "Уведомления");
   await expect(notices).toContainText("Их показывает приложение на Mac");
   await notices.getByRole("radio", { name: "Когда нужен я" }).check();
   await expect.poll(() => core.state.settings).toEqual({ notices: "asks" });
-  await expect(section(page, "Приложение")).toContainText("Версия0.2.0");
-  await expect(section(page, "Приложение").getByRole("switch")).toHaveCount(0);
 
   core.app = { atLogin: false, notices: false };
   await page.reload();
@@ -77,7 +76,15 @@ test("notices are chosen, and in the app it is said when macOS does not show the
   core.app.notices = true;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(notices).not.toContainText("Системные настройки");
+});
 
+test("the app opens with the Mac when the person wants it, and a browser says only which version it is", async ({ page, core }) => {
+  await page.goto(`${core.url}/settings/app`);
+  const app = section(page, "Приложение");
+  await expect(app).toContainText("Версия0.2.0");
+  await expect(app.getByRole("switch")).toHaveCount(0);
+  core.app = { atLogin: false, notices: true };
+  await page.reload();
   const atLogin = page.getByRole("switch", { name: "Открывать при входе в систему" });
   await atLogin.click();
   await expect(atLogin).toBeChecked();
@@ -92,7 +99,7 @@ test("a newer version of the app waits for a press, and a browser is not asked",
   test.skip(!isWide(viewport?.width), "the app is for the Mac");
   const app = section(page, "Приложение");
   const waits = page.getByRole("complementary").getByRole("button", { name: "Обновить" });
-  await page.goto(`${core.url}/settings#app`);
+  await page.goto(`${core.url}/settings/app`);
   core.setUpdate({ version: "0.3.0" });
   await expect(app).not.toContainText("0.3.0");
   await expect(waits).toHaveCount(0);
@@ -127,10 +134,10 @@ test("a shortcut gets new keys, a taken one is told by its name, and the usual o
 }) => {
   // A phone has no keys, but an iPad may have. The app is a Safari too, and there a button that is pressed gets no focus.
   if (isMobile) await page.setViewportSize({ width: 1024, height: 768 });
-  await page.goto(`${core.url}/settings#keys`);
+  await page.goto(`${core.url}/settings/keys`);
   const command = await commandKey(page);
   const keys = section(page, "Клавиши");
-  await expect(keys.getByRole("heading")).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 1, name: "Клавиши" })).toBeInViewport();
   const search = keys.getByRole("button", { name: /^Найти:/ });
   await search.click();
   const waiting = keys.getByRole("button", { name: "Нажми клавиши" });
@@ -170,69 +177,183 @@ test("a shortcut gets new keys, a taken one is told by its name, and the usual o
   await expect(keys.getByRole("list", { name: "Эти клавиши принадлежат меню приложения" }).getByRole("listitem")).toHaveCount(6);
 });
 
-test("a section that a link leads to stays in sight while the lists above it are still coming", async ({ page, core }) => {
-  const letGo = core.hold("GET /api/stream");
-  await page.goto(`${core.url}/settings#notices`);
-  const heading = section(page, "Уведомления").getByRole("heading");
-  await expect(heading).toBeInViewport();
-  const { y } = await boxOf(heading);
+const list = (page: Page) => page.getByRole("navigation", { name: "Разделы настроек" });
+const title = (page: Page, name: string) => page.getByRole("main").getByRole("heading", { level: 1, name, exact: true });
+const finder = (page: Page) => page.getByRole("main").getByLabel("Найти настройку").first();
+const found = (page: Page) => page.getByRole("listbox", { name: "Найти настройку" }).getByRole("option");
+
+test("on a phone the settings are a list that says how things are, and each leads to a page of its own", async ({ page, core, viewport }) => {
+  test.skip(isWide(viewport?.width), "a wide screen shows both at once");
+  core.state.settings = { theme: "dark", mode: "plan", notices: "asks" };
+  await page.goto(`${core.url}/settings`);
+  const row = (name: RegExp) => page.getByRole("main").getByRole("link", { name });
+  await expect(row(/^Вид/)).toContainText("Тёмная");
+  await expect(row(/^Чаты/)).toContainText("Только план");
+  // Nobody presses keys on a phone.
+  await expect(row(/^Клавиши/)).toHaveCount(0);
+
+  await row(/^Вид/).click();
+  await expect(page).toHaveURL(`${core.url}/settings/look`);
+  await expect(title(page, "Вид")).toBeVisible();
+  await page.getByRole("radio", { name: "Светлая" }).check();
+  // The tabs of the phone stay, and this is still the one of the settings.
+  await expect(page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Настройки" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "Назад" }).click();
+  await expect(page).toHaveURL(`${core.url}/settings`);
+  await expect(row(/^Вид/)).toContainText("Светлая");
+
+  // A link and a reload lead to the page as well, and from there one comes to the list.
+  await page.goto(`${core.url}/settings/roles`);
+  await page.reload();
+  await expect(title(page, "Роли")).toBeVisible();
+  await page.getByRole("link", { name: "Назад" }).click();
+  await expect(page).toHaveURL(`${core.url}/settings`);
+  // Places of their own come back here too.
+  await row(/^Проекты/).click();
+  await expect(page).toHaveURL(`${core.url}/projects`);
+  await page.getByRole("link", { name: "Назад" }).click();
+  await expect(row(/^Проекты/)).toBeVisible();
+});
+
+test("on a wide screen the list stays beside the page, at every width a Mac and an iPad have", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "a phone shows one of the two");
+  for (const width of [834, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${core.url}/settings`);
+    // There is always a page beside it, and the list says which.
+    await expect(list(page).getByRole("link", { name: "Уведомления" })).toHaveAttribute("aria-current", "page");
+    await expect(title(page, "Уведомления")).toBeVisible();
+    await list(page).getByRole("link", { name: "Чаты" }).click();
+    await expect(page).toHaveURL(`${core.url}/settings/chats`);
+    await expect(title(page, "Чаты")).toBeVisible();
+    await expect(list(page).getByRole("link", { name: "Чаты" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("link", { name: "Назад" })).toHaveCount(0);
+  }
+  // By a link to one that stands further down: it is in sight in the list as well.
+  await page.setViewportSize({ width: 1280, height: 620 });
+  await page.goto(`${core.url}/settings/app`);
+  await expect(list(page).getByRole("link", { name: "Приложение" })).toBeInViewport({ ratio: 1 });
+  await list(page).getByRole("link", { name: "Телефон и доступ" }).click();
+  await expect(page.getByRole("complementary").getByRole("link", { name: "Телефон и доступ" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("complementary").getByRole("link", { name: "Настройки" })).not.toHaveAttribute("aria-current", "page");
+  // Subscriptions are a place of their own, with more in it than settings.
+  await list(page).getByRole("link", { name: "Подписки" }).click();
+  await expect(page).toHaveURL(`${core.url}/accounts`);
+});
+
+test("links from the time when all of it was one page lead to the right one, together with their dialogs", async ({ page, core }) => {
+  const old = {
+    "/settings#voice": "/settings/voice",
+    "/settings#bubbles": "/settings/replies",
+    "/devices": "/settings/devices",
+    "/wardrobe": "/settings/wardrobe",
+    "/more": "/settings",
+  };
+  for (const [from, to] of Object.entries(old)) {
+    await page.goto("about:blank");
+    await page.goto(core.url + from);
+    await expect(page, from).toHaveURL(core.url + to);
+  }
+  await page.goto(`${core.url}/settings?open=folders&for=all#context`);
+  await expect(page).toHaveURL(`${core.url}/settings/context?open=folders&for=all`);
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("a word of complaint finds the setting, and the page goes to its line and marks it for a moment", async ({ page, core, viewport, isMobile }) => {
+  await page.goto(`${core.url}/settings`);
+  await finder(page).fill("уведомления не приходят");
+  await expect(found(page).first()).toContainText("Уведомления");
+  // In the other language as well, whichever is spoken.
+  await finder(page).fill("dark");
+  await expect(found(page).first()).toContainText("Тема");
+  await expect(found(page).first()).toContainText("Вид");
+  await finder(page).fill("самолёт");
+  await expect(page.getByText("Такой настройки нет")).toBeVisible();
+  // One word too many does no harm.
+  await finder(page).fill("автозапуск самолёта");
+  await expect(found(page).first()).toContainText("Открывать при входе в систему");
+
+  await finder(page).fill("выгрузить");
+  if (isMobile) await found(page).first().click();
+  else await finder(page).press("Enter");
+  await expect(page).toHaveURL(`${core.url}/settings/copies#files`);
+  const line = page.locator('[data-setting="files"]');
+  await expect(line).toHaveAttribute("data-arrived", "");
+  await expect(line).toBeInViewport({ ratio: 1 });
+  await expect(line).not.toHaveAttribute("data-arrived", "");
+  // What was looked for is still there: beside the page, or a step back.
+  if (!isWide(viewport?.width)) await page.goBack();
+  await expect(finder(page)).toHaveValue("выгрузить");
+  await expect(found(page).first()).toBeVisible();
+});
+
+test("every line that the search knows is on its page, and a link leads right to it", async ({ page, core }) => {
+  core.app = { atLogin: false, notices: true };
+  core.setOutside({ step: "open", address: "https://hq.example.com" });
+  for (const { section, line } of places) {
+    if (!line) continue;
+    // Between two that differ only in the hash a browser loads nothing.
+    await page.goto("about:blank");
+    await page.goto(`${core.url}/settings/${section}#${line}`);
+    await expect(page.locator(`[data-setting="${line}"]`), `${section}/${line}`).toHaveAttribute("data-arrived", "");
+  }
+});
+
+test("the search of the app finds settings too", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "there it is the same list of hits, without the keys");
+  await page.goto(`${core.url}/chat/safari`);
+  await page.keyboard.press(`${await commandKey(page)}+k`);
+  const search = page.getByRole("dialog", { name: "Поиск" });
+  await search.getByRole("combobox").fill("шрифт");
+  const hits = search.getByRole("group", { name: "Настройки" }).getByRole("option");
+  await expect(hits).toHaveText([/^Размер текста/]);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${core.url}/settings/look#text`);
+  await expect(page.locator('[data-setting="text"]')).toBeInViewport();
+});
+
+test("a line that a link leads to stays in sight while what stands above it is still coming", async ({ page, core }) => {
+  const { width } = page.viewportSize()!;
+  const letGo = core.hold("GET /api/copies");
+  await page.setViewportSize({ width, height: 420 });
+  await page.goto(`${core.url}/settings/copies#files`);
+  const line = page.locator('[data-setting="files"]');
+  await expect(line).toBeInViewport({ ratio: 1 });
   letGo();
-  await expect(page.getByRole("list", { name: "Роли" }).getByRole("listitem")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "Сделать копию" })).toBeAttached();
   await page.waitForTimeout(300);
-  expect((await boxOf(heading)).y).toBeCloseTo(y, 0);
+  await expect(line).toBeInViewport({ ratio: 1 });
   // Until the person goes somewhere else by themselves.
-  await page.getByRole("main").locator(".scroller").evaluate((view) => {
+  const view = page.locator("[data-section]").locator("..");
+  await view.evaluate((view) => {
     view.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
     view.scrollTo(0, 0);
   });
-  core.state.roles.push({ id: "critic", name: "Критик", words: "Спорь." });
-  core.push({ type: "roles", roles: core.state.roles });
-  await expect(page.getByRole("list", { name: "Роли" }).getByRole("listitem")).toHaveCount(5);
+  await page.setViewportSize({ width: width - 40, height: 420 });
   await page.waitForTimeout(200);
-  await expect(section(page, "Вид").getByRole("heading")).toBeInViewport();
+  expect(await view.evaluate((view) => view.scrollTop)).toBe(0);
 });
 
-test("a section that has no room on a narrow screen is found when the screen gets wider", async ({ page, core, isMobile }) => {
-  test.skip(!isMobile, "with a mouse the keys are always there");
-  await page.goto(`${core.url}/settings#keys`);
-  const heading = section(page, "Клавиши").getByRole("heading");
-  await expect(section(page, "Вид")).toBeVisible();
-  await expect(heading).toBeHidden();
-  // An iPad leaves the split view.
-  await page.setViewportSize({ width: 1024, height: 768 });
-  await expect(heading).toBeInViewport();
-});
-
-test("the settings have a list of their sections on a wide screen, and lead to the other pages on a phone", async ({
-  page,
-  core,
-  viewport,
-}) => {
+test("what does not work until somebody does something about it stands over all sections", async ({ page, core }) => {
   await page.goto(`${core.url}/settings`);
-  if (isWide(viewport?.width)) {
-    const list = page.getByRole("navigation", { name: "Разделы настроек" });
-    await list.getByRole("link", { name: "Уведомления" }).click();
-    await expect(section(page, "Уведомления").getByRole("heading")).toBeInViewport();
-    await expect(list.getByRole("link", { name: "Уведомления" })).toHaveAttribute("aria-current", "true");
-    await expect(page).toHaveURL(`${core.url}/settings#notices`);
-    await list.getByRole("link", { name: "Подписки" }).click();
-    await expect(page).toHaveURL(`${core.url}/accounts`);
-    return;
-  }
-  // Nobody presses keys on a phone.
-  await expect(section(page, "Клавиши")).toBeHidden();
-  await page.getByRole("main").getByRole("link", { name: /Проекты/ }).click();
-  await page.getByRole("link", { name: "Назад" }).click();
-  await expect(page).toHaveURL(`${core.url}/settings`);
-  // Where this page was before.
-  await page.goto(`${core.url}/more`);
-  await expect(page).toHaveURL(`${core.url}/settings`);
+  const needs = page.getByRole("list", { name: "Нужно внимание" });
+  await expect(needs.getByRole("listitem")).toHaveText(["Codex Вторая: нужен вход"]);
+  core.setOutside({ step: "broken", problem: "the relay is gone" });
+  await expect(needs.getByRole("listitem")).toHaveCount(2);
+  await needs.getByRole("link", { name: "Доступ снаружи прервался" }).click();
+  await expect(page).toHaveURL(`${core.url}/settings/devices`);
+  // With nothing to do there is nothing to see.
+  core.setOutside({ step: "open", address: "https://hq.example.com" });
+  core.setAccount("codex/Вторая", { status: "ready" });
+  await page.goto(`${core.url}/settings`);
+  await expect(finder(page)).toBeVisible();
+  await expect(needs).toHaveCount(0);
 });
 
 test("what was allowed for good can be taken back, and without it there is no list", async ({ page, core, isMobile }) => {
-  await page.goto(`${core.url}/settings`);
-  await expect(page.getByRole("region", { name: "Новые чаты" }).getByRole("radio", { checked: true })).toBeVisible();
-  const allowed = page.getByRole("region", { name: "Новые чаты" }).getByRole("list", { name: "Не спрашивать об этом" });
+  await page.goto(`${core.url}/settings/bounds`);
+  await expect(section(page, "Границы и разрешения").getByRole("radio").first()).toBeVisible();
+  const allowed = section(page, "Границы и разрешения").getByRole("list", { name: "Не спрашивать об этом" });
   await expect(allowed).toHaveCount(0);
   // Allowed from a chat, maybe on another device, it is there at once.
   core.state.settings = { allowed: ["figma/use_figma", "linear/create_issue"] };
@@ -254,7 +375,7 @@ test("what was allowed for good can be taken back, and without it there is no li
   else {
     await expect(remove("linear: create_issue")).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "Новые чаты" })).toBeFocused();
+    await expect(section(page, "Границы и разрешения")).toBeFocused();
   }
   await expect(allowed).toHaveCount(0);
   await expect.poll(() => core.state.settings.allowed).toBeUndefined();

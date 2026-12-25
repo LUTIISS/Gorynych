@@ -43,7 +43,7 @@ export const togetherPlaces = (): Place[] => [
   },
   {
     name: "writing a part",
-    path: "/settings#roles",
+    path: "/settings/roles",
     act: (page) => page.getByRole("list", { name: word("Роли", "Roles") }).getByRole("button", { name: word(/^Проверяющий/, /^Reviewer/) }).click(),
   },
   { name: "what can be called", path: "/chat/safari", act: (page) => slash(page) },
@@ -87,7 +87,7 @@ export const togetherPlaces = (): Place[] => [
   { name: "a new chat with what one often begins with", path: "/new?project=gorynych", act: (page) => expect(nextWords(page)).toBeVisible() },
   {
     name: "the settings of parts, skills, phrases and the clock",
-    path: "/settings#skills",
+    path: "/settings/skills",
     act: async (page) => {
       await expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible();
       await expect(page.getByRole("button", { name: word("Забыть всё", "Forget everything") })).toBeVisible();

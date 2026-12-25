@@ -194,7 +194,7 @@ test.describe("in the settings", () => {
 
   test("everything that was found can be kept, removed and forgotten, and taken back", async ({ page, core }) => {
     learned(core);
-    await page.goto(`${core.url}/settings#bubbles`);
+    await page.goto(`${core.url}/settings/replies`);
     const found = list(page).getByRole("listitem");
     await expect(found).toHaveCount(5);
     await expect(found.first()).toContainText("14 раз, обычно после коммита");
@@ -222,7 +222,7 @@ test.describe("in the settings", () => {
   test("a list that does not come says so and can be asked for again", async ({ page, core }) => {
     learned(core);
     core.failures.push({ request: "GET /api/replies", how: "refuse", problem: "Память занята" });
-    await page.goto(`${core.url}/settings#bubbles`);
+    await page.goto(`${core.url}/settings/replies`);
     await expect(page.getByRole("alert")).toContainText("Список не загрузился. Память занята");
     await page.getByRole("alert").getByRole("button", { name: "Повторить" }).click();
     await expect(list(page).getByRole("listitem")).toHaveCount(5);
@@ -230,7 +230,7 @@ test.describe("in the settings", () => {
 
   test("the switch ends all of it", async ({ page, core }) => {
     learned(core);
-    await page.goto(`${core.url}/settings#bubbles`);
+    await page.goto(`${core.url}/settings/replies`);
     await expect(list(page)).toBeVisible();
     await page.getByRole("switch", { name: /^Предлагать, что сказать дальше/ }).click();
     await expect(list(page)).toHaveCount(0);
@@ -255,7 +255,7 @@ test.describe("in English", () => {
     await expect(page.getByRole("menu")).toContainText("You often write this: 14 times, usually after a commit");
     await page.getByRole("menuitem", { name: "Keep" }).click();
     await expect(page.getByText("“Push it” is one of your quick replies now")).toBeVisible();
-    await page.goto(`${core.url}/settings#bubbles`);
+    await page.goto(`${core.url}/settings/replies`);
     await expect(page.getByRole("list", { name: "From your messages" }).getByRole("listitem")).toHaveCount(4);
     await expect(page.getByRole("list", { name: "Your quick replies" }).getByRole("textbox")).toHaveCount(3);
   });

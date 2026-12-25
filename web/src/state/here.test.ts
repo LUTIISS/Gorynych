@@ -13,7 +13,7 @@ describe("the project somebody is in", () => {
   });
 
   it("is not told by any other page", () => {
-    for (const place of ["/", "/new", "/new?project=app", "/settings#look", "/chats", "/chat/gone", "/accounts"]) {
+    for (const place of ["/", "/new", "/new?project=app", "/settings/look", "/chats", "/chat/gone", "/accounts"]) {
       expect(projectAt(place, chats), place).toBeUndefined();
     }
   });

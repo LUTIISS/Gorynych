@@ -304,7 +304,7 @@ test("a page that opens behind the lock shows what it is about once the face was
   await letIn(context, core, phone);
   core.pass(70);
   phone.mood = "NotAllowedError";
-  await page.goto(`${core.phoneUrl}/devices`);
+  await page.goto(`${core.phoneUrl}/settings/devices`);
   await expect(lock(page)).toBeVisible();
   await expect.poll(() => phone.asked.length).toBe(1);
   // Nobody has touched anything, so there is nothing to explain.
@@ -349,7 +349,7 @@ test("what lets somebody new in asks for the face once more, and the dialog that
   phone,
 }) => {
   await letIn(context, core, phone);
-  await page.goto(`${core.phoneUrl}/devices`);
+  await page.goto(`${core.phoneUrl}/settings/devices`);
   await expect(page.getByText("iPad на кухне")).toBeVisible();
   core.pass(6);
   phone.mood = "NotAllowedError";
@@ -381,7 +381,7 @@ test("a page that comes to the front while the cookie changes waits for the new 
   phone,
 }) => {
   await letIn(context, core, phone);
-  await page.goto(`${core.phoneUrl}/devices`);
+  await page.goto(`${core.phoneUrl}/settings/devices`);
   await expect(page.getByText("iPad на кухне")).toBeVisible();
   core.pass(6);
   // Longer than a page doubts that it has become a stranger.
@@ -433,7 +433,7 @@ test("the question may be closed while the Mac still looks at the face: nothing 
   await letIn(context, core, phone);
   core.pass(6);
   const release = core.hold("POST /api/face/done");
-  await page.goto(`${core.phoneUrl}/devices`);
+  await page.goto(`${core.phoneUrl}/settings/devices`);
   await page.getByRole("button", { name: "Подключить устройство" }).click();
   await expect(page.getByRole("button", { name: "Проверяю" })).toBeVisible();
   await page.keyboard.press("Escape");

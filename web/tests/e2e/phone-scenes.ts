@@ -73,7 +73,7 @@ const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unk
   async go(stage) {
     stage.core.outside = outside;
     before?.(stage.core);
-    await stage.page.goto(`${stage.core.url}/devices`);
+    await stage.page.goto(`${stage.core.url}/settings/devices`);
     await expect(stage.page.getByRole("region", { name: word(/Доступ снаружи/, /Access from anywhere/) })).toBeVisible();
     await act?.(stage);
   },
@@ -97,7 +97,7 @@ const link = (name: string, outside: Outside, act: (stage: Stage) => Promise<unk
   name: `link-${name}`,
   async go(stage) {
     stage.core.outside = outside;
-    await stage.page.goto(`${stage.core.url}/devices?open=device-link`);
+    await stage.page.goto(`${stage.core.url}/settings/devices?open=device-link`);
     await act(stage);
   },
 });
@@ -247,7 +247,7 @@ export const phoneScenes: PhoneScene[] = [
     name: "confirm-again",
     async go({ page, context, core, phone }) {
       await letIn(context, core, phone);
-      await page.goto(`${core.phoneUrl}/devices`);
+      await page.goto(`${core.phoneUrl}/settings/devices`);
       await expect(page.getByText(word("iPad на кухне", "Kitchen iPad"))).toBeVisible();
       core.pass(6);
       phone.mood = "NotAllowedError";
@@ -262,7 +262,7 @@ export const phoneScenes: PhoneScene[] = [
     async go({ page, context, core, phone }) {
       core.outside = { step: "open", address: ADDRESS };
       await letIn(context, core, phone);
-      await page.goto(`${core.phoneUrl}/devices`);
+      await page.goto(`${core.phoneUrl}/settings/devices`);
       await expect(page.getByText(word("iPad на кухне", "Kitchen iPad"))).toBeVisible();
     },
   },
@@ -276,14 +276,14 @@ export const phoneScenes: PhoneScene[] = [
   {
     name: "news-on",
     async go(stage) {
-      await asApp(stage, "/settings#notices", { permission: "granted", subscribed: true });
+      await asApp(stage, "/settings/notices", { permission: "granted", subscribed: true });
       await expect(stage.page.getByRole("switch", { name: word(/^Присылать на/, /^Notifications on this/) })).toBeChecked();
     },
   },
   {
     name: "news-denied",
     async go(stage) {
-      await asApp(stage, "/settings#notices", { permission: "denied" });
+      await asApp(stage, "/settings/notices", { permission: "denied" });
       await expect(stage.page.getByRole("switch", { name: word(/^Присылать на/, /^Notifications on this/) })).toBeDisabled();
     },
   },
@@ -292,7 +292,7 @@ export const phoneScenes: PhoneScene[] = [
     onlyTouch: true,
     async go({ page, context, core, phone }) {
       await letIn(context, core, phone);
-      await page.goto(`${core.phoneUrl}/settings#notices`);
+      await page.goto(`${core.phoneUrl}/settings/notices`);
       await page.getByRole("button", { name: word("Как поставить на экран «Домой»", "How to add it to the Home Screen") }).click();
       await expect(page.getByRole("dialog", { name: word(/Поставь Горыныча/, /Add Gorynych/) })).toBeVisible();
     },

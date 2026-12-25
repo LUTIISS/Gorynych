@@ -36,6 +36,7 @@ import type { Finding } from "@/outside/trial";
 import type { BlockId } from "@/overview/arrangement";
 import type { About } from "@/papers/foot";
 import type { TaskState } from "@/project/tasks";
+import type { SettingsGroup, SettingsSection } from "@/settings/map";
 import type { Whose } from "@/project/whose";
 import type { Icon, Palette, TextSize, Theme } from "@/state/look";
 import type { Verdict } from "@/way/signs";
@@ -109,9 +110,130 @@ const text = {
   setup: {
     title: "Настройки",
     sections: "Разделы настроек",
+    groups: {
+      own: "Под себя",
+      agents: "Как работают агенты",
+      knowledge: "Что они знают",
+      connected: "Подписки и устройства",
+      app: "Приложение",
+    } satisfies Record<SettingsGroup, string>,
+    names: {
+      notices: "Уведомления",
+      look: "Вид",
+      wardrobe: "Гардероб",
+      voice: "Голос",
+      keys: "Клавиши",
+      profile: "Профиль",
+      chronicle: "Летопись",
+      chats: "Чаты",
+      bounds: "Границы и разрешения",
+      roles: "Роли",
+      replies: "Быстрые ответы",
+      clock: "По расписанию",
+      projects: "Проекты",
+      context: "Папки с контекстом",
+      skills: "Скиллы",
+      overview: "Сводки",
+      tasks: "Задачи GitHub",
+      accounts: "Подписки",
+      devices: "Телефон и доступ",
+      terminal: "Разговоры из терминала",
+      copies: "Копии",
+      state: "Состояние",
+      app: "Приложение",
+    } satisfies Record<SettingsSection, string>,
+    /** In the list of a phone, where the present value stands beside the name. */
+    short: { bounds: "Границы", terminal: "Из терминала" } as Partial<Record<SettingsSection, string>>,
+    /** What needs the person, over all sections. */
+    needs: {
+      label: "Нужно внимание",
+      signedOut: (name: string) => `${name}: нужен вход`,
+      update: (version: string) => `Версия ${version} готова`,
+      outside: "Доступ снаружи прервался",
+      notices: "macOS не показывает уведомления",
+      noticesHere: "Уведомления здесь запрещены",
+    },
+    /** Settings that had no name of their own until they stood among the others. */
+    lines: {
+      microphone: "Микрофон",
+      enter: "Enter, пока агент работает",
+      together: "Отправлять очередь одним сообщением",
+      writer: "Кто собирает сводки",
+      linesOfChats: "Строка о каждом чате",
+      tasksOnBoard: "Задачи на доске чатов",
+      movesCards: "Двигать карточки без вопроса",
+      update: "Версия и обновление",
+    },
+    /** What people type who look for it, and what they complain about. Nobody reads it: the search does. */
+    find: {
+      notices: "пуш пуши push оповещения баннер пищит бип beep не приходят не приходит не вижу молчит тихо тишина не беспокоить звук звуки сигнал",
+      "notices/kinds": "только когда спросит ошибки готово",
+      look: "оформление внешний вид экран интерфейс",
+      "look/theme": "тёмная светлая ночной режим чёрный белый яркость глаза dark light",
+      "look/text": "шрифт буквы кегль крупно мелко мелкий не вижу масштаб читать",
+      "look/language": "английский русский перевод язык english",
+      wardrobe: "тема обои скин оформление цвет палитра персонаж картинка фон",
+      "wardrobe/companions": "герой персонаж кот волк илья зверь фигурка на краю поля",
+      "wardrobe/icons": "иконка значок логотип dock док",
+      voice: "диктовка распознавание речь говорить надиктовать",
+      "voice/microphone": "не слышит наушники airpods запись микрофоны",
+      "voice/language": "распознаёт на английском по-русски",
+      "voice/names": "словарь термины ошибки в словах пишет неправильно",
+      "voice/sends": "автоматически само отправка",
+      keys: "горячие сочетания хоткеи шорткаты клавиатура кнопки",
+      chronicle: "достижения ачивки пряники награды медали что сделано",
+      chats: "разговоры сообщения очередь новый",
+      "chats/mode": "спрашивает разрешения не спрашивать автоматически без вопросов план решает сам",
+      "chats/enter": "отправить сразу перебить очередь ввод",
+      "chats/together": "очередь вместе склеить несколько сообщений",
+      "chats/goes-on": "оборвался завис прервался продолжить после перезагрузки обновления",
+      bounds: "запрет запретить ограничения пуш в main ветка коммит слияние опасно безопасность права ключи деплой тратить",
+      "bounds/allowed": "всегда разрешать инструменты mcp сервер не спрашивать",
+      roles: "проверяющий редактор планировщик характер промпт системный инструкция",
+      replies: "пузырьки подсказки фразы шаблоны кнопки над полем",
+      "replies/suggest": "мешают убрать пузырьки подсказки",
+      clock: "повторять повтор каждый день утром таймер cron напоминание",
+      projects: "папка репозиторий добавить убрать",
+      context: "заметки obsidian созвоны планы документы знания память",
+      skills: "команды слэш slash плагины умения",
+      overview: "сводка итоги план модель кто пишет",
+      "overview/writer": "модель haiku дешевле расход лимит",
+      "overview/lines": "что сделано подпись под чатом строчка",
+      tasks: "issues пул-реквесты доска github гитхаб",
+      "tasks/whose": "мои все задачи команды",
+      "tasks/moves": "статус перенести карточку спрашивает",
+      accounts: "аккаунт вход войти выйти выход лимиты claude codex antigravity тариф",
+      devices: "iphone айфон телефон ipad планшет qr подключить отключить удалённо снаружи tailscale пароль лицо отпечаток ключ",
+      "devices/outside": "адрес интернет удалённый доступ не открывается с телефона vpn",
+      "devices/awake": "засыпает сон спит кофеин",
+      "devices/link": "qr код ссылка новый телефон",
+      terminal: "claude code codex cli история перенести старые чаты консоль",
+      copies: "бэкап резервная копия восстановить потерял пропали удалил чаты",
+      "copies/files": "выгрузить скачать экспорт markdown архив",
+      state: "тормозит зависло память диск сломалось",
+      app: "программа запуск",
+      "app/login": "автозапуск запускать при включении старт",
+      "app/update": "обновить новая версия апдейт какая версия",
+    } as Readonly<Record<string, string>>,
+    /** At the right of a row in the list: how things are now, in a word. */
+    now: {
+      off: "Выключены",
+      voiceOn: "Включён",
+      voiceOff: "Выключен",
+      chronicleOff: "Выключена",
+      some: (n: number) => (n > 0 ? String(n) : "Нет"),
+      repeats: (n: number) => (n > 0 ? `${n} ${plural(n, "повтор", "повтора", "повторов")}` : "Нет"),
+      byItself: "Сами",
+      asked: "По просьбе",
+      open: "Открыт",
+      closed: "Закрыт",
+    },
+    search: "Найти настройку",
+    searchNothing: "Такой настройки нет",
+    searchNothingText: "Попробуй другое слово. Чаты, проекты и переписку ищет общий поиск.",
+    searchFound: (n: number) => `${n} ${plural(n, "настройка", "настройки", "настроек")}`,
     failed: (problem: string) => `Настройка не сохранилась. ${problem}`,
 
-    look: "Вид",
     language: "Язык",
     /** Each is called as it calls itself: whoever cannot read this page has to find the way out of it. */
     languages: { system: "Как в системе", ru: "Русский", en: "English" } satisfies Record<LanguageChoice, string>,
@@ -140,7 +262,6 @@ const text = {
     textSizes: { small: "Мельче", usual: "Обычный", large: "Крупнее" } satisfies Record<TextSize, string>,
     letters: "Аа",
 
-    newChats: "Новые чаты",
     mode: "Режим новых чатов",
     modeText: "С этим режимом начинается каждый новый чат. В самом чате его можно сменить в любой момент.",
     allowed: "Не спрашивать об этом",
@@ -148,9 +269,7 @@ const text = {
     allowedRemove: "Убрать",
     allowedRemoveLabel: (tool: string) => `Убрать ${tool}`,
 
-    voice: "Голос",
 
-    notices: "Уведомления",
     noticesAbout: "О чём сообщать",
     noticeKinds: { all: "Обо всём", asks: "Когда нужен я", none: "Никогда" },
     noticeHints: {
@@ -159,6 +278,7 @@ const text = {
       none: "Новое всё равно видно в списке чатов.",
     },
     noticesOnMac: "Их показывает приложение на Mac, в углу экрана.",
+    noticesQuiet: "О том, что сейчас перед глазами, Горыныч молчит.",
     noticesUnasked: "Перед первым уведомлением macOS спросит разрешения.",
     noticesOff: "macOS их сейчас не показывает. Разреши здесь: Системные настройки, Уведомления, Горыныч.",
 
@@ -174,9 +294,21 @@ const text = {
     keysLine: "Поставить сообщение в очередь",
     keysNow: "Сказать сразу, посреди ответа",
     keysSwap: "Enter говорит сразу",
-    keysSwapHint: "Тогда в очередь ставит второе сочетание.",
+    overviewLead: "Сводка говорит, что сделано, что дальше и что решать тебе: о проекте и о каждом чате.",
+    writerHint: "Читает переписку и пишет коротко. Расход идёт из этой подписки.",
+    writerNobody: "Сначала войди в любую подписку.",
+    linesHint: "Одной фразой, где он стоит: в списке чатов и под заголовком на телефоне.",
+    tasksLead: "Задачи и пул-реквесты приходят из программы gh на этом Mac.",
+    tasksOnBoardHint: "Рядом с чатами видно, что ещё никто не начал.",
+    whose: { usual: "Мои, если есть", mine: "Мои", all: "Все" } satisfies Record<Whose | "usual", string>,
+    movesHint: "Перенос меняет статус на GitHub, и это видит вся команда.",
+    keysSwapThere: "Поменять их местами",
+    enterHint: (line: string, now: string) => `Сейчас ${line} ставит сообщение в очередь, а ${now} говорит посреди ответа.`,
+    /** The same on a phone, where a button sends and not a key. */
+    sendsNow: "Отправлять сразу, посреди ответа",
+    sendsNowHint: "Иначе сообщение ждёт в очереди. Второй способ всегда под долгим нажатием на кнопку отправки.",
+    togetherHint: "Когда агент закончит, всё накопленное уйдёт ему вместе.",
 
-    app: "Приложение",
     atLogin: "Открывать при входе в систему",
     goesOn: "Продолжать оборванные ответы",
     goesOnHint: "После обновления, перезагрузки Mac или сбоя агент возьмётся за них сам.",
@@ -488,7 +620,6 @@ const text = {
   slash: {
     title: "Скиллы и команды",
     open: "Скиллы и команды",
-    section: "Скиллы",
     lead: "Их вызывают косой чертой в начале сообщения.",
     whereToPut: "Новые клади в папку",
     orInProject: "а для одного проекта в его",
@@ -508,7 +639,6 @@ const text = {
 
   /** What could be said next, in the words of the person. */
   bubbles: {
-    title: "Быстрые ответы",
     group: "Что сказать дальше",
     howToReach: "В пустом поле стрелка вверх ведёт к быстрым ответам.",
     send: (words: string) => `Отправить: ${words}`,
@@ -747,7 +877,6 @@ const text = {
 
   /** Where the chats are, and the copies of them. */
   profile: {
-    title: "Профиль",
     /** What people type when they look for it. */
     find: ["перенести", "новый Mac", "сохранить настройки", "взять настройки", "импорт", "экспорт", "бэкап настроек", "привычки"],
     lead: "Как ты работаешь, по чатам за три месяца. Посчитано на этом Mac и никуда не уходит.",
@@ -877,7 +1006,6 @@ const text = {
   },
 
   copies: {
-    title: "Где мои чаты",
     where: "Чаты лежат только на этом Mac, в папке",
     afterwards:
       "Если удалить приложение, они останутся, и новая установка найдёт их на месте. Но программы для чистки стирают и эту папку, поэтому раз в день Горыныч сам делает копию.",
@@ -917,7 +1045,7 @@ const text = {
     foundText: (when: string) =>
       `Последняя: ${when}. Чаты, настройки и история скиллов вернутся на свои места. В подписки нужно будет войти заново.`,
     chooseAnother: "Выбрать другую",
-    laterText: "Вернуть чаты можно и потом: настройки, «Где мои чаты»",
+    laterText: "Вернуть чаты можно и потом: настройки, «Копии»",
 
     asFiles: "Чаты как файлы",
     asFilesText: "Markdown, по файлу на чат, в папках по проектам. Читается без Горыныча.",
@@ -1581,7 +1709,6 @@ const text = {
     also: (names: string[]) => `Контекст: ${names.join(", ")}`,
     question: "Есть созвоны, планы или заметки?",
     /** For the search: all the words that somebody could look for. */
-    place: "Контекст: созвоны, планы, заметки, папки",
     dropped: {
       offer: (name: string, project: string) =>
         `«${name}» это папка, приложить её нельзя. Зато агенты проекта «${project}» могут читать в ней сами.`,
@@ -1855,7 +1982,6 @@ const text = {
     accounts: "Подписки",
     projects: "Проекты",
     board: "Доска",
-    devices: "Устройства",
     settings: "Настройки",
     system: "Система",
     newChat: "Новый чат",
@@ -2899,8 +3025,7 @@ const text = {
   },
 
   devices: {
-    title: "Устройства",
-    lead: "С них открывается Горыныч.",
+    lead: "Горыныч открывается и с телефона, и с планшета, и с другого компьютера.",
     /** The window of the app is no device. */
     none: "Пока только окно на этом Mac. Телефоны и браузеры появятся здесь.",
     add: "Подключить устройство",
@@ -3205,8 +3330,8 @@ const text = {
 
   stranger: {
     title: "Это устройство не подключено",
-    text: "Открой здесь ссылку подключения с Mac. Её даёт Горыныч: пункт меню «Открыть в браузере» или раздел «Устройства».",
-    fromOutside: "На Mac открой в Горыныче раздел «Устройства», нажми «Подключить iPhone» и наведи камеру на код.",
+    text: "Открой здесь ссылку подключения с Mac. Её даёт Горыныч: пункт меню «Открыть в браузере» или раздел настроек «Телефон и доступ».",
+    fromOutside: "На Mac открой в настройках Горыныча «Телефон и доступ», нажми «Подключить iPhone» и наведи камеру на код.",
     linkLabel: "Или вставь ссылку сюда",
     notALink: "Это не похоже на ссылку подключения",
     go: "Продолжить",
@@ -3214,7 +3339,7 @@ const text = {
     keyText: "Тогда ссылка не нужна. Ключ, который сделан на одном устройстве Apple, есть и на остальных твоих.",
     installedText: "Ключ, который сделан в браузере, подходит и здесь.",
     lostKeyTitle: "Ключ не подходит?",
-    lostKeyText: "Подключи телефон заново: на Mac в разделе «Устройства» нажми «Подключить iPhone», закончи в Safari и вернись сюда.",
+    lostKeyText: "Подключи телефон заново: на Mac в настройках открой «Телефон и доступ», нажми «Подключить iPhone», закончи в Safari и вернись сюда.",
     noKeys: {
       apple: "Этот браузер не умеет проверять, что это ты. Открой Горыныча в Safari.",
       other: "Этот браузер не умеет проверять, что это ты. Открой Горыныча в другом браузере.",

@@ -97,13 +97,13 @@ const ru = {
         id: "newmac",
         ask: "Как перенести чаты на новый Mac?",
         answer:
-          `Скопируй папку \`${product.latin} Backups\` в домашнюю папку нового Mac. При первом запуске ${product.name} найдёт её и вернёт чаты, проекты, роли и историю скиллов. Копии можно держать и в iCloud Drive: тогда на новом Mac покажи эту папку в настройках, «Где мои чаты».`,
+          `Скопируй папку \`${product.latin} Backups\` в домашнюю папку нового Mac. При первом запуске ${product.name} найдёт её и вернёт чаты, проекты, роли и историю скиллов. Копии можно держать и в iCloud Drive: тогда на новом Mac покажи эту папку в настройках, «Копии».`,
       },
       {
         id: "files",
         ask: "Можно забрать чаты с собой?",
         answer:
-          "Да: настройки, «Где мои чаты», «Чаты как файлы». Получится архив, в нём каждый чат отдельным файлом Markdown, в папках по проектам. Его прочтёт любой редактор.",
+          "Да: настройки, «Копии», «Чаты как файлы». Получится архив, в нём каждый чат отдельным файлом Markdown, в папках по проектам. Его прочтёт любой редактор.",
       },
       {
         id: "where",
@@ -259,13 +259,13 @@ const en: Words = {
         id: "newmac",
         ask: "How do I move my chats to a new Mac?",
         answer:
-          `Copy the folder \`${product.latin} Backups\` into the home folder of the new Mac. At its first start ${product.latin} finds it and brings back chats, projects, roles and the history of your skills. The copies can also be kept in iCloud Drive: on the new Mac choose that folder in Settings, “Where my chats are”.`,
+          `Copy the folder \`${product.latin} Backups\` into the home folder of the new Mac. At its first start ${product.latin} finds it and brings back chats, projects, roles and the history of your skills. The copies can also be kept in iCloud Drive: on the new Mac choose that folder in Settings, “Copies”.`,
       },
       {
         id: "files",
         ask: "Can I take my chats away?",
         answer:
-          "Yes: Settings, “Where my chats are”, “Chats as files”. You get an archive with every chat as a Markdown file, in folders by project. Any editor reads it.",
+          "Yes: Settings, “Copies”, “Chats as files”. You get an archive with every chat as a Markdown file, in folders by project. Any editor reads it.",
       },
       {
         id: "where",

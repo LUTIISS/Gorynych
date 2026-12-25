@@ -16,7 +16,7 @@ test("the way from outside is opened in three steps that are seen from the begin
   core,
 }) => {
   core.outside = { step: "off" };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(block(page).getByRole("heading")).toContainText("Открывай Горыныча на iPhone где угодно");
   await expect(block(page).getByRole("listitem").filter({ visible: true })).toHaveText([
     "На телефон ничего ставить не нужно.",
@@ -60,7 +60,7 @@ test("the way from outside is opened in three steps that are seen from the begin
 
 test("news that overtake the answer to a press are not taken back by it", async ({ page, core }) => {
   core.outside = { step: "off" };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   const signIn = block(page).getByRole("link", { name: "Открыть страницу входа" });
   // The page has heard its first answer. Otherwise that one would be held back instead of the answer to the press.
   await expect(block(page).getByRole("button", { name: "Включить" })).toBeVisible();
@@ -79,14 +79,14 @@ test("news that overtake the answer to a press are not taken back by it", async 
 
 test("in the network of a company it says who has to let the Mac in", async ({ page, core }) => {
   core.outside = { step: "approve", url: "https://login.tailscale.com/admin/machines" };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(steps(page).nth(1)).toContainText("Новый компьютер в ней подтверждает администратор.");
   await expect(block(page).getByRole("link")).toHaveAttribute("href", core.outside.url);
 });
 
 test("a break says why, small, and that it is tried again by itself", async ({ page, core }) => {
   core.outside = { step: "open", address: ADDRESS };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(block(page)).toContainText("Открыт");
   core.setOutside({ step: "broken", problem: "the relay is gone" });
   await expect(block(page).getByText("Доступ прервался, пробую снова сам.").first()).toBeVisible();
@@ -99,7 +99,7 @@ test("a break says why, small, and that it is tried again by itself", async ({ p
 test("what happens before the page hears the Mac is not missed", async ({ page, core }) => {
   core.outside = { step: "open", address: ADDRESS };
   const release = core.hold("GET /api/stream");
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(block(page)).toContainText("Открыт");
   core.setOutside({ step: "broken", problem: "the relay is gone" });
   release();
@@ -108,7 +108,7 @@ test("what happens before the page hears the Mac is not missed", async ({ page, 
 
 test("what happened while the connection was missing is asked for", async ({ page, core }) => {
   core.outside = { step: "opening", address: ADDRESS };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(steps(page)).toHaveCount(3);
   await core.stop();
   await expect(page.getByText("Нет связи с Mac, переподключаюсь")).toBeVisible();
@@ -120,7 +120,7 @@ test("what happened while the connection was missing is asked for", async ({ pag
 
 test("the access is closed with a press, and the address is given up only after a question", async ({ page, core }) => {
   core.outside = { step: "open", address: ADDRESS };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await block(page).getByRole("button", { name: "Закрыть доступ" }).click();
   await expect(block(page).getByRole("button", { name: "Включить" })).toBeVisible();
   expect(core.sent("POST /api/outside")[0]!.body).toEqual({ on: false });
@@ -140,7 +140,7 @@ test("the access is closed with a press, and the address is given up only after 
 
 test("while a phone may come the Mac does not fall asleep, and that can be ended", async ({ page, core }) => {
   core.outside = { step: "open", address: ADDRESS };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   const awake = block(page).getByRole("switch", { name: "Не давать Mac засыпать" });
   await expect(awake).toBeChecked();
   await awake.click();
@@ -157,7 +157,7 @@ test("while a phone may come the Mac does not fall asleep, and that can be ended
 test("a refusal is told next to the button, and the button can be pressed again", async ({ page, core }) => {
   core.outside = { step: "off" };
   core.failures.push({ request: "POST /api/outside", how: "refuse", problem: "Не запустилась программа, которая держит адрес" });
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await block(page).getByRole("button", { name: "Включить" }).click();
   await expect(block(page).getByRole("alert")).toHaveText("Не получилось. Не запустилась программа, которая держит адрес");
   await block(page).getByRole("button", { name: "Включить" }).click();
@@ -167,7 +167,7 @@ test("a refusal is told next to the button, and the button can be pressed again"
 
 test("a build that cannot do it does not speak of it, and a phone only sees how things are", async ({ page, context, core, phone }) => {
   core.outside = { step: "missing" };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await expect(page.getByText("iPad на кухне")).toBeVisible();
   await expect(block(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Подключить устройство" }).click();
@@ -177,7 +177,7 @@ test("a build that cannot do it does not speak of it, and a phone only sees how 
 
   core.outside = { step: "open", address: ADDRESS };
   await letIn(context, core, phone);
-  await page.goto(`${core.phoneUrl}/devices`);
+  await page.goto(`${core.phoneUrl}/settings/devices`);
   await expect(block(page)).toContainText(ADDRESS);
   await expect(block(page)).toContainText("Открыть и закрыть доступ можно только на самом Mac.");
   await expect(block(page).getByRole("button")).toHaveCount(0);
@@ -185,7 +185,7 @@ test("a build that cannot do it does not speak of it, and a phone only sees how 
 
 test("a phone needs the way from outside first, and the dialog with the link opens it", async ({ page, core }) => {
   core.outside = { step: "off" };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   await page.getByRole("button", { name: "Подключить устройство" }).click();
   await expect(link(page)).toContainText("Телефону нужен доступ снаружи");
   // A code would lead nowhere yet, and a link that nobody needs is a door that stands open.
@@ -205,7 +205,7 @@ test("a phone needs the way from outside first, and the dialog with the link ope
 
 test("an address that the Mac cannot see yet says what it waits for, and a phone can be tried at once", async ({ page, core }) => {
   core.outside = { step: "opening", address: ADDRESS };
-  await page.goto(`${core.url}/devices`);
+  await page.goto(`${core.url}/settings/devices`);
   const attempt = block(page).getByRole("button", { name: "Попробовать с iPhone" });
   await expect(steps(page).last()).toContainText("до 10 минут");
   await expect(attempt).toHaveCount(0);
@@ -238,7 +238,7 @@ test("an address that the Mac cannot see yet says what it waits for, and a phone
 
 test("a browser on this Mac gets a link of its own, and going back and forth makes no spare ones", async ({ page, core }) => {
   core.outside = { step: "open", address: ADDRESS };
-  await page.goto(`${core.url}/devices?open=device-link`);
+  await page.goto(`${core.url}/settings/devices?open=device-link`);
   await expect(link(page).getByText(`${ADDRESS}/connect#`)).toBeVisible();
   await link(page).getByRole("button", { name: "Подключить браузер на этом Mac" }).click();
   await expect(link(page).getByText(`${core.url}/connect#`)).toBeVisible();
@@ -257,7 +257,7 @@ test("a browser on this Mac gets a link of its own, and going back and forth mak
 test.describe("whoever wonders why the phone could not get in", () => {
   test("reads how often that was, what was behind it and when, and can hand it on without any name", async ({ page, core, context }) => {
     core.outside = { step: "open", address: ADDRESS };
-    await page.goto(`${core.url}/devices`);
+    await page.goto(`${core.url}/settings/devices`);
     await expect(block(page)).toContainText("За сутки без перерывов.");
     core.pauses.pauses = somePauses();
     // The Mac tells of the way once more, and the page asks what is new.
@@ -281,7 +281,7 @@ test.describe("whoever wonders why the phone could not get in", () => {
     core.pauses = { since: since.toISOString(), pauses: [{ from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() - 22_000).toISOString(), why: "line", load: 0 }] };
     core.outside = { step: "open", address: ADDRESS };
     await letIn(context, core, phone);
-    await page.goto(`${core.phoneUrl}/devices`);
+    await page.goto(`${core.phoneUrl}/settings/devices`);
     await expect(block(page)).toContainText(/С \d\d:\d\d Mac был недоступен один раз: 38 с\./);
     await expect(block(page)).toContainText("Если на нём включён VPN, дело скорее всего в нём.");
   });
@@ -289,7 +289,7 @@ test.describe("whoever wonders why the phone could not get in", () => {
   test("hears nothing about it before the Mac has looked", async ({ page, core }) => {
     core.outside = { step: "open", address: ADDRESS };
     core.pauses = { pauses: [] };
-    await page.goto(`${core.url}/devices`);
+    await page.goto(`${core.url}/settings/devices`);
     await expect(block(page).getByText(ADDRESS)).toBeVisible();
     await expect(block(page)).not.toContainText(/недоступен|без перерывов/);
   });

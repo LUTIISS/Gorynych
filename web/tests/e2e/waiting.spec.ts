@@ -250,12 +250,16 @@ test("Command with Enter says it at once, Enter puts it into the line, and the t
   core.actor(CHAT).reads();
   await expect(messages(page).last()).toContainText("Сразу");
 
-  await page.goto(`${core.url}/settings#keys`);
+  await page.goto(`${core.url}/settings/keys`);
   const ways = page.getByRole("list", { name: "Пока кто-то отвечает" }).getByRole("listitem");
   await expect(ways.first()).toHaveText(/^Поставить сообщение в очередьEnter$/);
+  // It is changed where everything about messages is, and seen here.
+  await page.getByRole("link", { name: "Поменять их местами" }).click();
+  await expect(page).toHaveURL(`${core.url}/settings/chats#enter`);
   await page.getByRole("switch", { name: /^Enter говорит сразу/ }).click();
-  await expect(ways.first()).toHaveText(/^Поставить сообщение в очередь(⌘|Ctrl\+)Enter$/);
   await expect.poll(() => core.state.settings.enter).toBe("now");
+  await page.goBack();
+  await expect(ways.first()).toHaveText(/^Поставить сообщение в очередь(⌘|Ctrl\+)Enter$/);
   await open(page, core);
   await messageBox(page).fill("Теперь сразу");
   await page.keyboard.press("Enter");

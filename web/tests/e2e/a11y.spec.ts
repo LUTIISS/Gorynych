@@ -15,6 +15,7 @@ import { libraryPlaces } from "./library-places.ts";
 import { messagePlaces } from "./message-places.ts";
 import { profilePlaces } from "./profile-places.ts";
 import { sessionPlaces } from "./session-places.ts";
+import { settingsPlaces } from "./settings-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
 import { type Place, walkThrough } from "./walk.ts";
@@ -118,11 +119,11 @@ const places = (): Place[] => [
   },
   { name: "projects", path: "/projects" },
   { name: "the settings", path: "/settings" },
-  { name: "the wardrobe", path: "/wardrobe", before: (core) => (core.state.settings = { companion: "bear", icon: "egg" }) },
+  { name: "the wardrobe", path: "/settings/wardrobe", before: (core) => (core.state.settings = { companion: "bear", icon: "egg" }) },
   ...chroniclePlaces(),
   {
     name: "keys that are taken",
-    path: "/settings#keys",
+    path: "/settings/keys",
     act: async (page) => {
       const own = page.getByRole("button", { name: word(/^Чат в архив/, /^Archive the chat/) });
       if (!(await own.isVisible())) return;
@@ -223,8 +224,8 @@ const places = (): Place[] => [
       core.state.voice = { ...core.state.voice, ready: true, fetched: undefined };
     },
   },
-  { name: "devices", path: "/devices" },
-  { name: "a link for a device", path: "/devices?open=device-link" },
+  { name: "devices", path: "/settings/devices" },
+  { name: "a link for a device", path: "/settings/devices?open=device-link" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "a chat that is not there", path: "/chat/nowhere" },
   ...togetherPlaces(),
@@ -234,6 +235,7 @@ const places = (): Place[] => [
   ...profilePlaces(),
   ...libraryPlaces(),
   ...draftPlaces(),
+  ...settingsPlaces(),
   { name: "a chat beside many others", path: "/chat/safari", before: busy },
   { name: "all chats of many projects", path: "/chats" },
   {

@@ -8,6 +8,7 @@ import { type MenuGroups, MoreButton } from "@/components/ui/menu";
 import { ProviderMark } from "@/components/provider-mark";
 import { skillAddress } from "@/library/where";
 import { hasChanged } from "@/profile/profile";
+import { settingsAddress } from "@/settings/map";
 import { list, setSettings, setting } from "@/state/settings";
 import { modeNames, providerNames, text } from "@/text";
 
@@ -25,7 +26,7 @@ export function Mirror({ mirror: { phrases, asks, skills }, mode }: { mirror: Se
   const [first, ...others] = phrases;
   if (!first && skills.length === 0) return <p className="rounded-xl border border-dashed px-4 py-4 text-soft-foreground">{words.nothing}</p>;
   const ofPhrase = (reply: Seen["phrases"][number]): MenuGroups => [
-    [{ label: words.change, icon: Pencil, run: () => navigate("/settings#bubbles") }],
+    [{ label: words.change, icon: Pencil, run: () => navigate(settingsAddress("replies")) }],
     [{ label: text.bubbles.never, icon: EyeOff, run: () => void never(reply, hasChanged) }],
   ];
   return (
@@ -96,7 +97,7 @@ export function Mirror({ mirror: { phrases, asks, skills }, mode }: { mirror: Se
             <p className="min-w-0 flex-1">{words.beginsWith(modeNames[mode])}</p>
             <MoreButton
               label={words.about(words.begins)}
-              groups={[[{ label: words.change, icon: Pencil, run: () => navigate("/settings#chats") }]]}
+              groups={[[{ label: words.change, icon: Pencil, run: () => navigate(settingsAddress("chats", "mode")) }]]}
               className="-my-1.5 -me-2"
             />
           </div>

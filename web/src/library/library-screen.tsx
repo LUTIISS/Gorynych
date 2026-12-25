@@ -1,5 +1,5 @@
 import { Download, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { Failure, Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -8,12 +8,14 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { date } from "@/lib/time";
+import { useWidth } from "@/lib/use-width";
 import { saveBackup } from "@/library/actions";
 import { NewSkillDialog } from "@/library/new-skill";
 import { desk, unsavedSkills, useLibrary } from "@/library/shelf";
 import { SkillList } from "@/library/skill-list";
 import { SkillPane } from "@/library/skill-pane";
 import { skillAddress, whereIs } from "@/library/where";
+import { settingsAddress } from "@/settings/map";
 import { ScreenHeader, useKeptScroll } from "@/shell/screen";
 import { hideNotice, showNotice } from "@/state/notice";
 import { text } from "@/text";
@@ -55,7 +57,7 @@ export function LibraryScreen() {
   const header = (
     <ScreenHeader
       title={words.title}
-      back={hasList ? undefined : "/settings"}
+      back={hasList ? undefined : settingsAddress("skills")}
       column={{ gutter: hasList ? "ps-4 pe-2" : "px-4 md:px-8", width: "max-w-none" }}
       actions={
         <div className="flex shrink-0 max-md:-me-2">
@@ -159,21 +161,6 @@ function Nothing({ count, since, onAdd }: { count: number; since: string | undef
       {words.choose} {since ? words.since(date(since, now)) : null}
     </Message>
   );
-}
-
-/** How wide the page is: the sidebar may be folded, and a window of the app has any size. */
-function useWidth() {
-  const page = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const box = page.current;
-    if (!box) return;
-    setWidth(box.clientWidth);
-    const size = new ResizeObserver(() => setWidth(box.clientWidth));
-    size.observe(box);
-    return () => size.disconnect();
-  }, []);
-  return [page, width] as const;
 }
 
 /** Whoever leaves the library with something unsaved hears of it. The words are kept, so nothing is in the way. */

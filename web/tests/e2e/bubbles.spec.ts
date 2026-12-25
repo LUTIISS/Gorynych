@@ -106,7 +106,7 @@ test("the own set is added to, changed, put in order and emptied, and Claude can
   page,
   core,
 }) => {
-  await page.goto(`${core.url}/settings#bubbles`);
+  await page.goto(`${core.url}/settings/replies`);
   const own = page.getByRole("list", { name: "Твои быстрые ответы" });
   const saved = () => core.state.settings.bubbles;
   await expect(own.getByRole("textbox")).toHaveCount(2);

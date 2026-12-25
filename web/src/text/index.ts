@@ -10,7 +10,8 @@ export const providerNames: Record<Provider, string> = {
   antigravity: "Antigravity",
 };
 
-const all: Record<Language, Words> = { ru, en };
+/** For a search that finds a thing by what it is called in either language. */
+export const allWords: Record<Language, Words> = { ru, en };
 
 /** Every word of this page. Which language they are of is decided once, when the page begins. */
-export const { text, modeNames, modeShortNames, modeHints, accountStatusNames } = all[language];
+export const { text, modeNames, modeShortNames, modeHints, accountStatusNames } = allWords[language];

@@ -14,9 +14,9 @@ export function AllowedSettings() {
   const words = text.setup;
 
   const remove = (name: string, row: HTMLElement | null) => {
-    // The button goes with its row, and the keyboard goes on in the next one or at the top of the section.
+    // The button goes with its row, and the keyboard goes on in the next one or at the page itself.
     const next = row?.nextElementSibling ?? row?.previousElementSibling;
-    const goOn = next?.querySelector("button") ?? rows.current?.closest("section")?.querySelector("h2");
+    const goOn = next?.querySelector("button") ?? rows.current?.closest<HTMLElement>("[data-section]");
     if (byKeyboard()) goOn?.focus();
     const left = allowed.filter((other) => other !== name);
     void setSettings({ allowed: left.length > 0 ? left : null });

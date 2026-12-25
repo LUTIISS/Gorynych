@@ -14,11 +14,6 @@ interface Scene {
   act?(page: Page, core: MockCore): Promise<void>;
 }
 
-const settings = (id: string) => async (page: Page) => {
-  await page.evaluate((id) => document.querySelector(`[data-section=${id}]`)?.scrollIntoView(), id);
-  if (id === "skills") await expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible();
-};
-
 /** Somebody who has used it for weeks, and has long seen where these come from. */
 function learned(core: MockCore) {
   core.replies.learned = someReplies();
@@ -61,7 +56,7 @@ export const togetherScenes: Scene[] = [
   },
   {
     name: "role",
-    path: "/settings#roles",
+    path: "/settings/roles",
     act: (page) => page.getByRole("list", { name: word("Роли", "Roles") }).getByRole("button", { name: word(/^Дизайнер/, /^Designer/) }).click(),
   },
   { name: "slash", path: "/chat/safari", act: (page) => slash(page) },
@@ -100,18 +95,19 @@ export const togetherScenes: Scene[] = [
       await expect(page.getByText(word("По расписанию", "On schedule"))).toBeAttached();
     },
   },
-  { name: "settings-roles", path: "/settings", act: settings("roles") },
-  { name: "settings-skills", path: "/settings", act: settings("skills") },
+  { name: "settings-roles", path: "/settings/roles" },
+  {
+    name: "settings-skills",
+    path: "/settings/skills",
+    act: (page) => expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible(),
+  },
   {
     name: "settings-phrases",
-    path: "/settings",
+    path: "/settings/replies",
     before(core) {
       onSchedule(core);
       learned(core);
     },
-    act: async (page) => {
-      await expect(page.getByRole("button", { name: word("Забыть всё", "Forget everything") })).toBeVisible();
-      await settings("bubbles")(page);
-    },
+    act: (page) => expect(page.getByRole("button", { name: word("Забыть всё", "Forget everything") })).toBeVisible(),
   },
 ];

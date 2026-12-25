@@ -15,18 +15,18 @@ test("the language is chosen in the settings, and every device speaks it at once
   const other = await context.newPage();
   await other.goto(`${core.url}/chat/safari`);
   await expect(russian(other)).toBeVisible();
-  await page.goto(`${core.url}/settings`);
-  await expect(page).toHaveTitle(/Настройки, Горыныч$/);
+  await page.goto(`${core.url}/settings/look`);
+  await expect(page).toHaveTitle(/Вид, Горыныч$/);
   const languages = page.getByRole("radiogroup", { name: "Язык" });
   // Nobody has chosen yet, so it is what the Mac has spoken so far.
   await expect(languages.getByRole("radio", { name: "Русский" })).toBeChecked();
   // Pressed and not checked: the page may be another one before anybody can look at the radio again.
   await languages.getByRole("radio", { name: "English" }).click();
 
-  await expect(title(page, "Settings")).toBeVisible();
+  await expect(title(page, "Look")).toBeVisible();
   await expect(html(page)).toHaveAttribute("lang", "en");
-  await expect(page).toHaveTitle(/Settings, Gorynych$/);
-  await expect(page).toHaveURL(`${core.url}/settings`);
+  await expect(page).toHaveTitle(/Look, Gorynych$/);
+  await expect(page).toHaveURL(`${core.url}/settings/look`);
   expect(core.sent("PATCH /api/settings").map(({ body }) => body)).toEqual([{ language: "en" }]);
   const now = page.getByRole("radiogroup", { name: "Language" });
   await expect(now.getByRole("radio", { name: "English" })).toBeChecked();
@@ -166,7 +166,7 @@ test("the settings say it when something still keeps the page from changing: a f
   const again = page.getByRole("button", { name: "Ещё раз", exact: true });
   await expect(again).toBeVisible();
   const go = (path: string) => page.evaluate((path) => window.history.pushState(null, "", path), path);
-  await go("/settings");
+  await go("/settings/look");
   await page.getByRole("radio", { name: "English" }).click();
   await expect(page.getByText("Страница перейдёт на него, как только здесь не останется недописанного.")).toBeVisible();
   await go("/chat/safari");
@@ -177,16 +177,16 @@ test("the settings say it when something still keeps the page from changing: a f
 
 test("a copy of the page that was kept from before the change is no trap: it is loaded once more and never again", async ({ page, core }) => {
   // As when the Mac was asleep and the worker has given out what it had.
-  const built = await (await fetch(`${core.url}/settings`)).text();
+  const built = await (await fetch(`${core.url}/settings/look`)).text();
   core.putSettings({ language: "en" });
   let loads = 0;
-  await page.route("**/settings", async (route) => {
+  await page.route("**/settings/look", async (route) => {
     if (route.request().resourceType() !== "document") return route.continue();
     loads += 1;
     await route.fulfill({ body: built, contentType: "text/html; charset=utf-8" });
   });
-  await page.goto(`${core.url}/settings`);
-  await expect(title(page, "Settings")).toBeVisible();
+  await page.goto(`${core.url}/settings/look`);
+  await expect(title(page, "Look")).toBeVisible();
   await page.waitForTimeout(1500);
   expect(loads).toBe(2);
   // Whoever listens hears it with an English voice.

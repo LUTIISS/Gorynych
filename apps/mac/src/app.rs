@@ -623,7 +623,7 @@ impl Desk {
         match pick {
             Pick::Show => self.main.show(),
             Pick::NewChat => self.main.go("/new"),
-            Pick::Devices => self.main.go("/devices"),
+            Pick::Devices => self.main.go("/settings/devices"),
             Pick::Settings => self.main.go("/settings"),
             Pick::Detach => {
                 let place = self.main.place().replacen("/chat/", "/w/", 1);

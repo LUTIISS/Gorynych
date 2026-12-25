@@ -40,11 +40,11 @@ export const chooseFile = async (page: Page) => {
 
 /** The profile, for the checks that go through all pages. What a place needs is made in `act`: they go round twice. */
 export const profilePlaces = (): Place[] => [
-  { name: "a profile of somebody new", path: "/settings#profile" },
-  { name: "how somebody works", path: "/settings#profile", act: withProfile },
+  { name: "a profile of somebody new", path: "/settings/profile" },
+  { name: "how somebody works", path: "/settings/profile", act: withProfile },
   {
     name: "what can be done with a phrase of the profile",
-    path: "/settings#profile",
+    path: "/settings/profile",
     part: "[role=menu]",
     act: async (page, core) => {
       await withProfile(page, core);
@@ -53,17 +53,17 @@ export const profilePlaces = (): Place[] => [
   },
   {
     name: "what goes into the file",
-    path: "/settings?open=profile-save",
+    path: "/settings/profile?open=profile-save",
     act: async (page, core) => {
       core.profile.fill();
       await page.reload();
       await expect(page.getByRole("dialog").getByRole("checkbox")).toHaveCount(11);
     },
   },
-  { name: "a profile that has yet to be chosen", path: "/settings?open=profile" },
+  { name: "a profile that has yet to be chosen", path: "/settings/profile?open=profile" },
   {
     name: "what comes with a profile",
-    path: "/settings?open=profile",
+    path: "/settings/profile?open=profile",
     act: async (page, core) => {
       // Of its rules one has a name that no line can hold.
       const last = core.profile.inside.items.at(-1)!;
@@ -75,7 +75,7 @@ export const profilePlaces = (): Place[] => [
   },
   {
     name: "what was taken from a profile",
-    path: "/settings#profile",
+    path: "/settings/profile",
     act: async (page, core) => {
       core.profile.profile.taken = { at: new Date().toISOString(), parts: { phrases: 12, roles: 3, skills: 2, look: 4, keys: 1, clock: 2, allowed: 5 } };
       await page.reload();

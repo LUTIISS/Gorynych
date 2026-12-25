@@ -17,8 +17,8 @@ import {
   SquareKanban,
   SquareTerminal,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link, useRoute } from "wouter";
+import { type ReactNode, useMemo, useState } from "react";
+import { Link, useLocation, useRoute } from "wouter";
 import type { Chat } from "@/api/types";
 import { BegunDot, BegunMark, useNameWithBegun } from "@/begun/begun-mark";
 import { ChoosingBar } from "@/choosing/choosing-bar";
@@ -57,7 +57,7 @@ const system: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/accounts", label: text.nav.accounts, icon: Gauge },
   { href: "/projects", label: text.nav.projects, icon: Folder },
   { href: "/skills", label: text.library.title, icon: BookOpen },
-  { href: "/devices", label: text.nav.devices, icon: MonitorSmartphone },
+  { href: "/settings/devices", label: text.setup.names.devices, icon: MonitorSmartphone },
   { href: "/settings", label: text.nav.settings, icon: Settings },
 ];
 
@@ -76,7 +76,8 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
-export function Sidebar({ onCollapse }: { onCollapse(): void }) {
+/** `children` lies over it, and belongs to it for those who listen: the edge that can be pulled. */
+export function Sidebar({ onCollapse, children }: { onCollapse(): void; children?: ReactNode }) {
   const ready = useData((data) => data.ready);
   const chats = useData((data) => data.chats);
   const overlay = useOverlay();
@@ -165,6 +166,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
           ))}
         </ul>
       </nav>
+      {children}
     </aside>
   );
 }
@@ -246,10 +248,14 @@ function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived:
 /** The menu of the app has keys for these. */
 const shortcutTo: Record<string, ShortcutId> = { "/new": "new-chat", "/settings": "settings" };
 
+const isIn = (path: string, href: string) => path === href || path.startsWith(`${href}/`);
+
 /** Where one goes once a day, so an icon is enough. */
 function SystemLink({ href, label, icon: Icon, side }: (typeof system)[number] & { side: "top" | "right" }) {
-  const [active] = useRoute(`${href}/*?`);
   const way = useWayTo(href);
+  const [path] = useLocation();
+  // The way to a phone is one of the settings, and has a door of its own here. Only one of the two is where one is.
+  const active = isIn(path, href) && !system.some((other) => other.href.startsWith(`${href}/`) && isIn(path, other.href));
   const keysOf = useKeysOf();
   const own = shortcutTo[href];
   const isNew = href === "/new";

@@ -5,8 +5,8 @@ test("the data were cleaned away together with the app, and a new installation b
   await connect(page, desk);
   await begin(page, desk, ["Claude Основная"], "Кодовое слово: сова");
   await expect(lane(page, "Claude")).toContainText("Ты сказал: Кодовое слово: сова");
-  await page.goto(`${desk.url}/settings#copies`);
-  const own = page.getByRole("region", { name: "Где мои чаты" });
+  await page.goto(`${desk.url}/settings/copies`);
+  const own = page.getByRole("region", { name: "Копии" });
   await expect(own.getByRole("status")).toContainText("Копий пока нет");
   await own.getByRole("button", { name: "Сделать копию" }).click();
   await expect(own.getByRole("status")).toContainText(/Последняя копия: сегодня, \d\d:\d\d/);

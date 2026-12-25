@@ -11,7 +11,7 @@ import { shortPath } from "@/lib/path";
 import { sizeText } from "@/lib/size";
 import { inApp } from "@/lib/windows";
 import { Progress } from "@/sessions/bring/progress";
-import { Labelled } from "@/settings/parts";
+import { Labelled, Line } from "@/settings/parts";
 import { text } from "@/text";
 
 /** Where the chats are, whether they can get lost, and how they come back. */
@@ -20,7 +20,7 @@ export function CopiesSettings() {
   const words = text.copies;
   return (
     <>
-      <div className="flex flex-col gap-2 text-soft-foreground">
+      <div className="flex flex-col gap-2 text-small text-pretty text-soft-foreground">
         <p>
           {words.where} {copies ? <Path>{copies.data}</Path> : null}
         </p>
@@ -37,14 +37,16 @@ export function CopiesSettings() {
         {words.without}
         {onThisMac() ? null : ` ${words.onlyOnTheMac}`}
       </p>
-      <Labelled label={words.asFiles} hint={words.asFilesText}>
-        <Button asChild>
-          {/* As a download, and not as a page to go to */}
-          <a href={exportAddress} download="">
-            {words.download}
-          </a>
-        </Button>
-      </Labelled>
+      <Line id="files">
+        <Labelled label={words.asFiles} hint={words.asFilesText}>
+          <Button asChild>
+            {/* As a download, and not as a page to go to */}
+            <a href={exportAddress} download="">
+              {words.download}
+            </a>
+          </Button>
+        </Labelled>
+      </Line>
     </>
   );
 }

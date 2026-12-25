@@ -169,7 +169,7 @@ export const fileScenes: Scene[] = [
   },
   {
     name: "settings-allowed",
-    path: "/settings",
+    path: "/settings/bounds",
     before(core) {
       core.state.settings = { allowed: ["figma/use_figma", "linear/create_issue"] };
     },

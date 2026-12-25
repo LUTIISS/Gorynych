@@ -19,6 +19,7 @@ import { useOverlay } from "@/lib/overlay";
 import { useApp } from "@/settings/app-settings";
 import { showNotice } from "@/state/notice";
 import { askOutside } from "@/state/outside";
+import { Line } from "@/settings/parts";
 import { setSettings, unlessNo, useSetting } from "@/state/settings";
 import { text } from "@/text";
 
@@ -204,12 +205,14 @@ function Lasting() {
   return (
     <div className="flex flex-col gap-3">
       {/* The usual thing, but it costs power, so it is said and can be ended */}
-      <Switch
-        label={words.awake}
-        hint={words.awakeHint}
-        on={isAwake}
-        onChange={(on) => void setSettings({ awake: on ? null : false })}
-      />
+      <Line id="awake">
+        <Switch
+          label={words.awake}
+          hint={words.awakeHint}
+          on={isAwake}
+          onChange={(on) => void setSettings({ awake: on ? null : false })}
+        />
+      </Line>
       {atLogin === false || (atLogin && isTouched) ? (
         <Switch
           label={words.atLogin}

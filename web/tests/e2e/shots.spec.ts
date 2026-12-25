@@ -130,7 +130,7 @@ const scenes: Scene[] = [
   { name: "settings-page", path: "/settings" },
   {
     name: "settings-keys",
-    path: "/settings#keys",
+    path: "/settings/keys",
     only: "desktop",
     before(core) {
       core.app = { atLogin: true, notices: false };
@@ -335,11 +335,11 @@ const scenes: Scene[] = [
   ...sessionScenes,
   ...libraryScenes,
   ...profileScenes,
-  { name: "devices", path: "/devices" },
-  { name: "device-link", path: "/devices?open=device-link" },
+  { name: "devices", path: "/settings/devices" },
+  { name: "device-link", path: "/settings/devices?open=device-link" },
   {
     name: "device-link-here",
-    path: "/devices",
+    path: "/settings/devices",
     act: async (page) => {
       await page.getByRole("button", { name: word("Подключить устройство", "Connect a device") }).click();
       await page.getByRole("button", { name: word("Подключить браузер на этом Mac", "Connect a browser on this Mac") }).click();

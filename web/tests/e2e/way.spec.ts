@@ -60,7 +60,7 @@ test("what a phone has written down goes to the Mac with the next connection, an
 }) => {
   await letIn(context, core, phone);
   await pretendDisk(page, core);
-  await page.goto(`${core.phoneUrl}/devices`);
+  await page.goto(`${core.phoneUrl}/settings/devices`);
   await expect(page.getByText("iPad на кухне")).toBeVisible();
   await isKept(page);
   await core.stop();
@@ -70,7 +70,7 @@ test("what a phone has written down goes to the Mac with the next connection, an
   await page.waitForTimeout(300);
   await page.goto("about:blank");
   await core.wakeUp();
-  await page.goto(`${core.phoneUrl}/devices`);
+  await page.goto(`${core.phoneUrl}/settings/devices`);
   const way = page.getByRole("region", { name: "Доступ снаружи" });
   await expect(way).toContainText(/iPhone: не получалось войти (в|с) \d\d:\d\d/, LONG);
   await expect(way).toContainText("Телефону отказывали сразу, а сам Mac перерыва у себя не заметил. Скорее всего, мешал VPN на телефоне");
@@ -90,7 +90,7 @@ test.describe("from the side of the Mac", () => {
 
   test("one press goes through both doors as a phone would, and says what is good, what is not and what helps", async ({ page, core }) => {
     core.outside = { step: "open", address: ADDRESS, until: "2027-06-22T09:00:00Z" };
-    await page.goto(`${core.url}/devices`);
+    await page.goto(`${core.url}/settings/devices`);
     const answer = core.hold("/api/outside/try");
     await attempt(page).click();
     await expect(block(page).getByRole("status").filter({ hasText: "Проверяю дорогу" })).toBeVisible();
@@ -120,7 +120,7 @@ test.describe("from the side of the Mac", () => {
   test("when nobody comes by the code for a while, it says there what to do about it", async ({ page, core }) => {
     await page.clock.install();
     core.outside = { step: "open", address: ADDRESS };
-    await page.goto(`${core.url}/devices?open=device-link`);
+    await page.goto(`${core.url}/settings/devices?open=device-link`);
     const link = page.getByRole("dialog", { name: "Подключить устройство" });
     await expect(link.getByRole("img", { name: /QR-код/ })).toBeVisible();
     await expect(link).not.toContainText("Не открывается?");
@@ -133,7 +133,7 @@ test.describe("from the side of the Mac", () => {
   test("two weeks before the sign-in to Tailscale ends it says so, and how to have no end at all", async ({ page, core }) => {
     const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
     core.outside = { step: "open", address: ADDRESS, until: inDays(15) };
-    await page.goto(`${core.url}/devices`);
+    await page.goto(`${core.url}/settings/devices`);
     await expect(block(page).getByText(ADDRESS)).toBeVisible();
     await expect(block(page)).not.toContainText("Вход в Tailscale закончится");
     core.setOutside({ step: "open", address: ADDRESS, until: inDays(13) });
@@ -147,7 +147,7 @@ test.describe("from the side of the Mac", () => {
   test("whoever has not switched it on is told that the way comes back after a restart only when Gorynych opens at login", async ({ page, core }) => {
     core.outside = { step: "open", address: ADDRESS };
     core.app = { atLogin: false };
-    await page.goto(`${core.url}/devices`);
+    await page.goto(`${core.url}/settings/devices`);
     const atLogin = block(page).getByRole("switch", { name: "Открывать Горыныча при входе в систему" });
     await atLogin.click();
     // It does not vanish from under the finger.

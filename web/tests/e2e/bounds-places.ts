@@ -59,5 +59,5 @@ export const boundsPlaces = () => [
   },
   { name: "what an agent was refused, in the chat", path: "/chat/video", before: (core: MockCore) => someRefusals(core, "video") },
   { name: "how far agents go in a project", path: "/chats?open=bounds&for=projects%2Fgorynych" },
-  { name: "how far agents go, in the settings", path: "/settings#bounds" },
+  { name: "how far agents go, in the settings", path: "/settings/bounds" },
 ];

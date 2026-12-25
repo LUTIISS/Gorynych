@@ -48,7 +48,7 @@ test("a broken line does not spend the link: the same one works a moment later",
 test("a stranger is told to open the link from the Mac, and may paste it", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await expect(page.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();
-  await expect(page.getByText("пункт меню «Открыть в браузере» или раздел «Устройства»")).toBeVisible();
+  await expect(page.getByText("пункт меню «Открыть в браузере» или раздел настроек «Телефон и доступ»")).toBeVisible();
   await expect(page.getByText("Подложка вкладки")).toHaveCount(0);
 
   const field = page.getByLabel("Или вставь ссылку сюда");

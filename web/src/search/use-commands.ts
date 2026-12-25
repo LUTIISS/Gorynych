@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { type Combo, type ShortcutId, shortcuts } from "@/lib/keys";
 import { inApp } from "@/lib/windows";
 import { matches } from "@/lib/words";
+import { settingsAddress } from "@/settings/map";
 import { canDo, doIt, useKeysOf } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
@@ -21,16 +22,12 @@ const places: { name: string; to: string; keys?: ShortcutId }[] = [
   { name: text.nav.board, to: "/board" },
   { name: text.nav.accounts, to: "/accounts" },
   { name: text.nav.projects, to: "/projects" },
-  { name: text.context.place, to: "/settings#context" },
-  { name: text.bounds.title, to: "/settings#bounds" },
-  { name: text.context.connectLong, to: "/settings?open=folders&for=all#context" },
+  { name: text.chronicle.title, to: settingsAddress("chronicle") },
+  { name: text.context.connectLong, to: `${settingsAddress("context")}?open=folders&for=all` },
   { name: text.library.title, to: "/skills" },
   { name: text.library.add, to: "/skills?open=new-skill" },
-  { name: text.nav.devices, to: "/devices" },
-  { name: text.profile.title, to: "/settings#profile" },
-  { name: text.profile.save, to: "/settings?open=profile-save#profile" },
-  { name: text.profile.takeTitle, to: "/settings?open=profile#profile" },
-  { name: text.copies.title, to: "/settings#copies" },
+  { name: text.profile.save, to: `${settingsAddress("profile")}?open=profile-save` },
+  { name: text.profile.takeTitle, to: `${settingsAddress("profile")}?open=profile` },
   { name: text.nav.archive, to: "/chats?tab=archive" },
   { name: text.chats.trash, to: "/chats?tab=trash" },
 ];

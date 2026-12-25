@@ -144,8 +144,9 @@ function PulledSidebar({ onCollapse }: { onCollapse(): void }) {
   });
   return (
     <div style={{ width }} className="relative h-full">
-      <Sidebar onCollapse={onCollapse} />
-      <Edge {...edge} aria-label={text.nav.sidebarWidth} className="-end-1.5" />
+      <Sidebar onCollapse={onCollapse}>
+        <Edge {...edge} aria-label={text.nav.sidebarWidth} className="-end-1.5" />
+      </Sidebar>
     </div>
   );
 }

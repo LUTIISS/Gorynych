@@ -88,7 +88,7 @@ test("in the settings a part is changed for everybody who plays it, and thrown a
   core,
 }) => {
   crew(core);
-  await page.goto(`${core.url}/settings#roles`);
+  await page.goto(`${core.url}/settings/roles`);
   const list = page.getByRole("list", { name: "Роли" });
   await expect(list.getByRole("button")).toHaveText([/^Исполнитель/, /^Проверяющий/, /^Планировщик/, /^Дизайнер/]);
   await list.getByRole("button", { name: /^Исполнитель/ }).click();

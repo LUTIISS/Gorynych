@@ -142,8 +142,8 @@ test("a new chat has its own from the first message on", async ({ page, core }) 
 
 test("the settings have what holds everywhere, and the projects that differ", async ({ page, core }) => {
   core.fences.keep("projects", "studio-site", { finish: "branch" });
-  await page.goto(`${core.url}/settings#bounds`);
-  const section = page.getByRole("region", { name: "Границы", exact: true });
+  await page.goto(`${core.url}/settings/bounds`);
+  const section = page.getByRole("region", { name: "Границы и разрешения", exact: true });
   await expect(section.getByRole("radiogroup", { name: "Для кого" })).toHaveCount(0);
   await line(page, COMMIT).check();
   await expect.poll(() => core.state.bounds.everywhere).toEqual({ finish: "commit" });

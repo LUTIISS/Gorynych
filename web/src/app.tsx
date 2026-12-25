@@ -20,12 +20,12 @@ import { AccountsScreen } from "@/screens/accounts";
 import { ChatScreen } from "@/screens/chat";
 import { ChatsScreen } from "@/screens/chats";
 import { ConnectScreen } from "@/screens/connect";
-import { DevicesScreen } from "@/screens/devices";
 import { HomeScreenStep } from "@/screens/home-screen";
 import { NewChatScreen } from "@/screens/new-chat";
 import { NewKeyScreen } from "@/screens/new-key";
 import { ProjectsScreen } from "@/screens/projects";
-import { SettingsScreen } from "@/screens/settings";
+import { type SettingsSection, settingsAddress } from "@/settings/map";
+import { SettingsScreen } from "@/settings/settings-screen";
 import { StrangerScreen } from "@/screens/stranger";
 import { SessionsScreen } from "@/sessions/sessions-screen";
 import { Notices } from "@/shell/notices";
@@ -41,7 +41,6 @@ import { FilesScreen } from "@/tree/files-screen";
 import { WayToTheMac } from "@/way/steps";
 
 /** With all the figures in it, which hardly anybody needs every day. */
-const WardrobeScreen = lazy(() => import("@/wardrobe/wardrobe-screen"));
 const ChronicleScreen = lazy(() => import("@/chronicle/chronicle-screen"));
 
 export function App() {
@@ -65,8 +64,8 @@ function Connected({ path }: { path: string }) {
   return (
     <TooltipProvider>
       <Shell>
-        {/* The library stays while one goes from skill to skill, and the list in it as well */}
-        <Broken key={path.startsWith("/skills") ? "/skills" : path} where={path.split("/")[1] || "home"}>
+        {/* The library stays while one goes from skill to skill, and the list in it as well. So do the settings. */}
+        <Broken key={/^\/(skills|settings)(?=\/|$)/.exec(path)?.[0] ?? path} where={path.split("/")[1] || "home"}>
           {unreachable && !ready ? <Unreachable /> : <Pages />}
         </Broken>
       </Shell>
@@ -106,12 +105,13 @@ function Pages() {
       <Route path="/project/:id">{({ id }) => <ProjectScreen id={id} />}</Route>
       <Route path="/project/:id/worktrees">{({ id }) => <WorktreesScreen id={id} />}</Route>
       <Route path="/project/:id/sort">{({ id }) => <SortingScreen key={id} id={id} />}</Route>
-      <Route path="/devices" component={DevicesScreen} />
-      <Route path="/settings" component={SettingsScreen} />
+      <Route path="/settings/*?" component={SettingsScreen} />
+      {/* They had addresses of their own once */}
+      <Route path="/devices">
+        <ToSettings section="devices" />
+      </Route>
       <Route path="/wardrobe">
-        <Suspense>
-          <WardrobeScreen />
-        </Suspense>
+        <ToSettings section="wardrobe" />
       </Route>
       <Route path="/chronicle">
         <Suspense>
@@ -130,6 +130,9 @@ function Pages() {
     </Switch>
   );
 }
+
+/** With everything behind the question mark: a dialog may be open. */
+const ToSettings = ({ section }: { section: SettingsSection }) => <Redirect to={settingsAddress(section) + window.location.search} replace />;
 
 /** With the list of chats always at hand in the sidebar, the first page is the place to begin a new one. */
 function Home() {

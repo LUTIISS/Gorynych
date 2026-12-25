@@ -104,7 +104,7 @@ export const libraryScenes: Scene[] = [
       await page.getByRole("dialog").getByRole("textbox", { name: word("Имя", "Name") }).fill("weekly-plan");
     },
   },
-  { name: "skills-in-settings", path: "/settings#skills", before: fromLibrary },
+  { name: "skills-in-settings", path: "/settings/skills", before: fromLibrary },
   {
     name: "skills-in-search",
     path: "/chats?open=search&for=ux",

@@ -23,7 +23,7 @@ test("nobody stands on the field until somebody is chosen in the wardrobe, and n
   await expect(field(page)).toBeVisible();
   await expect(companion(page)).toHaveCount(0);
 
-  await page.goto(`${core.url}/wardrobe`);
+  await page.goto(`${core.url}/settings/wardrobe`);
   const group = page.getByRole("radiogroup", { name: word("Спутник", "Companion") });
   await expect(group.getByRole("radio", { name: word("Никого", "Nobody") })).toBeChecked();
   await group.getByRole("radio", { name: word("Илья", "Ilya") }).check();

@@ -245,7 +245,7 @@ test("the pages of the system stand in one row, each with a name", async ({ page
     "Подписки",
     "Проекты",
     "Скиллы",
-    "Устройства",
+    "Телефон и доступ",
     "Настройки",
   ]);
   const tops = await links.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().top));

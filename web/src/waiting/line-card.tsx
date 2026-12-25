@@ -8,7 +8,6 @@ import { TOUCH, useNow } from "@/lib/hooks";
 import { clock, moment, span } from "@/lib/time";
 import type { Outgoing } from "@/state/outbox";
 import { discard, sendAgain } from "@/state/send";
-import { setSettings, useSetting } from "@/state/settings";
 import { useStore } from "@/state/store";
 import { usePeople } from "@/thread/people";
 import { text } from "@/text";
@@ -16,15 +15,12 @@ import { goOn, keepWords, moveTo, sayAtOnce, stopFor, takeAway } from "./actions
 import { type Editing, edit, useEditing } from "./editing";
 import { LineEditor } from "./line-editor";
 import { HeldBackRow, LineRow, Place, type Shown } from "./line-row";
+import { joinLine, useIsJoined } from "./joined";
 import { useOutgoing } from "./use-outgoing";
 import { useSort } from "./use-sort";
 import { asMessages, inTheWay, isAnyFree, type Reason, reasonOf } from "./waiting";
 
 const NONE: Waiting[] = [];
-
-/** A setting that the Mac reads as well: all that waits goes as one message. */
-const TOGETHER = "together";
-const isTogether = (value: unknown) => value === TOGETHER;
 
 /** Those that are on the Mac already. With the others nothing can be done yet. */
 const rowsOf = (list: HTMLElement | null) => [...(list?.querySelectorAll<HTMLElement>("[data-waiting] [data-row]") ?? [])];
@@ -74,7 +70,7 @@ interface LineCardProps {
 
 function LineCard({ line, coming, editing, list, onLeave }: LineCardProps) {
   const { chat } = usePeople();
-  const together = useSetting("line", isTogether);
+  const together = useIsJoined();
   const [current, setCurrent] = useState<string>();
   const [told, setTold] = useState("");
   const { carried, grab } = useSort(list, line.map(({ id }) => id).join(), (id, place) => void moveTo(chat.id, id, place));
@@ -280,7 +276,7 @@ function Head({ first, isComing, isStuck, count, together, goAsOne, isEdited }: 
             size="compact"
             aria-pressed={together}
             title={text.line.togetherText}
-            onClick={() => void setSettings({ line: together ? null : TOGETHER })}
+            onClick={() => joinLine(!together)}
             className={cn(together && "text-foreground", isStill && "@max-md:hidden")}
           >
             {together ? <Check /> : null}

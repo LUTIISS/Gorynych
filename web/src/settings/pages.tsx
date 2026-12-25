@@ -1,0 +1,59 @@
+import { type ComponentType, lazy, Suspense } from "react";
+import { TasksSettings } from "@/board/tasks-settings";
+import { BoundsSettings } from "@/bounds/bounds-settings";
+import { BubblesSettings } from "@/bubbles/bubbles-settings";
+import { RepeatsSettings } from "@/clock/repeats-settings";
+import { ContextSettings } from "@/context/context-settings";
+import { CopiesSettings } from "@/copies/copies-settings";
+import { TerminalSettings } from "@/sessions/bring/terminal-settings";
+import { OverviewSettings } from "@/overview/overview-settings";
+import { ProfileSettings } from "@/profile/profile-settings";
+import { AllowedSettings } from "@/settings/allowed-settings";
+import { AppSettings, useApp } from "@/settings/app-settings";
+import { ChatsSettings } from "@/settings/chats-settings";
+import { DevicesSettings } from "@/settings/devices-settings";
+import { KeySettings } from "@/settings/key-settings";
+import { LookSettings } from "@/settings/look-settings";
+import type { SettingsSection } from "@/settings/map";
+import { NoticesSettings } from "@/settings/notices-settings";
+import { Line } from "@/settings/parts";
+import { SkillsSettings } from "@/slash/skills-settings";
+import { RolesSettings } from "@/together/roles-settings";
+import { VoiceSettings } from "@/voice/voice-settings";
+
+/** Pictures of every theme and every companion: only for whoever goes there. */
+const Wardrobe = lazy(() => import("@/wardrobe/wardrobe"));
+
+/** What stands on the page of a section, under its name. */
+export const pages: Partial<Record<SettingsSection, ComponentType>> = {
+  notices: () => <NoticesSettings {...useApp()} />,
+  look: LookSettings,
+  wardrobe: () => (
+    <Suspense>
+      <Wardrobe />
+    </Suspense>
+  ),
+  voice: VoiceSettings,
+  keys: KeySettings,
+  profile: ProfileSettings,
+  chats: ChatsSettings,
+  bounds: () => (
+    <>
+      <BoundsSettings />
+      <Line id="allowed">
+        <AllowedSettings />
+      </Line>
+    </>
+  ),
+  roles: RolesSettings,
+  replies: BubblesSettings,
+  clock: RepeatsSettings,
+  context: ContextSettings,
+  skills: SkillsSettings,
+  overview: OverviewSettings,
+  tasks: TasksSettings,
+  devices: DevicesSettings,
+  terminal: TerminalSettings,
+  copies: CopiesSettings,
+  app: () => <AppSettings {...useApp()} />,
+};

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Card, Line, Setting } from "@/settings/parts";
 import { setSettings, useSetting, words as written, yes } from "@/state/settings";
 import { text } from "@/text";
 import { MicrophoneSetting } from "./microphone-setting";
@@ -19,17 +20,28 @@ export function VoiceSettings() {
   return (
     <>
       <ModelState />
-      <MicrophoneSetting />
-      <div className="flex flex-col gap-1.5 md:max-w-xs">
-        <p className="text-small font-medium text-soft-foreground">{words.language}</p>
-        <Select
-          label={words.language}
-          value={language}
-          options={options}
-          onChange={(voiceLanguage) => void setSettings({ voiceLanguage })}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
+      <Card>
+        <MicrophoneSetting />
+        <Setting id="language" label={words.language}>
+          <div className="md:w-56">
+            <Select
+              label={words.language}
+              value={language}
+              options={options}
+              onChange={(voiceLanguage) => void setSettings({ voiceLanguage })}
+            />
+          </div>
+        </Setting>
+        <Line id="sends" className="px-4 py-1.5">
+          <Switch
+            label={words.sends}
+            hint={words.sendsHint}
+            on={sends}
+            onChange={(voiceSends) => void setSettings({ voiceSends })}
+          />
+        </Line>
+      </Card>
+      <Line id="names" className="flex flex-col gap-2">
         <label htmlFor={`${id}-names`} className="text-small font-medium text-soft-foreground">
           {words.words}
         </label>
@@ -43,18 +55,12 @@ export function VoiceSettings() {
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
-          className="quiet-scrollbar w-full resize-none overscroll-contain rounded-lg border bg-background px-3 py-2 text-field transition-colors duration-150 hover:border-input pointer-fine:text-small"
+          className="quiet-scrollbar w-full resize-none overscroll-contain rounded-xl border bg-card px-4 py-3 text-field transition-colors duration-150 hover:border-input pointer-fine:text-small"
         />
         <p id={`${id}-hint`} className="text-small text-muted-foreground">
           {words.wordsHint}
         </p>
-      </div>
-      <Switch
-        label={words.sends}
-        hint={words.sendsHint}
-        on={sends}
-        onChange={(voiceSends) => void setSettings({ voiceSends })}
-      />
+      </Line>
     </>
   );
 }

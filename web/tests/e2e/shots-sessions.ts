@@ -139,12 +139,12 @@ export const sessionScenes: Scene[] = [
   },
   {
     name: "copies",
-    path: "/settings#copies",
+    path: "/settings/copies",
     act: (page) => expect(page.getByRole("button", { name: word("Сделать копию", "Make a copy now") })).toBeVisible(),
   },
   {
     name: "copies-back",
-    path: "/settings?open=return#copies",
+    path: "/settings/copies?open=return",
     act: (page) => expect(page.getByRole("dialog").getByRole("button", { name: word("Вернуть 12 чатов", "Restore 12 chats") })).toBeEnabled(),
   },
   {

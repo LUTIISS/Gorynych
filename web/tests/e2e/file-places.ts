@@ -87,7 +87,7 @@ export const filePlaces = (): Place[] => [
   },
   {
     name: "what was allowed for good",
-    path: "/settings",
+    path: "/settings/bounds",
     before(core) {
       core.state.settings = { ...core.state.settings, allowed: ["figma/use_figma", "linear/create_issue"] };
     },

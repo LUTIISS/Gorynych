@@ -11,7 +11,7 @@ const ground = (page: Page) => page.evaluate(() => getComputedStyle(document.bod
 
 test("a theme is put on with a press, and goes back with a word about it when the Mac does not take it", async ({ page, core }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  await page.goto(`${core.url}/wardrobe`);
+  await page.goto(`${core.url}/settings/wardrobe`);
   const themes = shelf(page, "Палитра", "Palette");
   const of = (ru: string, en: string) => themes.getByRole("radio", { name: word(ru, en), exact: true });
   await expect(themes.getByRole("radio")).toHaveCount(12);
@@ -41,7 +41,7 @@ test("a theme is put on with a press, and goes back with a word about it when th
 });
 
 test("the mirror shows whoever is chosen, and everything he can do", async ({ page, core }) => {
-  await page.goto(`${core.url}/wardrobe`);
+  await page.goto(`${core.url}/settings/wardrobe`);
   const pose = mirror(page).locator("[data-pose]");
   await expect(pose).toHaveCount(0);
   await expect(mirror(page)).toContainText(word("Выбери спутника", "Choose a companion"));
@@ -63,7 +63,7 @@ test("the mirror shows whoever is chosen, and everything he can do", async ({ pa
 });
 
 test("the app takes another icon, and what each is about is told while the mouse is on it", async ({ page, core, viewport }) => {
-  await page.goto(`${core.url}/wardrobe`);
+  await page.goto(`${core.url}/settings/wardrobe`);
   const group = page.getByRole("radiogroup", { name: word("Значок", "Icon"), exact: true });
   const of = (name: string) => group.getByRole("radio", { name, exact: true });
   const about = group.locator("xpath=following-sibling::p[1]");

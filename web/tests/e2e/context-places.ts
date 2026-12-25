@@ -28,8 +28,8 @@ export const knownButton = (page: Page) =>
 
 /** Folders with context, for the checks that go through all pages. */
 export const contextPlaces = (): Place[] => [
-  { name: "no folder with context yet", path: "/settings#context" },
-  { name: "folders with context in the settings", path: "/settings#context", before: someContext },
+  { name: "no folder with context yet", path: "/settings/context" },
+  { name: "folders with context in the settings", path: "/settings/context", before: someContext },
   {
     name: "folders with context on the page of a project",
     path: "/project/gorynych#context",

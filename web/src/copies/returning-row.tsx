@@ -2,6 +2,7 @@ import { ArchiveRestore } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/cn";
 import { Progress } from "@/sessions/bring/progress";
+import { settingsAddress } from "@/settings/map";
 import { useData } from "@/state/data";
 import { text } from "@/text";
 
@@ -11,7 +12,7 @@ export function ReturningRow({ className }: { className?: string }) {
   if (doing?.kind !== "returning") return null;
   return (
     <Link
-      href="/settings#copies"
+      href={settingsAddress("copies")}
       className={cn(
         "flex min-h-control shrink-0 flex-col justify-center gap-1.5 rounded-lg border bg-card px-3 py-2 text-small transition-colors duration-150 hover:border-input",
         className,

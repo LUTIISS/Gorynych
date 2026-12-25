@@ -6,7 +6,7 @@ import { expect, isWide } from "./setup.ts";
 import { folderDialog, openFolder } from "./folder-steps.ts";
 
 const main = (page: Page) => page.getByRole("main");
-const section = (page: Page) => main(page).getByRole("region", { name: "Где мои чаты" });
+const section = (page: Page) => main(page).getByRole("region", { name: "Копии" });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Вернуть из копии" });
 const notice = (page: Page, words: string) => page.locator("[data-notices]").filter({ hasText: words });
 /** Nothing goes on with the copies until the answer is called. */
@@ -26,7 +26,7 @@ const inTheApp = (page: Page, url: string) =>
   });
 
 test("the settings say where the chats are, when they were copied last, and make a copy with a press", async ({ page, core }) => {
-  await page.goto(`${core.url}/settings#copies`);
+  await page.goto(`${core.url}/settings/copies`);
   const own = section(page);
   await expect(own).toContainText("~/Library/Application Support/Gorynych");
   await expect(own).toContainText("Если удалить приложение, они останутся");
@@ -51,7 +51,7 @@ test("the settings say where the chats are, when they were copied last, and make
 
 test("chats that are missing come back from a copy, and it is said before how many", async ({ page, core, viewport }) => {
   core.copies.lost = Array.from({ length: 12 }, (_, place) => `Потерянный чат ${place + 1}`);
-  await page.goto(`${core.url}/settings#copies`);
+  await page.goto(`${core.url}/settings/copies`);
   await section(page).getByRole("button", { name: "Вернуть из копии" }).click();
   await expect(dialog(page)).toContainText("То, что есть сейчас, останется как есть и на всякий случай сначала тоже сохранится.");
   await expect(dialog(page).getByRole("radio")).toHaveCount(4);
@@ -81,7 +81,7 @@ test("chats that are missing come back from a copy, and it is said before how ma
 
 test("a copy that cannot be read says so, and another one can be chosen", async ({ page, core }) => {
   core.failures.push({ request: "GET /api/copies/", how: "refuse", problem: "Эта копия не читается" });
-  await page.goto(`${core.url}/settings?open=return#copies`);
+  await page.goto(`${core.url}/settings/copies?open=return`);
   await expect(dialog(page).getByRole("alert")).toHaveText("Эта копия не читается");
   await expect(dialog(page).getByRole("button", { name: "Вернуть из копии" })).toBeDisabled();
   await dialog(page).getByRole("radio").nth(2).check();
@@ -89,7 +89,7 @@ test("a copy that cannot be read says so, and another one can be chosen", async 
 });
 
 test("copies can lie in another folder, and in the usual one again", async ({ page, core }) => {
-  await page.goto(`${core.url}/settings#copies`);
+  await page.goto(`${core.url}/settings/copies`);
   await section(page).getByRole("button", { name: "Другая папка" }).click();
   await openFolder(page, "Projects");
   await folderDialog(page).getByRole("button", { name: "Хранить в «Projects»" }).click();
@@ -104,7 +104,7 @@ test("copies can lie in another folder, and in the usual one again", async ({ pa
 });
 
 test("in the app a copy is shown in the Finder, and all chats can be saved as files", async ({ page, core, isMobile }) => {
-  await page.goto(`${core.url}/settings#copies`);
+  await page.goto(`${core.url}/settings/copies`);
   await expect(section(page).getByRole("button", { name: "Показать в Finder" })).toHaveCount(0);
   const saved = page.waitForEvent("download");
   await section(page).getByRole("link", { name: "Скачать" }).click();
@@ -120,7 +120,7 @@ test("in the app a copy is shown in the Finder, and all chats can be saved as fi
 
 test("a phone is told what only the Mac can do", async ({ page, core, context, phone }) => {
   await letIn(context, core, phone);
-  await page.goto(`${core.phoneUrl}/settings#copies`);
+  await page.goto(`${core.phoneUrl}/settings/copies`);
   await expect(section(page)).toContainText("Вернуть чаты из копии и выбрать другую папку можно на самом Mac.");
   await expect(section(page).getByRole("button", { name: "Сделать копию" })).toBeEnabled();
   for (const name of ["Вернуть из копии", "Другая папка", "Показать в Finder"]) {
@@ -137,7 +137,7 @@ test("on a new Mac the copies are offered first, and then what is in the termina
   await expect(main(page)).toContainText("В подписки нужно будет войти заново.");
   await expect(page.getByRole("heading", { name: "В терминале уже есть" })).toHaveCount(0);
   await main(page).getByRole("button", { name: "Не сейчас" }).click();
-  await expect(notice(page, "Вернуть чаты можно и потом: настройки, «Где мои чаты»")).toBeVisible();
+  await expect(notice(page, "Вернуть чаты можно и потом: настройки, «Копии»")).toBeVisible();
   await expect(found).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "В терминале уже есть 10 разговоров" })).toBeVisible();
   await page.reload();
@@ -157,7 +157,7 @@ test("one press on a new Mac, and the chats are back", async ({ page, core }) =>
 
 test("a Mac that does not answer is asked again", async ({ page, core }) => {
   core.failures.push({ request: "GET /api/copies", how: "refuse", problem: "Диск не читается" });
-  await page.goto(`${core.url}/settings#copies`);
+  await page.goto(`${core.url}/settings/copies`);
   await expect(section(page).getByRole("alert")).toContainText("Диск не читается");
   await section(page).getByRole("button", { name: "Повторить" }).click();
   await expect(section(page).getByRole("button", { name: "Сделать копию" })).toBeVisible();

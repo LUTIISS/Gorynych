@@ -12,7 +12,7 @@ const chooses = (page: Page) => dialog(page).locator("input[type=file]").setInpu
 const taken = (core: { sent(request: string): { body: any }[] }) => core.sent("POST /api/profile/take").map(({ body }) => body.items);
 
 test("one recognises oneself in the settings, and every line can be thrown out", async ({ page, core }) => {
-  await page.goto(`${core.url}/settings#profile`);
+  await page.goto(`${core.url}/settings/profile`);
   await expect(section(page)).toContainText("Поработай здесь пару дней");
   core.profile.fill();
   await page.reload();
@@ -35,7 +35,7 @@ test("one recognises oneself in the settings, and every line can be thrown out",
 
 test("the file has what the person leaves in it", async ({ page, core, isMobile }) => {
   core.profile.fill();
-  await page.goto(`${core.url}/settings#profile`);
+  await page.goto(`${core.url}/settings/profile`);
   await section(page).getByRole("button", { name: "Сохранить профиль" }).click();
   const save = page.getByRole("dialog", { name: "Сохранить профиль" });
   await expect(save.getByRole("checkbox")).toHaveCount(11);
@@ -52,7 +52,7 @@ test("the file has what the person leaves in it", async ({ page, core, isMobile 
 
 test("what comes is said before, what opens a door is read first, and one press takes all of it back", async ({ page, core }) => {
   core.state.settings = { text: "small", mode: "auto" };
-  await page.goto(`${core.url}/settings#profile`);
+  await page.goto(`${core.url}/settings/profile`);
   await section(page).getByRole("button", { name: "Взять из файла" }).click();
   await chooses(page);
   await expect(dialog(page)).toContainText("Сделан другим Горынычем: ");
@@ -112,7 +112,7 @@ test("a file dropped anywhere onto the window is taken apart, and beside a messa
 
 test("another file is refused in words, and the next one can be chosen at once", async ({ page, core }) => {
   core.failures.push({ request: "POST /api/profile/look", how: "refuse", problem: "Это не профиль Горыныча" });
-  await page.goto(`${core.url}/settings?open=profile`);
+  await page.goto(`${core.url}/settings/profile?open=profile`);
   await chooses(page);
   await expect(dialog(page).getByRole("alert")).toHaveText("Это не профиль Горыныча");
   await chooses(page);
@@ -121,7 +121,7 @@ test("another file is refused in words, and the next one can be chosen at once",
 
 test("from a phone far away the face is shown once more before anything is taken", async ({ page, core, context, phone }) => {
   await letIn(context, core, phone);
-  await page.goto(`${core.phoneUrl}/settings?open=profile`);
+  await page.goto(`${core.phoneUrl}/settings/profile?open=profile`);
   await chooses(page);
   await expect(dialog(page).getByRole("list", { name: "Что придёт" })).toBeVisible();
   core.pass(6);
@@ -156,7 +156,7 @@ test("on a new Mac the first chat begins with whom the person usually takes", as
 
 test("what was said by the clock elsewhere fills the form with a press, and folders are only named", async ({ page, core }) => {
   core.state.settings = { clockIdeas: [{ text: "Что нового за ночь?", rule: { kind: "every", minutes: 30 } }], folderHints: ["Созвоны", "Заметки"] };
-  await page.goto(`${core.url}/settings#context`);
+  await page.goto(`${core.url}/settings/context`);
   const hint = main(page).getByText("Раньше были подключены: Созвоны, Заметки.");
   await expect(hint).toBeVisible();
   await main(page).getByRole("button", { name: "Понятно" }).click();

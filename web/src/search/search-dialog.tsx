@@ -26,6 +26,10 @@ import { skillAddress } from "@/library/where";
 import { useAgreed, useStands } from "@/overview/brief";
 import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
+import type { Arrived } from "@/settings/arrival";
+import { findSettings, type Place } from "@/settings/find";
+import { icons, isOwnPage, settingsAddress } from "@/settings/map";
+import { useIsThere } from "@/settings/use-sections";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { text } from "@/text";
@@ -34,6 +38,7 @@ const RECENT = 8;
 const BY_TITLE = 6;
 const BY_PROJECT = 4;
 const BY_SKILL = 4;
+const BY_SETTING = 5;
 
 interface SearchDialogProps {
   open: boolean;
@@ -89,6 +94,7 @@ type Item =
   | { kind: "project"; project: Project }
   | { kind: "skill"; skill: Kept }
   | { kind: "command"; command: Command }
+  | { kind: "setting"; place: Place }
   | { kind: "hit"; hit: Hit; chat: Chat };
 
 function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogProps, "open">) {
@@ -136,7 +142,14 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
     [found, chats],
   );
   const commands = useCommands(words, alone).map((command): Item => ({ kind: "command", command }));
-  const items: Item[] = [...byTitle, ...byProject, ...bySkill, ...commands, ...inside];
+  const isThere = useIsThere();
+  const bySetting = useMemo<Item[]>(() => {
+    if (empty || alone) return [];
+    // Projects, skills and subscriptions are found above under their own names.
+    const shown = findSettings(words, { isThere: ({ section }) => isThere(section) && !isOwnPage(section) }).slice(0, BY_SETTING);
+    return shown.map((place) => ({ kind: "setting", place }));
+  }, [words, empty, alone, isThere]);
+  const items: Item[] = [...byTitle, ...byProject, ...bySkill, ...commands, ...bySetting, ...inside];
 
   const take = useCallback(
     (item: Item | undefined, inWindow: boolean) => {
@@ -147,6 +160,11 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
       }
       if (item.kind === "skill") {
         navigate(skillAddress(item.skill.id), { replace: true });
+        return;
+      }
+      if (item.kind === "setting") {
+        const { section, line } = item.place;
+        navigate(settingsAddress(section, line), { replace: true, state: { at: Date.now() } satisfies Arrived });
         return;
       }
       if (item.kind === "command") {
@@ -177,6 +195,7 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
   const first = byTitle.length + byProject.length;
   const second = first + bySkill.length;
   const third = second + commands.length;
+  const fourth = third + bySetting.length;
   const nothing = ready && !empty && !tooShort && items.length === 0 && !looking && problem === undefined;
   const option = (item: Item, place: number, children: ReactNode) => (
     <li
@@ -234,8 +253,11 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
           <Group label={text.search.commands} shown={commands.length > 0}>
             {commands.map((item, place) => option(item, second + place, <CommandFound item={item} words={words} />))}
           </Group>
+          <Group label={text.setup.title} shown={bySetting.length > 0}>
+            {bySetting.map((item, place) => option(item, third + place, <SettingFound item={item} words={words} />))}
+          </Group>
           <Group label={text.search.inside} shown={inside.length > 0} className={cn(looking && "opacity-60")}>
-            {inside.map((item, place) => option(item, third + place, <HitFound item={item} now={now} />))}
+            {inside.map((item, place) => option(item, fourth + place, <HitFound item={item} now={now} />))}
           </Group>
         </ul>
         {found?.more && inside.length > 0 ? (
@@ -350,6 +372,22 @@ function CommandFound({ item, words }: { item: Item; words: string }) {
         <Marked text={name} marks={marksOf(name, words)} />
       </span>
       {keys ? <Keys>{showCombo(keys)}</Keys> : null}
+    </>
+  );
+}
+
+function SettingFound({ item, words }: { item: Item; words: string }) {
+  if (item.kind !== "setting") return null;
+  const { place } = item;
+  const Icon = icons[place.section];
+  const name = place.name(text);
+  return (
+    <>
+      <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 truncate">
+        <Marked text={name} marks={marksOf(name, words)} />
+      </span>
+      {place.line ? <span className="min-w-0 flex-1 truncate text-small text-muted-foreground">{text.setup.names[place.section]}</span> : null}
     </>
   );
 }

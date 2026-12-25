@@ -101,7 +101,7 @@ test("after an hour the phone asks for the face, and what lets somebody new in a
   await expect(far.getByRole("dialog")).toHaveCount(0);
 
   desk.later(6);
-  await far.goto(new URL("/devices", link).href);
+  await far.goto(new URL("/settings/devices", link).href);
   await far.getByRole("button", { name: "Подключить устройство" }).click();
   await expect(far.getByRole("img", { name: /QR-код/ })).toBeVisible();
   await far.context().close();
@@ -119,7 +119,7 @@ test("the key alone opens the door again, until the Mac has forgotten it", async
   await confirm(far).click();
   await expect(far.getByRole("link", { name: /привет/ })).toBeVisible();
 
-  await page.goto(`${desk.url}/devices`);
+  await page.goto(`${desk.url}/settings/devices`);
   await page.getByRole("button", { name: "Отключить iPhone" }).first().click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Отключить" }).click();
   await expect(far.getByRole("heading", { name: "Это устройство не подключено" })).toBeVisible();

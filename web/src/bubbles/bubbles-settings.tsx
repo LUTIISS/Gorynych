@@ -4,6 +4,7 @@ import { LearnedSettings } from "@/bubbles/learned-settings";
 import { useBubbles, useSuggest } from "@/bubbles/settings";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { Card, Line } from "@/settings/parts";
 import { setSettings } from "@/state/settings";
 import { text } from "@/text";
 
@@ -84,12 +85,16 @@ export function BubblesSettings() {
         <p className="rounded-xl border border-dashed px-4 py-3 text-small text-muted-foreground">{words.none}</p>
       )}
       <Add onAdd={(one) => save([...own, one])} />
-      <Switch
-        label={words.suggest}
-        hint={words.suggestHint}
-        on={suggests}
-        onChange={(on) => void setSettings({ suggest: on ? null : false })}
-      />
+      <Card>
+        <Line id="suggest" className="px-4 py-1.5">
+          <Switch
+            label={words.suggest}
+            hint={words.suggestHint}
+            on={suggests}
+            onChange={(on) => void setSettings({ suggest: on ? null : false })}
+          />
+        </Line>
+      </Card>
       {suggests ? <LearnedSettings own={own} /> : null}
     </>
   );

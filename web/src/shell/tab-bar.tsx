@@ -20,7 +20,7 @@ const tabs: Place[] = [
   { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats", "/files", "/sessions"] },
   { href: "/board", label: text.nav.board, icon: SquareKanban, paths: ["/board"] },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
-  { href: "/settings", label: text.nav.settings, icon: Settings, paths: ["/settings", "/projects", "/skills", "/devices"] },
+  { href: "/settings", label: text.nav.settings, icon: Settings, paths: ["/settings", "/projects", "/skills", "/chronicle"] },
 ];
 
 /** The bottom of the phone, under the thumb: four places to go and, apart from them, the main thing to do. */
@@ -49,7 +49,7 @@ function Tab({ href, label, icon: Icon, paths }: Place) {
   const [path] = useLocation();
   const way = useWayTo(href);
   const waiting = useWaitingCount();
-  const active = paths.includes(path) || (href === "/settings" && path.startsWith("/project/"));
+  const active = paths.includes(path) || (href === "/settings" && /^\/(project|settings)\//.test(path));
   const count = href === "/chats" ? waiting : 0;
   return (
     <li className="h-full flex-1">

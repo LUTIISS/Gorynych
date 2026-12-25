@@ -17,14 +17,14 @@ const section = (page: Page) => page.getByRole("region", { name: word("Проф�
 
 /** What makes the app one's own, and how it moves to another Mac. For the camera. */
 export const profileScenes: Scene[] = [
-  { name: "profile", path: "/settings", before: fill, act: (page) => expect(section(page).locator("dl")).toBeVisible() },
-  { name: "profile-new", path: "/settings" },
-  { name: "profile-save", path: "/settings?open=profile-save", before: fill, act: (page) => expect(page.getByRole("dialog").getByRole("checkbox")).toHaveCount(11) },
-  { name: "profile-choose", path: "/settings?open=profile", before: fill },
-  { name: "profile-take", path: "/settings?open=profile", before: fill, act: async (page) => void (await chooseFile(page)) },
+  { name: "profile", path: "/settings/profile", before: fill, act: (page) => expect(section(page).locator("dl")).toBeVisible() },
+  { name: "profile-new", path: "/settings/profile" },
+  { name: "profile-save", path: "/settings/profile?open=profile-save", before: fill, act: (page) => expect(page.getByRole("dialog").getByRole("checkbox")).toHaveCount(11) },
+  { name: "profile-choose", path: "/settings/profile?open=profile", before: fill },
+  { name: "profile-take", path: "/settings/profile?open=profile", before: fill, act: async (page) => void (await chooseFile(page)) },
   {
     name: "profile-take-read",
-    path: "/settings?open=profile",
+    path: "/settings/profile?open=profile",
     before: fill,
     act: async (page) => {
       const dialog = await chooseFile(page);
@@ -35,7 +35,7 @@ export const profileScenes: Scene[] = [
   },
   {
     name: "profile-taken",
-    path: "/settings?open=profile",
+    path: "/settings/profile?open=profile",
     before: fill,
     act: async (page) => {
       const dialog = await chooseFile(page);

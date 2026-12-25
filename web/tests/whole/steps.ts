@@ -49,7 +49,7 @@ export async function linkForPhone(page: Page, desk: Desk): Promise<string> {
   await page.goto(desk.link());
   await page.getByRole("button", { name: "Подключить" }).click();
   await expect(page).toHaveURL(`${desk.url}/`);
-  await page.goto(`${desk.url}/devices`);
+  await page.goto(`${desk.url}/settings/devices`);
   const way = page.getByRole("region", { name: /Доступ снаружи/ });
   await way.getByRole("button", { name: "Включить" }).click();
   await way.getByRole("button", { name: "Подключить iPhone" }).click();

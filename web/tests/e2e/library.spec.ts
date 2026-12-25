@@ -589,14 +589,13 @@ test("everything can be saved as a file, and a refusal leaves the page as it is"
 });
 
 test("the library is reached from the sidebar, the settings and the search, which knows the skills by name", async ({ page, core, isMobile }) => {
+  if (!isMobile) {
+    await page.goto(`${core.url}/chats`);
+    await page.getByRole("complementary").getByRole("link", { name: "Скиллы" }).click();
+    await expect(page).toHaveURL(`${core.url}/skills`);
+  }
   await page.goto(`${core.url}/settings`);
-  // Never two of one name to choose from.
-  const named = main(page).getByRole("navigation").getByText("Скиллы", { exact: true });
-  if (!isMobile) await expect(named).toHaveCount(1);
-  if (isMobile) await main(page).getByRole("list", { name: "Разделы" }).getByRole("link", { name: "Скиллы" }).click();
-  else await page.getByRole("complementary").getByRole("link", { name: "Скиллы" }).click();
-  await expect(page).toHaveURL(`${core.url}/skills`);
-  await page.goto(`${core.url}/settings#skills`);
+  await main(page).getByRole("link", { name: "Скиллы" }).click();
   await main(page).getByRole("link", { name: /^Библиотека скиллов/ }).click();
   await expect(page).toHaveURL(`${core.url}/skills`);
 

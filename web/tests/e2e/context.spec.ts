@@ -9,7 +9,8 @@ import { commandKey, messageBox } from "./steps.ts";
 const MINUTE = 60_000;
 const CALLS = "/Users/me/Projects/archive";
 
-const section = (page: Page) => page.getByRole("region", { name: "Контекст", exact: true });
+/** On the page of a project, and in the settings. */
+const section = (page: Page) => page.getByRole("region", { name: /^(Контекст|Папки с контекстом)$/ });
 const shared = (page: Page) => section(page).getByRole("list", { name: "Для всех проектов" }).getByRole("listitem");
 const own = (page: Page) => section(page).getByRole("list", { name: "Папки с контекстом" }).getByRole("listitem");
 
@@ -22,7 +23,7 @@ async function take(page: Page) {
 }
 
 test("a folder is connected in the settings for all projects, and one of them can say no to it", async ({ page, core }) => {
-  await page.goto(`${core.url}/settings#context`);
+  await page.goto(`${core.url}/settings/context`);
   await expect(section(page)).toContainText("менять их агенты могут только с твоего разрешения");
   await section(page).getByRole("button", { name: "Подключить папку", exact: true }).click();
   // It is for all of them already.
@@ -143,14 +144,14 @@ test("the search finds the way by the words that somebody has in mind", async ({
   await page.goto(`${core.url}/chat/safari`);
   await page.keyboard.press(`${await commandKey(page)}+k`);
   const field = page.getByRole("dialog", { name: "Поиск" }).getByRole("combobox");
-  const option = page.getByRole("option", { name: "Контекст: созвоны, планы, заметки, папки" });
+  const option = page.getByRole("option", { name: "Папки с контекстом", exact: true });
   for (const words of ["контекст", "созвон", "план", "замет", "папк"]) {
     await field.fill(words);
     await expect(option, words).toBeVisible();
   }
   await option.click();
-  await expect(page).toHaveURL(`${core.url}/settings#context`);
-  await expect(section(page).getByRole("heading", { name: "Контекст" })).toBeInViewport();
+  await expect(page).toHaveURL(`${core.url}/settings/context`);
+  await expect(page.getByRole("heading", { level: 1, name: "Папки с контекстом" })).toBeInViewport();
 });
 
 /** A browser gives a folder as a thing that can only be asked about its name and its contents. */

@@ -11,7 +11,8 @@ import { type About, aboutOf, untaken, withoutChat } from "./columns";
 const MOST = 8;
 const AGAIN = 3 * 60_000;
 
-const SHOWN = "boardTasks";
+/** Whether the tasks of GitHub stand on the board of the chats. */
+export const SHOWN = "boardTasks";
 export const showTasks = (isShown: boolean) => void setSettings({ [SHOWN]: isShown });
 
 export interface BoardTasks {

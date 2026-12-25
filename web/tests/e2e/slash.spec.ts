@@ -184,7 +184,7 @@ test("the settings have the same list to read and to look through", async ({ pag
   await page.waitForTimeout(200);
   // Asking for it starts a program on the Mac, so nobody asks before somebody comes this far.
   expect(core.sent("/skills")).toHaveLength(0);
-  await page.goto(`${core.url}/settings#skills`);
+  await page.goto(`${core.url}/settings/skills`);
   const shelf = page.getByRole("region", { name: "Скиллы и команды" });
   await expect(shelf.getByRole("heading")).toHaveText(["Проект", "Твои", "Claude Code"]);
   await expect(page.getByText("~/.claude/skills")).toBeVisible();

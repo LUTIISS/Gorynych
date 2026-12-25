@@ -4,7 +4,7 @@ import { expect, test } from "./setup.ts";
 import { messageBox } from "./steps.ts";
 import { finishButton, pretend, speak } from "./voice-steps.ts";
 
-const PAGE = "settings#voice";
+const PAGE = "settings/voice";
 const voice = (page: Page) => page.getByRole("region", { name: "Голос", exact: true });
 
 test("the voice is set up in one place, and everything is kept on the Mac", async ({ page, core }) => {
@@ -100,7 +100,7 @@ for (const colorScheme of ["dark", "light"] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     for (const state of [{ ready: true }, { ready: true, borrowed: true }, { ready: false }, { ready: false, fetched: 42 }]) {
       core.state.voice = { size: 574_041_195, ...state };
-      await page.goto(`${core.url}/settings`);
+      await page.goto(`${core.url}/${PAGE}`);
       await page.reload();
       await expect(voice(page).getByRole("switch")).toBeVisible();
       const { violations } = await new AxeBuilder({ page }).analyze();

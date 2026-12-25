@@ -121,10 +121,10 @@ export const sessionPlaces = (): Place[] => [
       await page.getByRole("checkbox", { name: word("Codex Основная", "Codex Main") }).check();
     },
   },
-  { name: "where the chats are and their copies", path: "/settings#copies" },
+  { name: "where the chats are and their copies", path: "/settings/copies" },
   {
     name: "what comes back from a copy",
-    path: "/settings?open=return",
+    path: "/settings/copies?open=return",
     act: (page) => expect(page.getByRole("dialog").getByRole("button", { name: word("Вернуть 12 чатов", "Restore 12 chats") })).toBeEnabled(),
   },
   {
