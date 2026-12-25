@@ -1516,7 +1516,7 @@ export interface Hit {
 }
 
 export interface Found {
-  /** The newest first, at most three of one chat. */
+  /** The newest first, at most three of one chat, or all of them when one chat was asked about. */
   hits: Hit[];
   /** There are more than were given. */
   more: boolean;

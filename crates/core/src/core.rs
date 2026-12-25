@@ -1065,14 +1065,25 @@ impl Core {
             let (text, marks) = search::hit(&chat.title, &words)?;
             Some(Hit { chat_id: chat.id, seq: None, member_id: None, at: chat.updated, text, marks })
         });
-        let said = inner.store.find(&words, 3000)?.into_iter().filter_map(|event| {
-            let (text, marks) = search::hit(store::words_of(&event.body)?, &words)?;
-            let ChatEvent { seq, chat_id, member_id, at, .. } = event;
-            Some(Hit { chat_id, seq: Some(seq), member_id, at, text, marks })
-        });
+        let said = inner.store.find(&words, None, 3000)?.into_iter().filter_map(|event| said_in(event, &words));
         let mut hits: Vec<Hit> = titles.collect();
         let (said, more) = search::thin_out(said, MOST);
         hits.extend(said);
+        Ok(Found { hits, more })
+    }
+
+    /// Every message of one chat with these words, also when it lies in the trash.
+    pub fn find_in_chat(&self, chat: &str, asked: &str) -> Result<Found> {
+        const MOST: usize = 500;
+        const EVERYTHING: usize = 1_000_000;
+        let words = search::words(asked);
+        if words.is_empty() {
+            return Ok(Found { hits: Vec::new(), more: false });
+        }
+        let said = self.lock().store.find(&words, Some(chat), EVERYTHING)?;
+        let mut hits: Vec<Hit> = said.into_iter().filter_map(|event| said_in(event, &words)).take(MOST + 1).collect();
+        let more = hits.len() > MOST;
+        hits.truncate(MOST);
         Ok(Found { hits, more })
     }
 
@@ -1898,6 +1909,13 @@ pub(crate) fn fits(text: &str) -> Result<()> {
 }
 
 /// The first line of the first message, up to a whole word.
+/// The words in what somebody has said, when all of them are there.
+fn said_in(event: ChatEvent, words: &[String]) -> Option<Hit> {
+    let (text, marks) = search::hit(store::words_of(&event.body)?, words)?;
+    let ChatEvent { seq, chat_id, member_id, at, .. } = event;
+    Some(Hit { chat_id, seq: Some(seq), member_id, at, text, marks })
+}
+
 pub(crate) fn title_of(text: &str) -> String {
     const LONGEST: usize = 60;
     let line = text.lines().next().unwrap_or_default().trim();

@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { aheadOf, answersIn, goingIn, layAsSeen, layAsWritten, measureAll, UNDER } from "@/thread/along";
-import { markForMoment, placesOf } from "@/thread/find-words";
+import { markFound, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
 import { watchHands } from "@/thread/hands";
 import { isSelectedIn } from "@/thread/selected";
@@ -47,9 +47,12 @@ interface ThreadScroll {
   hiddenAsks: string[];
   toEnd(): void;
   /** All of these return false when there is no such thing on the page. */
-  toAsk(memberId: string): boolean;
-  /** Puts a piece in the middle, or the found words when the piece is taller than the view, marks it and goes to it. */
-  toPiece(name: string, words: string): boolean;
+  toAsk(askId: string): boolean;
+  /**
+   * Puts a piece in the middle, or the found words when the piece is taller than the view, and marks it. The focus goes there too,
+   * unless it `stays` where the next words are typed.
+   */
+  toPiece(name: string, words: string, stays?: boolean): boolean;
   /** Puts a piece where it was once. */
   toPlace(name: string, was: Pick<Anchor, "top" | "height">): boolean;
 }
@@ -371,7 +374,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     return true;
   }, []);
 
-  const toPiece = useCallback((name: string, words: string) => {
+  const toPiece = useCallback((name: string, words: string, stays = false) => {
     const box = view.current;
     const piece = content.current?.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(name)}"]`);
     if (!box || !piece) return false;
@@ -383,7 +386,8 @@ export function useThreadScroll(options: Options): ThreadScroll {
     follower.led(sightOf(box), () => piece.isConnected, performance.now());
     // What was in sight before has nothing to do with this place, so it must not be held on to.
     lookAgain.current();
-    markForMoment(piece, places);
+    markFound(piece, places, stays);
+    if (stays) return true;
     // Whoever listens hears it, and the keys that scroll work at once.
     piece.tabIndex = -1;
     piece.focus({ preventScroll: true });

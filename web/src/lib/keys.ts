@@ -10,6 +10,7 @@ export type Combo = string;
 
 export type ShortcutId =
   | "search"
+  | "find"
   | "needs-me"
   | "next-chat"
   | "previous-chat"
@@ -37,6 +38,7 @@ export interface Shortcut {
 /** Every shortcut there is. Names are in text.ts, what they do is told by whoever can do it: `useShortcut`. */
 export const shortcuts: readonly Shortcut[] = [
   { id: "search", usual: "mod+KeyK" },
+  { id: "find", usual: "mod+KeyF" },
   { id: "needs-me", usual: "mod+KeyJ" },
   { id: "next-chat", usual: "mod+alt+ArrowDown" },
   { id: "previous-chat", usual: "mod+alt+ArrowUp" },

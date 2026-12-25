@@ -1349,9 +1349,19 @@ export const en: Words = {
       picture: (window, days, percent) => `${window}, over ${days} days up to ${percent}%`,
     },
 
+    find: {
+      title: "Find in this chat",
+      place: (at, all, more) => `${at} of ${all}${more ? "+" : ""}`,
+      none: "Nothing found",
+      failed: "That did not work",
+      older: "Further up",
+      newer: "Further down",
+    },
+
     keys: {
       names: {
         search: "Search",
+        find: "Find in this chat",
         "needs-me": "Go to the chat that needs you",
         "next-chat": "Next chat",
         "previous-chat": "Previous chat",

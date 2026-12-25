@@ -1025,8 +1025,8 @@ impl Store {
         Ok(())
     }
 
-    /// What was said and has all of these words in it, the newest first, without the trash.
-    pub fn find(&self, words: &[String], most: usize) -> Result<Vec<ChatEvent>> {
+    /// What was said and has all of these words in it, the newest first: in one chat, or in all of them without the trash.
+    pub fn find(&self, words: &[String], chat: Option<&str>, most: usize) -> Result<Vec<ChatEvent>> {
         // The index knows pieces of three letters. Shorter words are looked for in what the longer ones have found.
         let long: Vec<String> = words
             .iter()
@@ -1034,15 +1034,20 @@ impl Store {
             .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
             .collect();
         let columns = "SELECT e.seq, e.chat, e.member, e.at, e.kind, e.body FROM";
-        let here = "JOIN chat c ON c.id = e.chat WHERE c.deleted IS NULL AND e.kind IN ('user', 'answer')";
+        let here = match chat {
+            Some(_) => "WHERE e.chat = ?1",
+            None => "JOIN chat c ON c.id = e.chat WHERE c.deleted IS NULL AND ?1 IS NULL",
+        };
+        let said = "AND e.kind IN ('user', 'answer')";
         if long.is_empty() {
-            let sql = format!("{columns} event e {here} AND ? IS NOT NULL ORDER BY e.seq DESC LIMIT ?");
-            return self.all(&sql, params!["", most as i64], found);
+            let sql = format!("{columns} event e {here} {said} ORDER BY e.seq DESC LIMIT ?2");
+            return self.all(&sql, params![chat, most as i64], found);
         }
         let sql = format!(
-            "{columns} words w JOIN event e ON e.seq = w.rowid {here} AND words MATCH ? ORDER BY w.rowid DESC LIMIT ?"
+            "{columns} words w JOIN event e ON e.seq = w.rowid {here} {said} AND words MATCH ?3
+             ORDER BY w.rowid DESC LIMIT ?2"
         );
-        self.all(&sql, params![long.join(" AND "), most as i64], found)
+        self.all(&sql, params![chat, most as i64, long.join(" AND ")], found)
     }
 
     pub fn set_check(&self, id: &str, check: Option<&Check>) -> Result<()> {
@@ -2057,7 +2062,7 @@ mod tests {
             assert_eq!(store.page("c", i64::MAX, 100).unwrap().len(), 3);
             let member = store.member("m").unwrap().unwrap();
             assert_eq!((member.session.as_deref(), member.mode), (Some("s"), Mode::Auto));
-            let found = store.find(&["елк".into()], 10).unwrap();
+            let found = store.find(&["елк".into()], None, 10).unwrap();
             assert_eq!(
                 found.iter().map(|event| event.seq).collect::<Vec<_>>(),
                 [2, 1],

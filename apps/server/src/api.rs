@@ -502,10 +502,14 @@ async fn for_terminal(State(server): Shared, Path(id): Path<String>) -> Answer<V
 #[derive(Deserialize)]
 struct Search {
     q: String,
+    chat: Option<String>,
 }
 
-async fn search(State(server): Shared, Query(search): Query<Search>) -> Answer<Found> {
-    Ok(Json(server.core.find(&search.q)?))
+async fn search(State(server): Shared, Query(Search { q, chat }): Query<Search>) -> Answer<Found> {
+    Ok(Json(match chat {
+        Some(chat) => server.core.find_in_chat(&chat, &q)?,
+        None => server.core.find(&q)?,
+    }))
 }
 
 async fn add_member(State(server): Shared, Path(id): Path<String>, Json(new): Json<NewMember>) -> Answer<Member> {

@@ -160,8 +160,9 @@ export const eraseChat = (chatId: string) => request("DELETE", `/api/chats/${id(
 
 export const emptyTrash = () => request("DELETE", "/api/trash");
 
-export const search = (words: string, signal: AbortSignal) =>
-  request<Found>("GET", `/api/search?q=${id(words)}`, { signal });
+/** `chatId`: only there, and everything that was said with these words. */
+export const search = (words: string, signal: AbortSignal, chatId?: string) =>
+  request<Found>("GET", `/api/search?q=${id(words)}${chatId === undefined ? "" : `&chat=${id(chatId)}`}`, { signal });
 
 interface NewMessage {
   key: string;

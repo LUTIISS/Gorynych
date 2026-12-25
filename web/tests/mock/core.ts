@@ -622,7 +622,7 @@ export class MockCore {
   }
 
   /** Written apart from the page's own way to compare words, so that a mistake there is not repeated here. */
-  private find(asked: string): Found {
+  private find(asked: string, inChat: string | null): Found {
     const plain = (text: string) => text.toLowerCase().replaceAll("ё", "е");
     const words = plain(asked).split(/\s+/).filter(Boolean);
     const look = (said: string): Pick<Hit, "text" | "marks"> | undefined => {
@@ -644,11 +644,13 @@ export class MockCore {
       const found = look(title);
       return found ? [{ chatId: id, at: updatedAt, ...found }] : [];
     });
+    const isLookedIn = (chatId: string) => (inChat === null ? chats.some(({ id }) => id === chatId) : chatId === inChat);
     const said = this.events.toReversed().flatMap(({ chatId, seq, memberId, at, body }): Hit[] => {
       if (body.kind !== "user" && body.kind !== "answer") return [];
-      const found = chats.some(({ id }) => id === chatId) ? look(body.text) : undefined;
+      const found = isLookedIn(chatId) ? look(body.text) : undefined;
       return found ? [{ chatId, seq, memberId, at, ...found }] : [];
     });
+    if (inChat !== null) return { hits: said.slice(0, 500), more: said.length > 500 };
     const kept = said.filter((hit, place) => said.slice(0, place).filter((one) => one.chatId === hit.chatId).length < 3);
     return { hits: [...titles, ...kept], more: kept.length < said.length };
   }
@@ -940,7 +942,7 @@ export class MockCore {
         if (!this.app || !this.update || this.update.problem !== undefined) throw new Refusal(word("Новой версии нет", "There is no newer version"));
         return {};
       case "GET search":
-        return this.find(url.searchParams.get("q") ?? "");
+        return this.find(url.searchParams.get("q") ?? "", url.searchParams.get("chat"));
       case "POST chats/:id/messages":
         return this.once(body.key, () => {
           const isThere = body.instead !== undefined || this.ways.isAside(body.way);

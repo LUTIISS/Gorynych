@@ -68,8 +68,7 @@ test("chats, projects and words are found without a mouse", async ({ page, core,
   await page.keyboard.type("studio");
   await expect(active(page)).toContainText("~/Projects/studio-site");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(`${core.url}/chats?project=studio-site`);
-  await expect(page.getByRole("main").getByRole("link", { name: /Claude|Codex/ })).toHaveText([/Тексты для трёх/]);
+  await expect(page).toHaveURL(`${core.url}/project/studio-site`);
 
   await page.keyboard.press(`${command}+k`);
   await page.keyboard.type("safari");
@@ -122,6 +121,45 @@ test("a found message opens its chat at that place, and a step back leads to the
   await expect(inside(page)).toHaveCount(3);
   await field(page).press("Escape");
   await expect(page).toHaveURL(`${core.url}/chats`);
+});
+
+test("in an open chat every place with a word is found, one after the other, also where nothing is loaded yet", async ({ page, long, isMobile }) => {
+  // Far above what the page begins with.
+  const [old] = long.events.filter(({ body }) => body.kind === "answer");
+  Object.assign(old!.body, { text: "Здесь была **ракета**." });
+  await page.goto(`${long.url}/chat/long`);
+  await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();
+  const bar = page.getByRole("search", { name: "Найти в этом чате" });
+  const field = bar.getByRole("searchbox");
+  if (isMobile) {
+    await page.goto(`${long.url}/chat/long?open=search`);
+    await page.getByRole("dialog", { name: "Поиск" }).getByRole("combobox").fill("найти в");
+    await page.getByRole("option", { name: "Найти в этом чате" }).tap();
+  } else await page.keyboard.press(`${await commandKey(page)}+f`);
+  await expect(field).toBeFocused();
+
+  await field.fill("Ответ 14");
+  // 140 to 149, and 14 itself. The newest one is in sight while one still types.
+  await expect(bar.getByRole("status")).toHaveText("1 из 11");
+  await expect(page.getByText("Ответ 149.")).toBeInViewport();
+  await expect(field).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(bar.getByRole("status")).toHaveText("2 из 11");
+  await expect(page.getByText("Ответ 148.")).toBeInViewport();
+  await page.keyboard.press("Shift+Enter");
+  await bar.getByRole("button", { name: "Ниже в чате" }).click();
+  await expect(bar.getByRole("status")).toHaveText("11 из 11");
+  await expect(page.getByText("Ответ 14.", { exact: true })).toBeInViewport();
+
+  await field.fill("ракета");
+  await expect(page.getByText("Здесь была ракета.")).toBeInViewport();
+  await field.fill("нет такого слова");
+  await expect(bar.getByRole("status")).toHaveText("Не нашлось");
+  await field.press("Escape");
+  await expect(bar).toHaveCount(0);
+  // One stays where one was led to.
+  await expect(page.getByText("Здесь была ракета.")).toBeInViewport();
+  await expect(page).toHaveURL(`${long.url}/chat/long`);
 });
 
 test("an answer to earlier words never takes the place of a later one", async ({ page, core }) => {

@@ -22,8 +22,11 @@ const NAME = "found";
 
 let fading: ReturnType<typeof setTimeout> | undefined;
 
-/** Marks a piece of the chat, and the words in it, for a moment. Nothing is added to the page, so nothing moves. */
-export function markForMoment(element: HTMLElement, places: Range[]) {
+/**
+ * Marks a piece of the chat for a moment, and the words in it. Nothing is added to the page, so nothing moves. `stays`: the words are
+ * marked until somebody takes that away.
+ */
+export function markFound(element: HTMLElement, places: Range[], stays = false) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   element.animate(
     [
@@ -33,8 +36,10 @@ export function markForMoment(element: HTMLElement, places: Range[]) {
     // Without motion it is simply there and then is not.
     { duration: MOMENT, easing: calm ? "step-end" : "cubic-bezier(0.7, 0, 0.8, 0.5)" },
   );
-  if (!("highlights" in CSS) || places.length === 0) return;
-  CSS.highlights.set(NAME, new Highlight(...places));
   clearTimeout(fading);
-  fading = setTimeout(() => CSS.highlights.delete(NAME), MOMENT);
+  if (!("highlights" in CSS)) return;
+  if (places.length > 0) CSS.highlights.set(NAME, new Highlight(...places));
+  if (places.length > 0 && !stays) fading = setTimeout(unmarkFound, MOMENT);
 }
+
+export const unmarkFound = () => void ("highlights" in CSS && CSS.highlights.delete(NAME));

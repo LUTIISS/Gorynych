@@ -19,8 +19,8 @@ export interface Conversation {
   again(): void;
 }
 
-/** Looks for the words in what was said. An answer to earlier words never takes the place of a later one. */
-export function useConversation(words: string): Conversation {
+/** Looks for the words in what was said, in one chat or in all. An answer to earlier words never takes the place of a later one. */
+export function useConversation(words: string, chatId?: string): Conversation {
   const wanted = words.trim();
   const enough = wanted.length >= SHORTEST;
   const [found, setFound] = useState<Found>();
@@ -40,7 +40,7 @@ export function useConversation(words: string): Conversation {
     const { signal } = calledOff;
     const timer = setTimeout(async () => {
       try {
-        const answer = await search(wanted, signal);
+        const answer = await search(wanted, signal, chatId);
         if (signal.aborted) return;
         setFound(answer);
       } catch (error) {
@@ -54,7 +54,7 @@ export function useConversation(words: string): Conversation {
       clearTimeout(timer);
       calledOff.abort();
     };
-  }, [wanted, enough, turn]);
+  }, [wanted, enough, turn, chatId]);
 
   // The connection is back: what could not be asked without it is asked now.
   const failed = problem !== undefined;

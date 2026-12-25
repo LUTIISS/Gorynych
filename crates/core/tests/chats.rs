@@ -771,6 +771,32 @@ async fn what_was_said_is_found_by_its_words() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn in_one_chat_every_message_with_the_words_is_found() {
+    let mut desk = Desk::new().await;
+    let [chat, other] = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];
+    for text in ["Поставь ёлку", "Ёлку в угол", "Убери", "Ёлку на балкон"] {
+        desk.say(&chat, text);
+        desk.turns(&[&chat.members[0].id]).await;
+    }
+    desk.say(&other, "Поставь ёлку");
+    desk.turns(&[&other.members[0].id]).await;
+    let seqs = |desk: &Desk, asked: &str| -> Vec<i64> {
+        let found = desk.core.find_in_chat(&chat.id, asked).unwrap();
+        assert!(!found.more && found.hits.iter().all(|hit| hit.chat_id == chat.id));
+        // Without a title, which is no place in the chat.
+        found.hits.iter().map(|hit| hit.seq.unwrap()).collect()
+    };
+    // Three questions, and what the stand-in has answered to them: more than the three that the search in all chats gives.
+    let found = seqs(&desk, "елку");
+    assert_eq!(found.len(), 6);
+    assert!(found.windows(2).all(|pair| pair[0] > pair[1]), "the newest first: {found:?}");
+    assert_eq!(seqs(&desk, "уг").len(), 2, "two letters are enough");
+    assert!(seqs(&desk, "крыша").is_empty() && seqs(&desk, " ").is_empty());
+    desk.core.change_chat(&chat.id, &put_away(true)).unwrap();
+    assert_eq!(seqs(&desk, "елку").len(), 6, "whoever has opened it in the trash finds it there");
+}
+
+#[test(flavor = "multi_thread")]
 async fn somebody_who_has_left_keeps_the_name() {
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["claude/own", "codex/own"]);

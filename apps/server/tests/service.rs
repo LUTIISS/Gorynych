@@ -335,6 +335,12 @@ async fn a_chat_is_found_thrown_away_brought_back_and_erased() {
     let find = "/api/search?q=%D0%95%D0%9B%D0%9A%D0%A3";
     let found = desk.get(&cookie, find).await.body;
     assert_eq!((&found["hits"][0]["chatId"], &found["hits"][0]["marks"]), (&json!(chat), &json!([[8, 12]])), "{found}");
+    let inside = desk.get(&cookie, &format!("{find}&chat={chat}")).await.body;
+    assert!(
+        inside["hits"].as_array().unwrap().iter().all(|hit| hit["seq"].is_i64()),
+        "places in the chat, and no title: {inside}"
+    );
+    assert_eq!(desk.get(&cookie, &format!("{find}&chat=another")).await.body["hits"], json!([]));
     assert_eq!(send("DELETE", &path, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY, "not from the list");
     assert!(send("PATCH", &path, json!({ "deleted": true })).await.body["deletedAt"].is_string());
     assert_eq!(desk.get(&cookie, find).await.body["hits"], json!([]));

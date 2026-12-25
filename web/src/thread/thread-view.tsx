@@ -49,6 +49,8 @@ export interface Goal {
   seq: number;
   /** The words it was found by. */
   words: string;
+  /** The focus stays where it is, at the field for the next ones. */
+  stays?: boolean;
 }
 
 interface ThreadViewProps {
@@ -126,17 +128,17 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   if (!away && !isOther && seen !== last) setSeen(last);
 
   // Where to go once what has to be there is drawn.
-  const next = useRef<{ piece: string; words: string } | { ask: string } | { back: Place } | "end" | null>(kept ? { back: kept } : null);
+  const next = useRef<{ piece: string; words: string; stays?: boolean } | { ask: string } | { back: Place } | "end" | null>(kept ? { back: kept } : null);
   const known = useRef({ parts, answers, asks });
   useLayoutEffect(() => {
     known.current = { parts, answers, asks };
   });
 
-  const goTo = useCallback((seq: number, words: string) => {
+  const goTo = useCallback(({ seq, words, stays }: Goal) => {
     const { parts, answers } = known.current;
     const piece = pieceWith(parts, seq, answers);
     if (!piece) return;
-    next.current = { piece, words };
+    next.current = { piece, words, stays };
     // Drawn anew even when it is there already: then the effect below runs in any case.
     setRange(rangeAround(parts, seq, AROUND));
   }, []);
@@ -145,7 +147,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
     if (!goal) return;
     // It was found in the chat as it is now.
     leaveLook(chat.id);
-    goTo(goal.seq, goal.words);
+    goTo(goal);
   }, [goal, goTo, chat.id]);
   useEffect(() => () => leaveLook(chat.id), [chat.id]);
 
@@ -166,7 +168,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
       const { parts, answers } = known.current;
       const name = pieceWith(parts, wanted.back.seq, answers);
       if (!name || !toPlace(name, wanted.back)) goToEnd();
-    } else toPiece(wanted.piece, wanted.words);
+    } else toPiece(wanted.piece, wanted.words, wanted.stays);
   }, [range, toEnd, toAsk, toPiece, toPlace, goToEnd]);
 
   const goToAsk = ({ seq, body }: (typeof asks)[number]) => {

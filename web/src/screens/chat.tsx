@@ -1,6 +1,6 @@
 import { AppWindow, Archive, SlidersHorizontal, Undo2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "wouter";
+import { Link, useLocation, useSearchParams } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import type { Chat, Project } from "@/api/types";
 import { RepeatButton } from "@/clock/repeat-mark";
@@ -34,12 +34,17 @@ import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import type { Trouble } from "@/state/trouble";
 import { Composer } from "@/thread/composer";
 import { Dock, GUTTER } from "@/thread/dock";
+import { FindBar, type Jump } from "@/thread/find-bar";
+import { unmarkFound } from "@/thread/find-words";
 import { PeopleOfChat } from "@/thread/people";
 import { PlainThread } from "@/thread/plain";
 import { openAsks } from "@/thread/rounds";
 import { type Goal, ThreadView, threadWidth } from "@/thread/thread-view";
 import { text } from "@/text";
 import { follow } from "@/tree/state";
+
+/** More than that is no word one looks for. */
+const LONGEST = 80;
 
 interface ChatScreenProps {
   id: string;
@@ -89,19 +94,34 @@ export function ChatScreen({ id, alone = false }: ChatScreenProps) {
   );
 }
 
-/** What the search has left for the chat: the words, and the moment, so that the same message can be asked for twice. */
-interface Jump {
-  words: string;
-  time: number;
-}
-
 /** The message to open the chat at, from the address. */
 function useGoal(): Goal | undefined {
   const [params] = useSearchParams();
   const seq = Number(params.get("at") ?? Number.NaN);
   const jump = useHistoryState<{ jump?: Jump } | null>()?.jump;
-  const [words = "", time] = [jump?.words, jump?.time];
-  return useMemo(() => (Number.isInteger(seq) ? { seq, words } : undefined), [seq, words, time]);
+  const { words = "", time, stays } = jump ?? {};
+  return useMemo(() => (Number.isInteger(seq) ? { seq, words, stays } : undefined), [seq, words, time, stays]);
+}
+
+/** The bar for finding words in the chat, and how often the keys for it were pressed. */
+function useFinding(chatId: string) {
+  const [path, navigate] = useLocation();
+  const [finding, setFinding] = useState<{ begins: string; turn: number }>();
+  useShortcut("find", () => {
+    // Whoever has selected a word in the chat looks for that one.
+    const selected = document.getSelection()?.toString().trim() ?? "";
+    const begins = selected.length <= LONGEST && !selected.includes("\n") ? selected : "";
+    setFinding((before) => ({ begins: before?.begins ?? begins, turn: (before?.turn ?? 0) + 1 }));
+  });
+  if (!finding) return null;
+  const close = () => {
+    setFinding(undefined);
+    unmarkFound();
+    // One stays where one was led to, and is not led there again.
+    navigate(path, { replace: true, state: { ...window.history.state, jump: undefined } });
+    document.querySelector<HTMLElement>("textarea[name=message]")?.focus({ preventScroll: true });
+  };
+  return <FindBar chatId={chatId} {...finding} onClose={close} />;
 }
 
 function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
@@ -151,11 +171,14 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
 
   useShortcut("archive", chat.deletedAt ? undefined : () => void archive(chat, !chat.archived));
 
+  const findBar = useFinding(chat.id);
+
   return (
     <DropPlace>
       <Broken where="head" instead={() => <ScreenHeader title={titleOf(chat)} back={alone ? undefined : "/"} />}>
         <ChatHeader chat={chat} alone={alone} asks={history?.loaded ? openAsks(history.events, waitingIds(chat)).length : undefined} />
       </Broken>
+      {findBar}
       {failed || stuck ? (
         <div className="scroller min-h-0 flex-1 px-5 md:px-10">
           <Failure

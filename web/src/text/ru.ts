@@ -1516,10 +1516,21 @@ const text = {
     picture: (window: string, days: number, percent: number) => `${window}, за ${days} дней до ${percent}%`,
   },
 
+  /** Over an open chat: every place with a word, one after the other. */
+  find: {
+    title: "Найти в этом чате",
+    place: (at: number, all: number, more: boolean) => `${at} из ${all}${more ? "+" : ""}`,
+    none: "Не нашлось",
+    failed: "Не получилось",
+    older: "Выше в чате",
+    newer: "Ниже в чате",
+  },
+
   /** What a shortcut does, for the settings, the tooltips and the search. */
   keys: {
     names: {
       search: "Найти",
+      find: "Найти в этом чате",
       "needs-me": "К чату, который ждёт меня",
       "next-chat": "Следующий чат",
       "previous-chat": "Предыдущий чат",

@@ -170,6 +170,7 @@ overview of the chat loses the lines that came from there, and is written anew f
 | `GET /api/copies` | see "Copies" |
 | `GET /api/library` | see "The library of skills" |
 | `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
+| `GET /api/search?q=WORDS&chat=ID` | `Found`: every message of this chat with these words, the newest first, up to 500, and no title |
 
 ## Live
 
