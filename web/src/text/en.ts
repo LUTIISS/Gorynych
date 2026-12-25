@@ -2160,6 +2160,15 @@ export const en: Words = {
       crashed: "Something broke on this page",
       crashedText: "The chats and the agents on the Mac are not affected.",
       reload: "Open it again",
+      copyDetails: "Copy details",
+      pieceBroken: "This piece could not be drawn, so here it is as plain text.",
+      chatBroken: "This chat is shown as plain text",
+      chatBrokenText:
+        "Its usual view has broken, and nothing of the chat is lost. You can go on writing in the field below. The details are for whoever repairs it.",
+      asUsual: "Open it as usual",
+      older: "Show earlier messages",
+      fieldBroken: "The message field has broken",
+      listBroken: "The list of chats has broken",
     },
   },
 };

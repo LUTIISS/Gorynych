@@ -1,5 +1,6 @@
 import { Monitor, Moon, Sun } from "lucide-react";
-import { lazy, Suspense, useId } from "react";
+import { lazy, useId } from "react";
+import { Extra } from "@/components/broken";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/cn";
 import { language, languageChoices } from "@/lib/language";
@@ -63,9 +64,9 @@ export function LookSettings() {
           onChange={(value) => void setSettings({ text: value === "usual" ? null : value })}
         />
       </Labelled>
-      <Suspense>
+      <Extra where="companion">
         <CompanionSettings />
-      </Suspense>
+      </Extra>
     </>
   );
 }

@@ -9,10 +9,21 @@ import { useData } from "@/state/data";
 import { atEnd } from "@/state/reading";
 import { setSettings, useSetting, yes } from "@/state/settings";
 import { useStore } from "@/state/store";
+import { report, troubleOf } from "@/state/trouble";
 import { usePeople } from "@/thread/people";
 
 const noEvents: ChatEvent[] = [];
 const noBubbles: Bubble[] = [];
+
+/** They read whatever agents write. Should they stumble over it, only they are missing, and not the field under them. */
+function safely(find: () => Bubble[]): Bubble[] {
+  try {
+    return find();
+  } catch (error) {
+    report(troubleOf("replies", error));
+    return noBubbles;
+  }
+}
 
 interface RowOptions {
   /** Into the field. */
@@ -41,7 +52,7 @@ export function useNextWords({ isEmpty, ...options }: NextWordsOptions) {
   const replies = useReplies(chat.id, isWanted && proposes ? point : undefined);
   const waits = useProposer(chat) && proposes;
   const possible = useMemo(
-    () => possibleFor({ chat, events, own, replies: (proposes && replies) || [], proposes, name }),
+    () => safely(() => possibleFor({ chat, events, own, replies: (proposes && replies) || [], proposes, name })),
     [chat, events, own, replies, proposes, name],
   );
   const isReady = isWanted && (replies !== undefined || !proposes || point === undefined);

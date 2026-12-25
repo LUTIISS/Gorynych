@@ -58,17 +58,24 @@ function Connected({ path }: { path: string }) {
     <TooltipProvider>
       <Shell>
         {/* The library stays while one goes from skill to skill, and the list in it as well */}
-        <Broken key={path.startsWith("/skills") ? "/skills" : path}>
+        <Broken key={path.startsWith("/skills") ? "/skills" : path} where={path.split("/")[1] || "home"}>
           {unreachable && !ready ? <Unreachable /> : <Pages />}
         </Broken>
       </Shell>
-      <Overlays />
-      <Notices />
+      <Broken where="dialogs" instead={nothing}>
+        <Overlays />
+      </Broken>
+      <Broken where="notices" instead={nothing}>
+        <Notices />
+      </Broken>
       <Confirming />
       <Lock />
     </TooltipProvider>
   );
 }
+
+/** Without it the page is still good. */
+const nothing = () => null;
 
 function Pages() {
   return (

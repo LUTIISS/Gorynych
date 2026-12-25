@@ -531,6 +531,31 @@ async fn only_the_window_of_the_app_reaches_the_app() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_has_broken_on_a_page_is_written_down_and_never_fills_the_disk() {
+    let desk = Desk::new().await;
+    let log = desk.dir.path().join("data/logs/page.log");
+    let told =
+        json!({ "where": "answer", "what": "TypeError: it is\nnothing", "trace": "a@/assets/index.js:1:2\nb@3" });
+    assert_eq!(desk.post("", "/api/trouble", told.clone()).await.status, StatusCode::UNAUTHORIZED);
+    assert!(!log.exists(), "a stranger writes nothing");
+
+    let cookie = desk.device("Mac").await;
+    assert_eq!(desk.post(&cookie, "/api/trouble", told.clone()).await.status, StatusCode::OK);
+    let words = std::fs::read_to_string(&log).unwrap();
+    assert!(words.contains(" answer: TypeError: it isnothing\n"), "{words}");
+    assert!(words.contains("\na@/assets/index.js:1:2\nb@3\n"), "{words}");
+
+    let long = json!({ "where": "answer", "what": "я".repeat(9000), "trace": "x".repeat(200_000) });
+    assert_eq!(desk.post(&cookie, "/api/trouble", long).await.status, StatusCode::OK);
+    assert!(std::fs::metadata(&log).unwrap().len() < 3000);
+
+    std::fs::write(&log, "x".repeat(1_000_001)).unwrap();
+    assert_eq!(desk.post(&cookie, "/api/trouble", told).await.status, StatusCode::OK);
+    assert!(std::fs::metadata(&log).unwrap().len() < 1000);
+    assert!(log.with_file_name("page.1.log").exists());
+}
+
+#[test(flavor = "multi_thread")]
 async fn parts_checks_skills_and_repeats_go_through() {
     let desk = Desk::new().await;
     let cookie = desk.device("Mac").await;

@@ -65,7 +65,7 @@ export function OverviewPanel() {
       most={WIDEST}
       onWidth={(width) => arrange({ width })}
     >
-      <Broken key={keyOf(subject)}>
+      <Broken key={keyOf(subject)} where="overview">
         <Face {...subject}>
           <Tip label={text.overview.hide}>
             <Button
@@ -248,7 +248,7 @@ function DrawerContent(subject: Subject) {
       className="flex h-full w-full flex-col bg-sidebar shadow-soft outline-none data-[state=closed]:animate-aside-out data-[state=open]:animate-aside-in md:w-auto md:border-s"
     >
       <Dialog.Title className="sr-only">{text.overview.title}</Dialog.Title>
-      <Broken key={keyOf(subject)}>
+      <Broken key={keyOf(subject)} where="overview">
         <Face
           {...subject}
           before={

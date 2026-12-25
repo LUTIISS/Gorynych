@@ -1,6 +1,7 @@
 import { ArrowDown, MessageCircleQuestionMark } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Chat } from "@/api/types";
+import { Broken } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { waitingIds } from "@/lib/chats";
@@ -19,6 +20,7 @@ import { DeedLine } from "@/thread/deed";
 import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
 import { usePeople } from "@/thread/people";
+import { plainWords, Unshown } from "@/thread/plain";
 import { OutgoingQuestion, SentQuestion } from "@/thread/question";
 import { EVERYTHING, isIn, pieceWith, rangeAround, rangeOfEnd, seqOf, startOf, widen } from "@/thread/range";
 import { answersToAsks, buildThread, openAsks, type Round, type Thread } from "@/thread/rounds";
@@ -225,41 +227,48 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
     <div className="flex min-w-0 flex-col gap-2">
       {question?.body.kind === "user" ? (
         <div data-anchor={round.key}>
-          <SentQuestion
-            round={round}
-            chatId={question.chatId}
-            seq={question.seq}
-            words={question.body.text}
-            files={question.body.files}
-            at={question.at}
-            now={now}
-            byClock={question.body.repeated}
-          />
+          <Broken where="question" instead={(trouble) => <Unshown words={plainWords(question)} trouble={trouble} />}>
+            <SentQuestion
+              round={round}
+              chatId={question.chatId}
+              seq={question.seq}
+              words={question.body.text}
+              files={question.body.files}
+              at={question.at}
+              now={now}
+              byClock={question.body.repeated}
+            />
+          </Broken>
         </div>
       ) : null}
       {question?.body.kind === "relay" ? (
         <div data-anchor={round.key}>
-          <RelayLine relay={question.body} />
+          <Broken where="relay" instead={(trouble) => <Unshown words={plainWords(question)} trouble={trouble} />}>
+            <RelayLine relay={question.body} />
+          </Broken>
         </div>
       ) : null}
       <div className={cn("lanes gap-2 md:gap-3", lanes.length === 1 && "max-w-read")}>
         {lanes.map((lane) => (
-          <LaneView
-            key={lane.memberId}
-            lane={lane}
-            round={round}
-            thread={thread}
-            answers={answers}
-            now={now}
-            // Someone who has left may still have a place in an older round.
-            alone={alone && lanes.length === 1}
-          />
+          <Broken key={lane.memberId} where="lane" instead={(trouble) => <Unshown words={wordsOfLane(lane)} trouble={trouble} />}>
+            <LaneView
+              lane={lane}
+              round={round}
+              thread={thread}
+              answers={answers}
+              now={now}
+              // Someone who has left may still have a place in an older round.
+              alone={alone && lanes.length === 1}
+            />
+          </Broken>
         ))}
       </div>
       <AgainAll thread={thread} round={round} />
     </div>
   );
 }
+
+const wordsOfLane = ({ events }: Round["lanes"][number]) => events.map(plainWords).filter(Boolean).join("\n\n");
 
 /** Tells when the person has sent something from here, also into the line. What did not arrive before is nothing new. */
 function useSent(inChat: Outgoing[], inLine: Outgoing[], onSent: () => void) {

@@ -1,7 +1,9 @@
 import { Dialog } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
-import { useLocation, useRoute, useSearch } from "wouter";
+import { Link, useLocation, useRoute, useSearch } from "wouter";
 import type { Chat } from "@/api/types";
+import { Broken, CopyDetails } from "@/components/broken";
+import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { chatAddress, openChatWindow } from "@/lib/windows";
@@ -15,6 +17,7 @@ import { showNotice } from "@/state/notice";
 import { useShortcut } from "@/state/shortcuts";
 import { collapsed, toggleSidebar } from "@/state/sidebar";
 import { useStore } from "@/state/store";
+import type { Trouble } from "@/state/trouble";
 import { lastOne, neighbour, nextNeeding } from "@/state/walk";
 import { text } from "@/text";
 
@@ -47,19 +50,42 @@ export function Shell({ children }: { children: ReactNode }) {
       <Keyboard roomy={roomy && !isCrowded} />
       {wide ? (
         <div className="shrink-0 border-e bg-sidebar ps-safe-left">
-          {roomy && !folded && !isCrowded ? (
-            <Sidebar onCollapse={toggleSidebar} />
-          ) : (
-            <FoldedSidebar onExpand={roomy && !isCrowded ? toggleSidebar : undefined} />
-          )}
+          <Broken where="sidebar" instead={(trouble, again) => <BrokenSidebar trouble={trouble} onAgain={again} />}>
+            {roomy && !folded && !isCrowded ? (
+              <Sidebar onCollapse={toggleSidebar} />
+            ) : (
+              <FoldedSidebar onExpand={roomy && !isCrowded ? toggleSidebar : undefined} />
+            )}
+          </Broken>
         </div>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col pe-safe-right">
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
         {wide || inside ? null : <TabBar />}
       </div>
-      <BesideChat />
+      <Broken where="beside" instead={() => null}>
+        <BesideChat />
+      </Broken>
     </div>
+  );
+}
+
+/** The ways that are left: to all chats, and to a new one. */
+function BrokenSidebar({ trouble, onAgain }: { trouble: Trouble; onAgain(): void }) {
+  return (
+    <nav aria-label={text.nav.label} className="flex w-sidebar flex-col items-stretch gap-2 p-3 pt-10">
+      <p role="alert" className="pb-1 text-soft-foreground">
+        {text.page.listBroken}
+      </p>
+      <Button asChild variant="primary">
+        <Link href="/chats">{text.nav.chats}</Link>
+      </Button>
+      <Button asChild>
+        <Link href="/new">{text.nav.newChat}</Link>
+      </Button>
+      <Button onClick={onAgain}>{text.common.retry}</Button>
+      <CopyDetails trouble={trouble} />
+    </nav>
   );
 }
 

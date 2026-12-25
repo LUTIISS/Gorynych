@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import type { Chat, Project } from "@/api/types";
 import { RepeatButton } from "@/clock/repeat-mark";
+import { Broken, CopyDetails } from "@/components/broken";
 import { ProviderMark } from "@/components/provider-mark";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -29,9 +30,11 @@ import { showNotice } from "@/state/notice";
 import { placeIn } from "@/state/places";
 import { useSession } from "@/state/session";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
+import type { Trouble } from "@/state/trouble";
 import { Composer } from "@/thread/composer";
 import { Dock, GUTTER } from "@/thread/dock";
 import { PeopleOfChat } from "@/thread/people";
+import { PlainThread } from "@/thread/plain";
 import { openAsks } from "@/thread/rounds";
 import { type Goal, ThreadView, threadWidth } from "@/thread/thread-view";
 import { text } from "@/text";
@@ -141,7 +144,9 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
 
   return (
     <DropPlace>
-      <ChatHeader chat={chat} alone={alone} asks={history?.loaded ? openAsks(history.events, waitingIds(chat)).length : undefined} />
+      <Broken where="head" instead={() => <ScreenHeader title={titleOf(chat)} back={alone ? undefined : "/"} />}>
+        <ChatHeader chat={chat} alone={alone} asks={history?.loaded ? openAsks(history.events, waitingIds(chat)).length : undefined} />
+      </Broken>
       {failed || stuck ? (
         <div className="scroller min-h-0 flex-1 px-5 md:px-10">
           <Failure
@@ -151,12 +156,17 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
           />
         </div>
       ) : history?.loaded && !tooFar ? (
-        <ThreadView
-          chat={chat}
-          history={history}
-          goal={isThere && wanted !== left ? wanted : undefined}
-          onGone={() => setLeft(wanted)}
-        />
+        <Broken
+          where="thread"
+          instead={(trouble, again) => <PlainThread chat={chat} history={history} trouble={trouble} onAgain={again} />}
+        >
+          <ThreadView
+            chat={chat}
+            history={history}
+            goal={isThere && wanted !== left ? wanted : undefined}
+            onGone={() => setLeft(wanted)}
+          />
+        </Broken>
       ) : (
         <ThreadSkeleton
           className={threadWidth(chat)}
@@ -164,8 +174,29 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
           words={tooFar ? text.chat.lookingFor : undefined}
         />
       )}
-      {chat.deletedAt ? <InTrash chat={chat} /> : <Composer />}
+      {chat.deletedAt ? (
+        <InTrash chat={chat} />
+      ) : (
+        <Broken where="composer" instead={(trouble, again) => <BrokenField trouble={trouble} onAgain={again} />}>
+          <Composer />
+        </Broken>
+      )}
     </DropPlace>
+  );
+}
+
+/** What was begun is kept on the Mac, so the field has it again. */
+function BrokenField({ trouble, onAgain }: { trouble: Trouble; onAgain(): void }) {
+  return (
+    <Dock>
+      <div role="alert" className="flex flex-wrap items-center gap-2 rounded-2xl border bg-card p-2 ps-3.5 md:ps-4">
+        <p className="min-w-0 flex-1 basis-popup py-1">{text.page.fieldBroken}</p>
+        <CopyDetails trouble={trouble} />
+        <Button variant="primary" onClick={onAgain}>
+          {text.common.retry}
+        </Button>
+      </div>
+    </Dock>
   );
 }
 

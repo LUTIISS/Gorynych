@@ -99,7 +99,7 @@ function Sheet({ children }: { children: ReactNode }) {
           </Button>
         </Dialog.Close>
       </header>
-      <Broken>{children}</Broken>
+      <Broken where="files">{children}</Broken>
     </Dialog.Content>
   );
 }

@@ -1,6 +1,7 @@
 import { CircleStop, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Member } from "@/api/types";
+import { Broken } from "@/components/broken";
 import { Pill } from "@/components/ui/pill";
 import { GoOnWith } from "@/heads/go-on";
 import { cn } from "@/lib/cn";
@@ -14,6 +15,7 @@ import { watchAnswer } from "@/thread/along";
 import { AskCard } from "@/thread/ask-card";
 import { Markdown } from "@/thread/markdown";
 import { MemberName, usePeople } from "@/thread/people";
+import { plainWords, Unshown } from "@/thread/plain";
 import { nameOf } from "@/thread/range";
 import { type AskDone, type Lane, type LaneItem, laneItems, type Round, type Thread } from "@/thread/rounds";
 import { leaveSelected, takeSelected } from "@/thread/selected";
@@ -100,7 +102,11 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
         {status in quietWords ? (
           <p className="text-small text-muted-foreground">{quietWords[status as keyof typeof quietWords]}</p>
         ) : null}
-        {status === "over" ? <AnswerActs lane={lane} round={round} stays={thread.parts.at(-1) === round} /> : null}
+        {status === "over" ? (
+          <Broken where="acts" instead={() => null}>
+            <AnswerActs lane={lane} round={round} stays={thread.parts.at(-1) === round} />
+          </Broken>
+        ) : null}
       </div>
     </article>
   );
@@ -154,16 +160,21 @@ function Item({ item, isPast, children }: ItemProps) {
   const overlap = item.type === "actions" ? "-my-1.5" : undefined;
   return (
     <div data-anchor={nameOf(item)} className={overlap}>
-      {item.type === "turn" ? (
-        <TurnEnd {...item.event.body} isPast={isPast}>
-          {children}
-        </TurnEnd>
-      ) : (
-        contentOf(item)
-      )}
+      <Broken where={item.type} instead={(trouble) => <Unshown words={wordsOf(item)} trouble={trouble} />}>
+        {item.type === "turn" ? (
+          <TurnEnd {...item.event.body} isPast={isPast}>
+            {children}
+          </TurnEnd>
+        ) : (
+          contentOf(item)
+        )}
+      </Broken>
     </div>
   );
 }
+
+const wordsOf = (item: LaneItem) =>
+  item.type === "actions" ? [...item.tools, ...item.allowed].map(plainWords).join("\n") : plainWords(item.event);
 
 function contentOf(item: Exclude<LaneItem, { type: "turn" }>) {
   switch (item.type) {
@@ -233,7 +244,11 @@ function Now({ member }: { member: Member }) {
   return (
     <>
       {/* The key begins every block anew: the last words of the finished one must not stay for a moment */}
-      {live?.text ? <LiveText key={live.block} source={live.text} /> : null}
+      {live?.text ? (
+        <Broken key={live.block} where="live" instead={() => <p className="whitespace-pre-wrap wrap-anywhere">{live.text}</p>}>
+          <LiveText source={live.text} />
+        </Broken>
+      ) : null}
       <p className="-my-1.5 flex min-h-control items-center gap-2 text-small text-muted-foreground">
         <span className="flex size-4 shrink-0 items-center justify-center">
           <span className="size-1.5 animate-breathe rounded-full bg-current" />

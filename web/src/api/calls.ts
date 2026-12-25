@@ -64,6 +64,7 @@ import type {
   Voice,
 } from "@/api/types";
 import { onThisMac } from "@/lib/link";
+import type { Trouble } from "@/state/trouble";
 import type { Piece, Taken } from "@/voice/sender";
 import { smaller } from "@/voice/small";
 
@@ -512,6 +513,9 @@ export const readApp = () => request<AppFacts>("GET", "/api/app");
 
 /** Closes the app and opens the newer version of it. While somebody works the app asks first, in a window of macOS. */
 export const renewApp = () => request("POST", "/api/app/update");
+
+/** Something of the page has broken, and the Mac writes it down. */
+export const tellTrouble = (trouble: Trouble) => request("POST", "/api/trouble", { body: trouble });
 
 export const setUpApp = (change: { atLogin: boolean }) => request<AppSetup>("PATCH", "/api/app", { body: change });
 

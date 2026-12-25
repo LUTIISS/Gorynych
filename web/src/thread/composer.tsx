@@ -1,5 +1,5 @@
 import { AlarmClock, ArrowUp, CornerDownRight, ListEnd } from "lucide-react";
-import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useId, useRef } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, useId, useRef } from "react";
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
 import { OtherDraft } from "@/begun/other-draft";
@@ -8,6 +8,7 @@ import { useBoundsHere } from "@/bounds/use-bounds-here";
 import { useNextWords } from "@/bubbles/use-next-words";
 import { askToRepeat } from "@/clock/wish";
 import { readCompanion } from "@/companion/mood";
+import { Extra } from "@/components/broken";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { Button } from "@/components/ui/button";
 import { WithContextMenu } from "@/components/ui/menu";
@@ -200,14 +201,14 @@ export function Composer() {
         {next.list}
         {/* On the edge of whatever is the highest here: the field, or the line of messages that wait */}
         {companion ? (
-          <Suspense>
+          <Extra where="companion">
             <OverTheField key={chat.id} who={companion} isTyping={words !== ""} />
-          </Suspense>
+          </Extra>
         ) : null}
         {year !== undefined ? (
-          <Suspense>
+          <Extra where="present">
             <Present year={year} isFree={isEdgeFree} hasCompanion={companion !== undefined} />
-          </Suspense>
+          </Extra>
         ) : null}
         <SignedOut members={members} />
         {later.length > 0 ? (
@@ -219,9 +220,9 @@ export function Composer() {
         <OtherDraft place={chat.id} />
         {line.card}
         {isMeeting ? (
-          <Suspense>
+          <Extra where="introduction">
             <Introduction chat={chat} />
-          </Suspense>
+          </Extra>
         ) : null}
         <div className="relative">
           {slash.list}

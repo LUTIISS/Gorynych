@@ -40,7 +40,7 @@ function PaperPanel({ chatId, desk }: { chatId: string; desk: Desk }) {
   return (
     <Side label={text.papers.panel} widthLabel={text.papers.width} width={width} least={LEAST} most={most} onWidth={keep}>
       <div ref={box} tabIndex={-1} onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col outline-none">
-        <Broken key={chatId}>
+        <Broken key={chatId} where="file">
           <PaperView
             chatId={chatId}
             desk={desk}

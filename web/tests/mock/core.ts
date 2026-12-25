@@ -834,6 +834,8 @@ export class MockCore {
       case "PATCH app":
         if (!this.app) throw new Refusal(word("Это можно только в окне приложения на самом Mac", "This can only be done in the window of the app on the Mac itself"));
         return Object.assign(this.app, body);
+      case "POST trouble":
+        return {};
       case "POST app/:id":
         if (this.app && id === "microphone") return {};
         if (!this.app || !this.update || this.update.problem !== undefined) throw new Refusal(word("Новой версии нет", "There is no newer version"));

@@ -15,6 +15,7 @@ mod papers;
 mod pauses;
 pub mod push;
 mod stream;
+mod trouble;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;

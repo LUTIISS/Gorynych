@@ -95,7 +95,7 @@ function Content({ chatId, desk, onClose, onLeave }: ContentProps) {
       className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-2xl border-t bg-sidebar pb-safe-bottom shadow-soft outline-none [--paper-top:0px] data-[state=closed]:not-data-pulled:animate-sheet-out data-[state=open]:animate-sheet-in"
     >
       <PullContext value={mayPull}>
-        <Broken>
+        <Broken where="file">
           <PaperView
             chatId={chatId}
             desk={one}

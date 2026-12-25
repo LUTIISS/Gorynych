@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Extension, Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
@@ -49,6 +49,7 @@ use crate::guard::{self, Visitor};
 use crate::library;
 use crate::papers;
 use crate::pauses::Pauses;
+use crate::trouble::{self, Trouble};
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -145,6 +146,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/app", get(facts).patch(set_up))
         .route("/app/update", post(renew))
         .route("/app/microphone", post(allow_microphone))
+        .route("/trouble", post(trouble))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
         .route("/begun/{id}", put(keep_begun).delete(end_begun))
@@ -268,6 +270,12 @@ async fn keep_begun(
 
 async fn end_begun(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
     server.core.end_begun(&id)?;
+    Ok(done())
+}
+
+async fn trouble(State(server): Shared, headers: HeaderMap, Json(said): Json<Trouble>) -> Answer<Value> {
+    let browser = headers.get(header::USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    trouble::keep(server.core.data(), &said, browser)?;
     Ok(done())
 }
 
