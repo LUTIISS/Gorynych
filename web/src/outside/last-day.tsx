@@ -54,7 +54,7 @@ function OwnSide({ kept, version, now }: { kept: Pauses; version: string; now: n
             // After a bad day it scrolls, and there is nothing in it that a key could reach.
             tabIndex={0}
             aria-label={words.pausesWhen}
-            className="scroller grid max-h-48 w-full max-w-read grid-cols-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-1"
+            className="scroller grid max-h-48 w-full max-w-read grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 sm:grid-cols-[auto_auto_minmax(0,1fr)]"
           >
             {pauses.map((one) => (
               <Row key={one.from} pause={one} now={now} />
@@ -75,7 +75,8 @@ function Row({ pause: { from, to, why }, now }: { pause: Pause; now: number }) {
         {moment(from, now)}
       </time>
       <span>{long(Date.parse(to) - Date.parse(from))}</span>
-      <span className="text-soft-foreground">{text.outside.pauseShort[why]}</span>
+      {/* On a phone "yesterday, 10:45 PM" and how long it was fill the whole line */}
+      <span className="text-soft-foreground max-sm:col-span-full max-sm:mb-1.5">{text.outside.pauseShort[why]}</span>
     </li>
   );
 }
