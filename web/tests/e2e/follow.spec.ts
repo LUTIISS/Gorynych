@@ -260,3 +260,30 @@ test("a finger stops the chat like a wheel, and only when it leads up", async ({
   expect(await under(500, 300, 0), "it leads down, where there is nothing").toBeLessThanOrEqual(1);
   expect(await under(300, 500, -200), "it leads up").toBeGreaterThan(500);
 });
+
+test("words that are selected stay where they are and stay selected, also when the agent has finished the piece", async ({ page, long }) => {
+  await open(page, long);
+  await send(page, "Расскажи подробно");
+  const claude = long.actor("long", 0);
+  claude.write("Причина в том, что список перерисовывается целиком.\n\n");
+  const words = page.getByText("Причина в том, что список перерисовывается целиком.");
+  await expect(words).toBeInViewport();
+  const selected = () => page.evaluate(() => document.getSelection()?.toString().trim());
+  await words.evaluate((one) => document.getSelection()!.selectAllChildren(one));
+  const { y } = await boxOf(words);
+
+  claude.write("Строка.\n\n".repeat(40));
+  await expect(news(page)).toBeVisible();
+  expect(await selected()).toBe("Причина в том, что список перерисовывается целиком.");
+  // The piece is over: what was being written is drawn anew as an answer.
+  claude.endBlock();
+  claude.write("Дальше.\n\n");
+  await expect(page.getByText("Дальше.")).toBeAttached();
+  expect(await selected()).toBe("Причина в том, что список перерисовывается целиком.");
+  expect(Math.abs((await boxOf(words)).y - y)).toBeLessThanOrEqual(1);
+
+  // Copied, and nothing is selected any more: the chat goes on.
+  await page.evaluate(() => document.getSelection()!.removeAllRanges());
+  await goesOn(page, long);
+  await isAtEnd(page);
+});

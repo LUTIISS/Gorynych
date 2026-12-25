@@ -2,6 +2,7 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
 import { aheadOf, answersIn, measureAll } from "@/thread/along";
 import { markForMoment, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
+import { isSelectedIn } from "@/thread/selected";
 
 /** This far from the end the way back deserves a button. */
 const FAR = 96;
@@ -280,6 +281,12 @@ export function useThreadScroll(options: Options): ThreadScroll {
       hand = place;
     };
 
+    // Whoever has selected something wants to copy it, and it must not run away before that.
+    const onSelect = () => {
+      const isSelected = () => isSelectedIn(body);
+      if (isSelected()) follower.rest(isSelected, performance.now());
+    };
+
     const onLeave = () => follower.leaves();
     // While a window is covered nothing is measured, and nobody knows what the browser tells first when it is seen again.
     const onReturn = () => {
@@ -306,6 +313,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     box.addEventListener("pointermove", onHand, quiet);
     box.addEventListener("pointerdown", onHand, quiet);
     body.addEventListener("click", onClick, { capture: true, signal });
+    document.addEventListener("selectionchange", onSelect, { signal });
     window.addEventListener("blur", onLeave, { signal });
     window.addEventListener("focus", onReturn, { signal });
     document.addEventListener("visibilitychange", onSeen, { signal });

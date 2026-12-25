@@ -1,5 +1,5 @@
 import { CircleStop, TriangleAlert } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Member } from "@/api/types";
 import { Pill } from "@/components/ui/pill";
 import { GoOnWith } from "@/heads/go-on";
@@ -16,6 +16,7 @@ import { Markdown } from "@/thread/markdown";
 import { MemberName, usePeople } from "@/thread/people";
 import { nameOf } from "@/thread/range";
 import { type AskDone, type Lane, type LaneItem, laneItems, type Round, type Thread } from "@/thread/rounds";
+import { leaveSelected, takeSelected } from "@/thread/selected";
 import { Again, useBroken } from "@/thread/again";
 import { findVerdict } from "@/together/verdict";
 import { text } from "@/text";
@@ -180,6 +181,8 @@ function contentOf(item: Exclude<LaneItem, { type: "turn" }>) {
 /** What was said, with the files in it that can be opened. */
 function Answer({ chatId, seq, by, source }: { chatId: string; seq: number; by?: string; source: string }) {
   const { place, papers } = useNamed(chatId, seq, source);
+  // Only when it appears: a moment ago it was still being written.
+  useLayoutEffect(() => takeSelected(place.current), []);
   return (
     <div ref={place}>
       <NamedPapers chatId={chatId} papers={papers} by={by}>
@@ -257,5 +260,14 @@ function LiveText({ source }: { source: string }) {
     );
     return () => clearTimeout(timer);
   }, [source]);
-  return <Markdown source={shown} />;
+  const words = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = words.current;
+    return () => leaveSelected(element);
+  }, []);
+  return (
+    <div ref={words}>
+      <Markdown source={shown} />
+    </div>
+  );
 }
