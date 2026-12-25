@@ -30,7 +30,8 @@ import { BringWelcome } from "@/sessions/bring/bring-welcome";
 import { SectionLabel } from "@/shell/chat-list";
 import { ScreenHeader } from "@/shell/screen";
 import { data, putChat, useData } from "@/state/data";
-import { editNewChat, emptyDraft, NEW, newChatDraft, readMode } from "@/state/new-chat";
+import { here } from "@/state/here";
+import { editNewChat, emptyDraft, inProject, NEW, newChatDraft, readMode } from "@/state/new-chat";
 import { showNotice } from "@/state/notice";
 import { sendMessage } from "@/state/send";
 import { useSetting } from "@/state/settings";
@@ -94,8 +95,14 @@ function Form() {
   const wanted = params.get("project") ?? undefined;
   const chooseProject = (projectId: string) => {
     // A working copy belongs to its project.
-    if (projectId !== newChatDraft.get().projectId) editNewChat({ projectId, folder: undefined });
+    const before = newChatDraft.get();
+    editNewChat(inProject(projectId, projectId === before.projectId ? before.folder : undefined));
   };
+  // A task that was begun stays where it was begun. An empty form begins where the person has come from.
+  const at = useStore(here, (project) => project);
+  const hasBegun = draft.words.trim() !== "";
+  const isMeant = hasBegun || draft.chosenIn === at;
+  const ownProject = isMeant ? draft.projectId : undefined;
   useEffect(() => {
     if (wanted) chooseProject(wanted);
   }, [wanted]);
@@ -103,14 +110,21 @@ function Form() {
   const usual = useSetting("mode", readMode);
   // Chats are read, not followed: they change all the time, and the form must not change under the hands.
   const suggestion = useMemo(
-    () => suggest({ chats: data.get().chats, projects, accounts, roles }, usual, draft.projectId ?? wanted),
-    [projects, accounts, roles, usual, draft.projectId, wanted],
+    () => suggest({ chats: data.get().chats, projects, accounts, roles }, usual, ownProject ?? wanted ?? at),
+    [projects, accounts, roles, usual, ownProject, wanted, at],
   );
   const project = projects.find(({ id }) => id === suggestion.projectId);
   const copies = useCopies(project?.id);
   // One that has been removed meanwhile is no place to work in. Until the list has come, the person is believed.
   const isGone = copies.length > 0 && !copies.some(({ path }) => path === draft.folder);
-  const folder = isGone ? undefined : draft.folder;
+  const folder = isGone || project?.id !== draft.projectId ? undefined : draft.folder;
+  useEffect(() => {
+    // Chosen in passing, and somewhere else since: with the first words it must not come back.
+    if (!isMeant && draft.projectId) editNewChat({ projectId: undefined, folder: undefined, chosenIn: undefined });
+  }, [isMeant, draft.projectId]);
+  useEffect(() => {
+    if (hasBegun && !draft.projectId && project) editNewChat(inProject(project.id));
+  }, [hasBegun, draft.projectId, project]);
   const chosen = draft.members ?? suggestion.members;
   const members = accounts.filter(({ id, status }) => status === "ready" && chosen[id]);
 
@@ -377,7 +391,7 @@ function ProjectChoice({ projects, chosen, copies, folder, onChoose }: ProjectCh
       {copies.length > 1 ? (
         <section className="min-w-0 flex-1">
           <SectionLabel>{text.trees.one}</SectionLabel>
-          <CopyChoice copies={copies} chosen={folder} onChoose={(next) => editNewChat({ folder: next })} />
+          <CopyChoice copies={copies} chosen={folder} onChoose={(next) => editNewChat(chosen ? inProject(chosen.id, next) : { folder: next })} />
         </section>
       ) : null}
     </div>

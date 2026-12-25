@@ -5,7 +5,7 @@ import { newestFirst, placeOf } from "@/lib/chats";
 import { chatAddress } from "@/lib/windows";
 import { data } from "@/state/data";
 import { keepDraft, readDraft } from "@/state/drafts";
-import { editNewChat, newChatDraft } from "@/state/new-chat";
+import { editNewChat, inProject, newChatDraft } from "@/state/new-chat";
 import { hideNotice, showNotice } from "@/state/notice";
 import { callOf } from "@/slash/find";
 import { putGone, putOpened } from "@/library/shelf";
@@ -50,6 +50,6 @@ export function callInChat({ name, projectId }: Kept): string {
     keepDraft(last.id, calling(name, readDraft(last.id)));
     return chatAddress(last.id);
   }
-  editNewChat({ ...(projectId && { projectId, folder: undefined }), words: calling(name, newChatDraft.get().words) });
+  editNewChat({ ...(projectId && inProject(projectId)), words: calling(name, newChatDraft.get().words) });
   return "/new";
 }

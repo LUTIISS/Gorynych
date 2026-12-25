@@ -1,6 +1,6 @@
 import { useLocation } from "wouter";
 import { added } from "@/overview/lines";
-import { editNewChat, newChatDraft } from "@/state/new-chat";
+import { editNewChat, inProject, newChatDraft } from "@/state/new-chat";
 
 interface Beginning {
   /** Missing when the person chooses it in the form. */
@@ -16,7 +16,7 @@ export function useBeginChat(): (beginning: Beginning) => void {
   const [, navigate] = useLocation();
   return ({ projectId, folder, words }) => {
     const before = newChatDraft.get().words;
-    editNewChat({ ...(projectId && { projectId, folder }), words: words ? added(before, words) : before });
+    editNewChat({ ...(projectId && inProject(projectId, folder)), words: words ? added(before, words) : before });
     navigate(projectId ? `/new?project=${encodeURIComponent(projectId)}` : "/new");
   };
 }

@@ -9,7 +9,7 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Chat } from "@/api/types";
 import { ChatLink } from "@/components/chat-link";
@@ -134,9 +134,13 @@ export function DenseChatRow({ chat, now, project }: ChatRowProps) {
   const kept = useKeptFocus(chat.id);
   const waits = status === "waits";
   const loud = waits || status === "unread" || status === "failed";
+  // Opened with the keys, from the search or by a notice, its row may lie past the edge of the list.
+  useEffect(() => {
+    if (active) kept.ref.current?.scrollIntoView({ block: "nearest" });
+  }, [active, kept.ref]);
   return (
     <WithContextMenu groups={menu}>
-      <div {...kept} className={chatRow}>
+      <div {...kept} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
         <ChatLink
           chatId={chat.id}
           aria-current={active ? "page" : undefined}

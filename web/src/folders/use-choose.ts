@@ -6,7 +6,7 @@ import { connect } from "@/context/connect";
 import { ALL } from "@/context/context";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { putProject, useData } from "@/state/data";
-import { editNewChat } from "@/state/new-chat";
+import { editNewChat, inProject } from "@/state/new-chat";
 import { text } from "@/text";
 
 interface Choosing {
@@ -75,7 +75,7 @@ export function useChoose(choice: string | undefined, onDone: () => void, contex
       const project = known ?? (await addProject(folder));
       putProject(project);
       // Whoever has just added a project most likely wants to talk in it.
-      editNewChat({ projectId: project.id });
+      editNewChat(inProject(project.id));
       onDone();
     } catch (error) {
       setProblem(problemText(error));

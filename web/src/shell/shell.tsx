@@ -1,6 +1,6 @@
 import { Dialog } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
-import { useLocation, useRoute } from "wouter";
+import { useLocation, useRoute, useSearch } from "wouter";
 import type { Chat } from "@/api/types";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
@@ -9,6 +9,8 @@ import { useIsCrowded } from "@/papers/here";
 import { BesideChat } from "@/papers/panel";
 import { Rail, Sidebar } from "@/shell/sidebar";
 import { TabBar } from "@/shell/tab-bar";
+import { useData } from "@/state/data";
+import { here, projectAt } from "@/state/here";
 import { showNotice } from "@/state/notice";
 import { useShortcut } from "@/state/shortcuts";
 import { collapsed, toggleSidebar } from "@/state/sidebar";
@@ -24,6 +26,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const folded = useStore(collapsed, (value) => value);
   const isCrowded = useIsCrowded();
   const inside = path.startsWith("/chat/") || path === "/new" || path.startsWith("/skills/");
+  const search = useSearch();
+  const project = useData((state) => projectAt(`${path}?${search}`, state.chats));
+  useEffect(() => {
+    if (project) here.set(project);
+  }, [project]);
 
   // A chat, an overview or a file alone: no sidebar, no tabs, no way to other places.
   if (/^\/[wof]\//.test(path)) {

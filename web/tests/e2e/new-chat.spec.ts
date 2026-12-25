@@ -295,3 +295,38 @@ test("a new chat is one line for each member, and only what is not as usual is t
   await page.getByRole("checkbox", { name: "Codex Основная" }).uncheck();
   await expect(button).toHaveCount(0);
 });
+
+test("a new chat begins in the project that one is in, and not in that of the freshest chat", async ({ page, core, viewport }) => {
+  const project = page.getByRole("combobox", { name: "Проект", exact: true });
+  const begin = async () => {
+    if (isWide(viewport?.width)) await page.getByRole("complementary").getByRole("link", { name: "Новый чат", exact: true }).click();
+    else await page.evaluate(() => history.pushState(null, "", "/new"));
+  };
+  await page.goto(`${core.url}/chat/cases`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Тексты для трёх кейсов на сайт");
+  await begin();
+  await expect(project).toHaveText("studio-site");
+
+  // Somebody who means another one says so, and is believed also after a look at something else.
+  await project.click();
+  await page.getByRole("option", { name: "video-editor" }).click();
+  await expect(project).toHaveText("video-editor");
+  await page.goBack();
+  await begin();
+  await expect(project).toHaveText("video-editor");
+
+  // In another chat they mean that one again, unless the task is written already.
+  await page.evaluate(() => history.pushState(null, "", "/chat/safari"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Подложка вкладки растягивается в Safari");
+  await begin();
+  await expect(project).toHaveText("gorynych");
+  await firstWords(page).fill("Почини меню");
+  await expect(project).toHaveText("gorynych");
+  await page.evaluate(() => history.pushState(null, "", "/chat/cases"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Тексты для трёх кейсов на сайт");
+  await begin();
+  await expect(firstWords(page)).toHaveValue("Почини меню");
+  await expect(project).toHaveText("gorynych");
+  await page.getByRole("button", { name: "Начать чат" }).click();
+  await expect.poll(() => core.sent("POST /api/chats")[0]?.body).toMatchObject({ projectId: "gorynych", text: "Почини меню" });
+});

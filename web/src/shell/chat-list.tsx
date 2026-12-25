@@ -105,10 +105,19 @@ function Project({ group, held, now, dense, found }: ProjectProps) {
   const shown = all || found ? chats : short;
   const Row = dense ? DenseChatRow : ChatRow;
   const name = project?.name ?? text.chats.noProject;
+  const here = dense ? chats.find(({ id }) => id === open?.id) : undefined;
 
   return (
     <section>
       <ProjectRow group={group} folded={folded} controls={list} status={strongest(statuses)} dense={dense} />
+      {folded && here ? (
+        // Folded away, and yet one always sees where one is.
+        <ul>
+          <li>
+            <Row chat={here} now={now} />
+          </li>
+        </ul>
+      ) : null}
       {folded || chats.length + terminal.length === 0 ? null : (
         <ul id={list}>
           {shown.map((chat) => (

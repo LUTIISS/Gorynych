@@ -206,3 +206,32 @@ test("the pages of the system stand in one row, each with a name", async ({ page
   // Those who listen have heard the name already.
   await expect(links.last()).toHaveAccessibleDescription("");
 });
+
+test("the row of the open chat is always in sight, however one has come there", async ({ page, core }) => {
+  add(core, 40);
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.goto(`${core.url}/chat/safari`);
+  await project(page, "gorynych").waitFor();
+  await side(page).getByRole("button", { name: /^Показать все/ }).first().click();
+  const list = side(page).getByRole("navigation", { name: "Чаты" });
+  const before = await list.evaluate((view) => view.scrollTop);
+  await page.evaluate(() => history.pushState(null, "", "/chat/more-38"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ещё чат 38");
+  await expect(row(page, "Ещё чат 38")).toBeInViewport({ ratio: 1 });
+  expect(await list.evaluate((view) => view.scrollTop)).toBeGreaterThan(before);
+
+  // One that is in sight already does not make the list move.
+  const now = await list.evaluate((view) => view.scrollTop);
+  await row(page, "Ещё чат 37").getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Ещё чат 37");
+  expect(await list.evaluate((view) => view.scrollTop)).toBe(now);
+
+  // Folded away, the project still shows where one is.
+  await page.evaluate(() => history.pushState(null, "", "/chat/cases"));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Тексты для трёх кейсов на сайт");
+  await project(page, "studio-site").click();
+  await expect(project(page, "studio-site")).toHaveAttribute("aria-expanded", "false");
+  await expect(row(page, "Тексты для трёх")).toHaveCount(1);
+  await page.evaluate(() => history.pushState(null, "", "/chat/video"));
+  await expect(row(page, "Тексты для трёх")).toHaveCount(0);
+});
