@@ -13,13 +13,30 @@ describe("a preview", () => {
   it("stands above the line that is read, over what has been read already", () => {
     const line = box(610, 600, 240, 24);
     const place = placePreview({ line, column, free, window, ratio: slide })!;
-    expect(place).toMatchObject({ width: 440, height: 248, left: 598 });
+    expect(place).toMatchObject({ width: 440, height: 248 });
     expect(place.top + place.height + FOOT).toBe(line.top - 8);
   });
 
   it("goes below when there is hardly any room above", () => {
     const line = box(610, 90, 240, 24);
     expect(placePreview({ line, column, free, window, ratio: slide })).toMatchObject({ top: line.bottom + 8, height: 248 });
+  });
+
+  it("is large in a small window as well: it goes where a slide can be made out", () => {
+    const small = box(0, 0, 1280, 800);
+    const at = (y: number, ratio = slide) => placePreview({ line: box(322, y, 414, 21), column: box(290, 0, 736, 800), free: box(280, 0, 1000, 800), window: small, ratio })!;
+    expect(at(260)).toMatchObject({ width: 440, top: 260 + 21 + 8 });
+    expect(at(270)).toMatchObject({ width: 352, top: 12 });
+    // An upright page is known by its height.
+    expect(at(360, sheet).top).toBeGreaterThan(360);
+    expect(placePreview({ line: box(610, 420, 240, 24), column, free, window, ratio: sheet })!.top).toBeLessThan(420);
+  });
+
+  it("leaves the beginnings of the lines in sight, so the next name of a list can be pointed at", () => {
+    for (const y of [90, 600]) {
+      const line = box(610, y, 240, 24);
+      expect(placePreview({ line, column, free, window, ratio: slide })!.left).toBe(line.left + 72);
+    }
   });
 
   it("covers no words at all where there is room beside them", () => {
@@ -39,6 +56,9 @@ describe("a preview", () => {
     const line = box(330, 500, 240, 24);
     const place = placePreview({ line, column: box(305, 0, 530, 900), free: box(280, 0, 580, 900), window, ratio: slide })!;
     expect(place.top + place.height + FOOT).toBe(line.top - 8);
+    expect(place.left + place.width).toBeLessThanOrEqual(860 - 12);
+    const right = placePreview({ line: box(640, 500, 180, 24), column: box(305, 0, 530, 900), free: box(280, 0, 580, 900), window, ratio: slide })!;
+    expect(right.left + right.width).toBe(860 - 12);
   });
 
   it("keeps the proportions of a page, and stays in the window with everything that belongs to it", () => {

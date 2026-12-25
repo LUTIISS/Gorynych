@@ -34,8 +34,8 @@ test("whoever points at a file sees its first page, leafs right there, and opens
   await expect(preview(page)).toContainText(DECK);
   // It is large enough to know a slide by it, and never lies on the line that is read.
   const card = await boxOf(preview(page));
-  expect(card.width).toBeGreaterThan(400);
-  expect(card.y + card.height).toBeLessThanOrEqual(name.y);
+  expect(card.width).toBeGreaterThan(340);
+  expect(card.y + card.height <= name.y || card.y >= name.y + name.height).toBe(true);
   await expect(seen(page, "1 из 14")).toBeVisible();
 
   await page.mouse.move(card.x + 200, card.y + 100, { steps: 8 });
@@ -63,14 +63,15 @@ test("whoever points at a file sees its first page, leafs right there, and opens
 test("the preview stays while the hand is on it or on its way there, and goes when the hand has gone", async ({ page, core }) => {
   deck(core);
   core.papers.put(`${PROJECT}/a.md`, { kind: "markdown", text: "# Привет" });
-  says(core, `Файл: ${DECK} и a.md`);
+  says(core, `Готово:\n\n- ${DECK}\n- a.md`);
   await page.goto(`${core.url}/chat/safari`);
   await expect(nameIn(page, "RU_AIK")).toBeVisible();
   const name = await pointAt(page, "RU_AIK");
   await expect(preview(page)).toBeVisible();
   const card = await boxOf(preview(page));
   // Slowly, along the edge between the two.
-  await page.mouse.move(name.x + 60, card.y + card.height + 3, { steps: 6 });
+  const edge = card.y > name.y ? card.y - 3 : card.y + card.height + 3;
+  await page.mouse.move(name.x + 60, edge, { steps: 6 });
   await page.waitForTimeout(400);
   await expect(preview(page)).toBeVisible();
   await page.mouse.move(card.x + 50, card.y + 50, { steps: 6 });
@@ -78,14 +79,23 @@ test("the preview stays while the hand is on it or on its way there, and goes wh
   await expect(preview(page)).toBeVisible();
   await page.mouse.move(card.x + card.width + 80, card.y + 20, { steps: 4 });
   await expect(preview(page)).toHaveCount(0);
-  // From name to name the next one comes at once, also when the hand is still from then on.
+  // From name to name the next one comes at once, also when it stands right under the first and the hand is still from then on.
   await pointAt(page, "RU_AIK");
   await expect(preview(page)).toBeVisible();
   const next = await boxOf(nameIn(page, "a.md"));
-  await page.mouse.move(next.x + 200, next.y + 120);
+  const rest = async () => {
+    await page.mouse.move(next.x + 10, next.y + 10, { steps: 2 });
+    await page.waitForTimeout(700);
+  };
+  await rest();
+  await expect(preview(page).getByRole("heading", { name: "Привет" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The same on a way around, while the first one is just about to go.
+  await pointAt(page, "RU_AIK");
+  await expect(preview(page)).toBeVisible();
+  await page.mouse.move(next.x - 12, next.y + 160);
   await page.waitForTimeout(100);
-  await page.mouse.move(next.x + 10, next.y + 10, { steps: 2 });
-  await page.waitForTimeout(700);
+  await rest();
   await expect(preview(page).getByRole("heading", { name: "Привет" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(preview(page)).toHaveCount(0);
