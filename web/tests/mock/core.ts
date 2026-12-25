@@ -604,7 +604,9 @@ export class MockCore {
     if (!url.pathname.startsWith("/api/")) return this.file(url.pathname, request, response);
 
     const method = request.method ?? "GET";
-    const sent = await read(request);
+    // Nothing, when the page has gone in the middle of it.
+    const sent = await read(request).catch(() => undefined);
+    if (!sent) return;
     const path = url.pathname;
     const isSound = path.startsWith("/api/voice/") && url.searchParams.has("at");
     const isFile = path.startsWith("/api/files");

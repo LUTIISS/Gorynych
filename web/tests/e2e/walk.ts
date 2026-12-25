@@ -1,3 +1,4 @@
+import { setTimeout as pause } from "node:timers/promises";
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
@@ -20,6 +21,9 @@ const LONG = 5000;
 /** Only the places with such names: `WALK="line|draft" playwright test layout.spec.ts`. The others still leave on the Mac what they leave. */
 const ONLY = process.env.WALK ? new RegExp(process.env.WALK) : undefined;
 
+/** WebKit gives a page up now and then, while the one before it is still busy with its own requests. */
+const go = (page: Page, address: string) => page.goto(address).catch(() => page.goto(address));
+
 /** Every place there is, one after another with one Mac. `look`: what is wrong there. */
 export async function walkThrough(page: Page, core: MockCore, places: readonly Place[], look: (place: Place) => Promise<void>) {
   page.setDefaultTimeout(PATIENCE);
@@ -29,14 +33,16 @@ export async function walkThrough(page: Page, core: MockCore, places: readonly P
   for (const place of places) {
     if (ONLY && !ONLY.test(place.name)) {
       place.before?.(core);
+      // Some of it comes a moment later, as from a real program.
+      await pause(20);
       continue;
     }
     const since = Date.now();
     await test.step(place.name, async () => {
-      await page.goto(`${core.url}/icons/icon-192.png`);
+      await go(page, `${core.url}/icons/icon-192.png`);
       core.state.begun = [];
       place.before?.(core);
-      await page.goto(core.url + place.path);
+      await go(page, core.url + place.path);
       await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
       await place.act?.(page, core);
       await look(place);
