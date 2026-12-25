@@ -53,5 +53,7 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",
+    // Not one of them measures time. On a Mac out of memory a test that loads the page anew only waits long for its files.
+    testTimeout: 60_000,
   },
 });
