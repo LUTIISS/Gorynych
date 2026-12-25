@@ -232,10 +232,19 @@ export class MockCore {
       this.sockets.add(socket);
       socket.on("close", () => this.sockets.delete(socket));
     });
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(port, resolve);
-    });
+    // After a test that has failed a new process takes the place of the old one, which may still be about to leave.
+    for (let left = 40; ; left -= 1) {
+      const problem = await new Promise<NodeJS.ErrnoException | undefined>((resolve) => {
+        server.once("error", resolve);
+        server.listen(port, () => {
+          server.off("error", resolve);
+          resolve(undefined);
+        });
+      });
+      if (!problem) break;
+      if (problem.code !== "EADDRINUSE" || left === 0) throw problem;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
     this.server = server;
   }
 

@@ -70,6 +70,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     if (!box || !body) return;
     let lastTop = box.scrollTop;
     let lastEnd = 0;
+    let lastWidth = box.clientWidth;
     let hands = Number.NEGATIVE_INFINITY;
     let anchors: Anchor[] = [];
     /** The name of a file that was pressed. It opens beside the chat, and there is less room for the words then. */
@@ -90,11 +91,16 @@ export function useThreadScroll(options: Options): ThreadScroll {
 
     /**
      * New content may already be in the page when the browser tells about a scroll, so looking at where things are now
-     * is not enough. A piece has to be where it was, moved by exactly as much as the person has scrolled since.
+     * is not enough. A piece has to be where it was, moved by exactly as much as the person has scrolled since. When the chat
+     * has become shorter than that place, it was the browser that has moved, and the person has not scrolled at all.
+     *
+     * `isAnew`: all lines are broken in other places, so the piece that begins above the view has another height now. What
+     * begins in sight stays where it is instead.
      */
-    const hold = () => {
-      const scrolled = box.scrollTop - lastTop;
-      for (const { name, top } of anchors) {
+    const hold = (isAnew = false) => {
+      const scrolled = lastTop > end() ? 0 : box.scrollTop - lastTop;
+      const begin = isAnew ? anchors.filter(({ top }) => top >= 0) : [];
+      for (const { name, top } of [...begin, ...anchors]) {
         // Several are remembered, because one may go: actions that follow each other become one line.
         const piece = body.querySelector(`[data-anchor="${name}"]`);
         if (!piece) continue;
@@ -107,6 +113,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const look = () => {
       lastTop = box.scrollTop;
       lastEnd = end();
+      lastWidth = box.clientWidth;
       remember();
       const { complete, asking } = now.current;
       setAway(!following.current && (left() > FAR || !complete));
@@ -130,9 +137,10 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const onScroll = () => {
       const top = box.scrollTop;
       // The browser itself moves up when the content or the view changes and the old position is past the end.
-      // So a move up means the person only when nothing else has changed, or when there was a hand in it.
-      const byPerson = end() === lastEnd || performance.now() - hands < BY_HAND;
-      if (left() <= 1) following.current = now.current.complete;
+      // So a move means the person only when nothing else has changed, or when there was a hand in it.
+      const byHand = performance.now() - hands < BY_HAND;
+      const byPerson = byHand || (top !== lastTop && end() === lastEnd);
+      if (left() <= 1 && byPerson) following.current = now.current.complete;
       else if (top < lastTop && byPerson) following.current = false;
       else if (top > lastTop && left() < NEAR) following.current = now.current.complete;
       if (!following.current) hold();
@@ -154,11 +162,13 @@ export function useThreadScroll(options: Options): ThreadScroll {
 
     // Runs after the layout and before the paint, so the correction is never seen.
     const onResize = () => {
+      // At another width everything is as long as it never was before. Whoever is at the end then has not gone there.
+      const isAnew = box.clientWidth !== lastWidth;
       if (!holdPressed()) {
         if (following.current) box.scrollTop = box.scrollHeight;
-        else hold();
+        else hold(isAnew);
       }
-      if (left() <= 1) following.current = now.current.complete;
+      if (left() <= 1 && (!isAnew || end() <= 1)) following.current = now.current.complete;
       look();
     };
     lookAgain.current = look;

@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn the_window_has_the_colors_of_the_page() {
-        let css = include_str!("../../../web/src/index.css");
+        let css = include_str!("../../../web/src/themes/usual.css");
         let [light, dark] = [Theme::Light, Theme::Dark].map(|theme| {
             let (red, green, blue, _) = ground(theme);
             format!("#{red:02x}{green:02x}{blue:02x}")

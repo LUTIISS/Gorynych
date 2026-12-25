@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, ROUNDS, test } from "./setup.ts";
+import { expect, isWide, ROUNDS, test } from "./setup.ts";
 import { boxOf, lanes, leftBelow, messageBox, messages, send, thread } from "./steps.ts";
 
 /** Turns the wheel up like a person: a step, a look, another step. */
@@ -193,6 +193,38 @@ test("the reading place holds while an earlier answer above goes on growing", as
   await expect.poll(() => thread(page).evaluate((view) => view.scrollHeight)).toBeGreaterThan(height + 200);
   await page.waitForTimeout(200);
   expect(await largestMove()).toBeLessThanOrEqual(1);
+});
+
+test("another width of the window leaves the person at what they are reading", async ({ page, long, viewport }) => {
+  test.skip(!isWide(viewport?.width), "nobody pulls the window of a phone wider");
+  await page.setViewportSize({ width: 720, height: 800 });
+  await page.goto(`${long.url}/chat/long`);
+  await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();
+  // So near to the end that at twice the width, where everything is shorter, this place lies past it.
+  await thread(page).hover();
+  await page.mouse.wheel(0, -500);
+  await expect.poll(() => leftBelow(page)).toBeGreaterThan(400);
+  await page.waitForTimeout(800);
+  const read = await thread(page).evaluate((view) => {
+    const { top } = view.getBoundingClientRect();
+    const first = [...view.querySelectorAll("[data-anchor]")].find((one) => one.getBoundingClientRect().top >= top)!;
+    first.setAttribute("data-read", "");
+    return first.getBoundingClientRect().top - top;
+  });
+  // From the top of the chat: the head over it is as high as the window allows.
+  const top = () => page.locator("[data-read]").evaluate((one) => one.getBoundingClientRect().top - one.closest(".unanchored")!.getBoundingClientRect().top);
+  for (const width of [1440, 900, 1600, 720]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(250);
+    // It may only be lower where the chat has become too short to stand anywhere else.
+    if ((await leftBelow(page)) > 1) expect(Math.abs((await top()) - read), `${width} px`).toBeLessThanOrEqual(2);
+  }
+  expect(Math.abs((await top()) - read), "back at the first width").toBeLessThanOrEqual(2);
+
+  // And nobody is taken for somebody who wants to follow.
+  long.actor("long", 0).say("Ещё одно слово.\n\n".repeat(12));
+  await page.waitForTimeout(300);
+  expect(Math.abs((await top()) - read), "after new words").toBeLessThanOrEqual(2);
 });
 
 test("the details of the last action open in place", async ({ page, long }) => {
