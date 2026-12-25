@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::bounds::Fence;
+use crate::log::{self, Speaker};
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
 use crate::processes::Agents;
 use crate::program::{ENDING, Program};
@@ -216,6 +217,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
     let mut program = match Program::start(run) {
         Ok(program) => program,
         Err(error) => {
+            log::heard(Speaker::Us, launch.provider.program(), &format!("did not start: {error:#}"), "");
             let _ = said.send(Out::Gone(Some(format!("{error:#}"))));
             return;
         }
@@ -245,6 +247,8 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 },
                 None => {
                     let words = program.last_words().await;
+                    let how = format!("has ended by itself, {}", program.status().await);
+                    log::heard(Speaker::Program, launch.provider.program(), &how, &words);
                     let _ = said.send(Out::Gone(Some(words)));
                     return;
                 }

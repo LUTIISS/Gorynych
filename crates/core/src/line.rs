@@ -16,7 +16,7 @@ use crate::member::Order;
 use crate::model::{Attachment, Body, Chat, Held, HeldBy, IntoWork, LimitWindow, Push, TurnStatus, Waiting};
 use crate::store::{ChatRow, LineRow, MemberRow};
 use crate::talk;
-use crate::word;
+use crate::{note, word};
 
 /// Whoever changes a message says so again before this is over. A page that is closed in the middle holds nobody up.
 const EDITING: Duration = Duration::from_secs(60);
@@ -364,7 +364,7 @@ impl Core {
         let due = self.lock().store.going_on(&Timestamp::now().to_string()).unwrap_or_default();
         for chat in due {
             if let Err(problem) = self.take_up(&chat) {
-                eprintln!("a line did not go on: {problem:#}");
+                note!("a line did not go on: {problem:#}");
             }
         }
     }
@@ -525,7 +525,7 @@ impl Core {
         let mut inner = self.lock();
         let read = inner.read(self, member, name, during, place.as_deref());
         read.unwrap_or_else(|problem| {
-            eprintln!("a message was read and could not be put into the chat: {problem:#}");
+            note!("a message was read and could not be put into the chat: {problem:#}");
             None
         })
     }
@@ -547,7 +547,7 @@ impl Core {
             chat
         };
         if let Err(problem) = self.go_on(&chat, false) {
-            eprintln!("the line did not go on: {problem:#}");
+            note!("the line did not go on: {problem:#}");
         }
     }
 

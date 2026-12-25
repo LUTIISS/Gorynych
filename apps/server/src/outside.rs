@@ -8,12 +8,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use gorynych_core::Caffeine;
-use gorynych_core::word;
+use gorynych_core::log::{self, Speaker};
+use gorynych_core::{Caffeine, word};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixListener;
 use tokio::process::Command;
 use tokio::sync::oneshot;
@@ -307,6 +307,19 @@ async fn keep_open(server: Arc<Server>, helper: PathBuf, folder: PathBuf, mut st
     }
 }
 
+/// The first lines and not the last: Go names the mistake and the place first, and everybody else who was there after it.
+async fn last_words(from: impl AsyncRead + Unpin) -> String {
+    const MOST: usize = 40;
+    let mut lines = BufReader::new(from).lines();
+    let mut kept = Vec::new();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if kept.len() < MOST {
+            kept.push(line);
+        }
+    }
+    kept.join("\n")
+}
+
 /// Nobody comes through the door any more when this is gone.
 struct Guests(AbortHandle);
 
@@ -334,13 +347,15 @@ async fn run(
         .arg(name_in(folder))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        // It is silent for as long as it lives. When Go ends it, this is where the reason stands.
+        .stderr(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .context(word!(
             "Не запустилась программа, которая держит адрес",
             "The program that keeps the address did not start"
         ))?;
+    let errors = tokio::spawn(last_words(child.stderr.take().context("no errors")?));
     let mut lines = BufReader::new(child.stdout.take().context("no output")?).lines();
     let mut last = String::new();
     loop {
@@ -349,6 +364,7 @@ async fn run(
                 Ok(Some(line)) => match serde_json::from_str(&line) {
                     Ok(Said::Step(now)) => {
                         if let Outside::Broken { problem } = &now {
+                            log::heard(Speaker::Helper, "tunnel", "the address does not work", problem);
                             last.clone_from(problem);
                         }
                         server.tell_outside(now);
@@ -361,6 +377,11 @@ async fn run(
                     Err(_) => {}
                 },
                 _ => {
+                    let status = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+                    let status = status.ok().and_then(Result::ok).map_or("no status".into(), |status| status.to_string());
+                    let words = tokio::time::timeout(Duration::from_secs(3), errors).await;
+                    let words = words.ok().and_then(Result::ok).unwrap_or_default();
+                    log::heard(Speaker::Helper, "tunnel", &format!("has ended by itself, {status}"), &words);
                     let ended = if last.is_empty() { word!("Программа, которая держит адрес, закрылась", "The program that keeps the address has closed").into() } else { last };
                     return Ok(Some(ended));
                 }

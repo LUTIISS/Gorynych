@@ -17,7 +17,7 @@ use crate::provider::Provider;
 use crate::sessions::{COPY_OF, Dialogue, From, Mark, Session, turn_of_codex};
 use crate::store::{self, MemberRow, Store};
 use crate::transcript::Said;
-use crate::{codex, talk, word};
+use crate::{codex, note, talk, word};
 
 /// Two clocks look at the end of one answer, ours and that of the program. In seconds.
 const APART: i64 = 5;
@@ -193,7 +193,7 @@ impl Core {
             Mark { file: Some(file), changed, ..mark }.keep(&inner.store, member)
         });
         if let Err(problem) = kept {
-            eprintln!("it was not noted where a conversation lies: {problem:#}");
+            note!("it was not noted where a conversation lies: {problem:#}");
         }
     }
 
@@ -222,7 +222,7 @@ impl Core {
     /// The same before a message: what was said in the terminal stands before it, and not behind it.
     pub async fn bring_up_to_date(self: &Arc<Self>, chat: &str) {
         if let Ok(Err(problem)) = tokio::time::timeout(PATIENCE, self.follow_elsewhere(chat)).await {
-            eprintln!("what was said elsewhere did not come: {problem:#}");
+            note!("what was said elsewhere did not come: {problem:#}");
         }
     }
 

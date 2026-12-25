@@ -26,7 +26,7 @@ use crate::model::{Body, Branch, Chat, ChatEvent, Check, NewMessage, Push, TurnS
 use crate::sessions::{Mark, copied};
 use crate::store::{Knows, Light, MemberRow, Store, WayRow};
 use crate::talk::Back;
-use crate::word;
+use crate::{note, word};
 
 /// A program has eight seconds to stop by itself, and then it is ended.
 const STOPPING: Duration = Duration::from_secs(15);
@@ -428,7 +428,7 @@ impl Core {
                 Ok(said) => {
                     // Whoever had to be waited for may be free now.
                     if let Err(problem) = self.go_on(chat, false) {
-                        eprintln!("the line did not go on: {problem:#}");
+                        note!("the line did not go on: {problem:#}");
                     }
                     return Ok(said);
                 }

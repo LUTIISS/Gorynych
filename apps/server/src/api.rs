@@ -22,6 +22,7 @@ use gorynych_core::digest::{Change, Digest};
 use gorynych_core::folder::{Finds, Folders};
 use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
+use gorynych_core::log;
 use gorynych_core::model::{
     Answers, Begun, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, NewMessage, Project, Repeat, Role,
     Rule, Spent, View,
@@ -36,9 +37,9 @@ use gorynych_core::skills::Skill;
 use gorynych_core::tasks::Tasks;
 use gorynych_core::traces::Traces;
 use gorynych_core::trees::Tree;
-use gorynych_core::word;
 use gorynych_core::worktrees::Worktrees;
 use gorynych_core::{Fork, LONGEST_VOICE, Piece, Source, Taken, Voice};
+use gorynych_core::{note, word};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -49,10 +50,10 @@ use crate::face::BadKey;
 use crate::files;
 use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
+use crate::journal::Reason;
 use crate::library;
 use crate::papers;
 use crate::pauses::Pauses;
-use crate::trouble::{self, Trouble};
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -68,6 +69,15 @@ impl<E: Into<anyhow::Error>> From<E> for Refused {
 
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
+        let reason = Reason { words: format!("{:#}", self.0), is_mistake: log::is_mistake(&self.0) };
+        let mut response = self.answer();
+        response.extensions_mut().insert(reason);
+        response
+    }
+}
+
+impl Refused {
+    fn answer(self) -> Response {
         let problem = room::in_words(&self.0);
         if room::is_full(&self.0) {
             return refuse(StatusCode::INSUFFICIENT_STORAGE, "no_room", &problem);
@@ -233,7 +243,7 @@ async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Quer
             let (reads, chat) = (core.clone(), id.clone());
             let _ = tokio::task::spawn_blocking(move || reads.catch_up(&chat)).await;
             if let Err(problem) = core.follow_elsewhere(&id).await {
-                eprintln!("what was said elsewhere did not come: {problem:#}");
+                note!("what was said elsewhere did not come: {problem:#}");
             }
         });
     }
@@ -290,9 +300,19 @@ async fn end_begun(State(server): Shared, Path(id): Path<String>) -> Answer<Valu
     Ok(done())
 }
 
-async fn trouble(State(server): Shared, headers: HeaderMap, Json(said): Json<Trouble>) -> Answer<Value> {
-    let browser = headers.get(header::USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or_default();
-    trouble::keep(server.core.data(), &said, browser)?;
+#[derive(Deserialize)]
+struct Trouble {
+    /// Which part of the page.
+    #[serde(rename = "where")]
+    place: String,
+    what: String,
+    #[serde(default)]
+    trace: String,
+}
+
+async fn trouble(headers: HeaderMap, Json(Trouble { place, what, trace }): Json<Trouble>) -> Answer<Value> {
+    let browser = headers.get(header::USER_AGENT).and_then(|name| name.to_str().ok()).unwrap_or_default();
+    log::of_a_page(&place, &what, &trace, browser);
     Ok(done())
 }
 

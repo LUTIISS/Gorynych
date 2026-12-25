@@ -22,7 +22,7 @@ use crate::accounts::AccountRef;
 use crate::core::{Core, store_in};
 use crate::model::{MemberState, Push};
 use crate::store::{self, Store};
-use crate::{library, replies, say, word};
+use crate::{library, note, replies, say, word};
 
 /// In the home folder, where everybody finds it. Whatever lies in the Library under the name of an app is what cleaners look
 /// for, and for the documents macOS would ask a question out of nowhere.
@@ -233,7 +233,7 @@ fn unpack(copy: &Path, to: &Path) -> Result<About> {
     let _ = take(&["library.db"]);
     let read = unpacked.and_then(|_| Ok(serde_json::from_slice(&std::fs::read(to.join("about.json"))?)?));
     let about: About = read.map_err(|why: anyhow::Error| {
-        eprintln!("{} cannot be read: {why:#}", copy.display());
+        note!("{} cannot be read: {why:#}", copy.display());
         anyhow::anyhow!(word!("Эта копия не читается", "This copy cannot be read"))
     })?;
     // One from an older version gets the tables of this one, and one from a newer version is refused in words.
@@ -325,7 +325,7 @@ impl Core {
         self.lock_doing().doing = doing;
         match self.copies() {
             Ok(copies) => self.send(Push::Copies { copies }),
-            Err(problem) => eprintln!("nobody was told about the copies: {problem:#}"),
+            Err(problem) => note!("nobody was told about the copies: {problem:#}"),
         }
     }
 
@@ -390,7 +390,7 @@ impl Core {
             // The one of the day may have begun since, and then everything is in that one.
             let still_waits = core.lock_doing().copy_waits;
             if still_waits && let Err(problem) = core.write_copy(true).await {
-                eprintln!("no copy was made: {problem:#}");
+                note!("no copy was made: {problem:#}");
             }
             core.does(None);
         });
@@ -506,7 +506,7 @@ impl Core {
                 pause = LOOK_EVERY;
                 let Some(core) = core.upgrade() else { return };
                 if let Err(problem) = core.copy_if_due(&now()).await {
-                    eprintln!("there is no copy of today: {problem:#}");
+                    note!("there is no copy of today: {problem:#}");
                 }
             }
         });
@@ -688,7 +688,7 @@ impl Core {
             match self.accounts().create(account.provider, &account.name) {
                 Ok(account) => _ = inner.know(self, account),
                 // The chat is worth more than its subscription.
-                Err(problem) => eprintln!("{} did not come along: {problem:#}", account.id()),
+                Err(problem) => note!("{} did not come along: {problem:#}", account.id()),
             }
         }
         self.send(Push::Projects { projects: inner.store.projects()? });

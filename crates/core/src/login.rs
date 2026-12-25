@@ -18,7 +18,7 @@ use crate::model::{AccountStatus, Login, LoginStep, Push};
 use crate::program::{self, Program};
 use crate::provider::Provider;
 use crate::tasks::Lacks;
-use crate::{say, word};
+use crate::{note, say, word};
 
 /// The id of a sign-in for `gh`, the program that the tasks come through. It belongs to no subscription.
 pub const TASKS: &str = "tasks";
@@ -227,7 +227,7 @@ impl Core {
         });
         run.current_dir(self.quiet_folder());
         if let Err(problem) = program::ask(run, Duration::from_secs(20)).await {
-            eprintln!("{} did not sign out: {problem:#}", account.id());
+            note!("{} did not sign out: {problem:#}", account.id());
         }
     }
 

@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::core::{Core, Inner, fits};
 use crate::model::{Begun, Push, Version};
 use crate::store::now;
-use crate::word;
+use crate::{note, word};
 
 /// How the names of these begin in `own`.
 pub(crate) const KEPT: &str = "begun ";
@@ -157,7 +157,7 @@ impl Core {
         let ended = begun.map_or(Ok(()), |id| inner.end_begun(self, id)).and_then(|()| inner.forget_begun(self, key));
         // What was asked for is done all the same.
         if let Err(problem) = ended {
-            eprintln!("something begun was not forgotten: {problem:#}");
+            note!("something begun was not forgotten: {problem:#}");
         }
     }
 }

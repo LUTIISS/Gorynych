@@ -24,7 +24,7 @@ use crate::provider::Provider;
 use crate::store::{Imported, MemberRow, Store};
 use crate::transcript::{self, Head, Said};
 use crate::{antigravity, codex, risk, talk, tools};
-use crate::{say, word};
+use crate::{note, say, word};
 
 /// Of each subscription.
 const MOST: usize = 100;
@@ -934,7 +934,7 @@ impl Core {
     /// The same where a trouble with it must not stop anything else.
     pub fn catch_up(&self, chat: &str) {
         if let Err(problem) = self.follow(chat) {
-            eprintln!("the terminal was not followed: {problem:#}");
+            note!("the terminal was not followed: {problem:#}");
         }
     }
 

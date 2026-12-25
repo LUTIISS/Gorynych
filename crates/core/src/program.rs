@@ -255,6 +255,14 @@ impl Program {
         self.errors.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n").trim().to_owned()
     }
 
+    /// How it has ended by itself: `exit status: 1`, or `signal: 9 (SIGKILL)`.
+    pub async fn status(&mut self) -> String {
+        match tokio::time::timeout(ENDING, self.child.wait()).await {
+            Ok(Ok(status)) => status.to_string(),
+            _ => "no status".into(),
+        }
+    }
+
     /// Asks it to end by closing its input. A program that is killed right after an answer can lose the renewed login
     /// it was just saving, so it gets time.
     pub async fn close(mut self, patience: Duration) {

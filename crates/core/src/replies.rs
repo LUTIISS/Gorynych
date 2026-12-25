@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::core::Core;
 use crate::habits::{self, Follow, Habit, LONGEST_AGO, Meaning, Moment, Said, Short, Sign};
 use crate::model::{Body, MemberState};
-use crate::word;
+use crate::{note, word};
 
 /// What stands over the empty field, and in the list in the settings.
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -521,7 +521,7 @@ impl Core {
             tokio::time::sleep(FIRST).await;
             while let Some(core) = core.upgrade() {
                 if let Err(problem) = core.learn().await {
-                    eprintln!("no replies were written: {problem:#}");
+                    note!("no replies were written: {problem:#}");
                 }
                 drop(core);
                 tokio::time::sleep(LOOK_EVERY).await;

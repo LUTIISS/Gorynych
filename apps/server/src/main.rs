@@ -1,5 +1,5 @@
 use anyhow::{Context as _, Result, bail};
-use gorynych_core::{Paths, language, say, word};
+use gorynych_core::{Paths, language, log, say, word};
 use gorynych_server::{Home, Service, USUAL_PORT, home_address, new_link};
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -40,7 +40,9 @@ fn main() -> Result<()> {
 }
 
 async fn serve(port: u16) -> Result<()> {
-    let service = Service::start(&Paths::usual()?, Home::at(port).await?).await?;
+    let paths = Paths::usual()?;
+    log::begin(&paths.logs);
+    let service = Service::start(&paths, Home::at(port).await?).await?;
     eprintln!("{}", say!("Горыныч работает: {}", "Gorynych is running: {}", home_address(port)));
     let (mut ended, mut closed) = (signal(SignalKind::terminate())?, signal(SignalKind::interrupt())?);
     tokio::select! {

@@ -7,6 +7,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 use serde::{Deserialize, Serialize};
 
@@ -14,8 +15,9 @@ use crate::accounts::AccountRef;
 use crate::brief::Brief;
 use crate::digest::Digest;
 use crate::language;
+use crate::log;
 use crate::model::{Body, Branch, ChatEvent, Check, LiveTool, Mode, Project, Repeat, Role, TurnStatus, Yours};
-use crate::{say, word};
+use crate::{note, say, word};
 
 pub mod copy;
 
@@ -416,8 +418,14 @@ fn as_stored(words: &str) -> Result<String> {
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let db = Connection::open(path)
+        let mut db = Connection::open(path)
             .with_context(|| say!("Не удалось открыть {}", "{} could not be opened", path.display()))?;
+        let look = |said: TraceEvent| {
+            if let TraceEvent::Profile(statement, took) = said {
+                log::stored(took, &statement.sql());
+            }
+        };
+        db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(look))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         // The `gorynych link` command writes into the same file while the core runs.
         db.busy_timeout(std::time::Duration::from_secs(5))?;
@@ -1210,7 +1218,7 @@ impl Store {
     /// number that it will have, everybody sees it already, and nothing else is written before it.
     pub fn keep_event(&self, chat: &str, member: &str, body: &Body) -> ChatEvent {
         self.add_event(chat, Some(member), body).unwrap_or_else(|problem| {
-            eprintln!("an event waits to be stored: {problem:#}");
+            note!("an event waits to be stored: {problem:#}");
             let (chat_id, member_id) = (chat.to_owned(), Some(member.to_owned()));
             let event = ChatEvent { seq: self.next_seq(), chat_id, member_id, at: now(), body: body.clone() };
             self.owed.borrow_mut().push(event.clone());

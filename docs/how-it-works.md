@@ -42,6 +42,9 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | The address for a phone | `outside` |
 | Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
 
+What went wrong stands in `~/Library/Logs/Gorynych`, one file for each day and a week of them. The app Console of macOS shows it. There are no
+words of chats, names, paths or addresses in it, so it can be sent to whoever repairs this.
+
 Copies of the chats lie apart from it, in `~/Gorynych Backups`, unless somebody has chosen another folder: one of each of the last seven days and
 four weeks, made while nobody works. No sign-in and no device is in them, and a chat out of a copy never goes on by itself.
 

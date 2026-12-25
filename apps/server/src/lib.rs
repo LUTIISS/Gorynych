@@ -7,6 +7,7 @@ mod face;
 mod files;
 mod folders;
 mod guard;
+mod journal;
 mod library;
 pub mod news;
 mod outside;
@@ -15,14 +16,13 @@ mod papers;
 mod pauses;
 pub mod push;
 mod stream;
-mod trouble;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use anyhow::{Context as _, Result};
-use axum::middleware::from_fn_with_state;
+use axum::middleware::{from_fn, from_fn_with_state};
 use axum::{Extension, Router};
 use gorynych_core::{Core, Hold, Paths};
 use gorynych_core::{say, word};
@@ -172,7 +172,8 @@ pub fn home_address(port: u16) -> String {
 }
 
 pub fn router(server: Arc<Server>, door: Door) -> Router {
-    let guarded = api::routes().route_layer(from_fn_with_state(server.clone(), guard::connected));
+    let guarded = api::routes().route_layer(from_fn(journal::listen));
+    let guarded = guarded.route_layer(from_fn_with_state(server.clone(), guard::connected));
     let open = api::open_routes();
     Router::new()
         .nest("/api", guarded.merge(open).fallback(api::nothing_here))

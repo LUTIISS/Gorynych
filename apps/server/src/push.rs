@@ -9,8 +9,8 @@ use std::time::Duration;
 use aes_gcm::aead::Aead as _;
 use aes_gcm::{Aes128Gcm, KeyInit as _};
 use anyhow::{Context as _, Result, ensure};
-use gorynych_core::word;
 use gorynych_core::{PushTo, language};
+use gorynych_core::{note, word};
 use hmac::{Hmac, Mac as _};
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -136,8 +136,8 @@ async fn tell(server: &Arc<Server>, news: &News, count: usize) {
                 let _ = server.core.set_push(&device, None);
             }
             Ok(200..300) => {}
-            Ok(status) => eprintln!("the push service has said {status}"),
-            Err(problem) => eprintln!("a push was not handed over: {problem:#}"),
+            Ok(status) => note!("the push service has said {status}"),
+            Err(problem) => note!("a push was not handed over: {problem:#}"),
         }
     }
 }

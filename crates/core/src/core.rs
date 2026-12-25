@@ -27,6 +27,7 @@ use crate::here::Here;
 use crate::language;
 use crate::library::Archive;
 use crate::line::Given;
+use crate::log;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
 use crate::model::*;
@@ -47,7 +48,7 @@ use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::voice;
 use crate::worktrees;
-use crate::{say, word};
+use crate::{note, say, word};
 
 pub struct Paths {
     pub data: PathBuf,
@@ -55,6 +56,8 @@ pub struct Paths {
     pub home: PathBuf,
     /// Where copies of the chats go until the person chooses another folder.
     pub copies: PathBuf,
+    /// Where it is written down what went wrong.
+    pub logs: PathBuf,
 }
 
 /// The folder of data is taken as long as this lives.
@@ -70,8 +73,8 @@ impl Drop for Hold {
 impl Paths {
     /// Away from everything that belongs to the person.
     pub fn new(data: PathBuf) -> Self {
-        let (home, copies) = (data.join("home"), data.join(copies::FOLDER));
-        Self { data, home, copies }
+        let (home, copies, logs) = (data.join("home"), data.join(copies::FOLDER), data.join("logs"));
+        Self { data, home, copies, logs }
     }
 
     /// Only one core may work with a folder: a second one would take the work of the first for broken off.
@@ -103,8 +106,9 @@ impl Paths {
         let given = given_data(|name| std::env::var_os(name));
         // A try with other data must not throw away the copies of the person.
         let copies = given.as_ref().unwrap_or(&home).join(copies::FOLDER);
+        let logs = given.as_ref().map_or_else(|| home.join("Library/Logs/Gorynych"), |given| given.join("logs"));
         let data = given.unwrap_or_else(|| folder_in(&home.join("Library/Application Support")));
-        Ok(Self { data, home, copies })
+        Ok(Self { data, home, copies, logs })
     }
 }
 
@@ -390,9 +394,13 @@ impl Core {
         Ok(core)
     }
 
+    #[track_caller]
     pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
+        let began = Instant::now();
         // A panic elsewhere must not silence every chat.
-        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        let inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        log::waited(began.elapsed(), std::panic::Location::caller());
+        inner
     }
 
     pub(crate) fn usual_copies(&self) -> &Path {
@@ -592,6 +600,9 @@ impl Core {
             self.end_former_agents();
         }
         let (between, may_go_on) = ends::last_end(&self.data);
+        if between == Between::Sudden {
+            log::sudden_end();
+        }
         let may_go_on = may_go_on && self.may_go_on();
         let mut inner = self.lock();
         for member in inner.store.unfinished()? {
@@ -642,7 +653,7 @@ impl Core {
         // Whoever was in the middle of an answer holds up what was waiting for it. The others go on.
         for chat in inner.store.chats_with_a_line()? {
             if let Err(problem) = inner.advance(self, &chat, false) {
-                eprintln!("a line stands still: {problem:#}");
+                note!("a line stands still: {problem:#}");
             }
         }
         let going_on: HashSet<String> = self.going_on().keys().cloned().collect();
@@ -771,7 +782,7 @@ impl Core {
             // The program forgets the login itself, then its folder is set aside.
             core.sign_out(&account).await;
             if let Err(problem) = core.accounts.remove(&account) {
-                eprintln!("{problem:#}");
+                note!("{problem:#}");
             }
         });
         Ok(())
@@ -825,7 +836,7 @@ impl Core {
         let answer = serde_json::to_string(&act()?)?;
         // It is done. To say that it is not would only make the page do it again.
         if let Err(problem) = self.lock().store.remember(key, &answer) {
-            eprintln!("a request was done and not remembered: {problem:#}");
+            note!("a request was done and not remembered: {problem:#}");
         }
         Ok(answer)
     }
@@ -845,7 +856,7 @@ impl Core {
         }
         let answer = serde_json::to_string(&act.await?)?;
         if let Err(problem) = self.lock().store.remember(key, &answer) {
-            eprintln!("a request was done and not remembered: {problem:#}");
+            note!("a request was done and not remembered: {problem:#}");
         }
         Ok(answer)
     }
@@ -1019,7 +1030,7 @@ impl Core {
         tokio::spawn(async move {
             while let Some(core) = core.upgrade() {
                 if let Err(problem) = core.tidy() {
-                    eprintln!("the trash was not emptied: {problem:#}");
+                    note!("the trash was not emptied: {problem:#}");
                 }
                 drop(core);
                 tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
@@ -1611,7 +1622,7 @@ impl Core {
             return false;
         }
         if let Err(error) = inner.store.begin(id, seq, told) {
-            eprintln!("a message was not taken: {error:#}");
+            note!("a message was not taken: {error:#}");
             return false;
         }
         if self.going_on().remove(id).is_some_and(|after| after != Between::Renewed) {
@@ -1738,14 +1749,14 @@ impl Core {
         }
         match chat.map_or(Ok(Vec::new()), |chat| inner.advance(self, &chat, false)) {
             Ok(others) => woken.extend(others),
-            Err(problem) => eprintln!("the line did not go on: {problem:#}"),
+            Err(problem) => note!("the line did not go on: {problem:#}"),
         }
         drop(inner);
         self.set_state(id, MemberState::Idle);
         if let Some(chat) = over.filter(|_| woken.is_empty())
             && let Err(problem) = self.write_briefs(&[chat], Cause::Ended)
         {
-            eprintln!("nobody says what has come of the work: {problem:#}");
+            note!("nobody says what has come of the work: {problem:#}");
         }
         woken.iter().for_each(|id| self.order(id, Order::Wake));
     }

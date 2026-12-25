@@ -12,8 +12,8 @@ use std::time::Duration;
 use anyhow::{Context as _, Result};
 use gorynych_core::ends::Leaving;
 use gorynych_core::model::{Chat, Left, MemberState, Push};
-use gorynych_core::{Core, Paths, language};
-use gorynych_core::{say, word};
+use gorynych_core::{Core, Paths, language, log};
+use gorynych_core::{note, say, word};
 use gorynych_server::news::{Now, Watch, Word};
 use gorynych_server::{Facts, Home, Server, Service, USUAL_PORT, Update, Wish as Asked, home_address, new_link};
 use objc2_foundation::NSString;
@@ -82,6 +82,7 @@ pub fn run(check: bool) -> ! {
     language::learn_from_the_mac();
     let ready = Runtime::new().context("no runtime").and_then(|runtime| {
         let paths = Paths::usual()?;
+        log::begin(&paths.logs);
         let service = runtime.block_on(start(&paths, check))?;
         Ok((runtime, paths, service))
     });
@@ -111,7 +112,7 @@ async fn start(paths: &Paths, check: bool) -> Result<Service> {
 }
 
 fn fail(check: bool, problem: &anyhow::Error) -> ! {
-    eprintln!("{problem:#}");
+    note!("{problem:#}");
     if !check {
         alert::tell(word!("Горыныч не запустился", "Gorynych did not start"), &format!("{problem:#}"));
     }
@@ -208,7 +209,7 @@ impl Desk {
                     }
                     let (menu, icon) = (main_menu(login::is_on()), icon_in_the_menu_bar(self.now));
                     for problem in [menu.as_ref().err(), icon.as_ref().err()].into_iter().flatten() {
-                        eprintln!("{problem:#}");
+                        note!("{problem:#}");
                     }
                     kept = Some((menu, icon));
                     let presses = self.wishes.clone();
@@ -228,13 +229,19 @@ impl Desk {
                 }
                 Event::UserEvent(Wish::Said(Said::Open(path))) => self.open(target, &path),
                 Event::UserEvent(Wish::Said(Said::Title(id, title))) => self.sheet(id).name(&title),
-                Event::UserEvent(Wish::Said(Said::Blank(id))) => self.sheet(id).reload(),
+                Event::UserEvent(Wish::Said(Said::Blank(id))) => {
+                    note!("macOS has ended the page of a window, and it is loaded anew");
+                    self.sheet(id).reload();
+                }
                 Event::UserEvent(Wish::Said(Said::Report(said))) => {
                     println!("{said}");
                     runtime.block_on(core.close());
                     exit(if said.contains(r#""works":true"#) { 0 } else { 1 });
                 }
-                Event::UserEvent(Wish::Ready(ready)) => self.ready = Some(ready),
+                Event::UserEvent(Wish::Ready(ready)) => {
+                    log::event("update", &format!("{} is ready", ready.version));
+                    self.ready = Some(ready);
+                }
                 Event::UserEvent(Wish::Asked(asked)) => {
                     self.asked(asked, core);
                     if let Some((Ok((_, at_login)), _)) = &kept {
@@ -248,7 +255,7 @@ impl Desk {
                         && let Some((_, Ok(icon))) = &kept
                         && let Err(problem) = show_in_the_menu_bar(icon, self.now)
                     {
-                        eprintln!("{problem:#}");
+                        note!("{problem:#}");
                     }
                 }
                 Event::UserEvent(Wish::Dress(theme)) => self.dress(theme),
@@ -304,7 +311,7 @@ impl Desk {
                     *flow = ControlFlow::Exit;
                 }
                 Event::UserEvent(Wish::TooLong) => {
-                    eprintln!("The page has not answered");
+                    note!("The page has not answered");
                     exit(1);
                 }
                 // The Mac is shutting down, or somebody has chosen Quit in the Dock.
@@ -387,6 +394,7 @@ impl Desk {
                         let _ = wishes.send_event(Wish::Ready(ready));
                     }
                     Some(Err(Refused { version, problem })) => {
+                        note!("{version} is not good enough: {problem:#}");
                         server.tell_update(Update { version, problem: Some(format!("{problem:#}")) });
                     }
                     None => {}
@@ -408,6 +416,7 @@ impl Desk {
     fn takes_over(&mut self) -> bool {
         let Some(problem) = self.ready.as_ref().and_then(|ready| ready.take_over().err()) else { return true };
         (self.asking, self.renews) = (false, false);
+        note!("the new version was not put in place: {problem:#}");
         alert::tell_over(
             self.main.native(),
             word!("Не получилось обновить", "The update did not work"),
@@ -427,7 +436,7 @@ impl Desk {
                 let _ = login::set(false);
             }
             Ok(()) => {}
-            Err(problem) => eprintln!("the new version was not put in place: {problem:#}"),
+            Err(problem) => note!("the new version was not put in place: {problem:#}"),
         }
     }
 
@@ -445,7 +454,7 @@ impl Desk {
         }
         match dock::wear(icon.as_deref()) {
             Ok(()) => self.icon = icon,
-            Err(problem) => eprintln!("the icon stays as it was: {problem:#}"),
+            Err(problem) => note!("the icon stays as it was: {problem:#}"),
         }
     }
 
@@ -587,7 +596,7 @@ impl Desk {
                 Some(id)
             }
             Err(problem) => {
-                eprintln!("no window for {path}: {problem:#}");
+                note!("no window for {path}: {problem:#}");
                 None
             }
         }
@@ -629,7 +638,7 @@ impl Desk {
             }
             Pick::Browser => match new_link(&home_address(self.port), |code, ends| core.add_link(code, ends, None)) {
                 Ok((url, _)) => open_in_browser(&url),
-                Err(problem) => eprintln!("{problem:#}"),
+                Err(problem) => note!("{problem:#}"),
             },
             Pick::AtLogin => {
                 if let Err(problem) = login::set(!login::is_on()) {
@@ -790,7 +799,7 @@ fn all_out(settings: &Map<String, Value>) -> HashSet<String> {
 
 fn forget(core: &Core, setting: &str) {
     if let Err(problem) = core.set(&[(setting.to_owned(), Value::Null)].into_iter().collect()) {
-        eprintln!("{setting} was not forgotten: {problem:#}");
+        note!("{setting} was not forgotten: {problem:#}");
     }
 }
 

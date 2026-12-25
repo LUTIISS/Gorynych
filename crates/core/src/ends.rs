@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::core::Core;
+use crate::log;
 use crate::member::Order;
 use crate::model::MemberState;
 use crate::processes;
@@ -152,6 +153,7 @@ impl Core {
     }
 
     pub(crate) fn note_the_end(&self, why: Leaving) {
+        log::event("app", why.word());
         let _ = std::fs::write(self.data().join(SIGN), why.word());
     }
 

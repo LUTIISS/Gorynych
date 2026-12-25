@@ -12,6 +12,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::process::{Child, Command};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
+use crate::log::{self, Speaker};
 use crate::papers::Why;
 use crate::processes::memory;
 use crate::program;
@@ -104,11 +105,16 @@ pub(crate) async fn run(mut command: Command, limits: &Limits) -> Result<Vec<u8>
         }
     };
     // Dropped, the process is ended.
-    tokio::select! {
+    let drawn = tokio::select! {
         drawn = draw => drawn,
         () = too_much(process, limits.memory) => Err(Why::TooMuch),
         () = tokio::time::sleep(limits.patience) => Err(Why::TooLong),
+    };
+    // A file that is locked or broken is no mistake of ours.
+    if let Err(why @ (Why::NotDrawn | Why::TooMuch | Why::TooLong)) = &drawn {
+        log::heard(Speaker::Us, "draw", &format!("a page was not drawn: {}", why.code()), "");
     }
+    drawn
 }
 
 /// Everything that has been drawn, for a while: a folder for each version of a file.

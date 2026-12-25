@@ -274,6 +274,10 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 - **Nobody in the house can knock.** The library of Tailscale would open a port for everybody in the network of the house, and it
   does not need one, so it gets none (`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one: through it a
   phone is reached without a relay, and it does not answer strangers.
+- **What went wrong is written down** in `~/Library/Logs/Gorynych`, one file for each day and a week of them (`crates/core/src/log.rs`):
+  mistakes of the page, panics, programs and helpers that ended, a store that is slow, starts and ends. Whatever cannot be told to
+  anybody at that moment goes there with `note!`. The person may send it to a stranger, so everything goes through a sieve that knows
+  paths, addresses, keys and whatever stands in quotes, and rather takes too much.
 - **Nobody is cut off at the public address, however slow they are.** iOS shows any connection that ends too early as one that is
   “not secure” and stays there, so the helper waits longer than an iPhone does, and a full house makes room for whoever comes
   (`helpers/tunnel/guests.go`). The first words of the page and the script that asks again stand in the page itself.

@@ -39,6 +39,7 @@ pub mod language;
 mod left;
 pub mod library;
 pub mod line;
+pub mod log;
 mod login;
 pub mod made;
 mod member;

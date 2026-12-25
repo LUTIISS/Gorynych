@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use gorynych_core::note;
+
 use crate::sheet::is_small_window;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -42,7 +44,7 @@ impl Keep {
         match written.and_then(|bytes| std::fs::write(&fresh, bytes)).and_then(|()| std::fs::rename(&fresh, &self.file))
         {
             Ok(()) => self.last = windows,
-            Err(problem) => eprintln!("the windows were not kept: {problem}"),
+            Err(problem) => note!("the windows were not kept: {problem}"),
         }
     }
 }

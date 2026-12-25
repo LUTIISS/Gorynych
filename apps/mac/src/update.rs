@@ -19,7 +19,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail, ensure};
-use gorynych_core::{say, word};
+use gorynych_core::{note, say, word};
 use serde::Deserialize;
 
 const SHELF: &str = "/Users/Shared/Gorynych";
@@ -133,7 +133,7 @@ impl Updates {
         if self.bench.exists()
             && let Err(problem) = std::fs::remove_dir_all(&self.bench)
         {
-            eprintln!("the version before was not removed: {problem}");
+            note!("the version before was not removed: {problem}");
         }
     }
 
@@ -313,7 +313,7 @@ impl Ready {
 /// What macOS keeps under the id of the app is handed on by the last one that has the old id.
 pub fn leave_a_note(data: &Path) {
     if let Err(problem) = std::fs::write(data.join(AT_LOGIN), "") {
-        eprintln!("the next app will not open at the sign-in: {problem}");
+        note!("the next app will not open at the sign-in: {problem}");
     }
 }
 

@@ -296,7 +296,7 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `POST /api/accounts/:id/login` | | `Login` |
 | `POST /api/logins/:id/code` | `{ code }` | `Login` |
 | `DELETE /api/logins/:id` | | `{}`; everybody hears `login_gone` |
-| `POST /api/trouble` | `{ where, what, trace }` | `{}`; something of a page has broken. It is written into `logs/page.log` beside the chats, and not a word of a chat is in it |
+| `POST /api/trouble` | `{ where, what, trace }` | `{}`; something of a page has broken, and it is written into the log (`crates/core/src/log.rs`). `where` is a short word of ours for the part. Whatever looks like something of the person is taken out here once more |
 | `PATCH /api/settings` | `{ name: value }` | `{}`; changes what is named, `null` forgets it. Everybody hears `settings` |
 | `POST /api/voice/model` | | `Voice`; begins to fetch the model, 574 MB. How far it is comes as `voice` |
 | `POST /api/voice/ready` | | `{}`, once the model is in memory: a second or two, the very first time up to 15. Sent when the person begins to speak, so that the words come soon after the last one |

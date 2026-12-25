@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::core::{Core, Inner};
 use crate::model::{Push, Room};
-use crate::word;
+use crate::{note, word};
 
 /// From here on it is said. A build of an agent takes that much in a minute.
 const LITTLE: u64 = 2_000_000_000;
@@ -58,7 +58,7 @@ impl Core {
         drop(inner);
         // Among it may be what one agent has said to another, who has not heard of it yet.
         if is_written && let Err(problem) = self.wake_who_waits() {
-            eprintln!("nobody was woken: {problem:#}");
+            note!("nobody was woken: {problem:#}");
         }
     }
 }

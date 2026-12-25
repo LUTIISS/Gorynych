@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::core::{Core, How};
 use crate::model::{NewMessage, Push, Repeat, Rule};
-use crate::word;
+use crate::{note, word};
 
 const LOOK_EVERY: Duration = Duration::from_secs(15);
 const MOST_OFTEN: u32 = 5;
@@ -129,7 +129,7 @@ impl Core {
             repeat.next = next(&repeat.rule, now).map(|moment| moment.to_string());
             if let Err(problem) = self.say_again_by_clock(&repeat) {
                 // The chat is in the trash, or nobody is left in it. The person switches it on again if it is wanted.
-                eprintln!("a repeat was switched off: {problem:#}");
+                note!("a repeat was switched off: {problem:#}");
                 (repeat.on, repeat.next) = (false, None);
             }
             let inner = self.lock();

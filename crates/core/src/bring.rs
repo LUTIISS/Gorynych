@@ -19,7 +19,7 @@ use crate::model::{Mode, NewMember, Project, Push};
 use crate::provider::Provider;
 use crate::sessions::{self, Arrival, COPY_OF, Dialogue, Everything, Session, Story};
 use crate::store::{self, Store};
-use crate::word;
+use crate::{note, word};
 
 /// What nobody has touched for longer lies in the archive at once: it is found there, and pushes nothing away.
 const RECENT: SignedDuration = SignedDuration::from_hours(14 * 24);
@@ -511,7 +511,7 @@ impl Core {
                 tokio::time::sleep(LOOK_EVERY).await;
                 let Some(core) = core.upgrade() else { return };
                 if let Err(problem) = core.look_for_new_ones(round % ASK_EVERY == 0, ago(QUIET_FOR)).await {
-                    eprintln!("new conversations of the terminal did not come: {problem:#}");
+                    note!("new conversations of the terminal did not come: {problem:#}");
                 }
             }
         });

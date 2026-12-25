@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 
 use crate::dictation::Sentence;
+use crate::log::{self, Speaker};
 use crate::program::{self, Program};
 use crate::word;
 
@@ -173,6 +174,8 @@ async fn pass_on(
     for answer in waiting {
         let _ = answer.send(Err(why.lines().last().unwrap_or_default().to_owned()));
     }
+    let how = format!("has ended by itself, {}", program.status().await);
+    log::heard(Speaker::Helper, "ear", &how, &why);
 }
 
 #[cfg(test)]

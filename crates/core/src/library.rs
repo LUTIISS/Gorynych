@@ -20,7 +20,7 @@ use unicode_normalization::UnicodeNormalization as _;
 use crate::core::Core;
 use crate::model::{Project, Push};
 use crate::provider::Provider;
-use crate::{say, word};
+use crate::{note, say, word};
 use crate::{search, skills};
 
 const EVERY: Duration = Duration::from_secs(3 * 60);
@@ -981,7 +981,7 @@ impl Core {
                 let Some(now) = core.upgrade() else { return };
                 let look = move || now.at_the_shelves(|archive| now.look_at_skills(archive, None).map(drop));
                 if let Ok(Err(problem)) = tokio::task::spawn_blocking(look).await {
-                    eprintln!("the skills were not looked at: {problem:#}");
+                    note!("the skills were not looked at: {problem:#}");
                 }
                 tokio::time::sleep(EVERY).await;
             }
