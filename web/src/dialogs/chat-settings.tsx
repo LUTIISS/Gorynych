@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, Plus, TextSearch, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { addMember, changeChat, changeMember, removeMember } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -11,14 +11,17 @@ import { Confirm, Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { ContextOfChat } from "@/context/context-of-chat";
 import type { Settings } from "@/lib/chats";
+import { showCombo } from "@/lib/keys";
 import { commonMode } from "@/lib/modes";
 import { accountLabel, shortName } from "@/lib/names";
+import { useOverlay } from "@/lib/overlay";
 import { SectionLabel } from "@/shell/chat-list";
 import { archive, remove, rename } from "@/state/chat-actions";
 import { putChat, useData } from "@/state/data";
 import { chooseMode, useModeOf } from "@/state/modes";
 import { readMode } from "@/state/new-chat";
 import { useSetting } from "@/state/settings";
+import { doIt, useKeysOf } from "@/state/shortcuts";
 import { CheckChoice, ChecksOthers, USUAL_ROUNDS } from "@/together/check-choice";
 import { CHECKER } from "@/together/roles";
 import { providerNames, text } from "@/text";
@@ -83,7 +86,10 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
           {problem}
         </p>
       ) : null}
-      <Rename chat={chat} />
+      <div className="flex flex-col gap-2">
+        <Rename chat={chat} />
+        <FindHere />
+      </div>
       <section className="-mx-2.5">
         <SectionLabel>{text.settings.members}</SectionLabel>
         <ul className="flex flex-col gap-2 px-2.5">
@@ -173,6 +179,21 @@ function useCheck(chat: Chat, attempt: (act: () => Promise<unknown>) => Promise<
     if (!done) setAsked(undefined);
   };
   return [asked ? asked.check : chat.check, set] as const;
+}
+
+/** A phone has no keys for it, and whoever works with the mouse does not know them. */
+function FindHere() {
+  const overlay = useOverlay();
+  const keysOf = useKeysOf();
+  return (
+    <Button variant="ghost" onClick={() => overlay.leave(() => doIt("find"))} className="-mx-2.5 justify-start gap-2.5 px-2.5 font-normal">
+      <TextSearch className="text-muted-foreground" />
+      {text.find.title}
+      <kbd aria-hidden="true" className="ms-auto font-sans text-label font-normal text-muted-foreground pointer-coarse:hidden">
+        {showCombo(keysOf("find"))}
+      </kbd>
+    </Button>
+  );
 }
 
 /** The name is kept as in the Finder: with Enter, on leaving the field, and when the dialog closes over it. */

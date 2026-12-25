@@ -132,9 +132,8 @@ test("in an open chat every place with a word is found, one after the other, als
   const bar = page.getByRole("search", { name: "Найти в этом чате" });
   const field = bar.getByRole("searchbox");
   if (isMobile) {
-    await page.goto(`${long.url}/chat/long?open=search`);
-    await page.getByRole("dialog", { name: "Поиск" }).getByRole("combobox").fill("найти в");
-    await page.getByRole("option", { name: "Найти в этом чате" }).tap();
+    await page.getByRole("button", { name: "Участники и настройки" }).tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Найти в этом чате" }).tap();
   } else await page.keyboard.press(`${await commandKey(page)}+f`);
   await expect(field).toBeFocused();
 
