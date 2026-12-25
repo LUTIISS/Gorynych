@@ -208,6 +208,8 @@ function Rename({ chat }: { chat: Chat }) {
         if (key === "Escape") setTyped(undefined);
       }}
       data-line={typed === undefined ? undefined : ""}
+      // What stands in it otherwise is on the Mac, and keeps nobody from loading the page anew.
+      data-kept={typed === undefined ? "" : undefined}
       autoComplete="off"
       enterKeyHint="done"
     />

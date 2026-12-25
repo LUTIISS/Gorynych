@@ -406,6 +406,7 @@ test("with the keys chats are put away one after the other, and one in the archi
   test.skip(isMobile, "a phone has no keys");
   const command = await commandKey(page);
   await page.goto(`${core.url}/chat/video`);
+  await expect(messageBox(page)).toBeFocused();
   await page.keyboard.press(`${command}+e`);
   await expect(page).toHaveURL(`${core.url}/chat/toast`);
   await expect(messageBox(page)).toBeFocused();

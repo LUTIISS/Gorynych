@@ -147,10 +147,12 @@ test("the search finds what can be done by its name, with its keys, and does it"
   await page.keyboard.press("Enter");
   await expect(search).toHaveCount(0);
   await expect.poll(() => core.chat("safari").archived).toBe(true);
-  await expect(page).toHaveURL(`${core.url}/chat/safari`);
+  await expect(page).toHaveURL(`${core.url}/chat/video`);
 
+  core.actor("video").finish();
+  await expect(page.getByRole("button", { name: "Остановить: Claude" })).toHaveCount(0);
   await page.keyboard.press(`${command}+k`);
-  // Nobody works here, so there is nothing to stop.
+  // Nobody works here any more, so there is nothing to stop.
   await page.keyboard.type("остановить");
   await expect(search.getByText("Ничего не нашлось").first()).toBeVisible();
   await search.getByRole("combobox").fill("настр");

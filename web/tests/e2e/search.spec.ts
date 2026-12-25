@@ -139,16 +139,16 @@ test("in an open chat every place with a word is found, one after the other, als
   await expect(field).toBeFocused();
 
   await field.fill("Ответ 14");
-  // 140 to 149, and 14 itself. The newest one is in sight while one still types.
-  await expect(bar.getByRole("status")).toHaveText("1 из 11");
+  // 140 to 149, 114 and 14 itself. The newest one is in sight while one still types.
+  await expect(bar.getByRole("status")).toHaveText("1 из 12");
   await expect(page.getByText("Ответ 149.")).toBeInViewport();
   await expect(field).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(bar.getByRole("status")).toHaveText("2 из 11");
+  await expect(bar.getByRole("status")).toHaveText("2 из 12");
   await expect(page.getByText("Ответ 148.")).toBeInViewport();
   await page.keyboard.press("Shift+Enter");
   await bar.getByRole("button", { name: "Ниже в чате" }).click();
-  await expect(bar.getByRole("status")).toHaveText("11 из 11");
+  await expect(bar.getByRole("status")).toHaveText("12 из 12");
   await expect(page.getByText("Ответ 14.", { exact: true })).toBeInViewport();
 
   await field.fill("ракета");

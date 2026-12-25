@@ -138,8 +138,8 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
             onClick={() => fold(projectId, !folded)}
             className={cn(
               "group/arrow relative flex w-7.5 shrink-0 items-center rounded-lg ps-1 text-muted-foreground hover:text-foreground",
-              // A finger has more of it than is seen: up to the edge of the screen, and into the gap before the name.
-              "pointer-coarse:after:absolute pointer-coarse:after:inset-y-0 pointer-coarse:after:-start-1.5 pointer-coarse:after:-end-1",
+              // A finger has more of it than is seen: up to the edge of the screen, and over the first letter of the name.
+              "pointer-coarse:z-1 pointer-coarse:-ms-1.5 pointer-coarse:-me-2 pointer-coarse:w-11 pointer-coarse:ps-2.5",
             )}
           >
             <span className="rounded-md p-1 transition-colors duration-150 group-hover/arrow:bg-selected">

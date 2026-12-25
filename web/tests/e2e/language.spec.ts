@@ -123,6 +123,9 @@ test("nothing is loaded under the hands: the next letter and a field that nobody
   core.putSettings({ language: "ru" });
   await stays(page, 3000);
   await expect(name).toHaveValue("Начатое имя");
+  // Taken back, it is the name that the Mac has. The dialog stays, in the other language now.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Название чата" })).toHaveValue("Подложка вкладки растягивается в Safari");
   await page.keyboard.press("Escape");
   await expect(russian(page)).toBeVisible();
 });

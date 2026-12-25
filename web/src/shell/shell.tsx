@@ -145,7 +145,8 @@ function PulledSidebar({ onCollapse }: { onCollapse(): void }) {
   return (
     <div style={{ width }} className="relative h-full">
       <Sidebar onCollapse={onCollapse}>
-        <Edge {...edge} aria-label={text.nav.sidebarWidth} className="-end-1.5" />
+        {/* Narrower than between a chat and a file: at one side of it is the scrollbar of the list, and at the other the chat begins */}
+      <Edge {...edge} aria-label={text.nav.sidebarWidth} className="-end-0.75 w-1.75" />
       </Sidebar>
     </div>
   );
