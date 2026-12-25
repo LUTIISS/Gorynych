@@ -237,7 +237,12 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
           {text.common.cancel}
         </Button>
       </div>
-      <div className="scroller quiet-scrollbar min-h-0 flex-1 p-2 pb-safe-bottom md:pb-2">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={empty ? text.search.recent : text.search.results}
+        className="scroller quiet-scrollbar min-h-0 flex-1 p-2 pb-safe-bottom -outline-offset-2 md:pb-2"
+      >
         <ul {...choice.list} aria-label={text.search.title}>
           <Group label={empty ? text.search.recent : text.search.chats} shown={byTitle.length > 0}>
             {byTitle.map((item, place) => option(item, place, <ChatFound chat={item.chat} words={words} now={now} />))}

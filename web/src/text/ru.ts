@@ -362,6 +362,7 @@ const text = {
     title: "Поиск",
     placeholder: "Чаты, проекты, слова из переписки",
     recent: "Недавние",
+    results: "Что нашлось",
     chats: "Чаты",
     projects: "Проекты",
     commands: "Действия",
@@ -565,7 +566,8 @@ const text = {
 
     /** In the settings: projects that have some of their own. */
     projects: "Проекты, где по-своему",
-    ofProject: (name: string) => `Границы проекта ${name}`,
+    /** Before a name that is seen. */
+    ofOne: "Границы проекта",
     change: "Изменить",
     failed: (problem: string) => `Границы не сохранились. ${problem}`,
     heldBack: "Границы не сохранились.",
@@ -820,6 +822,8 @@ const text = {
     awake: "Mac в это время не должен спать. Что пропустил, скажет один раз, когда проснётся.",
     already: "В этом чате уже повторяется",
     change: (words: string) => `Изменить: ${words}`,
+    /** The same before words that are seen. */
+    toChange: "Изменить:",
     begin: "Повторять",
     remove: "Больше не повторять",
     removed: (words: string) => `Больше не повторяется: «${words}»`,

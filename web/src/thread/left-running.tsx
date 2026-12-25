@@ -63,7 +63,7 @@ function Place({ port }: { port: number }) {
   const place = `localhost:${port}`;
   if (!onThisMac()) return <span className="text-muted-foreground tabular-nums">{place}</span>;
   return (
-    <a href={`http://${place}`} target="_blank" rel="noreferrer" className="rounded-sm text-primary-text tabular-nums hover:underline">
+    <a href={`http://${place}`} target="_blank" rel="noreferrer" className="rounded-sm text-primary-text tabular-nums hover:underline pointer-coarse:-my-3.25 pointer-coarse:py-3.25">
       {place}
     </a>
   );

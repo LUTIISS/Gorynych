@@ -331,9 +331,9 @@ function LeftBehind({ left: { id, chatId, name, ports = [] }, onDone }: { left: 
         <p className="flex min-w-0 gap-2">
           <span className="min-w-0 truncate font-medium">{words.leftBehind(name)}</span>
         </p>
-        <p className="mt-0.5 flex min-w-0 gap-2 text-muted-foreground tabular-nums">
+        <p className="mt-0.5 flex min-w-0 flex-wrap gap-x-2 text-muted-foreground tabular-nums">
           {title ? (
-            <ChatLink chatId={chatId} className={TO_CHAT}>
+            <ChatLink chatId={chatId} className={cn(TO_CHAT, "max-w-full")}>
               {title}
             </ChatLink>
           ) : null}

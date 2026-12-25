@@ -54,10 +54,10 @@ function RepeatLine({ repeat, chat, now }: { repeat: Repeat; chat: Chat; now: nu
     <li className="flex items-center gap-1 pe-2">
       <button
         type="button"
-        aria-label={words.change(repeat.text)}
         onClick={() => askToRepeat({ chatId: chat.id, repeat })}
         className="min-w-0 flex-1 rounded-xl py-3 ps-4 text-start transition-colors duration-150 hover:text-foreground"
       >
+        <span className="sr-only">{words.toChange}</span>
         <span className="block truncate font-medium">{repeat.text}</span>
         <span className="mt-0.5 block truncate text-small text-soft-foreground">
           {ruleWords(repeat.rule)}, {titleOf(chat)}
