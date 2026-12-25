@@ -157,7 +157,9 @@ async function wrong(page: Page): Promise<string[]> {
   let found: string[] = [];
   for (let round = 0; round < 20; round += 1) {
     const { past, sideways } = await pastTheEdge(page);
-    found = [...(await cutWords(page, PARTS)), ...past, ...sideways];
+    // A name that has no room at all is not cut off, it is gone.
+    const name = await main(page).getByRole("heading", { level: 1 }).first().evaluate((one) => one.clientWidth);
+    found = [...(await cutWords(page, PARTS)), ...past, ...sideways, ...(name <= 1 ? ["the page has lost its name"] : [])];
     if (found.length === 0) break;
     await page.waitForTimeout(50);
   }

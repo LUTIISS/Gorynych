@@ -87,6 +87,7 @@ export function BoardScreen() {
     <>
       <ScreenHeader
         title={text.board.title}
+        isWhole
         mark={
           <div className="ms-3 w-fit shrink-0">
             <Segmented label={text.board.view} value={view} options={views} onChange={(boardView) => void setSettings({ boardView })} />
@@ -96,7 +97,7 @@ export function BoardScreen() {
         actions={
           spacious ? (
             // It ends the line. What is chosen comes before it, so that the field and the funnel stay where they are.
-            <div role="search" aria-label={text.chats.filters} className="flex max-w-5/6 min-w-0 items-center gap-1.5">
+            <div role="search" aria-label={text.chats.filters} className="flex min-w-0 items-center gap-1.5">
               <FilterChips groups={groups} field={field} className="me-1.5 justify-end" />
               <SearchField label={field.find} value={words} onChange={setWords} className="w-60 shrink-0" />
               <FilterButton groups={groups} />

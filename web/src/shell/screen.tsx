@@ -56,6 +56,8 @@ export function useKeptScroll(own?: string) {
 
 interface HeaderProps {
   title: string;
+  /** It is a word of the app and is never cut on a wide screen: what stands beside it gives way. */
+  isWhole?: boolean;
   /** Where the arrow leads on a phone. On a wide screen the sidebar is always at hand. */
   back?: string;
   /** The page is a step deeper than the sidebar leads, so a wide screen needs the arrow as well. */
@@ -75,6 +77,7 @@ const pageColumn = { gutter: "px-4 md:px-8", width: "max-w-page" };
 
 export function ScreenHeader({
   title,
+  isWhole = false,
   back,
   isDeep = false,
   mark,
@@ -101,7 +104,7 @@ export function ScreenHeader({
         )}
       >
         {back ? <BackLink to={back} always={isDeep} /> : null}
-        <div className="min-w-0 flex-1 py-1">
+        <div className={cn("min-w-0 flex-1 py-1", isWhole && "md:min-w-max")}>
           <div className="flex min-w-0 items-center gap-0.5">
             <h1 className={cn("truncate text-title font-semibold", !back && "max-md:text-heading")} title={title}>
               {title}
@@ -123,7 +126,8 @@ export function ScreenHeader({
 function Below({ children }: { children?: ReactNode }) {
   const lost = useSession((session) => session.lost);
   return (
-    <div className="text-small text-muted-foreground">
+    // As wide as the title leaves it, and never the reason why that is wider.
+    <div className="w-0 min-w-full text-small text-muted-foreground">
       {lost ? null : <p className="truncate">{children}</p>}
       <p role="status" className="flex items-center gap-2">
         {lost ? (
