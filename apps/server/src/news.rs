@@ -629,7 +629,7 @@ mod tests {
     fn however_many_end_at_once_they_are_heard_once_and_a_question_is_heard_all_the_same() {
         use Sound::{Asks, Ready, Wrong};
         let (begin, mut bell) = (Instant::now(), Bell::default());
-        let mut heard = |sound, tenths| bell.rings(sound, begin + Duration::from_millis(100 * tenths));
+        let mut heard = |sound, tenths: u64| bell.rings(sound, begin + Duration::from_millis(100 * tenths));
         assert_eq!([heard(Ready, 0), heard(Ready, 1), heard(Wrong, 49)], [true, false, false]);
         assert_eq!([heard(Asks, 49), heard(Asks, 50), heard(Ready, 98)], [true, false, false]);
         assert_eq!([heard(Wrong, 99), heard(Asks, 100)], [true, true]);
