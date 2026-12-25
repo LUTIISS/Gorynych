@@ -127,7 +127,7 @@ impl<'a> Story<'a> {
     }
 
     fn hour(&self, at: i64) -> i8 {
-        Timestamp::from_second(at).map_or(12, |at| at.to_zoned(self.zone.clone()).hour())
+        Timestamp::from_second(at).map_or(12, |at| at.to_zoned_datetime(self.zone.clone()).hour())
     }
 
     /// Nothing has happened here for so long. Before that nobody knows whether it is over.
@@ -465,7 +465,7 @@ fn read(story: &Story, project: &str, up_to: i64, copied: i64) -> Read {
     let mut read = Read { up_to, project: project.to_owned(), ..Read::default() };
     for (at, event) in &story.events {
         let Ok(at) = Timestamp::from_second(*at) else { continue };
-        let day = at.to_zoned(story.zone.clone()).date();
+        let day = at.to_zoned_datetime(story.zone.clone()).date();
         read.days.entry(day).or_insert_with(|| event.at.clone());
         if is_of_the_person(&event.body) {
             read.spoke.entry(day).or_insert_with(|| event.at.clone());
