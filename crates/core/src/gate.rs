@@ -39,6 +39,8 @@ const LINE: &str = r#"/bin/sh -c 'said=$(/usr/bin/nc -U "$GORYNYCH_GATE" 2>/dev/
 const LONGEST: u32 = 365 * 24 * 60 * 60;
 /// The whole of a change to files comes along with the question.
 const LARGEST: usize = 32 * 1024 * 1024;
+/// A question is written in one go. Whoever stops in the middle of it has nothing more to say.
+const IN_ONE_GO: Duration = Duration::from_secs(5);
 /// Until the program has said how it calls our hook.
 const PATIENCE: Duration = Duration::from_secs(8);
 
@@ -226,17 +228,17 @@ impl Drop for Gate {
     }
 }
 
-/// Reads one question. Not every `nc` says that nothing more comes, so it is over when it is whole.
+/// Reads one question. Not every `nc` says that nothing more comes (that of Debian does not), so it is over when it is whole.
 async fn hear(mut stream: UnixStream, question: mpsc::UnboundedSender<(Value, UnixStream)>) {
     let mut said = Vec::new();
     let mut piece = vec![0; 64 * 1024];
     while said.len() <= LARGEST {
-        let is_over = match stream.read(&mut piece).await {
-            Ok(0) | Err(_) => true,
-            Ok(many) => {
+        let is_over = match tokio::time::timeout(IN_ONE_GO, stream.read(&mut piece)).await {
+            Ok(Ok(many @ 1..)) => {
                 said.extend_from_slice(&piece[..many]);
                 false
             }
+            _ => true,
         };
         if said.trim_ascii_end().ends_with(b"}")
             && let Ok(whole) = serde_json::from_slice(&said)
