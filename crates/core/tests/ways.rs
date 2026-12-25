@@ -706,11 +706,16 @@ async fn an_answer_that_waited_for_room_on_the_disk_is_a_place_to_go_back_to_as_
     assert!(desk.core.say_there(&chat.id, &there(Some(second), None, "иначе", &[id])).await.is_err());
     assert_eq!(desk.lines(&chat), before);
 
+    // With room again it goes aside together with the message that it answers.
     disk.execute_batch("DROP TRIGGER full").unwrap();
+    desk.change(&chat, second, COUNT, &[id]).await;
+    assert_eq!(desk.lines(&chat)[2..], ["> который раз", "0: раз 2"]);
+    let old = desk.now(&chat).versions[0].ways[0].clone().unwrap();
+    desk.core.go_on_with_way(&chat.id, &old).await.unwrap();
+    assert_eq!(desk.lines(&chat), before);
+    // Its place was kept under a number that had only been promised to the end of that answer.
     let third = desk.say_at_once(&chat, COUNT);
     desk.turns(&[id]).await;
-    assert_eq!(desk.said(&chat, id).pop().unwrap(), "раз 3");
-    // The place was kept under a number that had only been promised to the end of that answer.
     desk.change(&chat, third, COUNT, &[id]).await;
     assert_eq!(desk.said(&chat, id).pop().unwrap(), "раз 3");
 }

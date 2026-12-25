@@ -238,7 +238,10 @@ describe("a chat opens", () => {
     ])],
   ])("%s", (_name, events) => {
     const waits = chatOf({ members: [member(CLAUDE), member(CODEX, { state: "waiting" })] });
-    for (const chat of [chatOf(), waits, chatOf({ members: [] }), chatOf({ members: [member(CLAUDE)] }), chatOf({ deletedAt: NOW }), chatOf({ projectId: "gone", place: "/Users/me/old" })]) {
+    // Versions of what is there and of what is not, and a beginning from a chat that nobody knows.
+    const versions = [{ seq: 1, ways: ["old", null] }, { seq: 1, memberId: CLAUDE, ways: [null, "new"] }, { seq: 1, memberId: "nobody", ways: [] }, { seq: 99, ways: ["x"] }];
+    const others = [chatOf({ turned: 1, versions }), chatOf({ branch: { chatId: "gone", seq: 99, end: 1 } }), chatOf({ branch: { chatId: "c", seq: 1, end: 99 } })];
+    for (const chat of [chatOf(), waits, ...others, chatOf({ members: [] }), chatOf({ members: [member(CLAUDE)] }), chatOf({ deletedAt: NOW }), chatOf({ projectId: "gone", place: "/Users/me/old" })]) {
       expect(() => draw(chat, events())).not.toThrow();
     }
   });

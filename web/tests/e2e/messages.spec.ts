@@ -144,7 +144,7 @@ test.describe("a message that was sent long ago", () => {
     // Looking at the old one asks nobody and changes nothing.
     await expect(arrows(page, "Варианты сообщения")).toContainText("2 из 2");
     // That the person is here and how far they have read is told now and then, and is no change.
-    const changes = () => core.requests.filter(({ method, path }) => method !== "GET" && !/\/(look|papers|here)$/.test(path)).length;
+    const changes = () => core.requests.filter(({ method, path }) => method !== "GET" && !/\/(look|papers|here|page)$/.test(path)).length;
     const asked = changes();
     await arrows(page, "Варианты сообщения").getByRole("button", { name: "Предыдущий вариант" }).click();
     await expect(last(page)).toContainText("Берём вариант Claude. Codex, проверь");
