@@ -75,6 +75,9 @@ function everyKind(words: string, at = NOW): ChatEvent[] {
     { at, by: CLAUDE, body: { kind: "ask_done", id: "one", allowed: true, answers: { q: [words] } } },
     { at, by: CLAUDE, body: { kind: "ask", id: "two", tool: words, title: words, detail: words, always: words } },
     { at, by: CLAUDE, body: { kind: "ask_done", id: "two", allowed: false } },
+    { at, by: CLAUDE, body: { kind: "refused", id: "r", tool: words, title: words, detail: words, beyond: ["push_main"] } },
+    { at, by: CLAUDE, body: { kind: "refused", id: "s", tool: words, title: `${words}.`, beyond: ["unclear"] } },
+    { at, by: CLAUDE, body: { kind: "ask_done", id: "s", allowed: true } },
     { at, by: CLAUDE, body: { kind: "turn", status: "failed", problem: words } },
     { at, by: CODEX, body: { kind: "answer", text: words } },
     { at, by: CODEX, body: { kind: "turn", status: "done" } },
@@ -243,6 +246,7 @@ describe("a chat opens", () => {
     ["with something that only a newer Mac knows", () => eventsOf([
       { body: { kind: "user", text: "Слова", to: [CLAUDE] } },
       { by: CLAUDE, body: { kind: "dream", of: "sheep" } as unknown as EventBody },
+      { by: CLAUDE, body: { kind: "refused", id: "r", tool: "Команда", title: "спи", beyond: ["dream"] } as unknown as EventBody },
       { body: { kind: "dream" } as unknown as EventBody },
       { by: CLAUDE, body: { kind: "turn", status: "asleep" } as unknown as EventBody },
     ])],

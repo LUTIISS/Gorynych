@@ -7,6 +7,7 @@ use gorynych_core::bounds::{Bounds, Finish, Never, Place};
 use gorynych_core::core::Beginning;
 use gorynych_core::model::*;
 use gorynych_core::risk::Act;
+use gorynych_core::ways::Fork;
 use tokio::test;
 
 const ALL: [&str; 3] = ["claude/own", "codex/own", "antigravity/own"];
@@ -243,6 +244,26 @@ async fn what_was_refused_can_be_allowed_once_or_for_the_chat() {
     let problem = desk.core.let_through(&merge, true).unwrap_err().to_string();
     assert_eq!(problem, "Это можно разрешить только один раз", "somebody looks at every merge");
     assert!(desk.core.let_through("nobody:1", false).is_err());
+}
+
+/// A chat that goes on from another one has its refusals too, and a press on one of them is meant for this chat.
+#[test(flavor = "multi_thread")]
+async fn what_is_allowed_in_a_chat_that_branches_off_changes_nothing_in_the_first_one() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("codex/own", Mode::Full);
+    desk.set(Place::Chat(&chat.id), line(Finish::Commit));
+    let seq = desk.say_at_once(&chat, "выполни: git push -u origin fix");
+    desk.turns(&[&chat.members[0].id]).await;
+    let own = desk.core.fork(&chat.id, &Fork { way: None, seq, with_answers: true, only: None }).unwrap();
+    let (there, here) = (desk.refused(&chat).pop().unwrap().0, desk.refused(&own).pop().unwrap().0);
+    assert!(here.starts_with(&own.members[0].id) && there.starts_with(&chat.members[0].id), "{here} {there}");
+    let before = desk.core.events(&chat.id, None, 500).unwrap().0;
+    desk.core.let_through(&here, true).unwrap();
+    desk.turns(&[&own.members[0].id]).await;
+    assert_eq!(desk.said(&own, &own.members[0].id).pop().unwrap(), "Ответ был: да");
+    let bounds = desk.core.state().unwrap().bounds.chats;
+    assert_eq!((&bounds[&own.id], &bounds[&chat.id]), (&line(Finish::Branch), &line(Finish::Commit)));
+    assert_eq!(desk.core.events(&chat.id, None, 500).unwrap().0, before);
 }
 
 #[test(flavor = "multi_thread")]

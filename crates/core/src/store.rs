@@ -1673,6 +1673,12 @@ impl Store {
             match &mut body {
                 Body::User { to, .. } => to.iter_mut().for_each(|id| *id = there(id)),
                 Body::Relay { to, of, .. } => to.iter_mut().chain(of).for_each(|id| *id = there(id)),
+                // The part before the colon leads an answer back to the member. Of the first chat nobody here means anybody.
+                Body::Ask { id, .. } | Body::AskDone { id, .. } | Body::Refused { id, .. } => {
+                    if let Some((member, rest)) = id.split_once(':') {
+                        *id = format!("{}:{rest}", there(&member.to_owned()));
+                    }
+                }
                 Body::Read { of, during } => match seqs.get(of) {
                     Some(new) => (*of, *during) = (*new, during.and_then(|seq| seqs.get(&seq).copied())),
                     // The message that was read here has not come along, so the answer ends here.

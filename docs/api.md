@@ -75,7 +75,7 @@ The core also compares what an agent wants to do with them (`crates/core/src/ris
 | --- | --- | --- |
 | `full` | goes on | is refused: an event `refused`, the agent hears why and goes on with the rest |
 | `auto` | goes on, also the steps up to the line that this mode asks about otherwise | is asked about; `beyond` of the `ask` says what of it is too much |
-| `ask`, `edits`, `plan` | as without them | is asked about in any case |
+| `ask`, `edits`, `plan` | as without them | is asked about, unless the settings of the program itself allow it |
 | `program` | as the program is configured | only what the program asks about by itself is asked about |
 
 `beyond` is a list of `commit`, `commit_main`, `push`, `push_main`, `draft`, `ready`, `merge`, `write`, `publish`, `lose`, `packages`,
