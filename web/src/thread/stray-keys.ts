@@ -63,6 +63,14 @@ export function turnOf({ key, ctrlKey, metaKey, shiftKey, altKey }: Press, { has
   return isWhole ? turn : undefined;
 }
 
+/** What is turned at this place, whatever it is: a chat, a list, the pages of a file. */
+function turnedAt(place: Element): Element | null {
+  for (let one: Element | null = place; one; one = one.parentElement) {
+    if (one.scrollHeight > one.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(one).overflowY)) return one;
+  }
+  return null;
+}
+
 /**
  * Tells when the person wants another page of a chat. The field has the focus nearly always, and the chat is turned all the same.
  * Beside it a file or a list may be read, and whoever has pressed there last turns that.
@@ -70,7 +78,7 @@ export function turnOf({ key, ctrlKey, metaKey, shiftKey, altKey }: Press, { has
 export function watchTurns(box: HTMLElement, signal: AbortSignal, onTurn: (turn: Turn) => void) {
   let pressedIn: Element | null = null;
   const onPress = ({ target }: PointerEvent) => {
-    pressedIn = target instanceof Element ? target.closest(".scroller") : null;
+    pressedIn = target instanceof Element ? turnedAt(target) : null;
   };
   const onKey = (event: KeyboardEvent) => {
     const field = document.querySelector<HTMLTextAreaElement>("textarea[name=message]");
