@@ -121,6 +121,15 @@ const places = (): Place[] => [
   { name: "the settings, in large letters", path: "/settings" },
   // Once more, and this time in large letters. What the Mac has is there already.
   ...[...togetherPlaces(), ...waitingPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...libraryPlaces(), ...draftPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
+  {
+    name: "servers that were left, on a disk that is full",
+    path: "/chat/safari",
+    before: (core) => {
+      core.leaveRunning("safari", "http.server 8000", [8000, 24678]);
+      core.leaveRunning("safari", word("одно-очень-длинное-имя-программы-в-проекте", "one-very-long-name-of-a-program-in-a-project"));
+      core.setRoom({ left: 0, waiting: 3 });
+    },
+  },
 ];
 
 for (const width of [320, 390, 834, 1280]) {

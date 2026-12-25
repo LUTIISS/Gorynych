@@ -30,6 +30,7 @@ use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
 use gorynych_core::provider::Provider;
 use gorynych_core::replies::{Learning, Reply};
+use gorynych_core::room;
 use gorynych_core::sessions::{OpenSession, Sessions};
 use gorynych_core::skills::Skill;
 use gorynych_core::tasks::Tasks;
@@ -67,7 +68,10 @@ impl<E: Into<anyhow::Error>> From<E> for Refused {
 
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        let problem = format!("{:#}", self.0);
+        let problem = room::in_words(&self.0);
+        if room::is_full(&self.0) {
+            return refuse(StatusCode::INSUFFICIENT_STORAGE, "no_room", &problem);
+        }
         if self.0.is::<Changed>() || self.0.is::<Outdated>() {
             return refuse(StatusCode::CONFLICT, "changed", &problem);
         }
@@ -113,6 +117,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/trash", delete(empty_trash))
         .route("/search", get(search))
         .route("/chats/{id}/look", post(look))
+        .route("/page", post(turn_page))
+        .route("/left/{id}", delete(end_left))
         .route("/settings", patch(set))
         .route("/voice", post(hear).layer(DefaultBodyLimit::max(LONGEST_VOICE)))
         .route("/voice/model", post(fetch_model))
@@ -969,6 +975,23 @@ async fn look(State(server): Shared, Path(id): Path<String>, Json(look): Json<Lo
     Ok(done())
 }
 
+#[derive(Deserialize)]
+struct Turned {
+    page: String,
+    seen: bool,
+}
+
+async fn turn_page(State(server): Shared, Json(Turned { page, seen }): Json<Turned>) -> Json<Value> {
+    server.core.page_is_seen(&page, seen);
+    done()
+}
+
+/// It takes up to three seconds, and nobody else is to wait for it.
+async fn end_left(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    tokio::task::spawn_blocking(move || server.core.end_left(&id)).await??;
+    Ok(done())
+}
+
 async fn set(
     State(server): Shared,
     Extension(visitor): Extension<Visitor>,
@@ -1143,4 +1166,17 @@ async fn ask(app: &App, at_login: Option<bool>) -> anyhow::Result<Facts> {
 async fn folders(Query(folder): Query<Folder>) -> Answer<FolderList> {
     // A drive that sleeps, or a question of macOS to the person, can take its time.
     Ok(Json(tokio::task::spawn_blocking(move || folders::list(folder.path.as_deref())).await??))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_disk_has_a_code_of_its_own() {
+        const NO_SPACE_LEFT: i32 = 28;
+        let full = Refused::from(std::io::Error::from_raw_os_error(NO_SPACE_LEFT)).into_response();
+        let other = Refused::from(std::io::Error::other("something else")).into_response();
+        assert_eq!((full.status().as_u16(), other.status().as_u16()), (507, 422));
+    }
 }

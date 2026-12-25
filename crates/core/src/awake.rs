@@ -43,6 +43,10 @@ pub struct Awake {
 }
 
 impl Awake {
+    pub fn is_somebody_at_work(&self) -> bool {
+        !self.working.is_empty()
+    }
+
     pub fn set(&mut self, who: &str, works: bool) {
         if works {
             self.working.insert(who.to_owned());

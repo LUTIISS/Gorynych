@@ -454,7 +454,7 @@ pub struct ChatEvent {
     pub body: Body,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct LiveTool {
     pub id: String,
     pub name: String,
@@ -522,6 +522,34 @@ pub struct State {
     /// How far it is to bring in what was said in the terminal, or how it has ended the last time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bringing: Option<crate::bring::Bringing>,
+    /// What agents have left running after themselves.
+    pub left: Vec<Left>,
+    /// Only while there is little.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub room: Option<Room>,
+}
+
+/// A program that an agent has started and that has outlived it: a server, a build that watches the files.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Left {
+    pub id: String,
+    pub chat_id: String,
+    /// As one would say it: `npm run dev`.
+    pub name: String,
+    /// Where a browser on this Mac finds it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<u16>,
+    pub since: String,
+}
+
+/// How things are with the disk that has the chats.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+pub struct Room {
+    /// In bytes.
+    pub left: u64,
+    /// So much of what agents have said waits in memory until it can be written down.
+    pub waiting: usize,
 }
 
 /// What somebody has begun to write and not sent. It waits wherever the chat is opened next.
@@ -557,7 +585,7 @@ pub struct Version {
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Push {
     Snapshot {
-        state: State,
+        state: Box<State>,
         live: Vec<Live>,
         last_seq: i64,
         /// More was missed than is told one by one. What the page holds of the chats is old, and none of it follows.
@@ -651,6 +679,14 @@ pub enum Push {
     Bringing {
         #[serde(skip_serializing_if = "Option::is_none")]
         bringing: Option<crate::bring::Bringing>,
+    },
+    /// All that agents have left running.
+    Left {
+        left: Vec<Left>,
+    },
+    /// `null`: there is enough again.
+    Room {
+        room: Option<Room>,
     },
 }
 

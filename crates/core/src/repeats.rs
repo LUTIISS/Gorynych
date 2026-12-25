@@ -104,6 +104,11 @@ impl Core {
             while let Some(core) = core.upgrade() {
                 core.say_what_is_due(&Timestamp::now().to_zoned_datetime(TimeZone::system()));
                 core.go_on_when_it_is_time();
+                core.look_at_the_room();
+                if core.lock().awake.is_somebody_at_work() {
+                    core.give_a_sign();
+                }
+                core.look_for_left_if_need_be().await;
                 drop(core);
                 tokio::time::sleep(LOOK_EVERY).await;
             }

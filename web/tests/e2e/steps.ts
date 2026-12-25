@@ -83,3 +83,9 @@ export async function boxOf(locator: Locator) {
 /** Distance from the end of the chat. */
 export const leftBelow = (page: Page) =>
   thread(page).evaluate((view) => Math.round(view.scrollHeight - view.clientHeight - view.scrollTop));
+
+/** Neither covers the other. */
+export const isApart = async (a: Locator, b: Locator) => {
+  const [one, other] = [await boxOf(a), await boxOf(b)];
+  return one.x + one.width <= other.x + 0.5 || other.x + other.width <= one.x + 0.5 || one.y + one.height <= other.y + 0.5 || other.y + other.height <= one.y + 0.5;
+};

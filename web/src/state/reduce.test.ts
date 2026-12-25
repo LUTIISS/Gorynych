@@ -16,6 +16,7 @@ const state: State = {
   language: "ru",
   voice: { ready: false, size: 0 },
   terminal: [],
+  left: [],
 };
 
 function event(seq: number, body: EventBody = { kind: "answer", text: `№${seq}` }, memberId = "m1"): ChatEvent {

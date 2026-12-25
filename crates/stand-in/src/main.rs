@@ -62,6 +62,7 @@ fn main() {
             ["auth", "logout"] => sign_out(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "status", ..] => claude_status(&home("CLAUDE_CONFIG_DIR")),
             ["auth", "login"] => sign_in(&home("CLAUDE_CONFIG_DIR"), "https://claude.example/oauth/authorize?x=1"),
+            ["serves"] => serve_for_ever(),
             _ => talk(&mut Claude::start(home("CLAUDE_CONFIG_DIR"), &words)),
         },
         "codex" if words == ["logout"] => sign_out(&home("CODEX_HOME")),
@@ -427,6 +428,14 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             say(wire, &format!("{}\n\nНаходок нет или они здесь.", if first.is_empty() { "Принято" } else { first }));
         }
         "</fix>" => say(wire, "Исправил."),
+        "</go_on>" if Path::new("go-on-slowly").exists() => {
+            for n in 0..400 {
+                wire.piece(&format!("дальше{n} "));
+                wire.hear(Some(Duration::from_millis(50)));
+            }
+        }
+        // As `что слышал`.
+        "</go_on>" if Path::new("go-on-aloud").exists() => say(wire, text),
         "</go_on>" => say(wire, "Продолжаю."),
         // The last short messages of the person: writes what could be said again, one time with somebody's name in it. When it
         // was shown a name itself, it writes nothing.
@@ -587,6 +596,11 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             let me = std::process::id();
             say(wire, &format!("{} папка={} номер={me} слова={words}", names.map(seen).join(" "), here.display()));
         }
+        // Once: it has the message, and before its first word the app is gone.
+        "что слышал" if std::fs::remove_file("lost-in-thought").is_ok() => {
+            while !matches!(wire.hear(None), Some(Heard::End)) {}
+            return;
+        }
         "что слышал" => say(wire, text),
         "вижу" => say(wire, text.lines().next().unwrap()),
         "который раз" => say(wire, &format!("раз {times}")),
@@ -635,6 +649,21 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                 wire.hear(Some(Duration::from_millis(50)));
             }
         }
+        "сервер" | "сервер под присмотром" => {
+            use std::os::unix::process::CommandExt as _;
+            let mut shell = std::process::Command::new("/bin/sh");
+            // As `server &` in a command does it: the shell has a group of its own and is gone at once, and the server has
+            // nobody above it. A command in the background stays under its agent.
+            let gone = if order == "сервер" { "&" } else { "; true" };
+            let words = format!("\"$0\" serves > /dev/null 2>&1 < /dev/null {gone}");
+            let mut shell =
+                shell.arg("-c").arg(words).arg(std::env::current_exe().unwrap()).process_group(0).spawn().unwrap();
+            assert!(order != "сервер" || shell.wait().unwrap().success());
+            while std::fs::read_to_string("port").unwrap_or_default().is_empty() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            say(wire, "Сервер запущен.");
+        }
         "мусор" => {
             std::io::stderr().write_all(b"caf\xe9\n").unwrap();
             std::thread::sleep(Duration::from_millis(300));
@@ -661,6 +690,13 @@ fn long_command() -> std::process::Child {
     let command = command.spawn().unwrap();
     std::fs::write("pid", command.id().to_string()).unwrap();
     command
+}
+
+/// Its port is written into the file `port`. Not quite for ever, if a test forgets it.
+fn serve_for_ever() {
+    let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    std::fs::write("port", door.local_addr().unwrap().port().to_string()).unwrap();
+    std::thread::sleep(Duration::from_secs(120));
 }
 
 // Claude Code: `claude -p` with JSON lines both ways.

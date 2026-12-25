@@ -719,6 +719,29 @@ export interface State {
   terminal: Session[];
   /** How far it is to add everything from the terminal, or how that has ended the last time. */
   bringing?: Bringing;
+  /** What agents have left running after themselves. */
+  left: Left[];
+  /** Only while there is little room on the disk. */
+  room?: Room;
+}
+
+/** A program that an agent has started and that has outlived it: a server, a build that watches the files. */
+export interface Left {
+  id: string;
+  chatId: string;
+  /** As one would say it: `npm run dev`. */
+  name: string;
+  /** Where a browser on the Mac finds it. */
+  ports?: number[];
+  since: string;
+}
+
+/** How things are with the disk that has the chats. */
+export interface Room {
+  /** Bytes that are left. */
+  left: number;
+  /** So much of what agents have said waits in the memory of the Mac until it can be written down. */
+  waiting: number;
 }
 
 export type Push =
@@ -756,6 +779,10 @@ export type Push =
   /** Without it: it was taken back. */
   | { type: "bringing"; bringing?: Bringing }
   | { type: "copies"; copies: Copies }
+  /** All that agents have left running. */
+  | { type: "left"; left: Left[] }
+  /** `null`: there is enough room again. */
+  | { type: "room"; room: Room | null }
   /** Some skill has changed: `GET /api/library` knows which. */
   | { type: "library" }
   /** One has come or gone: `GET /api/devices` has the new list. */

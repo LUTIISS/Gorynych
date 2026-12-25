@@ -13,6 +13,7 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::papers::Why;
+use crate::processes::memory;
 use crate::program;
 
 /// What the program can do there: read the frameworks and letters of macOS, and nothing of the person. The base is Apple's
@@ -67,29 +68,11 @@ fn boxed(program: &Path, words: &[&str], input: File) -> Command {
     run
 }
 
-/// How much memory a process of ours has at this moment.
-#[cfg(target_os = "macos")]
-fn memory(process: u32) -> u64 {
-    // SAFETY: a struct of plain numbers, and the call fills in the version of it that it is asked for.
-    unsafe {
-        let mut about: libc::rusage_info_v2 = std::mem::zeroed();
-        let to = (&raw mut about).cast::<libc::rusage_info_t>();
-        let done = libc::proc_pid_rusage(process as i32, libc::RUSAGE_INFO_V2, to);
-        if done == 0 { about.ri_phys_footprint } else { 0 }
-    }
-}
-
-/// Elsewhere nothing is drawn, and there is no box either.
-#[cfg(not(target_os = "macos"))]
-fn memory(_: u32) -> u64 {
-    0
-}
-
 /// Ends when it has taken too much. Until then it only looks, now and then.
 async fn too_much(child: Option<u32>, most: u64) {
     loop {
         tokio::time::sleep(Duration::from_millis(25)).await;
-        if child.is_some_and(|child| memory(child) > most) {
+        if child.is_some_and(|child| memory(child as i32) > most) {
             return;
         }
     }

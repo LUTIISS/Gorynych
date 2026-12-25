@@ -8,12 +8,14 @@ import type {
   ChatEvent,
   Copies,
   Digest,
+  Left,
   Live,
   Login,
   Project,
   Push,
   Repeat,
   Role,
+  Room,
   Session,
   Settings,
   State,
@@ -60,6 +62,10 @@ export interface Data {
   bringing?: Bringing;
   /** Since somebody has asked for them, or something was done with them. */
   copies?: Copies;
+  /** What agents have left running. */
+  left: Left[];
+  /** Only while there is little on the disk of the Mac. */
+  room?: Room;
   /** Told right after every snapshot, if there is one. */
   update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
@@ -99,6 +105,7 @@ export const emptyData: Data = {
   wanted: {},
   voice: { ready: false, size: 0 },
   terminal: [],
+  left: [],
   devicesAsOf: 0,
   libraryAsOf: 0,
   digests: {},
@@ -172,6 +179,10 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, copies: push.copies });
     case "bringing":
       return whole({ ...data, bringing: push.bringing });
+    case "left":
+      return whole({ ...data, left: push.left });
+    case "room":
+      return whole({ ...data, room: push.room ?? undefined });
     case "library":
       return whole({ ...data, libraryAsOf: data.libraryAsOf + 1 });
     case "devices":
@@ -196,6 +207,8 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     update: undefined,
     // Missing in the state when there is none.
     bringing: undefined,
+    // Said only while there is little.
+    room: undefined,
     ...push.state,
     ready: true,
     live: Object.fromEntries(push.live.map((live) => [live.memberId, live])),

@@ -271,6 +271,8 @@ impl Store {
     /// One chat of the copy, with everything that was said in it. Its events get new numbers behind all others: the old ones
     /// may belong to something else by now.
     pub fn take_chat(&self, id: &str) -> Result<()> {
+        // What waits for room has been promised the next numbers.
+        self.write_owed()?;
         self.all_or_nothing(|| {
             let db = &self.db;
             // The same folder may be another project here.

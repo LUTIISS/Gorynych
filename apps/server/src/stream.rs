@@ -22,6 +22,9 @@ use crate::{News, Server};
 #[derive(Deserialize)]
 pub struct From {
     after: Option<i64>,
+    /// How the page calls itself, and whether it can be seen right now.
+    page: Option<String>,
+    seen: Option<bool>,
 }
 
 struct Flow {
@@ -63,7 +66,8 @@ pub async fn stream(
     let mut waiting: VecDeque<Event> = first.iter().map(event).collect();
     // Whoever comes later hears of it as well.
     waiting.extend(server.update().map(|update| told(&News::Update { update })));
-    let _looking = server.core.page_opens();
+    let page = from.page.filter(|page| (1..=100).contains(&page.len()));
+    let _looking = server.core.page_opens(page, from.seen.unwrap_or(true));
     let flow = Flow { waiting, pushes, cut, news, visitor, in_use, server, _looking };
     let stream = futures_util::stream::unfold(flow, |mut flow| async move {
         loop {

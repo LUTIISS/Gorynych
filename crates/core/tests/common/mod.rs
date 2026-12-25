@@ -42,10 +42,32 @@ impl Desk {
         Self { core, project, folder, data, heard, _dir: dir }
     }
 
-    /// The core dies without a word, and a new one starts on the same data.
+    /// The core dies without a word, and a new one starts on what is on the disk. Nobody can end one core alone in a program that
+    /// has two of them, so the old one goes on with a folder that nobody looks into any more.
     pub fn restart(&mut self) {
+        let aside = self.data.with_file_name(format!("before-{}", uuid::Uuid::new_v4()));
+        std::fs::rename(&self.data, &aside).unwrap();
+        let copy = std::process::Command::new("/bin/cp").arg("-Rp").arg(&aside).arg(&self.data).status().unwrap();
+        assert!(copy.success());
+        // Somebody is still writing into the tables, so they are copied by SQLite itself.
+        let files = std::fs::read_dir(&self.data).unwrap().flatten().map(|file| file.path());
+        let tables: Vec<PathBuf> = files.filter(|path| path.to_string_lossy().contains(".db")).collect();
+        tables.iter().for_each(|path| std::fs::remove_file(path).unwrap());
+        for path in tables.iter().filter(|path| path.extension().is_some_and(|end| end == "db")) {
+            let disk = rusqlite::Connection::open(aside.join(path.file_name().unwrap())).unwrap();
+            disk.execute("VACUUM INTO ?", [path.to_str().unwrap()]).unwrap();
+        }
         self.core = Core::open(&Paths::new(self.data.clone())).unwrap();
         self.heard = self.core.subscribe(None).unwrap().1;
+    }
+
+    /// A core on the disk as it is at this very moment: all that a Mac has left when its power goes.
+    pub fn after_a_sudden_end(&self) -> Arc<Core> {
+        let data = self.data.with_file_name("after");
+        std::fs::create_dir(&data).unwrap();
+        let disk = rusqlite::Connection::open(self.data.join("gorynych.db")).unwrap();
+        disk.execute("VACUUM INTO ?", [data.join("gorynych.db").to_str().unwrap()]).unwrap();
+        Core::open(&Paths::new(data)).unwrap()
     }
 
     pub fn chat(&self, accounts: &[&str]) -> Chat {

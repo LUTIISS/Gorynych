@@ -58,6 +58,20 @@ test("what was begun and not sent is there again after the Mac was killed and th
   await expect(next.getByRole("textbox", { name: "Сообщение" })).toHaveValue("");
 });
 
+test("a crash of the Mac in the middle of an answer: its words stay, and it goes on without a press", async ({ page, desk }) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "медленно 400");
+  const answer = lane(page, "Claude");
+  await expect(answer).toContainText("кусок60 ");
+  await desk.stop("SIGKILL");
+  await desk.start();
+  await expect(answer).toContainText("Горыныч неожиданно закрылся. Продолжаю с того же места", { timeout: 15_000 });
+  await expect(answer).toContainText("Продолжаю.");
+  await expect(answer).toContainText("кусок0 кусок1 ");
+  await expect(answer).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^(Продолжить|Повторить)/ })).toHaveCount(0);
+});
+
 for (const [member, account] of [
   ["Claude", "Claude Основная"],
   ["Codex", "Codex Основная"],

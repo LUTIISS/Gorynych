@@ -430,6 +430,7 @@ impl Core {
             copies: false,
             is_bare: true,
             running: self.running(),
+            agents: self.agents.clone(),
         };
         let mut agent = agent::start(launch);
         let _ = agent.input.send(In::Say(text.to_owned().into()));

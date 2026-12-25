@@ -365,6 +365,31 @@ async fn a_refusal_is_in_words_for_the_person() {
     assert_eq!((said.status, &said.body["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("refused")));
     assert!(said.body["problem"].as_str().unwrap().contains("Такой папки нет"));
     assert_eq!(desk.get(&cookie, "/api/nothing").await.body["code"], "not_found");
+    // Somebody else has ended that server a moment ago.
+    let end = Request::delete("/api/left/1-1").header("host", HOST).header("cookie", &cookie).header("x-gorynych", "1");
+    let said = desk.send(end.body(Body::empty()).unwrap()).await;
+    assert_eq!((said.status, &said.body["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("refused")));
+    assert_eq!(said.body["problem"], "Эта программа уже закончилась");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_page_says_whether_anybody_can_see_it() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("Mac").await;
+    // The window of the app is closed, and its page goes on listening.
+    let mut window = Stream::open(&desk, &cookie, "/api/stream?page=window&seen=false").await;
+    window.next().await.unwrap();
+    assert!(!desk.core.somebody_looks());
+    for seen in [true, false] {
+        let said = desk.post(&cookie, "/api/page", json!({ "page": "window", "seen": seen })).await;
+        assert_eq!((said.status, desk.core.somebody_looks()), (StatusCode::OK, seen));
+    }
+    // One from before this says nothing about itself, and is taken for one that is seen for as long as it listens.
+    let mut other = Stream::open(&desk, &cookie, "/api/stream").await;
+    other.next().await.unwrap();
+    assert!(desk.core.somebody_looks());
+    drop(other);
+    assert!(!desk.core.somebody_looks());
 }
 
 #[test(flavor = "multi_thread")]

@@ -1,4 +1,4 @@
-import { hello } from "@/api/calls";
+import { hello, turnPage } from "@/api/calls";
 import { whenHeldBack } from "@/api/request";
 import type { Hello, Needs } from "@/api/types";
 import { onThisMac } from "@/lib/link";
@@ -38,9 +38,13 @@ let begun = false;
 /** When the Mac last let us in. A phone in the pocket hears nothing, a page behind another window goes on hearing. */
 let heard = Date.now();
 
+/** Under this name the Mac knows whether anybody can see this page. The window of the app is only hidden when it is closed. */
+const page = crypto.randomUUID();
+const isSeen = () => document.visibilityState === "visible";
+
 const connection = createConnection({
   open(url, on) {
-    const source = new EventSource(url);
+    const source = new EventSource(`${url}${url.includes("?") ? "&" : "?"}page=${page}&seen=${isSeen()}`);
     source.onopen = () => on.alive();
     source.addEventListener("alive", () => on.alive());
     source.onmessage = (event: MessageEvent<string>) => on.message(event.data);
@@ -199,7 +203,9 @@ export function watchPage() {
     else void tryNow();
   };
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") wake();
+    // Without an answer nothing is lost: the next stream says it once more.
+    if (begun) turnPage(page, isSeen()).catch(() => {});
+    if (isSeen()) wake();
   });
   // Windows that stand side by side are never hidden. The face may have been shown in the one that was left.
   window.addEventListener("focus", () => {

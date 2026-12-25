@@ -31,6 +31,7 @@ import { useIsFirst } from "@/meeting/state";
 import { CopyChoice, useCopies } from "@/project/copy-choice";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { SectionLabel } from "@/shell/chat-list";
+import { RoomLine } from "@/shell/room-line";
 import { ScreenHeader } from "@/shell/screen";
 import { Welcome } from "@/shell/welcome";
 import { data, putChat, useData } from "@/state/data";
@@ -293,6 +294,7 @@ function Form() {
         </div>
       </div>
       <Dock>
+        <RoomLine />
         {problem ? (
           <p role="alert" className="rounded-xl bg-danger-tint px-3.5 py-2.5 text-small text-danger">
             {problem}

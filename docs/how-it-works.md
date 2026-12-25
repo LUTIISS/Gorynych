@@ -1,0 +1,65 @@
+# How Gorynych works, and what becomes of it after a restart
+
+For whoever uses it, and for whoever wants to know where to look when something is wrong.
+
+## In short
+
+- **No chat gets lost.** Every message and every finished piece of an answer is written to the disk of this Mac at once, and what is being written every
+  other second. A restart, a power cut and a crash leave all of it there.
+- **Gorynych opens by itself only when it may.** That is “Open at login” in the settings, off until somebody switches it on. Its windows come
+  back to where they were.
+- **Agents neither start by themselves nor stay for nothing.** The program of an agent is started when somebody writes to it, and closed after 15
+  quiet minutes. Its memory is free then, and the conversation stays.
+- **An answer that breaks off with the app goes on by itself.** After an update always. After a crash when that was less than an hour ago. After a
+  restart of the Mac when the app is opened within an hour of the sign-in, also when the Mac has waited for its password all night. The agents
+  begin one after another, and then comes what was waiting in the line. Whoever has closed the app finds a button at the answer instead.
+  There is a switch for it in the settings.
+
+## Who is at work while it is open
+
+| Who | What for | When it comes and goes |
+| --- | --- | --- |
+| The app | Keeps the chats, gives the agents their work, shows the window | As long as nobody quits it. A closed window does not stop it |
+| `claude`, `codex`, `agy` | The agents. Every member of every chat has a program of its own, 200 to 400 MB | From the first message until 15 minutes after the last answer |
+| The same for a few seconds | To ask for the limits, one after another | Every five minutes while a window can be seen |
+| `gorynych-tunnel` | Keeps the address for a phone | While access from anywhere is on |
+| `gorynych-ear` | Turns speech into text | While somebody dictates, and up to five minutes longer |
+| `gorynych-draw` | Draws pages of files, without a way to anything else on the disk | For a part of a second |
+
+All of them end with the app. A server or a build that an agent has started may go on: it stands above the composer of its chat, with its address
+and a button to stop it, and the app asks about it when it is closed. It never ends one by itself, somebody may be looking at that very server.
+
+## What lies where
+
+One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has had it since then.
+
+| What | Where |
+| --- | --- |
+| Chats, what was begun and not sent, settings, roles, devices | `gorynych.db` or `shtab.db` |
+| Files that were sent along | `files` |
+| All versions of the skills | `library.db` |
+| Further subscriptions: their sign-ins and conversations | `accounts` |
+| The address for a phone | `outside` |
+| Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
+
+Copies of the chats lie apart from it, in `~/Gorynych Backups`, unless somebody has chosen another folder: one of each of the last seven days and
+four weeks, made while nobody works. No sign-in and no device is in them, and a chat out of a copy never goes on by itself.
+
+The agents keep their own memory of a conversation, each in its folder: `~/.claude`, `~/.codex`, `~/.gemini`. Claude Code deletes what is older than 30
+days. The chat goes on all the same: the agent is told what stands in it.
+
+## What happens when
+
+| | The chats | The agents |
+| --- | --- | --- |
+| The window is closed | All there | Go on |
+| Somebody quits the app | All there, a half-written answer to its last word | It asks first when somebody is at work. The answer breaks off, with a button to go on. What waits in the line goes on after it |
+| It is updated | All there | Pause for a moment and go on by themselves |
+| The Mac restarts or loses its power | All there, but for the words of the last two seconds | Go on by themselves when the app is opened within an hour of the sign-in |
+| The app crashes | The same. It does not come back by itself | A program that is still writing for nobody is ended before its conversation goes on |
+| The Mac sleeps | All there | While one writes, the Mac does not fall asleep by itself. A closed lid wins |
+| There is no net | Can be read as always | Fail with a reason, and a button to try again |
+| The disk is full | What is written is safe, and there is a word before it comes to that. A new message is refused in plain words | Their words wait in memory and are written down as soon as there is room |
+| The app is deleted | Stay in the folder, and a new installation finds them. When a cleaner has taken the folder along, there are the copies | |
+
+After a restart the Mac waits for the password. Until somebody has typed it nothing runs, and no phone gets in. That is how a Mac protects itself.

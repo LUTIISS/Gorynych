@@ -7,6 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { useSession } from "@/state/session";
+import { setSettings, unlessNo, useSetting } from "@/state/settings";
 import { useStore } from "@/state/store";
 import { isRenewing, renew } from "@/state/update";
 import { text } from "@/text";
@@ -52,12 +53,26 @@ export function AppSettings({ facts, openAtLogin }: App) {
       {facts?.window ? (
         <Switch label={text.setup.atLogin} on={facts.window.atLogin} onChange={openAtLogin} />
       ) : null}
+      <GoesOn />
       <p className="flex min-h-6 items-center justify-between gap-4 text-soft-foreground">
         {text.setup.version}
         <span className="text-muted-foreground tabular-nums">{facts?.version}</span>
       </p>
       {facts?.window ? <Newer /> : null}
     </>
+  );
+}
+
+/** An answer that breaks off together with the app is nobody's wish, so this is on until somebody does not want it. */
+function GoesOn() {
+  const on = useSetting("goOn", unlessNo);
+  return (
+    <Switch
+      label={text.setup.goesOn}
+      hint={text.setup.goesOnHint}
+      on={on}
+      onChange={(on) => void setSettings({ goOn: on ? null : false })}
+    />
   );
 }
 

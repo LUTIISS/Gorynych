@@ -21,6 +21,7 @@ use crate::changes;
 use crate::context;
 use crate::copies;
 use crate::ear::Ear;
+use crate::ends::{self, Between, Leaving};
 use crate::folder;
 use crate::here::Here;
 use crate::language;
@@ -31,6 +32,7 @@ use crate::member::{self, Next, Order};
 use crate::model::*;
 use crate::notes;
 use crate::papers;
+use crate::processes::{Agents, MARK};
 use crate::program;
 use crate::provider::Provider;
 use crate::replies;
@@ -40,7 +42,7 @@ use crate::sessions::{self, COPY_OF};
 use crate::skills::{self, Called};
 use crate::speaking::Speakers;
 pub use crate::store::Presence;
-use crate::store::{self, MemberRow, OpenAsk, PushTo, Store, now};
+use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::voice;
@@ -137,6 +139,11 @@ pub struct Core {
     /// One repeated request at a time, or two copies of it could both find that nothing has been done yet.
     once: Mutex<()>,
     running: Arc<AtomicUsize>,
+    pub(crate) agents: Agents,
+    pub(crate) looks_for_left: AtomicBool,
+    /// Whoever takes up an answer that has broken off, before anything that waits in their queue, and after what.
+    going_on: Mutex<HashMap<String, Between>>,
+    leaving: Mutex<Leaving>,
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
     hearing: Mutex<Option<Ear>>,
@@ -174,8 +181,14 @@ pub struct Core {
     home: PathBuf,
     /// Claude can say what the person could say next.
     suggests: AtomicBool,
-    /// How many pages are open.
-    pages: AtomicUsize,
+    /// The pages that are open, by a name they have given themselves, and whether each can be seen.
+    pages: Mutex<HashMap<String, Page>>,
+}
+
+struct Page {
+    /// The same page comes back with a new stream before the old one is known to be gone.
+    stream: u64,
+    is_seen: bool,
 }
 
 pub(crate) struct Inner {
@@ -185,7 +198,7 @@ pub(crate) struct Inner {
     pub logins: HashMap<String, LoginTask>,
     live: HashMap<String, Now>,
     tasks: HashMap<String, mpsc::UnboundedSender<Order>>,
-    awake: Awake,
+    pub awake: Awake,
     /// Conversations that are open in a terminal, as the pages know it.
     terminal: Vec<sessions::Session>,
     /// Messages of a line that somebody is changing, and until when that counts.
@@ -197,17 +210,27 @@ pub(crate) struct Inner {
     pub bringing: Option<Bringing>,
     /// Whether the person is here.
     pub here: Here,
+    /// What agents have left running, and how much room there is, as the pages know it.
+    pub left: Vec<Left>,
+    pub room: Option<Room>,
     rev: AtomicU64,
 }
 
 pub(crate) struct AtWork(Arc<AtomicUsize>);
 
 /// Somebody has a page open. Over when it is dropped.
-pub struct Looking(Arc<Core>);
+pub struct Looking {
+    core: Arc<Core>,
+    page: String,
+    stream: u64,
+}
 
 impl Drop for Looking {
     fn drop(&mut self) {
-        self.0.pages.fetch_sub(1, Ordering::Relaxed);
+        let mut pages = self.core.pages();
+        if pages.get(&self.page).is_some_and(|page| page.stream == self.stream) {
+            pages.remove(&self.page);
+        }
     }
 }
 
@@ -260,7 +283,13 @@ struct Now {
     tool: Option<LiveTool>,
     /// What its program works with at the moment.
     with: Option<member::Settings>,
+    /// What is on the page is about to be noted down, or has been.
+    noting: bool,
+    noted: bool,
 }
+
+/// How long the words on the page may be in memory alone. What is said in this time is lost with a sudden end.
+const NOTED_AFTER: Duration = Duration::from_secs(2);
 
 const LONGEST_MESSAGE: usize = 200_000;
 /// Hundreds of conversations from the terminal may have come while a phone slept (bring.rs).
@@ -303,6 +332,8 @@ impl Core {
             refused: HashSet::new(),
             bringing,
             here: Here::default(),
+            left: Vec::new(),
+            room: None,
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),
         };
@@ -314,6 +345,11 @@ impl Core {
             patience,
             once: Mutex::new(()),
             running: Arc::default(),
+            agents: Agents::default(),
+            // Something may be left from the last time.
+            looks_for_left: AtomicBool::new(true),
+            going_on: Mutex::default(),
+            leaving: Mutex::default(),
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
             hearing: Mutex::default(),
@@ -341,7 +377,7 @@ impl Core {
             habits: Mutex::default(),
             home: paths.home.clone(),
             suggests: AtomicBool::new(false),
-            pages: AtomicUsize::new(0),
+            pages: Mutex::default(),
         });
         core.recover()?;
         Ok(core)
@@ -499,54 +535,116 @@ impl Core {
         folder
     }
 
-    pub fn somebody_looks(&self) -> bool {
-        self.pages.load(Ordering::Relaxed) > 0
+    fn pages(&self) -> MutexGuard<'_, HashMap<String, Page>> {
+        self.pages.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// A page is open for as long as this is kept.
-    pub fn page_opens(self: &Arc<Self>) -> Looking {
-        if self.pages.fetch_add(1, Ordering::Relaxed) == 0 {
+    /// At a page that can be seen. The window of the app is only hidden when it is closed, and its page stays open for days.
+    pub fn somebody_looks(&self) -> bool {
+        self.pages().values().any(|page| page.is_seen)
+    }
+
+    /// A page is open for as long as this is kept. One that says nothing about itself is taken for one that is seen.
+    pub fn page_opens(self: &Arc<Self>, name: Option<String>, is_seen: bool) -> Looking {
+        static STREAMS: AtomicU64 = AtomicU64::new(0);
+        let (page, stream) =
+            (name.unwrap_or_else(|| Uuid::new_v4().to_string()), STREAMS.fetch_add(1, Ordering::Relaxed));
+        self.somebody_new(|pages| {
+            pages.insert(page.clone(), Page { stream, is_seen });
+        });
+        Looking { core: self.clone(), page, stream }
+    }
+
+    /// The person has turned to this page, or away from it.
+    pub fn page_is_seen(&self, name: &str, is_seen: bool) {
+        self.somebody_new(|pages| {
+            if let Some(page) = pages.get_mut(name) {
+                page.is_seen = is_seen;
+            }
+        });
+    }
+
+    /// Whoever is the first to look again hears at once how things are now.
+    fn somebody_new(&self, change: impl FnOnce(&mut HashMap<String, Page>)) {
+        let mut pages = self.pages();
+        let looked = pages.values().any(|page| page.is_seen);
+        change(&mut pages);
+        if !looked && pages.values().any(|page| page.is_seen) {
             self.opened.notify_one();
         }
-        Looking(self.clone())
     }
 
     pub(crate) fn opened(&self) -> Arc<tokio::sync::Notify> {
         self.opened.clone()
     }
 
-    /// After a sudden end: what was being answered is marked as cut off, and messages that still wait get their turn.
+    /// After the last end: what was on the page is kept, an answer that has broken off goes on or says so, and messages that
+    /// still wait get their turn.
     fn recover(self: &Arc<Self>) -> Result<()> {
+        if !self.lock().store.unfinished()?.is_empty() {
+            self.end_former_agents();
+        }
+        let (between, may_go_on) = ends::last_end(&self.data);
+        let may_go_on = may_go_on && self.may_go_on();
         let mut inner = self.lock();
         for member in inner.store.unfinished()? {
-            for OpenAsk { id, .. } in inner.store.open_asks(&member.id)? {
-                let gone = Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false };
-                inner.store.add_event(&member.chat, Some(&member.id), &gone)?;
+            // A disk that is full is no reason not to open: it waits in memory, like everything that an agent has said.
+            let keep = |body: Body| drop(inner.store.keep_event(&member.chat, &member.id, &body));
+            let Draft { text, tool } = inner.store.draft(&member.id)?.unwrap_or_default();
+            if !text.trim().is_empty() {
+                keep(Body::Answer { text });
             }
-            let problem = Some(
-                word!("Горыныч перезапустился, и ответ оборвался", "Gorynych was restarted, and the answer broke off")
-                    .into(),
-            );
-            inner.store.add_event(
-                &member.chat,
-                Some(&member.id),
-                &Body::Turn { status: TurnStatus::Failed, problem },
-            )?;
-            inner.store.set_busy(&member.id, false)?;
+            if let Some(LiveTool { id, name, title }) = tool {
+                keep(Body::Tool { id, name, title, detail: None, failed: true });
+            }
+            let _ = inner.store.drop_draft(&member.id);
+            for OpenAsk { id, .. } in inner.store.open_asks(&member.id)? {
+                keep(Body::AskDone { id, allowed: false, answers: None, withdrawn: true, auto: false });
+            }
+            let is_thrown_away = inner.store.chat(&member.chat)?.is_none_or(|chat| chat.deleted.is_some());
+            let message = inner.store.last_given(&member)?.filter(|_| may_go_on && !is_thrown_away);
+            // Whatever has brought the app down is not to do so again and again. An update is nobody's doing.
+            let is_fine =
+                |seq| between == Between::Renewed || matches!(inner.store.has_gone_on(&member.id, seq), Ok(false));
+            let goes_on = message.is_some_and(|message| is_fine(message.seq));
+            keep(Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) });
+            if goes_on {
+                // At work for everybody who looks, also while the others are still before it.
+                let now = Now { chat: member.chat, state: MemberState::Starting, ..Now::default() };
+                inner.live.insert(member.id.clone(), now);
+                self.going_on().insert(member.id, between);
+            } else {
+                inner.store.rest(&member.id);
+            }
         }
+        drop(inner);
+        self.give_a_sign();
+        self.wake_who_waits()
+    }
+
+    fn going_on(&self) -> MutexGuard<'_, HashMap<String, Between>> {
+        self.going_on.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Everybody who has something to do and does not know it: after a start, and when the disk has room again.
+    pub(crate) fn wake_who_waits(self: &Arc<Self>) -> Result<()> {
+        let mut inner = self.lock();
         // Whoever was in the middle of an answer holds up what was waiting for it. The others go on.
         for chat in inner.store.chats_with_a_line()? {
-            inner.advance(self, &chat, false)?;
+            if let Err(problem) = inner.advance(self, &chat, false) {
+                eprintln!("a line stands still: {problem:#}");
+            }
         }
-        let waiting: Vec<String> = {
-            let everyone = inner.store.everyone()?.into_iter();
-            everyone
-                .filter(|member| inner.store.queue(member).is_ok_and(|queue| !queue.is_empty()))
-                .map(|m| m.id)
-                .collect()
-        };
+        let going_on: HashSet<String> = self.going_on().keys().cloned().collect();
+        let (mut waiting, others): (Vec<_>, Vec<_>) =
+            inner.store.everyone()?.into_iter().partition(|member| going_on.contains(&member.id));
+        for member in others {
+            if !inner.store.queue(&member)?.is_empty() {
+                waiting.push(member);
+            }
+        }
         drop(inner);
-        waiting.iter().for_each(|id| self.order(id, Order::Wake));
+        self.begin_again(waiting.into_iter().map(|member| member.id).collect());
         Ok(())
     }
 
@@ -579,7 +677,8 @@ impl Core {
         if anew {
             missed.clear();
         }
-        let mut first = vec![Push::Snapshot { state: inner.state(voice)?, live: live.collect(), last_seq, anew }];
+        let mut first =
+            vec![Push::Snapshot { state: Box::new(inner.state(voice)?), live: live.collect(), last_seq, anew }];
         first.extend(missed.into_iter().map(|event| Push::Event { event }));
         Ok((first, self.push.subscribe()))
     }
@@ -813,8 +912,9 @@ impl Core {
             return self.lock().chat(id);
         }
         if deleted == Some(true) {
-            let at_work = chat.members.iter().filter(|member| member.state != MemberState::Idle);
-            at_work.for_each(|member| self.order(&member.id, Order::Stop));
+            for member in chat.members.iter().filter(|member| member.state != MemberState::Idle) {
+                self.stop(&member.id)?;
+            }
         }
         Ok(chat)
     }
@@ -1079,7 +1179,12 @@ impl Core {
 
     pub fn stop(self: &Arc<Self>, member: &str) -> Result<()> {
         self.lock().store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
-        self.order(member, Order::Stop);
+        let has_not_begun = self.going_on().remove(member).is_some();
+        if has_not_begun {
+            self.finish(member, TurnStatus::Stopped, None, None);
+        } else {
+            self.order(member, Order::Stop);
+        }
         Ok(())
     }
 
@@ -1166,6 +1271,15 @@ impl Core {
         Ok(account)
     }
 
+    pub(crate) fn state_of(&self, member: &str) -> MemberState {
+        self.lock().live.get(member).map(|now| now.state).unwrap_or_default()
+    }
+
+    /// Why the app is about to be closed. Without a word somebody has ended it from outside.
+    pub fn leaves(&self, why: Leaving) {
+        *self.leaving.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = why;
+    }
+
     pub(crate) fn order(self: &Arc<Self>, member: &str, order: Order) {
         let mut inner = self.lock();
         let task =
@@ -1194,11 +1308,16 @@ impl Core {
         // The tasks need a moment to pass the word on.
         tokio::time::sleep(Duration::from_millis(100)).await;
         crate::agent::all_closed(&self.running).await;
+        self.note_the_end(*self.leaving.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
     }
 
     // For a member at work. Nothing here may fail loudly: an answer goes on even if the disk is full.
 
     pub(crate) fn next_message(&self, id: &str) -> Option<Next> {
+        let goes_on = self.going_on().contains_key(id);
+        if goes_on && let Some(next) = self.broken_off(id, true) {
+            return Some(next);
+        }
         let is_there = |inner: &Inner| {
             let member = inner.store.member(id).ok()??;
             let next = inner.store.queue(&member).ok()?.into_iter().next()?;
@@ -1216,16 +1335,27 @@ impl Core {
     }
 
     /// What to say for an answer that has broken off. Where nothing had been done, the same message once more. Otherwise
-    /// the conversation remembers what there was, and hears only that it can go on.
-    pub(crate) fn broken_off(&self, id: &str) -> Option<Next> {
+    /// the conversation remembers what there was, and hears only that it can go on. `with_the_app`: nobody knows whether its
+    /// program has heard the message at all before both were gone.
+    pub(crate) fn broken_off(&self, id: &str, with_the_app: bool) -> Option<Next> {
         let folders = self.look_for(id);
         let inner = self.lock();
-        let member = inner.store.member(id).ok()??;
+        let mut member = inner.store.member(id).ok()??;
         let (message, has_begun) = inner.broken_off(&member).ok()??;
         let settings = member::Settings { model: member.model.clone(), mode: member.mode };
         let seq = message.seq;
         if has_begun && member.session.is_some() {
-            return Some(Next { seq, text: talk::GO_ON.into(), files: Vec::new(), settings, told: None });
+            // How far it goes by itself may have been changed while it was at work. Everything else it knows.
+            let now = inner.words_of_bounds(&member).ok()?;
+            let (part, told) = bounds::apart(member.role_told.as_deref());
+            let news = bounds::before(None, now.as_deref(), told).filter(|_| member.told >= seq);
+            let told = news.is_some().then(|| bounds::joined(part.map(str::to_owned), now.clone()));
+            let text = news.map_or_else(|| talk::GO_ON.into(), |news| format!("{news}\n\n{}", talk::GO_ON));
+            return Some(Next { seq, text, files: Vec::new(), settings, told });
+        }
+        if with_the_app {
+            let before = inner.store.given_before(&member, seq).ok()?;
+            member = MemberRow { seen: before, told: before, role_told: None, ..member };
         }
         let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none(), &folders).ok()?;
         let text = if has_begun { format!("{text}\n\n{}", talk::GO_ON) } else { text };
@@ -1337,13 +1467,16 @@ impl Core {
         if !folder.is_dir() {
             bail!(say!("Папки проекта {} больше нет", "The folder of the project, {}, is gone", folder.display()));
         }
-        let run = self.worker(&member.account)?;
+        let mut run = self.worker(&member.account)?;
+        run.env(MARK, &member.id);
         let is_open = self.is_open_in_terminal(&member);
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
+        let agents = self.agents.clone();
         let copied = session.as_ref().and_then(|session| session.strip_prefix(COPY_OF)).map(str::to_owned);
         let (copies, session) = (copied.is_some() || is_open, copied.or(session));
-        Ok(Launch { provider, run, folder, more, model, mode, session, copies, suggests, is_bare: false, running })
+        let is_bare = false;
+        Ok(Launch { provider, run, folder, more, model, mode, session, copies, suggests, is_bare, running, agents })
     }
 
     /// The person has opened its conversation in a terminal, so here a copy has to go on.
@@ -1390,8 +1523,7 @@ impl Core {
     }
 
     pub(crate) fn emit(&self, member: &str, body: Body) {
-        let inner = self.lock();
-        inner.emit(self, member, &body);
+        self.lock().emit(self, member, &body);
     }
 
     /// Something that the person has done with their own hand. It stands in the chat like what an agent does, without a member.
@@ -1415,6 +1547,9 @@ impl Core {
             eprintln!("a message was not taken: {error:#}");
             return false;
         }
+        if self.going_on().remove(id).is_some_and(|after| after != Between::Renewed) {
+            let _ = inner.store.note_gone_on(id, seq);
+        }
         inner.awake.set(id, true);
         if let Some(now) = inner.live.get_mut(id) {
             now.suggestion = None;
@@ -1425,6 +1560,7 @@ impl Core {
         drop(inner);
         self.set_state(id, state);
         woken.iter().for_each(|id| self.order(id, Order::Wake));
+        self.give_a_sign();
         true
     }
 
@@ -1443,13 +1579,29 @@ impl Core {
         let _ = self.lock().store.set_session(id, session);
     }
 
-    pub(crate) fn write(&self, id: &str, text: &str) {
+    pub(crate) fn write(self: &Arc<Self>, id: &str, text: &str) {
         let mut inner = self.lock();
         let Some(now) = inner.live.get_mut(id) else { return };
         let at = now.text.encode_utf16().count();
         now.text.push_str(text);
         let (chat_id, block) = (now.chat.clone(), now.block);
         self.send(Push::Live { chat_id, member_id: id.to_owned(), block, at, text: text.to_owned() });
+        self.note_soon(&mut inner, id);
+    }
+
+    /// For the case of a sudden end. Once in a while, however quickly the words come.
+    fn note_soon(self: &Arc<Self>, inner: &mut Inner, id: &str) {
+        let Some(now) = inner.live.get_mut(id) else { return };
+        if std::mem::replace(&mut now.noting, true) {
+            return;
+        }
+        let (core, id) = (Arc::downgrade(self), id.to_owned());
+        tokio::spawn(async move {
+            tokio::time::sleep(NOTED_AFTER).await;
+            if let Some(core) = core.upgrade() {
+                core.lock().note(&id);
+            }
+        });
     }
 
     pub(crate) fn end_block(&self, id: &str) {
@@ -1460,28 +1612,36 @@ impl Core {
             return;
         }
         now.block += 1;
+        let was_noted = now.noted;
         if !text.trim().is_empty() {
             inner.emit(self, id, &Body::Answer { text });
         }
+        if was_noted {
+            // Or it would be there twice after a sudden end.
+            inner.note(id);
+        }
     }
 
-    pub(crate) fn show_tool(&self, id: &str, tool: Option<LiveTool>) {
+    pub(crate) fn show_tool(self: &Arc<Self>, id: &str, tool: Option<LiveTool>) {
         let mut inner = self.lock();
         let Some(now) = inner.live.get_mut(id) else { return };
         now.tool.clone_from(&tool);
         self.send(Push::LiveTool { chat_id: now.chat.clone(), member_id: id.to_owned(), tool });
+        self.note_soon(&mut inner, id);
     }
 
     pub(crate) fn finish(self: &Arc<Self>, id: &str, status: TurnStatus, problem: Option<String>, said: Option<i64>) {
         let mut inner = self.lock();
         inner.emit(self, id, &Body::Turn { status, problem });
-        let _ = inner.store.set_busy(id, false);
+        inner.store.rest(id);
         inner.awake.set(id, false);
         if let Some(now) = inner.live.get_mut(id) {
             now.tool = None;
             // The pages hear it in a moment (`set_state`), after what follows from it.
             now.state = MemberState::Idle;
         }
+        inner.note(id);
+        self.may_have_left();
         let member = inner.store.member(id).ok().flatten();
         let chat = member.as_ref().map(|member| member.chat.clone());
         // What the person has stopped or what has broken off is not over yet.
@@ -1727,6 +1887,8 @@ impl Inner {
             begun: self.begun()?,
             terminal: self.terminal.clone(),
             bringing: self.bringing.clone(),
+            left: self.left.clone(),
+            room: self.room.clone(),
         })
     }
 
@@ -1819,6 +1981,7 @@ impl Inner {
             }
             self.live.remove(&member.id);
             self.awake.set(&member.id, false);
+            self.store.drop_draft(&member.id)?;
         }
         self.end_begun_of(core, id)?;
         self.store.erase_chat(id)?;
@@ -1877,15 +2040,29 @@ impl Inner {
         Ok(rows.iter().map(|row| (row.id.clone(), name(row))).collect())
     }
 
-    fn emit(&self, core: &Core, member: &str, body: &Body) {
+    fn emit(&mut self, core: &Core, member: &str, body: &Body) {
         let Ok(Some(row)) = self.store.member(member) else { return };
         if let Body::Tool { title, failed: false, .. } = body {
             self.note_reading(core.home(), member, &row.chat, title);
         }
-        match self.store.add_event(&row.chat, Some(member), body) {
-            Ok(event) => core.send(Push::Event { event }),
-            Err(error) => eprintln!("an event was not stored: {error:#}"),
+        core.send(Push::Event { event: self.store.keep_event(&row.chat, member, body) });
+        if self.store.owes() > 0 {
+            self.see_the_room(core);
         }
+    }
+
+    /// Writes down what is on the page and not finished, or that there is nothing any more.
+    fn note(&mut self, id: &str) {
+        let Some(now) = self.live.get_mut(id) else { return };
+        now.noting = false;
+        let draft = Draft { text: now.text.clone(), tool: now.tool.clone() };
+        let is_empty = draft == Draft::default();
+        if is_empty && !std::mem::take(&mut now.noted) {
+            return;
+        }
+        now.noted = !is_empty;
+        // On a full disk there is nothing to be done about it.
+        let _ = if is_empty { self.store.drop_draft(id) } else { self.store.keep_draft(id, &draft) };
     }
 }
 

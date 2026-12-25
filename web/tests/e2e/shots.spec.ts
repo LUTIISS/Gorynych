@@ -61,6 +61,32 @@ This is enough for`,
 
 const scenes: Scene[] = [
   { name: "busy", path: "/chat/safari", before: busy },
+  {
+    name: "left-running",
+    path: "/chat/safari",
+    before: (core) => void core.leaveRunning("safari", "npm run dev", [5173]),
+  },
+  {
+    name: "goes-on",
+    path: "/chat/video",
+    act: async (page, core) => {
+      const claude = core.actor("video");
+      claude.say(word("Нашёл её в `player.tsx`. Меняю.", "Found it in `player.tsx`. Changing it."));
+      claude.finish("failed", word("Горыныч обновился. Продолжаю с того же места", "Gorynych was updated. Going on from the same place"));
+      core.setMember(claude.id, { state: "starting" });
+      await expect(page.getByText(word("Продолжаю с того же места", "Going on from the same place"))).toBeVisible();
+    },
+  },
+  { name: "room-little", path: "/chat/safari", before: (core) => core.setRoom({ left: 1_400_000_000, waiting: 0 }) },
+  {
+    name: "room-none",
+    path: "/chat/safari",
+    before: (core) => {
+      core.leaveRunning("safari", "npm run dev", [5173, 24678]);
+      core.leaveRunning("safari", "http.server 8000", [8000]);
+      core.setRoom({ left: 0, waiting: 3 });
+    },
+  },
   { name: "busy-chats", path: "/chats", before: busy },
   ...["plum", "sand", "night"].map(
     (palette): Scene => ({

@@ -128,6 +128,8 @@ export const en: Words = {
 
       app: "App",
       atLogin: "Open at login",
+      goesOn: "Go on with interrupted answers",
+      goesOnHint: "After an update, a restart of the Mac or a crash the agent takes them up by itself.",
       version: "Version",
     },
     app: {
@@ -1515,6 +1517,19 @@ export const en: Words = {
       forever: "Always allow",
       foreverText: (tool) =>
         `Or once and for all: nobody will ask about “${tool}” again, in any chat. You can change your mind in the settings.`,
+    },
+
+    left: {
+      runs: (name) => `${name} is running`,
+      label: (name) => `An agent started this and left it running: ${name}`,
+      stop: "Stop",
+      stopOf: (name) => `Stop ${name}`,
+      failed: (name, problem) => `${name} could not be stopped. ${problem}`,
+    },
+    room: {
+      little: (left) => `${left} left on the disk of this Mac. Once it is full, new messages cannot be saved.`,
+      waiting: (n) =>
+        `The disk of this Mac is full. The last of the answers, ${n} ${n === 1 ? "entry" : "entries"}, wait in memory and will be saved as soon as there is room. Keep Gorynych open until then.`,
     },
 
     composer: {

@@ -13,6 +13,7 @@ The core is a Rust service on the Mac. The page is a React app that the core ser
 - A request that changes something carries `Content-Type: application/json` and `X-Gorynych: 1`.
 - A refusal is `{ "code": string, "problem": string }`. `problem` is text for the person, in the language of the app. With the
   code `bad_key` it is not: what a browser has sent for a face does not fit, and the page has words of its own for that.
+  `no_room` (507) is a disk that is full.
 
 ## How a chat works
 
@@ -127,6 +128,35 @@ with the last `seq` it has.
 `update` tells of a newer version of the app that lies on this Mac: `Update` is `{ version, problem? }`. Without a problem
 it is ready, and `POST /api/app/update` changes to it. It comes when it is found, and right after every `snapshot`.
 
+### Who looks
+
+The page of a window that was closed stays open and goes on listening, for days. So a page gives itself a name and says whether
+it can be seen: `GET /api/stream?page=NAME&seen=true`, and `POST /api/page` whenever that changes. While no page can be seen, no
+program is started to ask for limits, and nobody looks into the terminals. A page that says nothing is taken for one that is seen.
+
+### What agents leave running
+
+`State.left` is `Left[]`: what an agent has started and what goes on although nobody of ours is above it any more, a server or a
+build that watches the files. `{ type: "left", left }` tells of every change. Each program of an agent has `GORYNYCH_MEMBER` in
+its environment and hands it down, and by that such a program is known, also after a restart of the app. One is told of when it
+listens at a port or holds more than 50 MB. Nothing ends it but `DELETE /api/left/:id`, or the person at the quit of the app.
+There the app also asks about the servers that are still under an agent which has finished: they would go on without it.
+
+### Room on the disk
+
+`State.room` is there only while less than 2 GB are left or something waits: `{ left, waiting }`, in bytes and in events. Then
+`{ type: "room", room }` tells of every change, with `null` when all is well again. What an agent says while the disk is full
+comes to the pages as always and waits in the memory of the Mac, with the `seq` that it will have. Until it is written down every
+request that writes something is refused with `no_room`.
+
+### When an answer breaks off with the app
+
+What is being written is noted down every other second, so after a sudden end the chat has it as well. The answer ends with a
+`turn` that has failed, and goes on by itself: after an update of the app always, after a sudden end within an hour, and after a
+restart of the Mac within an hour of the sign-in and a day of the end. After those two only once for the same message. One member
+begins after another, and until its turn has come its state is `starting`, so the line of the chat waits for it. It does not go on
+when the person has closed the app, nor with the setting `goOn: false`: then there is `POST /api/members/:id/again`.
+
 ## Changing
 
 | Request | Body | Answer |
@@ -158,6 +188,8 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `POST /api/asks/:id` | `{ allow, note?, answers?, always? }` | `{}`; `answers` maps a question's id to the chosen labels or own words. `always` only where the `ask` has it |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
 | `POST /api/here` | `{}` | `{ since?, until? }`; the person is here, see "A project from above, and a chat" |
+| `POST /api/page` | `{ page, seen }` | `{}`; see "Who looks" |
+| `DELETE /api/left/:id` | | `{}`; ends it with everything it has started, after three seconds by force |
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
 | `PUT /api/bounds` | `Bounds` | `{}`; how far agents go in every project, see "How far an agent goes". What is left out is not set any more |

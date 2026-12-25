@@ -24,6 +24,7 @@ import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
+import { RoomLine } from "@/shell/room-line";
 import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { keeper, useDraft } from "@/state/drafts";
@@ -38,6 +39,7 @@ import { knows } from "@/slash/find";
 import { ROOM_FOR_SLASH, SlashButton } from "@/slash/slash-button";
 import { useSlash } from "@/slash/use-slash";
 import { Dock } from "@/thread/dock";
+import { LeftRunning } from "@/thread/left-running";
 import { MemberChip, StopButton } from "@/thread/member-chip";
 import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
@@ -212,6 +214,8 @@ export function Composer() {
             <Present year={year} isFree={isEdgeFree} hasCompanion={companion !== undefined} />
           </Extra>
         ) : null}
+        <RoomLine />
+        <LeftRunning chatId={chat.id} />
         <SignedOut members={members} />
         {later.length > 0 ? (
           <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>

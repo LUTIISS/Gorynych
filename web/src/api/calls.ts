@@ -482,6 +482,12 @@ export const backupAddress = "/api/library/backup";
 
 export const removeMember = (memberId: string) => request("DELETE", `/api/members/${id(memberId)}`);
 
+/** Whether anybody can see this page. The Mac asks less while nobody does. */
+export const turnPage = (page: string, seen: boolean) => request("POST", "/api/page", { body: { page, seen } });
+
+/** With everything it has started. Takes up to three seconds. */
+export const endLeft = (leftId: string) => request("DELETE", `/api/left/${id(leftId)}`);
+
 export const stopMember = (memberId: string) => request("POST", `/api/members/${id(memberId)}/stop`);
 
 /** Its last answer has broken off or was stopped, and is taken up again. */

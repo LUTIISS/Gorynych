@@ -139,6 +139,8 @@ const text = {
 
     app: "Приложение",
     atLogin: "Открывать при входе в систему",
+    goesOn: "Продолжать оборванные ответы",
+    goesOnHint: "После обновления, перезагрузки Mac или сбоя агент возьмётся за них сам.",
     version: "Версия",
   },
   app: {
@@ -1666,6 +1668,20 @@ const text = {
     forever: "Разрешать всегда",
     foreverText: (tool: string) =>
       `Или раз и навсегда: о «${tool}» больше никто не спросит, ни в одном чате. Передумать можно в настройках.`,
+  },
+
+  /** Above the composer: what an agent has started and what has outlived it, and a disk without room. */
+  left: {
+    runs: (name: string) => `Работает ${name}`,
+    label: (name: string) => `Агент запустил это и оставил работать: ${name}`,
+    stop: "Остановить",
+    stopOf: (name: string) => `Остановить ${name}`,
+    failed: (name: string, problem: string) => `Остановить ${name} не получилось. ${problem}`,
+  },
+  room: {
+    little: (left: string) => `На диске этого Mac осталось ${left}. Когда место кончится, новые сообщения не запишутся.`,
+    waiting: (n: number) =>
+      `На диске этого Mac нет места. Последнее из ответов, ${n} ${plural(n, "запись", "записи", "записей")}, ждёт в памяти и сохранится, как только место появится. До тех пор не закрывай Горыныча.`,
   },
 
   composer: {

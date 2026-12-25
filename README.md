@@ -189,6 +189,7 @@ app switcher and open it again. “Devices” tells when a phone could not get i
 | `helpers/ear` | The program that turns speech into text and keeps the model for it in memory, in C++ with whisper.cpp |
 | `packaging` | The bundle, the icons, the signature |
 | `docs/api.md` | The contract between the service and the page |
+| `docs/how-it-works.md` | What runs, what lies where, and what happens after a restart, a crash or on a full disk |
 | `site` | The page that tells what the app is. Its windows are drawn from `web` (`pnpm scenes`), its name and links stand in `src/product.ts` |
 
 ## Build
@@ -273,6 +274,13 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 - **After a restart the first word is ours.** The entrances of Tailscale keep a sealed session with the last run of the helper and
   find out only after 15 seconds of silence that it is gone. The helper remembers them and greets them (`entrances.go`), and
   before it ends it closes every line, so an open page asks again at once. Without that every update cost a phone 17 seconds.
+- **What agents leave running is told, and ended only by the person.** A server is known by a mark in its environment
+  (`crates/core/src/left.rs`), so also after a restart. macOS hides the environment of its own programs, a bare `ruby` of the
+  system for example: such a one is not seen.
+- **An answer that breaks off with the app goes on by itself** (`crates/core/src/ends.rs`): after an update always, after a crash or a
+  restart of the Mac once, because what it does may be what has brought the app down. A night in which the Mac waits for its
+  password does not count: nobody could go on there. Agents begin one after another. Whoever has closed the app has been told
+  what breaks off, and finds a button.
 - **Agents give way.** What they start runs a class below the rest (`program::worker`). macOS has a VPN in that very class, and
   beside builds in the usual one a ping through it took 160 ms instead of 40. `nice` made no difference.
 - **What is in a file is foreign.** PDF, pictures, tables and archives are read by a program of their own (`crates/draw`), that

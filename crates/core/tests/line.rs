@@ -8,6 +8,7 @@ use common::Desk;
 use gorynych_core::core::Said;
 use gorynych_core::line::LineChange;
 use gorynych_core::model::*;
+use serde_json::json;
 use tokio::test;
 
 fn now(desk: &Desk, chat: &Chat) -> Chat {
@@ -233,6 +234,8 @@ async fn while_one_is_being_changed_nothing_goes_past_it_and_a_page_that_is_gone
 #[test(flavor = "multi_thread")]
 async fn after_a_restart_the_line_is_there_and_waits_for_the_person() {
     let mut desk = Desk::new().await;
+    // Whoever wants to say so by himself: without that the answer goes on, and the line after it (again.rs).
+    desk.core.set(json!({ "goOn": false }).as_object().unwrap()).unwrap();
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
     // It asks before it has said a word.

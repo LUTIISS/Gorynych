@@ -129,7 +129,7 @@ impl Work {
                 order = inbox.recv() => match order {
                     Some(Order::Wake) => {}
                     // Between the press and this moment something else may have begun.
-                    Some(Order::Again) => if !self.busy && let Some(next) = self.core.broken_off(&self.id) {
+                    Some(Order::Again) => if !self.busy && let Some(next) = self.core.broken_off(&self.id, false) {
                         self.take(next);
                     },
                     Some(Order::Add(name)) => self.give(name),

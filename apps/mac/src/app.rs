@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use gorynych_core::model::{Chat, MemberState, Push};
+use gorynych_core::ends::Leaving;
+use gorynych_core::model::{Chat, Left, MemberState, Push};
 use gorynych_core::{Core, Paths, language};
 use gorynych_core::{say, word};
 use gorynych_server::news::{Now, Watch, Word};
@@ -67,6 +68,8 @@ enum Wish {
     Ready(Ready),
     /// Whether to leave: the person has answered, or there was nothing to ask about.
     Leave(bool),
+    /// To leave, and to end what agents have left running as well.
+    LeaveNothing(Vec<String>),
     /// Every program has ended, nothing holds the app any more.
     Closed,
     /// Only with `--check`.
@@ -140,6 +143,8 @@ struct Desk {
     ready: Option<Ready>,
     /// It is closed only to be opened again as the newer one.
     renews: bool,
+    /// What agents have left running and what is to end together with the app: the person has said so.
+    ends: Vec<String>,
     check: bool,
 }
 
@@ -173,6 +178,7 @@ impl Desk {
             grip: Grip::default(),
             ready: None,
             renews: false,
+            ends: Vec::new(),
             check,
         })
     }
@@ -263,14 +269,26 @@ impl Desk {
                 }
                 Event::UserEvent(Wish::Pick(Pick::Quit)) => self.ask_to_leave(core),
                 Event::UserEvent(Wish::Leave(false)) => (self.asking, self.renews) = (false, false),
+                Event::UserEvent(Wish::LeaveNothing(left)) => {
+                    self.ends = left;
+                    let _ = self.wishes.send_event(Wish::Leave(true));
+                }
                 Event::UserEvent(Wish::Leave(true)) if self.renews && !self.takes_over() => {}
                 Event::UserEvent(Wish::Leave(true)) => {
                     self.keep_windows();
                     self.main.hide();
                     self.chats.values().for_each(Sheet::hide);
+                    core.leaves(if self.renews { Leaving::Renewed } else { Leaving::Closed });
                     let (server, wishes) = (service.server.clone(), self.wishes.clone());
+                    let (left, of) = (std::mem::take(&mut self.ends), core.clone());
                     runtime.spawn(async move {
-                        server.close().await;
+                        let end = tokio::task::spawn_blocking(move || {
+                            for id in left {
+                                // It may have ended by itself since the question.
+                                let _ = of.end_left(&id);
+                            }
+                        });
+                        let _ = tokio::join!(server.close(), end);
                         let _ = wishes.send_event(Wish::Closed);
                     });
                 }
@@ -642,28 +660,35 @@ impl Desk {
             return;
         }
         let wishes = self.wishes.clone();
-        let Some(who) = core.state().ok().and_then(|state| at_work(&state.chats)) else {
+        let chats = core.state().map(|state| state.chats).unwrap_or_default();
+        let who = at_work(&chats);
+        // An update is over in a moment, and whatever runs beside the app goes on.
+        let left = if self.renews { Vec::new() } else { core.goes_on_without_us() };
+        if !left.is_empty() {
+            return self.ask_about_left(who.as_deref(), &chats, &left);
+        }
+        let Some(who) = who else {
             let _ = wishes.send_event(Wish::Leave(true));
             return;
         };
         let (words, yes, no) = if self.renews {
             (
-                word!(
-                    "Если обновить сейчас, начатые ответы оборвутся.",
-                    "If you update now, answers that have begun will break off."
-                ),
+                if core.may_go_on() {
+                    word!(
+                        "Если обновить сейчас, начатые ответы прервутся на минуту и продолжатся сами.",
+                        "If you update now, answers that have begun will pause for a minute and go on by themselves."
+                    )
+                } else {
+                    word!(
+                        "Если обновить сейчас, начатые ответы оборвутся.",
+                        "If you update now, answers that have begun will break off."
+                    )
+                },
                 word!("Обновить", "Update"),
                 word!("Позже", "Later"),
             )
         } else {
-            (
-                word!(
-                    "Если выйти, начатые ответы оборвутся. Чтобы они продолжали, просто закрой окно.",
-                    "If you quit, answers that have begun will break off. To let them go on, just close the window."
-                ),
-                word!("Выйти", "Quit"),
-                word!("Остаться", "Stay"),
-            )
+            (it_breaks_off(), word!("Выйти", "Quit"), word!("Остаться", "Stay"))
         };
         self.main.show();
         alert::ask(
@@ -677,6 +702,54 @@ impl Desk {
             },
         );
     }
+}
+
+impl Desk {
+    /// A server or a build outlives the app. Somebody may be looking at that very server, so it is only ended when the person
+    /// says so.
+    fn ask_about_left(&self, who: Option<&str>, chats: &[Chat], left: &[Left]) {
+        let wishes = self.wishes.clone();
+        let ids = left.iter().map(|one| one.id.clone()).collect();
+        let runs = say!("Останется работать: {}.", "This will go on running: {}.", listed(chats, left));
+        let (title, words) = match who {
+            Some(who) => {
+                let title = word!("Агенты ещё работают", "Agents are still working");
+                (title, format!("{who} {}\n\n{runs}", it_breaks_off()))
+            }
+            None => (word!("Агенты кое-что запустили", "Agents have started something"), runs),
+        };
+        let buttons = [
+            word!("Остановить и выйти", "Stop and Quit"),
+            word!("Пусть работает, выйти", "Quit, Let It Run"),
+            word!("Остаться", "Stay"),
+        ];
+        self.main.show();
+        alert::choose(self.main.native(), title, &words, &buttons, move |pressed| {
+            let wish = match pressed {
+                0 => Wish::LeaveNothing(ids),
+                pressed => Wish::Leave(pressed == 1),
+            };
+            let _ = wishes.send_event(wish);
+        });
+    }
+}
+
+fn it_breaks_off() -> &'static str {
+    word!(
+        "Если выйти, начатые ответы оборвутся. Чтобы они продолжали, просто закрой окно.",
+        "If you quit, answers that have begun will break off. To let them go on, just close the window."
+    )
+}
+
+/// What agents have left, each with its chat.
+fn listed(chats: &[Chat], left: &[Left]) -> String {
+    let one = |left: &Left| match chats.iter().find(|chat| chat.id == left.chat_id) {
+        Some(chat) => format!("{} («{}»)", left.name, chat.title),
+        None => left.name.clone(),
+    };
+    let more = left.len().saturating_sub(3);
+    let named = left.iter().take(3).map(one).collect::<Vec<_>>().join(", ");
+    if more > 0 { say!("{named} и ещё {more}", "{named} and {more} more") } else { named }
 }
 
 const KEEP_EVERY: Duration = Duration::from_secs(5);
@@ -797,6 +870,21 @@ mod tests {
         assert!(words.contains("«Сайт»") && !words.contains("Тихий"), "{words}");
         assert!(at_work(&[chat("Ждёт", MemberState::Waiting, 0)]).is_some());
         assert!(at_work(&[chat("Очередь", MemberState::Idle, 1)]).is_some());
+    }
+
+    #[test]
+    fn what_goes_on_without_the_app_is_named_with_its_chat() {
+        let left = |name: &str, chat: &str| Left {
+            id: name.into(),
+            chat_id: chat.into(),
+            name: name.into(),
+            ports: Vec::new(),
+            since: String::new(),
+        };
+        let chats = [chat("Сайт", MemberState::Idle, 0)];
+        let all = [left("npm run dev", "c"), left("vite", "gone"), left("a", "c"), left("b", "c")];
+        assert_eq!(listed(&chats, &all[..2]), "npm run dev («Сайт»), vite");
+        assert_eq!(listed(&chats, &all), "npm run dev («Сайт»), vite, a («Сайт») и ещё 1");
     }
 
     #[test]

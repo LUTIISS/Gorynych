@@ -3,7 +3,7 @@ import { text } from "@/text";
 
 const digits = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 
-/** "340 КБ", "1,2 МБ". A thousand to a step, as the Finder counts. */
+/** "340 КБ", "1,2 МБ", "1,4 ГБ". A thousand to a step, as the Finder counts. */
 export function sizeText(bytes: number): string {
   const [small, middle, large, largest] = text.files.sizes;
   if (bytes < 1000) return `${bytes} ${small}`;

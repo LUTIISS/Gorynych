@@ -1,6 +1,7 @@
 //! What outlives the core: chats, their events, projects and connected devices, in one SQLite file. The programs keep
 //! their own side of every conversation; the events here are what the person sees.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
@@ -12,13 +13,24 @@ use crate::accounts::AccountRef;
 use crate::brief::Brief;
 use crate::digest::Digest;
 use crate::language;
-use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role, TurnStatus, Yours};
+use crate::model::{Body, ChatEvent, Check, LiveTool, Mode, Project, Repeat, Role, TurnStatus, Yours};
 use crate::{say, word};
 
 pub mod copy;
 
 pub struct Store {
     db: Connection,
+    /// What agents have said while there was no room on the disk, with the numbers that it will have.
+    owed: RefCell<Vec<ChatEvent>>,
+    /// Who has finished meanwhile.
+    rested: RefCell<HashSet<String>>,
+}
+
+/// What was on the page and not finished yet: after a sudden end it is all that is left of it.
+#[derive(Default, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Draft {
+    pub text: String,
+    pub tool: Option<LiveTool>,
 }
 
 pub struct ChatRow {
@@ -279,6 +291,14 @@ fn fold(text: &str) -> String {
     text.replace('ё', "е").replace('Ё', "Е")
 }
 
+fn draft_of(member: &str) -> String {
+    format!("draft:{member}")
+}
+
+fn gone_on_of(member: &str) -> String {
+    format!("gone-on:{member}")
+}
+
 const INDEX: &str = "INSERT INTO words(rowid, text, chat) VALUES(?, ?, ?)";
 const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
 const CHAT: &str = "SELECT id, project, title, created, updated, archived, deleted, checked_by, rounds, stage, folder,
@@ -305,7 +325,7 @@ impl Store {
                 "This data was written by a newer Gorynych. Update the app"
             ));
         }
-        let mut store = Self { db };
+        let mut store = Self { db, owed: RefCell::default(), rested: RefCell::default() };
         if version < VERSION {
             store.renew(version, path)?;
         }
@@ -881,6 +901,7 @@ impl Store {
         change.execute("DELETE FROM digest WHERE project = ?", [id])?;
         change.execute("DELETE FROM chat WHERE id = ?", [id])?;
         change.commit()?;
+        self.owed.borrow_mut().retain(|event| event.chat_id != id);
         Ok(())
     }
 
@@ -966,16 +987,29 @@ impl Store {
     // Members
 
     pub fn members(&self, chat: &str) -> Result<Vec<MemberRow>> {
-        self.all(&format!("{MEMBER} WHERE chat = ? AND gone = 0 ORDER BY place"), [chat], member)
+        let found = self.all(&format!("{MEMBER} WHERE chat = ? AND gone = 0 ORDER BY place"), [chat], member)?;
+        Ok(found.into_iter().map(|row| self.as_it_is(row)).collect())
     }
 
     /// Also the ones that have left: what they said stays, and it needs a name.
     pub fn everybody(&self, chat: &str) -> Result<Vec<MemberRow>> {
-        self.all(&format!("{MEMBER} WHERE chat = ? ORDER BY place"), [chat], member)
+        let found = self.all(&format!("{MEMBER} WHERE chat = ? ORDER BY place"), [chat], member)?;
+        Ok(found.into_iter().map(|row| self.as_it_is(row)).collect())
     }
 
     pub fn member(&self, id: &str) -> Result<Option<MemberRow>> {
-        Ok(self.db.query_row(&format!("{MEMBER} WHERE id = ? AND gone = 0"), [id], member).optional()?)
+        let found = self.db.query_row(&format!("{MEMBER} WHERE id = ? AND gone = 0"), [id], member).optional()?;
+        Ok(found.map(|row| self.as_it_is(row)))
+    }
+
+    /// Whoever has finished is not busy, also while that cannot be written down.
+    fn as_it_is(&self, row: MemberRow) -> MemberRow {
+        MemberRow { busy: row.busy && !self.rested.borrow().contains(&row.id), ..row }
+    }
+
+    /// Also of somebody who has left it.
+    pub fn chat_of(&self, member: &str) -> Result<Option<String>> {
+        Ok(self.db.query_row("SELECT chat FROM member WHERE id = ?", [member], |row| row.get(0)).optional()?)
     }
 
     pub fn unfinished(&self) -> Result<Vec<MemberRow>> {
@@ -1023,6 +1057,7 @@ impl Store {
     /// `told`: with this message the conversation knows everything before it, and this about its part. Without it the
     /// message was only a command, and the rest is told with the next one.
     pub fn begin(&self, id: &str, seen: i64, told: Option<&Option<String>>) -> Result<()> {
+        self.write_owed()?;
         let sql = "UPDATE member SET busy = 1, told = CASE WHEN ?3 THEN max(seen, ?2) ELSE coalesce(told, seen) END,
             role_told = CASE WHEN ?3 THEN ?4 ELSE role_told END, seen = max(seen, ?2) WHERE id = ?1";
         self.db.execute(sql, params![id, seen, told.is_some(), told.and_then(Option::as_ref)])?;
@@ -1039,6 +1074,13 @@ impl Store {
         Ok(())
     }
 
+    /// Its answer is over, whether that can be written down now or later.
+    pub fn rest(&self, id: &str) {
+        if self.set_busy(id, false).is_err() {
+            self.rested.borrow_mut().insert(id.to_owned());
+        }
+    }
+
     pub fn remove_member(&self, id: &str) -> Result<()> {
         self.db.execute("UPDATE member SET gone = 1, busy = 0 WHERE id = ?", [id])?;
         Ok(())
@@ -1046,26 +1088,103 @@ impl Store {
 
     // Events
 
+    /// For what a person does. Without room on the disk it is refused.
     pub fn add_event(&self, chat: &str, member: Option<&str>, body: &Body) -> Result<ChatEvent> {
+        self.write_owed()?;
+        let at = now();
+        let seq = self.write_event(None, chat, member, &at, body)?;
+        Ok(ChatEvent { seq, chat_id: chat.into(), member_id: member.map(str::to_owned), at, body: body.clone() })
+    }
+
+    /// For what an agent has said and done, which nobody can say again. Without room on the disk it waits in memory with the
+    /// number that it will have, everybody sees it already, and nothing else is written before it.
+    pub fn keep_event(&self, chat: &str, member: &str, body: &Body) -> ChatEvent {
+        self.add_event(chat, Some(member), body).unwrap_or_else(|problem| {
+            eprintln!("an event waits to be stored: {problem:#}");
+            let (chat_id, member_id) = (chat.to_owned(), Some(member.to_owned()));
+            let event = ChatEvent { seq: self.next_seq(), chat_id, member_id, at: now(), body: body.clone() };
+            self.owed.borrow_mut().push(event.clone());
+            event
+        })
+    }
+
+    fn next_seq(&self) -> i64 {
+        // Numbers of what was erased are not given out again.
+        let given = self.db.query_row("SELECT seq FROM sqlite_sequence WHERE name = 'event'", [], |row| row.get(0));
+        self.owed.borrow().last().map_or(given.unwrap_or(0), |last| last.seq) + 1
+    }
+
+    /// Writes down what had to wait. An error says that there is still no room.
+    pub fn write_owed(&self) -> Result<()> {
+        loop {
+            let Some(event) = self.owed.borrow().first().cloned() else { break };
+            let ChatEvent { seq, chat_id, member_id, at, body } = &event;
+            self.write_event(Some(*seq), chat_id, member_id.as_deref(), at, body)?;
+            self.owed.borrow_mut().remove(0);
+        }
+        let rested: Vec<String> = self.rested.borrow().iter().cloned().collect();
+        for id in rested {
+            self.set_busy(&id, false)?;
+            self.rested.borrow_mut().remove(&id);
+        }
+        Ok(())
+    }
+
+    /// How much waits to be written down.
+    pub fn owes(&self) -> usize {
+        self.owed.borrow().len()
+    }
+
+    /// `seq`: the number that was promised, or the next one.
+    fn write_event(&self, seq: Option<i64>, chat: &str, member: Option<&str>, at: &str, body: &Body) -> Result<i64> {
         let value = serde_json::to_value(body)?;
-        let (at, kind) = (now(), value["kind"].as_str().unwrap_or_default().to_owned());
+        let kind = value["kind"].as_str().unwrap_or_default();
         // On a full disk a message that was refused must not be there all the same.
-        let seq = self.all_or_nothing(|| {
+        self.all_or_nothing(|| {
             self.db.execute(
-                "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
-                params![chat, member, at, kind, value.to_string()],
+                "INSERT INTO event(seq, chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?, ?)",
+                params![seq, chat, member, at, kind, value.to_string()],
             )?;
             let seq = self.db.last_insert_rowid();
             if let Some(text) = words_of(body) {
                 self.db.execute(INDEX, params![seq, fold(text), chat])?;
             }
-            self.db.execute("UPDATE chat SET updated = ? WHERE id = ?", [&at, chat])?;
+            self.db.execute("UPDATE chat SET updated = ? WHERE id = ?", [at, chat])?;
             Ok(seq)
-        })?;
-        Ok(ChatEvent { seq, chat_id: chat.into(), member_id: member.map(str::to_owned), at, body: body.clone() })
+        })
+    }
+
+    /// Those that wait to be written down come after all others.
+    fn with_owed(&self, mut found: Vec<ChatEvent>, belongs: impl Fn(&ChatEvent) -> bool) -> Vec<ChatEvent> {
+        found.extend(self.owed.borrow().iter().filter(|event| belongs(event)).cloned());
+        found
+    }
+
+    // Drafts
+
+    pub fn keep_draft(&self, member: &str, draft: &Draft) -> Result<()> {
+        self.keep_own(&draft_of(member), &serde_json::to_vec(draft)?)
+    }
+
+    pub fn draft(&self, member: &str) -> Result<Option<Draft>> {
+        Ok(self.own(&draft_of(member))?.and_then(|kept| serde_json::from_slice(&kept).ok()))
+    }
+
+    /// The answer to this message has gone on by itself once. Whatever brings the app down is not to do so again and again.
+    pub fn note_gone_on(&self, member: &str, seq: i64) -> Result<()> {
+        self.keep_own(&gone_on_of(member), seq.to_string().as_bytes())
+    }
+
+    pub fn has_gone_on(&self, member: &str, seq: i64) -> Result<bool> {
+        Ok(self.own(&gone_on_of(member))?.is_some_and(|kept| kept == seq.to_string().as_bytes()))
+    }
+
+    pub fn drop_draft(&self, member: &str) -> Result<()> {
+        self.forget_own(&draft_of(member))
     }
 
     pub fn import(&self, from: &Imported) -> Result<Vec<ChatEvent>> {
+        self.write_owed()?;
         self.all_or_nothing(|| self.write_down(from))
     }
 
@@ -1163,26 +1282,28 @@ impl Store {
     }
 
     pub fn last_seq(&self) -> Result<i64> {
-        Ok(self.db.query_row("SELECT coalesce(max(seq), 0) FROM event", [], |row| row.get(0))?)
+        let last = self.db.query_row("SELECT coalesce(max(seq), 0) FROM event", [], |row| row.get(0))?;
+        Ok(self.owed.borrow().last().map_or(last, |owed| owed.seq))
     }
 
     pub fn events_after(&self, seq: i64, most: usize) -> Result<Vec<ChatEvent>> {
-        self.all(&format!("{EVENT} WHERE seq > ? ORDER BY seq LIMIT ?"), params![seq, most as i64], event)
+        let sql = format!("{EVENT} WHERE seq > ? ORDER BY seq LIMIT ?");
+        let found = self.all(&sql, params![seq, most as i64], event)?;
+        Ok(self.with_owed(found, |owed| owed.seq > seq))
     }
 
     pub fn page(&self, chat: &str, before: i64, most: usize) -> Result<Vec<ChatEvent>> {
         let sql = format!("{EVENT} WHERE chat = ? AND seq < ? ORDER BY seq DESC LIMIT ?");
         let mut found = self.all(&sql, params![chat, before, most as i64], event)?;
         found.reverse();
-        Ok(found)
+        let mut found = self.with_owed(found, |owed| owed.chat_id == chat && owed.seq < before);
+        Ok(found.split_off(found.len().saturating_sub(most)))
     }
 
     pub fn between(&self, chat: &str, after: i64, before: i64) -> Result<Vec<ChatEvent>> {
-        self.all(
-            &format!("{EVENT} WHERE chat = ? AND seq > ? AND seq < ? ORDER BY seq"),
-            params![chat, after, before],
-            event,
-        )
+        let sql = format!("{EVENT} WHERE chat = ? AND seq > ? AND seq < ? ORDER BY seq");
+        let found = self.all(&sql, params![chat, after, before], event)?;
+        Ok(self.with_owed(found, |owed| owed.chat_id == chat && owed.seq > after && owed.seq < before))
     }
 
     /// These events of a chat, as far as they are there.
@@ -1280,6 +1401,13 @@ impl Store {
             AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?) ORDER BY seq DESC LIMIT 1"
         );
         Ok(self.db.query_row(&sql, params![member.chat, member.seen, member.id], event).optional()?)
+    }
+
+    /// Which message it was given before this one. Up to there its conversation has heard everything for certain.
+    pub fn given_before(&self, member: &MemberRow, seq: i64) -> Result<i64> {
+        let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ? AND kind IN ('user', 'relay') AND seq < ?
+            AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?)";
+        Ok(self.db.query_row(sql, params![member.chat, seq, member.id], |row| row.get(0))?)
     }
 
     /// What a member has made of a message: whether it has said or done anything, and how its last answer ended.

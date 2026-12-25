@@ -6,6 +6,7 @@ use std::time::Duration;
 use common::{Desk, member};
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
+use serde_json::json;
 use tokio::test;
 
 const ALL: [&str; 3] = ["claude/own", "codex/own", "antigravity/own"];
@@ -249,6 +250,8 @@ async fn after_an_idle_time_the_program_is_closed_and_the_conversation_goes_on()
 #[test(flavor = "multi_thread")]
 async fn a_core_that_died_says_which_answers_were_cut_off() {
     let mut desk = Desk::new().await;
+    // Whoever wants to say so by himself.
+    desk.core.set(json!({ "goOn": false }).as_object().unwrap()).unwrap();
     let chat = desk.chat(&["claude/own", "codex/own"]);
     let ids: Vec<String> = chat.members.iter().map(|member| member.id.clone()).collect();
     desk.core.say(&chat.id, "команда", &ids[..1]).unwrap();
@@ -257,7 +260,7 @@ async fn a_core_that_died_says_which_answers_were_cut_off() {
     let events = desk.core.events(&chat.id, None, 100).unwrap().0;
     assert!(events.iter().any(|e| matches!(&e.body, Body::AskDone { id, withdrawn: true, .. } if *id == ask)));
     assert!(
-        matches!(&events.last().unwrap().body, Body::Turn { status: TurnStatus::Failed, problem: Some(said) } if said.contains("перезапустился"))
+        matches!(&events.last().unwrap().body, Body::Turn { status: TurnStatus::Failed, problem: Some(said) } if said.contains("оборвался"))
     );
     assert!(desk.core.answer(&ask, true, None, BTreeMap::new()).is_err());
     // The other one goes on as if nothing had happened, and the first takes its conversation up again.
@@ -316,6 +319,8 @@ async fn what_was_stopped_by_the_person_can_go_on_as_well() {
 #[test(flavor = "multi_thread")]
 async fn after_a_restart_the_same_is_asked_once_more_where_nothing_had_been_done() {
     let mut desk = Desk::new().await;
+    // Whoever wants to say so by himself.
+    desk.core.set(json!({ "goOn": false }).as_object().unwrap()).unwrap();
     let chat = desk.chat(&["claude/own", "codex/own"]);
     let ids: Vec<String> = chat.members.iter().map(|member| member.id.clone()).collect();
     // It asks to choose before it has said a word.

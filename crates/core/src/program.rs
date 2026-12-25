@@ -224,6 +224,11 @@ impl Program {
         Ok(Self { child, group, input: Some(input), lines, errors, errors_read: Some(errors_read) })
     }
 
+    pub fn pid(&self) -> i32 {
+        // It is the first of its group.
+        self.group
+    }
+
     /// Never waits: a program that has stopped listening is noticed by its end.
     pub fn send(&self, message: &Value) {
         self.send_line(&message.to_string());

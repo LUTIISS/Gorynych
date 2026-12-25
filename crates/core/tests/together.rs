@@ -68,6 +68,24 @@ async fn the_one_who_checks_sends_the_work_back_until_it_is_good() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_one_has_said_on_a_full_disk_reaches_the_next_one_as_soon_as_there_is_room() {
+    let mut desk = Desk::new().await;
+    let chat = desk.checked(&["claude/own", "codex/own"], 1, 1);
+    let [maker, checker] = [0, 1].map(|place| chat.members[place].id.clone());
+    desk.say_to(&chat, "медленно 20", 0);
+    desk.until("some words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    disk.execute_batch("CREATE TRIGGER full BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'no room'); END;")
+        .unwrap();
+    assert_eq!(desk.turns(&[&maker]).await, [(TurnStatus::Done, None)]);
+    assert!(desk.said(&chat, &checker).is_empty());
+    disk.execute_batch("DROP TRIGGER full").unwrap();
+    desk.core.look_at_the_room();
+    assert_eq!(desk.turns(&[&checker]).await, [(TurnStatus::Done, None)]);
+}
+
+#[test(flavor = "multi_thread")]
 async fn it_does_not_go_round_for_ever_and_the_person_can_take_the_lead() {
     let mut desk = Desk::new().await;
     let never = "вердикты: Доработать, Доработать, Доработать, Доработать\nпривет";

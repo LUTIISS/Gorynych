@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf } from "./steps.ts";
+import { boxOf, isApart } from "./steps.ts";
 import { card, wait } from "./waiting-steps.ts";
 
 // Whoever stands on the edge of the field and shows how things are.
@@ -16,10 +16,6 @@ const choose = (core: MockCore, who: string) => {
   core.state.settings = { ...core.state.settings, companion: who };
 };
 const moving = (place: Locator) => place.evaluate((one) => one.getAnimations({ subtree: true }).filter(({ playState }) => playState === "running").length);
-const isApart = async (a: Locator, b: Locator) => {
-  const [one, other] = [await boxOf(a), await boxOf(b)];
-  return one.x + one.width <= other.x + 0.5 || other.x + other.width <= one.x + 0.5 || one.y + one.height <= other.y + 0.5 || other.y + other.height <= one.y + 0.5;
-};
 
 test("nobody stands on the field until somebody is chosen in the settings, and nobody is a choice as well", async ({ page, core, viewport }) => {
   await byDay(page);

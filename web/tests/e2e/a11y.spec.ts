@@ -257,6 +257,15 @@ const places = (): Place[] => [
   ...contextPlaces(),
   ...boundsPlaces(),
   ...messagePlaces(),
+  {
+    // From here on in every chat, so also in all the palettes.
+    name: "a server that was left, on a disk that is full",
+    path: "/chat/order",
+    before(core) {
+      core.leaveRunning("order", "npm run dev", [5173]);
+      core.setRoom({ left: 0, waiting: 3 });
+    },
+  },
   ...["plum", "sand", "night"].flatMap((palette): Place[] => [
     { name: `a chat, ${palette}`, path: "/chat/order", before: (core) => (core.state.settings = { palette }) },
     { name: `a new chat, ${palette}`, path: "/new" },

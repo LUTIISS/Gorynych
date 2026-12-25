@@ -195,6 +195,163 @@ async fn what_was_written_before_the_app_was_closed_is_kept() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_was_on_the_page_is_kept_after_a_sudden_end_as_well() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "команда");
+    desk.ask().await;
+    tokio::time::sleep(Duration::from_millis(2300)).await;
+    let bodies = |core: &gorynych_core::Core| -> Vec<Body> {
+        core.events(&chat.id, None, 100).unwrap().0.into_iter().map(|event| event.body).collect()
+    };
+    let after = bodies(&desk.after_a_sudden_end());
+    let words = after.iter().filter(|body| matches!(body, Body::Answer { text } if text == "Сейчас выполню.")).count();
+    assert_eq!(words, 1, "what was written down already is not there twice: {after:?}");
+    let command = |body: &Body| matches!(body, Body::Tool { title, failed: true, .. } if title.contains("rm -rf dist"));
+    assert!(after.iter().any(command), "which command was cut off nobody can tell: {after:?}");
+
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "медленно 400");
+    desk.until("some words", |push| matches!(push, Push::Live { at, .. } if *at > 20).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(2300)).await;
+    let after = desk.after_a_sudden_end().events(&chat.id, None, 100).unwrap().0;
+    let [_, words, end] = &after[..] else { panic!("{after:?}") };
+    assert!(matches!(&words.body, Body::Answer { text } if text.starts_with("кусок0 кусок1 ")), "{words:?}");
+    assert!(matches!(end.body, Body::Turn { status: TurnStatus::Failed, .. }), "{end:?}");
+    // And the one whose words these are does not go on for nobody.
+    desk.until("its end", |push| {
+        matches!(push, Push::Event { event: ChatEvent { body: Body::Turn { .. }, .. } }).then_some(())
+    })
+    .await;
+}
+
+#[test(flavor = "multi_thread")]
+async fn an_answer_that_comes_to_a_full_disk_waits_and_nothing_overtakes_it() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let me = chat.members[0].id.clone();
+    desk.say(&chat, "медленно 20");
+    desk.until("some words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(Duration::from_secs(5)).unwrap();
+    let stored = || disk.query_row("SELECT count(*) FROM event", [], |row| row.get::<_, i64>(0)).unwrap();
+    disk.execute_batch(
+        "CREATE TRIGGER full BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'no room'); END;
+        CREATE TRIGGER full_too BEFORE UPDATE OF busy ON member BEGIN SELECT RAISE(ABORT, 'no room'); END;",
+    )
+    .unwrap();
+    assert_eq!(desk.turns(&[&me]).await, [(TurnStatus::Done, None)]);
+    // It is on every page, also on one that is opened now, and the person hears that it only waits.
+    assert!(desk.said(&chat, &me)[0].ends_with("кусок19 "));
+    let (first, _) = desk.core.subscribe(Some(1)).unwrap();
+    let missed: Vec<i64> =
+        first.iter().filter_map(|push| if let Push::Event { event } = push { Some(event.seq) } else { None }).collect();
+    assert_eq!((missed.as_slice(), stored()), (&[2, 3][..], 1));
+    assert_eq!(desk.core.state().unwrap().room.map(|room| room.waiting), Some(2));
+    // It is refused, and does not lie down in a line behind somebody who has finished long ago.
+    let refused = desk.core.say(&chat.id, "который раз", std::slice::from_ref(&me));
+    assert!(refused.is_err(), "a message that is not written down is no message: {refused:?}");
+
+    disk.execute_batch("DROP TRIGGER full; DROP TRIGGER full_too").unwrap();
+    desk.say(&chat, "который раз");
+    desk.turns(&[&me]).await;
+    let events = desk.core.events(&chat.id, None, 100).unwrap().0;
+    assert_eq!(events.iter().map(|event| event.seq).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6]);
+    assert!(
+        matches!(&events[1].body, Body::Answer { .. }) && matches!(&events[3].body, Body::User { .. }),
+        "{events:?}"
+    );
+    assert_eq!((stored(), desk.said(&chat, &me).pop().unwrap()), (6, "раз 2".into()));
+    desk.core.look_at_the_room();
+    assert_eq!(desk.core.state().unwrap().room.map_or(0, |room| room.waiting), 0);
+    // Whoever has finished meanwhile is not taken for somebody who was cut off.
+    let ends = |core: &gorynych_core::Core| {
+        core.events(&chat.id, None, 100)
+            .unwrap()
+            .0
+            .into_iter()
+            .filter(|event| matches!(event.body, Body::Turn { .. }))
+            .count()
+    };
+    assert_eq!(ends(&desk.after_a_sudden_end()), 2);
+}
+
+/// Only macOS tells what runs, and for whom.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn a_server_that_an_agent_has_left_is_known_by_its_chat_and_ends_with_a_press() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let me = chat.members[0].id.clone();
+    desk.say(&chat, "сервер");
+    desk.turns(&[&me]).await;
+    let port: u16 = std::fs::read_to_string(desk.folder.join("port")).unwrap().parse().unwrap();
+    let here = |core: &gorynych_core::Core| -> Vec<Left> {
+        core.look_for_left().into_iter().filter(|one| one.chat_id == chat.id).collect()
+    };
+    let [server] = &here(&desk.core)[..] else { panic!("nobody has seen it") };
+    assert_eq!((server.name.as_str(), server.ports.as_slice()), ("claude serves", &[port][..]));
+    // Neither the end of the app nor a new start ends it: somebody may be looking at that very server.
+    desk.core.close().await;
+    desk.restart();
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_ok());
+    assert_eq!(here(&desk.core), std::slice::from_ref(server));
+    assert_eq!(desk.core.state().unwrap().left, std::slice::from_ref(server), "a page that is opened now knows of it");
+
+    desk.core.end_left(&server.id).unwrap();
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    assert!(here(&desk.core).is_empty() && desk.core.end_left(&server.id).is_err());
+}
+
+/// As when a command goes on in the background: the program of its agent is still above it.
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn a_server_that_would_go_on_without_the_app_is_known_before_it_is_closed() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let me = chat.members[0].id.clone();
+    desk.say(&chat, "сервер под присмотром");
+    desk.turns(&[&me]).await;
+    let port: u16 = std::fs::read_to_string(desk.folder.join("port")).unwrap().parse().unwrap();
+    let is_there = || std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+    assert!(desk.core.look_for_left().is_empty(), "its agent is still there");
+    let [server] = &desk.core.goes_on_without_us()[..] else { panic!("nobody has seen it") };
+    assert_eq!((server.chat_id.as_str(), server.ports.as_slice()), (chat.id.as_str(), &[port][..]));
+    // Whoever is at work is ended with everything it has started, and nothing is asked.
+    desk.say(&chat, "медленно 400");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    assert!(desk.core.goes_on_without_us().is_empty());
+    desk.core.stop(&me).unwrap();
+    desk.turns(&[&me]).await;
+    assert!(is_there());
+    desk.core.end_left(&server.id).unwrap();
+    assert!(!is_there() && desk.core.goes_on_without_us().is_empty());
+}
+
+#[test]
+async fn only_a_page_that_can_be_seen_counts_as_somebody_who_looks() {
+    let desk = Desk::new().await;
+    // The window of the app has been closed, and its page goes on listening.
+    let window = desk.core.page_opens(Some("window".into()), false);
+    assert!(!desk.core.somebody_looks());
+    desk.core.page_is_seen("window", true);
+    assert!(desk.core.somebody_looks());
+    // It comes back with a new stream before the old one is gone.
+    let again = desk.core.page_opens(Some("window".into()), true);
+    drop(window);
+    assert!(desk.core.somebody_looks());
+    desk.core.page_is_seen("window", false);
+    desk.core.page_is_seen("nobody", true);
+    assert!(!desk.core.somebody_looks());
+    // A page from before this says nothing about itself.
+    let old = desk.core.page_opens(None, true);
+    assert!(desk.core.somebody_looks());
+    drop((old, again));
+    assert!(!desk.core.somebody_looks());
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_removed_subscription_answers_no_more_and_is_signed_out() {
     let mut desk = Desk::new().await;
     desk.core.create_account(Provider::Claude, "x").unwrap();

@@ -1,0 +1,106 @@
+//! Room on the disk. A Mac without any refuses every word that is written down, so the person hears of it early, and in words.
+
+use std::os::unix::ffi::OsStrExt as _;
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::core::{Core, Inner};
+use crate::model::{Push, Room};
+use crate::word;
+
+/// From here on it is said. A build of an agent takes that much in a minute.
+const LITTLE: u64 = 2_000_000_000;
+
+/// How much there is, in bytes. What macOS could throw away if it had to does not count: it does so in its own time.
+fn left_beside(path: &Path) -> Option<u64> {
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: a struct of plain numbers, and the call fills it in for a path that ends with a zero.
+    unsafe {
+        let mut about: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(path.as_ptr(), &mut about) == 0).then(|| u64::from(about.f_bavail) * about.f_frsize as u64)
+    }
+}
+
+/// What went wrong, for the person. Of a full disk SQLite and macOS speak in English and in numbers.
+pub fn in_words(problem: &anyhow::Error) -> String {
+    if is_full(problem) {
+        return word!(
+            "На диске этого Mac не осталось места, записать некуда. Освободи немного, например очисти Корзину, и повтори",
+            "There is no room left on the disk of this Mac, so nothing can be written down. Free some, for example by emptying the Trash, and try again"
+        )
+        .into();
+    }
+    format!("{problem:#}")
+}
+
+pub fn is_full(problem: &anyhow::Error) -> bool {
+    problem.chain().any(|cause| {
+        let of_sqlite = cause.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
+        let of_the_mac = cause.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
+        of_sqlite == Some(rusqlite::ErrorCode::DiskFull) || of_the_mac == Some(std::io::ErrorKind::StorageFull)
+    })
+}
+
+/// Nothing while there is enough. In steps, or it would be another number every few seconds.
+fn worth_a_word(left: u64, waiting: usize) -> Option<Room> {
+    const STEP: u64 = 100_000_000;
+    (left < LITTLE || waiting > 0).then(|| Room { left: left / STEP * STEP, waiting })
+}
+
+impl Core {
+    /// Writes down what had to wait, and tells the pages when something about the room has changed.
+    pub fn look_at_the_room(self: &Arc<Self>) {
+        let mut inner = self.lock();
+        let has_waited = inner.room.as_ref().is_some_and(|room| room.waiting > 0);
+        let _ = inner.store.write_owed();
+        inner.see_the_room(self);
+        let is_written = has_waited && inner.store.owes() == 0;
+        drop(inner);
+        // Among it may be what one agent has said to another, who has not heard of it yet.
+        if is_written && let Err(problem) = self.wake_who_waits() {
+            eprintln!("nobody was woken: {problem:#}");
+        }
+    }
+}
+
+impl Inner {
+    pub(crate) fn see_the_room(&mut self, core: &Core) {
+        let left = left_beside(core.data()).unwrap_or(u64::MAX);
+        let room = worth_a_word(left, self.store.owes());
+        if self.room != room {
+            self.room.clone_from(&room);
+            core.send(Push::Room { room });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::Context as _;
+
+    use super::*;
+
+    #[test]
+    fn a_full_disk_is_told_in_words_and_everything_else_as_it_is() {
+        let of_sqlite = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL), None);
+        let of_the_mac = std::io::Error::from_raw_os_error(libc::ENOSPC);
+        for problem in [anyhow::Error::from(of_sqlite), anyhow::Error::from(of_the_mac).context("no copy")] {
+            assert!(in_words(&problem).contains("Корзину"), "{problem:#}");
+        }
+        let other = std::fs::read("/nowhere").context("no file").unwrap_err();
+        assert!(in_words(&other).starts_with("no file: "), "{other:#}");
+    }
+
+    #[test]
+    fn it_is_said_early_and_not_with_another_number_every_moment() {
+        assert_eq!(worth_a_word(2_000_000_000, 0), None);
+        assert_eq!(worth_a_word(1_450_000_000, 0), worth_a_word(1_420_000_000, 0));
+        assert_ne!(worth_a_word(1_450_000_000, 0), worth_a_word(1_390_000_000, 0));
+        assert_eq!(
+            worth_a_word(u64::MAX, 2).unwrap().waiting,
+            2,
+            "words that are not written down are always worth one"
+        );
+        assert!(left_beside(Path::new("/")).unwrap() > 0 && left_beside(Path::new("/nowhere")).is_none());
+    }
+}

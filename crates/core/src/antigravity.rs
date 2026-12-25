@@ -429,6 +429,7 @@ mod tests {
             mode: Mode::Edits,
             session: session.map(str::to_owned),
             running: Default::default(),
+            agents: Default::default(),
             suggests: false,
             copies: false,
             is_bare: false,

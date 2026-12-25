@@ -15,6 +15,7 @@ import type {
   FolderList,
   Found,
   Hit,
+  Left,
   Live,
   Login,
   Member,
@@ -26,6 +27,7 @@ import type {
   Push,
   Question,
   Repeat,
+  Room,
   Settings,
   Skill,
   State,
@@ -130,6 +132,8 @@ export class MockCore {
   linkLives = 5 * 60_000;
   /** The way for other devices. Links lead there when it is open. */
   outside: Outside = { step: "open", address: "https://hq.example.com" };
+  /** What pages have said about whether anybody can see them. */
+  readonly pagesSeen: boolean[] = [];
   /** When nobody could have come in. The Mac has looked for a while and found nothing. */
   pauses: Pauses = { since: new Date(Date.now() - 3 * 86_400_000).toISOString(), pauses: [] };
   /** When nobody was here, if the person has just come back. */
@@ -209,6 +213,7 @@ export class MockCore {
       language: spoken(),
       voice: { ready: true, size: 574_041_195 },
       terminal: [],
+      left: [],
     };
     this.events = world.events ?? [];
     this.devices = world.devices ?? [device("mac", "Mac")];
@@ -387,6 +392,24 @@ export class MockCore {
   setVoice(voice: Partial<Voice>) {
     this.state.voice = { ...this.state.voice, ...voice };
     this.push({ type: "voice", voice: this.state.voice });
+  }
+
+  /** An agent of this chat has started something that goes on without it. */
+  leaveRunning(chatId: string, name: string, ports?: number[]): Left {
+    const left: Left = { id: randomUUID(), chatId, name, ports, since: new Date().toISOString() };
+    this.setLeft([...this.state.left, left]);
+    return left;
+  }
+
+  private setLeft(left: Left[]) {
+    this.state.left = left;
+    this.push({ type: "left", left });
+  }
+
+  /** `undefined`: there is enough on the disk again. */
+  setRoom(room?: Room) {
+    this.state.room = room;
+    this.push({ type: "room", room: room ?? null });
   }
 
   setOutside(outside: Outside): Outside {
@@ -851,6 +874,15 @@ export class MockCore {
         return this.edited.mend(id, body);
       case "POST here":
         return this.away ?? {};
+      case "POST page":
+        this.pagesSeen.push(body.seen);
+        return {};
+      case "DELETE left/:id":
+        if (!this.state.left.some((one) => one.id === id)) {
+          throw new Refusal(word("Эта программа уже закончилась", "This program has ended already"));
+        }
+        this.setLeft(this.state.left.filter((one) => one.id !== id));
+        return {};
       case "PATCH settings":
         this.putSettings(body);
         return {};

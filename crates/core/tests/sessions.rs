@@ -137,7 +137,7 @@ async fn a_chat_shows_what_is_said_in_the_terminal_until_it_goes_its_own_way() {
     desk.core.follow(&chat.id).unwrap();
     assert_eq!(desk.shown(&chat), ["я: Раз", "он: Раз", "Done"]);
     // With a page open the core looks by itself. Now it waits, only a server that it has started still runs.
-    let _page = desk.core.page_opens();
+    let _page = desk.core.page_opens(None, true);
     desk.core.watch_terminals();
     desk.talk_on(id, 12, &[("assistant", "Два")]);
     desk.open_there(id, Some("shell"));

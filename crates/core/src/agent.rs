@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
+use crate::processes::Agents;
 use crate::program::{ENDING, Program};
 use crate::provider::Provider;
 use crate::risk::Need;
@@ -49,6 +50,8 @@ pub struct Launch {
     pub is_bare: bool,
     /// Counts the programs of a core that still have something to finish.
     pub running: Arc<AtomicUsize>,
+    /// Here it is known by its number.
+    pub agents: Agents,
 }
 
 /// The words of a message, with everything that the program has to be told besides, and the pictures beside them.
@@ -200,6 +203,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
             return;
         }
     };
+    let _inside = launch.agents.enter(program.pid());
     let mut io = Io::default();
     let mut give_up: Option<Instant> = None;
     protocol.hello(&launch, &mut io);
