@@ -747,9 +747,9 @@ impl Place<'_> {
             if option == "C" { Some(whole) } else { whole.parent().map(Path::to_owned) }
         };
         let is_place = |option: &str| matches!(option, "C" | "git-dir");
-        let mut there = args.options.iter().rev().filter(|(option, _)| is_place(*option));
-        if let Some(there) = there.find_map(|(option, to)| leads(*option, (*to)?)) {
-            let options = args.options.iter().filter(|(option, _)| !is_place(*option)).copied().collect();
+        let mut there = args.options.iter().rev().filter(|(option, _)| is_place(option));
+        if let Some(there) = there.find_map(|(option, to)| leads(option, (*to)?)) {
+            let options = args.options.iter().filter(|(option, _)| !is_place(option)).copied().collect();
             let args = Args { options, plain: args.plain.clone(), is_split: args.is_split };
             return Place { here: Some(there), branch: None, ..self.clone() }.git_does(&args, found);
         }
@@ -758,7 +758,7 @@ impl Place<'_> {
         }
         // In a folder that only the shell knows it may be the main branch.
         let is_unknown =
-            |(option, to): &(&str, Option<&str>)| is_place(*option) && to.is_some_and(|to| to.contains('$'));
+            |(option, to): &(&str, Option<&str>)| is_place(option) && to.is_some_and(|to| to.contains('$'));
         let is_lost = self.here.is_none() && self.branch.is_none() || args.options.iter().any(is_unknown);
         match *act {
             "commit" | "merge" | "cherry-pick" | "revert" | "am" => {
@@ -782,7 +782,7 @@ impl Place<'_> {
                 if has(&["f", "force"]) || refs.iter().any(|one| one.starts_with('+')) {
                     found.insert(Act::Lose);
                 }
-                if refs.is_empty() && !has(&["tags"]) {
+                if refs.is_empty() && !has(&["tags", "all", "mirror", "branches"]) {
                     found.insert(self.pushes());
                     found.extend(is_lost.then_some(Act::Unclear));
                 }

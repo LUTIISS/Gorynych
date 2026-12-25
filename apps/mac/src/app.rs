@@ -850,6 +850,9 @@ mod tests {
             yours: None,
             folder: None,
             place: None,
+            branch: None,
+            versions: Vec::new(),
+            turned: 0,
             rev: 0,
         }
     }

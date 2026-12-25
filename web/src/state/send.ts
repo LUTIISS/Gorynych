@@ -28,9 +28,18 @@ interface SendOptions {
   now?: boolean;
   /** What it was in the field until now (`keeper.take`). */
   begun?: string;
+  /** The message whose place it takes. */
+  instead?: number;
+  /** The version of the chat that is on the screen, when it is not the one that counts. */
+  way?: string;
 }
 
-export function sendMessage(chatId: string, text: string, to: string[], { filesOf, offered, now, begun }: SendOptions = {}) {
+export function sendMessage(
+  chatId: string,
+  text: string,
+  to: string[],
+  { filesOf, offered, now, begun, instead, way: version }: SendOptions = {},
+) {
   const key = newKey();
   if (filesOf !== undefined) way.hand(filesOf, key);
   // Whoever sends a message with something missing wants it to be tried again.
@@ -45,6 +54,8 @@ export function sendMessage(chatId: string, text: string, to: string[], { filesO
     offered: offered || undefined,
     now: now || undefined,
     begun,
+    instead,
+    way: version,
     files,
     status: turnOf(chatId, files),
     after: data.get().cursor ?? 0,
@@ -141,9 +152,9 @@ async function deliver(message: Outgoing, before: (Promise<void> | undefined)[])
   }
 }
 
-async function tell({ key, chatId, text, to, offered, now, begun }: Outgoing, files: Attachment[] = []) {
+async function tell({ key, chatId, text, to, offered, now, begun, instead, way: version }: Outgoing, files: Attachment[] = []) {
   const beside = files.length > 0 ? files.map(({ id }) => id) : undefined;
-  const said = await say(chatId, { key, text, files: beside, to, offered, now, begun });
+  const said = await say(chatId, { key, text, files: beside, to, offered, now, begun, instead, way: version });
   over.add(key);
   if (said.waits !== undefined) {
     putChat(said.chat);
@@ -220,15 +231,20 @@ const putAway = (key: string) => change(({ outbox }) => ({ outbox: outbox.filter
 /** Said or put away by this page. The Mac may speak of them for another moment. */
 const over = new Set<string>();
 
+/** What the Mac keeps of it, with the place in the chat where it is said. */
+function unsent({ chatId, text, to, now, problem, instead, way: version }: Outgoing, files: Attachment[], missing?: string[]) {
+  const choice = { kind: "unsent", to, now, missing, problem, instead, way: version } as const;
+  return { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() };
+}
+
 /** For the next page in this place, and for every other device: there it waits until somebody sends it or puts it away. */
 async function leaveOnMac(key: string, farewell = false) {
   const message = find(key);
   if (!message) return;
-  const { chatId, text, to, now, begun, problem } = message;
+  const { begun } = message;
   const { files, missing } = filesOf(message);
-  const choice = { kind: "unsent", to, now, missing, problem } as const;
   try {
-    await keepBegun(key, { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() }, farewell);
+    await keepBegun(key, unsent(message, files, missing), farewell);
     update(key, { kept: true });
     if (begun) keeper.end(begun);
   } catch (error) {
@@ -250,7 +266,7 @@ function filesOf({ key, files }: Outgoing): { files: Attachment[]; missing?: str
 /** It never goes by itself any more: nobody knows how long ago it was written. */
 function waitForPerson({ id: key, chatId, words: text, files = [], choice, device }: Begun) {
   if (choice?.kind !== "unsent" || chatId === undefined) return;
-  const { to, now, missing = [], problem: why } = choice;
+  const { to, now, missing = [], problem: why, instead, way: version } = choice;
   const problem = [why ?? words.composer.leftOn(device), ...(missing.length > 0 ? [words.composer.without(missing)] : [])].join(" ");
   const message: Outgoing = {
     key,
@@ -258,6 +274,8 @@ function waitForPerson({ id: key, chatId, words: text, files = [], choice, devic
     text,
     to: [...to],
     now,
+    instead,
+    way: version,
     files,
     status: "failed",
     problem,
@@ -297,11 +315,9 @@ if (left) void goOnWith(left);
 
 async function goOnWith(all: (Outgoing & { missing?: string[] })[]) {
   for (const { missing, ...message } of all) {
-    const { key, chatId, text, to, now, files = [], begun, problem: why } = message;
-    const choice = { kind: "unsent", to, now, missing, problem: why } as const;
-    const unsent = { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() };
+    const { key, files = [], begun, problem: why } = message;
     try {
-      await keepBegun(key, unsent);
+      await keepBegun(key, unsent(message, files, missing));
       if (begun) keeper.end(begun);
     } catch (error) {
       // It has arrived after all, or the last word of that page has, and then the Mac tells of it by itself.

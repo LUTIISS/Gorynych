@@ -37,6 +37,7 @@ use crate::names::{self, Place, Reading};
 use crate::office;
 use crate::risk;
 use crate::tables::{self, Table};
+pub(crate) use crate::tools::WRITES;
 use crate::webpage;
 use crate::word;
 
@@ -399,7 +400,7 @@ impl Reach {
     /// The data of the app itself: every chat, and the logins of the programs. Only the files that were sent in this very chat
     /// may be looked at.
     fn is_ours(&self, real: &Path) -> bool {
-        real.starts_with(&self.data) && crate::files::chat_of(&self.data, real).as_deref() != Some(&self.chat)
+        real.starts_with(&self.data) && !crate::files::is_of(&self.chat, &self.data, real)
     }
 }
 
@@ -640,9 +641,6 @@ fn cyrillic(bytes: &[u8]) -> String {
     };
     bytes.iter().map(letter).collect()
 }
-
-/// What an edit is called, in both languages.
-pub(crate) const WRITES: [&str; 4] = ["Правка", "Новый файл", "Edit", "New file"];
 
 /// What is there under a path.
 enum There {

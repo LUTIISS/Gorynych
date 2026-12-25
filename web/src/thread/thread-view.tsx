@@ -1,6 +1,6 @@
 import { ArrowDown, MessageCircleQuestionMark } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Chat, EventBody } from "@/api/types";
+import { Fragment, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { Chat, EventBody, Versions } from "@/api/types";
 import { Broken } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,9 @@ import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { shortPath } from "@/lib/path";
 import { useNow } from "@/lib/hooks";
+import { BranchedOff, CameFrom, useBranches } from "@/messages/branches";
+import { LaterAsked, laterAsked } from "@/messages/later-asked";
+import { leaveLook, useShown } from "@/messages/looking";
 import { YoursLine } from "@/overview/yours";
 import { useFreshNames } from "@/papers/named";
 import { loadOlder } from "@/state/history";
@@ -20,7 +23,7 @@ import { Announcer } from "@/thread/announcer";
 import { DeedLine } from "@/thread/deed";
 import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
-import { usePeople } from "@/thread/people";
+import { PeopleOfChat, usePeople } from "@/thread/people";
 import { plainWords, Unshown } from "@/thread/plain";
 import { OutgoingQuestion, SentQuestion } from "@/thread/question";
 import { EVERYTHING, isIn, pieceWith, rangeAround, rangeOfEnd, seqOf, startOf, widen } from "@/thread/range";
@@ -56,6 +59,9 @@ interface ThreadViewProps {
   onGone(): void;
 }
 
+/** Where a chat works is so in every version of it. */
+const isMove = (part: Thread["parts"][number]) => part.type === "remark" && part.event.body.kind === "moved";
+
 /** Something about the chat as a whole. */
 function remarkOf(body: EventBody): string | null {
   if (body.kind === "note") return body.text;
@@ -64,13 +70,33 @@ function remarkOf(body: EventBody): string | null {
 
 export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const { name } = usePeople();
-  const { events, more, status } = history;
+  const { more, status } = history;
+  const { events, versions, way } = useShown(chat);
   const now = useNow();
   // Those that will have to wait stand over the field.
   const { inChat: outgoing, inLine } = useOutgoing(chat);
-  const thread = useMemo(() => buildThread(events), [events]);
+  const changed = versions.flatMap(({ seq, memberId }) => (memberId ? [] : [seq])).join();
+  // With every word about the chat its versions come anew, and most often they are the same.
+  const several = useMemo(() => new Set(changed ? changed.split(",").map(Number) : []), [changed]);
+  const whole = useMemo(() => buildThread(events, several), [events, several]);
+  // One that takes the place of an earlier message is on its way: what is put aside by it is gone from here at once.
+  const instead = outgoing.find((message) => message.instead !== undefined && message.status !== "failed")?.instead;
+  const thread = useMemo(() => {
+    if (instead === undefined) return whole;
+    return { ...whole, parts: whole.parts.filter((part) => startOf(part) < instead || isMove(part)) };
+  }, [whole, instead]);
   const answers = useMemo(() => answersToAsks(events), [events]);
-  const asks = useMemo(() => openAsks(events, waitingIds(chat)), [events, chat]);
+  const asks = useMemo(() => (way === undefined ? openAsks(events, waitingIds(chat)) : []), [events, chat, way]);
+  const isLaterAsked = useMemo(() => laterAsked(thread), [thread]);
+  const branches = useBranches(chat.id);
+  // The last of what this chat has from another one.
+  const common = chat.branch && thread.parts.findLast((part) => startOf(part) <= chat.branch!.end);
+  const lastOwn = thread.parts.findLast((part) => part.type === "round" && part.question?.body.kind === "user");
+  // In another version nobody is at work: whoever is, is so in the one that counts.
+  const people = useMemo(
+    () => (way === undefined ? chat : { ...chat, members: chat.members.map((member) => ({ ...member, state: "idle" as const, queued: 0 })) }),
+    [chat, way],
+  );
   const { parts } = thread;
 
   // Whoever was reading above comes back to that place. A message that the chat is opened at goes before it.
@@ -80,9 +106,11 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const [range, setRange] = useState(() => (begins === undefined ? EVERYTHING : rangeAround(parts, begins, AROUND)));
   const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isIn(part, range))), [parts, range]);
   const complete = range.to === EVERYTHING.to;
-  const last = events.at(-1)?.seq;
+  const isOther = way !== undefined;
+  const last = history.events.at(-1)?.seq;
   const { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace } = useThreadScroll({
     complete,
+    isOther,
     fromEnd: begins === undefined,
     asking: [...new Set(asks.flatMap(({ memberId }) => memberId ?? []))],
     onEnd: () => goToEnd(),
@@ -93,7 +121,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   });
   // Something new may also be where nothing is drawn, and nothing on the page has grown then.
   const [seen, setSeen] = useState(kept?.last ?? last);
-  if (!away && seen !== last) setSeen(last);
+  if (!away && !isOther && seen !== last) setSeen(last);
 
   // Where to go once what has to be there is drawn.
   const next = useRef<{ piece: string; words: string } | { ask: string } | { back: Place } | "end" | null>(kept ? { back: kept } : null);
@@ -112,8 +140,12 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   }, []);
 
   useLayoutEffect(() => {
-    if (goal) goTo(goal.seq, goal.words);
-  }, [goal, goTo]);
+    if (!goal) return;
+    // It was found in the chat as it is now.
+    leaveLook(chat.id);
+    goTo(goal.seq, goal.words);
+  }, [goal, goTo, chat.id]);
+  useEffect(() => () => leaveLook(chat.id), [chat.id]);
 
   const goToEnd = useCallback(() => {
     next.current = "end";
@@ -161,7 +193,8 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
     onNear: () => widenBy("to"),
   });
   useAskAbove(chat, history, asks);
-  useReading(chat, last, !away);
+  // The newest of the chat is not seen by whoever looks at another version of it.
+  useReading(chat, isOther ? undefined : last, !away);
   useFreshNames(chat.id, events);
   useEffect(() => atEnd.set(isAtEnd), [isAtEnd]);
 
@@ -179,20 +212,38 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
               {alone ? text.chat.emptyTextOne(name(chat.members[0]!.id)) : text.chat.emptyText}
             </Message>
           ) : null}
-          {drawn.map((part) =>
-            part.type === "round" ? (
-              <RoundView key={part.key} round={part} thread={thread} answers={answers} now={now} alone={alone} />
-            ) : part.event.body.kind === "tool" ? (
-              <div key={part.key} data-anchor={part.key}>
-                <DeedLine event={{ ...part.event, body: part.event.body }} />
-              </div>
-            ) : (
-              <p key={part.key} data-anchor={part.key} className="px-3.5 text-small text-muted-foreground md:px-4">
-                {remarkOf(part.event.body)}
-              </p>
-            ),
-          )}
-          {complete && outgoing.length === 0 ? <YoursLine chat={chat} /> : null}
+          <PeopleOfChat chat={people}>
+            <LaterAsked value={isLaterAsked}>
+              {/* From before the first message: only its words went over */}
+              {more || hasAbove ? null : <BranchedOff chats={branches.get(0)} />}
+              {drawn.map((part) => (
+                <Fragment key={part.key}>
+                  {part.type === "round" ? (
+                    <RoundView
+                      round={part}
+                      thread={thread}
+                      answers={answers}
+                      versions={versions}
+                      now={now}
+                      alone={alone}
+                      isLastOwn={part === lastOwn}
+                    />
+                  ) : part.event.body.kind === "tool" ? (
+                    <div data-anchor={part.key}>
+                      <DeedLine event={{ ...part.event, body: part.event.body }} />
+                    </div>
+                  ) : (
+                    <p data-anchor={part.key} className="px-3.5 text-small text-muted-foreground md:px-4">
+                      {remarkOf(part.event.body)}
+                    </p>
+                  )}
+                  {part === common ? <CameFrom chatId={chat.branch!.chatId} /> : null}
+                  {part.type === "round" && part.question ? <BranchedOff chats={branches.get(part.question.seq)} /> : null}
+                </Fragment>
+              ))}
+            </LaterAsked>
+          </PeopleOfChat>
+          {complete && !isOther && outgoing.length === 0 ? <YoursLine chat={chat} /> : null}
           {complete ? outgoing.map((message) => <OutgoingQuestion key={message.key} message={message} />) : null}
         </div>
         <div ref={bottom} />
@@ -211,11 +262,11 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
         {away ? (
           <Button className="rounded-full shadow-soft" onClick={goToEnd}>
             <ArrowDown />
-            {hasGrown || seen !== last ? text.chat.downToNew : text.chat.down}
+            {hasGrown || (seen !== last && !isOther) ? text.chat.downToNew : text.chat.down}
           </Button>
         ) : null}
       </div>
-      <Announcer events={events} waiting={waitingIds(chat)} />
+      <Announcer events={history.events} waiting={waitingIds(chat)} />
     </div>
   );
 }
@@ -224,12 +275,17 @@ interface RoundViewProps {
   round: Round;
   thread: Thread;
   answers: ReturnType<typeof answersToAsks>;
+  versions: Versions[];
   now: number;
   alone: boolean;
+  /** The last message of the person. */
+  isLastOwn: boolean;
 }
 
-function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
+function RoundView({ round, thread, answers, versions, now, alone, isLastOwn }: RoundViewProps) {
   const { question, lanes } = round;
+  const versionsOf = (memberId?: string) =>
+    versions.find((one) => one.seq === question?.seq && one.memberId === memberId);
   return (
     <div className="flex min-w-0 flex-col gap-2">
       {question?.body.kind === "user" ? (
@@ -237,6 +293,9 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
           <Broken where="question" instead={(trouble) => <Unshown words={plainWords(question)} trouble={trouble} />}>
             <SentQuestion
               round={round}
+              thread={thread}
+              versions={versionsOf()}
+              isLast={isLastOwn}
               chatId={question.chatId}
               seq={question.seq}
               words={question.body.text}
@@ -263,6 +322,7 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
               round={round}
               thread={thread}
               answers={answers}
+              versions={versionsOf(lane.memberId)}
               now={now}
               // Someone who has left may still have a place in an older round.
               alone={alone && lanes.length === 1}

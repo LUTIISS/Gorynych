@@ -545,8 +545,8 @@
 
 /* The bottom safe area lies under the keyboard while it is open */
 @custom-variant keyboard (&:is([data-keyboard="open"] *));
-/* Above it there is room for one field only: while an ask is answered in words, that is the one */
-@custom-variant answering (&:is([data-keyboard="open"]:has([data-open-ask] input:focus) *));
+/* Above it there is room for one field only: the one in which an ask is answered or a message is changed */
+@custom-variant answering (&:is([data-keyboard="open"]:has([data-open-ask] input:focus, [data-changing] textarea:focus) *));
 
 /* ------------------------------------------------------------------ base */
 

@@ -148,6 +148,23 @@ async fn every_line_has_whoever_has_written_it_and_the_words_that_were_said_befo
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_line_still_has_whoever_has_written_it_after_the_person_has_gone_back_in_the_chat() {
+    let mut here = Chat::new().await;
+    let ids: Vec<String> = here.chat.members.iter().map(|member| member.id.clone()).collect();
+    let asked = here.desk.say_at_once(&here.chat, "Сделай просторнее");
+    here.desk.turns(&[&ids[0], &ids[1]]).await;
+    here.put("src/tokens.css", TOKENS.replace("--gap: 12px", "--gap: 16px"));
+    here.edits(1, "src/tokens.css", "@@ -5 +5 @@\n-  --gap: 12px;\n+  --gap: 16px;");
+    let (key, text) = ("other".to_owned(), "Нет, оставь как есть".to_owned());
+    let other = NewMessage { key, text, to: vec![ids[0].clone()], instead: Some(asked), ..NewMessage::default() };
+    here.desk.core.say_there(&here.chat.id, &other).await.unwrap();
+    // The file is as it was left, and that edit stands in the version that was put aside.
+    let change = here.change("src/tokens.css").await;
+    let line = |sign, words: &str| (sign, words.to_owned(), Some(1));
+    assert_eq!(signed(&here, &change), [line('-', "--gap: 12px;"), line('+', "--gap: 16px;")]);
+}
+
+#[test(flavor = "multi_thread")]
 async fn files_come_in_the_order_of_the_chat_and_those_that_nobody_has_named_at_the_end() {
     let here = Chat::new().await;
     here.put("a-lock.json", "{}\n");

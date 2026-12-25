@@ -429,6 +429,7 @@ impl Core {
             session: None,
             suggests: false,
             copies: false,
+            place: None,
             is_bare: true,
             running: self.running(),
             agents: self.agents.clone(),

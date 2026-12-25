@@ -1,16 +1,41 @@
-import { ArrowUp, Copy, ListEnd, MessagesSquare, RemoveFormatting } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  ArrowUp,
+  Copy,
+  ListEnd,
+  MessagesSquare,
+  PencilLine,
+  RemoveFormatting,
+  RotateCw,
+  Split,
+} from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { answerMessage, takeWay } from "@/api/calls";
+import { problemText } from "@/api/request";
+import type { Versions } from "@/api/types";
 import { CopyButton } from "@/components/copy-button";
+import { marks } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { type MenuAction, MoreButton } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tooltip";
 import { copyBoth } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { copyWithWord } from "@/lib/copy";
+import { newKey } from "@/lib/key";
+import { data } from "@/state/data";
+import { showNotice } from "@/state/notice";
+import type { Outgoing } from "@/state/outbox";
+import { discard } from "@/state/send";
 import { usePeople } from "@/thread/people";
-import type { Lane, Round } from "@/thread/rounds";
+import type { Lane, Round, Thread } from "@/thread/rounds";
 import { text } from "@/text";
+import { asideOf, hasWritten } from "./aside";
+import { useBranch } from "./branches";
+import { toNextField } from "./change-form";
+import { beginChange, sendOnceMore } from "./changing";
 import { isAnswered, outcomeOf, saidIn, wholeRound } from "./copies";
+import { useWay } from "./looking";
+import { useOthers } from "./others";
+import { Ways } from "./ways";
 import { bare, formatted } from "./written";
 
 /** Around everything that was said, and what can be done with it. */
@@ -28,7 +53,8 @@ const yields = cn(
   "pointer-fine:group-has-[:focus-visible]/said:opacity-0 pointer-fine:group-has-[button[data-state=open]]/said:opacity-0",
 );
 
-const small = "size-7 pointer-coarse:size-control [&_svg]:size-4";
+/** Its own size has the last word otherwise: `cn` does not know that both are one. */
+const small = "size-7! pointer-coarse:size-control! [&_svg]:size-4";
 
 /** The question with every answer to it. Only when there is one. */
 function useRoundCopy(round: Round): MenuAction[] {
@@ -38,48 +64,122 @@ function useRoundCopy(round: Round): MenuAction[] {
   return [{ label, icon: MessagesSquare, run: () => void copyWithWord(wholeRound(round, name)) }];
 }
 
+/** Nothing is said into a chat that lies in the trash, or that has nobody in it. */
+const useCanSay = () => {
+  const { chat } = usePeople();
+  return !chat.deletedAt && chat.members.length > 0;
+};
+
+/**
+ * What stood below is out of sight now, and that may not be what was meant. `answer`: whose answer to which message has another
+ * version. Otherwise it is the last message of the person.
+ */
+function tellOfRest(chatId: string, answer?: { seq: number; memberId: string }) {
+  const takeBack = () => {
+    const { chats, history, outbox } = data.get();
+    // It has not even gone out.
+    const isHere = ({ status }: Outgoing) => status === "waiting" || status === "away" || status === "failed";
+    const unsent = outbox.find((one) => one.chatId === chatId && one.instead !== undefined && isHere(one));
+    if (unsent) return discard(unsent.key);
+    const seq = answer?.seq ?? history[chatId]?.events.findLast(({ body }) => body.kind === "user")?.seq;
+    const versions = chats.find(({ id }) => id === chatId)?.versions;
+    const ways = versions?.find((one) => one.seq === seq && one.memberId === answer?.memberId)?.ways ?? [];
+    const before = ways[ways.indexOf(null) - 1];
+    if (before) void takeWay(chatId, before).catch((error: unknown) => showNotice(text.ways.failed(problemText(error))));
+  };
+  showNotice(text.said.putAside, { label: text.actions.undo, run: takeBack });
+}
+
 interface AnswerActsProps {
   lane: Lane;
   round: Round;
+  thread: Thread;
+  versions?: Versions;
   /** At the last answers they are always in sight. */
   stays: boolean;
 }
 
 /** Under an answer that is over, where one has come to its end. The place is kept, so nothing moves when they come. */
-export function AnswerActs({ lane, round, stays }: AnswerActsProps) {
-  const who = usePeople().name(lane.memberId);
+export function AnswerActs({ lane, round, thread, versions, stays }: AnswerActsProps) {
+  const { chat, member, name } = usePeople();
+  const way = useWay(chat.id);
+  const canSay = useCanSay();
+  const branch = useBranch();
+  const [isAsked, setAsked] = useState(false);
+  const { memberId } = lane;
+  const here = member(memberId);
+  const who = name(memberId);
   const withQuestion = useRoundCopy(round);
   const words = saidIn(lane);
-  if (!words) return null;
+  const seq = round.question?.seq;
+  const canAnswer = canSay && seq !== undefined && here !== undefined;
+  if (!words && !canAnswer && !versions) return null;
+
   const outcome = outcomeOf(lane);
   const other: MenuAction[] = [
-    { label: text.said.bare, icon: RemoveFormatting, run: () => void copyWithWord(bare(words)) },
+    ...(words ? [{ label: text.said.bare, icon: RemoveFormatting, run: () => void copyWithWord(bare(words)) }] : []),
     ...(outcome
       ? [{ label: text.said.outcome, icon: ListEnd, run: () => void copyWithWord({ text: outcome, html: formatted(outcome) }) }]
       : []),
     ...withQuestion,
   ];
+
+  const answerAnew = async (isSure = false) => {
+    const { stops, later } = asideOf(thread, chat.members, seq!, memberId);
+    // Nobody is stopped without a word.
+    if (stops.length > 0 && !isSure) {
+      const names = stops.map(({ id }) => name(id));
+      return showNotice(text.said.stops(names), { label: text.said.anew, run: () => void answerAnew(true) });
+    }
+    setAsked(true);
+    try {
+      await answerMessage(memberId, { key: newKey(), seq: seq!, way });
+      if (later > 0) tellOfRest(chat.id, { seq: seq!, memberId });
+    } catch (error) {
+      showNotice(text.said.askFailed(who, problemText(error)));
+    }
+    setAsked(false);
+  };
+  const from = { seq: seq!, answers: true, way };
+  const chats: MenuAction[] = canAnswer
+    ? [
+        { label: text.branch.here, icon: Split, run: () => void branch(from) },
+        ...(chat.members.length > 1
+          ? [{ label: text.branch.only(who), icon: marks[here.provider], run: () => void branch({ ...from, only: memberId }) }]
+          : []),
+      ]
+    : [];
+  const groups = [other, chats].filter((group) => group.length > 0);
+
   return (
-    <div className={cn("-mx-1.5 -mt-0.5 -mb-1.5 flex items-center pointer-coarse:-mx-3.5 pointer-coarse:-my-2.5", !stays && shy)}>
-      <Tip label={text.said.copy} inRow>
-        <CopyButton
-          value={() => copyBoth({ text: words, html: formatted(words) })}
-          label={text.said.copyAnswer(who)}
-          className={small}
-        />
-      </Tip>
-      <MoreButton label={text.said.actsOfAnswer(who)} groups={[other]} align="start" className={small} />
-      {/* The scroll of the chat listens to it, and marks what is longer than the view (src/thread/along.ts) */}
-      <Button
-        variant="ghost"
-        size="compact"
-        data-to-beginning
-        aria-label={text.said.toBeginningOf(who)}
-        className="hidden h-7 gap-1 px-2 text-muted-foreground group-data-tall/said:inline-flex pointer-coarse:h-control [&_svg]:size-4"
-      >
-        <ArrowUp />
-        {text.said.toBeginning}
-      </Button>
+    <div className="-mx-1.5 -mt-0.5 -mb-1.5 flex items-center pointer-coarse:-mx-3.5 pointer-coarse:-my-2.5">
+      {versions ? <Ways versions={versions} label={text.ways.ofAnswer(who)} /> : null}
+      <div className={cn("flex items-center", !stays && shy)}>
+        {words ? (
+          <Tip label={text.said.copy} inRow>
+            <CopyButton value={() => copyBoth({ text: words, html: formatted(words) })} label={text.said.copyAnswer(who)} className={small} />
+          </Tip>
+        ) : null}
+        {canAnswer ? (
+          <Tip label={text.said.anew} more={lane.events.some(hasWritten) ? text.said.filesStay : undefined} inRow>
+            <Button variant="ghost" size="icon" disabled={isAsked} aria-label={text.said.anewOf(who)} onClick={() => void answerAnew()} className={small}>
+              <RotateCw />
+            </Button>
+          </Tip>
+        ) : null}
+        {groups.length > 0 ? <MoreButton label={text.said.actsOfAnswer(who)} groups={groups} align="start" className={small} /> : null}
+        {/* The scroll of the chat listens to it, and marks what is longer than the view (src/thread/along.ts) */}
+        <Button
+          variant="ghost"
+          size="compact"
+          data-to-beginning
+          aria-label={text.said.toBeginningOf(who)}
+          className="hidden h-7 gap-1 px-2 text-muted-foreground group-data-tall/said:inline-flex pointer-coarse:h-control [&_svg]:size-4"
+        >
+          <ArrowUp />
+          {text.said.toBeginning}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -87,18 +187,47 @@ export function AnswerActs({ lane, round, stays }: AnswerActsProps) {
 interface MessageActsProps {
   words: string;
   round: Round;
+  thread: Thread;
+  /** It is the last one, and the keys lead to it. */
+  isLast: boolean;
   /** When it was said. It stands where they come. */
   children: ReactNode;
 }
 
 /** In the corner of one's own message. On a phone it is one button beside the time, because the words need the room. */
-export function MessageActs({ words, round, children }: MessageActsProps) {
+export function MessageActs({ words, round, thread, isLast, children }: MessageActsProps) {
+  const { chat } = usePeople();
+  const way = useWay(chat.id);
+  const canSay = useCanSay();
+  const branch = useBranch();
   const withAnswers = useRoundCopy(round);
-  const copy: MenuAction = { label: text.said.copyMine, icon: Copy, run: () => void copyWithWord(words) };
-  const groups = [[...(words ? [copy] : []), ...withAnswers]].filter((group) => group.length > 0);
+  const others = useOthers(round, way);
+  const { question } = round;
+  const change = () => question && beginChange(question, chat.members.map(({ id }) => id));
+  const sendAgain = () => {
+    if (!question) return;
+    const { stops, later } = asideOf(thread, chat.members, question.seq);
+    // Whom it would stop is said before, and the form has the words for that.
+    if (stops.length > 0) return change();
+    sendOnceMore(question, chat.members, way);
+    toNextField();
+    if (later > 0) tellOfRest(chat.id);
+  };
+  const act = (label: string, icon: MenuAction["icon"], run: () => void, more?: Partial<MenuAction>): MenuAction => ({ label, icon, run, ...more });
+  const groups = [
+    [...(words ? [act(text.said.copyMine, Copy, () => void copyWithWord(words))] : []), ...withAnswers],
+    canSay && question
+      ? [
+          act(text.said.change, PencilLine, change, { takesFocus: true }),
+          act(text.said.sendAgain, RotateCw, sendAgain, { takesFocus: true }),
+          act(text.branch.here, Split, () => void branch({ seq: question.seq, way }, question)),
+        ]
+      : [],
+    canSay ? others.map(({ name, provider, ask }) => act(text.said.askToo(name), marks[provider], ask)) : [],
+  ].filter((group) => group.length > 0);
   if (groups.length === 0) return children;
   return (
-    <span className="relative flex items-center justify-end pointer-fine:min-w-14">
+    <span className="relative flex items-center justify-end pointer-fine:min-w-21">
       <span className={yields}>{children}</span>
       <span
         className={cn(
@@ -111,8 +240,49 @@ export function MessageActs({ words, round, children }: MessageActsProps) {
             <CopyButton value={words} label={text.said.copyMine} className={cn(small, "pointer-coarse:hidden")} />
           </Tip>
         ) : null}
+        {canSay && question ? (
+          <Tip label={text.said.change} keys={isLast ? "Esc Esc" : undefined} inRow>
+            <Button
+              variant="ghost"
+              size="icon"
+              data-change={question.seq}
+              aria-label={text.said.changeMine}
+              onClick={change}
+              onKeyDown={walk}
+              className={cn(small, "pointer-coarse:hidden")}
+            >
+              <PencilLine />
+            </Button>
+          </Tip>
+        ) : null}
         <MoreButton label={text.said.actsOfMine} groups={groups} className={small} />
       </span>
     </span>
   );
+}
+
+/** The buttons that lead into one's own messages, as far as they are drawn. On a touch screen there are none. */
+const ownMessages = () => [...document.querySelectorAll<HTMLElement>("[data-change]")].filter((one) => one.offsetParent !== null);
+
+/** From one's last message to the ones before it and back, as in the terminals of the programs. After the last one comes the field. */
+function walk(event: KeyboardEvent<HTMLElement>) {
+  const { key, currentTarget, metaKey, ctrlKey, altKey } = event;
+  if (metaKey || ctrlKey || altKey || !["ArrowUp", "ArrowDown", "Escape"].includes(key)) return;
+  event.preventDefault();
+  const all = ownMessages();
+  const next = key === "Escape" ? undefined : all[all.indexOf(currentTarget) + (key === "ArrowUp" ? -1 : 1)];
+  if (next) goTo(next);
+  else if (key !== "ArrowUp") toNextField();
+}
+
+function goTo(button: HTMLElement) {
+  button.focus({ preventScroll: true });
+  button.closest("article")?.scrollIntoView({ block: "nearest" });
+}
+
+/** To one's last message. False when there is none that could be changed. */
+export function toOwnMessages(): boolean {
+  const last = ownMessages().at(-1);
+  if (last) goTo(last);
+  return last !== undefined;
 }

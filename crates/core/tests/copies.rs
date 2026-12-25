@@ -16,7 +16,7 @@ use gorynych_core::copies::Copies;
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
 use gorynych_core::replies::Learning;
-use gorynych_core::{Core, Paths};
+use gorynych_core::{Core, Fork, Paths};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde_json::json;
@@ -290,12 +290,14 @@ async fn a_new_mac_gets_everything_back_and_goes_on_from_there() {
 #[test(flavor = "multi_thread")]
 async fn the_overview_of_a_chat_comes_back_with_it_and_its_lines_still_lead_to_their_messages() {
     let mut desk = Desk::new().await;
-    // Every event has another number here than it gets on a new Mac.
     let (other, chat) = (desk.chat(&["claude/own"]), desk.chat(&["claude/own"]));
     for (chat, words) in [(&other, "Другое"), (&chat, "Вход без пароля")] {
         desk.say(chat, words);
         desk.turns(&[&chat.members[0].id]).await;
     }
+    // It is erased, so every event has another number here than it gets on a new Mac.
+    desk.core.change_chat(&other.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
+    desk.core.erase_chat(&other.id).unwrap();
     let numbers = |core: &Core| {
         let (events, _) = core.events(&chat.id, None, 100).unwrap();
         let asked = events.iter().find(|event| matches!(event.body, Body::User { .. })).unwrap().seq;
@@ -354,6 +356,88 @@ async fn what_is_here_stays_as_it_is_when_something_comes_back() {
     assert!(!back.unread && events.len() == 3, "what was read then is read now");
     // Once more there is nothing to bring.
     assert_eq!(desk.core.look_into_copy(&first.name).unwrap().missing, 0);
+}
+
+/// Says something in a chat at another place than its end, and waits for the answer. Gives the words of it.
+async fn answered(core: &Arc<Core>, chat: &Chat, instead: i64, text: &str) -> String {
+    let (member, mut heard) = (chat.members[0].id.clone(), core.subscribe(None).unwrap().1);
+    let (key, to) = (format!("{} {instead}", chat.id), vec![member]);
+    let message = NewMessage { key, text: text.into(), to, instead: Some(instead), ..NewMessage::default() };
+    core.say_there(&chat.id, &message).await.unwrap();
+    let wait = async {
+        let mut words = String::new();
+        loop {
+            let push = heard.recv().await.unwrap();
+            let Push::Event { event } = push.as_ref() else { continue };
+            match &event.body {
+                Body::Answer { text } => words.clone_from(text),
+                Body::Turn { .. } => return words,
+                _ => {}
+            }
+        }
+    };
+    tokio::time::timeout(common::PATIENCE, wait).await.unwrap()
+}
+
+#[test(flavor = "multi_thread")]
+async fn every_version_of_a_chat_comes_back_and_a_branch_leads_to_the_same_place() {
+    const COUNT: &str = "который раз";
+    let mut desk = Desk::new().await;
+    // It is erased again, so every event has another number on the new Mac.
+    let erased = desk.chat(&["claude/own"]);
+    for text in ["Лишнее", "И это"] {
+        desk.say(&erased, text);
+        desk.turns(&[&erased.members[0].id]).await;
+    }
+    desk.core.change_chat(&erased.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
+    desk.core.erase_chat(&erased.id).unwrap();
+    let chat = desk.chat(&["claude/own"]);
+    let mut asked = Vec::new();
+    for _ in 0..3 {
+        asked.push(desk.say_at_once(&chat, COUNT));
+        desk.turns(&[&chat.members[0].id]).await;
+    }
+    // The second message is another one now, and the first way has the third.
+    assert_eq!(answered(&desk.core, &chat, asked[1], "иначе\nкоторый раз").await, "раз 2");
+    let from = Fork { way: None, seq: asked[0], with_answers: true, only: None };
+    let own = desk.core.fork(&chat.id, &from).unwrap();
+    desk.core.change_chat(&own.id, &ChatChange { title: Some("Ветка".into()), ..ChatChange::default() }).unwrap();
+    let copy = desk.copy().await.list.remove(0);
+
+    let mac = NewMac::new(desk.folder_of_copies());
+    let after = mac.takes_back(&copy.name).await;
+    assert_eq!((after.problem, after.returned.unwrap().chats), (None, 2));
+    let (before, now) = (by_title(&desk.core), by_title(&mac.core));
+    for (title, chat) in &now {
+        assert_eq!(shown(&mac.core, chat), shown(&desk.core, &before[title]), "{title}");
+    }
+    let words = |core: &Core, chat: &Chat| {
+        let old = chat.versions[0].ways[0].clone().unwrap();
+        let events = core.look_at_way(&chat.id, &old).unwrap().events;
+        events.into_iter().map(|event| (event.at, json!(event.body))).collect::<Vec<_>>()
+    };
+    let (there, here) = (&before[COUNT], &now[COUNT]);
+    assert_eq!((here.versions[0].ways.len(), words(&mac.core, here)), (2, words(&desk.core, there)));
+    assert_ne!(here.versions[0].seq, there.versions[0].seq, "the test needs other numbers");
+    // It leads to the message that was changed, and the branch to the one before.
+    let text = |core: &Core, chat: &Chat, seq: i64| {
+        let events = core.events(&chat.id, None, 100).unwrap().0;
+        events.into_iter().find(|event| event.seq == seq).map(|event| (event.at, json!(event.body)))
+    };
+    let place = text(&mac.core, here, here.versions[0].seq);
+    assert!(place.is_some() && place == text(&desk.core, there, there.versions[0].seq));
+    let (branch, first) = (now["Ветка"].branch.clone().unwrap(), before["Ветка"].branch.clone().unwrap());
+    assert_eq!(branch.chat_id, chat.id);
+    let place = text(&mac.core, here, branch.seq);
+    assert!(place.is_some() && place == text(&desk.core, there, first.seq));
+    assert_eq!(text(&mac.core, &now["Ветка"], branch.end), text(&desk.core, &before["Ветка"], first.end));
+
+    // And whoever goes back there has an agent that remembers what was said until then.
+    let old = here.versions[0].ways[0].clone().unwrap();
+    mac.core.go_on_with_way(&chat.id, &old).await.unwrap();
+    let events = mac.core.events(&chat.id, None, 100).unwrap().0;
+    let last = events.iter().rfind(|event| matches!(event.body, Body::User { .. })).unwrap().seq;
+    assert_eq!(answered(&mac.core, here, last, COUNT).await, "раз 3");
 }
 
 #[test(flavor = "multi_thread")]

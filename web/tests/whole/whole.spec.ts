@@ -120,6 +120,41 @@ for (const [member, account] of [
   });
 }
 
+test("a message is changed, both agents forget the old one, and its version has the agents that remember it", async ({ page, desk }) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная", "Codex Основная"], "который раз");
+  await expect(lane(page, "Codex")).toContainText("раз 1");
+  await say(page, "который раз");
+  await expect(lane(page, "Claude").last()).toContainText("раз 2");
+  await expect(lane(page, "Codex").last()).toContainText("раз 2");
+
+  const message = page.getByRole("article", { name: "Твоё сообщение" });
+  await message.last().hover();
+  await message.last().getByRole("button", { name: "Изменить сообщение" }).click();
+  await page.getByRole("textbox", { name: "Новый текст сообщения" }).fill("иначе\nкоторый раз");
+  await page.keyboard.press("Enter");
+  await expect(message.last()).toContainText("иначе");
+  await expect(message).toHaveCount(2);
+  await expect(lane(page, "Claude").last()).toContainText("раз 2");
+  await expect(lane(page, "Codex").last()).toContainText("раз 2");
+
+  const versions = page.getByRole("group", { name: "Варианты сообщения" });
+  await versions.getByRole("button", { name: "Предыдущий вариант" }).click();
+  await expect(message.last()).not.toContainText("иначе");
+  await say(page, "который раз");
+  await expect(lane(page, "Claude").last()).toContainText("раз 3");
+  await expect(lane(page, "Codex").last()).toContainText("раз 3");
+  await expect(message).toHaveCount(3);
+
+  // One of them once more, and the page that is loaded anew has the same.
+  await lane(page, "Codex").last().getByRole("button", { name: "Ответить заново: Codex" }).click();
+  await expect(page.getByRole("group", { name: "Варианты ответа: Codex" })).toContainText("2 из 2");
+  await expect(lane(page, "Codex").last()).toContainText("раз 3");
+  await page.reload();
+  await expect(page.getByRole("group", { name: "Варианты ответа: Codex" })).toContainText("2 из 2");
+  await expect(versions).toContainText("1 из 2");
+});
+
 test("a question is answered with a press", async ({ page, desk }) => {
   await connect(page, desk);
   await begin(page, desk, ["Claude Основная"], "вопрос");

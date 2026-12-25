@@ -76,7 +76,14 @@ fn together(rows: &[LineRow]) -> Body {
 }
 
 impl Inner {
-    fn read(&mut self, core: &Core, member: &str, name: &str, during: Option<i64>) -> Result<Option<i64>> {
+    fn read(
+        &mut self,
+        core: &Core,
+        member: &str,
+        name: &str,
+        during: Option<i64>,
+        place: Option<&str>,
+    ) -> Result<Option<i64>> {
         let Some(given) = self.given.get_mut(name) else { return Ok(None) };
         given.waits.retain(|other| other != member);
         let (chat, said_as, is_over) = (given.chat.clone(), given.seq, given.waits.is_empty());
@@ -98,9 +105,20 @@ impl Inner {
             self.given.remove(name);
         }
         let event = self.store.add_event(&chat, Some(member), &Body::Read { of: seq, during })?;
+        if let Some(row) = self.store.member(member)? {
+            // Whoever goes back from this message goes on from here (`ways.rs`).
+            self.store.keep_place(&row, event.seq, place)?;
+        }
         core.send(Push::Event { event });
         core.send(Push::Chat { chat: self.chat(&chat)? });
         Ok(Some(seq))
+    }
+
+    /// Its program was given this message, or a later one of the chat, and has not read it yet.
+    pub(crate) fn has_in_hand(&self, member: &str, from: i64) -> bool {
+        let is_it =
+            |given: &Given| given.seq.is_some_and(|seq| seq >= from) && given.waits.iter().any(|id| id == member);
+        self.given.values().any(is_it)
     }
 
     /// Nobody waits for an answer of this one, and nothing was said to it that it has not begun with.
@@ -392,7 +410,7 @@ impl Core {
                     // In tests everybody has less patience.
                     let while_editing = EDITING.min(self.patience());
                     inner.editing.insert(id.to_owned(), Instant::now() + while_editing);
-                    self.look_again(&chat, while_editing);
+                    self.look_at_line_again(&chat, while_editing);
                 }
                 Some(false) => drop(inner.editing.remove(id)),
                 None => {}
@@ -403,7 +421,7 @@ impl Core {
     }
 
     /// A page that has gone in the middle of a change does not say so.
-    fn look_again(self: &Arc<Self>, chat: &str, after: Duration) {
+    fn look_at_line_again(self: &Arc<Self>, chat: &str, after: Duration) {
         let (core, chat) = (Arc::downgrade(self), chat.to_owned());
         tokio::spawn(async move {
             tokio::time::sleep(after + Duration::from_millis(100)).await;
@@ -502,10 +520,10 @@ impl Core {
     }
 
     /// A member has read it, and from here on its words are about that one as well. `during`: the message that it was
-    /// answering. Gives the number that it has in the chat.
-    pub(crate) fn has_read(&self, member: &str, name: &str, during: Option<i64>) -> Option<i64> {
+    /// answering, and `place`: where its conversation stood before that. Gives the number that it has in the chat.
+    pub(crate) fn has_read(&self, member: &str, name: &str, during: Option<i64>, place: Option<String>) -> Option<i64> {
         let mut inner = self.lock();
-        let read = inner.read(self, member, name, during);
+        let read = inner.read(self, member, name, during, place.as_deref());
         read.unwrap_or_else(|problem| {
             eprintln!("a message was read and could not be put into the chat: {problem:#}");
             None

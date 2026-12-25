@@ -54,6 +54,7 @@ import { Replies } from "./replies.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { Ears, type Heard } from "./voice.ts";
+import { Ways } from "./ways.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
 const COOKIE = "gorynych";
@@ -178,6 +179,8 @@ export class MockCore {
   readonly books = new Books(this);
   /** What the person often says. Nothing until a test tells it. */
   readonly replies = new Replies(this);
+  /** What was put aside when the person went back in a chat. */
+  readonly ways = new Ways(this);
   /** What is said while somebody is at work. */
   readonly line = new Line(this);
   readonly unsent = new Unsent(this);
@@ -187,6 +190,7 @@ export class MockCore {
 
   /** One count for everything that changes, as in the real core. */
   private rev = 1000;
+  private top = 0;
   private readonly queues = new Map<string, ChatEvent[]>();
   /** The message each member is answering. */
   private readonly said = new Map<string, ChatEvent>();
@@ -338,8 +342,10 @@ export class MockCore {
     for (const stream of this.streams.keys()) stream.write(`${event}data: ${JSON.stringify(push)}\n\n`);
   }
 
+  /** It never goes back, also when the last events have been put aside. */
   get lastSeq(): number {
-    return this.events.at(-1)?.seq ?? 0;
+    this.top = Math.max(this.top, this.events.at(-1)?.seq ?? 0);
+    return this.top;
   }
 
   store(chatId: string, body: EventBody, memberId?: string): ChatEvent {
@@ -520,6 +526,12 @@ export class MockCore {
     return () => relay.to.forEach((id) => this.member(id).state === "idle" && this.nextTurn(id));
   }
 
+  /** What waits for this one is not begun any more either. */
+  stopNow(memberId: string) {
+    this.queues.delete(memberId);
+    new Actor(this, memberId).finish("stopped");
+  }
+
   queue(event: ChatEvent, to: string[]) {
     for (const id of to) {
       const queue = this.queues.get(id) ?? [];
@@ -560,8 +572,11 @@ export class MockCore {
     return this.say(chatId, text, to, undefined, files);
   }
 
-  /** `key`: the name that the page has given it, and with it a place in the line. */
-  private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[], offered?: true, key?: string): Said {
+  /**
+   * `key`: the name that the page has given it, and with it a place in the line. `turn`: it is said at another place, in no
+   * line, and this is what the pages hear before it.
+   */
+  private say(chatId: string, text = "", to: string[], repeated?: true, beside?: string[], offered?: true, key?: string, turn?: () => void): Said {
     const chat = this.chat(chatId);
     if (chat.deletedAt) throw new Refusal(word("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
     if (to.length === 0 || !to.every((id) => chat.members.some((member) => member.id === id))) {
@@ -572,9 +587,11 @@ export class MockCore {
     if (chat.title === newChat()) chat.title = (text || files![0]!.name).split("\n")[0]!.slice(0, 60);
     chat.updatedAt = new Date().toISOString();
     if (!repeated) chat.unread = false;
-    if (this.line.hasToWait(chat, to, repeated === true)) return this.line.put(chat, { text: text.trim(), to, files, repeated }, key);
-    const event = this.store(chatId, { kind: "user", text, to, files, repeated, offered });
+    if (!turn && this.line.hasToWait(chat, to, repeated === true)) return this.line.put(chat, { text: text.trim(), to, files, repeated }, key);
+    const event = this.keep(chatId, { kind: "user", text, to, files, repeated, offered });
     this.queue(event, to);
+    turn?.();
+    this.push({ type: "event", event });
     this.pushChat(chatId);
     // Each member works on its own, so the answer to this request is made before anybody has begun.
     setImmediate(() => this.wake(to));
@@ -764,6 +781,8 @@ export class MockCore {
     json(response, {});
   }
 
+  onlyOnce = <T>(key: string, act: () => T): T => this.once(key, act);
+
   /** The same key twice does the thing once. */
   private once<T>(key: string, act: () => T): T {
     if (!this.done.has(key)) this.done.set(key, act());
@@ -788,7 +807,8 @@ export class MockCore {
     const beside =
       this.replies.answer(`${method} ${place}`, body) ??
       this.line.answer(`${method} ${place}`, id, body) ??
-      this.fences.answer(`${method} ${place}`, id, body);
+      this.fences.answer(`${method} ${place}`, id, body) ??
+      this.ways.answer(`${method} ${place}`, path, body);
     if (beside !== undefined) return beside;
     const unsent = this.unsent.answer(`${method} ${place}`, id, body, device);
     if (unsent !== undefined) return unsent;
@@ -902,7 +922,11 @@ export class MockCore {
         return this.find(url.searchParams.get("q") ?? "");
       case "POST chats/:id/messages":
         return this.once(body.key, () => {
-          const said = this.say(id, body.text, body.to, undefined, body.files, body.offered, body.key);
+          const isThere = body.instead !== undefined || this.ways.isAside(body.way);
+          this.ways.takeUp(id, body.way);
+          if (body.instead !== undefined) this.ways.makeRoom(id, body.instead);
+          const turn = isThere ? () => this.ways.tell(id) : undefined;
+          const said = this.say(id, body.text, body.to, undefined, body.files, body.offered, body.key, turn);
           this.unsent.end(body.begun);
           this.unsent.end(body.key);
           return body.now && "waits" in said ? { ...said, chat: this.line.sayNow(said.waits) } : said;

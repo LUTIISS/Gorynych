@@ -2,18 +2,19 @@
 //! their own side of every conversation; the events here are what the person sees.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
+use serde::{Deserialize, Serialize};
 
 use crate::accounts::AccountRef;
 use crate::brief::Brief;
 use crate::digest::Digest;
 use crate::language;
-use crate::model::{Body, ChatEvent, Check, LiveTool, Mode, Project, Repeat, Role, TurnStatus, Yours};
+use crate::model::{Body, Branch, ChatEvent, Check, LiveTool, Mode, Project, Repeat, Role, TurnStatus, Yours};
 use crate::{say, word};
 
 pub mod copy;
@@ -48,6 +49,9 @@ pub struct ChatRow {
     pub folder: Option<String>,
     /// The folder of the project when that is not in the list.
     pub place: Option<String>,
+    /// How often something before its end has become another one.
+    pub turned: i64,
+    pub branch: Option<Branch>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -68,6 +72,63 @@ pub struct MemberRow {
     /// What its conversation knows about its part.
     pub role_told: Option<String>,
     pub busy: bool,
+    /// It has to be told that the person has gone back, and what the way that was left has done to the files (`talk::Back`).
+    pub back: Option<String>,
+}
+
+/// What the conversation of a member with its program knows of a chat.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Knows {
+    pub session: Option<String>,
+    pub seen: i64,
+    pub told: i64,
+    pub role_told: Option<String>,
+    /// How far this conversation has come into the chat from a terminal (`sessions::Mark`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<serde_json::Value>,
+}
+
+impl Knows {
+    pub fn of(member: &MemberRow) -> Self {
+        let MemberRow { session, seen, told, role_told, .. } = member.clone();
+        Self { session, seen, told, role_told, mark: None }
+    }
+}
+
+/// A part of a chat that was put aside when the person went back. Its events bear its name instead of that of the chat, so
+/// nobody who reads the chat meets them.
+#[derive(Clone, PartialEq, Debug)]
+pub struct WayRow {
+    pub id: String,
+    pub chat: String,
+    /// Where it hangs: the chat, or another way that was put aside together with the message before it.
+    pub line: String,
+    /// The message after whose round it begins, 0 for the beginning of the chat. With a member: the message that this was the
+    /// answer to.
+    pub after: i64,
+    pub member: Option<String>,
+    /// The number of its first event. The versions of a message stand in this order.
+    pub first: i64,
+    /// The last event there was anywhere when it was put aside.
+    pub until: i64,
+    /// Which of several answers to the message before it this way goes on from: by member, the first event of the answer.
+    pub picks: BTreeMap<String, i64>,
+    /// What the members knew when it was put aside.
+    pub knows: BTreeMap<String, Knows>,
+    /// Grows from one to the next: the last one that was put aside has the greatest. The store gives it, and `until` as well.
+    pub place: i64,
+}
+
+/// An event of a chat without what makes it heavy.
+pub struct Light {
+    pub seq: i64,
+    pub member: Option<String>,
+    pub kind: String,
+    /// Of a message: those who were asked.
+    pub to: Vec<String>,
+    /// Of a mark in the middle of an answer: the message that was read there, and the one that was being answered.
+    pub of: Option<i64>,
+    pub during: Option<i64>,
 }
 
 /// Where the browser of a device takes news, and what they are sealed with.
@@ -131,7 +192,7 @@ pub struct DeviceRow {
 
 /// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
 /// so there is only one.
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 const FIRST: &str = "
 CREATE TABLE project(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL DEFAULT 0);
@@ -198,6 +259,23 @@ CREATE INDEX line_chat ON line(chat, place);
 ALTER TABLE chat ADD COLUMN goes_on TEXT;
 ";
 
+/// Where the conversations of the members stood at events of theirs: at the end of an answer, or where another message was read
+/// in the middle of it (`place` is missing when the program has not said it), and what they knew then. The parts of chats that
+/// were put aside, who has to hear of it, and the chats that branch off from others.
+const SIXTH: &str = "
+CREATE TABLE turn(seq INTEGER PRIMARY KEY, member TEXT NOT NULL, session TEXT NOT NULL, place TEXT, seen INTEGER NOT NULL,
+    told INTEGER NOT NULL, role_told TEXT);
+CREATE INDEX turn_session ON turn(session, seq);
+CREATE TABLE way(id TEXT PRIMARY KEY, chat TEXT NOT NULL, line TEXT NOT NULL, after INTEGER NOT NULL, member TEXT,
+    first INTEGER NOT NULL, until INTEGER NOT NULL, picks TEXT NOT NULL, knows TEXT NOT NULL);
+CREATE INDEX way_line ON way(line);
+ALTER TABLE member ADD COLUMN back TEXT;
+ALTER TABLE chat ADD COLUMN turned INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE chat ADD COLUMN branch_of TEXT;
+ALTER TABLE chat ADD COLUMN branch_at INTEGER;
+ALTER TABLE chat ADD COLUMN branch_end INTEGER;
+";
+
 /// Always with three digits behind the seconds: moments are sorted as words, and there `.1Z` comes after `.105Z`.
 pub fn now() -> String {
     format!("{:.3}", jiff::Timestamp::now())
@@ -228,6 +306,11 @@ fn chat(row: &Row) -> rusqlite::Result<ChatRow> {
         stage: row.get(9)?,
         folder: row.get(10)?,
         place: row.get(11)?,
+        turned: row.get(12)?,
+        branch: match row.get(13)? {
+            Some(chat_id) => Some(Branch { chat_id, seq: row.get(14)?, end: row.get(15)? }),
+            None => None,
+        },
     })
 }
 
@@ -250,8 +333,27 @@ fn member(row: &Row) -> rusqlite::Result<MemberRow> {
         told: row.get(9)?,
         role: row.get(10)?,
         role_told: row.get(11)?,
+        back: row.get(12)?,
     })
 }
+
+fn way(row: &Row) -> rusqlite::Result<WayRow> {
+    let read = |place| row.get::<_, String>(place);
+    Ok(WayRow {
+        id: row.get(0)?,
+        chat: row.get(1)?,
+        line: row.get(2)?,
+        after: row.get(3)?,
+        member: row.get(4)?,
+        first: row.get(5)?,
+        until: row.get(6)?,
+        picks: serde_json::from_str(&read(7)?).unwrap_or_default(),
+        knows: serde_json::from_str(&read(8)?).unwrap_or_default(),
+        place: row.get(9)?,
+    })
+}
+
+const WAY: &str = "SELECT id, chat, line, after, member, first, until, picks, knows, rowid FROM way";
 
 fn line_row(row: &Row) -> rusqlite::Result<LineRow> {
     let body: String = row.get(2)?;
@@ -302,9 +404,10 @@ fn gone_on_of(member: &str) -> String {
 const INDEX: &str = "INSERT INTO words(rowid, text, chat) VALUES(?, ?, ?)";
 const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
 const CHAT: &str = "SELECT id, project, title, created, updated, archived, deleted, checked_by, rounds, stage, folder,
-    (SELECT path FROM project WHERE project.id = chat.project AND project.gone = 1) FROM chat";
+    (SELECT path FROM project WHERE project.id = chat.project AND project.gone = 1), turned, branch_of, branch_at, branch_end
+    FROM chat";
 const LINE: &str = "SELECT id, chat, body, at, repeat, first, gone IS NOT NULL FROM line";
-const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told FROM member";
+const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told, back FROM member";
 
 /// Words as they are written in the table.
 fn as_stored(words: &str) -> Result<String> {
@@ -369,6 +472,9 @@ impl Store {
         }
         if from < 5 {
             change.execute_batch(FIFTH)?;
+        }
+        if from < 6 {
+            change.execute_batch(SIXTH)?;
         }
         if from == 0 {
             // Without this setting the data are from before the app had more than one language (language.rs).
@@ -894,8 +1000,11 @@ impl Store {
     /// For good.
     pub fn erase_chat(&mut self, id: &str) -> Result<()> {
         let change = self.db.transaction()?;
+        // What was put aside goes with it.
+        change.execute("UPDATE event SET chat = ?1 WHERE chat IN (SELECT id FROM way WHERE chat = ?1)", [id])?;
         change.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
-        for table in ["event", "member", "repeat", "line"] {
+        change.execute("DELETE FROM turn WHERE seq IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
+        for table in ["event", "member", "repeat", "line", "way"] {
             change.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
         }
         change.execute("DELETE FROM digest WHERE project = ?", [id])?;
@@ -1059,7 +1168,8 @@ impl Store {
     pub fn begin(&self, id: &str, seen: i64, told: Option<&Option<String>>) -> Result<()> {
         self.write_owed()?;
         let sql = "UPDATE member SET busy = 1, told = CASE WHEN ?3 THEN max(seen, ?2) ELSE coalesce(told, seen) END,
-            role_told = CASE WHEN ?3 THEN ?4 ELSE role_told END, seen = max(seen, ?2) WHERE id = ?1";
+            role_told = CASE WHEN ?3 THEN ?4 ELSE role_told END, back = CASE WHEN ?3 THEN NULL ELSE back END,
+            seen = max(seen, ?2) WHERE id = ?1";
         self.db.execute(sql, params![id, seen, told.is_some(), told.and_then(Option::as_ref)])?;
         Ok(())
     }
@@ -1264,16 +1374,14 @@ impl Store {
 
     /// Somebody goes on in this very conversation.
     pub fn is_used(&self, session: &str) -> Result<bool> {
-        let sql = "SELECT EXISTS(SELECT 1 FROM member WHERE session = ? AND gone = 0)";
+        let sql = "SELECT EXISTS(SELECT 1 FROM member WHERE session = ?1 AND gone = 0) OR EXISTS(SELECT 1 FROM turn WHERE session = ?1)";
         Ok(self.db.query_row(sql, [session], |row| row.get(0))?)
     }
 
-    /// Every conversation that somebody here goes on with.
+    /// Every conversation that somebody here goes on with, or could go back to.
     pub fn sessions(&self) -> Result<HashSet<String>> {
-        Ok(self
-            .all("SELECT session FROM member WHERE session IS NOT NULL", [], |row| row.get(0))?
-            .into_iter()
-            .collect())
+        let sql = "SELECT session FROM member WHERE session IS NOT NULL UNION SELECT session FROM turn";
+        Ok(self.all(sql, [], |row| row.get(0))?.into_iter().collect())
     }
 
     /// What was written lately is put in its place. After very much of it at once everything is read slowly until then.
@@ -1287,7 +1395,8 @@ impl Store {
     }
 
     pub fn events_after(&self, seq: i64, most: usize) -> Result<Vec<ChatEvent>> {
-        let sql = format!("{EVENT} WHERE seq > ? ORDER BY seq LIMIT ?");
+        // What was put aside meanwhile belongs to no chat that a page could show it in.
+        let sql = format!("{EVENT} WHERE seq > ? AND chat IN (SELECT id FROM chat) ORDER BY seq LIMIT ?");
         let found = self.all(&sql, params![seq, most as i64], event)?;
         Ok(self.with_owed(found, |owed| owed.seq > seq))
     }
@@ -1306,19 +1415,34 @@ impl Store {
         Ok(self.with_owed(found, |owed| owed.chat_id == chat && owed.seq > after && owed.seq < before))
     }
 
-    /// These events of a chat, as far as they are there.
+    /// These events of a chat, as far as they are there, also those that were put aside.
     pub fn these(&self, chat: &str, seqs: &[i64]) -> Result<Vec<ChatEvent>> {
-        let sql = format!("{EVENT} WHERE seq = ? AND chat = ?");
+        let sql = format!("{EVENT} WHERE {} AND seq = ?2", self.with_ways(chat)?);
         let mut found = Vec::new();
         for seq in seqs {
-            found.extend(self.all(&sql, params![seq, chat], event)?);
+            found.extend(self.all(&sql, params![chat, seq], event)?);
         }
         Ok(found)
     }
 
-    /// Events of a chat that have these letters in them, the newest first.
+    /// Everything that was ever said and done in a chat after an event, also what was put aside. What is done to the files stays.
+    pub fn ever_after(&self, chat: &str, seq: i64) -> Result<Vec<ChatEvent>> {
+        let sql = format!("{EVENT} WHERE {} AND seq > ?2 ORDER BY seq", self.with_ways(chat)?);
+        self.all(&sql, params![chat, seq], event)
+    }
+
+    /// Which events are those of a chat together with everything that was put aside in it. Asked in this way they come out of
+    /// two places and have to be put in order first, so only where there is something.
+    fn with_ways(&self, chat: &str) -> Result<&'static str> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM way WHERE chat = ?)";
+        let has_some: bool = self.db.query_row(sql, [chat], |row| row.get(0))?;
+        Ok(if has_some { "chat IN (SELECT ?1 UNION ALL SELECT id FROM way WHERE chat = ?1)" } else { "chat = ?1" })
+    }
+
+    /// Events of a chat that have these letters in them, the newest first, also those that were put aside.
     pub fn with_words(&self, chat: &str, words: &str, after: i64) -> Result<Vec<ChatEvent>> {
-        let sql = format!("{EVENT} WHERE chat = ? AND seq > ? AND instr(body, ?) > 0 ORDER BY seq DESC LIMIT 1000");
+        let here = self.with_ways(chat)?;
+        let sql = format!("{EVENT} WHERE {here} AND seq > ?2 AND instr(body, ?3) > 0 ORDER BY seq DESC LIMIT 1000");
         self.all(&sql, params![chat, after, as_stored(words)?], event)
     }
 
@@ -1327,7 +1451,8 @@ impl Store {
     pub fn with_any(&self, chat: &str, words: &[String], after: i64, near: i64) -> Result<Vec<ChatEvent>> {
         /// In bytes.
         const MOST: usize = 8_000_000;
-        let sql = format!("{EVENT} WHERE chat = ? AND seq > ? AND (kind <> 'tool' OR seq > ?) ORDER BY seq DESC");
+        let here = self.with_ways(chat)?;
+        let sql = format!("{EVENT} WHERE {here} AND seq > ?2 AND (kind <> 'tool' OR seq > ?3) ORDER BY seq DESC");
         let words = words.iter().map(|words| as_stored(words)).collect::<Result<Vec<_>>>()?;
         let finders: Vec<_> = words.iter().map(memchr::memmem::Finder::new).collect();
         let mut query = self.db.prepare_cached(&sql)?;
@@ -1363,15 +1488,218 @@ impl Store {
         self.all(&sql, params![chat, after, first, second, third, fourth], event)
     }
 
-    /// The same in all chats of a project.
+    /// The same in all chats of a project, also what was put aside in them: the files are as they were left.
     pub fn edits_in(&self, project: &str, after: i64, names: &[&str; 4]) -> Result<Vec<ChatEvent>> {
-        let sql = format!(
-            "{EVENT} WHERE chat IN (SELECT id FROM chat WHERE project = ?1) AND seq > ?2 AND kind = 'tool'
-            AND (instr(substr(body, 1, 400), ?3) > 0 OR instr(substr(body, 1, 400), ?4) > 0
-            OR instr(substr(body, 1, 400), ?5) > 0 OR instr(substr(body, 1, 400), ?6) > 0) ORDER BY seq"
-        );
+        let sql = "SELECT seq, coalesce((SELECT chat FROM way WHERE id = event.chat), chat), member, at, body FROM event
+            WHERE chat IN (SELECT id FROM chat WHERE project = ?1
+                UNION ALL SELECT way.id FROM way JOIN chat ON chat.id = way.chat WHERE chat.project = ?1)
+            AND seq > ?2 AND kind = 'tool' AND (instr(substr(body, 1, 400), ?3) > 0 OR instr(substr(body, 1, 400), ?4) > 0
+            OR instr(substr(body, 1, 400), ?5) > 0 OR instr(substr(body, 1, 400), ?6) > 0) ORDER BY seq";
         let [first, second, third, fourth] = names.map(|name| format!("\"name\":\"{name}\""));
-        self.all(&sql, params![project, after, first, second, third, fourth], event)
+        self.all(sql, params![project, after, first, second, third, fourth], event)
+    }
+
+    // Going back
+
+    /// Where the conversation of a member stands at an event of it, as far as its program has said it. `seq` may be a number that
+    /// was only promised: the event itself waits for room on the disk.
+    pub fn keep_place(&self, member: &MemberRow, seq: i64, place: Option<&str>) -> Result<()> {
+        let MemberRow { id, session: Some(session), seen, told, role_told, .. } = member else { return Ok(()) };
+        let sql = "INSERT OR REPLACE INTO turn(seq, member, session, place, seen, told, role_told) VALUES(?, ?, ?, ?, ?, ?, ?)";
+        self.db.execute(sql, params![seq, id, session, place, seen, told, role_told])?;
+        Ok(())
+    }
+
+    /// This event only says that a message will not be answered any more. The conversation knows nothing of that one.
+    pub fn keep_place_as_it_was(&self, member: &MemberRow, seq: i64) -> Result<()> {
+        let sql = "SELECT place FROM turn WHERE member = ? AND session = ? ORDER BY seq DESC LIMIT 1";
+        let place: Option<Option<String>> =
+            self.db.query_row(sql, params![member.id, member.session], |row| row.get(0)).optional()?;
+        self.keep_place(member, seq, place.flatten().as_deref())
+    }
+
+    /// Every conversation that a member goes on with, or could go back to.
+    pub fn conversations(&self, member: &str) -> Result<Vec<String>> {
+        let sql = "SELECT session FROM member WHERE id = ?1 AND session IS NOT NULL UNION SELECT session FROM turn WHERE member = ?1";
+        self.all(sql, [member], |row| row.get(0))
+    }
+
+    /// Whether a member has answered something in this conversation after an event.
+    pub fn has_answered_in(&self, member: &str, session: &str, seq: i64) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM turn WHERE session = ? AND member = ? AND seq > ?)";
+        Ok(self.db.query_row(sql, params![session, member, seq], |row| row.get(0))?)
+    }
+
+    /// What the conversation of a member knew at an event of it. Its session is a copy that ends there.
+    pub fn knew(&self, seq: i64) -> Result<Option<Knows>> {
+        let sql = "SELECT session, place, seen, told, role_told FROM turn WHERE seq = ? AND place IS NOT NULL";
+        let read = |row: &Row| {
+            let (session, place): (String, String) = (row.get(0)?, row.get(1)?);
+            let session = Some(crate::sessions::copy_up_to(&session, &place));
+            Ok(Knows { session, seen: row.get(2)?, told: row.get(3)?, role_told: row.get(4)?, mark: None })
+        };
+        Ok(self.db.query_row(sql, [seq], read).optional()?)
+    }
+
+    pub fn set_knows(&self, member: &str, knows: &Knows) -> Result<()> {
+        let sql = "UPDATE member SET session = ?, seen = ?, told = ?, role_told = ? WHERE id = ?";
+        self.db.execute(sql, params![knows.session, knows.seen, knows.told, knows.role_told, member])?;
+        Ok(())
+    }
+
+    pub fn set_back(&self, member: &str, back: Option<&str>) -> Result<()> {
+        self.db.execute("UPDATE member SET back = ? WHERE id = ?", params![back, member])?;
+        Ok(())
+    }
+
+    /// A chat, or a way of it, without the words.
+    pub fn lightly(&self, line: &str) -> Result<Vec<Light>> {
+        let sql = "SELECT seq, member, kind, CASE WHEN kind IN ('user', 'relay') THEN json_extract(body, '$.to') END,
+            CASE WHEN kind = 'read' THEN json_extract(body, '$.of') END, CASE WHEN kind = 'read' THEN json_extract(body, '$.during') END
+            FROM event WHERE chat = ? ORDER BY seq";
+        self.all(sql, [line], |row| {
+            let to: Option<String> = row.get(3)?;
+            let to = to.and_then(|to| serde_json::from_str(&to).ok()).unwrap_or_default();
+            let (seq, member, kind) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            Ok(Light { seq, member, kind, to, of: row.get(4)?, during: row.get(5)? })
+        })
+    }
+
+    /// Whether this event belongs to the chat of this member as it is now.
+    pub fn is_heard_by(&self, member: &str, seq: i64) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM event e JOIN member m ON m.chat = e.chat WHERE e.seq = ? AND m.id = ?)";
+        Ok(self.db.query_row(sql, params![seq, member], |row| row.get(0))?)
+    }
+
+    pub fn add_way(&self, way: &WayRow, seqs: &[i64]) -> Result<()> {
+        let sql = "INSERT INTO way(id, chat, line, after, member, first, until, picks, knows)
+            VALUES(?, ?, ?, ?, ?, ?, (SELECT coalesce(max(seq), 0) FROM event), ?, ?)";
+        let (picks, knows) = (serde_json::to_string(&way.picks)?, serde_json::to_string(&way.knows)?);
+        self.db.execute(sql, params![way.id, way.chat, way.line, way.after, way.member, way.first, picks, knows])?;
+        let mut leave = self.db.prepare_cached("UPDATE event SET chat = ? WHERE seq = ? AND chat = ?")?;
+        for seq in seqs {
+            leave.execute(params![way.id, seq, way.chat])?;
+        }
+        Ok(())
+    }
+
+    /// What hangs at a message of this part goes along with it.
+    pub fn take_along(&self, from: &str, to: &str, after: i64) -> Result<()> {
+        self.db
+            .execute("UPDATE way SET line = ? WHERE line = ? AND after >= ? AND id != ?1", params![to, from, after])?;
+        Ok(())
+    }
+
+    /// Its events are those of the chat again, and it is no way beside it any more.
+    pub fn bring_back(&self, way: &WayRow) -> Result<()> {
+        self.db.execute("UPDATE event SET chat = ? WHERE chat = ?", [&way.chat, &way.id])?;
+        self.db.execute("UPDATE way SET line = ? WHERE line = ?", [&way.line, &way.id])?;
+        self.db.execute("DELETE FROM way WHERE id = ?", [&way.id])?;
+        Ok(())
+    }
+
+    /// Those that hang at a line, in the order in which they were begun.
+    pub fn ways(&self, line: &str) -> Result<Vec<WayRow>> {
+        self.all(&format!("{WAY} WHERE line = ? ORDER BY first"), [line], way)
+    }
+
+    pub fn way(&self, id: &str) -> Result<Option<WayRow>> {
+        Ok(self.db.query_row(&format!("{WAY} WHERE id = ?"), [id], way).optional()?)
+    }
+
+    /// Something before the end of the chat has become another one.
+    pub fn turn(&self, chat: &str) -> Result<()> {
+        self.db.execute("UPDATE chat SET turned = turned + 1 WHERE id = ?", [chat])?;
+        Ok(())
+    }
+
+    /// The files that were changed in these ways, and whether commands were run there, which may have changed others.
+    pub fn changed_in(&self, ways: &[String]) -> Result<(Vec<String>, bool)> {
+        let (mut files, mut has_commands) = (Vec::new(), false);
+        for way in ways {
+            let sql = "SELECT body ->> 'name', body ->> 'title' FROM event WHERE chat = ? AND kind = 'tool'
+                AND NOT body ->> 'failed' ORDER BY seq";
+            for (name, title) in self.all(sql, [way], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))? {
+                if crate::tools::WRITES.contains(&name.as_str()) {
+                    files.extend(title.split(", ").map(str::to_owned));
+                }
+                has_commands |= crate::tools::COMMANDS.contains(&name.as_str());
+            }
+        }
+        let mut known = HashSet::new();
+        files.retain(|file| known.insert(file.clone()));
+        Ok((files, has_commands))
+    }
+
+    /// The same question is asked somebody else too.
+    pub fn ask_too(&self, seq: i64, member: &str) -> Result<()> {
+        self.db
+            .execute("UPDATE event SET body = json_insert(body, '$.to[#]', ?) WHERE seq = ?", params![member, seq])?;
+        Ok(())
+    }
+
+    /// This chat begins with what another one had up to there.
+    pub fn set_branch(&self, chat: &str, branch: &Branch) -> Result<()> {
+        let sql = "UPDATE chat SET branch_of = ?, branch_at = ?, branch_end = ? WHERE id = ?";
+        self.db.execute(sql, params![branch.chat_id, branch.seq, branch.end, chat])?;
+        Ok(())
+    }
+
+    /// The same events in another chat, with their old times and new numbers, and with what the conversations knew at each.
+    /// `members`: who says them there.
+    pub fn copy_events(
+        &self,
+        chat: &str,
+        events: &[ChatEvent],
+        members: &HashMap<String, String>,
+    ) -> Result<BTreeMap<i64, i64>> {
+        let there = |id: &String| members.get(id).unwrap_or(id).clone();
+        let mut seqs = BTreeMap::new();
+        for event in events {
+            let mut body = event.body.clone();
+            match &mut body {
+                Body::User { to, .. } => to.iter_mut().for_each(|id| *id = there(id)),
+                Body::Relay { to, of, .. } => to.iter_mut().chain(of).for_each(|id| *id = there(id)),
+                Body::Read { of, during } => match seqs.get(of) {
+                    Some(new) => (*of, *during) = (*new, during.and_then(|seq| seqs.get(&seq).copied())),
+                    // The message that was read here has not come along, so the answer ends here.
+                    None => body = Body::Turn { status: TurnStatus::Done, problem: None },
+                },
+                _ => {}
+            }
+            let value = serde_json::to_value(&body)?;
+            let kind = value["kind"].as_str().unwrap_or_default();
+            self.db.execute(
+                "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
+                params![chat, event.member_id.as_ref().map(there), event.at, kind, value.to_string()],
+            )?;
+            let seq = self.db.last_insert_rowid();
+            if let Some(text) = words_of(&body) {
+                self.db.execute(INDEX, params![seq, fold(text), chat])?;
+            }
+            seqs.insert(event.seq, seq);
+        }
+        // Everything up to a number there is everything up to another one here.
+        let here = |seq: i64| seqs.range(..=seq).next_back().map_or(0, |(_, new)| *new);
+        for (old, new) in &seqs {
+            let sql = "SELECT member, session, place, seen, told, role_told FROM turn WHERE seq = ?";
+            type Turn = (String, String, Option<String>, i64, i64, Option<String>);
+            let read = |row: &Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?));
+            let turn: Option<Turn> = self.db.query_row(sql, [old], read).optional()?;
+            let Some((member, session, place, seen, told, role_told)) = turn else { continue };
+            let sql =
+                "INSERT INTO turn(seq, member, session, place, seen, told, role_told) VALUES(?, ?, ?, ?, ?, ?, ?)";
+            self.db.execute(sql, params![new, there(&member), session, place, here(seen), here(told), role_told])?;
+        }
+        Ok(seqs)
+    }
+
+    /// Everything that was seen of a try is as it was before.
+    pub fn as_if<T>(&self, act: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.db.execute_batch("SAVEPOINT try")?;
+        let done = act();
+        self.db.execute_batch("ROLLBACK TO try; RELEASE try")?;
+        done
     }
 
     /// Messages that a member has not been given yet, oldest first.
@@ -1794,6 +2122,78 @@ mod tests {
         assert_eq!((store.line("c").unwrap().len(), store.sweep_line("2000").unwrap().len()), (1, 0));
         assert_eq!(store.sweep_line("9999").unwrap().len(), 1);
         assert!(store.waiting("two").unwrap().is_none());
+    }
+
+    #[test]
+    fn chats_of_the_fifth_version_have_one_way_only_and_can_get_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gorynych.db");
+        first_version(&path);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-2.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-3.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-4.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-5.sql")).unwrap();
+        drop(db);
+        let store = Store::open(&path).unwrap();
+        let chat = store.chat("c").unwrap().unwrap();
+        assert_eq!((chat.turned, chat.branch, store.ways("c").unwrap()), (0, None, vec![]));
+        let member = store.member("m").unwrap().unwrap();
+        let last = store.page("c", i64::MAX, 9).unwrap().last().unwrap().seq;
+        assert_eq!(
+            (member.back.as_deref(), store.knew(last).unwrap()),
+            (None, None),
+            "nobody knows the places of old answers"
+        );
+
+        let end = Body::Turn { status: TurnStatus::Done, problem: None };
+        let end = store.add_event("c", Some("m"), &end).unwrap().seq;
+        store.keep_place(&member, end, None).unwrap();
+        assert_eq!((store.knew(end).unwrap(), store.has_answered_in("m", "s", end - 1).unwrap()), (None, true));
+        store.keep_place(&member, end, Some("entry")).unwrap();
+        let knew = Knows { session: Some("copy-of:s@entry".into()), ..Knows::of(&member) };
+        assert_eq!((store.knew(end).unwrap(), store.has_answered_in("m", "s", end).unwrap()), (Some(knew), false));
+        assert_eq!(store.sessions().unwrap(), HashSet::from(["s".to_owned()]));
+
+        let seqs: Vec<i64> = store.page("c", i64::MAX, 9).unwrap().iter().map(|event| event.seq).collect();
+        let way = WayRow {
+            id: "w".into(),
+            chat: "c".into(),
+            line: "c".into(),
+            after: 0,
+            member: None,
+            first: seqs[0],
+            until: end,
+            picks: BTreeMap::new(),
+            knows: BTreeMap::from([("m".into(), Knows::of(&member))]),
+            place: 1,
+        };
+        store.add_way(&way, &seqs).unwrap();
+        assert_eq!((store.page("c", i64::MAX, 9).unwrap().len(), store.ways("c").unwrap()), (0, vec![way.clone()]));
+        assert!(store.events_after(0, 9).unwrap().is_empty(), "a page would not know what to do with it");
+        assert_eq!(store.these("c", &seqs).unwrap().len(), seqs.len(), "it can still be read");
+        assert_eq!(store.ever_after("c", seqs[0]).unwrap().len(), seqs.len() - 1);
+        store.bring_back(&way).unwrap();
+        assert_eq!((store.page("c", i64::MAX, 9).unwrap().len(), store.ways("c").unwrap().len()), (seqs.len(), 0));
+    }
+
+    #[test]
+    fn the_files_that_a_way_has_changed_are_known_by_name_and_what_a_command_did_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
+        let tool = |name: &str, title: &str, failed| {
+            let body = Body::Tool { id: "t".into(), name: name.into(), title: title.into(), detail: None, failed };
+            store.add_event("w", Some("m"), &body).unwrap();
+        };
+        tool("Чтение", "read.ts", false);
+        tool("Правка", "a.ts, b.ts", false);
+        tool("Edit", "a.ts", false);
+        tool("Новый файл", "refused.ts", true);
+        let ways = ["w".to_owned()];
+        assert_eq!(store.changed_in(&ways).unwrap(), (vec!["a.ts".into(), "b.ts".into()], false));
+        tool("Command", "pnpm format", false);
+        assert!(store.changed_in(&ways).unwrap().1);
+        assert_eq!(store.changed_in(&[]).unwrap(), (vec![], false));
     }
 
     #[test]

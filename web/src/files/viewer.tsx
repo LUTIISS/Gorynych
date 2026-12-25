@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn";
 import { isInstalled } from "@/lib/device";
 import { kindText, sizeText } from "@/lib/size";
 import { inApp } from "@/lib/windows";
+import { useShown } from "@/messages/looking";
 import { useData } from "@/state/data";
 import { text } from "@/text";
 import { pictureAddress } from "./own";
@@ -41,10 +42,11 @@ export function PictureViewer({ open, id, chatId, onShow, onClose }: PictureView
 
 /** All pictures of the message that this one belongs to. */
 function usePicturesBeside(id: string | null, chatId: string | undefined): Attachment[] {
-  const events = useData((data) => (chatId === undefined ? undefined : data.history[chatId]?.events));
+  const chat = useData((data) => data.chats.find((one) => one.id === chatId));
+  const { events } = useShown(chat);
   const outbox = useData((data) => data.outbox);
   return useMemo(() => {
-    const said = events?.map(({ body }) => (body.kind === "user" ? body.files : undefined)) ?? [];
+    const said = events.map(({ body }) => (body.kind === "user" ? body.files : undefined));
     const beside = [...said, ...outbox.map(({ files }) => files)].find((files) => files?.some((file) => file.id === id));
     return beside?.filter(({ picture }) => picture) ?? [];
   }, [events, outbox, id]);

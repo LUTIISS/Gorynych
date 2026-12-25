@@ -12,7 +12,7 @@ use crate::core::Core;
 use crate::member::Order;
 use crate::model::{Body, Chat, MemberState, Push, Spot};
 use crate::provider::Provider;
-use crate::sessions::{COPY_OF, bring_along};
+use crate::sessions::{bring_along, copied};
 use crate::store::MemberRow;
 use crate::{say, word};
 
@@ -32,11 +32,12 @@ impl Core {
             if chat.project_id == project && inner.store.folder_of(id)?.as_deref() == Some(&to) {
                 return Ok(chat);
             }
-            inner.store.members(id)?
+            let members = inner.store.members(id)?.into_iter();
+            members.map(|member| Ok((inner.store.conversations(&member.id)?, member))).collect::<Result<Vec<_>>>()?
         };
         // Before anything has changed: if a copy fails, the chat is still where it was.
-        for member in &members {
-            self.take_memory(member, &to)?;
+        for (conversations, member) in &members {
+            self.take_memory(member, conversations, &to)?;
         }
         let chat = {
             let inner = self.lock();
@@ -63,16 +64,18 @@ impl Core {
         // What the names of files have meant so far was said about the other folder.
         self.desk().forget(id);
         // A program that still runs works in the old one.
-        members.iter().for_each(|member| self.order_if_there(&member.id, Order::Outgrown));
+        members.iter().for_each(|(_, member)| self.order_if_there(&member.id, Order::Outgrown));
         Ok(chat)
     }
 
-    fn take_memory(&self, member: &MemberRow, to: &str) -> Result<()> {
-        let session = member.session.as_deref().filter(|_| member.account.provider == Provider::Claude);
-        let Some(session) = session.map(|session| session.strip_prefix(COPY_OF).unwrap_or(session)) else {
+    /// Also of the conversations that the person can still go back to (`ways.rs`).
+    fn take_memory(&self, member: &MemberRow, conversations: &[String], to: &str) -> Result<()> {
+        if member.account.provider != Provider::Claude {
             return Ok(());
-        };
-        bring_along(&self.root_of_claude(&member.account), session, to)
+        }
+        let root = self.root_of_claude(&member.account);
+        let first = |session: &str| copied(session).map_or(session, |(first, _)| first).to_owned();
+        conversations.iter().try_for_each(|session| bring_along(&root, &first(session), to))
     }
 
     async fn top_of(&self, project: &str, folder: Option<&str>) -> Result<PathBuf> {

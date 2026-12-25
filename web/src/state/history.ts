@@ -10,6 +10,8 @@ export const LEAP = 500;
 
 const fresh: History = { events: [], more: false, loaded: false, status: "loading" };
 
+const turnedOf = (chatId: string) => data.get().chats.find(({ id }) => id === chatId)?.turned;
+
 function put(chatId: string, update: (held: History) => History) {
   change(({ history }) => ({ history: { ...history, [chatId]: update(history[chatId] ?? fresh) } }));
 }
@@ -21,18 +23,52 @@ function put(chatId: string, update: (held: History) => History) {
 export async function openHistory(chatId: string) {
   const held = data.get().history[chatId];
   if (held?.loaded || held?.status === "loading") return;
-  put(chatId, (history) => ({ ...history, status: "loading" }));
+  // Whatever happens while the answer is on its way, it is about the chat as it was now, or later.
+  put(chatId, (history) => ({ ...history, status: "loading", turned: turnedOf(chatId) }));
   try {
     const { events, more } = await readEvents(chatId, PAGE);
     change(({ history, outbox }) => ({
       history: {
         ...history,
-        [chatId]: { events: mergeEvents(history[chatId]?.events ?? [], events), more, loaded: true, status: "idle" },
+        [chatId]: {
+          ...(history[chatId] ?? fresh),
+          events: mergeEvents(history[chatId]?.events ?? [], events),
+          more,
+          loaded: true,
+          status: "idle",
+        },
       },
       outbox: undelivered(outbox, events),
     }));
   } catch {
     put(chatId, (history) => ({ ...history, status: "failed" }));
+  }
+}
+
+let readings = 0;
+const latest = new Map<string, number>();
+
+/** The chat is another one before its end. All that has been read stays on the screen until the new has come as a whole. */
+export async function readAnew(chatId: string) {
+  const mine = (readings += 1);
+  latest.set(chatId, mine);
+  const turned = turnedOf(chatId);
+  const most = Math.min(LEAP, Math.max(PAGE, data.get().history[chatId]?.events.length ?? 0));
+  try {
+    const { events, more } = await readEvents(chatId, most);
+    // Somebody has gone back once more meanwhile, and that is being read.
+    if (latest.get(chatId) !== mine) return;
+    change(({ history, outbox }) => {
+      const last = events.at(-1)?.seq ?? 0;
+      // What came before the answer and is not in it has been put aside since.
+      const all = mergeEvents(events, (history[chatId]?.late ?? []).filter(({ seq }) => seq > last));
+      return {
+        history: { ...history, [chatId]: { events: all, more, loaded: true, status: "idle", turned } },
+        outbox: undelivered(outbox, all),
+      };
+    });
+  } catch {
+    // It is tried again with the next connection, and until then what was there can still be read.
   }
 }
 

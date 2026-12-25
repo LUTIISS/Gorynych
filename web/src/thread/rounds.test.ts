@@ -63,6 +63,16 @@ describe("putting answers under their messages", () => {
     ]);
   });
 
+  it("gives another version of a message the place of the one that stood there", () => {
+    const first = say("Первый", "a");
+    const [old, other] = [say("Второй", "a"), say("Второй иначе", "a")];
+    const keys = (events: ChatEvent[], several: number[]) => buildThread(events, new Set(several)).parts.map(({ key }) => key);
+    expect(keys([first, old], [old.seq])).toEqual(keys([first, other], [other.seq]));
+    expect(keys([old], [old.seq])).toEqual(keys([other], [other.seq]));
+    // One that has no versions is what it always was.
+    expect(keys([first, old], [])).toEqual([`round-${first.seq}`, `round-${old.seq}`]);
+  });
+
   it("knows what is being answered now and what waits in the queue", () => {
     const thread = buildThread([say("Первый", "a"), answer("a", "а1"), say("Второй", "a"), say("Третий", "a")]);
     expect(textOf(thread.at.a!)).toBe("Первый");
@@ -235,11 +245,18 @@ describe("a message that was read in the middle of an answer", () => {
     expect(lanesOf(events).map((lanes) => lanes[0]![0])).toEqual([["turn"], ["Дождалось", "turn"], ["Сейчас", "turn"]]);
   });
 
+  it("ends the answer above it when it was put aside, and what comes then belongs to another message", () => {
+    const [first, gone, other] = [say("Раз", "a"), say("Два", "a"), undefined];
+    const events = [first, answer("a", "Начал"), mark("a", gone, first), say("Два иначе", "a"), answer("a", "Учёл"), end("a")];
+    expect(lanesOf(events)).toEqual([[[["Начал"], other]], [[["Учёл", "turn"], other]]]);
+    const { at, queue } = buildThread(events.slice(0, 3));
+    expect([at.a?.question?.seq, queue.a]).toEqual([first.seq, []]);
+  });
+
   it("goes on where it was when the message has not been loaded", () => {
     const old = { ...say("Давно", "a"), seq: -1 };
-    expect(lanesOf([say("Раз", "a"), answer("a", "Начал"), mark("a", old), answer("a", "и дальше")])).toEqual([
-      [[["Начал", "и дальше"], undefined]],
-    ]);
+    const events = [say("Раз", "a"), answer("a", "Начал"), say("Ждёт", "a"), mark("a", old), answer("a", "и дальше")];
+    expect(lanesOf(events)).toEqual([[[["Начал", "и дальше"], undefined]], [[[], undefined]]]);
   });
 });
 

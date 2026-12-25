@@ -11,6 +11,8 @@ this app is about.
 - **All at once.** Ask once, get an answer from each. They work in the same project folder and are told what the others said.
 - **One works, another checks.** The checker reads the change and sends it back until it is right, for as many rounds as you
   allow.
+- **Say it differently, and lose nothing.** Change a message that was answered long ago, have one answer given anew, or put the
+  same question to another agent. “2 of 2” leads back to every version, with everything that was said after it.
 - **It decides by itself, and asks when it matters.** Everyday commands and edits go on. A question comes before what cannot be
   undone or leaves your Mac: a push, a publish, a deletion outside of the project, anything that reads a key.
 - **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
@@ -293,6 +295,11 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
 - **Files of Office are read by macOS.** Quick Look turns them into a page of the web (`qlmanage`, shut in by Apple itself), and a
   WebKit without a window makes a PDF of that (`crates/core/src/office.rs`). Nothing has to be installed, and it takes a second or
   two, once for every version of a file.
+- **Going back in a chat never cuts anything.** What stood after the changed message is put aside as another version, and each
+  program goes on with a copy of its conversation that ends at that place, so whoever comes back finds an agent that remembers it
+  (`crates/core/src/ways.rs`). The files stay as they are, and every agent is told which of them the other version has changed.
+  Claude Code could take back its own edits, but it puts files back as a whole, and with three agents in one folder that would
+  take the work of the others along.
 - **What an agent hears of the others is quoted line by line**, so nobody's words can pass for the person's.
 - **A device is connected with a one-time link**, the data keeps only hashes, and a disconnected device is cut at once.
   From outside the person shows a face as well (`apps/server/src/face.rs`).

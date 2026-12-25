@@ -78,6 +78,13 @@ describe("where a message is seen before the Mac has answered", () => {
     expect(onTheWayToLine(chat([member("a")]), [sent("one", ["a"], "failed"), both[1]!])).toEqual([]);
   });
 
+  it("leaves in the chat what takes the place of another message, or goes into another version", () => {
+    for (const place of [{ instead: 3 }, { way: "w" }]) {
+      const messages = [{ ...sent("one", ["a"]), ...place }, sent("two", ["a"])];
+      expect(onTheWayToLine(chat([busy("a")]), messages).map(({ key }) => key)).toEqual(["two"]);
+    }
+  });
+
   it("leaves one that has not arrived where it stood, whoever begins or ends meanwhile", () => {
     const failed = sent("one", ["a"], "failed");
     expect(onTheWayToLine(chat([busy("a")]), [failed])).toEqual([]);

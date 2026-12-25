@@ -50,13 +50,19 @@ interface Track {
  *
  * The core gives a member one message per turn, in the order they were sent, and every turn ends with an event of its
  * own. A turn without a message happens too, when something left running in the background comes to an end. What was said
- * into an answer has a mark at the place where it was read, and from there on the answer belongs to that message.
+ * into an answer has a mark at the place where it was read, and from there on the answer belongs to that message. When that
+ * message was put aside (`Chat.versions`), the answer has ended at the mark.
+ *
+ * `several`: messages with more than one version. Each is known by the message before it, so that another version takes its
+ * place on the page instead of coming as something new: the arrows between them stay under the hand.
  */
-export function buildThread(events: ChatEvent[]): Thread {
+export function buildThread(events: ChatEvent[], several?: ReadonlySet<number>): Thread {
   const parts: Thread["parts"] = [];
   const rounds = new Map<number, Round>();
   const tracks = new Map<string, Track>();
   let head: Round | undefined;
+  /** The message before. */
+  let last = 0;
 
   const track = (memberId: string): Track => {
     let found = tracks.get(memberId);
@@ -82,12 +88,13 @@ export function buildThread(events: ChatEvent[]): Thread {
     if (body.kind === "user" || body.kind === "relay") {
       const round: Round = {
         type: "round",
-        key: `round-${event.seq}`,
+        key: several?.has(event.seq) ? `after-${last}` : `round-${event.seq}`,
         question: event,
         lanes: body.to.map((id) => ({ memberId: id, events: [] })),
       };
       parts.push(round);
       rounds.set(event.seq, round);
+      last = event.seq;
       for (const id of body.to) track(id).waiting.push(round);
       continue;
     }
@@ -102,14 +109,15 @@ export function buildThread(events: ChatEvent[]): Thread {
 
     const member = track(memberId);
     if (body.kind === "read") {
-      // Further up than what has been loaded: it goes on where it was.
       const round = rounds.get(body.of);
-      if (!round) continue;
       // It may not have said a word yet to the message that it was answering.
       const before = body.during === undefined ? undefined : (member.open ?? rounds.get(body.during));
-      if (before) laneOf(before, memberId).goesOn = true;
+      // Further up than what has been loaded: it goes on where it was.
+      if (!round && body.of < events[0]!.seq) continue;
+      if (round && before) laneOf(before, memberId).goesOn = true;
       const waiting = member.waiting.filter((other) => other !== round && other !== before);
-      Object.assign(member, { open: round, last: round, waiting });
+      // Without its message, which was put aside, the answer has ended here.
+      Object.assign(member, { open: round, last: round ?? before ?? member.last, waiting });
       continue;
     }
     const round = member.open ?? member.waiting.shift() ?? member.last ?? beforeAll();

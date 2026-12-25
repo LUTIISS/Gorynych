@@ -24,7 +24,7 @@ use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::model::{
     Answers, Begun, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, NewMessage, Project, Repeat, Role,
-    Rule, Spent,
+    Rule, Spent, View,
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
@@ -38,7 +38,7 @@ use gorynych_core::traces::Traces;
 use gorynych_core::trees::Tree;
 use gorynych_core::word;
 use gorynych_core::worktrees::Worktrees;
-use gorynych_core::{LONGEST_VOICE, Piece, Source, Taken, Voice};
+use gorynych_core::{Fork, LONGEST_VOICE, Piece, Source, Taken, Voice};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -162,6 +162,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/trouble", post(trouble))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
+        .route("/chats/{id}/ways/{way}", get(look_at_way).post(go_on_with_way))
+        .route("/chats/{id}/branch", post(branch))
         .route("/begun/{id}", put(keep_begun).delete(end_begun))
         .route("/chats/{id}/replies", get(replies))
         .route("/chats/{id}/line", post(go_on))
@@ -176,6 +178,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/members/{id}", patch(change_member).delete(remove_member))
         .route("/members/{id}/stop", post(stop))
         .route("/members/{id}/again", post(again))
+        .route("/members/{id}/answer", post(answer_message))
         .route("/members/{id}/terminal", get(for_terminal))
         .route("/sessions", get(sessions))
         .route("/sessions/open", post(open_session))
@@ -294,11 +297,14 @@ async fn trouble(State(server): Shared, headers: HeaderMap, Json(said): Json<Tro
 }
 
 async fn say(State(server): Shared, Path(id): Path<String>, Json(message): Json<NewMessage>) -> Answer<Value> {
-    server.core.bring_up_to_date(&id).await;
-    Ok(Json(match server.core.say_once(&id, &message)? {
+    let core = &server.core;
+    core.bring_up_to_date(&id).await;
+    let is_elsewhere = message.instead.is_some() || message.way.as_deref().is_some_and(|way| core.is_aside(way));
+    let said = if is_elsewhere { core.say_there(&id, &message).await? } else { core.say_once(&id, &message)? };
+    Ok(Json(match said {
         Said::Seq(seq) => json!({ "seq": seq }),
         // As the line is now: a page that has lost the first answer may ask much later.
-        Said::Waits(name) => json!({ "waits": name, "chat": server.core.chat(&id)? }),
+        Said::Waits(name) => json!({ "waits": name, "chat": core.chat(&id)? }),
     }))
 }
 
@@ -332,6 +338,57 @@ async fn begin_with(State(server): Shared, Path(id): Path<String>) -> Answer<Cha
 
 async fn say_now(State(server): Shared, Path(id): Path<String>) -> Answer<Chat> {
     Ok(Json(server.core.say_now(&id)?))
+}
+
+async fn look_at_way(State(server): Shared, Path((id, way)): Path<(String, String)>) -> Answer<View> {
+    Ok(Json(server.core.look_at_way(&id, &way)?))
+}
+
+async fn go_on_with_way(State(server): Shared, Path((id, way)): Path<(String, String)>) -> Answer<Value> {
+    server.core.go_on_with_way(&id, &way).await?;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct NewBranch {
+    key: String,
+    seq: i64,
+    /// With this message and the answers to it, not only with what stands before it.
+    #[serde(default)]
+    answers: bool,
+    /// Only this member comes along.
+    only: Option<String>,
+    way: Option<String>,
+}
+
+async fn branch(
+    State(server): Shared,
+    Path(id): Path<String>,
+    Json(new): Json<NewBranch>,
+) -> Result<Response, Refused> {
+    let from = Fork { way: new.way.as_deref(), seq: new.seq, with_answers: new.answers, only: new.only.as_deref() };
+    Ok(stored(server.core.once(&new.key, || server.core.fork(&id, &from))?))
+}
+
+#[derive(Deserialize)]
+struct AnswerIt {
+    key: String,
+    seq: i64,
+    way: Option<String>,
+}
+
+/// Once more, or beside the others when this one was not asked.
+async fn answer_message(
+    State(server): Shared,
+    Path(id): Path<String>,
+    Json(it): Json<AnswerIt>,
+) -> Result<Response, Refused> {
+    let core = &server.core;
+    let act = async {
+        core.answer_message(&id, it.way.as_deref(), it.seq).await?;
+        Ok(json!({}))
+    };
+    Ok(stored(core.once_done(&it.key, act).await?))
 }
 
 /// The first time after a start all chats of the last months are read, and nothing else may wait for that.
@@ -691,14 +748,14 @@ async fn team_board(State(server): Shared, Path(id): Path<String>, Query(how): Q
 }
 
 #[derive(Deserialize)]
-struct Moving {
+struct MovingCard {
     column: Option<String>,
 }
 
 async fn move_card(
     State(server): Shared,
     Path((board, card)): Path<(String, String)>,
-    Json(to): Json<Moving>,
+    Json(to): Json<MovingCard>,
 ) -> Answer<Value> {
     server.core.move_card(&board, &card, to.column.as_deref()).await?;
     Ok(done())

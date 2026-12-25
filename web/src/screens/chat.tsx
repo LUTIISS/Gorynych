@@ -25,7 +25,8 @@ import { erasedWhen } from "@/shell/chat-row";
 import { Screen, ScreenHeader } from "@/shell/screen";
 import { archive, restore, titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
-import { LEAP, leaveHistory, loadOlder, openHistory } from "@/state/history";
+import { isOutdated } from "@/state/reduce";
+import { LEAP, leaveHistory, loadOlder, openHistory, readAnew } from "@/state/history";
 import { showNotice } from "@/state/notice";
 import { placeIn } from "@/state/places";
 import { useSession } from "@/state/session";
@@ -121,6 +122,12 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
     if (failed && !lost) void openHistory(chat.id);
     // Only when the connection changes: a refusal from the Mac must not turn into a loop.
   }, [lost]);
+
+  // The person has gone back in the chat, maybe on another device. It is read again as often as that happens.
+  const isOld = useData((data) => isOutdated(data, chat.id)) && history?.loaded === true;
+  useEffect(() => {
+    if (isOld && !lost) void readAnew(chat.id);
+  }, [chat.id, chat.turned, isOld, lost]);
 
   const wanted = useGoal();
   // Whoever was led to a message and has left it is not led there again when the chat is drawn anew, after a long break.

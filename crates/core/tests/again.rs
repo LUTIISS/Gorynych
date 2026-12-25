@@ -162,6 +162,33 @@ async fn whoever_waits_for_the_turn_to_go_on_is_at_work_for_everybody_and_can_be
 }
 
 #[test(flavor = "multi_thread")]
+async fn an_answer_does_not_go_on_in_a_version_of_the_chat_that_the_person_has_left() {
+    let mut desk = Desk::new().await;
+    let mut all = Vec::new();
+    for _ in 0..3 {
+        all.push(in_the_middle(&mut desk).await);
+    }
+    desk.restart();
+    // The last one still has a while to wait for its turn, and the person says it in other words.
+    let (chat, id) = all.pop().unwrap();
+    let asked = desk.core.events(&chat.id, None, 100).unwrap().0[0].seq;
+    let (key, to) = ("other".to_owned(), vec![id.clone()]);
+    let other =
+        NewMessage { key, text: "который раз".into(), to, instead: Some(asked), ..NewMessage::default() };
+    desk.core.say_there(&chat.id, &other).await.unwrap();
+    until_ended(&desk, &chat, 1).await;
+    for (other, _) in &all {
+        until_ended(&desk, other, 2).await;
+    }
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!((desk.said(&chat, &id), ends(&desk, &chat)), (vec!["раз 1".to_owned()], vec!["Done".to_owned()]));
+    let versions = desk.core.state().unwrap().chats.into_iter().find(|one| one.id == chat.id).unwrap().versions;
+    let old = desk.core.look_at_way(&chat.id, versions[0].ways[0].as_ref().unwrap()).unwrap().events;
+    let last = &old.last().unwrap().body;
+    assert!(matches!(last, Body::Turn { status: TurnStatus::Stopped, .. }), "{last:?}");
+}
+
+#[test(flavor = "multi_thread")]
 async fn after_more_than_an_hour_and_for_whoever_does_not_want_it_there_is_only_the_button() {
     let mut desk = Desk::new().await;
     let (chat, id) = in_the_middle(&mut desk).await;

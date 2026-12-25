@@ -95,6 +95,47 @@ are moved so far that it fits, which is not possible for `merge` and `unclear`.
 The page sends `POST /api/chats/:id/look` with the greatest `seq` on the screen, while the chat is really in front of the
 person. Whoever writes has read. `Chat.outcome` is how the last answer has ended.
 
+### Going back
+
+The person can change a message that was answered long ago, or have it answered once more. What came after it is never lost: it is
+put aside as another version, and leaves the events of the chat. `Chat.versions` says where there are several:
+`{ seq, memberId?, ways: (string | null)[] }[]`, `ways` from the oldest to the newest, and `null` is the one that stands there.
+
+- Without `memberId` these are versions of the message `seq` itself, and with each comes everything after it: `instead` in
+  `POST /api/chats/:id/messages` makes a new one.
+- With it these are the answers of one member to the message `seq`: `POST /api/members/:id/answer` makes a new one. The answers of the
+  others stay. What was said after them belongs to the answers that stood there then, and comes back with them.
+
+`GET /api/chats/:id/ways/:way` shows the chat as it is in another version, `{ from, events, versions }`: the events with a `seq` from
+`from` on, in place of those that the chat has from there. In these `versions` an empty name leads back to the chat as it is. Nobody is
+stopped by looking, and no other device sees it. The version counts from the moment when something is done in it: `way` goes along with
+the request, or stands alone in `POST /api/chats/:id/ways/:way`. Whoever is in the middle of an answer that is put aside by
+that is stopped first, and the page says so before. A message that is said there waits in no line. The line of the chat stays
+where it is and goes on after it.
+
+Where a chat works is so in every version of it, so `moved` is never put aside. An answer that has broken off with the app goes on
+by itself only in the version that counts.
+
+A message that was read in the middle of an answer can be put aside too. Then the `read` stays in the chat, there is no message
+under its `of`, and the answer has ended at this place.
+
+`Chat.turned` changes whenever something before the end of the chat has become another one. Then the page reads the events
+anew, and until they have come it shows what it had.
+
+Every program goes on with a copy of its conversation that ends where the chat does now, and the conversation itself stays for
+whoever comes back. A chat that is older than this, or a conversation that was compacted since, has no such place: then the program is
+told in words what was said.
+
+A new chat can begin with a part of this one, and both go their own ways from there. Its agents remember what they knew then, an
+answer that is still being written stays in the first chat, and nothing in the new one begins by itself. Nobody goes further by
+themselves there than in the first one: its boundaries are the same. `Chat.branch` is
+`{ chatId, seq, end }`: the chat it comes from, the last message there that both have (0 for none), and the last event here that comes
+from there. The first message in it gives it its name.
+
+**The files are not taken back.** Every member hears once which of them were changed on the way
+that was left, and that commands were run there. So "What has changed" still says whose the lines are that were written there. The
+overview of the chat loses the lines that came from there, and is written anew from what stands there now.
+
 ## Reading
 
 | Request | Answer |
@@ -102,6 +143,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/hello` | `{ connected: boolean, needs: null \| "make_key" \| "show_face" \| "link_or_face" }`, see "From outside" |
 | `GET /api/state` | `State` |
 | `GET /api/chats/:id/events?before=SEQ&limit=100` | `{ events: ChatEvent[], more: boolean }`, oldest first |
+| `GET /api/chats/:id/ways/:way` | `View`, see "Going back"; changes nothing |
 | `GET /api/folders?path=PATH` | `FolderList`; without `path`, the home folder, with the drives of the Mac at the end. `path` may be written as in a terminal: `~/site`, `Мои\ проекты`, or relative to the home folder |
 | `GET /api/folders/find?q=WORDS` | `FolderList` with up to 40 folders whose names have all the words, projects with git first. `path` is the home folder. Takes up to 1.5 seconds |
 | `GET /api/context?project=ID` | `ContextFolder[]`, see "Folders with context"; without `project`, all there are. Waits up to 8 seconds for a drive that sleeps |
@@ -191,7 +233,7 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `POST /api/chats/:id/move` | `{ projectId, folder? }` | `Chat`; it goes on in another project, or in this working copy of it, see "Moving a chat" |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
-| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now?, begun? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work |
+| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now?, begun?, instead?, way? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work. `instead` is the `seq` of a message whose place this one takes, and `way` the version of the chat that it is said in: then it is always said, see "Going back" |
 | `PUT /api/begun/:id` | `{ chatId?, words, files?: string[], choice?, version, seen? }` | `Begun`, see "What was begun and not sent" |
 | `DELETE /api/begun/:id` | | `{}`; it is not wanted any more |
 | `POST /api/chats/:id/line` | `{ then? }` | `Chat`; a line that stands still goes on, with `then: true` as soon as the limit is back, and the same again takes that back |
@@ -199,6 +241,8 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `DELETE /api/line/:id` | | `Chat`; it is not said, and for a day it can be brought back |
 | `POST /api/line/:id/now` | | `Chat`; into the running work, without stopping anybody |
 | `POST /api/line/:id/first` | | `Chat`; the work is stopped, and this is what follows |
+| `POST /api/chats/:id/ways/:way` | | `{}`; this version is the one that counts from now on |
+| `POST /api/chats/:id/branch` | `{ key, seq, answers?, only?, way? }` | `Chat`, a new one that begins with what stands before the message `seq`, with `answers: true` also with this message and the answers to it. `only`: with this member alone |
 | `POST /api/chats/:id/papers` | `{ seqs: number[] }` | which files are named in these events; changes nothing |
 | `POST /api/chats/:id/papers/open` | `{ path, show? }` | `{}`; opens the file in its program, with `show` it is selected in the Finder. Only for a window of the app |
 | `PATCH /api/chats/:id/changes` | `{ path, version, from, to, lines }` | `{ version, was }`; other lines in the place of some, by the hand of the person, see "What has changed" |
@@ -210,6 +254,7 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `DELETE /api/members/:id` | | `{}`; what it said stays in the chat, and its name in `Chat.former` |
 | `POST /api/members/:id/stop` | | `{}` |
 | `POST /api/members/:id/again` | | `{}`; takes up its last answer, when that has broken off or was stopped. No new message appears: what comes goes on in the same place |
+| `POST /api/members/:id/answer` | `{ key, seq, way? }` | `{}`; this member answers the message with this `seq`: once more, or beside the others when it was not asked. See "Going back" |
 | `POST /api/asks/:id` | `{ allow, note?, answers?, always? }` | `{}`; `answers` maps a question's id to the chosen labels or own words. `always` only where the `ask` has it |
 | `POST /api/refusals/:id` | `{ always? }` | `{}`; allows what was refused, once or in this chat from now on |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
@@ -483,8 +528,8 @@ has come back since the app was started, from when that copy was, and when that 
 | `POST /api/copies/reveal` | `{ name? }` | `{}`; shows one or all of them in the Finder. Only for a window of the app |
 | `GET /api/chats.zip` | | every chat but those in the trash as a Markdown file, in folders by project, with the files beside them |
 
-What comes back joins what is here, and nothing that is here changes: chats that are missing, with all their events and files, and with the
-projects and parts that they need. Before that, what is here is copied as well. Where there is no chat yet, as on a new Mac, everything
+What comes back joins what is here, and nothing that is here changes: chats that are missing, with all their events, versions and files,
+and with the projects and parts that they need. Before that, what is here is copied as well. Where there is no chat yet, as on a new Mac, everything
 comes: the settings, all parts and folders with context, what is not to be offered again, and what was begun for a chat that is not there
 yet. How far agents go comes along with the chat or the project it is set for, or an agent would go further here than it was let there.
 Paths into the home folder follow it when it has another name here. A repeat comes back switched off, and a subscription that is not on

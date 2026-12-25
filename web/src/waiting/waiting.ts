@@ -29,7 +29,9 @@ export function onTheWayToLine(chat: Chat, outgoing: Outgoing[]): Outgoing[] {
   const before: Outgoing[] = [];
   return outgoing.filter((message) => {
     if (message.status === "failed") return message.inLine;
-    const waits = hasToWait(chat, message.to, before);
+    // What is said at another place of the chat waits in no line.
+    const isThere = message.instead !== undefined || message.way !== undefined;
+    const waits = !isThere && hasToWait(chat, message.to, before);
     before.push(message);
     return waits;
   });

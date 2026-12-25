@@ -193,7 +193,7 @@ export type Choice =
       bounds?: Bounds;
     }
   /** It was sent and has not reached the Mac. `missing`: the names of files that were still on their way with it. `problem`: why. */
-  | { kind: "unsent"; to: string[]; now?: boolean; missing?: string[]; problem?: string };
+  | { kind: "unsent"; to: string[]; now?: boolean; missing?: string[]; problem?: string; instead?: number; way?: string };
 
 /** Why the line stands still although nobody is at work. */
 export interface Held {
@@ -239,6 +239,38 @@ export interface Chat {
   folder?: string;
   /** The folder of its project, only when that is not in the list. */
   place?: string;
+  /** Where it has gone its own way from another chat. */
+  branch?: Branch;
+  /** Where there is more than one version of what was said. */
+  versions?: Versions[];
+  /** Another one when something before the end of the chat is not what it was. Then its events are read anew. */
+  turned?: number;
+}
+
+export interface Branch {
+  chatId: string;
+  /** The last message there that both have, 0 for none. */
+  seq: number;
+  /** The last event here that comes from there. */
+  end: number;
+}
+
+/** Several versions of a message with everything after it, or of the answer of one member to it. */
+export interface Versions {
+  /** The message that stands there. */
+  seq: number;
+  /** Whose answer to it has several. Without it, it is the message itself. */
+  memberId?: string;
+  /** From the oldest to the newest. `null` is the one that stands there. */
+  ways: (string | null)[];
+}
+
+/** A chat as it is in another version: these events, in place of what it has from the first of them on. */
+export interface View {
+  from: number;
+  events: ChatEvent[];
+  /** An empty name leads back to the chat as it is. */
+  versions: Versions[];
 }
 
 export type TurnStatus = "done" | "stopped" | "failed";

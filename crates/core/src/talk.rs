@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use crate::model::{Attachment, Body, ChatEvent};
 
 /// One voice should not fill the memory of all the others.
@@ -13,6 +15,50 @@ const LONGEST_NEWS: usize = 60_000;
 pub const GO_ON: &str = "<go_on>\nYour last answer broke off before its end: the app was closed, the connection was lost, or \
 the answer was stopped. Now the person wants you to go on from where you were. Do not do again what is done, but look \
 whether your last action came to its end.\n</go_on>";
+
+/// The person has gone back in the chat, and this is what was done to the files on the way that was left. Nobody has taken
+/// them back, and a conversation that ends before all that remembers them as they were.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+pub struct Back {
+    pub files: Vec<String>,
+    /// Commands were run as well, and what they have changed is not known.
+    pub commands: bool,
+}
+
+impl Back {
+    /// For somebody who has not heard of an earlier one yet.
+    pub fn and(mut self, more: &Self) -> Self {
+        self.files.extend(more.files.iter().filter(|file| !self.files.contains(file)).cloned().collect::<Vec<_>>());
+        Self { commands: self.commands || more.commands, ..self }
+    }
+
+    /// In words, from how it is kept with a member (`MemberRow::back`).
+    pub fn read(kept: &str) -> Option<String> {
+        serde_json::from_str::<Self>(kept).ok().map(|back| back.words())
+    }
+
+    pub fn words(&self) -> String {
+        const MOST: usize = 40;
+        let mut words = String::from(
+            "<went_back>\nThe person has gone back to this place of the chat. What was said and done after it went another way \
+             and is not a part of this conversation. The files were not taken back, so they may hold work from there that you \
+             know nothing about: look at them as they are now before you rely on what you remember. Do not undo it by yourself; \
+             if it is in the way of what you are asked for, say so.",
+        );
+        if !self.files.is_empty() {
+            words.push_str(" Changed there:");
+            self.files.iter().take(MOST).for_each(|file| words.push_str(&format!("\n- {}", crate::tools::title(file))));
+            if self.files.len() > MOST {
+                words.push_str(&format!("\n- and {} more", self.files.len() - MOST));
+            }
+        }
+        if self.commands {
+            words.push_str("\nCommands were run there too, and they may have changed other files.");
+        }
+        words.push_str("\n</went_back>");
+        words
+    }
+}
 
 pub struct Voice<'a> {
     pub member: &'a str,
@@ -57,8 +103,9 @@ pub fn story(me: &str, voices: &[Voice], before: &[ChatEvent], paths: Paths) -> 
 /// is read again from the files of the program.
 pub fn without_ours(text: &str) -> &str {
     let mut left = text.trim();
-    while let Some(tag) =
-        ["shared_chat", "about", "moved", "go_on"].into_iter().find(|tag| left.starts_with(&format!("<{tag}>\n")))
+    while let Some(tag) = ["shared_chat", "about", "moved", "go_on", "went_back"]
+        .into_iter()
+        .find(|tag| left.starts_with(&format!("<{tag}>\n")))
     {
         // Nobody's words can hold the end of such a block, see `quoted`.
         let Some((_, after)) = left.split_once(&format!("\n</{tag}>")) else { break };

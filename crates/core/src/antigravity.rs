@@ -19,6 +19,10 @@ pub struct Antigravity {
     old_session: Option<String>,
     /// With a copy of the conversation, not with the one itself.
     copies: bool,
+    /// The last message that the copy has.
+    place: Option<String>,
+    /// The last message of this answer.
+    last: Option<String>,
     next: u64,
     waiting: HashMap<u64, Request>,
     session: Option<String>,
@@ -74,6 +78,8 @@ impl Antigravity {
             mode: launch.mode,
             old_session: launch.session.clone(),
             copies: launch.copies,
+            place: launch.place.clone(),
+            last: None,
             next: 0,
             waiting: HashMap::new(),
             session: None,
@@ -188,6 +194,10 @@ impl Antigravity {
                     // Resuming does not repeat what was said, unlike loading.
                     Some(session) => {
                         params["sessionId"] = json!(session);
+                        if let Some(place) = &self.place {
+                            // Exactly in this shape: under any other name it is passed over, and the copy has everything.
+                            params["_meta"] = json!({ "jetbrains": { "air": { "fork": { "messageId": place } } } });
+                        }
                         let method = if self.copies { "session/fork" } else { "session/resume" };
                         self.call(method, params, Request::Open, io);
                     }
@@ -205,6 +215,7 @@ impl Antigravity {
             }
             (Request::Turn, None) => {
                 self.end_text(io);
+                io.out.extend(self.last.take().map(Out::Place));
                 for id in self.asks.drain().map(|(id, _)| id) {
                     io.out.push(Out::AskGone(id));
                 }
@@ -244,6 +255,7 @@ impl Antigravity {
             (Request::Model | Request::ModeNow, None) => {}
             (Request::Turn, Some(said)) => {
                 self.end_text(io);
+                io.out.extend(self.last.take().map(Out::Place));
                 let more = message["error"]["data"].as_str().or(message["error"]["data"]["message"].as_str());
                 let said = more.map_or_else(|| said.to_owned(), |more| format!("{said}: {more}"));
                 io.out.push(Out::Turn(TurnStatus::Failed, Some(said)));
@@ -256,6 +268,10 @@ impl Antigravity {
             Some("agent_message_chunk") if update["content"]["type"] == "text" => {
                 let message = update["messageId"].as_str().unwrap_or_default().to_owned();
                 self.read_what_came(io);
+                // Versions before 1.5.28 have other names here, and cannot go back to them.
+                if message.starts_with("step-") {
+                    self.last = Some(message.clone());
+                }
                 if self.writing.as_ref().is_some_and(|writing| *writing != message) {
                     self.end_text(io);
                 }
@@ -437,6 +453,7 @@ mod tests {
             agents: Default::default(),
             suggests: false,
             copies: false,
+            place: None,
             is_bare: false,
             more: Vec::new(),
         }
@@ -610,6 +627,44 @@ mod tests {
         lost.read(&json!({"id":1,"result":{}}), &mut io);
         lost.read(&json!({"id":2,"error":{"code":-32603,"message":"session not found"}}), &mut io);
         assert_eq!(io.out, [Out::SessionLost]);
+    }
+
+    /// Recorded with agy 1.6.4 on 2026-12-24. The place has to be in exactly this shape: written as one name with dots it is
+    /// passed over without a word, and the copy remembers everything.
+    #[test]
+    fn a_copy_begins_after_the_answer_the_person_has_gone_back_to() {
+        let to = Launch { copies: true, place: Some("step-3".into()), ..launch(Some("old")) };
+        let mut agent = Antigravity::new(&to);
+        let mut io = Io::default();
+        agent.hello(&to, &mut io);
+        agent.read(&json!({"id":1,"result":{}}), &mut io);
+        assert_eq!(io.write[1]["method"], "session/fork");
+        assert_eq!(
+            (&io.write[1]["params"]["sessionId"], &io.write[1]["params"]["_meta"]),
+            (&json!("old"), &json!({"jetbrains":{"air":{"fork":{"messageId":"step-3"}}}}))
+        );
+        let said = "Failed to fork session old: invalid_argument: conversation old has no step 3 to fork at";
+        agent.read(&json!({"id":2,"error":{"code":-32602,"message":said}}), &mut io);
+        assert_eq!(io.out, [Out::SessionLost]);
+    }
+
+    #[test]
+    fn the_end_of_an_answer_can_be_found_again() {
+        let (mut agent, _) = open();
+        let chunk = |id: &str| {
+            update(json!({"sessionUpdate":"agent_message_chunk","messageId":id,"content":{"type":"text","text":"ok"}}))
+        };
+        let mut end = |ids: &[&str], request: u64| {
+            let mut io = Io::default();
+            agent.say("давай".to_owned().into(), &mut io);
+            ids.iter().for_each(|id| agent.read(&chunk(id), &mut io));
+            agent.read(&json!({"id":request,"result":{"stopReason":"end_turn"}}), &mut io);
+            io.out.into_iter().find_map(|out| if let Out::Place(place) = out { Some(place) } else { None })
+        };
+        assert_eq!(end(&["step-1", "step-4"], 5).as_deref(), Some("step-4"));
+        assert_eq!(end(&[], 6), None, "that of the answer before would be wrong");
+        // The names of an older version lead nowhere.
+        assert_eq!(end(&["0b6a2c1e"], 7), None);
     }
 
     #[test]

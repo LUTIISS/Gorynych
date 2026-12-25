@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Account, Chat, ChatEvent, EventBody, Live, Login, Push, Repeat, Session, State } from "@/api/types";
-import { applyPush, type Data, emptyData, mergeEvents } from "./reduce";
+import { applyPush, type Data, emptyData, isOutdated, mergeEvents } from "./reduce";
 
 const state: State = {
   accounts: [],
@@ -92,6 +92,34 @@ describe("stored events", () => {
     const back = run(before, { type: "snapshot", state, live: [], lastSeq: 90_000, anew: true });
     expect(back.cursor).toBe(90_000);
     expect(back.history).toEqual({});
+  });
+});
+
+describe("a chat in which the person has gone back", () => {
+  const chat = (turned: number, rev: number) => ({ id: "c1", rev, turned }) as Chat;
+  const back: Push = { type: "chat", chat: chat(1, 2) };
+
+  it("shows what it had until the new events have been read, and nothing in between", () => {
+    const before = run(opened, snapshot(3), { type: "chat", chat: chat(0, 1) }, { type: "event", event: event(4) });
+    expect(isOutdated(before, "c1")).toBe(false);
+    const after = run(before, back, { type: "event", event: event(5) });
+    expect(isOutdated(after, "c1")).toBe(true);
+    expect(seqs(after)).toEqual([4]);
+    expect(after.history.c1!.late!.map(({ seq }) => seq)).toEqual([5]);
+    expect(after.cursor).toBe(5);
+  });
+
+  it("keeps the message that took the place of the old one on its way until then", () => {
+    const outgoing = { key: "k", chatId: "c1", text: "Иначе", to: ["m1"], files: [], status: "sent", seq: 5, after: 3, instead: 4 } as const;
+    const before = run({ ...opened, outbox: [{ ...outgoing, to: ["m1"], files: [] }] }, snapshot(3), { type: "chat", chat: chat(0, 1) });
+    const after = run(before, back, { type: "event", event: event(5, { kind: "user", text: "Иначе", to: ["m1"] }) });
+    expect(after.outbox).toHaveLength(1);
+  });
+
+  it("is seen after a while without a connection too, and a chat that nobody has opened is not read for it", () => {
+    const missed = run(opened, { type: "snapshot", state: { ...state, chats: [chat(3, 9)] }, live: [], lastSeq: 3 });
+    expect(isOutdated(missed, "c1")).toBe(true);
+    expect(isOutdated(run(emptyData, back), "c1")).toBe(false);
   });
 });
 

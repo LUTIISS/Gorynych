@@ -121,6 +121,23 @@ describe("a message that the Mac does not want", () => {
   });
 });
 
+describe("a message that takes the place of an earlier one", () => {
+  it("still does so when it was not delivered and is sent from another device", async () => {
+    const { sendMessage, sendAgain, data } = await page();
+    mac.refusal = "На диске нет места";
+    void sendMessage("c", "Иначе", ["a"], { instead: 5, way: "old" });
+    await pass(0);
+    const [, { body }] = mac.asked as [Asked, Asked];
+    expect(body.choice).toMatchObject({ kind: "unsent", instead: 5, way: "old" });
+    // The Mac hands it to the other one as it was kept.
+    mac.refusal = undefined;
+    data.set({ ...data.get(), ready: true, outbox: [], begun: [{ ...left, choice: body.choice as Begun["choice"] }] });
+    void sendAgain(data.get().outbox[0]!);
+    await pass(0);
+    expect(mac.asked.at(-1)).toMatchObject({ what: "POST /api/chats/c/messages", body: { instead: 5, way: "old" } });
+  });
+});
+
 describe("a message that had not left when the page was loaded anew", () => {
   /** The history of a tab outlives the page. */
   async function reload(begunIs?: "over" | "elsewhere") {

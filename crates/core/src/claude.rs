@@ -27,6 +27,8 @@ pub struct Claude {
     requests: u32,
     /// How many times it was asked to take another mode and has not answered yet.
     changing: u32,
+    /// The last thing that was written into the conversation.
+    last: Option<String>,
     /// Whether it tells when it reads a message. Known with its first answer.
     tells: Option<bool>,
     /// What was said into its answer: the name it has there, and ours. Not read yet.
@@ -51,6 +53,7 @@ impl Claude {
             stopping: false,
             requests: 0,
             changing: 0,
+            last: None,
             tells: None,
             given: Vec::new(),
             early: Vec::new(),
@@ -80,6 +83,8 @@ impl Claude {
         match message["state"].as_str() {
             Some("started") => {
                 self.end_text(io);
+                // A copy that ends here does not know this message.
+                io.out.extend(self.last.clone().map(Out::Place));
                 io.out.push(Out::Taken(self.given.remove(place).1));
             }
             Some("cancelled" | "discarded" | "refused") => {
@@ -180,6 +185,7 @@ impl Claude {
 
     fn ended(&mut self, message: &Value, io: &mut Io) {
         self.end_text(io);
+        io.out.extend(self.last.take().map(Out::Place));
         self.streamed.clear();
         for id in self.asks.drain().map(|(id, _)| id) {
             io.out.push(Out::AskGone(id));
@@ -248,6 +254,9 @@ impl Protocol for Claude {
         if launch.copies {
             arguments.push("--fork-session".into());
         }
+        if let Some(place) = &launch.place {
+            arguments.extend(["--resume-session-at".to_owned(), place.clone()]);
+        }
         arguments
     }
 
@@ -256,6 +265,9 @@ impl Protocol for Claude {
     fn read(&mut self, message: &Value, io: &mut Io) {
         // A helper that Claude has started inside its answer talks to Claude, not to the person.
         let from_helper = message["parent_tool_use_id"].is_string();
+        if !from_helper && matches!(message["type"].as_str(), Some("assistant" | "user")) {
+            self.last = message["uuid"].as_str().map(str::to_owned).or(self.last.take());
+        }
         match message["type"].as_str() {
             Some("system") if message["subtype"] == "init" => {
                 if let Some(session) = message["session_id"].as_str() {
@@ -483,7 +495,9 @@ fn name_of(mode: Mode) -> Option<&'static str> {
 fn session_is_gone(result: &Value) -> bool {
     let errors = result["errors"].as_array().into_iter().flatten().filter_map(Value::as_str);
     let mut said = errors.chain(result["result"].as_str());
-    result["is_error"] == true && said.any(|said| said.contains("No conversation found"))
+    let is_about_it =
+        |said: &str| said.contains("No conversation found") || said.contains("No message found with message.uuid");
+    result["is_error"] == true && said.any(is_about_it)
 }
 
 fn questions(input: &Value) -> Vec<Question> {
@@ -569,6 +583,7 @@ mod tests {
             agents: Default::default(),
             suggests: false,
             copies: false,
+            place: None,
             is_bare: false,
             more: Vec::new(),
         }
@@ -616,6 +631,22 @@ mod tests {
             claude.read(&told(&second, state), &mut io);
         }
         assert_eq!(io.out, [Out::Taken("two".into())]);
+    }
+
+    /// Tried with 2.1.332 on 2026-12-25: a copy that ends with this entry, the result of an action, has not heard of the
+    /// second message, and one that ends with the whole answer has.
+    #[test]
+    fn the_place_before_a_message_that_is_read_in_the_middle_is_known() {
+        let (mut claude, mut io) = given();
+        let second = io.write[1].clone();
+        let entry = |uuid: &str| json!({"type":"user","uuid":uuid,"message":{"content":[]},"parent_tool_use_id":null});
+        claude.read(&entry("02db9d1f"), &mut io);
+        claude.read(&told(&second, "started"), &mut io);
+        assert_eq!(io.out, [Out::Place("02db9d1f".into()), Out::Taken("two".into())]);
+        // And the end of the whole answer is another one.
+        claude.read(&entry("b7634498"), &mut io);
+        claude.read(&json!({"type":"result","subtype":"success","is_error":false,"result":"ok"}), &mut io);
+        assert_eq!(io.out[2], Out::Place("b7634498".into()));
     }
 
     #[test]
@@ -759,10 +790,41 @@ mod tests {
         );
     }
 
+    /// The second is what 2.1.332 says to a place that is not in the conversation, for example because it was compacted since.
     #[test]
     fn a_lost_conversation_is_told_apart_from_a_failed_answer() {
-        let lost = json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: x"]});
-        assert_eq!(read(&mut claude(), &[lost]).out, [Out::SessionLost]);
+        for said in ["No conversation found with session ID: x", "No message found with message.uuid of: a42963d8"] {
+            let lost = json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]});
+            assert_eq!(read(&mut claude(), &[lost]).out, [Out::SessionLost]);
+        }
+    }
+
+    /// Recorded with Claude Code 2.1.332 on 2026-12-24: every entry that comes has the name it has in the kept conversation.
+    #[test]
+    fn the_end_of_an_answer_can_be_found_again() {
+        let mut claude = claude();
+        let used = json!({"type":"assistant","uuid":"738369be","message":{"id":"m","content":[{"type":"tool_use","id":"t","name":"Write","input":{"file_path":"/p/b.txt"}}]},"parent_tool_use_id":null});
+        let result = json!({"type":"user","uuid":"02db9d1f","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"ok"}]},"parent_tool_use_id":null});
+        let helper = json!({"type":"assistant","uuid":"of a helper","message":{"id":"h","content":[]},"parent_tool_use_id":"task"});
+        let done = json!({"type":"result","subtype":"success","is_error":false,"result":"ok"});
+        let place = |claude: &mut Claude, messages: &[Value]| {
+            let out = read(claude, messages).out;
+            assert!(matches!(out.last(), Some(Out::Turn(..))), "{out:?}");
+            out.into_iter().find_map(|out| if let Out::Place(place) = out { Some(place) } else { None })
+        };
+        assert_eq!(place(&mut claude, &[used, result, helper, done.clone()]).as_deref(), Some("02db9d1f"));
+        let said = json!({"type":"assistant","uuid":"b7634498","message":{"id":"n","content":[{"type":"text","text":"ok"}]},"parent_tool_use_id":null});
+        assert_eq!(place(&mut claude, &[said, done.clone()]).as_deref(), Some("b7634498"));
+        // An answer without a word has none, and that of the one before it would be wrong.
+        assert_eq!(place(&mut claude, &[done]), None);
+    }
+
+    #[test]
+    fn a_copy_begins_where_the_person_has_gone_back_to() {
+        let to = Launch { copies: true, place: Some("b7634498".into()), ..launch(Some("s"), Mode::Program) };
+        let words = claude().arguments(&to);
+        let at = words.iter().position(|word| word == "--resume").unwrap();
+        assert_eq!(words[at..], ["--resume", "s", "--fork-session", "--resume-session-at", "b7634498"]);
     }
 
     #[test]

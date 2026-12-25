@@ -4,7 +4,6 @@ In the order in which it is likely to come. What is done stands in the [releases
 
 ## Being built
 
-- [ ] Edit, send again and branch: what one knows from other chats, for three agents at once
 - [ ] Files and working copies in the sidebar, and moving a chat to another project
 - [ ] The board of your team from GitHub, with its own columns
 - [ ] A page that says what runs, what it costs and where everything lies
@@ -19,6 +18,7 @@ In the order in which it is likely to come. What is done stands in the [releases
 
 ## Later
 
+- [ ] Files that go back together with a message: how the project was before each one, and names before anything returns
 - [ ] **Windows.** The core, the service and the page are not tied to the Mac. To be built anew: the window with its menu and notices
   (WebView2), updates and their signature, the closed room in which foreign files are drawn, and the rules that decide which command of an
   agent has to be asked about, for PowerShell.

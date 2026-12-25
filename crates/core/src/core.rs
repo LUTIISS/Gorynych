@@ -38,7 +38,7 @@ use crate::provider::Provider;
 use crate::replies;
 use crate::roles;
 use crate::search;
-use crate::sessions::{self, COPY_OF};
+use crate::sessions;
 use crate::skills::{self, Called};
 use crate::speaking::Speakers;
 pub use crate::store::Presence;
@@ -111,6 +111,10 @@ impl Paths {
 /// How a chat is called until its first message. It may have been made in the other language.
 const NEW_CHAT: [&str; 2] = ["Новый чат", "New chat"];
 
+pub(crate) fn new_chat() -> &'static str {
+    word!(NEW_CHAT[0], NEW_CHAT[1])
+}
+
 /// An app from before it was called Gorynych uses the second name when it lets this one show its page, before the two change
 /// places. Without it that try would be made with the chats of the person.
 fn given_data(variable: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
@@ -158,6 +162,8 @@ pub struct Core {
     pub(crate) enough: AtomicBool,
     /// Chats of which a program is being asked what was said elsewhere.
     pub(crate) asking: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Held while the person goes back in a chat.
+    turning: tokio::sync::Mutex<()>,
     usual_copies: PathBuf,
     /// Held while a copy is made or something comes back from one.
     pub(crate) copying: tokio::sync::Mutex<()>,
@@ -361,6 +367,7 @@ impl Core {
             opening: tokio::sync::Mutex::default(),
             enough: AtomicBool::new(false),
             asking: Mutex::default(),
+            turning: tokio::sync::Mutex::default(),
             usual_copies: paths.copies.clone(),
             copying: tokio::sync::Mutex::default(),
             copied: Mutex::default(),
@@ -607,7 +614,10 @@ impl Core {
             let is_fine =
                 |seq| between == Between::Renewed || matches!(inner.store.has_gone_on(&member.id, seq), Ok(false));
             let goes_on = message.is_some_and(|message| is_fine(message.seq));
-            keep(Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) });
+            let end = Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) };
+            let end = inner.store.keep_event(&member.chat, &member.id, &end);
+            // Nobody knows where in its conversation that was.
+            let _ = inner.store.keep_place(&member, end.seq, None);
             if goes_on {
                 // At work for everybody who looks, also while the others are still before it.
                 let now = Now { chat: member.chat, state: MemberState::Starting, ..Now::default() };
@@ -820,6 +830,26 @@ impl Core {
         Ok(answer)
     }
 
+    /// The same for something that has to wait for a program.
+    pub async fn once_done<T: serde::Serialize>(
+        &self,
+        key: &str,
+        act: impl Future<Output = Result<T>> + Send,
+    ) -> Result<String> {
+        if key.is_empty() || key.len() > 200 {
+            bail!("no key");
+        }
+        let _one = self.turning.lock().await;
+        if let Some(answer) = self.lock().store.recall(key)? {
+            return Ok(answer);
+        }
+        let answer = serde_json::to_string(&act.await?)?;
+        if let Err(problem) = self.lock().store.remember(key, &answer) {
+            eprintln!("a request was done and not remembered: {problem:#}");
+        }
+        Ok(answer)
+    }
+
     pub fn create_chat(self: &Arc<Self>, project: &str, members: &[NewMember], text: Option<&str>) -> Result<Chat> {
         self.create_chat_in(project, None, members, text, &[])
     }
@@ -852,7 +882,7 @@ impl Core {
             for new in members {
                 self.account(&new.account_id)?;
             }
-            inner.store.add_chat(&id, project, word!(NEW_CHAT[0], NEW_CHAT[1]), folder)?;
+            inner.store.add_chat(&id, project, new_chat(), folder)?;
             for new in members {
                 inner.add_member(&id, new, 0)?;
             }
@@ -1181,7 +1211,7 @@ impl Core {
         self.lock().store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
         let has_not_begun = self.going_on().remove(member).is_some();
         if has_not_begun {
-            self.finish(member, TurnStatus::Stopped, None, None);
+            self.finish(member, TurnStatus::Stopped, None, None, None);
         } else {
             self.order(member, Order::Stop);
         }
@@ -1336,7 +1366,9 @@ impl Core {
         // Without a conversation there is nothing that it could remember.
         let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none(), &folders).ok()?;
         let settings = member::Settings { model: member.model, mode: member.mode };
-        Some(Next { seq: next.seq, text, files: files_of(next.body), settings, told })
+        // A command alone tells nothing, and then it is told with the next message.
+        let back = member.back.filter(|_| told.is_some());
+        Some(Next { seq: next.seq, text, files: files_of(next.body), settings, told, session: member.session, back })
     }
 
     /// What to say for an answer that has broken off. Where nothing had been done, the same message once more. Otherwise
@@ -1348,15 +1380,18 @@ impl Core {
         let mut member = inner.store.member(id).ok()??;
         let (message, has_begun) = inner.broken_off(&member).ok()??;
         let settings = member::Settings { model: member.model.clone(), mode: member.mode };
-        let seq = message.seq;
-        if has_begun && member.session.is_some() {
+        let (seq, session, back) = (message.seq, member.session.clone(), member.back.clone());
+        if has_begun && session.is_some() {
             // How far it goes by itself may have been changed while it was at work. Everything else it knows.
             let now = inner.words_of_bounds(&member).ok()?;
             let (part, told) = bounds::apart(member.role_told.as_deref());
             let news = bounds::before(None, now.as_deref(), told).filter(|_| member.told >= seq);
             let told = news.is_some().then(|| bounds::joined(part.map(str::to_owned), now.clone()));
-            let text = news.map_or_else(|| talk::GO_ON.into(), |news| format!("{news}\n\n{}", talk::GO_ON));
-            return Some(Next { seq, text, files: Vec::new(), settings, told });
+            // Whatever is told with it is told in full, or it would count as told.
+            let back = back.filter(|_| told.is_some());
+            let words = [news, back.as_deref().and_then(talk::Back::read), Some(talk::GO_ON.into())];
+            let text = words.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+            return Some(Next { seq, text, files: Vec::new(), settings, told, session, back });
         }
         if with_the_app {
             let before = inner.store.given_before(&member, seq).ok()?;
@@ -1364,7 +1399,8 @@ impl Core {
         }
         let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none(), &folders).ok()?;
         let text = if has_begun { format!("{text}\n\n{}", talk::GO_ON) } else { text };
-        Some(Next { seq, text, files: files_of(message.body), settings, told })
+        let back = back.filter(|_| told.is_some());
+        Some(Next { seq, text, files: files_of(message.body), settings, told, session, back })
     }
 
     /// The message with everything that this conversation does not know yet: its part, and what the others have said.
@@ -1393,7 +1429,9 @@ impl Core {
         let news = bounds::before(news, bounds.as_deref(), told_bounds);
         let last = inner.store.time_of(member.seen)?.filter(|_| !anew);
         let part = roles::part(role.as_ref(), folders, told, last.as_deref().and_then(context::moment));
-        let before = [talk::moved(&missed), part.words, news].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+        let back = member.back.as_deref().and_then(talk::Back::read);
+        let before =
+            [talk::moved(&missed), part.words, news, back].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         let join = |first: &str, second: &str| match (first, second) {
             ("", one) | (one, "") => one.to_owned(),
             (first, second) => format!("{first}\n\n{second}"),
@@ -1444,10 +1482,10 @@ impl Core {
     }
 
     /// The same message for a new conversation that has to be told everything.
-    pub(crate) fn whole_story(&self, id: &str, seq: i64) -> Option<(String, Vec<Attachment>)> {
+    pub(crate) fn whole_story(&self, id: &str, seq: i64, back: Option<String>) -> Option<(String, Vec<Attachment>)> {
         let folders = self.look_for(id);
         let inner = self.lock();
-        let member = inner.store.member(id).ok()??;
+        let member = MemberRow { back, ..inner.store.member(id).ok()?? };
         let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
         let mut text = self.words_for(&inner, &member, &said, true, &folders).ok()?.0;
         if inner.store.done_since(&member, seq).ok()?.0 {
@@ -1479,8 +1517,12 @@ impl Core {
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
         let agents = self.agents.clone();
-        let copied = session.as_ref().and_then(|session| session.strip_prefix(COPY_OF)).map(str::to_owned);
-        let (copies, session) = (copied.is_some() || is_open, copied.or(session));
+        let copied = session.as_deref().and_then(sessions::copied);
+        let copied = copied.map(|(session, place)| (session.to_owned(), place.map(str::to_owned)));
+        let (copies, session, place) = match copied {
+            Some((session, place)) => (true, Some(session), place),
+            None => (is_open, session, None),
+        };
         let is_bare = false;
         Ok(Launch {
             provider,
@@ -1492,6 +1534,7 @@ impl Core {
             fence,
             session,
             copies,
+            place,
             suggests,
             is_bare,
             running,
@@ -1563,6 +1606,10 @@ impl Core {
         state: MemberState,
     ) -> bool {
         let mut inner = self.lock();
+        // Between the reading of a message and this moment the person may have gone back from it.
+        if seq > 0 && !inner.store.is_heard_by(id, seq).unwrap_or(false) {
+            return false;
+        }
         if let Err(error) = inner.store.begin(id, seq, told) {
             eprintln!("a message was not taken: {error:#}");
             return false;
@@ -1650,10 +1697,21 @@ impl Core {
         self.note_soon(&mut inner, id);
     }
 
-    pub(crate) fn finish(self: &Arc<Self>, id: &str, status: TurnStatus, problem: Option<String>, said: Option<i64>) {
+    pub(crate) fn finish(
+        self: &Arc<Self>,
+        id: &str,
+        status: TurnStatus,
+        problem: Option<String>,
+        said: Option<i64>,
+        place: Option<String>,
+    ) {
         let mut inner = self.lock();
-        inner.emit(self, id, &Body::Turn { status, problem });
+        let over = inner.emit(self, id, &Body::Turn { status, problem });
         inner.store.rest(id);
+        if let (Some(over), Ok(Some(member))) = (over, inner.store.member(id)) {
+            // Without a place the person can go back all the same, and the program is told in words what was said.
+            let _ = inner.store.keep_place(&member, over, place.as_deref());
+        }
         inner.awake.set(id, false);
         if let Some(now) = inner.live.get_mut(id) {
             now.tool = None;
@@ -1825,7 +1883,7 @@ pub(crate) fn fits(text: &str) -> Result<()> {
 }
 
 /// The first line of the first message, up to a whole word.
-fn title_of(text: &str) -> String {
+pub(crate) fn title_of(text: &str) -> String {
     const LONGEST: usize = 60;
     let line = text.lines().next().unwrap_or_default().trim();
     if line.chars().count() <= LONGEST {
@@ -1977,6 +2035,9 @@ impl Inner {
             yours,
             folder: row.folder,
             place: row.place,
+            branch: row.branch.map(Box::new),
+            versions: self.versions(id)?,
+            turned: row.turned,
             members,
             outcome: match self.store.outcome(id)? {
                 Some(Body::Turn { status, .. }) => Some(status),
@@ -2048,6 +2109,17 @@ impl Inner {
         Ok(id)
     }
 
+    /// The person has gone back, and this member goes on with another conversation.
+    pub(crate) fn goes_elsewhere(&mut self, member: &str) {
+        if let Some(now) = self.live.get_mut(member) {
+            now.suggestion = None;
+        }
+        // Under the same lock as the change: whatever the task does next, it does it after this.
+        if let Some(task) = self.tasks.get(member) {
+            let _ = task.send(Order::Elsewhere);
+        }
+    }
+
     /// How the members of a chat call each other.
     pub(crate) fn names(&self, chat: &str) -> Result<Vec<(String, String)>> {
         let rows = self.store.everybody(chat)?;
@@ -2060,15 +2132,19 @@ impl Inner {
         Ok(rows.iter().map(|row| (row.id.clone(), name(row))).collect())
     }
 
-    fn emit(&mut self, core: &Core, member: &str, body: &Body) {
-        let Ok(Some(row)) = self.store.member(member) else { return };
+    /// Gives the number that it has in the chat.
+    pub(crate) fn emit(&mut self, core: &Core, member: &str, body: &Body) -> Option<i64> {
+        let Ok(Some(row)) = self.store.member(member) else { return None };
         if let Body::Tool { title, failed: false, .. } = body {
             self.note_reading(core.home(), member, &row.chat, title);
         }
-        core.send(Push::Event { event: self.store.keep_event(&row.chat, member, body) });
+        let event = self.store.keep_event(&row.chat, member, body);
+        let seq = event.seq;
+        core.send(Push::Event { event });
         if self.store.owes() > 0 {
             self.see_the_room(core);
         }
+        Some(seq)
     }
 
     /// Writes down what is on the page and not finished, or that there is nothing any more.

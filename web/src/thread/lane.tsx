@@ -1,6 +1,6 @@
 import { CircleStop, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Member } from "@/api/types";
+import type { Member, Versions } from "@/api/types";
 import { Refused } from "@/bounds/refused";
 import { Broken } from "@/components/broken";
 import { Pill } from "@/components/ui/pill";
@@ -29,6 +29,8 @@ interface LaneViewProps {
   round: Round;
   thread: Thread;
   answers: ReadonlyMap<string, AskDone>;
+  /** Of its answer in this round. */
+  versions?: Versions;
   now: number;
   /** The only member of the chat: nothing to tell it apart from, so its answer lies on the page without a frame. */
   alone: boolean;
@@ -38,7 +40,7 @@ interface LaneViewProps {
  * One member's side of a round. Its name stays in sight while the answer is read, so on a phone, where answers go one
  * under another, it is always clear whose words these are. Beside a longer answer all of it stays in sight (along.ts).
  */
-export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewProps) {
+export function LaneView({ lane, round, thread, answers, versions, now, alone }: LaneViewProps) {
   const { member, name, chat } = usePeople();
   const { memberId, events } = lane;
   const status = laneStatus(member(memberId), lane, round, thread);
@@ -105,7 +107,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
         ) : null}
         {status === "over" ? (
           <Broken where="acts" instead={() => null}>
-            <AnswerActs lane={lane} round={round} stays={thread.parts.at(-1) === round} />
+            <AnswerActs lane={lane} round={round} thread={thread} versions={versions} stays={thread.parts.at(-1) === round} />
           </Broken>
         ) : null}
       </div>

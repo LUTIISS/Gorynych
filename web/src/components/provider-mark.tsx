@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import type { Provider } from "@/api/types";
 import { cn } from "@/lib/cn";
 
@@ -36,3 +37,10 @@ export function ProviderMark({ provider, busy, className }: ProviderMarkProps) {
     </svg>
   );
 }
+
+/** The same for a place that takes a picture without asking whose it is, like a menu. */
+export const marks: Record<Provider, () => ReactElement> = {
+  claude: () => <ProviderMark provider="claude" />,
+  codex: () => <ProviderMark provider="codex" />,
+  antigravity: () => <ProviderMark provider="antigravity" />,
+};

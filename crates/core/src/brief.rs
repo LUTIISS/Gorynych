@@ -103,6 +103,22 @@ Keep the id of a line that stays, and leave the id of a new line empty. A line t
 and one under decide is answered: leave both out. Lines \"by hand\" belong to the person: repeat them word for word. Answer at \
 once, with the object as your very first words.";
 
+impl Brief {
+    /// The person has gone back in the chat, and from this event on it is another one. What came from there is not so any more,
+    /// as far as nobody has written it by hand, and what has come of the work is to be said anew. `false`: it knows nothing of that.
+    pub(crate) fn goes_back(&mut self, from: i64) -> bool {
+        if self.seq < from {
+            return false;
+        }
+        let stays = |item: &Item| item.by_hand || item.from.is_none_or(|seq| seq < from);
+        self.lists().into_iter().for_each(|list| list.retain(stays));
+        self.stands.clear();
+        self.outcome.clear();
+        (self.seq, self.tried) = (from - 1, None);
+        true
+    }
+}
+
 impl Lists for Brief {
     fn list(&mut self, list: List) -> Option<&mut Vec<Item>> {
         match list {
@@ -260,7 +276,7 @@ impl Core {
     }
 
     /// Everybody hears of it, and where it stands is said by the chat as well. Read once more: a new one may be on its way.
-    fn tell_brief(&self, inner: &Inner, id: &str) -> Result<Brief> {
+    pub(crate) fn tell_brief(&self, inner: &Inner, id: &str) -> Result<Brief> {
         let brief = self.brief_of(inner, id)?;
         self.send(Push::Brief { chat_id: id.to_owned(), brief: brief.clone() });
         self.send(Push::Chat { chat: inner.chat(id)? });
@@ -553,6 +569,33 @@ mod tests {
         assert!(brief.corrected(Change::Add { list: List::Remember, text: "Срок".into() }).is_err());
         brief.corrected(Change::Drop { id: "a".into() }).unwrap();
         assert!(brief.left.is_empty());
+    }
+
+    #[test]
+    fn what_came_from_a_part_that_was_put_aside_leaves_the_overview_and_what_the_person_has_written_stays() {
+        let mut brief = Brief {
+            at: Some("2026-12-25T10:00:00Z".into()),
+            about: "Вход без пароля".into(),
+            stands: "Готово, осталось проверить".into(),
+            outcome: "Вход работает по ссылке из письма.".into(),
+            check: vec![item("e", "Открой ссылку на iPhone", false, Some(12))],
+            left: vec![item("a", "Проверить письма", false, Some(12)), item("b", "Спросить Аню", true, Some(12))],
+            done: vec![item("c", "Ссылка приходит на почту", false, Some(5)), item("d", "Вход готов", false, Some(11))],
+            seq: 20,
+            tried: Some("2026-12-25T10:00:00Z".into()),
+            ..Brief::default()
+        };
+        let before = brief.clone();
+        assert!(!brief.goes_back(21));
+        assert_eq!(brief, before, "it has not read that far");
+        assert!(brief.goes_back(11));
+        let texts = |items: &[Item]| items.iter().map(|item| item.text.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            (texts(&brief.left), texts(&brief.done)),
+            (vec!["Спросить Аню".into()], vec!["Ссылка приходит на почту".into()])
+        );
+        assert!(brief.check.is_empty() && brief.stands.is_empty() && brief.outcome.is_empty());
+        assert_eq!((brief.seq, brief.tried, brief.about.as_str()), (10, None, "Вход без пароля"));
     }
 
     #[test]

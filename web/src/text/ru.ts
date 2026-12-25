@@ -1592,9 +1592,51 @@ const text = {
     round: (n: number) => (n > 1 ? "Скопировать вопрос и все ответы" : "Скопировать вопрос и ответ"),
     actsOfMine: "Действия с сообщением",
     actsOfAnswer: (name: string) => `Действия с ответом: ${name}`,
+    change: "Изменить",
+    changeMine: "Изменить сообщение",
+    changing: "Изменение сообщения",
+    newWords: "Новый текст сообщения",
+    sendAgain: "Отправить ещё раз",
+    stopAndSend: "Остановить и отправить",
+    anew: "Ответить заново",
+    anewOf: (name: string) => `Ответить заново: ${name}`,
+    /** The same question to somebody who was not asked. */
+    askToo: (name: string) => `Спросить и ${name}`,
+    askFailed: (name: string, problem: string) => `Не получилось спросить: ${name}. ${problem}`,
+    stops: (names: string[]) =>
+      `${list.format(names)} ещё ${names.length > 1 ? "отвечают и остановятся" : "отвечает и остановится"}.`,
+    filesStay: "Файлы останутся как есть.",
+    changed: (n: number) => `С тех пор ${plural(n, "изменён", "изменены", "изменено")} ${n} ${plural(n, "файл", "файла", "файлов")}`,
+    commandsOnly: "С тех пор агенты запускали команды, а те могли изменить файлы.",
+    commandsToo: "Команды могли изменить и другие файлы",
+    putAside: "Продолжение осталось в прежнем варианте.",
     /** At the end of an answer that is longer than the view. */
     toBeginning: "К началу",
     toBeginningOf: (name: string) => `К началу ответа: ${name}`,
+  },
+
+  /** A chat that begins with a part of another one. */
+  branch: {
+    here: "Новый чат отсюда",
+    only: (name: string) => `Новый чат только с ${name}`,
+    failed: (problem: string) => `Новый чат не получился. ${problem}`,
+    /** The name of the other chat follows. */
+    from: "Начало взято из чата",
+    to: "Отсюда отделился чат",
+  },
+
+  /** Several versions of a message or an answer, and the way from one to another. */
+  ways: {
+    ofMessage: "Варианты сообщения",
+    ofAnswer: (name: string) => `Варианты ответа: ${name}`,
+    place: (n: number, all: number) => `${n} из ${all}`,
+    earlier: "Предыдущий вариант",
+    later: "Следующий вариант",
+    failed: (problem: string) => `Другой вариант не открылся. ${problem}`,
+    looking: "Другой вариант разговора. Напиши, и он продолжится.",
+    /** Whoever is at work in the version that counts now. */
+    stops: (names: string[]) => `${list.format(names)} тогда ${names.length > 1 ? "остановятся" : "остановится"}.`,
+    back: "К текущему",
   },
 
   member: {
@@ -1822,6 +1864,10 @@ const text = {
     leftOn: (device?: string) => (device ? `Осталось на устройстве ${device}.` : "Осталось в приложении на Mac."),
     without: (names: string[]) =>
       `Уйдёт без ${names.length > 1 ? "файлов" : "файла"} ${shortList(names)}: ${names.length > 1 ? "они не успели" : "он не успел"} дойти.`,
+    /** Of a message that was changed and has not arrived. `words`: how the old one begins, nothing when it had only files. */
+    insteadOf: (words: string) => (words ? `Это новый вариант сообщения «${words}»` : "Это новый вариант одного из прежних сообщений."),
+    /** It was written in another version of the chat than the one on the screen. */
+    forOtherVersion: "Оно написано в другом варианте разговора.",
     again: "Отправить ещё раз",
     discard: "Убрать",
     signedOut: (name: string) => `${name}: вход закончился`,

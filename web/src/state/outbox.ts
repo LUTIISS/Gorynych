@@ -9,6 +9,10 @@ export interface Outgoing {
   to: string[];
   /** A quick reply, as it stood there. */
   offered?: boolean;
+  /** The message whose place it takes. */
+  instead?: number;
+  /** The version of the chat it is said in, when another one counts. */
+  way?: string;
   /** Into the running work, instead of the line. */
   now?: boolean;
   /** Beside the words. Missing until all of them are on the Mac. */

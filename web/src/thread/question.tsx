@@ -1,6 +1,6 @@
 import { AlarmClock, RotateCw } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Attachment } from "@/api/types";
+import type { Attachment, Versions } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { way } from "@/files/files";
 import { GoingFiles, MessageFiles } from "@/files/message-files";
@@ -9,12 +9,20 @@ import { moment } from "@/lib/time";
 import { MessageActs, saidGroup } from "@/messages/acts";
 import { useNamed } from "@/papers/named";
 import { NamedPapers, WordsWithPapers } from "@/papers/paper-name";
+import { useData } from "@/state/data";
 import type { Outgoing } from "@/state/outbox";
 import { discard, sendAgain } from "@/state/send";
 import { useStore } from "@/state/store";
 import { callOf } from "@/slash/find";
-import type { Round } from "@/thread/rounds";
+import { ChangeForm } from "@/messages/change-form";
+import { useChanging } from "@/messages/changing";
+import { useWay } from "@/messages/looking";
+import { Ways } from "@/messages/ways";
+import type { Round, Thread } from "@/thread/rounds";
 import { text } from "@/text";
+
+/** So many characters of a message are enough to know it again. */
+const SHORT = 60;
 
 interface QuestionProps {
   /** None at all when the files say everything. */
@@ -65,6 +73,10 @@ function Said({ words }: { words: string }) {
 
 interface SentQuestionProps {
   round: Round;
+  thread: Thread;
+  versions?: Versions;
+  /** The last message of the person. */
+  isLast: boolean;
   chatId: string;
   seq: number;
   words: string;
@@ -75,9 +87,11 @@ interface SentQuestionProps {
   byClock?: boolean;
 }
 
-export function SentQuestion({ round, chatId, seq, words, files, at, now, byClock }: SentQuestionProps) {
+export function SentQuestion({ round, thread, versions, isLast, chatId, seq, words, files, at, now, byClock }: SentQuestionProps) {
   const { place, papers } = useNamed(chatId, seq, words);
+  const isChanged = useChanging(chatId)?.seq === seq;
   const time = <time dateTime={at}>{moment(at, now)}</time>;
+  if (isChanged && round.question) return <ChangeForm question={round.question} thread={thread} />;
   return (
     <div ref={place}>
       <NamedPapers chatId={chatId} papers={papers}>
@@ -85,7 +99,7 @@ export function SentQuestion({ round, chatId, seq, words, files, at, now, byCloc
           words={words}
           files={files?.length ? <MessageFiles files={files} /> : undefined}
           side={
-            <MessageActs words={words} round={round}>
+            <MessageActs words={words} round={round} thread={thread} isLast={isLast}>
               {byClock ? (
                 <span className="flex items-center gap-1.5">
                   <AlarmClock aria-hidden="true" className="size-3.5" />
@@ -97,7 +111,12 @@ export function SentQuestion({ round, chatId, seq, words, files, at, now, byCloc
               )}
             </MessageActs>
           }
-        />
+        >
+          {/* Under the words: beside them there is no room on a phone */}
+          {versions ? (
+            <Ways versions={versions} label={text.ways.ofMessage} className="-ms-1.5 -mt-1.5 -mb-1 pointer-coarse:-ms-3.5 pointer-coarse:-my-2.5" />
+          ) : null}
+        </Question>
       </NamedPapers>
     </div>
   );
@@ -138,7 +157,7 @@ export function OutgoingQuestion({ message }: { message: Outgoing }) {
       <Foot
         words={
           <span role="alert" className="text-danger">
-            {text.composer.notDelivered} {problem}
+            {text.composer.notDelivered} {problem} <WhatFor message={message} />
           </span>
         }
       >
@@ -152,6 +171,17 @@ export function OutgoingQuestion({ message }: { message: Outgoing }) {
       </Foot>
     </Question>
   );
+}
+
+/** It stands at the end of the chat, and belongs to another place of it. */
+function WhatFor({ message: { chatId, instead, way: version } }: { message: Outgoing }) {
+  const old = useData(({ history }) => history[chatId]?.events.find(({ seq }) => seq === instead));
+  const shown = useWay(chatId);
+  if (instead !== undefined) {
+    const said = old?.body.kind === "user" ? old.body.text.trim() : "";
+    return text.composer.insteadOf(said.length > SHORT ? `${said.slice(0, SHORT).trimEnd()}…` : said);
+  }
+  return version !== undefined && version !== shown ? text.composer.forOtherVersion : null;
 }
 
 /** What is going on with a message that is not on the Mac yet, and what can be done about it. */

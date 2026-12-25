@@ -24,6 +24,9 @@ import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
+import { toOwnMessages } from "@/messages/acts";
+import { useWay } from "@/messages/looking";
+import { OtherVersion } from "@/messages/other-version";
 import { RoomLine } from "@/shell/room-line";
 import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
@@ -61,6 +64,9 @@ const Present = lazy(() => import("@/present/present"));
 
 const idsOf = (members: Member[]) => members.map(({ id }) => id);
 
+/** Two presses that belong together, in milliseconds. */
+const TWICE = 800;
+
 export function Composer() {
   const { chat, name } = usePeople();
   const { members } = chat;
@@ -72,6 +78,7 @@ export function Composer() {
   const at = useSearchParams()[0].get("at");
   const modeOf = useModeOf();
   const bounds = useBoundsHere(chainOfChat(chat));
+  const way = useWay(chat.id);
   const backTab = useKeysOf()("mode") === BACK_TAB;
   const hint = useId();
 
@@ -100,9 +107,10 @@ export function Composer() {
   const to = idsOf(able);
   const ready = to.length > 0 && (words.trim() !== "" || hasFiles);
 
-  // While somebody is at work there are two ways: into the line, or into the running work. A command only waits.
+  // While somebody is at work there are two ways: into the line, or into the running work. A command only waits. In another
+  // version of the chat nobody is at work.
   const enter = useEnter();
-  const hasTwoWays = ready && hasToWait(chat, to) && !isCall({ text: words.trim() });
+  const hasTwoWays = ready && way === undefined && hasToWait(chat, to) && !isCall({ text: words.trim() });
 
   /** The quick reply that was put into the field last. */
   const taken = useRef<string>(undefined);
@@ -111,7 +119,7 @@ export function Composer() {
     if (!ready) return;
     const offered = words.trim() === taken.current && !hasFiles;
     const now = hasTwoWays && enter.saysNow !== otherWay;
-    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered, now, begun: keeper.take(chat.id) });
+    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered, now, begun: keeper.take(chat.id), way });
     setRecipients(afterSending(recipients));
     // Whoever has pressed the button goes on writing. A finger decides by itself whether the keyboard comes.
     if (!matchMedia(TOUCH).matches) field()?.focus({ preventScroll: true });
@@ -133,7 +141,7 @@ export function Composer() {
   );
   const line = useLine(() => field()?.focus({ preventScroll: true }));
   const next = useNextWords({
-    isEmpty: words === "" && !hasFiles && !isWaiting && !line.isShown && voice.phase.name === "idle",
+    isEmpty: words === "" && !hasFiles && !isWaiting && !line.isShown && voice.phase.name === "idle" && way === undefined,
     onTake(bubble) {
       taken.current = bubble.words;
       if (bubble.to) setRecipients({ ...recipients, once: bubble.to });
@@ -148,8 +156,18 @@ export function Composer() {
     },
     onLeave: () => field()?.focus({ preventScroll: true }),
   });
+  /** When Escape was pressed last in the empty field. The first one only says that Shift+Tab leads out of it. */
+  const escaped = useRef(Number.NEGATIVE_INFINITY);
+  const goBack = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (event.key !== "Escape" || event.nativeEvent.isComposing || words !== "" || hasFiles) return false;
+    const isSecond = event.timeStamp - escaped.current < TWICE;
+    escaped.current = isSecond ? Number.NEGATIVE_INFINITY : event.timeStamp;
+    if (!isSecond || !toOwnMessages()) return false;
+    event.preventDefault();
+    return true;
+  };
   const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) =>
-    slash.field.onKey(event) || next.onKey(event) || (words === "" && line.onKey(event));
+    slash.field.onKey(event) || next.onKey(event) || (words === "" && line.onKey(event)) || goBack(event);
 
   // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
   const subjects = to.length > 0 ? able : members;
@@ -186,7 +204,7 @@ export function Composer() {
   };
 
   const onlySome = slash.skill !== undefined && able.length < chosen.length;
-  const isEdgeFree = useEdge(members, later.length > 0 || onlySome);
+  const isEdgeFree = useEdge(members, later.length > 0 || onlySome || way !== undefined);
   const who = useSetting("companion", readCompanion);
   const companion = isEdgeFree && who !== "none" ? who : undefined;
   // Not only while the end of the chat is seen, as he is: a row that comes and goes would move that end itself.
@@ -214,6 +232,7 @@ export function Composer() {
             <Present year={year} isFree={isEdgeFree} hasCompanion={companion !== undefined} />
           </Extra>
         ) : null}
+        <OtherVersion isShown={way !== undefined} />
         <RoomLine />
         <LeftRunning chatId={chat.id} />
         <SignedOut members={members} />

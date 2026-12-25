@@ -552,7 +552,8 @@ fn no_order(name: &Path) -> Result<()> {
 impl Core {
     fn told(&self, chat: &str) -> Result<Arc<Told>> {
         let known = self.changes().get(chat).cloned().unwrap_or_default();
-        let news = self.lock().store.between(chat, known.read, i64::MAX)?;
+        // Also what was put aside: the lines that were written then are still there.
+        let news = self.lock().store.ever_after(chat, known.read)?;
         if news.is_empty() {
             return Ok(known);
         }

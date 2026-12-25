@@ -39,6 +39,8 @@ pub enum Order {
     Outgrown,
     /// The person goes on in a terminal. A program that only waits here lets go of the conversation.
     Rest,
+    /// The person has gone back, and what runs here belongs to the way that was left.
+    Elsewhere,
     Leave,
 }
 
@@ -50,6 +52,10 @@ pub struct Next {
     pub settings: Settings,
     /// What the conversation knows about its part from now on. `None`: this one tells nothing, it is only a command.
     pub told: Option<Option<String>>,
+    /// The conversation that it goes into.
+    pub session: Option<String>,
+    /// That the person has gone back, if this message tells it.
+    pub back: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -78,6 +84,9 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             asks: Vec::new(),
             said: None,
             outgrown: false,
+            session: None,
+            place: None,
+            back: None,
             given: Vec::new(),
         };
         work.run(inbox).await;
@@ -118,6 +127,12 @@ struct Work {
     said: Option<i64>,
     /// The running program does not know what its conversation has heard elsewhere.
     outgrown: bool,
+    /// The conversation of the running program, as the member had it then.
+    session: Option<String>,
+    /// Where that conversation stands at the end of this answer.
+    place: Option<String>,
+    /// What the message being answered tells about a way that was left, for the same case as `said`.
+    back: Option<String>,
     /// Messages that were said into the answer and that the program has not read yet, by their name in the line.
     given: Vec<String>,
 }
@@ -155,6 +170,9 @@ impl Work {
                     Some(Order::Once(acts)) => self.once = acts,
                     Some(Order::Outgrown) => self.outgrown = true,
                     Some(Order::Rest) => if !self.busy && !self.background {
+                        self.close();
+                    },
+                    Some(Order::Elsewhere) => if !self.busy {
                         self.close();
                     },
                     Some(Order::Leave) | None => {
@@ -257,12 +275,13 @@ impl Work {
         self.core.next_message(&self.id).is_some_and(|next| self.take(next))
     }
 
-    fn take(&mut self, Next { seq, text, files, settings, told }: Next) -> bool {
+    fn take(&mut self, Next { seq, text, files, settings, told, session, back }: Next) -> bool {
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);
         let is_fenced_otherwise = self.fence != self.core.fence_for(&self.id, settings.mode);
-        if self.agent.is_some() && (self.settings != settings || is_outgrown || is_fenced_otherwise) {
+        let is_elsewhere = self.session != session;
+        if self.agent.is_some() && (self.settings != settings || is_outgrown || is_fenced_otherwise || is_elsewhere) {
             self.close();
         }
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
@@ -273,6 +292,7 @@ impl Work {
         }
         self.busy = true;
         self.said = Some(seq);
+        (self.session, self.back) = (session, back);
         self.say(text, &files);
         true
     }
@@ -315,6 +335,7 @@ impl Work {
         match out {
             Out::Session(session) => {
                 core.set_session(&id, Some(&session));
+                self.session = Some(session);
                 if self.busy && self.asks.is_empty() {
                     core.set_state(&id, MemberState::Working);
                 }
@@ -331,10 +352,11 @@ impl Work {
                 self.agent = None;
                 self.take_back();
                 core.set_session(&id, None);
+                self.session = None;
                 if self.stopping {
                     return self.finish(TurnStatus::Stopped, None);
                 }
-                match self.said.and_then(|seq| core.whole_story(&id, seq)) {
+                match self.said.and_then(|seq| core.whole_story(&id, seq, self.back.take())) {
                     Some((text, files)) => {
                         core.emit(
                             &id,
@@ -410,7 +432,7 @@ impl Work {
                 self.given.retain(|other| *other != name);
                 // What it has written until now stands before the message, and what follows after it.
                 core.end_block(&id);
-                let seq = core.has_read(&id, &name, self.said.filter(|_| self.busy));
+                let seq = core.has_read(&id, &name, self.said.filter(|_| self.busy), self.place.take());
                 if !self.busy {
                     self.busy = true;
                     self.said = seq;
@@ -434,6 +456,7 @@ impl Work {
                 core.works_with(&id, Some(&self.settings));
                 core.emit(&id, Body::Note { text: said });
             }
+            Out::Place(place) => self.place = Some(place),
             Out::Turn(status, problem) => self.finish(status, problem),
             Out::Gone(problem) => {
                 self.agent = None;
@@ -475,7 +498,7 @@ impl Work {
         // A stop that came a moment too late has stopped nothing.
         self.stopping = false;
         self.busy = false;
-        self.core.finish(&self.id, status, problem, self.said.take());
+        self.core.finish(&self.id, status, problem, self.said.take(), self.place.take());
     }
 }
 

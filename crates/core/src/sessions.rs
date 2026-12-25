@@ -39,6 +39,17 @@ const WATCH_EVERY: Duration = Duration::from_secs(4);
 /// The program gets a copy of its conversation, and the first one stays as it is.
 pub(crate) const COPY_OF: &str = "copy-of:";
 
+/// The same with only a part of it: up to this place, the end of an answer.
+pub(crate) fn copy_up_to(session: &str, place: &str) -> String {
+    format!("{COPY_OF}{session}@{place}")
+}
+
+/// The conversation that is to be copied, and the place where the copy ends.
+pub(crate) fn copied(session: &str) -> Option<(&str, Option<&str>)> {
+    let copied = session.strip_prefix(COPY_OF)?;
+    Some(copied.split_once('@').map_or((copied, None), |(session, place)| (session, Some(place))))
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
@@ -899,8 +910,12 @@ impl Core {
         };
         for member in members.iter().filter(|member| member.account.provider == Provider::Claude && !member.busy) {
             let Some(session) = &member.session else { continue };
-            // Until a copy has been made, everything that is said there belongs to it.
-            let session = session.strip_prefix(COPY_OF).unwrap_or(session);
+            // Until a copy has been made, everything that is said there belongs to it. After a place in the middle nothing does.
+            let session = match copied(session) {
+                Some((_, Some(_))) => continue,
+                Some((session, None)) => session,
+                None => session,
+            };
             let root = self.root_of_claude(&member.account);
             let Ok(file) = file_of_claude(&root, session) else { continue };
             // An answer that is still being written there comes when it is whole.

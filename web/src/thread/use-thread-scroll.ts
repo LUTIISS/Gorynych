@@ -24,6 +24,8 @@ interface Options {
   complete: boolean;
   /** Begins at the end. Otherwise whoever uses this goes to a place of its own. */
   fromEnd: boolean;
+  /** Another version of the chat is on the screen, and nothing is written there. */
+  isOther: boolean;
   /** Members with an open ask, also when the ask is not drawn. */
   asking: string[];
   /** A key has asked for the end, which may not be drawn. */
@@ -106,10 +108,15 @@ export function useThreadScroll(options: Options): ThreadScroll {
     let lastWidth = box.clientWidth;
     let hadEnd = now.current.complete;
     let anchors: Anchor[] = [];
-    /** The name of a file that was pressed. It opens beside the chat, and there is less room for the words then. */
+    /**
+     * The name of a file that was pressed: it opens beside the chat, and there is less room for the words then. Or the arrows
+     * between two versions, and the one that comes is longer or shorter.
+     */
     let pressed: { name: Element; top: number; at: number } | undefined;
     /** When details in the text were opened or folded. */
     let unfolded = Number.NEGATIVE_INFINITY;
+    /** A message is a field for the moment, which grows with the words of the person. */
+    let wasChanging = false;
 
     const remember = () => {
       const { top: start, bottom: end } = box.getBoundingClientRect();
@@ -206,8 +213,10 @@ export function useThreadScroll(options: Options): ThreadScroll {
       const isAnew = box.clientWidth !== lastWidth;
       const shift = shiftOf(isAnew);
       const longer = end + height - last.end - last.height - shift;
-      // Nor is what has been there all the time and is only drawn now, or what the person has unfolded.
-      const isOld = isAnew || !hadEnd || performance.now() - unfolded < BY_PRESS;
+      const isChanging = body.querySelector("[data-changing]") !== null;
+      // Nor is what has been there all the time and is only drawn now, what the person has unfolded, or what they write themselves.
+      const isOld = isAnew || !hadEnd || isChanging || wasChanging || performance.now() - unfolded < BY_PRESS;
+      wasChanging = isChanging;
       const written = isOld ? 0 : longer;
       follower.settled(written, performance.now());
       if (!holdPressed()) {
@@ -244,7 +253,13 @@ export function useThreadScroll(options: Options): ThreadScroll {
         unfolded = at;
         follower.rest(() => line.isConnected && line.getAttribute("aria-expanded") === "true", at);
       }
-      const name = target.closest(".paper-name");
+      const arrows = target.closest("[data-ways]");
+      if (arrows) {
+        unfolded = at;
+        // It takes a moment to come. Whoever is back in the one that counts goes with its end again.
+        follower.rest(() => now.current.isOther || performance.now() - at < BY_PRESS, at);
+      }
+      const name = target.closest(".paper-name") ?? arrows;
       const { top } = box.getBoundingClientRect();
       // In an answer that goes along the name stays in sight by itself.
       pressed = name && aheadOf(name) === 0 ? { name, at, top: name.getBoundingClientRect().top - top } : undefined;

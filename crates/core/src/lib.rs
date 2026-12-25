@@ -72,6 +72,7 @@ pub mod traces;
 mod transcript;
 pub mod trees;
 mod voice;
+mod ways;
 mod webpage;
 pub mod worktrees;
 
@@ -84,3 +85,4 @@ pub use crate::program::helper;
 pub use crate::speaking::{Piece, Taken};
 pub use crate::store::PushTo;
 pub use crate::voice::{LONGEST as LONGEST_VOICE, Source, Voice};
+pub use crate::ways::Fork;

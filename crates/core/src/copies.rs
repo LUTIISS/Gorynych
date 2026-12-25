@@ -657,8 +657,12 @@ impl Core {
         {
             let inner = self.lock();
             inner.store.renumber_overviews()?;
+            let others = inner.store.renumber_branches(&missing[..done])?;
             inner.store.detach()?;
             inner.store.settle()?;
+            for id in others {
+                self.send(Push::Chat { chat: inner.chat(&id)? });
+            }
         }
         came?;
         let library = work.path().join("library.db");

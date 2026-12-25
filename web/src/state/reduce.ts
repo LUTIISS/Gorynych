@@ -32,7 +32,19 @@ export interface History {
   /** The newest page has arrived. Before that `events` has only what the stream brought since the request. */
   loaded: boolean;
   status: "idle" | "loading" | "failed";
+  /** `Chat.turned` when they were read. Once the chat has another one they are read anew, and until then these stay. */
+  turned?: number;
+  /** What has come since. It follows on what is still to be read, and not on these. */
+  late?: ChatEvent[];
 }
+
+const turnedOf = ({ chats }: Data, chatId: string) => chats.find(({ id }) => id === chatId)?.turned ?? 0;
+
+/** The person has gone back in this chat, here or on another device, and what the page holds of it is not the chat any more. */
+export const isOutdated = (data: Data, chatId: string): boolean => {
+  const held = data.history[chatId];
+  return held !== undefined && (held.turned ?? 0) !== turnedOf(data, chatId);
+};
 
 export interface Data {
   /** The first snapshot has arrived. */
@@ -230,12 +242,13 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
 function applyEvent(data: Data, event: ChatEvent): Data {
   const held = data.history[event.chatId];
   const isNew = event.seq > Math.max(data.cursor ?? 0, data.liveAsOf);
+  const isLate = isOutdated(data, event.chatId);
+  const grown = held && (isLate ? { ...held, late: [...(held.late ?? []), event] } : { ...held, events: mergeEvents(held.events, [event]) });
   return {
     ...data,
-    history: held
-      ? { ...data.history, [event.chatId]: { ...held, events: mergeEvents(held.events, [event]) } }
-      : data.history,
-    outbox: event.body.kind === "user" ? undelivered(data.outbox, [event]) : data.outbox,
+    history: grown ? { ...data.history, [event.chatId]: grown } : data.history,
+    // One that is not shown yet is still shown as the one that is on its way.
+    outbox: event.body.kind === "user" && !isLate ? undelivered(data.outbox, [event]) : data.outbox,
     // A replayed answer was finished before the snapshot: the text being written now is already the next one.
     live: isNew ? withoutFinished(data.live, event) : data.live,
     cursor: Math.max(data.cursor ?? 0, event.seq),

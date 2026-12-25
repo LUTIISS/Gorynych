@@ -221,8 +221,55 @@ pub struct Chat {
     /// The folder of its project when that is not in the list.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+    /// The chat that it branches off from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<Box<Branch>>,
+    /// Where there is more than one version (`ways.rs`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<Versions>,
+    /// Another one when something before the end is not what it was: the page reads the events anew.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub turned: i64,
     /// Grows with every change, so that a page can tell which of two is newer.
     pub rev: u64,
+}
+
+fn is_zero(number: &i64) -> bool {
+    *number == 0
+}
+
+/// Where a chat has gone its own way.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Branch {
+    pub chat_id: String,
+    /// The message there whose round is the last that both have, 0 for none.
+    pub seq: i64,
+    /// The last event here that comes from there.
+    pub end: i64,
+}
+
+/// Several versions of a message of the person, with everything that follows from each, or of the answer of one member to it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Versions {
+    /// The message that stands there now.
+    pub seq: i64,
+    /// Whose answer to it has several versions. Without it, it is the message itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub member_id: Option<String>,
+    /// The oldest first. `None` is the one that stands there.
+    pub ways: Vec<Option<String>>,
+}
+
+/// A chat as it is in another version: everything from an event on, in place of what the chat has from there.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub from: i64,
+    pub events: Vec<ChatEvent>,
+    /// As in `Chat`. An empty name leads back to the chat as it is.
+    pub versions: Vec<Versions>,
 }
 
 /// How many lines of an overview are open.
@@ -774,6 +821,10 @@ pub struct NewMessage {
     pub offered: bool,
     /// Into the running work of those who have something to do, instead of the line.
     pub now: bool,
+    /// The message whose place it takes, by its number. What came after that one is put aside (`ways.rs`).
+    pub instead: Option<i64>,
+    /// The version of the chat that it is said in, when that is not the one that counts.
+    pub way: Option<String>,
     /// What it was until now, and is over with it.
     pub begun: Option<String>,
 }

@@ -36,6 +36,15 @@ struct About {
     /// The chat it was sent in. With that it stays until the chat is erased.
     #[serde(default)]
     chat: Option<String>,
+    /// Chats that branch off from that one and have it as well. It stays as long as one of them does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    branches: Vec<String>,
+}
+
+impl About {
+    fn chats(&self) -> impl Iterator<Item = &String> {
+        self.chat.iter().chain(&self.branches)
+    }
 }
 
 /// To be handed to a page.
@@ -60,11 +69,11 @@ pub(crate) fn media(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// In which chat this file in the data of the app was sent.
-pub(crate) fn chat_of(data: &Path, file: &Path) -> Option<String> {
+/// Whether this file in the data of the app was sent in this chat.
+pub(crate) fn is_of(chat: &str, data: &Path, file: &Path) -> bool {
     let shelf = Shelf(data.join("files"));
-    let id = file.strip_prefix(&shelf.0).ok()?.components().next()?;
-    shelf.about(id.as_os_str().to_str()?).ok()?.chat
+    let id = file.strip_prefix(&shelf.0).ok().and_then(|inside| inside.components().next()?.as_os_str().to_str());
+    id.and_then(|id| shelf.about(id).ok()).is_some_and(|about| about.chats().any(|known| known == chat))
 }
 
 /// Safe as the name of a file and between the words for an agent.
@@ -153,7 +162,7 @@ impl Core {
         let picture = picture.filter(|extent| fits(extent) && bytes.len() <= FITS && media(bytes).is_some());
         let id = Uuid::new_v4().to_string();
         let file = Attachment { id: id.clone(), name: plain(name), size: bytes.len() as u64, picture };
-        let about = About { file, chat: None };
+        let about = About { file, chat: None, branches: Vec::new() };
         let keep = || -> Result<()> {
             std::fs::create_dir_all(files.at(&id)?)?;
             files.write(&about)?;
@@ -226,15 +235,31 @@ impl Core {
         let give = |id: &String| {
             let mut about = files.about(id)?;
             // A message that was not delivered is sent again, with the same files.
-            ensure!(
-                about.chat.as_deref().is_none_or(|known| known == chat),
-                word!("Этот файл уже в другом чате", "This file is already in another chat")
-            );
-            about.chat = Some(chat.to_owned());
-            files.write(&about)?;
+            if !about.chats().any(|known| known == chat) {
+                ensure!(
+                    about.chat.is_none(),
+                    word!("Этот файл уже в другом чате", "This file is already in another chat")
+                );
+                about.chat = Some(chat.to_owned());
+                files.write(&about)?;
+            }
             Ok(about.file)
         };
         ids.iter().map(give).collect()
+    }
+
+    /// A chat that branches off has the files of the messages it begins with.
+    pub(crate) fn share_files<'a>(&self, shared: impl Iterator<Item = &'a Attachment>, chat: &str) -> Result<()> {
+        let files = self.files();
+        for file in shared {
+            // One that is gone is gone in both.
+            let Ok(mut about) = files.about(&file.id) else { continue };
+            if !about.chats().any(|known| known == chat) {
+                about.branches.push(chat.to_owned());
+                files.write(&about)?;
+            }
+        }
+        Ok(())
     }
 
     /// Of a message that was never said.
@@ -266,7 +291,7 @@ impl Core {
         {
             let Some(id) = path.file_stem().and_then(|name| name.to_str()) else { continue };
             let is_wanted = match files.about(id) {
-                Ok(About { chat: Some(chat), .. }) => is_there(&chat),
+                Ok(about) if about.chat.is_some() => about.chats().any(|chat| is_there(chat)),
                 _ => begun.contains(id) || !is_old(&path),
             };
             if !is_wanted {

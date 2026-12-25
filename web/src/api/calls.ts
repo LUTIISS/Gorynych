@@ -64,6 +64,7 @@ import type {
   Traces,
   Tree,
   Version,
+  View,
   Voice,
   Worktrees,
 } from "@/api/types";
@@ -159,6 +160,10 @@ interface NewMessage {
   to: string[];
   /** A quick reply, as it stood there. */
   offered?: boolean;
+  /** The message whose place it takes. */
+  instead?: number;
+  /** The version of the chat it is said in, when another one counts. */
+  way?: string;
   /** Not into the line, but into the running work. */
   now?: boolean;
   /** What it was in the field until now. It is over in the same moment. */
@@ -208,6 +213,23 @@ export const beginWith = (waitingId: string) => request<Chat>("POST", `/api/line
 /** After a stop or a mistake. With `then` as soon as the limit is back, and once more takes that back. */
 export const goOnWithLine = (chatId: string, then?: true) =>
   request<Chat>("POST", `/api/chats/${id(chatId)}/line`, { body: { then } });
+
+/** The chat as it is in another version. Nothing is changed by looking. */
+export const lookAtWay = (chatId: string, way: string) =>
+  request<View>("GET", `/api/chats/${id(chatId)}/ways/${id(way)}`);
+
+/** From now on this version is the one that counts. */
+export const takeWay = (chatId: string, way: string) => request("POST", `/api/chats/${id(chatId)}/ways/${id(way)}`);
+
+/** A new chat that begins with a part of this one. */
+export const branchOff = (
+  chatId: string,
+  from: { key: string; seq: number; answers?: boolean; only?: string; way?: string },
+) => request<Chat>("POST", `/api/chats/${id(chatId)}/branch`, { body: from });
+
+/** This member answers a message once more, or for the first time when it was not asked. */
+export const answerMessage = (memberId: string, message: { key: string; seq: number; way?: string }) =>
+  request("POST", `/api/members/${id(memberId)}/answer`, { body: message });
 
 /** What the person often says at this point of a chat, up to three, the best first. */
 export const readReplies = (chatId: string) => request<Reply[]>("GET", `/api/chats/${id(chatId)}/replies`);

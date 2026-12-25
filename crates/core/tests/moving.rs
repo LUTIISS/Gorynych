@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use common::Desk;
@@ -27,7 +28,9 @@ fn drawer(desk: &Desk, folder: &Path) -> PathBuf {
     let drawers = desk.data.join("home/.claude/projects");
     let home = PathBuf::from(std::env::var_os("STAND_IN_HOME").unwrap()).join("claude");
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("drawers"), drawers.to_str().unwrap()).unwrap();
+    // The other tests are here at the same moment, each with drawers of its own.
+    let mut all = std::fs::File::options().create(true).append(true).open(home.join("drawers")).unwrap();
+    all.write_all(format!("{}\n", drawers.display()).as_bytes()).unwrap();
     let name = folder.to_str().unwrap().chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '-' });
     drawers.join(name.collect::<String>())
 }
@@ -82,6 +85,38 @@ async fn a_chat_moves_to_another_project_and_everybody_goes_on_there_with_their_
         })
         .collect();
     assert_eq!(moves, [("Мой проект".into(), "Другой проект".into(), folder.to_str().unwrap().to_owned())]);
+}
+
+#[test(flavor = "multi_thread")]
+async fn an_older_version_of_the_chat_goes_on_in_the_new_folder_too_and_remembers_what_was_said() {
+    let mut desk = Desk::new().await;
+    let (folder, project) = other_project(&desk, "Другой проект");
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    let there = |text: &str, instead: Option<i64>, way: Option<String>| {
+        let (key, to) = (format!("{text} {instead:?}"), vec![id.clone()]);
+        NewMessage { key, text: text.into(), to, instead, way, ..NewMessage::default() }
+    };
+    asked(&mut desk, &chat, "Шапку делаем синей").await;
+    let second = desk.say_at_once(&chat, "второе");
+    desk.turns(&[&id]).await;
+    write_down(&desk, &desk.folder, &id);
+    // From here on there are two conversations, and the chat moves with the newer one.
+    desk.core.say_there(&chat.id, &there("иначе", Some(second), None)).await.unwrap();
+    desk.turns(&[&id]).await;
+    write_down(&desk, &desk.folder, &id);
+    desk.core.move_chat(&chat.id, &project, None).await.unwrap();
+
+    let old = desk.now(&chat).versions[0].ways[0].clone();
+    desk.core.say_there(&chat.id, &there("что слышал", None, old)).await.unwrap();
+    desk.turns(&[&id]).await;
+    let heard = desk.said(&chat, &id).pop().unwrap();
+    assert!(heard.starts_with("<moved>") && heard.contains(&format!("work in {}.", folder.display())), "{heard}");
+    assert!(!heard.contains("Шапку делаем синей"), "it remembers that by itself: {heard}");
+    // The move belongs to the chat and not to one version of it.
+    let events = desk.core.events(&chat.id, None, 100).unwrap().0;
+    assert_eq!(events.iter().filter(|event| matches!(event.body, Body::Moved { .. })).count(), 1);
+    assert_eq!(desk.now(&chat).project_id, project);
 }
 
 #[test(flavor = "multi_thread")]

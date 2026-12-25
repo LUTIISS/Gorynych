@@ -21,16 +21,18 @@ interface MemberChipProps {
   chosen: boolean;
   /** Looks at what the others have done, and gets the word without being asked. */
   checks: boolean;
+  /** Without the way to stop it, where that is said and done in other words. */
+  isOnlyChosen?: boolean;
   onToggle(): void;
 }
 
 const NONE: LimitWindow[] = [];
 
 /** Whether this member answers the next message and, while it works, the way to stop it. On a phone without the name. */
-export function MemberChip({ member, name, chosen, checks, onToggle }: MemberChipProps) {
-  const canStop = member.state !== "idle";
+export function MemberChip({ member, name, chosen, checks, isOnlyChosen = false, onToggle }: MemberChipProps) {
+  const canStop = !isOnlyChosen && member.state !== "idle";
   const onlyChecks = checks && !chosen;
-  const isBusy = isAtWork(member);
+  const isBusy = !isOnlyChosen && isAtWork(member);
   const initials = initialsOf(member, usePeople().chat.members);
   // One whose limit is used up hangs its head here as well, before somebody writes to it in vain.
   const limits = useData(({ accounts }) => accounts.find(({ id }) => id === member.accountId)?.limits) ?? NONE;

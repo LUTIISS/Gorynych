@@ -1,5 +1,6 @@
 //! What of the store goes into a copy, and how it comes back from one.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -9,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use super::{INDEX, Store, fold, words_of};
+use super::{INDEX, Knows, Store, fold, words_of};
 use crate::bounds::{self, Place};
 use crate::brief::Brief;
 use crate::digest::Lists as _;
@@ -18,11 +19,13 @@ use crate::{begun, word};
 
 /// All that a copy has. A table that is not named here stays out, and so does every new one until somebody has thought about
 /// it: the connected devices with their keys never leave this Mac.
-const COPIED: [&str; 12] = [
+const COPIED: [&str; 14] = [
     "project",
     "chat",
     "member",
     "event",
+    "turn",
+    "way",
     "setting",
     "role",
     "repeat",
@@ -73,6 +76,8 @@ pub fn write(live: &Path, to: &Path) -> Result<i64> {
     Ok(chats)
 }
 
+/// The events of a chat (?1) with all that was put aside in it. By their numbers they stand in one order.
+const OF_CHAT: &str = "chat IN (SELECT ?1 UNION ALL SELECT id FROM copy.way WHERE chat = ?1)";
 /// Where paths are inside of an event, by its kind.
 const PATHS_INSIDE: [(&str, &str); 2] = [("moved", "$.from.folder"), ("moved", "$.to.folder")];
 /// Where a project is named inside of an event. The same folder may be another project where it comes back to.
@@ -277,9 +282,11 @@ impl Store {
             let db = &self.db;
             // The same folder may be another project here.
             db.execute(
-                "INSERT INTO main.chat(id, project, title, created, updated, archived, checked_by, rounds, stage, folder)
+                "INSERT INTO main.chat(id, project, title, created, updated, archived, checked_by, rounds, stage, folder,
+                    turned, branch_of, branch_at)
                  SELECT c.id, (SELECT m.id FROM main.project m JOIN copy.project p ON p.path = m.path WHERE p.id = c.project),
-                    c.title, c.created, c.updated, c.archived, c.checked_by, c.rounds, c.stage, c.folder
+                    c.title, c.created, c.updated, c.archived, c.checked_by, c.rounds, c.stage, c.folder,
+                    c.turned, c.branch_of, c.branch_at
                  FROM copy.chat c WHERE c.id = ?",
                 [id],
             )?;
@@ -289,44 +296,50 @@ impl Store {
                 [id],
             )?;
             db.execute(
-                "INSERT INTO main.member(id, chat, account, model, mode, session, gone, after_plan, role, role_told)
-                 SELECT id, chat, account, model, mode, session, gone, after_plan, role, role_told
+                "INSERT INTO main.member(id, chat, account, model, mode, session, gone, after_plan, role, role_told, back)
+                 SELECT id, chat, account, model, mode, session, gone, after_plan, role, role_told, back
                  FROM copy.member WHERE chat = ? ORDER BY place",
                 [id],
             )?;
-            db.execute(
+            let sql = format!(
                 "INSERT INTO main.event(chat, member, at, kind, body)
-                 SELECT chat, member, at, kind, body FROM copy.event WHERE chat = ? ORDER BY seq",
-                [id],
-            )?;
-            let first: Option<i64> =
-                db.query_row("SELECT min(seq) FROM main.event WHERE chat = ?", [id], |row| row.get(0))?;
+                 SELECT chat, member, at, kind, body FROM copy.event WHERE {OF_CHAT} ORDER BY seq"
+            );
+            db.execute(&sql, [id])?;
+            let sql = format!("SELECT min(seq) FROM main.event WHERE {OF_CHAT}");
+            let first: Option<i64> = db.query_row(&sql, [id], |row| row.get(0))?;
+            let up_to = format!("SELECT count(*) FROM copy.event WHERE {OF_CHAT} AND seq <= ?2");
             let now = |seq: Option<i64>| -> Result<Option<i64>> {
                 let Some(seq) = seq else { return Ok(None) };
-                let sql = "SELECT count(*) FROM copy.event WHERE chat = ? AND seq <= ?";
-                let many: i64 = db.query_row(sql, params![id, seq], |row| row.get(0))?;
+                let many: i64 = db.prepare_cached(&up_to)?.query_row(params![id, seq], |row| row.get(0))?;
                 Ok(Some(first.filter(|_| many > 0).map_or(0, |first| first + many - 1)))
             };
+            let new = |seq: i64| now(Some(seq)).map(Option::unwrap_or_default);
             for (kind, field) in PROJECTS_INSIDE {
                 const SAME: &str = "SELECT m.id FROM main.project m JOIN copy.project p ON p.path = m.path
                     WHERE p.id = json_extract(body, ?3)";
                 let sql = format!(
-                    "UPDATE main.event SET body = json_set(body, ?3, ({SAME})) WHERE chat = ?1 AND kind = ?2 AND EXISTS ({SAME})"
+                    "UPDATE main.event SET body = json_set(body, ?3, ({SAME})) WHERE {OF_CHAT} AND kind = ?2 AND EXISTS ({SAME})"
                 );
                 db.execute(&sql, [id, kind, field])?;
             }
             for (kind, field) in NUMBERS {
-                let sql = "SELECT seq, json_extract(body, ?3) FROM main.event
-                    WHERE chat = ?1 AND kind = ?2 AND json_extract(body, ?3) IS NOT NULL";
+                let sql = format!(
+                    "SELECT seq, json_extract(body, ?3) FROM main.event
+                     WHERE {OF_CHAT} AND kind = ?2 AND json_extract(body, ?3) IS NOT NULL"
+                );
                 let there: Vec<(i64, i64)> =
-                    self.all(sql, [id, kind, field], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                    self.all(&sql, [id, kind, field], |row| Ok((row.get(0)?, row.get(1)?)))?;
                 for (seq, number) in there {
                     let sql = "UPDATE main.event SET body = json_set(body, ?, ?) WHERE seq = ?";
                     db.execute(sql, params![field, now(Some(number))?, seq])?;
                 }
             }
-            let looked = db.query_row("SELECT looked FROM copy.chat WHERE id = ?", [id], |row| row.get(0))?;
-            db.execute("UPDATE main.chat SET looked = ? WHERE id = ?", params![now(looked)?.unwrap_or(0), id])?;
+            self.take_versions(id, new)?;
+            let sql = "SELECT looked, branch_end FROM copy.chat WHERE id = ?";
+            let (looked, end) = db.query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            let sql = "UPDATE main.chat SET looked = ?, branch_end = ? WHERE id = ?";
+            db.execute(sql, params![now(looked)?.unwrap_or(0), now(end)?, id])?;
             let sql = "SELECT id, seen, told FROM copy.member WHERE chat = ?";
             let members: Vec<(String, Option<i64>, Option<i64>)> =
                 self.all(sql, [id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
@@ -365,8 +378,8 @@ impl Store {
                     self.keep_repeat(&Repeat { on: false, next: None, ..repeat })?;
                 }
             }
-            let sql = "SELECT seq, body FROM main.event WHERE chat = ? AND kind IN ('user', 'answer')";
-            for (seq, body) in self.all(sql, [id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))? {
+            let sql = format!("SELECT seq, body FROM main.event WHERE {OF_CHAT} AND kind IN ('user', 'answer')");
+            for (seq, body) in self.all(&sql, [id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))? {
                 if let Ok(body) = serde_json::from_str::<Body>(&body)
                     && let Some(text) = words_of(&body)
                 {
@@ -376,6 +389,86 @@ impl Store {
             Ok(())
         })
         .context(word!("Чат из копии не вернулся", "A chat could not be brought back from the copy"))
+    }
+
+    /// What was put aside in a chat, and where the conversations of its agents stood at each answer. `new`: the number that an
+    /// event has here.
+    fn take_versions(&self, chat: &str, new: impl Fn(i64) -> Result<i64>) -> Result<()> {
+        let sql =
+            "SELECT id, line, member, after, first, until, picks, knows FROM copy.way WHERE chat = ? ORDER BY rowid";
+        type Way = (String, String, Option<String>, i64, i64, i64, String, String);
+        let ways: Vec<Way> = self.all(sql, [chat], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?))
+        })?;
+        for (id, line, member, after, first, until, picks, knows) in ways {
+            let mut picks: BTreeMap<String, i64> = serde_json::from_str(&picks)?;
+            for seq in picks.values_mut() {
+                *seq = new(*seq)?;
+            }
+            let mut knows: BTreeMap<String, Knows> = serde_json::from_str(&knows)?;
+            for known in knows.values_mut() {
+                (known.seen, known.told) = (new(known.seen)?, new(known.told)?);
+                if let Some(mark) = &mut known.mark {
+                    mark["seq"] = mark["seq"].as_i64().map(&new).transpose()?.into();
+                }
+            }
+            self.db.execute(
+                "INSERT INTO main.way(id, chat, line, member, after, first, until, picks, knows)
+                 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    id,
+                    chat,
+                    line,
+                    member,
+                    new(after)?,
+                    new(first)?,
+                    new(until)?,
+                    serde_json::to_string(&picks)?,
+                    serde_json::to_string(&knows)?
+                ],
+            )?;
+        }
+        let sql = format!(
+            "SELECT seq, member, session, place, seen, told, role_told FROM copy.turn
+             WHERE seq IN (SELECT seq FROM copy.event WHERE {OF_CHAT})"
+        );
+        type Turn = (i64, String, String, Option<String>, i64, i64, Option<String>);
+        let turns: Vec<Turn> = self.all(&sql, [chat], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
+        })?;
+        for (seq, member, session, place, seen, told, role_told) in turns {
+            self.db.execute(
+                "INSERT INTO main.turn(seq, member, session, place, seen, told, role_told) VALUES(?, ?, ?, ?, ?, ?, ?)",
+                params![new(seq)?, member, session, place, new(seen)?, new(told)?, role_told],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Where a chat has branched off is said by a number of the other one, which may have come back with other numbers. To be
+    /// called when all chats are back, with those that came. Gives the chats that are not what they were a moment ago.
+    pub fn renumber_branches(&self, came: &[String]) -> Result<Vec<String>> {
+        let sql = "SELECT id, branch_of, branch_at FROM main.chat WHERE branch_of IS NOT NULL AND branch_at > 0";
+        let branches: Vec<(String, String, i64)> =
+            self.all(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        let mut others = Vec::new();
+        for (id, of, at) in branches {
+            if !came.contains(&id) && !came.contains(&of) {
+                continue;
+            }
+            // Nothing is ever taken out of a chat, so an event keeps its place among the others.
+            let sql = format!("SELECT count(*) FROM copy.event WHERE {OF_CHAT} AND seq <= ?2");
+            let many: i64 = self.db.query_row(&sql, params![of, at], |row| row.get(0))?;
+            let sql =
+                "SELECT seq FROM main.event WHERE chat IN (SELECT ?1 UNION ALL SELECT id FROM main.way WHERE chat = ?1)
+                ORDER BY seq LIMIT 1 OFFSET ?2";
+            let new: Option<i64> =
+                self.db.query_row(sql, params![of, many - 1], |row| row.get(0)).optional()?.filter(|_| many > 0);
+            let sql = "UPDATE main.chat SET branch_at = ? WHERE id = ?";
+            self.db.execute(sql, params![new.unwrap_or(0), id])?;
+            others.push(id);
+        }
+        Ok(others)
     }
 }
 

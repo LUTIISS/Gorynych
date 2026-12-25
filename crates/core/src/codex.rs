@@ -100,6 +100,9 @@ impl Codex {
         if let Some(session) = &launch.session {
             open["threadId"] = json!(session);
         }
+        if let Some(place) = &launch.place {
+            open["lastTurnId"] = json!(place);
+        }
         Self {
             folder: launch.folder.clone(),
             open,
@@ -191,7 +194,9 @@ impl Codex {
                     self.say(message, io);
                 }
             }
-            (Request::Open, Some(said)) if self.resuming && said.contains("no rollout found") => {
+            (Request::Open, Some(said))
+                if self.resuming && (said.contains("no rollout found") || said.contains("turn not found")) =>
+            {
                 io.out.push(Out::SessionLost);
             }
             // It is open in a terminal, or was a minute ago. Codex lets only one write, but a copy knows all of it.
@@ -433,6 +438,7 @@ impl Codex {
             "turn/completed" => {
                 self.turn = None;
                 self.give_back(io);
+                io.out.extend(params["turn"]["id"].as_str().map(|turn| Out::Place(turn.to_owned())));
                 for id in self.asks.drain().map(|(id, _)| id) {
                     io.out.push(Out::AskGone(id));
                 }
@@ -638,6 +644,7 @@ mod tests {
             agents: Default::default(),
             suggests: false,
             copies: false,
+            place: None,
             is_bare: false,
             more: Vec::new(),
         }
@@ -686,7 +693,25 @@ mod tests {
         let (out, _) = play("turn", Mode::Program, |_, _, _| {});
         assert!(matches!(&out[0], Out::Session(id) if id.len() == 36), "{:?}", out[0]);
         assert!(!texts(&out).is_empty());
-        assert_eq!(out.last(), Some(&Out::Turn(TurnStatus::Done, None)));
+        let place = Out::Place("01a1f5d9-49da-7902-9e2a-b6f22b4523b0".into());
+        assert_eq!(out[out.len() - 2..], [place, Out::Turn(TurnStatus::Done, None)], "a copy can begin here one day");
+    }
+
+    /// Recorded with Codex 0.178.0 on 2026-12-24.
+    #[test]
+    fn a_copy_begins_after_the_turn_the_person_has_gone_back_to() {
+        let to = Launch { copies: true, place: Some("turn-2".into()), ..launch(Some("old"), Mode::Ask) };
+        let mut codex = Codex::new(&to);
+        let mut io = Io::default();
+        codex.hello(&to, &mut io);
+        codex.read(&json!({"id":1,"result":{}}), &mut io);
+        let fork = io.write.last().unwrap();
+        assert_eq!(
+            (&fork["method"], &fork["params"]["threadId"], &fork["params"]["lastTurnId"]),
+            (&json!("thread/fork"), &json!("old"), &json!("turn-2"))
+        );
+        codex.read(&json!({"id":2,"error":{"code":-32600,"message":"turn not found: turn-2"}}), &mut io);
+        assert_eq!(io.out, [Out::SessionLost]);
     }
 
     #[test]

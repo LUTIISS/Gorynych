@@ -23,7 +23,7 @@
 //! A file `starts` in its folder gets a line every time it is started there. A file `refuse` makes it refuse to open a conversation,
 //! a file `slow` makes it think before it says who is signed in, and save something when it has. A file `refuse-mode` names the mode
 //! it refuses, an empty one means all. With a file `drawers`, which says where the conversations of Claude lie, it looks for one only
-//! beside the folder in which it was started.
+//! beside the folder in which it was started. Several tests may have written a line into it.
 //!
 //! What is said in the middle of `медленно` and `работай` it reads there, and says so: "Учёл: ...". How that is told is as it was
 //! recorded with Claude Code 2.1.332, Codex 0.178.0 and agy 1.6.4. With a file `deaf` in the folder where it works it takes nothing in the middle.
@@ -383,6 +383,8 @@ fn paged(name: &str, params: &Value) -> String {
 fn takes_in(wire: &mut dyn Wire, more: &[String]) {
     if !more.is_empty() {
         wire.reads();
+        let memory = wire.memory();
+        std::fs::write(&memory, "x\n".repeat(known(&memory) + more.len())).unwrap();
     }
     for text in more {
         let words = text.split("\n\n<attached>").next().unwrap();
@@ -398,9 +400,43 @@ fn say(wire: &mut dyn Wire, text: &str) {
     wire.end_block();
 }
 
+/// How many messages a conversation remembers, with those that it has read in the middle of an answer.
+fn known(memory: &Path) -> usize {
+    std::fs::read_to_string(memory).unwrap_or_default().lines().count()
+}
+
+/// How many messages a conversation has had at a place in it. The names of the places end with that.
+fn number_of(place: &str) -> usize {
+    place.rsplit_once('-').and_then(|(_, number)| number.parse().ok()).unwrap_or(usize::MAX)
+}
+
+/// The conversation goes on under another name, with only so many of its messages when that is said. `None` when there is no
+/// such conversation, or not so much in it.
+fn copy(home: &Path, session: &str, wanted: Option<usize>) -> Option<String> {
+    let at = |name: &str| home.join(format!("talk-{name}"));
+    if !at(session).exists() {
+        return None;
+    }
+    let whole = known(&at(session));
+    let wanted = wanted.unwrap_or(whole);
+    if wanted > whole {
+        return None;
+    }
+    let mut name = copy_of(session);
+    for more in 1_u8.. {
+        if !at(&name).exists() {
+            break;
+        }
+        // Another copy of the same one, or a copy of a copy.
+        name = if name.len() == 36 { format!("c0b1e0{more:02x}{}", &name[8..]) } else { copy_of(&name) };
+    }
+    std::fs::write(at(&name), "x\n".repeat(wanted)).unwrap();
+    Some(name)
+}
+
 fn answer(wire: &mut dyn Wire, text: &str) {
     let memory = wire.memory();
-    let times = std::fs::read_to_string(&memory).unwrap_or_default().lines().count() + 1;
+    let times = known(&memory) + 1;
     // The real programs make their folder when it is not there.
     std::fs::create_dir_all(memory.parent().unwrap()).unwrap();
     std::fs::write(&memory, "x\n".repeat(times)).unwrap();
@@ -730,12 +766,17 @@ impl Claude {
         let after = |name: &str| words.iter().position(|word| *word == name).map(|place| words[place + 1].to_owned());
         let old = after("--resume");
         let mut session = old.clone().or(after("--session-id")).unwrap_or_else(|| "quiet".into());
-        if words.contains(&"--fork-session") {
-            let first = home.join(format!("talk-{session}"));
-            session = copy_of(&session);
-            let _ = std::fs::copy(first, home.join(format!("talk-{session}")));
+        let is_there = || home.join(format!("talk-{session}")).exists() && !Self::is_elsewhere(&home, &session);
+        if old.is_some() && !is_there() {
+            Self::fail(&format!("No conversation found with session ID: {session}"));
         }
-        let claude = Self {
+        if words.contains(&"--fork-session") {
+            let place = after("--resume-session-at");
+            session = copy(&home, &session, place.as_deref().map(number_of)).unwrap_or_else(|| {
+                Self::fail(&format!("No message found with message.uuid of: {}", place.unwrap_or_default()))
+            });
+        }
+        Self {
             heard: listen(),
             home,
             session,
@@ -751,22 +792,28 @@ impl Claude {
                 .chain(std::env::current_dir())
                 .collect(),
             unread: Vec::new(),
-        };
-        if let Some(old) = old.filter(|old| !claude.memory().exists() || claude.is_elsewhere(old)) {
-            let said = format!("No conversation found with session ID: {old}");
-            write(json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]}));
-            std::process::exit(1);
         }
-        claude
+    }
+
+    fn fail(said: &str) -> ! {
+        write(json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]}));
+        std::process::exit(1);
+    }
+
+    /// Everything that is written into the conversation has a name. Here it is the same for one answer, until another message
+    /// is read in it.
+    fn entry(&self) -> String {
+        format!("entry-{}", known(&self.memory()))
     }
 
     /// As the real one keeps them: a drawer for each folder.
-    fn is_elsewhere(&self, session: &str) -> bool {
-        let Ok(drawers) = std::fs::read_to_string(self.home.join("drawers")) else { return false };
+    fn is_elsewhere(home: &Path, session: &str) -> bool {
+        let Ok(drawers) = std::fs::read_to_string(home.join("drawers")) else { return false };
         let here = std::env::current_dir().unwrap().to_string_lossy().into_owned();
         let drawer: String =
             here.chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '-' }).collect();
-        !Path::new(&drawers).join(drawer).join(format!("{session}.jsonl")).exists()
+        let file = Path::new(&drawer).join(format!("{session}.jsonl"));
+        !drawers.lines().any(|drawers| Path::new(drawers).join(&file).exists())
     }
 
     fn event(&self, event: Value) {
@@ -892,16 +939,21 @@ impl Wire for Claude {
     fn end_block(&mut self) {
         self.open = false;
         self.event(json!({"type":"content_block_stop"}));
+        // The whole block follows its pieces.
+        let said = json!({"id":format!("m{}", self.message),"content":[{"type":"text","text":"the same once more"}]});
+        write(json!({"type":"assistant","uuid":self.entry(),"message":said,"parent_tool_use_id":null}));
     }
 
     fn tool(&mut self, command: &str) {
         let used = json!({"type":"tool_use","id":"tool","name":"Bash","input":{"command":command}});
-        write(json!({"type":"assistant","message":{"id":"t","content":[used]},"parent_tool_use_id":null}));
+        write(
+            json!({"type":"assistant","uuid":self.entry(),"message":{"id":"t","content":[used]},"parent_tool_use_id":null}),
+        );
     }
 
     fn tool_done(&mut self, output: &str, failed: bool) {
         let result = json!({"type":"tool_result","tool_use_id":"tool","content":output,"is_error":failed});
-        write(json!({"type":"user","message":{"content":[result]},"parent_tool_use_id":null}));
+        write(json!({"type":"user","uuid":self.entry(),"message":{"content":[result]},"parent_tool_use_id":null}));
     }
 
     fn ask(&mut self, command: &str) {
@@ -1083,16 +1135,32 @@ impl Codex {
                 let next = (to < turns.len()).then(|| to.to_string());
                 reply(json!({"data":turns[from..to],"nextCursor":next}));
             }
-            // Everything that the first one knows, under a new name.
+            // What the first one knows, up to a turn if one is named, under a new name.
             Some("thread/fork") => {
-                self.thread = params["threadId"].as_str().unwrap().to_owned();
-                let first = self.memory();
-                let turns = json!(self.turns(&self.thread));
-                self.thread = copy_of(&self.thread);
-                std::fs::copy(first, self.memory()).unwrap();
-                std::fs::write(self.turns_of(&self.thread), turns.to_string()).unwrap();
-                self.take_rights(params);
-                reply(self.opened());
+                let (first, turn) = (params["threadId"].as_str().unwrap(), params["lastTurnId"].as_str());
+                let mut turns = self.turns(first);
+                // It cannot be cut in the middle of a turn, so a copy has all that was read in the last one.
+                let wanted = turn.map(|turn| match turns.iter().position(|one| one["id"] == turn) {
+                    Some(last) => {
+                        turns.truncate(last + 1);
+                        turns[last]["remembers"].as_u64().map_or(last + 1, |known| known as usize)
+                    }
+                    None => usize::MAX,
+                });
+                match copy(&self.home, first, wanted) {
+                    Some(name) => {
+                        self.thread = name;
+                        std::fs::write(self.turns_of(&self.thread), json!(turns).to_string()).unwrap();
+                        self.take_rights(params);
+                        reply(self.opened());
+                    }
+                    None => {
+                        let is_there = self.home.join(format!("talk-{first}")).exists();
+                        let said = if is_there { "turn not found" } else { "no rollout found for thread id" };
+                        let said = format!("{said}: {}", turn.filter(|_| is_there).unwrap_or(first));
+                        write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
+                    }
+                }
             }
             Some("thread/resume") => {
                 self.thread = params["threadId"].as_str().unwrap().to_owned();
@@ -1108,11 +1176,11 @@ impl Codex {
                 }
             }
             Some("turn/start") => {
-                reply(json!({"turn":{"id":"turn"}}));
-                self.note("turn/started", json!({"turn":{"id":"turn"}}));
+                let turn = format!("turn-{}", known(&self.memory()) + 1);
+                reply(json!({"turn":{"id":turn}}));
+                self.note("turn/started", json!({"turn":{"id":turn}}));
                 let asked = json!({"type":"userMessage","id":"asked","clientId":params["clientUserMessageId"],"content":params["input"]});
-                let name = format!("turn-{}", self.turns(&self.thread).len());
-                self.turn = json!({"id":name,"status":"completed","startedAt":now(),"items":[asked]});
+                self.turn = json!({"id":turn,"status":"completed","startedAt":now(),"items":[asked]});
                 self.at_work = true;
                 return Self::input(params);
             }
@@ -1126,8 +1194,8 @@ impl Codex {
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":said}}));
                     return Heard::Other;
                 }
-                assert_eq!(params["expectedTurnId"], "turn");
-                reply(json!({"turnId":"turn"}));
+                assert_eq!(params["expectedTurnId"], self.turn["id"]);
+                reply(json!({"turnId":self.turn["id"]}));
                 let name = &params["clientUserMessageId"];
                 self.unread.push(json!({"type":"userMessage","id":"more","clientId":name,"content":params["input"]}));
                 return Self::input(params);
@@ -1254,13 +1322,15 @@ impl Wire for Codex {
             End::Failed => ("failed", json!({"message":"You've hit your limit"})),
         };
         let mut turn = self.turn.take();
+        let id = turn["id"].as_str().unwrap_or("turn").to_owned();
         if turn.is_object() {
             (turn["status"], turn["completedAt"]) = (json!(status), json!(now()));
+            turn["remembers"] = json!(known(&self.memory()));
             let mut turns = self.turns(&self.thread);
             turns.push(turn);
             std::fs::write(self.turns_of(&self.thread), json!(turns).to_string()).unwrap();
         }
-        self.note("turn/completed", json!({"turn":{"id":"turn","status":status,"error":error}}));
+        self.note("turn/completed", json!({"turn":{"id":id,"status":status,"error":error}}));
     }
 
     fn memory(&self) -> PathBuf {
@@ -1332,14 +1402,6 @@ impl Acp {
                 }
                 reply(json!({}));
             }
-            Some("session/fork") => {
-                self.session = message["params"]["sessionId"].as_str().unwrap().to_owned();
-                self.said = self.told(&self.session);
-                let first = self.memory();
-                self.session = copy_of(&self.session);
-                std::fs::copy(first, self.memory()).unwrap();
-                reply(json!({"sessionId":self.session}));
-            }
             Some("session/resume") => {
                 self.session = message["params"]["sessionId"].as_str().unwrap().to_owned();
                 if self.memory().exists() {
@@ -1347,6 +1409,37 @@ impl Acp {
                     reply(json!({"sessionId":self.session}));
                 } else {
                     write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"Failed to read session"}}));
+                }
+            }
+            Some("session/fork") => {
+                let params = &message["params"];
+                let first = params["sessionId"].as_str().unwrap();
+                // A place under any other name is passed over without a word, as by the real one.
+                let step = params["_meta"]["jetbrains"]["air"]["fork"]["messageId"].as_str();
+                // The number of a step says in which answer it was, and which piece of it.
+                let turn = step.map(|step| step.split_once('.').map_or(step, |(turn, _)| turn));
+                match copy(&self.home, first, turn.map(number_of)) {
+                    Some(name) => {
+                        self.said = self.told(first);
+                        let is_of = |one: &Value, turn: &str| {
+                            let step = one["messageId"].as_str().unwrap_or_default();
+                            step.split_once('.').is_some_and(|(of, _)| of == turn)
+                        };
+                        if let Some(last) = turn.and_then(|turn| self.said.iter().rposition(|one| is_of(one, turn))) {
+                            self.said.truncate(last + 1);
+                        }
+                        self.session = name;
+                        reply(json!({"sessionId":self.session}));
+                    }
+                    None => {
+                        let is_there = self.home.join(format!("talk-{first}")).exists();
+                        let (code, said) = if is_there {
+                            (-32602, "has no such step to fork at")
+                        } else {
+                            (-32002, "Session not found")
+                        };
+                        write(json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":said}}));
+                    }
                 }
             }
             Some("session/prompt") if !self.turn.is_null() && is_deaf() => {
@@ -1394,7 +1487,9 @@ impl Wire for Acp {
     }
 
     fn piece(&mut self, text: &str) {
-        let update = json!({"sessionUpdate":"agent_message_chunk","messageId":format!("m{}", self.message),"content":{"type":"text","text":text}});
+        let step = format!("step-{}.{}", known(&self.memory()), self.message);
+        let update =
+            json!({"sessionUpdate":"agent_message_chunk","messageId":step,"content":{"type":"text","text":text}});
         self.said.push(update.clone());
         self.update(update);
     }

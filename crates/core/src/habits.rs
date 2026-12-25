@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{Body, TurnStatus};
 use crate::risk;
+use crate::tools::{COMMANDS, WRITES};
 
 /// What had happened in a chat before something was said.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
@@ -90,9 +91,7 @@ impl Default for Follow {
     }
 }
 
-/// As `tools.rs` calls them. What was done before the language was changed keeps its name.
-const WRITES: &[&str] = &["Правка", "Новый файл", "Edit", "New file"];
-const COMMANDS: &[&str] = &["Команда", "Command"];
+/// As `tools.rs` calls it. What was done before the language was changed keeps its name.
 const PLANS: &[&str] = &["План", "Plan"];
 
 impl Follow {

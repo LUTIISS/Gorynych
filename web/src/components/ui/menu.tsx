@@ -1,6 +1,6 @@
 import { Ellipsis, type LucideIcon } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
-import { type ReactNode, useRef } from "react";
+import { type ComponentType, type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
@@ -8,7 +8,7 @@ import { keepOff } from "@/lib/windows";
 
 export interface MenuAction {
   label: string;
-  icon: LucideIcon;
+  icon: ComponentType<{ className?: string }>;
   run(): void;
   danger?: boolean;
   /** It opens a field right here. The menu must not give the focus back to its button then. */

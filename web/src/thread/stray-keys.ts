@@ -15,6 +15,9 @@ export function wishOf({ key, ctrlKey, metaKey, shiftKey, altKey, isComposing }:
   return [...key].length === 1 ? "write" : undefined;
 }
 
+/** The field that was written in last. While a message is being changed there are two of them in a chat. */
+let latest: HTMLTextAreaElement | null = null;
+
 /** Whoever has pressed something beside the field goes on typing, and the letters belong into the field all the same. */
 export function useStrayKeys(field: RefObject<HTMLTextAreaElement | null>, onSend: () => void) {
   const send = useRef(onSend);
@@ -24,6 +27,7 @@ export function useStrayKeys(field: RefObject<HTMLTextAreaElement | null>, onSen
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const box = field.current;
+      if (latest?.isConnected && latest !== box) return;
       const { activeElement: focused } = document;
       const reads = isRead(focused);
       if (!box || box === focused || event.defaultPrevented || isCovered() || !(reads || isIdle(focused))) return;
@@ -35,8 +39,17 @@ export function useStrayKeys(field: RefObject<HTMLTextAreaElement | null>, onSen
       else if (!document.execCommand(event.key === "Backspace" ? "delete" : "insertText", false, event.key)) return;
       event.preventDefault();
     };
+    const note = () => {
+      if (document.activeElement === field.current) latest = field.current;
+    };
+    // It may have got the focus as soon as it was there.
+    note();
+    document.addEventListener("focusin", note);
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("focusin", note);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [field]);
 }
 

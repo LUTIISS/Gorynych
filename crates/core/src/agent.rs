@@ -47,6 +47,8 @@ pub struct Launch {
     pub session: Option<String>,
     /// Only with a copy of it: somebody else is still talking there.
     pub copies: bool,
+    /// The copy goes only as far as this place, as `Out::Place` has named it.
+    pub place: Option<String>,
     /// This version of the program can say what the person could say next.
     pub suggests: bool,
     /// For a single question: without tools, without the settings of the person, and nothing of it is kept.
@@ -110,8 +112,11 @@ pub enum Out {
     KeptIn(PathBuf),
     /// Somebody else is writing in the conversation, so a copy goes on.
     Copied,
-    /// The conversation it was asked to go on with is gone.
+    /// The conversation it was asked to go on with is gone, or the place in it.
     SessionLost,
+    /// Where the conversation stands at the end of this answer, or right before it has read what comes with the next
+    /// `Taken`. A copy of it can end there one day.
+    Place(String),
     Text(String),
     TextEnd,
     ToolStart {

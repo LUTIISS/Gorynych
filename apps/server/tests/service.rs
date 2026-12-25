@@ -1140,6 +1140,51 @@ async fn what_somebody_says_comes_in_pieces_and_goes_back_as_text() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_message_is_changed_once_however_often_the_page_asks_and_its_old_way_can_be_read() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let new = json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "text": "который раз" });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body;
+    let (id, member) = (chat["id"].as_str().unwrap().to_owned(), chat["members"][0]["id"].as_str().unwrap().to_owned());
+    let events = async || desk.get(&cookie, &format!("/api/chats/{id}/events")).await.body["events"].take();
+    let of = |events: &Value, kind: &str| {
+        let events = events.as_array().unwrap().iter().filter(|event| event["body"]["kind"] == kind);
+        events.map(|event| event["body"]["text"].clone()).collect::<Vec<_>>()
+    };
+    let ended = async || {
+        while desk.core.state().unwrap().chats[0].outcome.is_none() || of(&events().await, "turn").is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    ended().await;
+    let seq = events().await[0]["seq"].clone();
+    let messages = format!("/api/chats/{id}/messages");
+    let changed = json!({ "key": "k2", "text": "иначе", "to": [member], "instead": seq });
+    let first = desk.post(&cookie, &messages, changed.clone()).await.body;
+    assert_eq!(desk.post(&cookie, &messages, changed).await.body, first);
+    ended().await;
+    assert_eq!(of(&events().await, "user"), ["иначе"]);
+    let state = desk.get(&cookie, "/api/state").await.body;
+    let versions = &state["chats"][0]["versions"];
+    assert_eq!((&versions[0]["seq"], versions[0]["ways"].as_array().unwrap().len()), (&first["seq"], 2), "{versions}");
+    let way = format!("/api/chats/{id}/ways/{}", versions[0]["ways"][0].as_str().unwrap());
+    let view = desk.get(&cookie, &way).await.body;
+    assert_eq!((&view["from"], of(&view["events"], "answer")), (&seq, vec![json!("раз 1")]));
+
+    let again = format!("/api/members/{member}/answer");
+    assert_eq!(desk.post(&cookie, &again, json!({ "key": "k3", "seq": first["seq"] })).await.status, StatusCode::OK);
+    let refused = desk.post(&cookie, &again, json!({ "key": "k4", "seq": 999 })).await;
+    assert_eq!((refused.status, &refused.body["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("refused")));
+    assert_eq!(desk.post(&cookie, &way, json!({})).await.status, StatusCode::OK);
+    assert_eq!(of(&events().await, "user"), ["который раз"]);
+
+    let fork = json!({ "key": "k5", "seq": seq, "answers": true });
+    let own = desk.post(&cookie, &format!("/api/chats/{id}/branch"), fork).await.body;
+    assert_eq!((&own["branch"]["chatId"], &own["branch"]["seq"]), (&json!(id), &seq), "{own}");
+    assert_eq!(desk.get("", &way).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_picture_goes_in_with_a_message_and_comes_back_as_nothing_but_a_picture() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;

@@ -4,6 +4,7 @@ import { takeUp } from "@/api/calls";
 import { problemText } from "@/api/request";
 import { Button } from "@/components/ui/button";
 import { showNotice } from "@/state/notice";
+import { useWay } from "@/messages/looking";
 import { usePeople } from "@/thread/people";
 import { brokenOff, type Lane, type Round, type Thread } from "@/thread/rounds";
 import { text } from "@/text";
@@ -13,8 +14,10 @@ type Left = NonNullable<ReturnType<typeof brokenOff>>;
 /** Those of a round whose answer can be taken up, with what there is of it. Whoever has left the chat cannot. */
 export function useBroken(thread: Thread, round: Round) {
   const { member, chat } = usePeople();
+  // In another version the Mac would take up the last answer of the one that counts.
+  const isHere = useWay(chat.id) === undefined && !chat.deletedAt;
   return (lane: Lane): Left | undefined =>
-    !chat.deletedAt && member(lane.memberId)?.state === "idle" ? brokenOff(thread, round, lane) : undefined;
+    isHere && member(lane.memberId)?.state === "idle" ? brokenOff(thread, round, lane) : undefined;
 }
 
 interface AgainProps {

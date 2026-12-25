@@ -6,6 +6,10 @@ use serde_json::Value;
 
 use crate::{say, word};
 
+/// The actions that change a file and say which, in both languages: an old chat keeps the words it was written with.
+pub const WRITES: [&str; 4] = ["Правка", "Новый файл", "Edit", "New file"];
+pub const COMMANDS: [&str; 2] = ["Команда", "Command"];
+
 const LONGEST_TITLE: usize = 300;
 const LONGEST_DETAIL: usize = 6000;
 

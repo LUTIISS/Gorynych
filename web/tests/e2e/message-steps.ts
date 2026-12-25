@@ -44,3 +44,17 @@ export async function openAnswerActs(page: Page, name: string, lane = lanes(page
 }
 
 export const act = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true });
+
+/** The message becomes a field: with the mouse from its corner, with a finger from its menu. */
+export async function change(page: Page, message = messages(page).last()) {
+  const button = message.getByRole("button", { name: word("Изменить сообщение", "Edit your message") });
+  await message.hover();
+  if (await button.isVisible()) return button.click();
+  await openActs(page, message);
+  await act(page, word("Изменить", "Edit")).click();
+}
+
+export const changeField = (page: Page) => page.getByRole("textbox", { name: word("Новый текст сообщения", "New text of the message") });
+
+/** Between the versions of something. */
+export const arrows = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
