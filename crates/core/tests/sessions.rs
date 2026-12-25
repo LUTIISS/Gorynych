@@ -331,7 +331,10 @@ async fn codex_and_antigravity_tell_their_conversations_themselves() {
     assert_eq!(names, [("Цвет меню", Provider::Antigravity), ("Собери меню быстро", Provider::Codex)]);
     let [menu, codex] = [0, 1].map(|n| open(&listed[n], vec![]));
     let menu = desk.core.open_session(&menu).await.unwrap();
-    assert_eq!(desk.shown(&menu), ["я: Какого цвета меню?", "Чтение: menu.css", "он: Синее", "Done", "я: Спасибо"]);
+    assert_eq!(
+        desk.shown(&menu),
+        ["я: Какого цвета меню?", "Чтение: menu.css", "он: Синее", "Done", "я: Спасибо", "Done"]
+    );
     let codex = desk.core.open_session(&codex).await.unwrap();
     assert_eq!(desk.shown(&codex), ["я: Собери меню\n[картинка]", "Команда: pnpm test", "он: Собрал.", "Done"]);
     assert_eq!(codex.created_at, "2026-12-23T04:26:40Z");
