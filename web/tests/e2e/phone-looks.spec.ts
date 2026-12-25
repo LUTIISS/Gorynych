@@ -3,6 +3,7 @@ import { test } from "./face-steps.ts";
 import { type PhoneScene, phoneScenes } from "./phone-scenes.ts";
 import { expect } from "./setup.ts";
 
+const softly = expect.configure({ soft: true });
 const widths = (isMobile: boolean) => (isMobile ? [320, 360, 390, 834] : [768, 1280]);
 const isOnlyFor = (scene: PhoneScene, isMobile: boolean) => scene.onlyTouch === true && !isMobile;
 
@@ -23,8 +24,7 @@ for (const scene of phoneScenes) {
     if (isMobile) expect.soft(await tooSmall(page), "for a finger").toEqual([]);
     for (const width of widths(isMobile)) {
       await page.setViewportSize({ width, height: 780 });
-      await page.waitForTimeout(50);
-      expect.soft(await pastTheEdge(page), `${width} px`).toEqual({ past: [], sideways: [] });
+      await softly.poll(() => pastTheEdge(page), { message: `${width} px` }).toEqual({ past: [], sideways: [] });
     }
   });
 }
@@ -42,8 +42,7 @@ test.describe("in English", () => {
       if (isMobile) expect.soft(await tooSmall(page), "for a finger").toEqual([]);
       for (const width of widths(isMobile)) {
         await page.setViewportSize({ width, height: 780 });
-        await page.waitForTimeout(50);
-        expect.soft(await pastTheEdge(page), `${width} px`).toEqual({ past: [], sideways: [] });
+        await softly.poll(() => pastTheEdge(page), { message: `${width} px` }).toEqual({ past: [], sideways: [] });
       }
     });
   }

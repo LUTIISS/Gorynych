@@ -23,7 +23,7 @@ export const messagePlaces = (): Place[] => [
     path: "/chat/safari",
     async act(page) {
       await change(page, messages(page).first());
-      await page.getByRole("button", { name: word(/^С тех пор изменён/, /changed since$/) }).click();
+      await page.getByRole("button", { name: word(/^С тех пор измен/, /changed since$/) }).click();
     },
   },
   {
