@@ -63,7 +63,7 @@ test.describe("beside a longer answer", () => {
     // Under its question it stands where it was written, and with the longer one it goes.
     await scroll(page, -3000);
     await thread(page).evaluate((view) => {
-      const asked = [...view.querySelectorAll("article")].find((one) => one.innerText.startsWith("Сравните"))!;
+      const asked = [...view.querySelectorAll("article")].find((one) => one.innerText.includes("Сравните"))!;
       view.scrollTop += asked.getBoundingClientRect().top - view.getBoundingClientRect().top - 100;
     });
     expect(Math.abs((await boxOf(short)).y - (await boxOf(longer)).y)).toBeLessThanOrEqual(1);
@@ -171,7 +171,7 @@ test.describe("beside a longer answer", () => {
     const seen = new Set<string>();
     await scroll(page, -9000);
     await thread(page).evaluate((view) => {
-      const asked = [...view.querySelectorAll("article")].find((one) => one.innerText.startsWith("Сравните"))!;
+      const asked = [...view.querySelectorAll("article")].find((one) => one.innerText.includes("Сравните"))!;
       view.scrollTop += asked.getBoundingClientRect().top - view.getBoundingClientRect().top;
     });
     for (let step = 0; step < 40; step += 1) {
