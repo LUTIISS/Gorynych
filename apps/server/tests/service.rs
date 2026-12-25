@@ -1929,6 +1929,16 @@ async fn strangers_who_ask_a_lot_do_not_push_out_the_person() {
     assert_eq!(desk.show(&cookie, &phone, &question).await.status, StatusCode::OK);
 }
 
+/// The helper lets four hundred of them in at once, and until the end of what each brings the service holds it in memory.
+#[test(flavor = "multi_thread")]
+async fn whoever_has_no_right_yet_cannot_make_the_mac_hold_much() {
+    let desk = Desk::new().await;
+    for path in ["/api/pair", "/api/face/done", "/api/face/new/done"] {
+        let said = desk.outside("", path, json!({ "code": "x".repeat(100_000), "name": "x" })).await;
+        assert_eq!(said.status, StatusCode::PAYLOAD_TOO_LARGE, "{path}");
+    }
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_link_that_a_lost_device_has_made_is_dead_too() {
     let desk = Desk::new().await;

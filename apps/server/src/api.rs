@@ -118,6 +118,8 @@ pub async fn nothing_here() -> Response {
     refuse(StatusCode::NOT_FOUND, "not_found", word!("Такого запроса нет", "There is no such request"))
 }
 
+const MOST_FROM_A_STRANGER: usize = 32 * 1024;
+
 pub fn open_routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/hello", get(guard::hello))
@@ -126,6 +128,8 @@ pub fn open_routes() -> Router<Arc<Server>> {
         .route("/face/done", post(guard::show_face))
         .route("/face/new", post(guard::ask_key))
         .route("/face/new/done", post(guard::keep_key))
+        // Anybody may ask these, and a key with all its papers is no larger than this.
+        .layer(DefaultBodyLimit::max(MOST_FROM_A_STRANGER))
 }
 
 pub fn routes() -> Router<Arc<Server>> {
