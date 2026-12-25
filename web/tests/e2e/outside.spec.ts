@@ -96,6 +96,16 @@ test("a break says why, small, and that it is tried again by itself", async ({ p
   await expect(block(page).getByText(ADDRESS)).toBeVisible();
 });
 
+test("what happens before the page hears the Mac is not missed", async ({ page, core }) => {
+  core.outside = { step: "open", address: ADDRESS };
+  const release = core.hold("GET /api/stream");
+  await page.goto(`${core.url}/devices`);
+  await expect(block(page)).toContainText("Открыт");
+  core.setOutside({ step: "broken", problem: "the relay is gone" });
+  release();
+  await expect(block(page).getByText("Доступ прервался, пробую снова сам.").first()).toBeVisible();
+});
+
 test("what happened while the connection was missing is asked for", async ({ page, core }) => {
   core.outside = { step: "opening", address: ADDRESS };
   await page.goto(`${core.url}/devices`);
