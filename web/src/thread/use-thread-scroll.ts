@@ -2,7 +2,9 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
 import { aheadOf, answersIn, measureAll } from "@/thread/along";
 import { markForMoment, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
+import { watchHands } from "@/thread/hands";
 import { isSelectedIn } from "@/thread/selected";
+import { type Turn, watchTurns } from "@/thread/stray-keys";
 
 /** This far from the end the way back deserves a button. */
 const FAR = 96;
@@ -12,6 +14,10 @@ const VERY_END = 12;
 const BY_PRESS = 700;
 /** Over an answer that is read from its beginning there is so much of what stands before it. */
 const ABOVE = 16;
+/** A page further so much of the last one is still in sight, with the names of the answers over it. */
+const OVERLAP = 96;
+/** So long a page is on its way. A second press on the key goes on from where the first one leads to. */
+const GLIDES = 500;
 
 interface Options {
   /** The end of the chat is drawn. Without it there is nothing to follow, however far down the person goes. */
@@ -20,6 +26,8 @@ interface Options {
   fromEnd: boolean;
   /** Members with an open ask, also when the ask is not drawn. */
   asking: string[];
+  /** A key has asked for the end, which may not be drawn. */
+  onEnd(): void;
   /** The chat is taken from the page. `at`: the piece at the upper edge, for whoever was reading above. */
   onGone(at: Anchor | undefined): void;
 }
@@ -57,20 +65,11 @@ const sightOf = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement): Sight 
   height: clientHeight,
 });
 
-const FIELDS = "input, textarea, select, [contenteditable]";
-
 /** Puts a piece, or something in it, into the middle of the view. Of what is taller than the view the beginning is wanted. */
 function bring(box: HTMLElement, piece: Element, wanted: DOMRect) {
   const { top, height } = box.getBoundingClientRect();
   const above = wanted.height > height * 0.8 ? height * 0.2 : (height - wanted.height) / 2;
   box.scrollTop += wanted.top - aheadOf(piece) - top - above;
-}
-
-/** Where a key takes the chat. In a field the same keys move the cursor. */
-function wayOf({ key, shiftKey, target }: KeyboardEvent): "up" | "down" | undefined {
-  if (target instanceof Element && target.closest(FIELDS)) return undefined;
-  if (key === "ArrowUp" || key === "PageUp" || key === "Home" || (key === " " && shiftKey)) return "up";
-  return key === "ArrowDown" || key === "PageDown" || key === "End" || key === " " ? "down" : undefined;
 }
 
 /**
@@ -257,28 +256,21 @@ export function useThreadScroll(options: Options): ThreadScroll {
       clearTimeout(stillness);
       stillness = setTimeout(settle, BY_HAND);
     };
-    const onWheel = ({ deltaX, deltaY, ctrlKey }: WheelEvent) => {
-      // Two fingers that make the page larger turn a wheel as well.
-      if (!ctrlKey && Math.abs(deltaY) > Math.abs(deltaX)) pull(deltaY < 0 ? "up" : "down");
-    };
-    let finger = 0;
-    const onFinger = ({ type, touches }: TouchEvent) => {
-      const { clientY } = touches[0] ?? { clientY: finger };
-      // What is under a finger goes with it, so a finger that goes down leads up.
-      if (type === "touchmove" && clientY !== finger) pull(clientY > finger ? "up" : "down");
-      finger = clientY;
-    };
-    const onKey = (event: KeyboardEvent) => {
-      const way = wayOf(event);
-      if (way) pull(way);
-    };
 
-    let hand = "";
-    const onHand = ({ type, clientX, clientY }: PointerEvent) => {
-      // The browser tells of a move also when the chat has moved under a hand that is still.
-      const place = `${clientX} ${clientY}`;
-      if (type === "pointerdown" || place !== hand) follower.touch(performance.now());
-      hand = place;
+    let aim = { top: 0, at: Number.NEGATIVE_INFINITY };
+    const onTurn = (turn: Turn) => {
+      if (turn === "end") {
+        // At once, so nothing is on its way any more.
+        aim.at = Number.NEGATIVE_INFINITY;
+        return now.current.onEnd();
+      }
+      pull(turn === "down" ? "down" : "up");
+      const { top, end, height } = sightOf(box);
+      const from = performance.now() - aim.at < GLIDES ? aim.top : top;
+      const by = height - OVERLAP;
+      const to = { up: from - by, down: from + by, start: 0 }[turn];
+      aim = { top: Math.max(0, Math.min(end, to)), at: performance.now() };
+      box.scrollTo({ top: aim.top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     };
 
     // Whoever has selected something wants to copy it, and it must not run away before that.
@@ -304,14 +296,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
     observer.observe(body);
     const listening = new AbortController();
     const { signal } = listening;
-    const quiet = { passive: true, signal };
-    box.addEventListener("scroll", onScroll, quiet);
-    box.addEventListener("wheel", onWheel, quiet);
-    box.addEventListener("touchstart", onFinger, quiet);
-    box.addEventListener("touchmove", onFinger, quiet);
-    box.addEventListener("keydown", onKey, quiet);
-    box.addEventListener("pointermove", onHand, quiet);
-    box.addEventListener("pointerdown", onHand, quiet);
+    watchHands(box, signal, { pull, touch: () => follower.touch(performance.now()) });
+    watchTurns(box, signal, onTurn);
+    box.addEventListener("scroll", onScroll, { passive: true, signal });
     body.addEventListener("click", onClick, { capture: true, signal });
     document.addEventListener("selectionchange", onSelect, { signal });
     window.addEventListener("blur", onLeave, { signal });

@@ -3,6 +3,7 @@ import { cn } from "@/lib/cn";
 import { TOUCH, WIDE } from "@/lib/hooks";
 import { sendsMessage } from "@/lib/keys";
 import { isKeyboardOnScreen } from "@/lib/viewport";
+import { useStrayKeys } from "@/thread/stray-keys";
 
 interface MessageBoxProps extends Omit<ComponentProps<"textarea">, "value" | "onChange" | "onSubmit"> {
   value: string;
@@ -47,6 +48,7 @@ export function MessageBox({
     if (!waits && !matchMedia(TOUCH).matches) box.current?.focus();
     // Only when the chat opens.
   }, []);
+  useStrayKeys(box, () => onSubmit(false));
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (onKey?.(event)) return;

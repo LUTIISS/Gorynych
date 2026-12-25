@@ -75,6 +75,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
     complete,
     fromEnd: begins === undefined,
     asking: [...new Set(asks.flatMap(({ memberId }) => memberId ?? []))],
+    onEnd: () => goToEnd(),
     onGone(at) {
       keepPlace(chat.id, at && { ...at, seq: seqOf(at.name), last: last ?? 0 });
       onGone();
