@@ -27,6 +27,9 @@ use crate::{Door, NAME, News, Server};
 const COOKIE: &str = "gorynych";
 /// Devices that were connected when the app had another name.
 const COOKIE_BEFORE: &str = "fugue";
+/// The cookie of a browser on this Mac begins like this, and at the other door it is worth nothing. A browser hands it to any program that
+/// listens under our name, and there whoever has it could make a key of their own in the first minutes.
+const OF_THIS_MAC: &str = "home-";
 const LINK_LIVES: i64 = 5 * 60;
 /// Browsers do not keep a cookie longer than this.
 const COOKIE_LIVES: Duration = Duration::from_secs(400 * 24 * 3600);
@@ -246,7 +249,8 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
     if door == Door::Home && is_window(server, headers) {
         return Pass::Yes(WINDOW.into());
     }
-    let known = cookie(headers).and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
+    let token = cookie(headers).filter(|token| door == Door::Home || !token.starts_with(OF_THIS_MAC));
+    let known = token.and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
     let Some(known) = known else { return Pass::Stranger };
     if door == Door::Home {
         return Pass::Yes(known.device);
@@ -458,7 +462,7 @@ pub async fn pair(
             word!("Открой ссылку такой, какая она есть", "Open the link exactly as it is"),
         ));
     }
-    let token = secret();
+    let token = if door == Door::Home { format!("{OF_THIS_MAC}{}", secret()) } else { secret() };
     if !server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? {
         tokio::time::sleep(Duration::from_millis(400)).await;
         let words = word!(

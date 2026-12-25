@@ -2184,6 +2184,19 @@ async fn a_program_of_another_account_gets_nothing_here_whatever_cookie_it_has_c
     assert_eq!(ASKED.load(Ordering::Relaxed), 2);
 }
 
+/// A browser on this Mac hands its cookie to any program that listens under our name. With it one could make a key at the public address.
+#[test(flavor = "multi_thread")]
+async fn the_cookie_of_a_browser_on_this_mac_opens_nothing_from_outside() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("Safari").await;
+    assert_eq!(desk.get(&cookie, "/api/state").await.status, StatusCode::OK);
+    let hello = desk.look(&cookie, "/api/hello").await.body;
+    assert_eq!(hello, json!({ "connected": false, "needs": "link_or_face" }));
+    assert_eq!(desk.look(&cookie, "/api/state").await.body["code"], "not_connected");
+    let asked = desk.outside(&cookie, "/api/face/new", json!({})).await;
+    assert_eq!((asked.status, asked.body["challenge"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, None));
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_port_that_somebody_holds_at_the_other_address_is_not_ours() {
     let theirs = tokio::net::TcpListener::bind(("::1", 0)).await.unwrap();
