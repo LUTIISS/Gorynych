@@ -235,10 +235,12 @@ export function useThreadScroll(options: Options): ThreadScroll {
     // Runs after the layout and before the paint, so the correction is never seen. `isAsked`: somebody asks, or does not any more.
     // Whether that is in sight can only be told once it stands where it will be seen.
     const settle = (isAsked = false) => {
+      // At another width everything is as long as it never was before. That is no news. An answer that still lies as low as it did
+      // could make its row longer than the longest one, so all of them begin where they were written.
+      const isAnew = box.clientWidth !== lastWidth;
+      if (isAnew) layAsWritten(body);
       const { end, height } = sightOf(box);
       if (isAsked || height !== last.height) measureAll(answersIn(body), height);
-      // At another width everything is as long as it never was before. That is no news.
-      const isAnew = box.clientWidth !== lastWidth;
       const shift = shiftOf(isAnew);
       const longer = end + height - last.end - last.height - shift;
       const isChanging = body.querySelector("[data-changing]") !== null;
