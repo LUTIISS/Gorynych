@@ -921,7 +921,7 @@ export const en: Words = {
       tryNow: "Try now",
       asleepTitle: "The Mac is not responding",
       asleepText:
-        "It is asleep, offline, or so busy that nothing on it moves. Gorynych opens on its own as soon as the Mac answers. If this takes long, look under “Devices” on the Mac: access from anywhere may be turned off.",
+        "It is asleep, offline, or so busy that nothing on it moves. Gorynych opens on its own as soon as the Mac answers. If this takes long, try without the VPN of your phone. Still nothing? Look under “Devices” on the Mac: access from anywhere may be turned off.",
       noNetworkTitle: "There is no internet here",
       noNetworkText: "Gorynych opens on its own as soon as there is a connection.",
     },
