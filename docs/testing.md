@@ -97,13 +97,15 @@ GitHub run all. A build in the usual class makes a VPN on the same Mac slow: `ta
 
 ## On GitHub
 
-`.github/workflows/tests.yml` runs after every push to `main` and for every pull request: `core` on Linux, `mac` (the same with the app and
-everything that exists only on a Mac), `tunnel`, `page` (types, units, the whole), and `screens` eight times, two browsers in four parts. The
-machines of the screens have no graphics card, so they get four times as long and one more try. What passes only then is called flaky, and is
-worth a look: often two things could happen in either order, and one of them was wrong. A change of nothing but documents runs only
-`.github/workflows/docs.yml`. `.github/workflows/windows.yml` tries the core on Microsoft Windows, by hand or with the label `windows`, and
-may be red. All of them can be started by hand for any branch: `gh workflow run Tests --ref BRANCH`, with `--repo LUTIISS/Gorynych` when the
-clone comes from somewhere else.
+`.github/workflows/tests.yml` runs after every push to `main` and for every pull request: `core` on Linux, `tunnel`, `page` (types, units, the
+whole), and `screens` eight times, two browsers in four parts. The machines of the screens have no graphics card, so they get four times as
+long and one more try. What passes only then is called flaky, and is worth a look: often two things could happen in either order, and one of
+them was wrong. A change of nothing but documents runs only `.github/workflows/docs.yml`.
+
+`.github/workflows/mac.yml` compiles the app and tests everything that exists only on a Mac. When GitHub has no Mac to give, it ends as
+cancelled after a quarter of an hour, and then the Mac of whoever makes the build has to tell. `.github/workflows/windows.yml` tries the core
+on Microsoft Windows, by hand or with the label `windows`, and may be red. All of them can be started by hand for any branch:
+`gh workflow run Tests --ref BRANCH`, with `--repo LUTIISS/Gorynych` when the clone comes from somewhere else.
 
 **Reading a red run.** They are at https://github.com/LUTIISS/Gorynych/actions. In a clone that comes from somewhere else every line wants
 `--repo LUTIISS/Gorynych`:

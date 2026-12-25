@@ -1,0 +1,33 @@
+# The app for the Mac, and everything that the core can do only there: the box of macOS around a program, who is at work, what the Finder
+# shows. A run of its own, because GitHub has few Macs: at some hours none comes for a quarter of an hour, and then the run ends as
+# cancelled. That says nothing about the code.
+name: Mac
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "site/**", "web/**"]
+  pull_request:
+    paths-ignore: ["**.md", "site/**", "web/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    if: github.repository == 'LUTIISS/Gorynych'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --no-fail-fast
