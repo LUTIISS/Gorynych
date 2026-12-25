@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { readSorting } from "@/api/calls";
 import type { Chat, Sorting } from "@/api/types";
 import { placeOf, working } from "@/lib/chats";
@@ -17,8 +18,9 @@ const MINUTE = 60_000;
 
 /** One answer for all projects. */
 const ALL = "all";
-/** Several places on the page ask at the same moment. */
-const sortings = createShelves<Sorting[]>(() => readSorting(), 1000);
+/** Several places on the page ask at the same moment, in milliseconds. */
+const SAME = 1000;
+const sortings = createShelves<Sorting[]>(() => readSorting(), SAME);
 
 /**
  * What the Mac proposes. It looks only at chats in which something was said since the last time, so it is asked now and then, and as soon as
@@ -26,10 +28,17 @@ const sortings = createShelves<Sorting[]>(() => readSorting(), 1000);
  */
 export function useSortings(wanted = true): { all?: Sorting[]; problem?: string; again(): void } {
   const isReady = useData((data) => data.ready) && wanted;
-  const busy = useData((data) => data.chats.filter((chat) => working(chat).length > 0).length);
+  const busy = useData((data) => data.chats.flatMap((chat) => (working(chat).length > 0 ? chat.id : [])).join());
   const { value, problem } = sortings.useOne(ALL, isReady);
   const again = () => void sortings.load(ALL, true);
   useWhileSeen(() => isReady && void sortings.load(ALL), 5 * MINUTE, `${isReady} ${busy}`);
+  // What was asked for less than a moment before that does not know of it yet, and it is not asked again so soon.
+  useEffect(() => {
+    const late = setTimeout(() => {
+      if (isReady && document.visibilityState === "visible") void sortings.load(ALL);
+    }, SAME + 100);
+    return () => clearTimeout(late);
+  }, [isReady, busy]);
   return { all: value, problem, again };
 }
 

@@ -181,6 +181,23 @@ test("a chat says where it belongs once its agents have worked there, and one pr
   await expect(line).toHaveCount(0);
 });
 
+test("where a chat belongs is known as well when its answer was over within a second", async ({ page, core }) => {
+  manyThings(core);
+  const { said } = core.sorter;
+  core.sorter.said = [];
+  const asked = () => core.sent("GET /api/sorting").length;
+  await page.goto(`${core.url}/chat/search`);
+  await expect.poll(asked).toBeGreaterThan(0);
+  await page.waitForTimeout(1300);
+  const before = asked();
+  const { id } = core.actor("search");
+  core.setMember(id, { state: "working" });
+  await expect.poll(asked).toBeGreaterThan(before);
+  core.sorter.said = said;
+  core.setMember(id, { state: "idle" });
+  await expect(page.getByText("Похоже, этот чат о recipes")).toBeVisible();
+});
+
 for (const language of ["ru", "en"] as const) {
   test.describe(`in ${language}`, () => {
     test.use({ language });
