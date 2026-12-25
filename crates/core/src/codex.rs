@@ -628,6 +628,22 @@ fn call_of(method: &str, params: &Value) -> String {
     }
 }
 
+/// Where a person keeps keys beside those of a project: what `risk.rs` knows of them, in the words of Codex.
+const KEYS_AT_HOME: [&str; 12] = [
+    "~/.ssh",
+    "~/.aws",
+    "~/.gnupg",
+    "~/.netrc",
+    "~/.npmrc",
+    "~/.config/gh",
+    "~/.docker/config.json",
+    "~/.codex/auth.json",
+    "~/.claude/.credentials.json",
+    "~/Library/Keychains",
+    "~/Library/Application Support/Gorynych/accounts",
+    "~/Library/Application Support/Gorynych/outside",
+];
+
 /// Its sandbox lets nothing out and nothing change outside of the project, and it asks about both. But every file can be read, and
 /// searches are made by its maker. Tried with 0.178.0 on 2026-12-25, with a model that only pretends: `cat .env` is refused by macOS
 /// then, also in a conversation that is taken up or copied, and a try without the sandbox is asked about.
@@ -639,8 +655,9 @@ fn hold(open: &mut Value, fence: Fence) {
         // A set of rights with a name takes the place of the sandbox, and has all that it has.
         open.as_object_mut().expect("it is one").remove("sandbox");
         open["permissions"] = json!("gorynych");
-        open["config"]["permissions"]["gorynych"] =
-            json!({ "extends": ":workspace", "filesystem": { ":workspace_roots": closed } });
+        let mut places = json!({ ":workspace_roots": closed });
+        KEYS_AT_HOME.iter().for_each(|place| places[place] = json!("deny"));
+        open["config"]["permissions"]["gorynych"] = json!({ "extends": ":workspace", "filesystem": places });
     }
     if fence.web {
         open["config"]["web_search"] = json!("disabled");
@@ -1027,6 +1044,18 @@ mod tests {
         assert!(io.out.contains(&Out::AskGone("before-6".into())));
         codex.read(&asks("exec-1"), &mut io);
         assert!(matches!(io.out.last(), Some(Out::Ask { .. })));
+    }
+
+    /// Most keys of a person lie beside no project. The names were tried with Codex 0.178.0 on 2026-12-25: `cat ~/.ssh/id_ed25519` went
+    /// through without a word while only those of the project were closed.
+    #[test]
+    fn within_boundaries_the_keys_at_home_are_closed_as_well() {
+        let keys = Fence { is_there: true, keys: true, web: false };
+        let held = Codex::new(&Launch { fence: keys, ..launch(None, Mode::Full) }).open;
+        let closed = &held["config"]["permissions"]["gorynych"]["filesystem"];
+        for place in ["~/.ssh", "~/.aws", "~/.config/gh", "~/Library/Keychains", "~/.claude/.credentials.json"] {
+            assert_eq!(closed[place], "deny", "{place}");
+        }
     }
 
     #[test]
