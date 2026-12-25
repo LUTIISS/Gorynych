@@ -20,6 +20,7 @@ import { useMemo, useState } from "react";
 import { Link, useRoute } from "wouter";
 import type { Chat } from "@/api/types";
 import { BegunDot, BegunMark, useNameWithBegun } from "@/begun/begun-mark";
+import { Broken } from "@/components/broken";
 import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
@@ -134,7 +135,9 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
       <BringRow className="mx-2.5 mb-2" />
       <ReturningRow className="mx-2.5 mb-2" />
       <UpdateRow />
-      <LimitsPanel now={now} />
+      <Broken where="limits" instead={() => null}>
+        <LimitsPanel now={now} />
+      </Broken>
       <nav aria-label={text.nav.system} className="shrink-0 border-t p-1.5">
         <ul className="flex">
           {system.map((item) => (
