@@ -8,6 +8,8 @@ const ADDRESS = "https://gorynych.tail1a2b3c.ts.net";
 const block = (page: Page) => page.getByRole("region", { name: /Доступ снаружи/ });
 const steps = (page: Page) => block(page).getByRole("list", { name: "Что осталось" }).getByRole("listitem");
 const link = (page: Page) => page.getByRole("dialog", { name: "Подключить устройство" });
+/** What is read out. Beside a button that copies there is a place for its word too, empty until then: VoiceOver reads what changes. */
+const told = (page: Page) => block(page).getByRole("status").filter({ hasText: /\S/ });
 
 test("the way from outside is opened in three steps that are seen from the beginning, and the page goes on by itself", async ({
   page,
@@ -42,12 +44,12 @@ test("the way from outside is opened in three steps that are seen from the begin
 
   core.setOutside({ step: "opening", address: ADDRESS });
   await expect(steps(page).last()).toContainText("В первый раз это до 10 минут, страницу можно закрыть.");
-  await expect(block(page).getByRole("status")).toHaveText("Адрес готовится");
+  await expect(told(page)).toHaveText("Адрес готовится");
 
   core.setOutside({ step: "open", address: ADDRESS });
   await expect(steps(page)).toHaveCount(0);
   await expect(block(page).getByText(ADDRESS)).toBeVisible();
-  await expect(block(page).getByRole("status")).toHaveText("Доступ снаружи: Открыт");
+  await expect(told(page)).toHaveText("Доступ снаружи: Открыт");
   await block(page).getByRole("button", { name: "Подключить iPhone" }).click();
   await expect(link(page).getByText(`${ADDRESS}/connect#`)).toBeVisible();
   await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();

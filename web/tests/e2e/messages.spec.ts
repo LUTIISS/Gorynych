@@ -91,7 +91,12 @@ test("what can be done comes with the mouse or the keyboard, and nothing moves f
   }
   await messageBox(page).hover();
   expect([await seen(ofMessage), await seen(ofLane)]).toEqual(["0", "0"]);
-  const before = [await boxOf(message), await boxOf(lane)];
+  // Pointing scrolls there, so it is not the place on the screen that counts.
+  const shape = async () => {
+    const [first, second] = [await boxOf(message), await boxOf(lane)];
+    return [first.width, first.height, second.width, second.height, second.x - first.x, second.y - first.y].map(Math.round);
+  };
+  const before = await shape();
   await message.hover();
   await expect.poll(() => seen(ofMessage)).toBe("1");
   expect(await seen(ofLane)).toBe("0");
@@ -104,5 +109,5 @@ test("what can be done comes with the mouse or the keyboard, and nothing moves f
   await page.keyboard.press("Tab");
   await expect(ofMessage).toBeFocused();
   await expect.poll(() => seen(ofMessage)).toBe("1");
-  expect([await boxOf(message), await boxOf(lane)]).toEqual(before);
+  expect(await shape()).toEqual(before);
 });

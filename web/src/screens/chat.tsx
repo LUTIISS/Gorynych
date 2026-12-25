@@ -192,17 +192,19 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
       column={{ gutter: GUTTER, width: threadWidth(chat), inset: alone ? "ps-3.5 md:ps-4" : "md:ps-4" }}
       mark={<RepeatButton chatId={chat.id} />}
       below={
-        <>
-          {project && !alone ? (
-            <Link href={projectAddress(project.id)} title={text.projects.pageOf(project.name)} className="rounded-sm hover:text-foreground hover:underline pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.25">
-              {project.name}
-            </Link>
-          ) : (
-            <span title={chat.place}>{project?.name ?? placeName(chat, []) ?? text.chats.noProject}</span>
-          )}
-          {copyOf(chat, project)}
+        <span className="flex">
+          <span className="truncate">
+            {project && !alone ? (
+              <Link href={projectAddress(project.id)} title={text.projects.pageOf(project.name)} className="rounded-sm hover:text-foreground hover:underline pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.25">
+                {project.name}
+              </Link>
+            ) : (
+              <span title={chat.place}>{project?.name ?? placeName(chat, []) ?? text.chats.noProject}</span>
+            )}
+            {copyOf(chat, project)}
+          </span>
           {project ? <KnownButton project={project} /> : null}
-        </>
+        </span>
       }
       actions={
         <div className="flex shrink-0 md:-me-3">

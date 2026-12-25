@@ -59,6 +59,8 @@ export const filePlaces = (): Place[] => [
     path: "/chat/toast",
     before(core) {
       saidWith(core, word("Вот, посмотри", "Take a look at this"), [picture(word("экран.png", "screen.png"), 1600, 900)], "toast");
+      // While somebody is at work the next one would stand in the line.
+      core.actor("toast", 1).finish();
       const long = word("Очень длинное имя файла, которое не помещается ни на одном телефоне в мире, версия 3.pdf", "A very long name of a file that does not fit on any phone in the world, version 3.pdf");
       saidWith(
         core,

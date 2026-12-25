@@ -111,7 +111,7 @@ test("under the title of a chat stands how many folders its agents know, and a p
   someContext(core);
   core.push({ type: "sources", sources: core.state.sources });
   core.push({ type: "projects", projects: core.state.projects });
-  await expect(knownButton(page)).toHaveText("5 папок с контекстом");
+  await expect(knownButton(page)).toHaveAccessibleName("5 папок с контекстом");
   await knownButton(page).click();
   const items = page.getByRole("menuitem");
   await expect(items).toHaveCount(6);
@@ -135,7 +135,7 @@ test("in the settings of a chat a folder is connected to its project", async ({ 
   await settings.getByRole("button", { name: "Подключить папку" }).click();
   await take(page);
   expect(core.sent("PUT /api/projects/gorynych/sources")[0]!.body).toEqual({ paths: [CALLS] });
-  await expect(knownButton(page)).toHaveText("1 папка с контекстом");
+  await expect(knownButton(page)).toHaveAccessibleName("1 папка с контекстом");
 });
 
 test("the search finds the way by the words that somebody has in mind", async ({ page, core, viewport }) => {

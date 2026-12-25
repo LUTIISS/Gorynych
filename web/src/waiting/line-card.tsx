@@ -258,7 +258,7 @@ function Head({ first, isComing, isStuck, count, together, goAsOne, isEdited }: 
   return (
     <div className="flex min-h-control flex-wrap items-center gap-x-1 ps-1.5">
       <p className="min-w-0 flex-1 basis-40 py-1 text-muted-foreground">{words()}</p>
-      <div className="ms-auto flex items-center gap-1">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
         {isStill ? (
           // Before the limit is back the next try would only end as the last one.
           <Button variant={reason.why === "limit" ? "ghost" : "secondary"} size="compact" onClick={() => void goOn(chat.id)}>
