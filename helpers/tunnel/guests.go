@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -240,12 +241,21 @@ func (n *noted) Write(data []byte) (int, error) {
 func addressOf(line net.Conn) string {
 	line = unsealed(line)
 	if funnel, ok := line.(*ipn.FunnelConn); ok {
-		return funnel.Src.Addr().String()
+		return houseOf(funnel.Src.Addr())
 	}
 	if there, ok := line.RemoteAddr().(*net.TCPAddr); ok {
 		return there.AddrPort().Addr().Unmap().String()
 	}
 	return ""
+}
+
+// houseOf counts a whole network of IPv6 as one: that is what everybody gets at home, with more addresses than anybody can count.
+func houseOf(from netip.Addr) string {
+	from = from.Unmap()
+	if network, err := from.Prefix(64); from.Is6() && err == nil {
+		return network.String()
+	}
+	return from.String()
 }
 
 func unsealed(line net.Conn) net.Conn {

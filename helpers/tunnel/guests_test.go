@@ -222,6 +222,31 @@ func TestOurOwnQuestionIsNoGuest(t *testing.T) {
 	})
 }
 
+// Everybody with IPv6 has more addresses than there are places here, and can speak from each of them now and then.
+func TestAStrangerWithANetworkOfHisOwnTakesNoMorePlacesThanAnybody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		house := newHouse(t)
+		page := house.comes("2001:db8:1:1::1")
+		if !isInside(page) {
+			t.Fatal("nobody has come yet")
+		}
+		network := netip.MustParseAddr("2001:db8:bad:bad::").As16()
+		for n := range 2 * mostGuests {
+			time.Sleep(time.Millisecond)
+			network[14], network[15] = byte(n>>8), byte(n)
+			if !isInside(house.comes(netip.AddrFrom16(network).String())) {
+				t.Fatal("the last one that comes is let in", n)
+			}
+		}
+		if len(house.inside) != 1+mostFromOne {
+			t.Error("so many are inside:", len(house.inside))
+		}
+		if !isInside(page) {
+			t.Fatal("the page of the person was closed")
+		}
+	})
+}
+
 func TestAFullHouseMakesRoomForWhoeverComes(t *testing.T) {
 	for name, one := range map[string]struct {
 		places int
