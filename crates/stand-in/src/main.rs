@@ -647,7 +647,10 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                 {
                     return wire.end(End::Stopped);
                 }
-                wire.tool(command);
+                // What changes a file says so itself.
+                if order != "правь" {
+                    wire.tool(command);
+                }
                 let mut done = None;
                 match order.as_str() {
                     "инструмент" => wire.ask_for_a_server(),
@@ -926,6 +929,13 @@ impl Claude {
         hooked(&line, &question, || self.hear(Some(Duration::from_millis(10))))
     }
 
+    fn uses(&mut self, tool: &str, input: &Value) {
+        let used = json!({"type":"tool_use","id":"tool","name":tool,"input":input});
+        write(
+            json!({"type":"assistant","uuid":self.entry(),"message":{"id":"t","content":[used]},"parent_tool_use_id":null}),
+        );
+    }
+
     fn request(&mut self, tool: &str, input: Value) {
         self.calls += 1;
         self.answered = self.is_held(tool, &input);
@@ -1056,11 +1066,7 @@ impl Wire for Claude {
     }
 
     fn tool(&mut self, command: &str) {
-        let input = json!({"command":command,"description":"Carry out the order"});
-        let used = json!({"type":"tool_use","id":"tool","name":"Bash","input":input});
-        write(
-            json!({"type":"assistant","uuid":self.entry(),"message":{"id":"t","content":[used]},"parent_tool_use_id":null}),
-        );
+        self.uses("Bash", &json!({"command":command,"description":"Carry out the order"}));
     }
 
     fn tool_done(&mut self, output: &str, failed: bool) {
@@ -1115,11 +1121,13 @@ impl Wire for Claude {
 
     /// As the real one: in this mode it accepts its own changes, also in every folder that it was given.
     fn edit(&mut self, path: &str) -> bool {
+        let input = json!({"file_path":path,"old_string":"","new_string":"x"});
+        self.uses("Edit", &input);
         let is_its_own = self.folders.iter().any(|folder| Path::new(path).starts_with(folder));
         if self.mode.as_deref() == Some("acceptEdits") && is_its_own {
             return false;
         }
-        self.request("Edit", json!({"file_path":path,"old_string":"","new_string":"x"}));
+        self.request("Edit", input);
         true
     }
 

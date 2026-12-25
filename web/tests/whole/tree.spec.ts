@@ -70,7 +70,8 @@ test("a finished copy goes from the disk with one press, and its branch stays", 
   await page.getByRole("menuitem", { name: word("Убрать", "Remove") }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: word("Убрать", "Remove") }).click();
   await expect(free).toHaveCount(0);
-  expect(existsSync(copy)).toBe(false);
+  // The page is ahead of the disk.
+  await expect.poll(() => existsSync(copy)).toBe(false);
   expect(git("branch", "--list", "one").toString()).toContain("one");
   await expect(page.getByText(word("Ветки без папки: 1", "Branches without a folder: 1"))).toBeVisible();
 });
