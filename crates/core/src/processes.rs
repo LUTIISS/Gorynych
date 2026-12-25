@@ -52,6 +52,7 @@ impl Drop for Inside {
 
 /// How a process was called, and the mark on it, out of what the kernel keeps of its beginning: the number of words, the path
 /// of the program, the words, and then the environment.
+#[cfg(any(target_os = "macos", test))]
 fn read(kept: &[u8]) -> Option<(Vec<String>, Option<String>)> {
     let (count, rest) = kept.split_first_chunk::<4>()?;
     let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;

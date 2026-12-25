@@ -17,7 +17,7 @@ fn left_beside(path: &Path) -> Option<u64> {
     // SAFETY: a struct of plain numbers, and the call fills it in for a path that ends with a zero.
     unsafe {
         let mut about: libc::statvfs = std::mem::zeroed();
-        (libc::statvfs(path.as_ptr(), &mut about) == 0).then(|| u64::from(about.f_bavail) * about.f_frsize as u64)
+        (libc::statvfs(path.as_ptr(), &mut about) == 0).then(|| about.f_bavail as u64 * about.f_frsize as u64)
     }
 }
 
