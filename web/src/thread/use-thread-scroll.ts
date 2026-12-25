@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { aheadOf, answersIn, measureAll } from "@/thread/along";
+import { aheadOf, answersIn, goingIn, layAsSeen, layAsWritten, measureAll, UNDER } from "@/thread/along";
 import { markForMoment, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
 import { watchHands } from "@/thread/hands";
@@ -108,9 +108,12 @@ export function useThreadScroll(options: Options): ThreadScroll {
     let lastWidth = box.clientWidth;
     let hadEnd = now.current.complete;
     let anchors: Anchor[] = [];
+    /** Tall answers beside taller ones, where they were seen last. */
+    let going: ReturnType<typeof goingIn> = [];
+    let goesUp = false;
     /**
-     * The name of a file that was pressed: it opens beside the chat, and there is less room for the words then. Or the arrows
-     * between two versions, and the one that comes is longer or shorter.
+     * What was pressed and stays under the hand. The name of a file: it opens beside the chat, and there is less room for the words
+     * then. What folds a long text from its end. Or the arrows between two versions, and the one that comes is longer or shorter.
      */
     let pressed: { name: Element; top: number; at: number } | undefined;
     /** When details in the text were opened or folded. */
@@ -158,6 +161,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
     };
 
     const look = () => {
+      // The end of the chat has the ends of all answers.
+      if (follower.goes()) layAsWritten(body);
+      going = goingIn(body);
       last = sightOf(box);
       lastWidth = box.clientWidth;
       follower.looked(last);
@@ -183,6 +189,11 @@ export function useThreadScroll(options: Options): ThreadScroll {
 
     const onScroll = () => {
       const { top, end } = sightOf(box);
+      const isTurn = goesUp ? top > last.top : top < last.top;
+      if (isTurn) {
+        goesUp = !goesUp;
+        layAsSeen(going);
+      }
       follower.moved(sightOf(box), performance.now());
       if (!follower.goes()) moveBy(shiftOf());
       // The browser has taken it away from the end, or more was written, and nobody may come by to measure it.
@@ -231,9 +242,13 @@ export function useThreadScroll(options: Options): ThreadScroll {
     settleAgain.current = () => settle(true);
     lookAgain.current = look;
 
-    /** From the end of a long answer to its first word (`AnswerActs`). */
+    /** To the first word of an answer: from its end (`AnswerActs`), or from another one (`OtherAnswers`). */
     const toBeginning = (answer: HTMLElement) => {
-      box.scrollTop += answer.getBoundingClientRect().top - aheadOf(answer) - box.getBoundingClientRect().top - ABOVE;
+      // One that goes along has its beginning close by, and the longer one beside it stays nearly where it is read.
+      const isClose = aheadOf(answer) > 0;
+      if (isClose) layAsSeen(going);
+      else layAsWritten(body);
+      box.scrollTop += answer.getBoundingClientRect().top - box.getBoundingClientRect().top - (isClose ? UNDER : ABOVE);
       follower.led(sightOf(box), () => answer.isConnected, performance.now());
       look();
       // The button is out of sight now. Whoever listens hears whose answer it is, and the keys that scroll work at once.
@@ -245,6 +260,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
       if (!(target instanceof Element)) return;
       const long = target.closest("[data-to-beginning]")?.closest<HTMLElement>("[data-answer]");
       if (long) return toBeginning(long);
+      const other = target.closest<HTMLElement>("[data-to-answer]");
+      const wanted = other?.closest(".lanes")?.querySelector<HTMLElement>(`[data-answer="${CSS.escape(other.dataset.toAnswer!)}"]`);
+      if (wanted) return toBeginning(wanted);
       const at = performance.now();
       // Opening the details of something at the end must not push it out of sight. A menu says in the same way that it is open,
       // but nothing in the text does.
@@ -259,7 +277,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
         // It takes a moment to come. Whoever is back in the one that counts goes with its end again.
         follower.rest(() => now.current.isOther || performance.now() - at < BY_PRESS, at);
       }
-      const name = target.closest(".paper-name") ?? arrows;
+      const name = target.closest(".paper-name, [data-holds]") ?? arrows;
       const { top } = box.getBoundingClientRect();
       // In an answer that goes along the name stays in sight by itself.
       pressed = name && aheadOf(name) === 0 ? { name, at, top: name.getBoundingClientRect().top - top } : undefined;
@@ -344,6 +362,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const box = view.current;
     const card = content.current?.querySelector<HTMLElement>(`[data-ask="${CSS.escape(askId)}"]`);
     if (!box || !card) return false;
+    layAsWritten(box);
     bring(box, card, card.getBoundingClientRect());
     // The card is gone once somebody has answered.
     follower.led(sightOf(box), () => card.isConnected, performance.now());
@@ -356,6 +375,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const box = view.current;
     const piece = content.current?.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(name)}"]`);
     if (!box || !piece) return false;
+    layAsWritten(box);
     const places = placesOf(piece, words);
     // An answer may be several screens long. Then its middle means nothing, and the found words are what is wanted.
     const whole = piece.getBoundingClientRect();
@@ -374,6 +394,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const box = view.current;
     const piece = content.current?.querySelector(`[data-anchor="${CSS.escape(name)}"]`);
     if (!box || !piece) return false;
+    layAsWritten(box);
     const place = piece.getBoundingClientRect();
     // What had gone by at the upper edge has another height at another width.
     const wanted = top < 0 && height > 0 ? (top * place.height) / height : top;

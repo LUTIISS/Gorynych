@@ -1,6 +1,6 @@
 import { changeChat, emptyTrash, eraseChat, look, stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Chat, Project } from "@/api/types";
+import type { Chat, Member, Project } from "@/api/types";
 import { placeOf, waiting, working } from "@/lib/chats";
 import { shortName } from "@/lib/names";
 import { text } from "@/text";
@@ -82,13 +82,16 @@ export async function lookAtAll(chats: Chat[]) {
   }
 }
 
-/** Everybody who is at it in this chat. Whoever does not stop is named. */
+/** Whoever does not stop is named. */
+export function stopOne(chat: Chat, member: Member) {
+  stopMember(member.id).catch((error: unknown) => {
+    showNotice(text.member.stopFailed(shortName(member, chat.members), problemText(error)));
+  });
+}
+
+/** Everybody who is at it in this chat. */
 export function stopAll(chat: Chat) {
-  for (const member of atWork(chat)) {
-    stopMember(member.id).catch((error: unknown) => {
-      showNotice(text.member.stopFailed(shortName(member, chat.members), problemText(error)));
-    });
-  }
+  for (const member of atWork(chat)) stopOne(chat, member);
 }
 
 /** Those whose answer would be cut off, also when it waits for a word from the person or is about to begin. */

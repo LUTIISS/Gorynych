@@ -1,6 +1,6 @@
 import { Ellipsis, type LucideIcon } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
-import { type ComponentType, type ReactNode, useRef } from "react";
+import { type ComponentProps, type ComponentType, type ReactNode, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
@@ -105,6 +105,7 @@ interface MoreButtonProps {
   tabIndex?: number;
   /** For whoever shows the button only for a while. */
   onOpenChange?(open: boolean): void;
+  variant?: ComponentProps<typeof Button>["variant"];
   className?: string;
 }
 
@@ -118,13 +119,14 @@ export function MoreButton({
   groups,
   tabIndex,
   onOpenChange,
+  variant = "ghost",
   className,
 }: MoreButtonProps) {
   const { choose, leaveFocus } = useChoice();
   const trigger = (
     <DropdownMenu.Trigger asChild>
       <Button
-        variant="ghost"
+        variant={variant}
         size="icon"
         aria-label={label}
         title={tip ? undefined : label}

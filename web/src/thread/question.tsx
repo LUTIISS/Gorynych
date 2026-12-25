@@ -1,5 +1,5 @@
-import { AlarmClock, RotateCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { AlarmClock, FoldVertical, RotateCw, UnfoldVertical } from "lucide-react";
+import { type ReactNode, useMemo, useState } from "react";
 import type { Attachment, Versions } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { way } from "@/files/files";
@@ -18,6 +18,7 @@ import { ChangeForm } from "@/messages/change-form";
 import { useChanging } from "@/messages/changing";
 import { useWay } from "@/messages/looking";
 import { Ways } from "@/messages/ways";
+import { foldOf } from "@/thread/fold";
 import type { Round, Thread } from "@/thread/rounds";
 import { text } from "@/text";
 
@@ -29,6 +30,8 @@ interface QuestionProps {
   words: string;
   files?: ReactNode;
   side?: ReactNode;
+  /** Something in it was looked for, so all of it is shown. */
+  isFound?: boolean;
   children?: ReactNode;
 }
 
@@ -36,7 +39,7 @@ interface QuestionProps {
  * The person's message stands over the answers like a heading over columns. Its text and the text of the answers
  * share one left edge.
  */
-export function Question({ words, files, side, children }: QuestionProps) {
+export function Question({ words, files, side, isFound = false, children }: QuestionProps) {
   const isAlone = words === "" && files !== undefined;
   const aside = side ? (
     <span className="shrink-0 text-small leading-(--type-body-line) text-muted-foreground tabular-nums">{side}</span>
@@ -45,9 +48,7 @@ export function Question({ words, files, side, children }: QuestionProps) {
     <article aria-label={text.chat.yourMessage} className={cn(saidGroup, "flex flex-col gap-2.5 rounded-xl bg-raised px-3.5 py-3 md:px-4")}>
       {isAlone ? null : (
         <div className="flex items-start justify-between gap-4">
-          <p className="max-w-read min-w-0 whitespace-pre-wrap wrap-anywhere">
-            <Said words={words} />
-          </p>
+          <Words isFound={isFound}>{words}</Words>
           {aside}
         </div>
       )}
@@ -56,6 +57,49 @@ export function Question({ words, files, side, children }: QuestionProps) {
       {isAlone && aside ? <div className="-mt-1.5 -mb-1 flex justify-end">{aside}</div> : null}
       {children}
     </article>
+  );
+}
+
+/** A long message is not in the way of the answers: its beginning and its end are seen, and the rest is one press away. */
+function Words({ children: words, isFound }: { children: string; isFound: boolean }) {
+  const folded = useMemo(() => foldOf(words), [words]);
+  const [isOpen, setOpen] = useState(isFound);
+  const [wasFound, setWasFound] = useState(isFound);
+  if (isFound !== wasFound) {
+    setWasFound(isFound);
+    if (isFound) setOpen(true);
+  }
+  const style = "max-w-read min-w-0 whitespace-pre-wrap wrap-anywhere";
+  if (!folded) {
+    return (
+      <p className={style}>
+        <Said words={words} />
+      </p>
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <p className={cn(style, !isOpen && "line-clamp-8 mask-b-from-60%")}>
+        <Said words={isOpen ? words : folded.first} />
+      </p>
+      {/* The same button in both places. Pressed at the end of a long text, it stays under the hand (use-thread-scroll.ts) */}
+      <Button
+        variant="ghost"
+        size="compact"
+        aria-expanded={isOpen}
+        data-holds={isOpen ? "" : undefined}
+        onClick={() => setOpen(!isOpen)}
+        className="-ms-2 gap-1.5 px-2 text-muted-foreground [&_svg]:size-4"
+      >
+        {isOpen ? <FoldVertical /> : <UnfoldVertical />}
+        {isOpen ? text.chat.lessOfIt : text.chat.whole(folded.lines)}
+      </Button>
+      {isOpen ? null : (
+        <p className={cn(style, "line-clamp-4")}>
+          <Said words={folded.last} />
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -85,9 +129,10 @@ interface SentQuestionProps {
   now: number;
   /** Not the person has said it, but the clock for the person. */
   byClock?: boolean;
+  isFound: boolean;
 }
 
-export function SentQuestion({ round, thread, versions, isLast, chatId, seq, words, files, at, now, byClock }: SentQuestionProps) {
+export function SentQuestion({ round, thread, versions, isLast, chatId, seq, words, files, at, now, byClock, isFound }: SentQuestionProps) {
   const { place, papers } = useNamed(chatId, seq, words);
   const isChanged = useChanging(chatId)?.seq === seq;
   const time = <time dateTime={at}>{moment(at, now)}</time>;
@@ -97,6 +142,7 @@ export function SentQuestion({ round, thread, versions, isLast, chatId, seq, wor
       <NamedPapers chatId={chatId} papers={papers}>
         <Question
           words={words}
+          isFound={isFound}
           files={files?.length ? <MessageFiles files={files} /> : undefined}
           side={
             <MessageActs words={words} round={round} thread={thread} isLast={isLast}>

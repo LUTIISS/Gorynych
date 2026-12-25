@@ -1,5 +1,5 @@
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, lanes, leftBelow, messageBox, messages, send, sendButton } from "./steps.ts";
+import { boxOf, lanes, leftBelow, messageBox, messages, send, sendButton, stop, stopSome } from "./steps.ts";
 
 test("a message that was not delivered can be sent again with the same key", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
@@ -63,10 +63,18 @@ test("on a phone everybody who could answer is in sight, by the mark and not by 
   await page.setViewportSize({ width: 360, height: 740 });
   const chips = page.getByRole("group", { name: "Кто ответит" });
   await page.goto(`${core.url}/chat/safari`);
+  await expect(chips.getByRole("button")).toHaveCount(2);
+  const before = await boxOf(chips.getByRole("button").last());
   await send(page, "Начинайте");
-  await expect(page.getByRole("button", { name: "Остановить: Codex" })).toBeAttached();
+  // Nobody has a button of its own, so no mark moves: one stands for all, where the message was sent.
+  await expect(stopSome(page)).toBeVisible();
+  expect(await boxOf(chips.getByRole("button").last())).toEqual(before);
   core.actor("safari", 1).finish();
-  await expect(page.getByRole("button", { name: "Остановить: Codex" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Остановить: Claude" })).toBeVisible();
+  await messageBox(page).fill("Ещё");
+  await expect(sendButton(page)).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Остановить/ })).toHaveCount(0);
+  await messageBox(page).fill("");
   const row = await boxOf(chips);
   // Whole up to where the row fades out, also while the one before it is at work.
   const mark = await boxOf(chips.getByRole("button", { name: "Codex", exact: true }).locator("svg"));
@@ -87,7 +95,7 @@ test("each member at work can be stopped, and the end is said in words", async (
   core.actor("safari", 0).write("Начал и не");
   await expect(lanes(page, "Claude").last()).toContainText("Начал и не");
 
-  await page.getByRole("button", { name: "Остановить: Claude" }).click();
+  await stop(page, "Claude");
   await expect(lanes(page, "Claude").last()).toContainText("Остановлено");
   await expect(lanes(page, "Claude").last()).toContainText("Начал и не");
   await expect(page.getByRole("button", { name: "Остановить: Claude" })).toHaveCount(0);
@@ -95,6 +103,32 @@ test("each member at work can be stopped, and the end is said in words", async (
 
   core.actor("safari", 1).finish("failed", "Лимит на 5 часов закончился.");
   await expect(lanes(page, "Codex").last()).toContainText("Не закончил. Лимит на 5 часов закончился.");
+});
+
+test("no name in the field runs from under the mouse, whoever begins or is done meanwhile", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "a finger has no pointer that could be still there");
+  await page.goto(`${core.url}/chat/cases`);
+  const chips = page.getByRole("group", { name: "Кто ответит" });
+  const names = chips.locator("[aria-pressed]");
+  const stops = chips.getByRole("button", { name: /^Остановить/ });
+  const places = () =>
+    names.evaluateAll((all) =>
+      all.map((one) => one.parentElement!.getBoundingClientRect()).map(({ x, width }) => [Math.round(x), Math.round(width)]),
+    );
+  await send(page, "Кто первый?");
+  await expect(stops).toHaveCount(3);
+  const before = await places();
+  core.actor("cases", 0).finish();
+  await expect(stops).toHaveCount(2);
+  expect(await places()).toEqual(before);
+
+  // Not even when nobody is left, until the mouse is away.
+  await names.last().hover();
+  for (const place of [1, 2]) core.actor("cases", place).finish();
+  await expect(stops).toHaveCount(0);
+  expect(await places()).toEqual(before);
+  await messageBox(page).hover();
+  await expect.poll(async () => (await places()).at(-1)![0]!).toBeLessThan(before.at(-1)![0]!);
 });
 
 test("an answer that has broken off goes on in its place with one press", async ({ page, core }) => {
@@ -139,7 +173,7 @@ test("an answer that has broken off goes on in its place with one press", async 
   await expect(page.getByRole("button", { name: /^Продолжить/ })).toHaveCount(0);
 });
 
-test("when everybody has broken off, one press is enough for all", async ({ page, core }) => {
+test("when everybody has broken off, one press is enough for all", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/chat/safari`);
   await send(page, "Начинайте");
   await expect(lanes(page, "Codex").last()).toContainText("Думает");
@@ -152,7 +186,7 @@ test("when everybody has broken off, one press is enough for all", async ({ page
   await page.getByRole("button", { name: "Продолжить всем" }).click();
   await expect(page.getByRole("button", { name: /^(Продолжить|Повторить)/ })).toHaveCount(0);
   expect(core.sent("/again")).toHaveLength(2);
-  await expect(page.getByRole("button", { name: /^Остановить/ })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^Остановить/ })).toHaveCount(isMobile ? 1 : 2);
 });
 
 test("a member shows what it is doing now, and finished actions fold into one line", async ({ page, core }) => {

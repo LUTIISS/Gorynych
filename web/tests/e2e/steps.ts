@@ -10,6 +10,17 @@ export async function send(page: Page, words: string) {
   await sendButton(page).click();
 }
 
+/** On a phone one button stops everybody who is at work, and of several it asks whom. */
+export const stopSome = (page: Page) => page.getByRole("button", { name: word("Остановить", "Stop"), exact: true });
+
+export async function stop(page: Page, name: string) {
+  const own = page.getByRole("button", { name: word(`Остановить: ${name}`, `Stop: ${name}`), exact: true });
+  await expect(own.or(stopSome(page))).toBeVisible();
+  if (await own.isVisible()) return own.click();
+  await stopSome(page).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+
 /** The person's own messages, from the oldest to the newest. */
 export const messages = (page: Page) => page.getByRole("article", { name: word("Твоё сообщение", "Your message") });
 

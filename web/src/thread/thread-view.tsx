@@ -230,6 +230,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
                       now={now}
                       alone={alone}
                       isLastOwn={part === lastOwn}
+                      isFound={goal !== undefined && goal.seq === part.question?.seq}
                     />
                   ) : part.event.body.kind === "tool" ? (
                     <div data-anchor={part.key}>
@@ -283,14 +284,16 @@ interface RoundViewProps {
   alone: boolean;
   /** The last message of the person. */
   isLastOwn: boolean;
+  /** The chat was opened at the question of this round. */
+  isFound: boolean;
 }
 
-function RoundView({ round, thread, answers, versions, now, alone, isLastOwn }: RoundViewProps) {
+function RoundView({ round, thread, answers, versions, now, alone, isLastOwn, isFound }: RoundViewProps) {
   const { question, lanes } = round;
   const versionsOf = (memberId?: string) =>
     versions.find((one) => one.seq === question?.seq && one.memberId === memberId);
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="@container/round flex min-w-0 flex-col gap-2">
       {question?.body.kind === "user" ? (
         <div data-anchor={round.key}>
           <Broken where="question" instead={(trouble) => <Unshown words={plainWords(question)} trouble={trouble} />}>
@@ -306,6 +309,7 @@ function RoundView({ round, thread, answers, versions, now, alone, isLastOwn }: 
               at={question.at}
               now={now}
               byClock={question.body.repeated}
+              isFound={isFound}
             />
           </Broken>
         </div>

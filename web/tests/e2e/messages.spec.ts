@@ -81,6 +81,45 @@ test("one's own message is copied from its corner", async ({ page, core, isMobil
   expect(await copied()).toEqual({ "text/plain": "Загрузка видео больше 200 МБ обрывается на 90%. Найди причину." });
 });
 
+test("a long message of one's own is seen by its beginning and its end, and unfolds in its place", async ({ page, core }) => {
+  const copied = await catchCopies(page);
+  const log = Array.from({ length: 140 }, (_, at) => `строка ${at + 1}, всё идёт`);
+  const words = [...log, "", "Что здесь не так?"].join("\n");
+  await page.goto(`${core.url}/chat/video`);
+  core.actor("video").finish();
+  await send(page, words);
+  const own = messages(page).last();
+  const more = own.getByRole("button", { name: "Показать целиком, 142 строки" });
+  const less = own.getByRole("button", { name: "Свернуть" });
+  await expect(own).toContainText("строка 1, всё идёт");
+  await expect(own).toContainText("Что здесь не так?");
+  await expect(own).not.toContainText("строка 70,");
+  await expect(more).toBeInViewport();
+  core.actor("video").say(Array.from({ length: 40 }, (_, at) => `Ответ, абзац ${at + 1}.`).join("\n\n"));
+  core.actor("video").finish();
+  // All of it is copied, whatever is seen.
+  await openActs(page);
+  await act(page, "Скопировать сообщение").click();
+  expect(await copied()).toEqual({ "text/plain": words });
+
+  await more.scrollIntoViewIfNeeded();
+  const top = (await boxOf(own)).y;
+  await more.click();
+  await expect(own).toContainText("строка 70, всё идёт");
+  expect((await boxOf(own)).y).toBeCloseTo(top, 0);
+  // Folded from its end, the button stays under the hand.
+  await less.scrollIntoViewIfNeeded();
+  const at = (await boxOf(less)).y;
+  await less.click();
+  await expect(own).not.toContainText("строка 70,");
+  await expect.poll(async () => Math.abs((await boxOf(more)).y - at)).toBeLessThanOrEqual(2);
+
+  // Whoever has found something in it sees where that stands.
+  const { seq } = core.events.findLast(({ chatId, body }) => chatId === "video" && body.kind === "user")!;
+  await page.goto(`${core.url}/chat/video?at=${seq}`);
+  await expect(messages(page).last()).toContainText("строка 70, всё идёт");
+});
+
 test("what can be done comes with the mouse or the keyboard, and nothing moves for it", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/chat/safari`);
   const [message, lane] = [messages(page).first(), lanes(page, "Claude").first()];

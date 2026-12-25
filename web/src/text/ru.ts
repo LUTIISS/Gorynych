@@ -1785,6 +1785,9 @@ const text = {
     emptyTextOne: (name: string) => `Напиши первое сообщение, ответит ${name}.`,
     olderFailed: "Более ранние сообщения не загрузились.",
     yourMessage: "Твоё сообщение",
+    /** Under the first lines of a long one. */
+    whole: (lines: number) => (lines > 1 ? `Показать целиком, ${lines} ${plural(lines, "строка", "строки", "строк")}` : "Показать целиком"),
+    lessOfIt: "Свернуть",
     answerOf: (name: string) => `Ответ: ${name}`,
     down: "Вниз",
     /** Something was written there since the person has gone up. */
@@ -1833,6 +1836,7 @@ const text = {
     putAside: "Продолжение осталось в прежнем варианте.",
     /** At the end of an answer that is longer than the view. */
     toBeginning: "К началу",
+    toAnswerOf: (name: string) => `К ответу: ${name}`,
     toBeginningOf: (name: string) => `К началу ответа: ${name}`,
   },
 
@@ -1874,6 +1878,9 @@ const text = {
     failedBecause: (problem: string) => `Не закончил. ${problem}`,
     finished: (name: string) => `${name}: ответ готов`,
     stop: (name: string) => `Остановить: ${name}`,
+    /** Asks whom. */
+    stopSome: "Остановить",
+    stopAll: "Всех",
     stopFailed: (name: string, problem: string) => `Не получилось остановить: ${name}. ${problem}`,
     /** An answer has broken off or was stopped, and there is something of it. */
     goOn: "Продолжить",

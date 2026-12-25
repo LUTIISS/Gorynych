@@ -3,9 +3,12 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { Member, Versions } from "@/api/types";
 import { Refused } from "@/bounds/refused";
 import { Broken } from "@/components/broken";
+import { ProviderMark } from "@/components/provider-mark";
+import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
 import { GoOnWith } from "@/heads/go-on";
 import { cn } from "@/lib/cn";
+import { initialsOf } from "@/lib/names";
 import { moment } from "@/lib/time";
 import { AnswerActs, saidGroup } from "@/messages/acts";
 import { useNamed } from "@/papers/named";
@@ -55,7 +58,7 @@ export function LaneView({ lane, round, thread, answers, versions, now, alone }:
   const answer = (
     <article
       ref={watchAnswer}
-      data-answer
+      data-answer={memberId}
       data-along={alone ? undefined : ""}
       aria-label={text.chat.answerOf(name(memberId))}
       className={cn(saidGroup, "@container flex min-w-0 flex-col", !alone && "sticky overflow-clip rounded-xl border bg-card")}
@@ -88,6 +91,7 @@ export function LaneView({ lane, round, thread, answers, versions, now, alone }:
             {moment(last.at, now)}
           </time>
         ) : null}
+        <OtherAnswers round={round} of={memberId} className={(last && status !== "busy") || judged.verdict ? undefined : "ms-auto"} />
       </header>
       <div className={cn("flex min-w-0 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
         {judged.items.map((item) => (
@@ -113,7 +117,44 @@ export function LaneView({ lane, round, thread, answers, versions, now, alone }:
       </div>
     </article>
   );
-  return alone ? answer : <div className="min-w-0">{answer}</div>;
+  // What stands before it is as high as along.ts says.
+  return alone ? answer : <div className="min-w-0 before:block before:h-[var(--lower,0px)]">{answer}</div>;
+}
+
+/** So wide is a round when that many answers stand side by side: `lanes` in index.css, with the gaps. */
+const beside: Record<number, string> = {
+  2: "@min-[37.25rem]/round:hidden",
+  3: "@min-[56.25rem]/round:hidden",
+  4: "@min-[75.25rem]/round:hidden",
+};
+
+/**
+ * Where the answers stand one under another, the way from one to the next is several screens long. The head of each stays in sight,
+ * and there the others are one touch away (use-thread-scroll.ts).
+ */
+function OtherAnswers({ round, of, className }: { round: Round; of: string; className?: string }) {
+  const { chat, member, name } = usePeople();
+  const others = round.lanes.flatMap(({ memberId }) => (memberId === of ? [] : (member(memberId) ?? [])));
+  if (others.length === 0) return null;
+  return (
+    <span className={cn("-me-2 flex shrink-0", beside[round.lanes.length], className)}>
+      {others.map((other) => (
+        <Button
+          key={other.id}
+          variant="ghost"
+          size="icon"
+          data-to-answer={other.id}
+          aria-label={text.said.toAnswerOf(name(other.id))}
+          title={text.said.toAnswerOf(name(other.id))}
+          className="gap-0.5 text-muted-foreground"
+        >
+          <ProviderMark provider={other.provider} />
+          {/* Two accounts of one program have the same mark */}
+          <span aria-hidden="true">{initialsOf(other, chat.members)}</span>
+        </Button>
+      ))}
+    </span>
+  );
 }
 
 /** The verdict goes from the answer into the head of it, and what is left stays in its place. */

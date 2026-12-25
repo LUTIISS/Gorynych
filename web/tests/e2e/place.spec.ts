@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { expect, ROUNDS, test } from "./setup.ts";
 import { boxOf, lanes, leftBelow, messages, send, thread } from "./steps.ts";
@@ -73,6 +73,39 @@ test.describe("beside a longer answer", () => {
     await expect(words).not.toBeInViewport();
   });
 
+  test("one that is taller than the view goes with the scroll, up to its beginning and down to its end", async ({ page, long }) => {
+    await shortAndLong(page, long, lines(40, "Коротко"), lines(140, "Строка"));
+    const [first, last] = [0, 39].map((line) => page.getByText(`Коротко ${line}.`, { exact: true })) as [Locator, Locator];
+    const { height } = await boxOf(lanes(page, "Claude").last());
+    const placeIn = async (line: Locator) => Math.round((await boxOf(line)).y);
+    await expect(last).toBeInViewport();
+    const end = await placeIn(last);
+    await scroll(page, -200);
+    expect(await placeIn(last)).toBe(end + 200);
+    await scroll(page, -height);
+    await expect(first).toBeInViewport({ ratio: 1 });
+    // There it waits, while the longer one goes by.
+    const beginning = await placeIn(first);
+    await scroll(page, -600);
+    expect(await placeIn(first)).toBe(beginning);
+
+    await scroll(page, 150);
+    expect(await placeIn(first)).toBe(beginning - 150);
+    await scroll(page, height);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await scroll(page, 200);
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await down(page).click();
+    expect(await placeIn(last)).toBe(end);
+
+    // One press leads there as well, and the longer one goes no further than that.
+    const before = await placeOf(page);
+    await lanes(page, "Claude").last().getByRole("button", { name: "К началу ответа: Claude" }).click();
+    await expect(first).toBeInViewport({ ratio: 1 });
+    expect(await placeIn(first)).toBe(beginning);
+    expect(before - (await placeOf(page))).toBeLessThan(height);
+  });
+
   test("one that is taller than the view can be read to its last line", async ({ page, long }) => {
     await shortAndLong(page, long, lines(40, "Коротко"), lines(140, "Строка"));
     await expect(page.getByText("Коротко 39.", { exact: true })).toBeInViewport();
@@ -98,6 +131,19 @@ test.describe("beside a longer answer", () => {
     }
     expect(Array.from({ length: 40 }, (_, line) => `Коротко ${line}.`).filter((line) => !seen.has(line))).toEqual([]);
   });
+});
+
+test("where the answers stand one under another, one touch in the head of each leads to the others", async ({ page, long, isMobile }) => {
+  await shortAndLong(page, long, lines(40, "Коротко"), lines(60, "Строка"));
+  const way = (from: string, to: string) => lanes(page, from).last().getByRole("button", { name: `К ответу: ${to}` });
+  if (!isMobile) return expect(way("Codex", "Claude")).toHaveCount(0);
+  const [first, other] = [page.getByText("Коротко 0.", { exact: true }), page.getByText("Строка 0.", { exact: true })];
+  await expect(first).not.toBeInViewport();
+  await way("Codex", "Claude").tap();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await way("Claude", "Codex").tap();
+  await expect(other).toBeInViewport({ ratio: 1 });
+  await expect(first).not.toBeInViewport();
 });
 
 /** To another page and back, as from the menu of the app: the page is not loaded anew. */

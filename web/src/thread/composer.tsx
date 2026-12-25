@@ -46,7 +46,7 @@ import { useSlash } from "@/slash/use-slash";
 import { useIsCalled } from "@/thread/asks-by-keys";
 import { Dock } from "@/thread/dock";
 import { LeftRunning } from "@/thread/left-running";
-import { MemberChip, StopButton } from "@/thread/member-chip";
+import { MemberChips, StopButton, StopHere, useStopsHere } from "@/thread/member-chip";
 import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
 import { afterSending, choiceOf, isChosen, type Recipients, recipientsOf, toggle } from "@/together/recipients";
@@ -182,6 +182,7 @@ export function Composer() {
   const goRound = to.length > 0 ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined;
   useShortcut("mode", goRound);
   useShortcut("stop", atWork(chat).length > 0 ? () => stopAll(chat) : undefined);
+  const stopsHere = useStopsHere(words === "" && !hasFiles && members.some(({ state }) => state !== "idle"));
 
   if (members.length === 0) {
     return (
@@ -303,34 +304,22 @@ export function Composer() {
               />
               <ModeAnnouncer mode={mode} />
               {several ? (
-                <div
-                  role="group"
-                  aria-label={text.composer.to}
-                  className="no-scrollbar fade-aside flex min-w-0 flex-1 gap-1.5 overflow-x-auto overscroll-x-contain @max-md:gap-1"
-                >
-                  {members.map((member) => (
-                    <MemberChip
-                      key={member.id}
-                      member={member}
-                      name={name(member.id)}
-                      chosen={to.includes(member.id)}
-                      checks={member.id === checker}
-                      onToggle={() => setRecipients(toggle(recipients, member.id, idsOf(members), checker))}
-                    />
-                  ))}
-                </div>
+                <MemberChips to={to} checker={checker} onToggle={(id) => setRecipients(toggle(recipients, id, idsOf(members), checker))} />
               ) : (
                 <span className="flex-1" />
               )}
-              {!several && only && only.state !== "idle" ? <StopButton member={only} name={name(only.id)} /> : null}
+              {!several && only && only.state !== "idle" ? (
+                <StopButton member={only} name={name(only.id)} className={cn(stopsHere && "@max-md:hidden")} />
+              ) : null}
               <VoiceButton voice={voice} />
+              {stopsHere ? <StopHere chat={chat} className="@md:hidden" /> : null}
               {/* The clock says words and cannot hand over files */}
               <WithContextMenu groups={[hasTwoWays ? [otherWay] : [], ready && !hasFiles ? [repeat] : []].filter((group) => group.length > 0)}>
                 <Button
                   type="submit"
                   variant="primary"
                   size="icon"
-                  className="rounded-full"
+                  className={cn("rounded-full", stopsHere && "@max-md:hidden")}
                   disabled={!ready}
                   aria-label={text.composer.send}
                   title={hasTwoWays ? text.line.twoWays(enter.line, enter.now) : undefined}

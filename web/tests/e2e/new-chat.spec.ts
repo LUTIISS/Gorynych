@@ -2,7 +2,7 @@ import { MockCore } from "../mock/core.ts";
 import { manyProjects, world } from "../mock/world.ts";
 import { openFolder, takeButton } from "./folder-steps.ts";
 import { expect, isWide, PORT, test } from "./setup.ts";
-import { boxOf, choose, lanes, messageBox, messages, setUp } from "./steps.ts";
+import { boxOf, choose, lanes, messageBox, messages, setUp, stopSome } from "./steps.ts";
 
 const firstWords = (page: import("@playwright/test").Page) => page.getByRole("textbox", { name: "С чего начать" });
 
@@ -95,7 +95,7 @@ test("a member that begins at once is seen at work, though the answer to the req
   for (const name of ["Claude", "Codex"]) {
     await expect(lanes(page, name)).toContainText("Уже пишу");
     await expect(lanes(page, name)).toContainText("Пишет");
-    await expect(page.getByRole("button", { name: `Остановить: ${name}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Остановить: ${name}` }).or(stopSome(page))).toBeVisible();
   }
 });
 

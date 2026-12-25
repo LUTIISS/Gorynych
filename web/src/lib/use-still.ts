@@ -3,17 +3,10 @@ import { type PointerEvent, useCallback, useEffect, useRef, useState } from "rea
 /** A pointer that has not moved for this long is not about to press anything. */
 const REST = 4000;
 
-/**
- * While a mouse is at work in a list, every row stays under it. What has changed finds its place afterwards. `inPlace` puts
- * what is new into the places from before.
- */
-export function useStill<T>(fresh: T, inPlace: (before: T, now: T) => T) {
+/** Whether a mouse is at work somewhere. `hands` belong to the element. */
+export function useHand() {
   const [held, setHeld] = useState(false);
-  const before = useRef(fresh);
   const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => {
-    if (!held) before.current = fresh;
-  }, [held, fresh]);
   useEffect(() => () => clearTimeout(rest.current), []);
 
   const letGo = useCallback(() => {
@@ -29,9 +22,18 @@ export function useStill<T>(fresh: T, inPlace: (before: T, now: T) => T) {
     },
     [letGo],
   );
-  return {
-    still: held ? inPlace(before.current, fresh) : fresh,
-    held,
-    hands: { onPointerMove, onPointerLeave: letGo },
-  };
+  return { held, hands: { onPointerMove, onPointerLeave: letGo } };
+}
+
+/**
+ * While a mouse is at work in a list, every row stays under it. What has changed finds its place afterwards. `inPlace` puts
+ * what is new into the places from before.
+ */
+export function useStill<T>(fresh: T, inPlace: (before: T, now: T) => T) {
+  const { held, hands } = useHand();
+  const before = useRef(fresh);
+  useEffect(() => {
+    if (!held) before.current = fresh;
+  }, [held, fresh]);
+  return { still: held ? inPlace(before.current, fresh) : fresh, held, hands };
 }
