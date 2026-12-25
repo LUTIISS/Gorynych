@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { finished } from "../mock/briefs.ts";
 import { block, face, linesOf, openOverview, overview, overviewButton } from "./overview-steps.ts";
+import { deck, seenIn } from "./paper-steps.ts";
 import { expect, test } from "./setup.ts";
 
 const main = (page: Page) => page.getByRole("main");
@@ -19,6 +20,7 @@ test("finished work says in the chat what it leaves to the person, and a press s
   await line.click();
   await expect(face(page, "Чат")).toBeChecked();
   await expect(overview(page)).toContainText("Подложку держит сама вкладка");
+  if (!isMobile) await expect(line, "it is all there, beside the chat").toHaveCount(0);
   await expect(linesOf(page, "Проверить")).toHaveCount(3);
   await expect(linesOf(page, "Решить")).toHaveCount(1);
   // The steps of the plan: what is done lies folded.
@@ -43,9 +45,11 @@ test("each line opens what it is about: a page, a file beside the chat, or a com
   core.briefs.put("safari", { check: [{ id: "x", text: "Открой это", done: false, open: "javascript:alert(1)" }] });
   await expect(row(page, "Открой это")).toBeVisible();
   await expect(row(page, "Открой это").getByRole("link")).toHaveCount(0);
+  // With something on its desk the pretend Mac draws pictures as well.
+  deck(core);
   finished(core);
   await row(page, "Посмотри на снимок").getByRole("link", { name: "old-orchestrator.webp" }).click();
-  await expect(page.getByRole("img", { name: "old-orchestrator.webp" }).first()).toBeVisible();
+  await expect(seenIn(page).getByRole("img", { name: "old-orchestrator.webp" })).toBeVisible();
 });
 
 test("what is fine gets a tick, and everything else goes to the agent together, in one message", async ({ page, core }) => {

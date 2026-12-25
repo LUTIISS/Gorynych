@@ -522,14 +522,19 @@ impl Store {
         Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
     }
 
-    /// Whether a member has worked on its last message, and not only answered it: for this long, or with one of these tools.
+    /// Whether it was work that a member has just ended, and not only an answer: for this long, or with one of these tools. What
+    /// agents hand on to each other is one piece of work, and it has begun with the words of the person.
     pub fn was_work(&self, member: &MemberRow, long: Duration, tools: &[&str]) -> Result<bool> {
-        let Some(asked) = self.last_given(member)? else { return Ok(false) };
+        let Some(given) = self.last_given(member)? else { return Ok(false) };
+        let sql = "SELECT seq, at FROM event WHERE chat = ? AND kind = 'user' AND seq <= ? ORDER BY seq DESC LIMIT 1";
+        let asked: Option<(i64, String)> =
+            self.db.query_row(sql, params![member.chat, given.seq], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+        let (seq, at) = asked.unwrap_or((given.seq, given.at));
         let sql = "SELECT EXISTS(SELECT 1 FROM event WHERE chat = ? AND seq > ? AND kind = 'tool'
             AND json_extract(body, '$.name') IN (SELECT value FROM json_each(?)))";
         let tools = serde_json::to_string(tools)?;
-        let has_changed: bool = self.db.query_row(sql, params![member.chat, asked.seq, tools], |row| row.get(0))?;
-        let since = asked.at.parse::<jiff::Timestamp>().ok();
+        let has_changed: bool = self.db.query_row(sql, params![member.chat, seq, tools], |row| row.get(0))?;
+        let since = at.parse::<jiff::Timestamp>().ok();
         let took = since.map(|since| since.duration_until(jiff::Timestamp::now()).unsigned_abs());
         Ok(has_changed || took.is_some_and(|took| took >= long))
     }

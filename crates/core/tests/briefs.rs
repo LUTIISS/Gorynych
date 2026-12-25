@@ -227,6 +227,23 @@ async fn at_the_end_of_real_work_it_is_written_by_itself_and_after_a_word_or_two
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_agents_hand_on_to_each_other_is_one_piece_of_work() {
+    let mut desk = Desk::with_a_writer().await;
+    desk.agrees(true);
+    let chat = desk.chat(&["claude/own", "codex/own"]);
+    let check = Some(Some(Check { by: chat.members[1].id.clone(), rounds: 1 }));
+    desk.core.change_chat(&chat.id, &ChatChange { check, ..ChatChange::default() }).unwrap();
+    desk.core.say(&chat.id, "медленно 40", &[chat.members[0].id.clone()]).unwrap();
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute("UPDATE event SET at = '2026-01-01T10:00:00.000Z' WHERE kind = 'user' AND chat = ?", [&chat.id])
+        .unwrap();
+    // The one who checks has nothing to say against it, and that takes a moment.
+    assert_eq!(desk.written(&chat).await.problem, None);
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_plan_that_an_agent_has_asked_about_is_read_with_all_its_steps() {
     let mut desk = Desk::with_a_writer().await;
     let chat = desk.chat(&["claude/own"]);

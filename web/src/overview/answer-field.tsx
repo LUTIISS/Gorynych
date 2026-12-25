@@ -69,6 +69,7 @@ export function AnswerField({ answer, autoFocus, onWords, onCollect, onSend, onC
         id={voice.id}
         // The first Escape closes the field, and only the next one whatever lies under it.
         data-line
+        waits={!autoFocus}
         value={words}
         aria-label={label}
         placeholder={said.placeholder[list]}
