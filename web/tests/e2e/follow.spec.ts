@@ -208,6 +208,8 @@ test("a window that was covered shows the newest at once, before the browser mea
   });
   await open(page, long);
   await scroll(page, -300);
+  // A moment after a hand has scrolled, the chat looks at itself once more. Between the two pieces it would have gone to its end.
+  await page.waitForTimeout(800);
   await page.evaluate(() => {
     Object.assign((window as unknown as { cover: Cover }).cover, { isCovered: true, measures: false });
     window.dispatchEvent(new Event("blur"));

@@ -328,5 +328,7 @@ test("a new chat begins in the project that one is in, and not in that of the fr
   await expect(firstWords(page)).toHaveValue("Почини меню");
   await expect(project).toHaveText("gorynych");
   await page.getByRole("button", { name: "Начать чат" }).click();
-  await expect.poll(() => core.sent("POST /api/chats")[0]?.body).toMatchObject({ projectId: "gorynych", text: "Почини меню" });
+  // Looking at the other chats was told to the Mac as well, under addresses that begin in the same way.
+  const begun = () => core.sent("POST /api/chats").find(({ path }) => path === "/api/chats")?.body;
+  await expect.poll(begun).toMatchObject({ projectId: "gorynych", text: "Почини меню" });
 });

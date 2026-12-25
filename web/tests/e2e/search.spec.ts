@@ -215,14 +215,24 @@ test("a message far up is loaded in large steps and stands in the middle, and on
   await page.waitForTimeout(200);
   await expect(thread(page).getByText(lowest, { exact: true })).toBeInViewport();
 
-  // Reading on in both directions draws more, without a jump.
-  const step = (by: number) => thread(page).evaluate((view, distance) => view.scrollBy(0, distance), by);
-  for (const [round, by] of [[1, -500], [100, 700]] as const) {
-    await expect(async () => {
-      await step(by);
-      await expect(question(round)).toBeInViewport({ timeout: 40 });
-    }).toPass({ intervals: [30] });
-  }
+  // Reading on in both directions draws more, without a jump. It looks right after each step: the next one would lead past it.
+  const readOn = (round: number, by: number) =>
+    thread(page).evaluate(
+      async (view, { words, by }) => {
+        const isSeen = () => {
+          const piece = [...view.querySelectorAll("*")].find((one) => one.childElementCount === 0 && one.textContent === words);
+          const [place, sight] = [piece?.getBoundingClientRect(), view.getBoundingClientRect()];
+          return place !== undefined && place.bottom > sight.top && place.top < sight.bottom;
+        };
+        if (isSeen()) return true;
+        view.scrollBy(0, by);
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return isSeen();
+      },
+      { words: `Вопрос ${round}`, by },
+    );
+  await expect.poll(() => readOn(1, -500), { intervals: [30], timeout: 15_000 }).toBe(true);
+  await expect.poll(() => readOn(100, 700), { intervals: [30], timeout: 15_000 }).toBe(true);
 
   await page.getByRole("button", { name: "Вниз" }).click();
   await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();
