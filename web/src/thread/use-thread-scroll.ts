@@ -340,9 +340,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
     lookAgain.current();
   }, []);
 
-  const toAsk = useCallback((memberId: string) => {
+  const toAsk = useCallback((askId: string) => {
     const box = view.current;
-    const card = content.current?.querySelector<HTMLElement>(`[data-open-ask="${CSS.escape(memberId)}"]`);
+    const card = content.current?.querySelector<HTMLElement>(`[data-ask="${CSS.escape(askId)}"]`);
     if (!box || !card) return false;
     bring(box, card, card.getBoundingClientRect());
     // The card is gone once somebody has answered.

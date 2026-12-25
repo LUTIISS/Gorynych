@@ -3,7 +3,7 @@ import type { Why } from "../../src/api/types.ts";
 import { hindrances, inRussian, pastTheEdge, tooSmall } from "./checks.ts";
 import { allDrawn, DECK, deck, DESKTOP, type Finger, nameIn, panel, PROJECT, says, seenIn, slides, slowly, touch } from "./paper-steps.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, lanes, leftBelow, messageBox, messages, send } from "./steps.ts";
+import { boxOf, commandKey, lanes, leftBelow, messageBox, messages, send } from "./steps.ts";
 
 const answer = (page: Page) => lanes(page, "Claude").last();
 /** What scrolls: the pages, or the text. */
@@ -592,6 +592,67 @@ test("the keyboard opens a file, leafs in it, and comes back to its name", async
   await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
   await expect(nameIn(page, "RU_AIK")).toBeFocused();
+});
+
+test("the list of chats that has made room for a file stays away in the next chat, until it is called or the file is closed", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "a phone has the list on a page of its own");
+  await page.setViewportSize({ width: 1180, height: 760 });
+  deck(core);
+  says(core, `Файл: ${DECK}`);
+  await page.goto(`${core.url}/chat/safari`);
+  const list = page.getByRole("navigation", { name: "Чаты" });
+  await expect(list).toBeVisible();
+  await nameIn(page, "RU_AIK").click();
+  await expect(panel(page)).toBeVisible();
+  await expect(list).toHaveCount(0);
+
+  await page.keyboard.press(`${await commandKey(page)}+Alt+ArrowDown`);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: /Подложка вкладки/ })).toHaveCount(0);
+  await expect(list).toHaveCount(0);
+  await page.getByRole("button", { name: "Развернуть панель" }).click();
+  await expect(list).toBeVisible();
+
+  await page.goBack();
+  await expect(panel(page)).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Закрыть файл" }).click();
+  await expect(list).toBeVisible();
+});
+
+test("Escape closes the file after a press with the mouse as well, and whoever writes goes on writing", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "a phone has no keys");
+  deck(core);
+  says(core, `Файл: ${DECK}`);
+  await page.goto(`${core.url}/chat/safari`);
+  await nameIn(page, "RU_AIK").click();
+  await allDrawn(panel(page));
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+
+  await nameIn(page, "RU_AIK").click();
+  await allDrawn(panel(page));
+  await messageBox(page).click();
+  // A list over the field is closed first.
+  await page.keyboard.type("/");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(messageBox(page)).toBeFocused();
+  await expect(messageBox(page)).toHaveValue("/");
+
+  // Twice in the empty field leads to one's own messages, and the press that has closed the file is none of the two.
+  await messageBox(page).fill("");
+  await nameIn(page, "RU_AIK").click();
+  await allDrawn(panel(page));
+  await messageBox(page).click();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(messageBox(page)).toBeFocused();
 });
 
 for (const language of ["ru", "en"] as const) {

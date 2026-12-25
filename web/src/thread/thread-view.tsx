@@ -20,6 +20,7 @@ import { answered, atEnd } from "@/state/reading";
 import type { History } from "@/state/reduce";
 import { AgainAll } from "@/thread/again";
 import { Announcer } from "@/thread/announcer";
+import { useAsksByKeys, useIsCalled } from "@/thread/asks-by-keys";
 import { DeedLine } from "@/thread/deed";
 import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
@@ -100,7 +101,8 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const { parts } = thread;
 
   // Whoever was reading above comes back to that place. A message that the chat is opened at goes before it.
-  const [kept] = useState(() => (goal ? undefined : placeIn(chat.id)));
+  const isCalled = useIsCalled();
+  const [kept] = useState(() => (goal || (isCalled && waitingIds(chat).size > 0) ? undefined : placeIn(chat.id)));
   const begins = goal?.seq ?? kept?.seq;
   // A chat is drawn as a whole, until a place far up is wanted: thousands of events would hold a phone for seconds.
   const [range, setRange] = useState(() => (begins === undefined ? EVERYTHING : rangeAround(parts, begins, AROUND)));
@@ -167,17 +169,18 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
     } else toPiece(wanted.piece, wanted.words);
   }, [range, toEnd, toAsk, toPiece, toPlace, goToEnd]);
 
-  const goToAsk = (memberId: string) => {
-    if (toAsk(memberId)) return;
-    const ask = asks.find((event) => event.memberId === memberId);
-    if (!ask) return;
-    next.current = { ask: memberId };
-    setRange(rangeAround(parts, ask.seq, AROUND));
+  const goToAsk = ({ seq, body }: (typeof asks)[number]) => {
+    // Of two wishes the last one counts.
+    next.current = null;
+    if (toAsk(body.id)) return;
+    next.current = { ask: body.id };
+    setRange(rangeAround(parts, seq, AROUND));
   };
 
   // Whoever has said something wants to see what comes of it, wherever they were reading.
   useSent(outgoing, inLine, goToEnd);
   useEffect(() => answered.subscribe(goToEnd), [goToEnd]);
+  useAsksByKeys(asks, goToAsk);
 
   const widenBy = (side: "from" | "to") => setRange((range) => widen(known.current.parts, range, side, AROUND));
   const hasAbove = range.from !== EVERYTHING.from;
@@ -253,7 +256,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
           <Button
             variant="primary"
             className="min-w-0 rounded-full shadow-soft"
-            onClick={() => goToAsk(hiddenAsks[0]!)}
+            onClick={() => goToAsk(asks.find(({ memberId }) => memberId === hiddenAsks[0])!)}
           >
             <MessageCircleQuestionMark />
             <span className="truncate">{text.ask.waits(hiddenAsks.map(name))}</span>

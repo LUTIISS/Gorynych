@@ -2,10 +2,10 @@ import { Dialog } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
 import { Broken, CopyDetails } from "@/components/broken";
-import type { Chat } from "@/api/types";
 import { Edge, usePull } from "@/components/side";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
+import { waiting } from "@/lib/chats";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { chatAddress, openChatWindow } from "@/lib/windows";
 import { callListBack, useRoomForPaper } from "@/papers/here";
@@ -22,6 +22,7 @@ import { collapsed } from "@/state/sidebar";
 import { useStore } from "@/state/store";
 import type { Trouble } from "@/state/trouble";
 import { lastOne, neighbour, nextNeeding } from "@/state/walk";
+import { type Called, nextAskHere } from "@/thread/asks-by-keys";
 import { text } from "@/text";
 
 /** The frame around every page. On a phone a chat or a skill takes the whole screen, and the tabs stay with the lists. */
@@ -103,15 +104,18 @@ function BrokenSidebar({ trouble, onAgain }: { trouble: Trouble; onAgain(): void
 function Keyboard({ onSidebar }: { onSidebar: (() => void) | undefined }) {
   const [, navigate] = useLocation();
   const [, open] = useRoute("/chat/:id");
-  const go = (chat: Chat | undefined) => {
-    if (chat) navigate(chatAddress(chat.id));
-    else showNotice(text.keys.nobodyWaits);
-  };
   const walk = (by: 1 | -1) => () => {
     const chat = neighbour(open?.id, by);
-    if (chat) go(chat);
+    if (chat) navigate(chatAddress(chat.id));
   };
-  useShortcut("needs-me", () => go(nextNeeding(open?.id)));
+  useShortcut("needs-me", () => {
+    if (nextAskHere.get()?.()) return;
+    const chat = nextNeeding(open?.id);
+    if (!chat) return showNotice(text.keys.nobodyWaits);
+    // Whoever waits there is answered with the keys as well.
+    const called: Called = { ask: waiting(chat).length > 0 };
+    navigate(chatAddress(chat.id), { state: called });
+  });
   useShortcut("next-chat", walk(1));
   useShortcut("previous-chat", walk(-1));
   useShortcut("sidebar", onSidebar);

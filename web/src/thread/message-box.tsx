@@ -51,7 +51,11 @@ export function MessageBox({
   useStrayKeys(box, () => onSubmit(false));
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (onKey?.(event)) return;
+    if (onKey?.(event)) {
+      // It has closed what lay over the field, and not the file beside the chat as well.
+      if (event.key === "Escape") event.preventDefault();
+      return;
+    }
     const { key, code, shiftKey, altKey, ctrlKey, metaKey } = event;
     // Shift is pressed on the way to Shift+Tab and says nothing yet.
     if (key === "Escape") leaving.current = true;

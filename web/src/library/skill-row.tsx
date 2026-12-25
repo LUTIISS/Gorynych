@@ -39,7 +39,7 @@ export const SkillRow = memo(function SkillRow({ skill, of, href, isOpen, isUnsa
       state={{ fromList: true }}
       aria-current={isOpen ? "page" : undefined}
       className={cn(
-        "flex min-w-0 scroll-mt-(--above) flex-col gap-0.5 rounded-lg px-2.5 py-2 transition-colors duration-150",
+        "flex min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 transition-colors duration-150",
         unseen,
         isOpen ? "bg-selected" : "hover:bg-hover",
       )}

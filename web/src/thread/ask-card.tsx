@@ -1,5 +1,5 @@
 import { Check, X } from "lucide-react";
-import { type FormEvent, type MouseEvent, useId, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type MouseEvent, useId, useState } from "react";
 import { type AskAnswer, answerAsk } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { ChatEvent, EventBody, Question } from "@/api/types";
@@ -7,7 +7,9 @@ import { reasonOf } from "@/bounds/refused";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
+import { ariaCombo, type Combo, showCombo } from "@/lib/keys";
 import { toolName } from "@/lib/names";
+import { byKeyboard } from "@/lib/opener";
 import { answered } from "@/state/reading";
 import { whatOf } from "@/thread/actions";
 import { Output } from "@/thread/code-block";
@@ -17,6 +19,8 @@ import type { AskDone } from "@/thread/rounds";
 import { text } from "@/text";
 
 type AskEvent = ChatEvent & { body: Extract<EventBody, { kind: "ask" }> };
+
+const YES: Combo = "mod+Enter";
 
 /** A member cannot go on without the person. Once answered, the card becomes a quiet line in the same place. */
 export function AskCard({ event, done }: { event: AskEvent; done?: AskDone }) {
@@ -33,6 +37,31 @@ function keepWriting(event: MouseEvent<HTMLElement>) {
   if (isWriting && target instanceof Element && target.closest("button")) event.preventDefault();
 }
 
+/** Enter alone is pressed too easily for a yes. The button does it, or does nothing while the answer is not complete. */
+function sayYes(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return;
+  event.preventDefault();
+  event.currentTarget.querySelector<HTMLButtonElement>("[data-yes]")?.click();
+}
+
+/**
+ * They are there as long as they lead there, over the corner of the button: whatever comes and goes in the line of the buttons would
+ * push the others from under the hand.
+ */
+function YesKeys() {
+  return (
+    <kbd
+      aria-hidden="true"
+      className={cn(
+        "absolute -end-2 -top-2.5 hidden rounded-md border bg-card px-1 py-px font-sans text-label font-normal text-soft-foreground",
+        "group-focus-visible/ask:block group-has-[:focus-visible]/ask:block pointer-coarse:hidden",
+      )}
+    >
+      {showCombo(YES)}
+    </kbd>
+  );
+}
+
 function OpenAsk({ event }: { event: AskEvent }) {
   const { name } = usePeople();
   const { body, memberId = "" } = event;
@@ -41,12 +70,13 @@ function OpenAsk({ event }: { event: AskEvent }) {
   const id = useId();
 
   const send = async (answer: AskAnswer) => {
+    const byKeys = byKeyboard();
     setBusy(true);
     setProblem(undefined);
     try {
       // The card goes away when the stream brings the answer back, so every device shows the same.
       await answerAsk(body.id, answer);
-      answered.set(answered.get() + 1);
+      answered.set({ id: body.id, byKeys });
     } catch (error) {
       setProblem(problemText(error));
       setBusy(false);
@@ -60,9 +90,11 @@ function OpenAsk({ event }: { event: AskEvent }) {
     <section
       aria-labelledby={id}
       data-open-ask={memberId}
+      data-ask={body.id}
       onMouseDown={keepWriting}
+      onKeyDown={sayYes}
       tabIndex={-1}
-      className="@container flex flex-col gap-3 rounded-lg border border-warning-mark bg-background p-3.5"
+      className="group/ask @container flex flex-col gap-3 rounded-lg border border-warning-mark bg-background p-3.5"
     >
       <h3 id={id} className="flex flex-col gap-0.5">
         <span className="text-small font-medium text-warning">{asks}</span>
@@ -131,8 +163,16 @@ function Permission({ tool, title, detail, always, busy, onAnswer }: AnswerProps
       )}
       <div className="flex flex-wrap gap-2">
         {/* In a narrow card the two answers share the whole width, and the rest goes below them */}
-        <Button variant="primary" disabled={busy} onClick={() => answer(true)} className="@max-md:flex-1">
+        <Button
+          variant="primary"
+          data-yes
+          disabled={busy}
+          onClick={() => answer(true)}
+          aria-keyshortcuts={ariaCombo(YES)}
+          className="relative @max-md:flex-1"
+        >
           {text.ask.allow}
+          <YesKeys />
         </Button>
         <Button disabled={busy} onClick={() => answer(false)} className="@max-md:flex-1">
           {text.ask.deny}
@@ -255,8 +295,9 @@ function Questions({ questions, busy, onAnswer }: AnswerProps & { questions: Que
         );
       })}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" disabled={busy || !complete}>
+        <Button type="submit" variant="primary" data-yes disabled={busy || !complete} aria-keyshortcuts={ariaCombo(YES)} className="relative">
           {text.ask.answer}
+          <YesKeys />
         </Button>
         <Button variant="ghost" size="compact" disabled={busy} onClick={() => onAnswer({ allow: false })}>
           {text.ask.skip}

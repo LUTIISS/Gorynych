@@ -22,6 +22,7 @@ test("the keys lead from chat to chat, first to those that wait", async ({ page,
 
   await page.keyboard.press(`${command}+j`);
   await expect(heading(page)).toHaveText(/Порядок лимитов/);
+  await expect(page.getByRole("region", { name: "Codex просит разрешения Команда" })).toBeFocused();
   // Nobody else waits, but there is something the person has not seen. What was opened above has been read.
   await page.keyboard.press(`${command}+j`);
   await expect(heading(page)).toHaveText(/Тексты для трёх/);
@@ -31,6 +32,41 @@ test("the keys lead from chat to chat, first to those that wait", async ({ page,
   await expect.poll(() => core.member(core.actor("order", 1).id).state).toBe("working");
   await page.keyboard.press(`${command}+j`);
   await expect(page.getByText("Больше никто не ждёт.")).toBeVisible();
+});
+
+test("whoever waits is answered with the keys, one after the other, and then one writes on", async ({ page, core }) => {
+  // Both wait in one chat, and Claude has asked before.
+  core.actor("order", 0).ask({ tool: "Команда", title: "pnpm add sharp", detail: "pnpm add sharp" });
+  await page.goto(`${core.url}/chat/safari`);
+  const command = await commandKey(page);
+  const card = (name: string) => page.getByRole("region", { name: `${name} просит разрешения Команда` });
+  await page.keyboard.press(`${command}+j`);
+  await expect(heading(page)).toHaveText(/Порядок лимитов/);
+  const [first, second] = [card("Codex"), card("Claude")];
+  await expect(first).toBeFocused();
+  await page.keyboard.press(`${command}+j`);
+  await expect(second).toBeFocused();
+  await expect(second).toBeInViewport();
+  await expect(second.getByText(/^(⌘|Ctrl\+)Enter$/)).toBeVisible();
+
+  // Enter alone is no yes.
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  expect(core.sent("POST /api/asks/")).toHaveLength(0);
+  await second.getByRole("button", { name: "Добавить пояснение" }).focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Ok");
+  await page.keyboard.press("Enter");
+  expect(core.sent("POST /api/asks/")).toHaveLength(0);
+  await page.keyboard.press(`${command}+Enter`);
+  await expect.poll(() => core.sent("POST /api/asks/").map(({ body }) => body)).toEqual([{ allow: true, note: "Ok" }]);
+  // On to the one that is left, and then to the field.
+  await expect(first).toBeFocused();
+  await page.keyboard.press(`${command}+Enter`);
+  await expect(first).toHaveCount(0);
+  await expect(messageBox(page)).toBeFocused();
+  await page.keyboard.press(`${command}+Enter`);
+  expect(core.sent("POST /api/asks/")).toHaveLength(2);
 });
 
 test("the keys hide the sidebar, stop the answers and put a chat away", async ({ page, core }) => {

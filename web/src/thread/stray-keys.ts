@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
-import { isIdle } from "@/lib/focus";
+import { isIdle, isMeant } from "@/lib/focus";
 import { isCovered } from "@/state/shortcuts";
 
 type Press = Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "isComposing">;
@@ -76,34 +76,20 @@ export function turnOf({ key, ctrlKey, metaKey, shiftKey, altKey }: Press, { has
   return isWhole ? turn : undefined;
 }
 
-/** What is turned at this place, whatever it is: a chat, a list, the pages of a file. */
-function turnedAt(place: Element): Element | null {
-  for (let one: Element | null = place; one; one = one.parentElement) {
-    if (one.scrollHeight > one.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(one).overflowY)) return one;
-  }
-  return null;
-}
-
 /**
  * Tells when the person wants another page of a chat. The field has the focus nearly always, and the chat is turned all the same.
  * Beside it a file or a list may be read, and whoever has pressed there last turns that.
  */
 export function watchTurns(box: HTMLElement, signal: AbortSignal, onTurn: (turn: Turn) => void) {
-  let pressedIn: Element | null = null;
-  const onPress = ({ target }: PointerEvent) => {
-    pressedIn = target instanceof Element ? turnedAt(target) : null;
-  };
   const onKey = (event: KeyboardEvent) => {
     const field = document.querySelector<HTMLTextAreaElement>("textarea[name=message]");
     const hasFocus = field !== null && field === document.activeElement;
-    const isFree = isIdle(document.activeElement) && (!pressedIn?.isConnected || pressedIn === box);
-    if (event.defaultPrevented || isCovered() || !(hasFocus || isFree)) return;
+    if (event.defaultPrevented || isCovered() || !(hasFocus || isMeant(box))) return;
     const isFull = field !== null && field.scrollHeight > field.clientHeight + 1;
     const turn = turnOf(event, { hasFocus, isFull, isEmpty: !field?.value });
     if (!turn) return;
     event.preventDefault();
     onTurn(turn);
   };
-  document.addEventListener("pointerdown", onPress, { capture: true, signal });
   document.addEventListener("keydown", onKey, { signal });
 }

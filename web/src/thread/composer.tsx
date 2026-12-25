@@ -16,6 +16,7 @@ import { FolderOffer, useFolderOffers } from "@/context/folder-offer";
 import { ChosenFiles } from "@/files/chosen-files";
 import { ClipButton } from "@/files/clip-button";
 import { useFiles } from "@/files/use-files";
+import { waiting } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { readMeeting } from "@/meeting/state";
@@ -27,6 +28,7 @@ import { typeInto } from "@/lib/type-into";
 import { toOwnMessages } from "@/messages/acts";
 import { useWay } from "@/messages/looking";
 import { OtherVersion } from "@/messages/other-version";
+import { useBeside } from "@/papers/here";
 import { RoomLine } from "@/shell/room-line";
 import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
@@ -41,6 +43,7 @@ import { useStore } from "@/state/store";
 import { knows } from "@/slash/find";
 import { ROOM_FOR_SLASH, SlashButton } from "@/slash/slash-button";
 import { useSlash } from "@/slash/use-slash";
+import { useIsCalled } from "@/thread/asks-by-keys";
 import { Dock } from "@/thread/dock";
 import { LeftRunning } from "@/thread/left-running";
 import { MemberChip, StopButton } from "@/thread/member-chip";
@@ -76,6 +79,7 @@ export function Composer() {
   const words = draft?.words ?? "";
   const recipients = recipientsOf(draft?.choice);
   const at = useSearchParams()[0].get("at");
+  const isCalled = useIsCalled();
   const modeOf = useModeOf();
   const bounds = useBoundsHere(chainOfChat(chat));
   const way = useWay(chat.id);
@@ -156,10 +160,13 @@ export function Composer() {
     },
     onLeave: () => field()?.focus({ preventScroll: true }),
   });
+  const hasPaper = useBeside() !== undefined;
   /** When Escape was pressed last in the empty field. The first one only says that Shift+Tab leads out of it. */
   const escaped = useRef(Number.NEGATIVE_INFINITY);
   const goBack = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (event.key !== "Escape" || event.nativeEvent.isComposing || words !== "" || hasFiles) return false;
+    // The first one closes the file beside the chat, and says nothing yet.
+    if (hasPaper) return false;
     const isSecond = event.timeStamp - escaped.current < TWICE;
     escaped.current = isSecond ? Number.NEGATIVE_INFINITY : event.timeStamp;
     if (!isSecond || !toOwnMessages()) return false;
@@ -272,7 +279,7 @@ export function Composer() {
                 }}
                 onKey={onKey}
                 onSubmit={(withCommand) => send(undefined, withCommand)}
-                waits={at !== null}
+                waits={at !== null || (isCalled && waiting(chat).length > 0)}
                 onShiftTab={backTab ? goRound : undefined}
                 enterKeyHint="enter"
                 autoComplete="off"

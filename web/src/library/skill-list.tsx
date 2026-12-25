@@ -1,10 +1,12 @@
-import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { type KeyboardEvent as Press, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useLocation } from "wouter";
 import type { Kept, Provider } from "@/api/types";
 import { FilterBar, type FilterGroup, pick, pickProgram } from "@/components/filters";
+import { ListHead } from "@/components/list-head";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useAddress, useWords } from "@/lib/address";
+import { isMeant } from "@/lib/focus";
 import { useNow } from "@/lib/hooks";
 import { findKept, type Order, orders, YOURS } from "@/library/find";
 import { hasDraft, useDrafts } from "@/library/shelf";
@@ -12,6 +14,7 @@ import { SkillRow } from "@/library/skill-row";
 import { skillAddress } from "@/library/where";
 import { useData } from "@/state/data";
 import { oneOf, setSettings, useSetting } from "@/state/settings";
+import { isCovered } from "@/state/shortcuts";
 import { providerNames, text } from "@/text";
 
 const programs = Object.keys(providerNames) as Provider[];
@@ -51,21 +54,15 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
     owners.length === 0 ? undefined : projectId ? owners.find(({ id }) => id === projectId)?.name : text.library.yours;
 
   const list = useRef<HTMLUListElement>(null);
-  const search = useRef<HTMLDivElement>(null);
-  const isEmpty = found.length === 0;
-  // The search stays above the list and covers what lies under it.
-  useLayoutEffect(() => {
-    list.current?.style.setProperty("--above", `${search.current!.offsetHeight}px`);
-  }, [program, of, kind, words, isEmpty]);
   // Opened from elsewhere it may be far down in the list.
   useEffect(() => {
     list.current?.querySelector("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
   }, [open]);
-  const onKeyDown = (event: KeyboardEvent) => {
+  const walk = (event: Press | KeyboardEvent, from: (link: HTMLAnchorElement) => boolean) => {
     // A choice above the list has arrows of its own.
     if (event.defaultPrevented || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     const links = [...(list.current?.querySelectorAll<HTMLAnchorElement>("a") ?? [])];
-    const place = links.findIndex((link) => link === document.activeElement);
+    const place = links.findIndex(from);
     // From the field the way down leads to the first one, and from there up again.
     const next = links[event.key === "ArrowDown" ? place + 1 : place - 1];
     if (!next) return;
@@ -73,6 +70,21 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
     next.focus();
     if (isBeside) navigate(next.getAttribute("href")!, { replace: true });
   };
+  const onKeyDown = (event: Press) => walk(event, (link) => link === document.activeElement);
+  const latest = useRef(walk);
+  useLayoutEffect(() => {
+    latest.current = walk;
+  });
+  // Whoever has opened one with the mouse goes on from there with the arrows. In Safari nothing has the focus then.
+  useEffect(() => {
+    if (!isBeside) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (isCovered() || !isMeant(list.current?.closest(".scroller") ?? null)) return;
+      latest.current(event, (link) => link.getAttribute("aria-current") === "page");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isBeside]);
   const word = text.library;
   const groups: FilterGroup[] = [
     pick(word.kind, kind, kinds.map((id) => ({ id, label: word.kinds[id] })), (kind) => set({ kind })),
@@ -97,13 +109,13 @@ export function SkillList({ skills, open, isBeside }: SkillListProps) {
 
   return (
     <div onKeyDown={onKeyDown} className="flex flex-col">
-      <div ref={search} className="theme-cover sticky top-0 z-1 pt-3 pb-2">
+      <ListHead choice={[words, program, of, kind].join()} className="pt-3 pb-2">
         <FilterBar groups={groups} field={{ find: word.find, words, onWords: setWords }} />
-      </div>
+      </ListHead>
       <p role="status" className="sr-only">
         {words || isNarrowed ? word.count(found.length) : null}
       </p>
-      {!isEmpty ? (
+      {found.length > 0 ? (
         <ul ref={list} aria-label={word.title} className="-mx-2.5 flex flex-col gap-0.5">
           {found.map((skill) => (
             <li key={skill.id}>
