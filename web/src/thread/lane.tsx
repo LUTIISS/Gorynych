@@ -145,9 +145,10 @@ function laneStatus(member: Member | undefined, { memberId, events, goesOn }: La
     if (isHere) return "busy";
     if (thread.queue[memberId]?.includes(round)) return "queued";
   }
-  if (events.length > 0) return "over";
+  // A command of a terminal and a message that was stopped at once have come to an end, and nobody has said a word to them.
+  if (events.some(({ body }) => body.kind !== "turn" || body.status !== "done")) return "over";
   if (goesOn) return "below";
-  return member && isHere ? "sent" : "nothing";
+  return member && isHere && events.length === 0 ? "sent" : "nothing";
 }
 
 interface ItemProps {

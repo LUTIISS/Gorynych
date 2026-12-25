@@ -26,6 +26,7 @@ use crate::model::{Body, Branch, Chat, ChatEvent, Check, NewMessage, Push, TurnS
 use crate::sessions::{Mark, copied};
 use crate::store::{Knows, Light, MemberRow, Store, WayRow};
 use crate::talk::Back;
+use crate::unanswered::unanswered;
 use crate::{note, word};
 
 /// A program has eight seconds to stop by itself, and then it is ended.
@@ -82,9 +83,10 @@ impl Line {
         let mut places: HashMap<i64, usize> = HashMap::new();
         let mut tracks: HashMap<String, Track> = HashMap::new();
         let mut stands = Vec::new();
-        for Light { seq, member, kind, to, of, during } in events {
+        let never = unanswered(&events);
+        for Light { seq, member, kind, to, of, during, .. } in events {
             if kind == "user" || kind == "relay" {
-                for id in &to {
+                for id in to.iter().filter(|id| !never.get(*id).is_some_and(|seqs| seqs.contains(&seq))) {
                     tracks.entry(id.clone()).or_default().waiting.push_back(rounds.len());
                 }
                 places.insert(seq, rounds.len());
@@ -820,6 +822,16 @@ mod tests {
     fn ends(store: &Store, line: &Line, last: i64) -> i64 {
         let session = line.knew(store, &member(store, "a"), last).unwrap().session;
         session.map_or(0, |session| session.rsplit_once('@').unwrap().1.parse().unwrap())
+    }
+
+    #[test]
+    fn an_answer_from_a_terminal_belongs_to_its_own_message_and_not_to_the_command_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let happens = ["ask a", "ask a", "a says", "a ends", "ask a", "a says", "a ends"];
+        let (store, line) = chat(&dir, &happens);
+        assert_eq!(of_a(&line), [(1, vec![]), (2, vec![3, 4]), (5, vec![6, 7])]);
+        // Whoever answers the second anew goes back to the end of the first.
+        assert_eq!(ends(&store, &line, 2), 4);
     }
 
     #[test]

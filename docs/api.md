@@ -455,8 +455,9 @@ A `Session` is `{ provider, accountId, id, title, folder, projectId?, at, live?,
 open. What Gorynych itself has begun is in neither list.
 
 `POST /api/sessions/open` with `{ provider, accountId, id, members?: NewMember[], mode?, key? }` is the `Chat`. Everything that was
-said is in it with its old times, a very long one from its last two thousand events on. The folder of the conversation becomes
-a project if it belongs to none. Without `members` the same subscription goes on, in this `mode`, and a conversation that has a
+said is in it with its old times, a very long one from its last two thousand events on. Each message has a `turn` of its own, as in
+every chat, also one that nobody has answered, like `/model`. An older Gorynych has brought chats in which some have none, and
+the page finds out which (`web/src/thread/unanswered.ts`). The folder of the conversation becomes a project if it belongs to none. Without `members` the same subscription goes on, in this `mode`, and a conversation that has a
 `chatId` is not opened a second time: the answer is that chat. With `members` there is always a new chat, one for each `key`.
 Those that are named go on like this:
 

@@ -124,8 +124,11 @@ pub struct WayRow {
 /// An event of a chat without what makes it heavy.
 pub struct Light {
     pub seq: i64,
+    pub at: String,
     pub member: Option<String>,
     pub kind: String,
+    /// Of the end of an answer: somebody has stopped it.
+    pub is_stopped: bool,
     /// Of a message: those who were asked.
     pub to: Vec<String>,
     /// Of a mark in the middle of an answer: the message that was read there, and the one that was being answered.
@@ -1563,13 +1566,15 @@ impl Store {
     /// A chat, or a way of it, without the words.
     pub fn lightly(&self, line: &str) -> Result<Vec<Light>> {
         let sql = "SELECT seq, member, kind, CASE WHEN kind IN ('user', 'relay') THEN json_extract(body, '$.to') END,
-            CASE WHEN kind = 'read' THEN json_extract(body, '$.of') END, CASE WHEN kind = 'read' THEN json_extract(body, '$.during') END
+            CASE WHEN kind = 'read' THEN json_extract(body, '$.of') END, CASE WHEN kind = 'read' THEN json_extract(body, '$.during') END,
+            at, CASE WHEN kind = 'turn' THEN json_extract(body, '$.status') = 'stopped' ELSE 0 END
             FROM event WHERE chat = ? ORDER BY seq";
         self.all(sql, [line], |row| {
             let to: Option<String> = row.get(3)?;
             let to = to.and_then(|to| serde_json::from_str(&to).ok()).unwrap_or_default();
             let (seq, member, kind) = (row.get(0)?, row.get(1)?, row.get(2)?);
-            Ok(Light { seq, member, kind, to, of: row.get(4)?, during: row.get(5)? })
+            let (of, during, at, is_stopped) = (row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?);
+            Ok(Light { seq, at, member, kind, is_stopped, to, of, during })
         })
     }
 

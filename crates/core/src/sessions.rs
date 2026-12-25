@@ -470,6 +470,10 @@ pub(crate) fn turn_of_codex(turn: &Value, folder: &Path, begun: i64) -> Vec<Said
                 if text.is_empty() || is_told_by_codex(&text) {
                     continue;
                 }
+                // Said into the work. In a chat every message has an end of its own (`transcript::in_rounds`).
+                if !said.is_empty() {
+                    said.push((at.clone(), Body::Turn { status: TurnStatus::Done, problem: None }));
+                }
                 Body::User { text, to: Vec::new(), files: Vec::new(), repeated: false, offered: false }
             }
             Some("agentMessage") => match item["text"].as_str().filter(|text| !text.trim().is_empty()) {
@@ -503,7 +507,7 @@ fn story_of_antigravity(told: &[Value], folder: &Path, at: &str) -> Vec<Said> {
     let mut said: Vec<Body> = Vec::new();
     let mut message = String::new();
     let end = |said: &mut Vec<Body>| {
-        if matches!(said.last(), Some(Body::Answer { .. } | Body::Tool { .. })) {
+        if said.last().is_some_and(|last| !matches!(last, Body::Turn { .. })) {
             said.push(Body::Turn { status: TurnStatus::Done, problem: None });
         }
     };
