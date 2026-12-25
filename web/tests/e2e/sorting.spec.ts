@@ -138,12 +138,15 @@ test("when only the answer gets lost, all of them are found again and go back", 
 
 test("when the connection breaks in the middle, what has moved is known and goes back all the same", async ({ page, core }) => {
   manyThings(core);
-  core.slowness = 600;
+  const first = core.hold("POST /api/chats/move");
   await page.goto(`${core.url}/project/me/sort`);
   await button(page, "Перенести 9 чатов в 4 проекта").click();
   await expect(button(page, "Переношу 0 из 9")).toBeDisabled();
-  await expect.poll(() => core.chat("tuesdays").projectId).not.toBe("me");
+  const others = core.hold("POST /api/chats/move");
+  first();
+  await expect(button(page, "Переношу 5 из 9")).toBeDisabled();
   core.failures.push({ request: "POST /api/chats/move", how: "refuse", problem: "Место на диске закончилось." });
+  others();
   await expect(page.getByText("Переехали не все. Место на диске закончилось.")).toBeVisible();
   const result = page.getByRole("region", { name: "Переехали 5 чатов" });
   await expect(button(page, "Перенести 4 чата в 3 проекта")).toBeVisible();
