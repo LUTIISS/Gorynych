@@ -35,7 +35,7 @@ export function Mirror({ mirror: { phrases, asks, skills }, mode }: { mirror: Se
         <Line term={words.says}>
           <div className="flex items-start gap-1">
             <p className="min-w-0 flex-1">
-              <span className="text-title font-semibold wrap-anywhere">«{first.words}»</span>
+              <span className="text-title font-semibold wrap-anywhere">{words.quoted(first.words)}</span>
               <span className="mt-0.5 block text-small text-muted-foreground">{countOf(first)}</span>
             </p>
             <MoreButton label={words.about(first.words)} groups={ofPhrase(first)} className="-my-1.5 -me-2" />

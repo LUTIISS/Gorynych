@@ -984,6 +984,7 @@ const text = {
     nothing:
       "Поработай здесь пару дней, и тут появится, как ты это делаешь: что говоришь чаще всего, кого о чём просишь, какие скиллы в деле.",
     says: "Чаще всего говоришь",
+    quoted: (words: string) => `«${words}»`,
     asks: "Кого о чём просишь",
     asksOne: (words: string, name: string) => `«${words}» чаще слышит ${name}`,
     timesOf: (times: number, of: number) => `${times} из ${of}`,

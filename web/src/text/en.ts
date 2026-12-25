@@ -852,6 +852,7 @@ export const en: Words = {
       nothing:
         "Work here for a few days, and this is where you see how you do it: what you say most often, whom you ask for what, which skills you use.",
       says: "What you say most",
+      quoted: (words) => `“${words}”`,
       asks: "Whom you ask for what",
       asksOne: (words, name) => `${name} hears “${words}” most`,
       timesOf: (times, of) => `${times} of ${of}`,
