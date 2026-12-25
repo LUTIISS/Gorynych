@@ -73,6 +73,13 @@ conversation in both places, so going back to the terminal finds everything that
 Two never write into one conversation: whoever comes second goes on with a copy. More questions are answered at the end of
 [gorynych.dev](https://gorynych.dev/en/).
 
+## What makes it yours
+
+“Settings”, “Profile” shows how you work: what you say most often, whom you ask for what, which skills you really use. It is counted on this
+Mac, no model is asked. “Save my profile” puts all that makes the app yours into one file: phrases, roles, your skills with their history, look,
+keys, your own words for dictation. Never a sign-in, a key, a chat or a file. On another Mac drop it onto the window: you see first what comes and
+what differs, skills and permissions are shown one by one, and one press takes all of it back.
+
 ## If you delete the app
 
 The chats stay in the folder above, and a new installation finds them there. A cleaner deletes that folder as well, so there are copies:

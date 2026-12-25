@@ -171,7 +171,8 @@ async fn a_day_has_one_copy_while_nobody_works_and_only_when_something_is_new() 
     db.execute("INSERT INTO spent(account, key, used, at) VALUES('claude/own', 'five_hour', 50, 1)", []).unwrap();
     assert!(!due(1).await);
     desk.core.change_chat(&chat.id, &ChatChange { title: Some("Другое имя".into()), ..ChatChange::default() }).unwrap();
-    assert!(!due(0).await, "there is one of today, and this can wait");
+    let tonight = in_days(0).with().hour(23).minute(59).second(59).build().unwrap();
+    assert!(!core.copy_if_due(&tonight).await.unwrap(), "there is one of today, and the rest can wait until tomorrow");
     // Somebody is at work, and the copy waits. But not for ever.
     desk.say(&chat, "глухо");
     desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;

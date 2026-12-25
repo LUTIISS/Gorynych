@@ -27,6 +27,10 @@ const places: { name: string; to: string; keys?: ShortcutId }[] = [
   { name: text.library.title, to: "/skills" },
   { name: text.library.add, to: "/skills?open=new-skill" },
   { name: text.nav.devices, to: "/devices" },
+  { name: text.profile.title, to: "/settings#profile" },
+  { name: text.profile.save, to: "/settings?open=profile-save#profile" },
+  { name: text.profile.takeTitle, to: "/settings?open=profile#profile" },
+  { name: text.copies.title, to: "/settings#copies" },
   { name: text.nav.archive, to: "/chats?tab=archive" },
   { name: text.chats.trash, to: "/chats?tab=trash" },
 ];

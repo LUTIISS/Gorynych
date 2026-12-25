@@ -12,6 +12,7 @@ import { findField, folderDialog, openFolder, pathField } from "./folder-steps.t
 import { expect, SLOWER, test } from "./setup.ts";
 import { libraryPlaces } from "./library-places.ts";
 import { messagePlaces } from "./message-places.ts";
+import { profilePlaces } from "./profile-places.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
@@ -228,6 +229,7 @@ const places = (): Place[] => [
   ...waitingPlaces(),
   ...filePlaces(),
   ...sessionPlaces(),
+  ...profilePlaces(),
   ...libraryPlaces(),
   ...draftPlaces(),
   { name: "a chat beside many others", path: "/chat/safari", before: busy },

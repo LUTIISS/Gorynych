@@ -17,6 +17,8 @@ export type OverlayName =
   | "session"
   | "bring"
   | "return"
+  | "profile"
+  | "profile-save"
   | "new-skill";
 
 interface Overlay {

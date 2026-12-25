@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { isProfile, openProfile } from "@/profile/file";
 import { isCovered } from "@/state/shortcuts";
 import { createStore } from "@/state/store";
 import { areMeant, type Offered, offeredBy } from "./offer";
@@ -49,7 +50,8 @@ export function watchBrought() {
     // Also where nobody takes it: otherwise the browser would open the file in place of the page.
     event.preventDefault();
     const taker = inFront();
-    event.dataTransfer!.dropEffect = taker ? "copy" : "none";
+    // What it is called is not told before it is let go, and it may be a profile, which nobody has to take.
+    event.dataTransfer!.dropEffect = taker || !isCovered() ? "copy" : "none";
     isCarried.set(taker !== undefined);
     clearTimeout(gone);
     gone = setTimeout(() => isCarried.set(false), STILL);
@@ -59,6 +61,9 @@ export function watchBrought() {
     event.preventDefault();
     clearTimeout(gone);
     isCarried.set(false);
+    // Wherever it is let go it means the whole app and not the message under it.
+    const [file] = event.dataTransfer!.files;
+    if (file && isProfile(file) && !isCovered()) return openProfile(file);
     inFront()?.take(offeredBy(event.dataTransfer!));
   });
 

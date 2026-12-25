@@ -14,6 +14,8 @@ import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { OverviewDrawer } from "@/overview/panel";
 import { PaperPreview } from "@/papers/preview";
 import { PaperSheet } from "@/papers/sheet";
+import { ProfileSaveDialog } from "@/profile/save-dialog";
+import { ProfileTakeDialog } from "@/profile/take-dialog";
 import { SearchDialog } from "@/search/search-dialog";
 import { BringDialog } from "@/sessions/bring/bring-dialog";
 import { SessionQuestion } from "@/sessions/question";
@@ -71,6 +73,8 @@ export function Overlays() {
       <SessionQuestion open={is("session")} subject={session} onClose={close} />
       <BringDialog open={is("bring")} onClose={close} />
       <ReturnDialog open={is("return")} onClose={close} />
+      <ProfileTakeDialog open={is("profile")} onClose={close} />
+      <ProfileSaveDialog open={is("profile-save")} onClose={close} />
       <SearchDialog open={is("search")} words={words ?? ""} onWords={keepWords} onClose={close} onLeave={leave} />
       <OverviewDrawer />
       <PaperSheet />

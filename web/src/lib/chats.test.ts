@@ -305,6 +305,15 @@ describe("what a new chat begins with", () => {
     });
   });
 
+  it("begins with whom the person takes on another Mac while there is no chat here", () => {
+    const [claude, codex] = [account("a"), { ...account("b"), provider: "codex" as const }];
+    const usual = [{ provider: "codex" as const, model: "big" }, { provider: "antigravity" as const }];
+    const known = { projects, accounts: [claude, codex], roles, usual };
+    expect(suggest({ ...known, chats: [] }, "plan").members).toEqual({ b: { model: "big", mode: "plan" } });
+    // Whoever is taken here says more than whoever was taken there.
+    expect(Object.keys(suggest({ ...known, chats: [chats[0]!] }, "plan").members)).toEqual(["a"]);
+  });
+
   it("repeats the last chat of the project that was asked for", () => {
     expect(suggest({ chats, projects, accounts, roles }, "ask", "app")).toEqual({
       projectId: "app",

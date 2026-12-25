@@ -49,6 +49,9 @@ import type {
   PaperTable,
   PaperText,
   Pauses,
+  Profile,
+  ProfileInside,
+  ProfilePart,
   Project,
   Provider,
   Repeat,
@@ -60,6 +63,7 @@ import type {
   Skill,
   SkillPage,
   Spent,
+  TakenProfile,
   Tasks,
   TeamBoard,
   Traces,
@@ -446,6 +450,16 @@ export const setCopiesFolder = (path: string | null) =>
 
 /** One of them, or their folder. Only in a window of the app. */
 export const revealCopies = (name?: string) => request("POST", "/api/copies/reveal", { body: { name } });
+
+export const readProfile = () => request<Profile>("GET", "/api/profile", { timeout: LONG });
+export const profileAddress = (without: readonly ProfilePart[]) =>
+  `/api/profile/file${without.length > 0 ? `?without=${without.join(",")}` : ""}`;
+/** Only looks: nothing changes yet. */
+export const lookIntoProfile = (file: Blob) => request<ProfileInside>("POST", "/api/profile/look", { file });
+export const takeProfile = (fileId: string, items: [ProfilePart, string][]) =>
+  request<TakenProfile>("POST", "/api/profile/take", { body: { id: fileId, items }, timeout: LONG });
+/** What the person has changed since stays: `kept`. */
+export const putProfileBack = () => request<{ back: number; kept: number }>("POST", "/api/profile/back", { timeout: LONG });
 
 /** Every chat as a file that can be read without us, in a zip. */
 export const exportAddress = "/api/chats.zip";

@@ -29,6 +29,7 @@ import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
 import { useIsFirst } from "@/meeting/state";
 import { CopyChoice, useCopies } from "@/project/copy-choice";
+import { readUsual } from "@/profile/brought";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { SectionLabel } from "@/shell/chat-list";
 import { RoomLine } from "@/shell/room-line";
@@ -128,10 +129,11 @@ function Form() {
   }, [wanted]);
 
   const usual = useSetting("mode", readMode);
+  const crew = useSetting("usual", readUsual);
   // Chats are read, not followed: they change all the time, and the form must not change under the hands.
   const suggestion = useMemo(
-    () => suggest({ chats: data.get().chats, projects, accounts, roles }, usual, ownProject ?? wanted ?? at),
-    [projects, accounts, roles, usual, ownProject, wanted, at],
+    () => suggest({ chats: data.get().chats, projects, accounts, roles, usual: crew }, usual, ownProject ?? wanted ?? at),
+    [projects, accounts, roles, usual, crew, ownProject, wanted, at],
   );
   const project = projects.find(({ id }) => id === suggestion.projectId);
   const copies = useCopies(project?.id);

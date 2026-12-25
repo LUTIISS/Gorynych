@@ -22,13 +22,15 @@ use crate::accounts::AccountRef;
 use crate::core::{Core, store_in};
 use crate::model::{MemberState, Push};
 use crate::store::{self, Store};
-use crate::{library, note, replies, say, word};
+use crate::{library, note, profile, replies, say, word};
 
 /// In the home folder, where everybody finds it. Whatever lies in the Library under the name of an app is what cleaners look
 /// for, and for the documents macOS would ask a question out of nowhere.
 pub const FOLDER: &str = "Gorynych Backups";
 /// Those from chats, once for all copies.
 const FILES: &str = "Files";
+/// How the person works, for whoever wants that without the chats.
+const PROFILE: &str = "Profile.gorynych";
 /// The first time soon after the start: somebody may only look in for a moment every day.
 const FIRST_LOOK: Duration = Duration::from_secs(2 * 60);
 const LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
@@ -457,10 +459,24 @@ impl Core {
         }
         private(&half, 0o600);
         std::fs::rename(&half, free_name(&folder, now.datetime()))?;
+        // Whoever wants only their ways and not the chats takes this one. A copy without it is still a copy.
+        if let Err(problem) = self.lay_profile_beside(&folder) {
+            note!("the profile does not lie beside the copies: {problem:#}");
+        }
         if thins {
             self.thin_out(&folder, &kept.life, now.date());
         }
         Ok(stamp)
+    }
+
+    /// The profile of now, in the place of the last one.
+    fn lay_profile_beside(&self, folder: &Path) -> Result<()> {
+        let half = folder.join(format!(".{}.half", Uuid::new_v4()));
+        // Skills may be too large for one file, and that is no reason to have none.
+        let whole = self.profile_file(&BTreeSet::new());
+        std::fs::write(&half, whole.or_else(|_| self.profile_file(&BTreeSet::from([profile::Part::Skills])))?)?;
+        private(&half, 0o600);
+        Ok(std::fs::rename(&half, folder.join(PROFILE))?)
     }
 
     /// Copies of this data that are not needed any more, and the files that nobody mentions after that.

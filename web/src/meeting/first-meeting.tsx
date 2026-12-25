@@ -107,6 +107,7 @@ function Gather({ programs, isEnough, onChoose }: GatherProps) {
   const words = text.meeting;
   // They look where the person leads: down to the folders, as long as the pointer is there.
   const [isBelow, setBelow] = useState(false);
+  const { open } = useOverlay();
   return (
     <>
       <Part title={words.who} lead={words.whoLead}>
@@ -119,6 +120,10 @@ function Gather({ programs, isEnough, onChoose }: GatherProps) {
       <div onPointerEnter={() => setBelow(true)} onPointerLeave={() => setBelow(false)}>
         {isEnough ? <Where onChoose={onChoose} /> : <p className="text-pretty text-muted-foreground">{words.nobody}</p>}
       </div>
+      {/* Whoever has worked with him on another Mac brings their ways along, and he is theirs before the first word */}
+      <Button variant="ghost" className="-ms-3 self-start text-muted-foreground" onClick={() => open("profile")}>
+        {text.profile.haveOne}
+      </Button>
     </>
   );
 }

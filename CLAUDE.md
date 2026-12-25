@@ -23,6 +23,8 @@ Read `README.md` first: it has the parts, the commands and the decisions.
 - **The tables of the store change with a new version** (`store.rs`): a step from the one before, a copy of the old data, a
   fixture of the released schema, a test. A released step is never edited. `store/copy.rs` says which tables go into the
   copies of the person: nothing that opens a door.
+- **A new setting is named in `profile.rs`**: it belongs to the person and goes along in their profile, or it stays with
+  this Mac. A test asks for it. Nothing that opens a door goes into that file.
 - **A new permission of macOS needs its words in `packaging/macos/Info.plist`**, also when only a command of an agent asks
   for it. Without them macOS ends the command.
 - **A command that is asked about for nothing, or goes through without a question,** is added to

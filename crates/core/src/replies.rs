@@ -43,6 +43,24 @@ pub enum By {
     Said,
     /// Written by a model from what was said.
     Meant,
+    /// Said often elsewhere, and come along with a profile.
+    Brought,
+}
+
+/// What is said often, without the messages that it comes from. That is how it is taken along (`profile.rs`).
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Phrase {
+    pub words: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign: Option<Sign>,
+    /// How often it was said there. Nothing for what a model has written.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub times: usize,
+}
+
+fn is_zero(number: &usize) -> bool {
+    *number == 0
 }
 
 /// What the person does with what was learned.
@@ -69,6 +87,8 @@ struct Learned {
     asked: i64,
     asked_up_to: i64,
     offers: HashMap<String, Offer>,
+    /// From a profile that was taken over.
+    brought: Vec<Phrase>,
 }
 
 /// What a model has written, with the messages it comes from.
@@ -262,13 +282,17 @@ impl Memory {
         let meant = learned.meant.iter().filter(|one| one.has_its_messages(|chat| self.chats.contains_key(chat)));
         let meant = meant.filter_map(|one| Some((one.clone(), Meaning::of(&one.words)?)));
         let is_new = |meaning: &Meaning| habits.iter().all(|habit| !habit.meaning.is_like(meaning));
-        let meant = meant.filter(|(_, meaning)| is_wanted(meaning) && is_new(meaning)).collect();
-        Wanted { said: found.said, habits, meant }
+        let meant: Vec<_> = meant.filter(|(_, meaning)| is_wanted(meaning) && is_new(meaning)).collect();
+        // What is really said here goes before what was said elsewhere.
+        let brought = learned.brought.iter().filter_map(|one| Some((one.clone(), Meaning::of(&one.words)?)));
+        let is_new = |meaning: &Meaning| is_new(meaning) && meant.iter().all(|(_, other)| !other.is_like(meaning));
+        let brought = brought.filter(|(_, meaning)| is_wanted(meaning) && is_new(meaning)).collect();
+        Wanted { said: found.said, habits, meant, brought }
     }
 
     /// The best for this moment. What is in the person's own set is said as it stands there.
     fn choose(&mut self, moment: Moment, project: &str) -> Vec<Reply> {
-        let Wanted { said, habits, meant } = self.wanted();
+        let Wanted { said, habits, meant, brought } = self.wanted();
         let fit = habits::fitting(&habits, &said, moment, project, now()).into_iter();
         let mut all: Vec<(Reply, Meaning, f64)> =
             fit.map(|(habit, score)| (of_habit(habit), habit.meaning.clone(), score)).collect();
@@ -277,6 +301,14 @@ impl Memory {
             if fits && !meaning.is_done(moment) {
                 let score = if self.learned().was_pressed(&meaning) { OF_A_MODEL * 2.0 } else { OF_A_MODEL };
                 all.push((of_a_model(&one, &meaning), meaning, score));
+            }
+        }
+        for (one, meaning) in brought {
+            let fits = one.sign.map_or(moment == Moment::default(), |sign| moment.has(sign));
+            if fits && !meaning.is_done(moment) {
+                // Between what a model has written and what is said here.
+                let score = OF_A_MODEL * (1.0 + one.times.min(20) as f64 / 20.0);
+                all.push((of_a_profile(&one, &meaning), meaning, score));
             }
         }
         all.sort_by(|(.., one), (.., other)| other.total_cmp(one));
@@ -325,6 +357,7 @@ struct Wanted {
     said: Arc<Vec<Said>>,
     habits: Vec<Habit>,
     meant: Vec<(Meant, Meaning)>,
+    brought: Vec<(Phrase, Meaning)>,
 }
 
 fn of_habit(habit: &Habit) -> Reply {
@@ -334,6 +367,10 @@ fn of_habit(habit: &Habit) -> Reply {
 
 fn of_a_model(one: &Meant, meaning: &Meaning) -> Reply {
     Reply { words: one.words.clone(), by: By::Meant, times: None, sign: one.sign, concept: meaning.concept() }
+}
+
+fn of_a_profile(one: &Phrase, meaning: &Meaning) -> Reply {
+    Reply { words: one.words.clone(), by: By::Brought, times: None, sign: one.sign, concept: meaning.concept() }
 }
 
 impl Core {
@@ -379,10 +416,11 @@ impl Core {
         let mut memory = self.memory();
         self.listen(&mut memory)?;
         let own = meanings(&memory.own);
-        let Wanted { habits, meant, .. } = memory.wanted();
+        let Wanted { habits, meant, brought, .. } = memory.wanted();
         let habits = habits.iter().map(|habit| (of_habit(habit), habit.meaning.clone()));
         let meant = meant.into_iter().map(|(one, meaning)| (of_a_model(&one, &meaning), meaning));
-        let all = habits.chain(meant).filter(|(_, meaning)| !is_like_one_of(meaning, &own));
+        let brought = brought.into_iter().map(|(one, meaning)| (of_a_profile(&one, &meaning), meaning));
+        let all = habits.chain(meant).chain(brought).filter(|(_, meaning)| !is_like_one_of(meaning, &own));
         Ok(all.map(|(reply, _)| reply).collect())
     }
 
@@ -405,6 +443,45 @@ impl Core {
             self.keep_learned(&mut memory, next)?;
         }
         self.learned()
+    }
+
+    /// What is said often, the most often first, and what is never to be offered.
+    pub(crate) fn phrases(&self) -> Result<(Vec<Phrase>, Vec<String>)> {
+        let mut memory = self.memory();
+        self.listen(&mut memory)?;
+        let Wanted { habits, meant, brought, .. } = memory.wanted();
+        let mut said: Vec<Phrase> = habits
+            .into_iter()
+            .map(|habit| Phrase { words: habit.words, sign: habit.sign, times: habit.times })
+            .chain(brought.into_iter().map(|(one, _)| one))
+            .collect();
+        said.sort_by_key(|one| std::cmp::Reverse(one.times));
+        said.extend(meant.into_iter().map(|(one, _)| Phrase { words: one.words, sign: one.sign, times: 0 }));
+        Ok((said, memory.learned().never.clone()))
+    }
+
+    /// Those of a profile come beside what is known here. Gives back which of them are new, so that they can go again.
+    pub(crate) fn bring_phrases(&self, said: Vec<Phrase>, never: Vec<String>) -> Result<(Vec<Phrase>, Vec<String>)> {
+        let mut memory = self.memory();
+        self.listen(&mut memory)?;
+        let mut learned = memory.learned().clone();
+        let known = meanings(learned.brought.iter().map(|one| &one.words));
+        let is_new = |one: &Phrase| Meaning::of(&one.words).is_some_and(|meaning| !is_like_one_of(&meaning, &known));
+        let said: Vec<Phrase> = said.into_iter().filter(is_new).collect();
+        let never: Vec<String> = never.into_iter().filter(|words| !learned.never.contains(words)).collect();
+        learned.brought.extend(said.iter().cloned());
+        learned.never.extend(never.iter().cloned());
+        self.keep_learned(&mut memory, learned)?;
+        Ok((said, never))
+    }
+
+    pub(crate) fn drop_phrases(&self, said: &[Phrase], never: &[String]) -> Result<()> {
+        let mut memory = self.memory();
+        self.listen(&mut memory)?;
+        let mut learned = memory.learned().clone();
+        learned.brought.retain(|one| !said.contains(one));
+        learned.never.retain(|words| !never.contains(words));
+        self.keep_learned(&mut memory, learned)
     }
 
     fn keep_learned(&self, memory: &mut Memory, learned: Learned) -> Result<()> {
@@ -505,7 +582,8 @@ impl Core {
         let mut left = memory.learned().clone();
         left.meant.retain(|one| one.has_its_messages(|chat| there.contains(chat)));
         let known: Vec<Meaning> = found.habits.iter().map(|habit| habit.meaning.clone()).collect();
-        let known: Vec<Meaning> = known.into_iter().chain(meanings(left.meant.iter().map(|one| &one.words))).collect();
+        let meant = left.meant.iter().map(|one| &one.words).chain(left.brought.iter().map(|one| &one.words));
+        let known: Vec<Meaning> = known.into_iter().chain(meanings(meant)).collect();
         left.offers.retain(|words, _| Meaning::of(words).is_some_and(|meaning| is_like_one_of(&meaning, &known)));
         if left == *memory.learned() { Ok(()) } else { self.keep_learned(memory, left) }
     }

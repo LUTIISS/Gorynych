@@ -129,7 +129,7 @@ export interface Reply {
    * `said`: said again and again. `meant`: a model has written it from what was said. `own`: it is in the person's own set,
    * and this is its moment.
    */
-  by: "said" | "meant" | "own";
+  by: "said" | "meant" | "own" | "brought";
   /** How often it was said. */
   times?: number;
   /** When it is said more often than not. */
@@ -1333,6 +1333,71 @@ export interface Copies {
   problem?: string;
   /** What has come back since the app was started, and when that copy was made. */
   returned?: { at: string; chats: number; ended: string };
+}
+
+/** Whom the person takes most often for a chat, and with which model. Without an account: it comes from another Mac. */
+export type Usual = Pick<Member, "provider" | "model">;
+
+/** What of the person a file can hold. */
+export type ProfilePart =
+  | "phrases"
+  | "roles"
+  | "skills"
+  | "look"
+  | "keys"
+  | "chats"
+  | "overview"
+  | "dictation"
+  | "clock"
+  | "folders"
+  | "allowed";
+
+export interface Profile {
+  mirror: Mirror;
+  /** What a file would have, and how much of it. */
+  parts: Partial<Record<ProfilePart, number>>;
+  /** What stays out of any file, because there seems to be a key in it: skills, their files, roles. */
+  held?: string[];
+  /** The last one that was taken over, for as long as it can be put back. */
+  taken?: TakenProfile;
+}
+
+/** How the person works, counted from the chats of the last three months. */
+export interface Mirror {
+  /** What is said most often. */
+  phrases: Reply[];
+  /** Who hears something more often than the others: `times` out of `of`. */
+  asks: { words: string; provider: Provider; times: number; of: number }[];
+  /** `id` in the library. */
+  skills: { id?: string; name: string; times: number }[];
+}
+
+/** What is in a file, before anything of it is taken. */
+export interface ProfileInside {
+  id: string;
+  at: string;
+  /** This very Gorynych has made it, and nobody has changed it since. */
+  own: boolean;
+  items: ProfileItem[];
+}
+
+export interface ProfileItem {
+  part: ProfilePart;
+  /** The name of a setting, of a role, the words of a phrase, the folder of a skill. */
+  id: string;
+  how: "new" | "same" | "differs";
+  /** It opens a door, so nobody says yes to it in passing. */
+  careful?: true;
+  there: unknown;
+  /** What is here instead. */
+  here?: unknown;
+}
+
+export interface TakenProfile {
+  at: string;
+  parts: Partial<Record<ProfilePart, number>>;
+  /** What has not come, and why. */
+  problems?: string[];
 }
 
 export interface OneCopy {

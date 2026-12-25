@@ -1,4 +1,4 @@
-import type { Account, Away, Chat, Check, Member, Mode, Project, Role, Session } from "@/api/types";
+import type { Account, Away, Chat, Check, Member, Mode, Project, Role, Session, Usual } from "@/api/types";
 import { locale } from "@/lib/language";
 import { matches } from "@/lib/words";
 import { inOrder, keyOf, whereOf } from "@/sessions/sessions";
@@ -226,6 +226,8 @@ interface Known {
   projects: Project[];
   accounts: Account[];
   roles: Role[];
+  /** Whom the person takes most often, brought along from another Mac. */
+  usual?: readonly Usual[];
 }
 
 /**
@@ -235,7 +237,7 @@ interface Known {
  * A crew in which one checks the others is an arrangement, and comes back as a whole. A part without that belongs to its
  * task: somebody who has planned once is not a planner for good.
  */
-export function suggest({ chats, projects, accounts, roles }: Known, mode: Mode, wanted?: string): Suggestion {
+export function suggest({ chats, projects, accounts, roles, usual = [] }: Known, mode: Mode, wanted?: string): Suggestion {
   const sorted = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
   const exists = (projectId: string | undefined) => projects.some(({ id }) => id === projectId);
   const lastProject = sorted.find(({ projectId }) => exists(projectId))?.projectId;
@@ -253,5 +255,12 @@ export function suggest({ chats, projects, accounts, roles }: Known, mode: Mode,
     members[accountId] = withRole({ model, mode }, part);
   }
   if (crew.length === 0 && ready.length === 1) members[ready[0]!.id] = { mode };
+  // Before there is any chat here it is known from elsewhere whom the person takes most often.
+  if (crew.length === 0 && ready.length > 1) {
+    for (const { provider, model } of usual) {
+      const account = ready.find((one) => one.provider === provider);
+      if (account) members[account.id] = { model, mode };
+    }
+  }
   return { projectId, members, check: by && last?.check ? { by: by.accountId, rounds: last.check.rounds } : undefined };
 }

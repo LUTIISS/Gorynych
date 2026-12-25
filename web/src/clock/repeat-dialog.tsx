@@ -17,6 +17,8 @@ import { hideNotice, showNotice } from "@/state/notice";
 import { useStore } from "@/state/store";
 import { LEAST_MINUTES, MOST_MINUTES, nextOf, ruleWords, whenWords, WORKDAYS } from "@/clock/rule";
 import { askToRepeat, type Wish, wish } from "@/clock/wish";
+import { type Idea, readIdeas } from "@/profile/brought";
+import { useSetting } from "@/state/settings";
 import { text } from "@/text";
 
 /** So often most things are repeated. Anything else is typed. */
@@ -74,6 +76,13 @@ function formOf({ repeat, words, to }: Wish, chat: Chat): Form {
   };
 }
 
+/** The part of the form that says when. */
+function ofRule(rule: Rule): Pick<Form, "kind" | "often" | "minutes" | "time" | "days"> {
+  if (rule.kind === "at") return { kind: "at", often: "60", minutes: "", time: rule.time, days: rule.days };
+  const isUsual = CHOICES.includes(rule.minutes);
+  return { kind: "every", often: isUsual ? String(rule.minutes) : OWN, minutes: isUsual ? "" : String(rule.minutes), time: "09:30", days: WORKDAYS };
+}
+
 /** Undefined while the core would not take it. */
 function ruleOf({ kind, often, minutes, time, days }: Form): Rule | undefined {
   if (kind === "at") return time && days.length > 0 ? { kind, time, days: days.toSorted((a, b) => a - b) } : undefined;
@@ -119,6 +128,7 @@ function Writing({ wish: asked, chat }: { wish: Wish; chat: Chat }) {
         onChange={(event) => edit({ words: event.target.value })}
         autoFocus={form.words === ""}
       />
+      {repeat ? null : <Ideas written={form.words} onTake={({ text, rule }) => edit({ ...ofRule(rule), words: text })} />}
       {chat.members.length > 1 ? (
         <Choices label={words.whom}>
           {chat.members.map((member) => (
@@ -226,6 +236,28 @@ function Writing({ wish: asked, chat }: { wish: Wish; chat: Chat }) {
         ) : null}
       </div>
     </form>
+  );
+}
+
+/** What the person said by the clock on another Mac. A press fills the form, and never takes the place of their own words. */
+function Ideas({ written, onTake }: { written: string; onTake(idea: Idea): void }) {
+  const ideas = useSetting("clockIdeas", readIdeas);
+  const isFree = !written.trim() || ideas.some((idea) => idea.text === written);
+  if (ideas.length === 0 || !isFree) return null;
+  return (
+    <Choices label={text.profile.ideas}>
+      {ideas.slice(0, 6).map((idea) => (
+        <button
+          key={idea.text}
+          type="button"
+          onClick={() => onTake(idea)}
+          className="flex min-h-control max-w-full flex-col justify-center rounded-xl border px-3 py-1.5 text-start text-small transition-colors duration-150 hover:border-input"
+        >
+          <span className="max-w-full truncate">{idea.text}</span>
+          <span className="text-muted-foreground">{ruleWords(idea.rule)}</span>
+        </button>
+      ))}
+    </Choices>
   );
 }
 

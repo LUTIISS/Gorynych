@@ -409,7 +409,7 @@ program that takes nothing in the middle leaves it there with `now: "refused"`, 
 until the next one is sent. Only Claude Code does this. It costs a little, and the setting `suggest: false` ends it.
 
 **What the person often says** is offered as well. `GET /api/chats/:id/replies` is `Reply[]`, up to three, the best first:
-`{ words, by: "said" | "meant" | "own", times?, sign?, concept? }`. It goes by what has just happened in the chat, so it is asked for when an
+`{ words, by: "said" | "meant" | "own" | "brought", times?, sign?, concept? }`. It goes by what has just happened in the chat, so it is asked for when an
 answer has ended. `GET /api/projects/:id/replies` is the same for the first message of a new chat, and `GET /api/replies` all of them,
 for the settings.
 
@@ -538,6 +538,37 @@ yet. How far agents go comes along with the chat or the project it is set for, o
 Paths into the home folder follow it when it has another name here. A repeat comes back switched off, and a subscription that is not on
 this Mac appears signed out. The conversations of the programs are not in a copy: an agent whose program has lost its own is told in words
 what was said.
+
+## The profile
+
+How the person works, and everything that makes the app theirs, in a file that they take along (`crates/core/src/profile.rs`).
+
+`GET /api/profile` is `Profile`: `{ mirror, parts, taken? }`. The `mirror` is counted from the chats of the last three months, on this Mac and
+without a model: `phrases` that are said most often, `asks` that one program hears in two of three cases or more, `skills` that were called. Below
+three times nothing is a habit. The setting `mirrorWithout` has what the person does not want to see there: `"skill NAME"`, `"asks WORDS"`.
+`parts` is what a file would have and how much of it, `held?` the names of what stays out of any file because there seems to be a key in it
+(`deploy/.env`, or a whole skill or role), `taken` the last one that was taken over.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /api/profile/file?without=PART,PART` | | the file, `NAME.gorynych` |
+| `POST /api/profile/look` | bytes, up to 64 MB | `ProfileInside`: what is in it, beside what is here. Nothing changes |
+| `POST /api/profile/take` | `{ id, items: [part, id][] }` | `{ at, parts, problems? }`; takes what is named. Within half an hour, and once |
+| `POST /api/profile/back` | | `{ back, kept }`; everything as it was, except what the person has changed since |
+
+An item is `{ part, id, how, careful?, there, here? }`. `how` is `"new"`, `"same"` or `"differs"`. `careful` is something that gives commands to
+agents or opens a door: a skill, a role, a tool that is always allowed, a mode that asks less than the one here. Nobody says yes to these in
+passing. Not in a file that is `own`: this very Gorynych has signed it with a key that stays in its data, and nobody has changed it since.
+`there.unseen` of a skill or a role: it has letters that no person sees and an agent reads. Phrases with such letters do not come at all.
+
+The file is a zip that can be read without us: `profile.json`, the skills under `skills/`, and their history under `history/`. It has a number
+of its own, `gorynych`, and an app that is older than that says so. Never in it: sign-ins, keys, chats, files, devices, the address outside, and
+where folders are; of the folders with context it has the names. Settings go along when `OF_THE_PERSON` names them, and a test asks about
+every new one. The same file lies beside the copies as `Profile.gorynych`.
+
+What comes joins what is here: phrases are offered with `by: "brought"` until enough is said here, a role of the same name gets the other words
+only when the person says so, and the history of a skill joins ours. Three settings wait for their moment: `usual`, with whom the
+first chat begins, `clockIdeas` for the schedule, and `folderHints`.
 
 ## The library of skills
 
@@ -1012,7 +1043,8 @@ that the key belongs to. Every face brings a new cookie, so a copy of the old on
 - `make_key`: the link was good, and the key has to be made within 10 minutes.
 - `show_face`: nobody has used the page for an hour, or a day has passed since the face was last shown. It also comes as
   `403 {"code":"show_face"}` before a new link, a new project, conversations from a terminal, one or all of them or new ones by
-  themselves (they may bring new projects along), and a new or removed subscription, when the face was shown more than 5 minutes ago.
+  themselves (they may bring new projects along), what opens a door in a profile, and a new or removed subscription, when the face was
+  shown more than 5 minutes ago.
   The page asks for the face and repeats the request.
 - `link_or_face`: nothing is known about this browser. A page installed on an iPhone does not share cookies with Safari,
   but the key is there for both.

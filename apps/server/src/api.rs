@@ -56,6 +56,7 @@ use crate::misses::{Diary, Miss};
 use crate::outside::Trial;
 use crate::papers;
 use crate::pauses::Pauses;
+use crate::profile;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -216,6 +217,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/outside/misses", post(take_diary))
         .route("/outside/try", post(try_the_way))
         .merge(copies::routes())
+        .merge(profile::routes())
         .merge(files::routes())
         .merge(library::routes())
         .merge(papers::routes())

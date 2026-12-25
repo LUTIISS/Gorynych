@@ -16,6 +16,7 @@ mod page;
 mod papers;
 mod pauses;
 mod power;
+mod profile;
 pub mod push;
 mod stream;
 

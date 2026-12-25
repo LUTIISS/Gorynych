@@ -9,7 +9,7 @@ export function countOf({ times, sign }: Reply): string | undefined {
   return [words.times(times), ...(sign ? [words.usually(words.signs[sign])] : [])].join(", ");
 }
 
-export const reasonOf = ({ by }: Reply) => (by === "said" ? words.often : words.meant);
+export const reasonOf = ({ by }: Reply) => (by === "said" ? words.often : by === "brought" ? words.brought : words.meant);
 
 /** Why it stands there: "Ты часто так пишешь: 14 раз, обычно после коммита". */
 export function aboutReply(reply: Reply): string {

@@ -13,6 +13,7 @@ import { onThisMac } from "@/lib/link";
 import { allModes } from "@/lib/modes";
 import { inApp } from "@/lib/windows";
 import { NewsHere } from "@/news/news-here";
+import { ProfileSettings } from "@/profile/profile-settings";
 import { AllowedSettings } from "@/settings/allowed-settings";
 import { AppSettings, useApp } from "@/settings/app-settings";
 import { KeySettings } from "@/settings/key-settings";
@@ -29,6 +30,7 @@ import { modeNames, text } from "@/text";
 import { VoiceSettings } from "@/voice/voice-settings";
 
 const sections = [
+  { id: "profile", title: text.profile.title },
   { id: "look", title: text.setup.look },
   { id: "chats", title: text.setup.newChats },
   { id: "bounds", title: text.bounds.title },
@@ -46,6 +48,7 @@ const sections = [
 ] as const;
 
 type SectionId = (typeof sections)[number]["id"];
+const FIRST = sections[0].id;
 
 /** Every change counts at once. If the Mac does not take it, the old value comes back with a word about it. */
 export function SettingsScreen() {
@@ -94,6 +97,9 @@ export function SettingsScreen() {
           </ul>
         </nav>
         <div className="flex min-w-0 flex-col gap-10 *:scroll-mt-4 md:max-w-read md:gap-12">
+          <Section id="profile" title={title("profile")}>
+            <ProfileSettings />
+          </Section>
           <Section id="look" title={title("look")}>
             <LookSettings />
           </Section>
@@ -272,7 +278,7 @@ const sectionOf = (id: string) => document.querySelector<HTMLElement>(`[data-sec
 
 /** The section that is read right now, and the way to another one. */
 function useSections(): { current: string; goTo(id: string): void } {
-  const [current, setCurrent] = useState<string>("look");
+  const [current, setCurrent] = useState<string>(FIRST);
   /** The last sections are too short to reach the top, so the one that was asked for is remembered until the next scroll. */
   const asked = useRef<string>(undefined);
   /** Held in place until the person scrolls: the lists above it may still be coming, or there was no room for it yet. */
@@ -289,7 +295,7 @@ function useSections(): { current: string; goTo(id: string): void } {
 
   useEffect(() => {
     goTo(window.location.hash.slice(1));
-    const view = sectionOf("look")?.closest(".scroller");
+    const view = sectionOf(FIRST)?.closest(".scroller");
     if (!view) return;
     const look = () => {
       if (asked.current) {
@@ -300,7 +306,7 @@ function useSections(): { current: string; goTo(id: string): void } {
       const all = [...view.querySelectorAll<HTMLElement>("[data-section]")].filter((one) => one.offsetHeight > 0);
       const atEnd = view.scrollHeight - view.clientHeight - view.scrollTop <= 2;
       const reached = all.filter((one) => one.getBoundingClientRect().top <= top + height / 3);
-      setCurrent((atEnd ? all : reached).at(-1)?.dataset.section ?? "look");
+      setCurrent((atEnd ? all : reached).at(-1)?.dataset.section ?? FIRST);
     };
     view.addEventListener("scroll", look, { passive: true });
     const letGo = () => {

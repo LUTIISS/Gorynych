@@ -1136,6 +1136,20 @@ impl Store {
         self.all(&format!("{MEMBER} WHERE busy = 1"), [], member)
     }
 
+    /// What the person has said since then in any chat that was not thrown away, the latest first.
+    pub fn said_since(&self, since: &str, most: usize) -> Result<Vec<Body>> {
+        let sql = "SELECT e.body FROM event e JOIN chat c ON c.id = e.chat
+            WHERE e.kind = 'user' AND e.at >= ? AND c.deleted IS NULL ORDER BY e.seq DESC LIMIT ?";
+        let said = self.all(sql, params![since, most as i64], |row| row.get::<_, String>(0))?;
+        Ok(said.iter().filter_map(|body| serde_json::from_str(body).ok()).collect())
+    }
+
+    /// Whose program answers for a member, also for those who have left.
+    pub fn providers(&self) -> Result<std::collections::HashMap<String, crate::provider::Provider>> {
+        let all = self.all("SELECT id, account FROM member", [], |row| Ok((row.get(0)?, row.get::<_, String>(1)?)))?;
+        Ok(all.into_iter().filter_map(|(id, account)| Some((id, AccountRef::parse(&account).ok()?.provider))).collect())
+    }
+
     pub fn everyone(&self) -> Result<Vec<MemberRow>> {
         self.all(&format!("{MEMBER} WHERE gone = 0"), [], member)
     }

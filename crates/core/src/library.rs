@@ -24,7 +24,7 @@ use crate::{note, say, word};
 use crate::{search, skills};
 
 const EVERY: Duration = Duration::from_secs(3 * 60);
-const MAIN: &str = "SKILL.md";
+pub(crate) const MAIN: &str = "SKILL.md";
 const LONGEST_TEXT: usize = 400_000;
 /// A skill is words, and maybe small scripts and pictures. What is larger, or was only built from them, is not kept.
 const LARGEST_FILE: u64 = 2 * 1024 * 1024;
@@ -1335,6 +1335,120 @@ impl Core {
         })
     }
 
+    /// The files of the person's skills as they are now: the folder of the skill, the path inside of it, the bytes.
+    pub(crate) fn each_file_of_skills(&self, mut see: impl FnMut(&str, &str, &[u8])) -> Result<()> {
+        self.at_the_shelves(|archive| {
+            for skill in self.look_at_skills(archive, None)?.iter().filter(|skill| skill.project.is_none()) {
+                skill.main().files.iter().for_each(|(path, content)| see(&skill.folder, path, &content.bytes));
+            }
+            Ok(())
+        })
+    }
+
+    /// The skills of the person as they lie here now, each with its history (`profile.rs`).
+    pub(crate) fn pack_skills(&self) -> Result<Vec<Packed>> {
+        self.at_the_shelves(|archive| {
+            let found = self.look_at_skills(archive, None)?;
+            let take = |version: Version| -> Result<(Step, usize)> {
+                let files = archive.files(version.id.parse()?)?;
+                let size = files.values().map(|content| content.bytes.len()).sum();
+                let files = files.into_iter().map(|(path, content)| (path, content.bytes, content.runs)).collect();
+                let Version { at, by, note, added, removed, .. } = version;
+                Ok((Step { at, by, note, added, removed, files }, size))
+            };
+            let (mut packed, mut room) = (Vec::new(), LARGEST_PACKED);
+            for skill in found.iter().filter(|skill| skill.project.is_none()) {
+                let mut versions = archive.versions(&skill.id)?.into_iter().filter(|version| version.place.is_none());
+                // The newest one is how it is now.
+                let (now, size) = take(versions.next().context("a skill without a version")?)?;
+                room = room.checked_sub(size).context(word!(
+                    "Скиллы вместе больше 48 МБ, в один файл они не поместятся. Сохрани профиль без них",
+                    "Together the skills are larger than 48 MB, too much for one file. Save the profile without them"
+                ))?;
+                let kept = archive.kept(&archive.card(&skill.id)?, Some(skill))?;
+                let programs = kept.places.iter().flat_map(|place| place.programs.iter().copied()).collect();
+                let Kept { name, description, command, .. } = kept;
+                let folder = skill.folder.clone();
+                let steps = vec![now];
+                packed.push((
+                    Packed { folder, name, description, command, programs, steps },
+                    versions.collect::<Vec<_>>(),
+                ));
+            }
+            // And then what they were before, as much of it as there is room for.
+            for (skill, older) in &mut packed {
+                let mut its_room = LARGEST_PAST.min(room);
+                for version in older.drain(..) {
+                    let (step, size) = take(version)?;
+                    let Some(left) = its_room.checked_sub(size) else { break };
+                    (its_room, room) = (left, room - size);
+                    skill.steps.push(step);
+                }
+            }
+            Ok(packed.into_iter().map(|(skill, _)| skill).collect())
+        })
+    }
+
+    /// What lies here under this name: the newest version of it, and whether that has the same files. `None` when there is
+    /// no such skill.
+    pub(crate) fn compare_skill(&self, packed: &Packed) -> Result<Option<(String, bool)>> {
+        self.at_the_shelves(|archive| {
+            let found = self.look_at_skills(archive, None)?;
+            let id = id_of(None, &packed.folder);
+            let Ok(skill) = the(&found, &id) else { return Ok(None) };
+            let last = archive.last(&id, None, i64::MAX)?.context("a skill without a version")?;
+            Ok(Some((last.to_string(), skill.main().files == packed.files())))
+        })
+    }
+
+    /// Puts it onto the shelves of its programs, or in the place of the one that is here. Its history joins ours. Gives the
+    /// id of the skill and its newest version then.
+    pub(crate) fn unpack_skill(&self, packed: &Packed, note: &str) -> Result<(String, String)> {
+        let id = id_of(None, &packed.folder);
+        let files = packed.files();
+        let dir = tempfile::tempdir()?;
+        let beside = dir.path().join("library.db");
+        packed.write_history(&id, &beside)?;
+        self.at_the_shelves(|archive| {
+            let found = self.look_at_skills(archive, None)?;
+            match the(&found, &id) {
+                Ok(skill) => skill.together().try_for_each(|spot| lay_down(&files, &spot.path))?,
+                Err(_) => {
+                    let shelves = shelves_of_the_person(self.home());
+                    let places: Vec<PathBuf> = if packed.command {
+                        let its = shelves.iter().filter(|shelf| shelf.of_commands);
+                        its.filter(|shelf| shelf.programs.iter().any(|one| packed.programs.contains(one)))
+                            .map(|shelf| shelf.folder.join(&packed.folder))
+                            .collect()
+                    } else {
+                        let programs: Vec<Provider> = packed.programs.iter().copied().collect();
+                        let folders = shelves_for(&shelves, &programs, BTreeSet::new())?;
+                        folders.into_iter().map(|folder| folder.join(&packed.folder)).collect()
+                    };
+                    let first = places.first().context(word!(
+                        "Для этого скилла здесь нет программы",
+                        "There is no program for this skill here"
+                    ))?;
+                    lay_down(&files, first)?;
+                    places[1..].iter().try_for_each(|other| link(first, other))?;
+                }
+            }
+            archive.join_with(&beside)?;
+            self.look_at_skills(archive, Some((&id, By::You, Some(note))))?;
+            let last = archive.last(&id, None, i64::MAX)?.context("a skill without a version")?;
+            Ok((id, last.to_string()))
+        })
+    }
+
+    /// The newest version of one that is here.
+    pub(crate) fn newest_of_skill(&self, id: &str) -> Result<Option<String>> {
+        self.at_the_shelves(|archive| {
+            let found = self.look_at_skills(archive, None)?;
+            let is_here = the(&found, id).is_ok();
+            Ok(archive.last(id, None, i64::MAX)?.filter(|_| is_here).map(|last| last.to_string()))
+        })
+    }
+
     /// The history from a copy joins the one that is here. The skills themselves lie where they lie: whatever is not there any
     /// more is among the deleted ones, and a press brings it back.
     pub(crate) fn take_library_back(&self, copy: &Path) -> Result<()> {
@@ -1409,6 +1523,72 @@ impl Core {
             )
         );
         Ok(std::fs::read(packed)?)
+    }
+}
+
+/// All skills in one file, every version counted whole: whoever opens it has to hold it in memory.
+pub(crate) const LARGEST_PACKED: usize = 48 * 1024 * 1024;
+/// So much of it for what one of them was before.
+const LARGEST_PAST: usize = 4 * 1024 * 1024;
+
+/// A skill with its history, as it is taken along in a file.
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct Packed {
+    /// The name of its folder, or of its file.
+    pub folder: String,
+    pub name: String,
+    pub description: String,
+    pub command: bool,
+    pub programs: BTreeSet<Provider>,
+    /// The newest first, and that one is how it is now.
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub(crate) struct Step {
+    pub at: String,
+    pub by: By,
+    pub note: Option<String>,
+    pub added: u32,
+    pub removed: u32,
+    /// Path, bytes, and whether it can be started.
+    pub files: Vec<(String, Vec<u8>, bool)>,
+}
+
+impl Packed {
+    fn files(&self) -> Files {
+        let now = self.steps.first().map(|step| step.files.as_slice()).unwrap_or_default();
+        now.iter().map(|(path, bytes, runs)| (spelled(path), Content { bytes: bytes.clone(), runs: *runs })).collect()
+    }
+
+    /// The words of `SKILL.md`, or of the command.
+    pub fn text(&self) -> String {
+        text_of(&self.files())
+    }
+
+    /// As a library of its own, for `join_with`.
+    fn write_history(&self, id: &str, file: &Path) -> Result<()> {
+        let other = Archive::open_at(file)?;
+        let all = other.db.unchecked_transaction()?;
+        all.execute(
+            "INSERT INTO skill(id, folder, project, spots, gone) VALUES(?, ?, NULL, '[]', 1)",
+            [id, &self.folder],
+        )?;
+        for step in self.steps.iter().rev() {
+            let by = serde_json::to_value(step.by)?;
+            let sql =
+                "INSERT INTO version(skill, at, kept, by, note, added, removed) VALUES(?1, ?2, ?2, ?3, ?4, ?5, ?6)";
+            all.execute(sql, params![id, step.at, by.as_str(), step.note, step.added, step.removed])?;
+            let version = all.last_insert_rowid();
+            for (path, bytes, runs) in &step.files {
+                let sum = sum_of(bytes);
+                all.execute("INSERT OR IGNORE INTO piece(sum, bytes) VALUES(?, ?)", params![sum, bytes])?;
+                let sql = "INSERT OR IGNORE INTO file(version, path, sum, runs) VALUES(?, ?, ?, ?)";
+                all.execute(sql, params![version, spelled(path), sum, runs])?;
+            }
+        }
+        all.commit()?;
+        Ok(())
     }
 }
 

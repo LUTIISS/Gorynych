@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 base64 = "0.22"
+hmac = "0.12"
 jiff.workspace = true
 libc.workspace = true
 memchr = "2"
@@ -22,9 +23,9 @@ tempfile.workspace = true
 tokio.workspace = true
 unicode-normalization = "0.1"
 uuid.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 jiff.workspace = true
 rusqlite = { version = "0.44", features = ["bundled"] }
 gorynych-stand-in = { path = "../stand-in" }
-zip = { version = "9", default-features = false, features = ["deflate"] }

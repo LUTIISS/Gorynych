@@ -45,6 +45,7 @@ import { Books } from "./books.ts";
 import { Fences } from "./bounds.ts";
 import { CopyShelf } from "./copies.ts";
 import { Edited } from "./edited.ts";
+import { ProfileShelf } from "./profile.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
@@ -186,6 +187,7 @@ export class MockCore {
   /** Conversations that were begun without Gorynych. None until a test has some. */
   readonly terminals = new Terminals(this);
   readonly copies = new CopyShelf(this);
+  readonly profile = new ProfileShelf(this);
   /** The library of skills. Empty until a test fills it. */
   readonly books = new Books(this);
   /** What the person often says. Nothing until a test tells it. */
@@ -664,8 +666,9 @@ export class MockCore {
     const path = url.pathname;
     const isSound = path.startsWith("/api/voice/") && url.searchParams.has("at");
     const isFile = path.startsWith("/api/files");
+    const isBytes = isFile || path === "/api/profile/look";
     const told = () => (sent.length > 0 ? JSON.parse(sent.toString("utf8")) : undefined);
-    const body = isSound ? sent : isFile ? { bytes: sent.length } : told();
+    const body = isSound ? sent : isBytes ? { bytes: sent.length } : told();
     this.requests.push({ method, path: path + url.search, body });
 
     const held = this.holds.find(({ request: part }) => decodeURIComponent(`${method} ${path}${url.search}`).includes(part));
@@ -683,7 +686,7 @@ export class MockCore {
     }
 
     const changes = method !== "GET";
-    const kind = isSound || (isFile && method === "POST") ? "application/octet-stream" : "application/json";
+    const kind = isSound || (isBytes && method === "POST") ? "application/octet-stream" : "application/json";
     if (changes && (request.headers["x-gorynych"] !== "1" || request.headers["content-type"] !== kind)) {
       return json(response, { code: "foreign_page", problem: word("Этот запрос пришёл не со страницы Горыныча", "This request did not come from the page of Gorynych") }, 403);
     }
@@ -721,6 +724,10 @@ export class MockCore {
         const name = `attachment; filename*=UTF-8''${encodeURIComponent(`${what} 2026-12-24.zip`)}`;
         const headers = { "content-type": "application/zip", "content-disposition": name, ...SAFETY };
         return void response.writeHead(200, headers).end(EMPTY_ZIP);
+      }
+      if (path === "/api/profile/file") {
+        const name = `attachment; filename*=UTF-8''${encodeURIComponent(`${word("Мой Горыныч", "My Gorynych")}.gorynych`)}`;
+        return void response.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": name, ...SAFETY }).end(EMPTY_ZIP);
       }
       // As it is at this moment: by the time it is sent, things may have moved on.
       const answer = structuredClone(
@@ -814,7 +821,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.above, this.briefs, this.terminals, this.copies, this.books]) {
+    for (const part of [this.above, this.briefs, this.terminals, this.copies, this.books, this.profile]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }

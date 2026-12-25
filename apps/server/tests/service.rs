@@ -1859,6 +1859,36 @@ impl Stream {
     }
 }
 
+/// A look into the file changes nothing, and the colours are nobody's danger. Skills, rules and modes are.
+#[test(flavor = "multi_thread")]
+async fn from_outside_a_profile_opens_no_door_without_a_face() {
+    let desk = Desk::new().await;
+    let phone = Phone::new(1);
+    let cookie = desk.phone(&phone).await;
+    let set = |changes: Value| desk.core.set(changes.as_object().unwrap()).unwrap();
+    set(json!({ "theme": "dark", "allowed": ["github/push"] }));
+    let file = desk.look(&cookie, "/api/profile/file?without=skills").await;
+    let name = file.headers[header::CONTENT_DISPOSITION].to_str().unwrap();
+    assert!(name.starts_with("attachment") && name.ends_with(".gorynych"), "{name}");
+    let packed = desk.core.profile_file(&std::collections::BTreeSet::new()).unwrap();
+    set(json!({ "theme": null, "allowed": null }));
+
+    let request = Request::post("/api/profile/look").header("host", OUTSIDE).header("origin", ORIGIN);
+    let request = request.header("cookie", &cookie).header("x-gorynych", "1");
+    let request = request.header("content-type", "application/octet-stream").body(Body::from(packed)).unwrap();
+    let inside = desk.through(&desk.outside, request).await.body;
+    assert_eq!(inside["own"], true, "{inside}");
+    desk.later("proven = proven - 400");
+    let take = |items: Value| json!({ "id": inside["id"], "items": items });
+    let refused = desk.outside(&cookie, "/api/profile/take", take(json!([["allowed", "github/push"]]))).await;
+    assert_eq!((refused.status, &refused.body["code"]), (StatusCode::FORBIDDEN, &json!("show_face")));
+    let taken = desk.outside(&cookie, "/api/profile/take", take(json!([["look", "theme"]]))).await;
+    assert_eq!((taken.status, &taken.body["parts"]), (StatusCode::OK, &json!({ "look": 1 })));
+    let settings = desk.core.state().unwrap().settings;
+    assert_eq!((settings["theme"].as_str(), settings.get("allowed")), (Some("dark"), None));
+    assert_eq!(desk.outside(&cookie, "/api/profile/back", json!({})).await.body, json!({ "back": 1, "kept": 0 }));
+}
+
 /// A new project needs a face that was shown just now (docs/api.md, "The face"), and
 /// this request makes one of any folder in which somebody has ever talked to an agent, the whole home folder too.
 #[test(flavor = "multi_thread")]

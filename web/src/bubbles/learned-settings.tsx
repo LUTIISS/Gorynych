@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { readLearned } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Reply } from "@/api/types";
-import { countOf } from "@/bubbles/about";
+import { countOf, reasonOf } from "@/bubbles/about";
 import { forget, keep, never } from "@/bubbles/replies";
 import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -68,7 +68,7 @@ export function LearnedSettings({ own }: { own: string[] }) {
                 <li key={reply.words} className="flex items-center gap-1 py-1.5 ps-4 pe-1">
                   <div className="min-w-0 flex-1">
                     <p className="text-field wrap-anywhere pointer-fine:text-small">{reply.words}</p>
-                    <p className="text-small text-muted-foreground">{countOf(reply) ?? words.meant}</p>
+                    <p className="text-small text-muted-foreground">{countOf(reply) ?? reasonOf(reply)}</p>
                   </div>
                   <Button variant="ghost" size="compact" aria-label={words.keepOne(reply.words)} onClick={() => void keep(reply)}>
                     {words.keep}

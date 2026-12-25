@@ -11,6 +11,7 @@ import { fileScenes } from "./shots-files.ts";
 import { folderScenes, voiceScenes } from "./shots-folders-voice.ts";
 import { libraryScenes } from "./shots-library.ts";
 import { paperScenes } from "./shots-papers.ts";
+import { profileScenes } from "./shots-profile.ts";
 import { sessionScenes } from "./shots-sessions.ts";
 import { togetherScenes } from "./shots-together.ts";
 import { treeScenes } from "./shots-tree.ts";
@@ -333,6 +334,7 @@ const scenes: Scene[] = [
   ...paperScenes,
   ...sessionScenes,
   ...libraryScenes,
+  ...profileScenes,
   { name: "devices", path: "/devices" },
   { name: "device-link", path: "/devices?open=device-link" },
   {

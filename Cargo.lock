@@ -1342,6 +1342,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "gorynych-stand-in",
+ "hmac",
  "jiff",
  "libc",
  "memchr",

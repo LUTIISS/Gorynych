@@ -34,6 +34,7 @@ use crate::model::*;
 use crate::notes;
 use crate::papers;
 use crate::processes::{Agents, MARK};
+use crate::profile;
 use crate::program;
 use crate::provider::Provider;
 use crate::replies;
@@ -168,6 +169,8 @@ pub struct Core {
     pub(crate) asking: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Held while the person goes back in a chat.
     turning: tokio::sync::Mutex<()>,
+    /// Files with a profile that were looked into and wait for a yes.
+    pub(crate) waiting_profiles: Mutex<profile::Waits>,
     usual_copies: PathBuf,
     /// Held while a copy is made or something comes back from one.
     pub(crate) copying: tokio::sync::Mutex<()>,
@@ -372,6 +375,7 @@ impl Core {
             enough: AtomicBool::new(false),
             asking: Mutex::default(),
             turning: tokio::sync::Mutex::default(),
+            waiting_profiles: Mutex::default(),
             usual_copies: paths.copies.clone(),
             copying: tokio::sync::Mutex::default(),
             copied: Mutex::default(),

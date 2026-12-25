@@ -7,8 +7,10 @@ import { lately } from "@/lib/chats";
 import { useOverlay } from "@/lib/overlay";
 import { contextAddress } from "@/lib/windows";
 import { Toggle } from "@/overview/plan";
+import { readHints } from "@/profile/brought";
 import { Labelled } from "@/settings/parts";
 import { data, useData } from "@/state/data";
+import { setSettings, useSetting } from "@/state/settings";
 import { text } from "@/text";
 import { ALL } from "./context";
 import { disconnect } from "./connect";
@@ -40,6 +42,7 @@ export function ContextSettings() {
             ))}
           </ul>
         ) : null}
+        <Hints />
         <Button onClick={() => overlay.open("folders", ALL)}>
           <FolderPlus />
           {words.connect}
@@ -47,6 +50,22 @@ export function ContextSettings() {
       </Labelled>
       <OfProjects />
     </>
+  );
+}
+
+/** How they were called on another Mac. Where they are here only the person knows. */
+function Hints() {
+  const names = useSetting("folderHints", readHints);
+  const here = useData(({ sources, projects }) => [...sources, ...projects.flatMap(({ sources = [] }) => sources)].map(nameOf).join("\n"));
+  const left = names.filter((name) => !here.split("\n").includes(name));
+  if (left.length === 0) return null;
+  return (
+    <p className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed py-1.5 ps-4 pe-1.5 text-small text-soft-foreground">
+      <span className="min-w-0 flex-1 basis-60 wrap-anywhere">{text.profile.hints(left)}</span>
+      <Button variant="ghost" size="compact" onClick={() => void setSettings({ folderHints: null })}>
+        {text.profile.hintsSeen}
+      </Button>
+    </p>
   );
 }
 
