@@ -7,7 +7,7 @@ import { GROUP_NAME } from "@/components/list-head";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
 import { Tip } from "@/components/ui/tooltip";
-import { arrange, type Group, inPlace, placeName, shownOf } from "@/lib/chats";
+import { arrange, CLOCK, type Group, inPlace, placeName, shownOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { statusOf, strongest } from "@/lib/status";
@@ -18,9 +18,10 @@ import { agree, useIsOpen, useLinesOf, writeOf } from "@/overview/brief";
 import { useWriterName } from "@/overview/states";
 import { LiveRows } from "@/sessions/live-rows";
 import { ChatRow, DenseChatRow } from "@/shell/chat-row";
-import { ProjectRow } from "@/shell/project-row";
+import { ClockRow, ProjectRow } from "@/shell/project-row";
 import { useSortings } from "@/sorting/shelf";
 import { SortingOffer } from "@/sorting/sorting-offer";
+import { useApart } from "@/state/apart";
 import { forgetAway, openNews, useNewsTime } from "@/state/away";
 import { lookAtAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
@@ -43,17 +44,21 @@ interface ChatListProps {
 const NONE: Session[] = [];
 
 /**
- * First those that wait for the person, then what has ended while they were away, and the rest by project, the freshest at the
- * top.
+ * First those that wait for the person, then what has ended while they were away, what they have pinned, what goes by the clock, and the
+ * rest by project, the freshest at the top.
  */
 export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatListProps) {
   const projects = useData((data) => data.projects);
   const pinned = usePinned();
+  const apart = useApart();
   const lastNews = useNewsTime();
   const news = found ? undefined : lastNews;
-  const fresh = useMemo(() => arrange(chats, projects, pinned, terminal, news), [chats, projects, pinned, terminal, news]);
+  const fresh = useMemo(
+    () => arrange(chats, projects, pinned, terminal, news, apart),
+    [chats, projects, pinned, terminal, news, apart],
+  );
   const { still, held, hands } = useStill(fresh, inPlace);
-  const { needsMe, meanwhile, groups, elsewhere } = still;
+  const { needsMe, meanwhile, kept, byClock, groups, elsewhere } = still;
   const Row = dense ? DenseChatRow : ChatRow;
   // Everything that is on the page comes first.
   const ready = useData((data) => data.ready);
@@ -79,6 +84,19 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
         </section>
       ) : null}
       {news && meanwhile.length > 0 ? <Meanwhile chats={meanwhile} time={news} now={now} dense={dense} /> : null}
+      {kept.length > 0 ? (
+        <section>
+          <GroupTitle dense={dense}>{text.chats.pinned}</GroupTitle>
+          <ul>
+            {kept.map((chat) => (
+              <li key={chat.id}>
+                <Row chat={chat} now={now} project={placeName(chat, projects)} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {byClock.length > 0 ? <ByClock chats={byClock} now={now} dense={dense} found={found} /> : null}
       {groups
         // A project where nothing goes on is a line of the sidebar, but nothing that was looked for.
         .filter(({ chats, terminal }) => chats.length + terminal.length > 0 || (dense && !found))
@@ -87,20 +105,61 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
         ))}
       {elsewhere.length > 0 ? (
         <section>
-          <h2
-            className={cn(
-              "flex items-center truncate ps-7.5 pe-2 text-small font-medium text-muted-foreground",
-              dense ? "min-h-row" : ["min-h-control", GROUP_NAME],
-            )}
-          >
-            {text.sessions.elsewhere}
-          </h2>
+          <GroupTitle dense={dense}>{text.sessions.elsewhere}</GroupTitle>
           <ul>
             <LiveRows sessions={elsewhere} now={now} dense={dense} all={found} />
           </ul>
         </section>
       ) : null}
     </div>
+  );
+}
+
+/** Over chats that no project holds together. */
+function GroupTitle({ dense, children }: { dense?: boolean; children: string }) {
+  return (
+    <h2
+      className={cn(
+        "flex items-center truncate ps-7.5 pe-2 text-small font-medium text-muted-foreground",
+        dense ? "min-h-row" : ["min-h-control", GROUP_NAME],
+      )}
+    >
+      {children}
+    </h2>
+  );
+}
+
+/** Where the clock speaks, the next one first. They come and go by themselves, so here they are out of the way of the others. */
+function ByClock({ chats, now, dense, found }: Omit<ChatListProps, "terminal">) {
+  const projects = useData((data) => data.projects);
+  const list = useId();
+  const folded = useFolded().includes(CLOCK) && !found;
+  const [, open] = useRoute("/chat/:id");
+  const inFront = useStore(reading, (id) => id);
+  // Folded away, and yet one always sees where one is.
+  const shown = folded ? chats.filter(({ id }) => dense && id === open?.id) : chats;
+  const Row = dense ? DenseChatRow : ChatRow;
+  return (
+    <section>
+      <div className={dense ? undefined : GROUP_NAME}>
+        <ClockRow
+          chats={chats}
+          folded={folded}
+          controls={list}
+          status={strongest(chats.map((chat) => statusOf(chat, inFront)))}
+          dense={dense}
+        />
+      </div>
+      {shown.length > 0 ? (
+        <ul id={list}>
+          {shown.map((chat) => (
+            <li key={chat.id}>
+              <Row chat={chat} now={now} project={placeName(chat, projects)} byClock />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }
 

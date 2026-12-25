@@ -5,6 +5,7 @@ import { Link } from "wouter";
 import type { Chat, Session } from "@/api/types";
 import { ChoosingBar } from "@/choosing/choosing-bar";
 import { end } from "@/choosing/state";
+import { timesOf } from "@/clock/times";
 import { FilterBar, FilterButton, FilterChips, type FilterGroup, pick, pickAccount, pickProject } from "@/components/filters";
 import { ListHead } from "@/components/list-head";
 import { Message, SkeletonRows } from "@/components/states";
@@ -182,13 +183,17 @@ const activities: { id: Activity; label: string }[] = [
   { id: "working", label: text.chats.inWork },
   { id: "free", label: text.chats.free },
 ];
+const byTheClock: { id: Activity; label: string } = { id: "clock", label: text.clock.group };
 
 function useGroups(filters: Filters, set: (changes: Record<string, string | undefined>) => void): FilterGroup[] {
   const projects = useData((data) => data.projects);
   const accounts = useData((data) => data.accounts);
   const chats = useData((data) => data.chats);
+  const isRepeated = useData((data) => data.repeats.some(({ on }) => on));
+  // Nobody has to choose what nobody has.
+  const states = isRepeated || filters.activity === "clock" ? [...activities, byTheClock] : activities;
   return [
-    pick(text.chats.activity, filters.activity, activities, (state) => set({ state })),
+    pick(text.chats.activity, filters.activity, states, (state) => set({ state })),
     pickAccount(accounts, filters.accountId, (account) => set({ account })),
     pickProject(lately(projects, chats), filters.projectId, (project) => set({ project })),
   ];
@@ -211,7 +216,11 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
   const projects = useData((data) => data.projects);
   const overlay = useOverlay();
   const now = useNow();
-  const found = useMemo(() => filterChats(chats, filters).toSorted(newestFirst), [chats, filters]);
+  const repeats = useData((data) => data.repeats);
+  const found = useMemo(
+    () => filterChats(chats, filters, timesOf(repeats)).toSorted(newestFirst),
+    [chats, filters, repeats],
+  );
   const open = useMemo(() => filterOpen(terminal, filters), [terminal, filters]);
   const words = filters.words?.trim();
   const [many, setMany] = useState(PART);

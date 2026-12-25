@@ -157,6 +157,50 @@ describe("the list of chats", () => {
   });
 });
 
+describe("chats that stand over the projects", () => {
+  const all = [chat("1", "app", 1), chat("2", "app", 2), chat("3", "site", 3), chat("4", "site", 4), chat("5", "app", 5)];
+  const rows = ({ needsMe, meanwhile, kept, byClock, groups }: Arranged) => ({
+    needsMe: ids(needsMe),
+    meanwhile: ids(meanwhile),
+    kept: ids(kept),
+    byClock: ids(byClock),
+    projects: groups.map(({ chats }) => ids(chats)),
+  });
+  const at = (chats: Chat[], kept: string[], times: [string, number][] = []) =>
+    arrange(chats, projects, [], [], undefined, { kept, byClock: new Map(times) });
+  const change = (id: string, more: Partial<Chat>) => all.map((one) => (one.id === id ? { ...one, ...more } : one));
+  const waits = { members: [member("a", { state: "waiting" })] };
+
+  it("are the pinned ones as they were pinned, and those by the clock with the next one first, and nowhere else", () => {
+    const now = at(all, ["3", "1", "gone"], [["2", 30], ["5", 10], ["1", 1]]);
+    expect(rows(now)).toEqual({ needsMe: [], meanwhile: [], kept: ["3", "1"], byClock: ["5", "2"], projects: [[], ["4"]] });
+  });
+
+  it("are not there while they wait for the person or lie in the archive, and find their place again", () => {
+    expect(rows(at(change("3", waits), ["3"]))).toMatchObject({ needsMe: ["3"], kept: [] });
+    expect(rows(at(change("3", { archived: true }), ["3"], [["3", 1]]))).toMatchObject({ kept: [], byClock: [] });
+    const away = { since: "2026-12-23T09:00:00Z", until: "2026-12-23T11:00:00Z" };
+    const ended = arrange(change("3", { unread: true }), projects, [], [], away, { kept: ["3"], byClock: new Map([["3", 1]]) });
+    expect(rows(ended)).toMatchObject({ meanwhile: ["3"], kept: [], byClock: [] });
+  });
+
+  it("go there at once under the pointer, because it was the person who pinned them, and back as well", () => {
+    const [free, pinned] = [at(all, []), at(all, ["3"])];
+    expect(rows(inPlace(free, pinned))).toMatchObject({ kept: ["3"], projects: [["5", "2", "1"], ["4"]] });
+    expect(rows(inPlace(pinned, free))).toMatchObject({ kept: [], projects: [["5", "2", "1"], ["3", "4"]] });
+    const timed = at(all, [], [["1", 5]]);
+    expect(rows(inPlace(free, timed))).toMatchObject({ byClock: ["1"], projects: [["5", "2"], ["4", "3"]] });
+    expect(rows(inPlace(timed, free))).toMatchObject({ byClock: [], projects: [["1", "5", "2"], ["4", "3"]] });
+  });
+
+  it("stay under the pointer when something else happens to them", () => {
+    const before = at(all, ["3"], [["1", 5], ["2", 6]]);
+    const later = at(change("3", waits), ["3"], [["1", 9], ["2", 6]]);
+    expect(rows(later)).toMatchObject({ needsMe: ["3"], byClock: ["2", "1"] });
+    expect(rows(inPlace(before, later))).toMatchObject({ needsMe: [], kept: ["3"], byClock: ["1", "2"] });
+  });
+});
+
 describe("conversations that are open in a terminal", () => {
   const all = ["empty", "b", "a", "used"].map((id) => ({ id, name: id, path: `/p/${id}` }));
   const names = (sessions: Session[]) => sessions.map(({ id }) => id);
@@ -254,6 +298,8 @@ describe("finding chats", () => {
     expect(found({ activity: "needs" })).toEqual(["Приём платежей"]);
     expect(found({ activity: "working" })).toEqual(["Ёлка на сайте"]);
     expect(found({ activity: "free" })).toEqual(["Лимиты в панели"]);
+    expect(ids(filterChats(chats, { activity: "clock" }, new Set(["Ёлка на сайте"])))).toEqual(["Ёлка на сайте"]);
+    expect(found({ activity: "clock" })).toEqual([]);
   });
 
   it("takes all conditions together", () => {

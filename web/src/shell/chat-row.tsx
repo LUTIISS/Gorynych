@@ -7,13 +7,16 @@ import {
   FolderInput,
   ListChecks,
   PencilLine,
+  Pin,
+  PinOff,
+  Play,
   SquareTerminal,
   Trash2,
   Undo2,
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
-import type { Chat } from "@/api/types";
+import type { Chat, Repeat } from "@/api/types";
 import { ChoiceRow } from "@/choosing/choice-row";
 import { begin, reach, useChoosing, type Where } from "@/choosing/state";
 import { actionsFor, useChosen } from "@/choosing/use-chosen";
@@ -33,8 +36,12 @@ import { shortAgo } from "@/lib/time";
 import { openChatWindow } from "@/lib/windows";
 import { useStands } from "@/overview/brief";
 import { goBackToTerminal } from "@/sessions/to-terminal";
+import { pinChat, useIsPinned } from "@/state/apart";
 import { archive, ask, remove, restore, titleOf } from "@/state/chat-actions";
 import { RepeatMark } from "@/clock/repeat-mark";
+import { ruleWords, shortWhen, whenWords } from "@/clock/rule";
+import { RunButton, runsOf } from "@/clock/run";
+import { repeatsIn } from "@/clock/times";
 import { askToRepeat } from "@/clock/wish";
 import { useData } from "@/state/data";
 import { text } from "@/text";
@@ -44,6 +51,8 @@ import { takeChats } from "@/tree/drag";
 export function useChatMenu(chat: Chat, where?: Where): MenuGroups {
   // A phone has no windows to put side by side.
   const windows = useMedia(WIDE);
+  const isPinned = useIsPinned(chat.id);
+  const repeats = useData((data) => data.repeats);
   return useMemo(() => {
     const words = text.actions;
     const several = where ? [{ label: text.choosing.begin, icon: ListChecks, run: () => begin(where, chat.id), takesFocus: true }] : [];
@@ -55,14 +64,20 @@ export function useChatMenu(chat: Chat, where?: Where): MenuGroups {
     }
     const inWindow = { label: text.windows.open, icon: AppWindow, run: () => openChatWindow(chat.id) };
     return [
+      // From the archive nothing is said by itself, and by hand neither.
+      chat.archived ? [] : runsOf(repeats.filter(({ chatId }) => chatId === chat.id)),
       [
         ...(windows ? [inWindow] : []),
         { label: words.rename, icon: PencilLine, run: () => ask({ kind: "rename", chat }) },
         { label: text.move.menu, icon: FolderInput, run: () => ask({ kind: "move", chats: [chat] }) },
-        // From the archive nothing is said by itself.
         ...(chat.archived
           ? []
-          : [{ label: text.clock.action, icon: AlarmClock, run: () => askToRepeat({ chatId: chat.id }) }]),
+          : [
+              isPinned
+                ? { label: words.unpin, icon: PinOff, run: () => pinChat(chat.id, false) }
+                : { label: words.pin, icon: Pin, run: () => pinChat(chat.id, true) },
+              { label: text.clock.action, icon: AlarmClock, run: () => askToRepeat({ chatId: chat.id }) },
+            ]),
         chat.archived
           ? { label: words.unarchive, icon: ArchiveRestore, run: () => void archive(chat, false) }
           : { label: words.archive, icon: Archive, run: () => void archive(chat, true) },
@@ -76,7 +91,7 @@ export function useChatMenu(chat: Chat, where?: Where): MenuGroups {
       }),
       [{ label: words.remove, icon: Trash2, run: () => void remove(chat), danger: true }],
     ];
-  }, [chat, windows, where]);
+  }, [chat, windows, where, isPinned, repeats]);
 }
 
 /**
@@ -160,6 +175,38 @@ interface ChatRowProps {
   project?: string;
   /** It is news, so it says in any case where it stands. */
   isNews?: boolean;
+  /** It stands among those where the clock speaks, so it says when that is and not when something last happened. */
+  byClock?: boolean;
+}
+
+const NOTHING: Repeat[] = [];
+
+/** What the clock says in a chat, the next one first. */
+function useRepeats({ id }: Chat, isWanted?: boolean): Repeat[] {
+  const repeats = useData((data) => data.repeats);
+  return useMemo(() => (isWanted ? repeatsIn(repeats, id) : NOTHING), [repeats, id, isWanted]);
+}
+
+/** Runs what the clock would say. Where there are several, it is chosen which. */
+function RunNow({ repeats, className }: { repeats: Repeat[]; className?: string }) {
+  const [first, second] = repeats;
+  if (!first) return null;
+  if (!second) return <RunButton repeat={first} className={cn("[&_svg]:size-4", className)} />;
+  return <MoreButton label={text.clock.now} icon={Play} groups={[runsOf(repeats)]} className={className} />;
+}
+
+/** "По будням в 09:30: прогони тесты". */
+const planOf = ({ rule, text: said }: Repeat) => `${ruleWords(rule)}: ${said}`;
+
+function NextTime({ repeat: { next }, now }: { repeat: Repeat; now: number }) {
+  if (!next) return null;
+  const at = Date.parse(next);
+  return (
+    <>
+      <span className="sr-only">{text.clock.next(whenWords(at, now))}</span>
+      <span aria-hidden="true">{shortWhen(at, now)}</span>
+    </>
+  );
 }
 
 /** What is said of a chat that is news. Something has ended since the last line, so while another is written that one is not said. */
@@ -172,7 +219,7 @@ function useNews(chat: Chat, stands: string | undefined): string | undefined {
  * One line in the sidebar. A chat that waits for the person gets a second one, and one that has ended while the person was away.
  * Of the others the second line comes with a pointer at rest.
  */
-export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
+export function DenseChatRow({ chat, now, project, isNews, byClock }: ChatRowProps) {
   const [active] = useRoute(`/chat/${chat.id}`);
   const { choosing, menu, taken, isDraggable } = useRowMenu(chat, "sidebar");
   const status = useStatus(chat);
@@ -184,6 +231,8 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const begun = useBegun(chat.id);
   // Until it is written the place is kept, and says where the chat is from.
   const second = waits ? peopleOf(chat) : isNews ? (news ?? project) : undefined;
+  const repeats = useRepeats(chat, byClock);
+  const [next] = repeats;
   // Opened with the keys, from the search or by a notice, its row may lie past the edge of the list.
   useEffect(() => {
     if (active) kept.ref.current?.scrollIntoView({ block: "nearest" });
@@ -194,15 +243,23 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>{titleOf(chat)}</span>
-          <RepeatMark chatId={chat.id} />
+          {next ? null : <RepeatMark chatId={chat.id} />}
           <BegunMark place={chat.id} isTold />
         </span>
         {second ? <span className={cn("truncate", waits ? "text-warning" : "text-muted-foreground")}>{second}</span> : null}
         <Unseen chat={chat} status={status} />
         {project && second !== project ? <span className="sr-only">{project}</span> : null}
       </span>
-      <time dateTime={chat.updatedAt} className={cn("shrink-0 text-label text-muted-foreground tabular-nums", !choosing && yields)}>
-        {shortAgo(chat.updatedAt, now)}
+      <time
+        dateTime={next?.next ?? chat.updatedAt}
+        className={cn(
+          "shrink-0 text-label text-muted-foreground tabular-nums",
+          // Two buttons come there with the mouse.
+          next && "pointer-fine:min-w-14 pointer-fine:text-end",
+          !choosing && yields,
+        )}
+      >
+        {next ? <NextTime repeat={next} now={now} /> : shortAgo(chat.updatedAt, now)}
       </time>
     </>
   );
@@ -215,7 +272,7 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
           </ChoiceRow>
         ) : (
           <>
-            <Tip label={titleOf(chat)} more={begun ?? stands ?? peopleOf(chat)} side="right" inRow>
+            <Tip label={titleOf(chat)} more={next ? planOf(next) : (begun ?? stands ?? peopleOf(chat))} side="right" inRow>
               <ChatLink
                 chatId={chat.id}
                 aria-current={active ? "page" : undefined}
@@ -226,6 +283,8 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
                 {words}
               </ChatLink>
             </Tip>
+            {/* Under a finger there is room for one, and in its menu this comes first */}
+            <RunNow repeats={repeats} className={cn("absolute end-7.5 top-1/2 size-7 -translate-y-1/2 pointer-coarse:hidden", shy)} />
             <MoreButton
               label={text.actions.label(titleOf(chat))}
               groups={menu}
@@ -245,7 +304,7 @@ function Unseen({ chat, status }: { chat: Chat; status: Status }) {
 }
 
 /** On a page of its own: where the chat stands or who is in it, and when something last happened there. */
-export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
+export function ChatRow({ chat, now, project, isNews, byClock }: ChatRowProps) {
   const { choosing, menu, taken, isDraggable } = useRowMenu(chat, "page");
   const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
@@ -254,15 +313,17 @@ export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const waits = status === "waits";
   // Who waits comes first. Then what was begun and not sent: nothing else here tells of it, and who works is seen at the left.
   const begun = useBegun(chat.id);
-  const line = begun ?? stands;
+  const repeats = useRepeats(chat, byClock);
+  const [next] = repeats;
+  const line = next ? planOf(next) : (begun ?? stands);
   const words = (
     <>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
-          <RepeatMark chatId={chat.id} />
+          {next ? null : <RepeatMark chatId={chat.id} />}
           {/* The line below is taken by something that comes first */}
-          {waits || isNews ? <BegunMark place={chat.id} /> : null}
+          {waits || isNews || next ? <BegunMark place={chat.id} /> : null}
         </span>
         {isNews ? (
           // On a phone there is room for two lines from the beginning, so nothing moves when the words come.
@@ -284,8 +345,8 @@ export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
         {status === "works" ? null : <Unseen chat={chat} status={status} />}
       </span>
       <span className="flex shrink-0 flex-col items-end gap-1.5">
-        <time dateTime={chat.updatedAt} className="text-small text-muted-foreground tabular-nums">
-          {shortAgo(chat.updatedAt, now)}
+        <time dateTime={next?.next ?? chat.updatedAt} className="text-small text-muted-foreground tabular-nums">
+          {next ? <NextTime repeat={next} now={now} /> : shortAgo(chat.updatedAt, now)}
         </time>
         <span className="flex items-center gap-1">
           {chat.members.map(({ id, provider }) => (
@@ -308,6 +369,8 @@ export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
               <StatusSlot status={status} {...headsOf(chat)} className="mt-1.25" />
               {words}
             </ChatLink>
+            {/* Always in sight: it is what one comes for */}
+            <RunNow repeats={repeats} />
             <MoreButton label={text.actions.label(titleOf(chat))} groups={menu} className={shy} />
           </>
         )}

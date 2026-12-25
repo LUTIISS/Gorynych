@@ -1,6 +1,6 @@
 import type { Rule } from "@/api/types";
 import { locale } from "@/lib/language";
-import { clock, clockOf, isSameDay } from "@/lib/time";
+import { clock, clockOf, day, isSameDay } from "@/lib/time";
 import { text } from "@/text";
 
 /** As the core takes them (crates/core/src/repeats.rs): from a time in five minutes to one in a month. */
@@ -60,6 +60,12 @@ export function whenWords(at: number, now: number): string {
         ? words.inDay[weekday(new Date(at)) - 1]!
         : new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long" });
   return `${on} ${words.at(clock(at))}`;
+}
+
+/** The same for the edge of a row: "09:30" today, "вт 09:30" within a week, and "12 янв." for anything further away. */
+export function shortWhen(at: number, now: number): string {
+  if (isSameDay(at, now)) return clock(at);
+  return at - now < 6 * DAY ? `${text.clock.shortDays[weekday(new Date(at)) - 1]} ${clock(at)}` : day(at, now);
 }
 
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);

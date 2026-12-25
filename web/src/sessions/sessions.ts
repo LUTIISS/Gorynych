@@ -64,7 +64,8 @@ export function filterSessions(sessions: Session[], { words = "", provider, proj
 
 /** What is open in a terminal, on the page of chats: a terminal at its prompt asks for nothing, so nobody waits there. */
 export function filterOpen(open: Session[], { words = "", projectId, accountId, activity }: Filters): Session[] {
-  if (activity === "needs") return [];
+  // Nor does the clock speak there.
+  if (activity === "needs" || activity === "clock") return [];
   return open.filter((one) => {
     if (projectId && one.projectId !== projectId) return false;
     if (accountId && one.accountId !== accountId) return false;

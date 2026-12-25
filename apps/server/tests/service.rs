@@ -858,6 +858,11 @@ async fn parts_checks_skills_and_repeats_go_through() {
     let off =
         json!({ "chatId": id, "text": "привет", "to": [by], "rule": { "kind": "every", "minutes": 60 }, "on": false });
     assert!(send("PUT", &path, off).await.body["next"].is_null());
+    let now = format!("{path}/now");
+    let said = send("POST", &now, json!({ "key": "now" })).await.body;
+    assert!(said["seq"].is_number(), "{said}");
+    assert_eq!(send("POST", &now, json!({ "key": "now" })).await.body, said, "once per key");
+    assert!(send("POST", "/api/repeats/nothing/now", json!({ "key": "other" })).await.body["problem"].is_string());
     assert_eq!(send("DELETE", &path, json!({})).await.status, StatusCode::OK);
     assert_eq!(desk.get(&cookie, "/api/state").await.body["repeats"], json!([]));
 }

@@ -193,6 +193,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/roles/{id}", put(change_role).delete(drop_role))
         .route("/repeats", post(add_repeat))
         .route("/repeats/{id}", put(change_repeat).delete(drop_repeat))
+        .route("/repeats/{id}/now", post(repeat_now))
         .route("/app", get(facts).patch(set_up))
         .route("/app/update", post(renew))
         .route("/app/restart", post(restart))
@@ -380,10 +381,14 @@ async fn say(State(server): Shared, Path(id): Path<String>, Json(message): Json<
     core.bring_up_to_date(&id).await;
     let is_elsewhere = message.instead.is_some() || message.way.as_deref().is_some_and(|way| core.is_aside(way));
     let said = if is_elsewhere { core.say_there(&id, &message).await? } else { core.say_once(&id, &message)? };
+    where_it_went(core, &id, said)
+}
+
+fn where_it_went(core: &gorynych_core::Core, chat: &str, said: Said) -> Answer<Value> {
     Ok(Json(match said {
         Said::Seq(seq) => json!({ "seq": seq }),
         // As the line is now: a page that has lost the first answer may ask much later.
-        Said::Waits(name) => json!({ "waits": name, "chat": core.chat(&id)? }),
+        Said::Waits(name) => json!({ "waits": name, "chat": core.chat(chat)? }),
     }))
 }
 
@@ -651,6 +656,16 @@ async fn add_repeat(State(server): Shared, Json(new): Json<NewRepeat>) -> Answer
 
 async fn change_repeat(State(server): Shared, Path(id): Path<String>, Json(new): Json<NewRepeat>) -> Answer<Repeat> {
     Ok(Json(server.core.keep_repeat(Some(&id), &new.chat_id, &new.text, &new.to, new.rule, new.on)?))
+}
+
+#[derive(Deserialize)]
+struct Once {
+    key: String,
+}
+
+async fn repeat_now(State(server): Shared, Path(id): Path<String>, Json(Once { key }): Json<Once>) -> Answer<Value> {
+    let (chat, said) = server.core.repeat_now(&id, &key)?;
+    where_it_went(&server.core, &chat, said)
 }
 
 async fn drop_repeat(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {

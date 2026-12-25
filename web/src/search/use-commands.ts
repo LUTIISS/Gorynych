@@ -1,8 +1,11 @@
 import { useMemo } from "react";
+import { runNow } from "@/clock/run";
+import { placeOf } from "@/lib/chats";
 import { type Combo, type ShortcutId, shortcuts } from "@/lib/keys";
 import { inApp } from "@/lib/windows";
 import { matches } from "@/lib/words";
 import { settingsAddress } from "@/settings/map";
+import { useData } from "@/state/data";
 import { canDo, doIt, useKeysOf } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
@@ -36,6 +39,8 @@ const places: { name: string; to: string; keys?: ShortcutId }[] = [
 export function useCommands(words: string, alone: boolean): Command[] {
   const able = useStore(canDo, (handlers) => handlers);
   const keysOf = useKeysOf();
+  const chats = useData((data) => data.chats);
+  const repeats = useData((data) => data.repeats);
   return useMemo(() => {
     if (!words.trim()) return [];
     const acts = shortcuts
@@ -46,6 +51,10 @@ export function useCommands(words: string, alone: boolean): Command[] {
       to,
       keys: keys && inApp() ? keysOf(keys) : undefined,
     }));
-    return [...acts, ...(alone ? [] : ways)].filter(({ name }) => matches(name, words));
-  }, [words, alone, able, keysOf]);
+    // From the archive and from the trash nothing is said.
+    const runs = repeats
+      .filter(({ chatId }) => chats.some((chat) => chat.id === chatId && placeOf(chat) === "chats"))
+      .map((repeat): Command => ({ name: text.clock.nowOf(repeat.text), to: () => void runNow(repeat) }));
+    return [...acts, ...(alone ? [] : [...runs, ...ways])].filter(({ name }) => matches(name, words));
+  }, [words, alone, able, keysOf, chats, repeats]);
 }

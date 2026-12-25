@@ -62,6 +62,15 @@ export const togetherPlaces = (): Place[] => [
     act: (page) => page.getByRole("button", { name: word(/^Повторяется/, /^Repeated/) }).click(),
   },
   {
+    name: "what stands over the projects",
+    path: "/chats",
+    before: (core) => void (core.state.settings.pinnedChats = ["cases"]),
+    act: async (page) => {
+      await expect(page.getByRole("heading", { name: word("Закреплённые", "Pinned") }).first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: word(/^По расписанию/, /^Scheduled/) }).first()).toBeVisible();
+    },
+  },
+  {
     name: "an own rhythm of the clock",
     path: "/chat/video",
     act: async (page, core) => {

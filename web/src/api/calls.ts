@@ -310,6 +310,10 @@ export const changeRepeat = (repeatId: string, repeat: NewRepeat) =>
 
 export const dropRepeat = (repeatId: string) => request("DELETE", `/api/repeats/${id(repeatId)}`);
 
+/** Says it at once. When the clock says it next stays as it was. */
+export const repeatNow = (repeatId: string, key: string) =>
+  request<Said>("POST", `/api/repeats/${id(repeatId)}/now`, { body: { key } });
+
 // A project from above
 
 const about = (projectId: string, what: string) => `/api/projects/${id(projectId)}/${what}`;

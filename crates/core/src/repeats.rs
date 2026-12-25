@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _, ZonedDateTime};
 use uuid::Uuid;
 
-use crate::core::{Core, How};
+use crate::core::{Core, How, Said};
 use crate::model::{NewMessage, Push, Repeat, Rule};
 use crate::{note, word};
 
@@ -127,7 +127,7 @@ impl Core {
         };
         for mut repeat in due {
             repeat.next = next(&repeat.rule, now).map(|moment| moment.to_string());
-            if let Err(problem) = self.say_again_by_clock(&repeat) {
+            if let Err(problem) = self.say_what_repeats(&repeat, "") {
                 // The chat is in the trash, or nobody is left in it. The person switches it on again if it is wanted.
                 note!("a repeat was switched off: {problem:#}");
                 (repeat.on, repeat.next) = (false, None);
@@ -140,10 +140,32 @@ impl Core {
         }
     }
 
-    fn say_again_by_clock(self: &Arc<Self>, repeat: &Repeat) -> Result<()> {
+    /// The person does not wait for the clock. When it speaks next stays as it was, and one that is switched off stays off. In which chat
+    /// it was said, and where it has gone there.
+    pub fn repeat_now(self: &Arc<Self>, id: &str, key: &str) -> Result<(String, Said)> {
+        let said = self.once(key, || {
+            let repeat = self.lock().store.repeats()?.into_iter().find(|repeat| repeat.id == id);
+            let repeat = repeat.context(word!("В расписании этого уже нет", "This is not in the schedule any more"))?;
+            let said = self.say_what_repeats(&repeat, key)?.context(word!(
+                "Прошлый раз ещё не закончен. Дождись ответа или останови его",
+                "The last time is still being answered. Wait for it or stop it"
+            ))?;
+            Ok((repeat.chat_id, said))
+        })?;
+        Ok(serde_json::from_str(&said)?)
+    }
+
+    /// `None`: everybody is still busy with the last time.
+    fn say_what_repeats(self: &Arc<Self>, repeat: &Repeat, key: &str) -> Result<Option<Said>> {
         let chat = self.lock().chat(&repeat.chat_id)?;
-        if chat.deleted_at.is_some() || chat.archived {
-            bail!("the chat is put away");
+        if chat.deleted_at.is_some() {
+            bail!(word!("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
+        }
+        if chat.archived {
+            bail!(word!(
+                "Чат в архиве. Верни его, чтобы продолжить",
+                "The chat is in the archive. Bring it back to go on"
+            ));
         }
         let here: Vec<String> =
             repeat.to.iter().filter(|id| chat.members.iter().any(|member| member.id == **id)).cloned().collect();
@@ -155,16 +177,18 @@ impl Core {
         };
         let free: Vec<String> = here.iter().filter(|id| is_free(id)).cloned().collect();
         if here.is_empty() {
-            bail!("nobody is left");
+            bail!(word!(
+                "Тех, кому это говорить, в чате больше нет. Выбери других",
+                "Nobody who should hear it is left in the chat. Choose others"
+            ));
         }
         if free.is_empty() && self.lock().is_answering(&here, &repeat.text) {
-            return Ok(());
+            return Ok(None);
         }
         // When all of them are at work with something else it stands in the line, once at most.
         let to = if free.is_empty() { here } else { free };
-        let message = NewMessage { text: repeat.text.clone(), to, ..NewMessage::default() };
-        self.say_as(&repeat.chat_id, &message, How::ByTheClock(&repeat.id))?;
-        Ok(())
+        let message = NewMessage { key: key.to_owned(), text: repeat.text.clone(), to, ..NewMessage::default() };
+        self.say_as(&repeat.chat_id, &message, How::ByTheClock(&repeat.id)).map(Some)
     }
 }
 

@@ -49,6 +49,23 @@ describe("going through the chats with the keys", () => {
     expect(nextNeeding("w")?.id).toBe("n");
   });
 
+  it("goes through what is pinned and what goes by the clock where they stand, unless they are folded away", () => {
+    const daily = { id: "r", chatId: "t", text: "Прогони тесты", to: ["t-m"], rule: { kind: "every", minutes: 60 }, on: true } as const;
+    const chats = [chat("a", "app", 9), chat("t", "app", 8, "idle", { unread: true }), chat("p", "site", 5)];
+    const walk = () => ["a", "p", "t"].map((id) => neighbour(id, 1)?.id);
+    const settle = (settings: Record<string, unknown>) => {
+      show(chats, { pinnedChats: ["p"], ...settings });
+      data.set({ ...data.get(), repeats: [{ ...daily, to: [...daily.to], next: "2026-12-24T11:00:00Z" }] });
+    };
+    settle({});
+    expect(walk()).toEqual(["p", "t", "a"]);
+    settle({ folded: [":clock"] });
+    expect(walk()).toEqual(["p", "a", "p"]);
+    expect(nextNeeding("a")?.id, "wherever it is folded away").toBe("t");
+    settle({ clockApart: false });
+    expect(walk()).toEqual(["t", "a", "p"]);
+  });
+
   it("passes by what is folded away or not shown", () => {
     const many = Array.from({ length: 9 }, (_, place) => chat(`a${place}`, "app", 50 - place));
     show([...many, chat("c", "site", 5)]);

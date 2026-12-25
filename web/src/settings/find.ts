@@ -65,6 +65,7 @@ export const places: readonly Place[] = [
   page("replies"),
   { section: "replies", line: "suggest", name: ({ bubbles }) => bubbles.suggest, says: ({ bubbles }) => bubbles.suggestHint },
   page("clock"),
+  { section: "clock", line: "apart", name: ({ clock }) => clock.apart, says: ({ clock }) => clock.apartHint },
   page("projects"),
   page("context"),
   page("skills"),

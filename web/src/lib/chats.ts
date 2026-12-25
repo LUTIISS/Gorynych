@@ -45,6 +45,10 @@ export interface Arranged {
   needsMe: Chat[];
   /** What has ended while the person was away and was not looked at yet, the newest first. These too are nowhere else. */
   meanwhile: Chat[];
+  /** What the person has pinned, in the order in which they did it. */
+  kept: Chat[];
+  /** Where the clock speaks, the one with the soonest next time first. */
+  byClock: Chat[];
   groups: Group[];
   /** Open in a terminal, in folders that belong to no project. */
   elsewhere: Session[];
@@ -82,6 +86,14 @@ function isNews({ since, until, opened }: News, chat: Chat): boolean {
   return (chat.unread || chat.id === opened) && isOver && at > Date.parse(since) && at <= Date.parse(until);
 }
 
+/** Chats that stand over the projects because the person wants them there. */
+export interface Apart {
+  /** The pinned ones. */
+  kept?: readonly string[];
+  /** When the clock speaks next in a chat. */
+  byClock?: ReadonlyMap<string, number>;
+}
+
 /**
  * Every project with its chats: the pinned ones first, then by the last change, then those in which only a terminal is
  * open, and at the end those where nothing goes on. The time of a terminal does not count: it changes with every word.
@@ -93,13 +105,20 @@ export function arrange(
   pinned: string[] = [],
   terminal: Session[] = [],
   news?: News,
+  { kept: pins = [], byClock: times }: Apart = {},
 ): Arranged {
   const sorted = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
   const needsMe = sorted.filter((chat) => waiting(chat).length > 0);
   // Chats that lie elsewhere still are the last change of their project.
   const live = sorted.filter((chat) => !chat.archived);
   const meanwhile = news ? live.filter((chat) => isNews(news, chat)) : [];
-  const elsewhere = new Set([...needsMe, ...meanwhile]);
+  const taken = new Set([...needsMe, ...meanwhile]);
+  const kept = pins.flatMap((id) => live.find((chat) => chat.id === id && !taken.has(chat)) ?? []);
+  for (const chat of kept) taken.add(chat);
+  const byClock = live
+    .filter((chat) => times?.has(chat.id) && !taken.has(chat))
+    .toSorted((one, other) => times!.get(one.id)! - times!.get(other.id)!);
+  const elsewhere = new Set([...taken, ...byClock]);
   const ordered = inOrder(terminal);
   const others = projects.toSorted(byName).map(({ id }) => id);
   const inTerminal = others.filter((id) => ordered.some(({ projectId }) => projectId === id));
@@ -116,37 +135,56 @@ export function arrange(
   return {
     needsMe,
     meanwhile,
+    kept,
+    byClock,
     groups: groups.toSorted((one, other) => place(one) - place(other)),
     elsewhere: ordered.filter(({ projectId }) => !projects.some(({ id }) => id === projectId)),
   };
 }
 
+/** The groups over the projects, by a name that no project can have. */
+const KEPT = ":kept";
+export const CLOCK = ":clock";
+
+/** In which project a chat stands, or over them. Those that only wait or are only news say nothing about where they belong. */
+const layOf = ({ kept, byClock, groups }: Arranged) =>
+  new Map([
+    ...kept.map(({ id }): [string, string] => [id, KEPT]),
+    ...byClock.map(({ id }): [string, string] => [id, CLOCK]),
+    ...groups.flatMap(({ projectId, chats }) => chats.map(({ id }): [string, string] => [id, projectId])),
+  ]);
+
 /**
  * The same places as before, with what is new about each chat. For the time a pointer is over the list: a row must not
- * run from under it. What has gone is gone, and what has come finds its place later. Only a chat that has moved to another project
- * is there at once: nobody but the person moves it, and there they look for it.
+ * run from under it. What has gone is gone, and what has come finds its place later. Only a chat that has moved to another project,
+ * was pinned or has got a time is there at once: nobody but the person does that, and there they look for it.
  */
 export function inPlace(before: Arranged, now: Arranged): Arranged {
-  const all = [...now.needsMe, ...now.meanwhile, ...now.groups.flatMap(({ chats }) => chats)];
+  const all = [...now.needsMe, ...now.meanwhile, ...now.kept, ...now.byClock, ...now.groups.flatMap(({ chats }) => chats)];
   const known = new Map(all.map((chat) => [chat.id, chat]));
   const fresh = (chats: Chat[]) => chats.flatMap(({ id }) => known.get(id) ?? []);
   const open = new Map(
     [...now.elsewhere, ...now.groups.flatMap(({ terminal }) => terminal)].map((session) => [keyOf(session), session]),
   );
   const freshOpen = (sessions: Session[]) => sessions.flatMap((session) => open.get(keyOf(session)) ?? []);
-  const lay = new Map(before.groups.flatMap(({ projectId, chats }) => chats.map(({ id }) => [id, projectId])));
-  const moved = ({ projectId, chats }: Group) => chats.filter(({ id }) => lay.has(id) && lay.get(id) !== projectId);
-  const kept = before.groups.flatMap((group) => {
+  const [lay, lies] = [layOf(before), layOf(now)];
+  const moved = (chats: Chat[], place: string) => chats.filter(({ id }) => lay.has(id) && lay.get(id) !== place);
+  const stayed = (chats: Chat[], place: string) => fresh(chats).filter(({ id }) => (lies.get(id) ?? place) === place);
+  const stood = before.groups.flatMap((group) => {
     const same = now.groups.find(({ projectId }) => projectId === group.projectId);
     if (!same) return [];
-    const stayed = fresh(group.chats).filter(({ projectId }) => projectId === group.projectId);
-    return [{ ...same, chats: [...moved(same), ...stayed], terminal: freshOpen(group.terminal) }];
+    const own = stayed(group.chats, group.projectId).filter(({ projectId }) => projectId === group.projectId);
+    return [{ ...same, chats: [...moved(same.chats, same.projectId), ...own], terminal: freshOpen(group.terminal) }];
   });
-  const come = now.groups.filter((group) => moved(group).length > 0 && !kept.some(({ projectId }) => projectId === group.projectId));
+  const come = now.groups.filter(
+    ({ projectId, chats }) => moved(chats, projectId).length > 0 && !stood.some((group) => group.projectId === projectId),
+  );
   return {
     needsMe: fresh(before.needsMe),
     meanwhile: fresh(before.meanwhile),
-    groups: [...kept, ...come],
+    kept: [...stayed(before.kept, KEPT), ...moved(now.kept, KEPT)],
+    byClock: [...moved(now.byClock, CLOCK), ...stayed(before.byClock, CLOCK)],
+    groups: [...stood, ...come],
     elsewhere: freshOpen(before.elsewhere),
   };
 }
@@ -162,8 +200,8 @@ export function shownOf<T>(all: T[], important: (one: T) => boolean = () => fals
   return all.length - shown.length > 1 ? shown : all;
 }
 
-/** "needs": somebody waits for the person. "free": nobody is at work. */
-export type Activity = "needs" | "working" | "free";
+/** "needs": somebody waits for the person. "free": nobody is at work. "clock": something is repeated there. */
+export type Activity = "needs" | "working" | "free" | "clock";
 
 export interface Filters {
   /** Words of the title. */
@@ -173,16 +211,21 @@ export interface Filters {
   activity?: Activity;
 }
 
-export function filterChats(chats: Chat[], { words = "", projectId, accountId, activity }: Filters): Chat[] {
+/** `byClock`: the chats where the clock speaks. */
+export function filterChats(
+  chats: Chat[],
+  { words = "", projectId, accountId, activity }: Filters,
+  byClock?: Pick<ReadonlyMap<string, unknown>, "has">,
+): Chat[] {
   return chats.filter((chat) => {
     if (projectId && chat.projectId !== projectId) return false;
     if (accountId && !chat.members.some((member) => member.accountId === accountId)) return false;
-    if (activity && activityOf(chat) !== activity) return false;
+    if (activity === "clock" ? !byClock?.has(chat.id) : activity && activityOf(chat) !== activity) return false;
     return matches(chat.title, words);
   });
 }
 
-function activityOf(chat: Chat): Activity {
+function activityOf(chat: Chat): Exclude<Activity, "clock"> {
   if (waiting(chat).length > 0) return "needs";
   return working(chat).length > 0 ? "working" : "free";
 }

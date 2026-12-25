@@ -392,6 +392,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `DELETE /api/roles/:id` | | `{}`; whoever plays it plays no part any more |
 | `POST /api/repeats` | `{ chatId, text, to, rule, on? }` | `Repeat` |
 | `PUT /api/repeats/:id` | the same | `Repeat` |
+| `POST /api/repeats/:id/now` | `{ key }` | as with a message: `{ seq }`, or `{ waits, chat }`; says it at once, also one that is switched off, and the time of the next one stays |
 | `DELETE /api/repeats/:id` | | `{}` |
 | `POST /api/projects` | `{ path }` | `Project`; any folder but the whole disk and the app's own data, the home folder too |
 | `POST /api/folders/which` | `{ name, inside: string[] }` | `{ paths }`: where the folder is that was let go over the page, by its name and what is in it. Several when they cannot be told apart, none after 4 seconds |
@@ -554,8 +555,8 @@ gone: then `chatId` leads nowhere. A page leaves out an `id` that it does not kn
 **The clock.** `State.repeats` are `{ id, chatId, text, to, rule, on, next? }`, `rule` is `{ kind: "every", minutes }` from 5 on or
 `{ kind: "at", time: "09:30", days: [1, 2, 3, 4, 5] }` with 1 for Monday, in the time of the Mac. What the clock says is a
 `user` event with `repeated: true`. Who is still busy with the last one is left out; what was missed while the Mac slept is
-said once; in a chat that is archived or in the trash a repeat switches itself off. Every change comes as
-`{ type: "repeats", repeats }`.
+said once; in a chat that is archived or in the trash a repeat switches itself off. The person can have it said right now, which is refused
+while everybody is still busy with the last time. Every change comes as `{ type: "repeats", repeats }`.
 
 **The board.** `Chat.stage` is where the person has put the chat, in words of the page, up to 40 characters.
 

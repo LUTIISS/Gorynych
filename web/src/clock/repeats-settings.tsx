@@ -1,13 +1,16 @@
 import { changeRepeat } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Chat, Repeat } from "@/api/types";
-import { Knob } from "@/components/ui/switch";
+import { Knob, Switch } from "@/components/ui/switch";
 import { placeOf } from "@/lib/chats";
 import { useNow } from "@/lib/hooks";
+import { Card, Line } from "@/settings/parts";
+import { setClockApart, useClockApart } from "@/state/apart";
 import { titleOf } from "@/state/chat-actions";
 import { putRepeat, useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { ruleWords, whenWords } from "@/clock/rule";
+import { RunButton } from "@/clock/run";
 import { askToRepeat } from "@/clock/wish";
 import { text } from "@/text";
 
@@ -15,6 +18,7 @@ import { text } from "@/text";
 export function RepeatsSettings() {
   const repeats = useData((data) => data.repeats);
   const chats = useData((data) => data.chats);
+  const isApart = useClockApart();
   const now = useNow();
   return (
     <>
@@ -29,6 +33,11 @@ export function RepeatsSettings() {
           })}
         </ul>
       )}
+      <Card>
+        <Line id="apart" className="px-4 py-1.5">
+          <Switch label={text.clock.apart} hint={text.clock.apartHint} on={isApart} onChange={setClockApart} />
+        </Line>
+      </Card>
     </>
   );
 }
@@ -64,6 +73,7 @@ function RepeatLine({ repeat, chat, now }: { repeat: Repeat; chat: Chat; now: nu
         </span>
         <span className="mt-0.5 block text-small text-muted-foreground">{state}</span>
       </button>
+      <RunButton repeat={repeat} disabled={away !== undefined} className="size-11 [&_svg]:size-4" />
       <button
         type="button"
         role="switch"

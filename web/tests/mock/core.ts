@@ -630,10 +630,22 @@ export class MockCore {
   /** Its time has come. */
   sayByClock(id: string) {
     const repeat = this.state.repeats.find((other) => other.id === id)!;
-    const free = repeat.to.filter((member) => this.member(member).state === "idle");
     repeat.next = nextTime(repeat.rule);
-    this.say(repeat.chatId, repeat.text, free.length > 0 ? free : repeat.to, true);
+    this.sayWhatRepeats(repeat);
     this.pushRepeats();
+  }
+
+  private sayWhatRepeats(repeat: Repeat, key?: string): Said {
+    const free = repeat.to.filter((member) => this.member(member).state === "idle");
+    return this.say(repeat.chatId, repeat.text, free.length > 0 ? free : repeat.to, true, undefined, undefined, key);
+  }
+
+  /** The person has not waited for the clock. */
+  private repeatNow(id: string, key: string): Said {
+    const repeat = this.state.repeats.find((other) => other.id === id);
+    if (!repeat) throw new Refusal(word("В расписании этого уже нет", "This is not in the schedule any more"));
+    if (this.chat(repeat.chatId).archived) throw new Refusal(word("Чат в архиве. Верни его, чтобы продолжить", "The chat is in the archive. Bring it back to go on"));
+    return this.sayWhatRepeats(repeat, key);
   }
 
   /** As if it was said on another device. */
@@ -1106,6 +1118,8 @@ export class MockCore {
         return this.keepRepeat(randomUUID(), body);
       case "PUT repeats/:id":
         return this.keepRepeat(id, body);
+      case "POST repeats/:id/now":
+        return this.once(body.key, () => this.repeatNow(id, body.key));
       case "DELETE repeats/:id":
         this.state.repeats = this.state.repeats.filter((repeat) => repeat.id !== id);
         this.pushRepeats();

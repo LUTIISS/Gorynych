@@ -29,6 +29,8 @@ this app is about.
 - **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
   when a task needs it. Nothing is copied, and nothing in it changes without your permission.
 - **A library of skills.** Every skill of all three programs in one place, with every version it has had.
+- **On a schedule, or right now.** A message can go out every morning or every three hours by itself. Scheduled chats have a group of
+  their own, and a button runs one without waiting for the clock.
 - **The limits of all subscriptions** in sight, and how they were used over time.
 - **Speaking instead of typing.** Whisper writes it down on your Mac.
 - **A chronicle of what you have done together**, as gingerbreads that you can take into your hand and turn.

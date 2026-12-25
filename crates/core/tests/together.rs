@@ -3,6 +3,7 @@
 mod common;
 
 use common::{Desk, member};
+use gorynych_core::core::Said;
 use gorynych_core::model::*;
 use gorynych_core::repeats;
 use jiff::ZonedDateTime;
@@ -302,6 +303,50 @@ async fn the_clock_speaks_for_the_person() {
     assert_eq!((off.on, off.next), (false, None));
     desk.core.erase_chat(&chat.id).unwrap();
     assert!(desk.core.state().unwrap().repeats.is_empty());
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_the_clock_says_can_be_said_right_now_and_the_clock_does_not_mind() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    let to = [id.clone()];
+    let rule = Rule::At { time: "09:30".into(), days: vec![1, 2, 3, 4, 5, 6, 7] };
+    let repeat = desk.core.keep_repeat(None, &chat.id, "привет", &to, rule.clone(), true).unwrap();
+    let said_by_the_clock = |desk: &Desk| {
+        let events = desk.core.events(&chat.id, None, 100).unwrap().0;
+        events.iter().filter(|event| matches!(event.body, Body::User { repeated: true, .. })).count()
+    };
+    let (place, said) = desk.core.repeat_now(&repeat.id, "k1").unwrap();
+    // A page that has lost the answer asks once more.
+    assert_eq!(desk.core.repeat_now(&repeat.id, "k1").unwrap(), (place.clone(), said.clone()));
+    assert!(place == chat.id && matches!(said, Said::Seq(_)), "{said:?}");
+    desk.turns(&[&id]).await;
+    assert_eq!(said_by_the_clock(&desk), 1);
+    assert_eq!(desk.core.state().unwrap().repeats, std::slice::from_ref(&repeat), "the time it has stays");
+    assert!(desk.now(&chat).unread, "whoever has pressed that may be elsewhere");
+
+    // One that is switched off is good for that as well, and stays off.
+    let off = desk.core.keep_repeat(Some(&repeat.id), &chat.id, "медленно 400", &to, rule.clone(), false).unwrap();
+    desk.core.repeat_now(&repeat.id, "k2").unwrap();
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    assert_eq!(desk.core.state().unwrap().repeats, [off]);
+    let problem = desk.core.repeat_now(&repeat.id, "k3").unwrap_err().to_string();
+    assert!(problem.starts_with("Прошлый раз ещё не закончен"), "{problem}");
+    // Busy with something else it hears of it next, and once however often that is pressed.
+    desk.core.keep_repeat(Some(&repeat.id), &chat.id, "среда", &to, rule.clone(), true).unwrap();
+    for key in ["k4", "k5"] {
+        assert_eq!(desk.core.repeat_now(&repeat.id, key).unwrap(), (chat.id.clone(), Said::Waits("k4".into())));
+    }
+    desk.core.stop(&id).unwrap();
+
+    let refused = |desk: &Desk, key: &str| desk.core.repeat_now(&repeat.id, key).unwrap_err().to_string();
+    desk.core.change_chat(&chat.id, &ChatChange { archived: Some(true), ..Default::default() }).unwrap();
+    assert!(refused(&desk, "k6").starts_with("Чат в архиве"));
+    desk.core.change_chat(&chat.id, &ChatChange { deleted: Some(true), ..Default::default() }).unwrap();
+    assert!(refused(&desk, "k7").starts_with("Чат в корзине"));
+    desk.core.erase_chat(&chat.id).unwrap();
+    assert!(refused(&desk, "k8").starts_with("В расписании этого уже нет"));
 }
 
 #[test(flavor = "multi_thread")]

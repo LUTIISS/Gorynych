@@ -1,4 +1,4 @@
-import { Pencil } from "lucide-react";
+import { Pencil, Play } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { addRepeat, changeRepeat, dropRepeat } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -16,6 +16,7 @@ import { change, putRepeat, useData } from "@/state/data";
 import { hideNotice, showNotice } from "@/state/notice";
 import { useStore } from "@/state/store";
 import { LEAST_MINUTES, MOST_MINUTES, nextOf, ruleWords, whenWords, WORKDAYS } from "@/clock/rule";
+import { runNow } from "@/clock/run";
 import { askToRepeat, type Wish, wish } from "@/clock/wish";
 import { type Idea, readIdeas } from "@/profile/brought";
 import { useSetting } from "@/state/settings";
@@ -102,24 +103,41 @@ function Writing({ wish: asked, chat }: { wish: Wish; chat: Chat }) {
   const next = rule && nextOf(rule, now);
   const close = () => wish.set(null);
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busy || !rule || next === undefined) return;
+  /** What it is when it is kept, or nothing when the Mac did not take it. */
+  const keep = async (): Promise<Repeat | undefined> => {
+    if (busy || !rule || next === undefined) return undefined;
     setBusy(true);
     setProblem(undefined);
     const content = { chatId: chat.id, text: form.words.trim(), to: form.to, rule, on: repeat?.on ?? true };
     try {
-      putRepeat(await (repeat ? changeRepeat(repeat.id, content) : addRepeat(content)));
+      const kept = await (repeat ? changeRepeat(repeat.id, content) : addRepeat(content));
+      putRepeat(kept);
       onKept?.();
       close();
+      return kept;
     } catch (error) {
       setProblem(problemText(error));
       setBusy(false);
+      return undefined;
     }
   };
+  /** As it stands here: whoever has just changed the words wants to try those. */
+  const run = async () => {
+    const isSame = repeat !== undefined && JSON.stringify(formOf(asked, chat)) === JSON.stringify(form);
+    if (isSame) close();
+    const kept = isSame ? repeat : await keep();
+    if (kept) await runNow(kept);
+  };
+  const isWhole = !busy && next !== undefined && form.to.length > 0 && form.words.trim() !== "";
 
   return (
-    <form onSubmit={save} className="flex flex-col gap-5">
+    <form
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        void keep();
+      }}
+      className="flex flex-col gap-5"
+    >
       {repeat ? null : <Already chatId={chat.id} />}
       <Area
         label={words.what}
@@ -215,13 +233,17 @@ function Writing({ wish: asked, chat }: { wish: Wish; chat: Chat }) {
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={busy || next === undefined || form.to.length === 0 || !form.words.trim()}
-        >
-          {repeat ? text.common.save : words.begin}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="primary" disabled={!isWhole}>
+            {repeat ? text.common.save : words.begin}
+          </Button>
+          {repeat ? (
+            <Button disabled={!isWhole || chat.archived || chat.deletedAt !== undefined} onClick={() => void run()}>
+              <Play />
+              {words.now}
+            </Button>
+          ) : null}
+        </div>
         {repeat ? (
           <Button
             variant="ghost"

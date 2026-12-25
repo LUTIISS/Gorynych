@@ -196,7 +196,8 @@ const text = {
       roles: "проверяющий редактор планировщик характер промпт системный инструкция",
       replies: "пузырьки подсказки фразы шаблоны кнопки над полем",
       "replies/suggest": "мешают убрать пузырьки подсказки",
-      clock: "повторять повтор каждый день утром таймер cron напоминание",
+      clock: "повторять повтор каждый день утром таймер cron напоминание запустить сейчас запланированные задачи",
+      "clock/apart": "отдельно группа фильтр закрепить",
       projects: "папка репозиторий добавить убрать",
       context: "заметки obsidian созвоны планы документы знания память",
       skills: "команды слэш slash плагины умения",
@@ -335,6 +336,8 @@ const text = {
     label: (title: string) => `Действия: ${title}`,
     undo: "Вернуть",
     rename: "Переименовать",
+    pin: "Закрепить",
+    unpin: "Открепить",
     archive: "В архив",
     unarchive: "Вернуть из архива",
     remove: "Удалить",
@@ -836,6 +839,21 @@ const text = {
     thrown: "Чат в корзине, оттуда ничего не говорится",
     off: "Выключено",
     failed: (problem: string) => `Расписание не сохранилось. ${problem}`,
+    now: "Запустить сейчас",
+    nowOf: (words: string) => `Запустить сейчас: ${words}`,
+    begun: (words: string) => `Запущено: «${words}»`,
+    /** On the button, for a moment. */
+    isBegun: "Запущено",
+    waits: (words: string) => `Встало в очередь: «${words}»`,
+    open: "Открыть чат",
+    notBegun: (problem: string) => `Не запустилось. ${problem}`,
+    /** Over the chats where something is repeated, and to find only those. */
+    group: "По расписанию",
+    /** On the arrow that folds them away. */
+    chats: "Чаты по расписанию",
+    toAll: "Всё расписание",
+    apart: "Отдельной группой в списке чатов",
+    apartHint: "Ближайший сверху. Без этого чаты с расписанием стоят в своих проектах, среди остальных.",
 
     daily: "Каждый день",
     workdays: "По будням",
@@ -2129,6 +2147,8 @@ const text = {
     activity: "Состояние",
     needs: "Нужен я",
     inWork: "В работе",
+    /** Over the chats that the person has pinned. */
+    pinned: "Закреплённые",
     free: "Свободные",
     reset: "Сбросить",
     /** What the list is narrowed by, one after another. A press takes one away. */

@@ -14,18 +14,19 @@ import {
 } from "lucide-react";
 import { type DragEvent, type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
-import type { Project, Session } from "@/api/types";
+import type { Chat, Project, Session } from "@/api/types";
 import { AllButton } from "@/choosing/choosing-bar";
 import { areIn, press, useChoosing } from "@/choosing/state";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
-import { type Group, headsOf, placeOf } from "@/lib/chats";
+import { CLOCK, type Group, headsOf, placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useOverlay } from "@/lib/overlay";
 import type { Status } from "@/lib/status";
 import { inApp, projectAddress, sessionsAddress, sortingAddress } from "@/lib/windows";
 import { reveal } from "@/project/actions";
+import { settingsAddress } from "@/settings/map";
 import { TerminalSign } from "@/sessions/terminal-sign";
 import { useOffer } from "@/sorting/shelf";
 import { ask } from "@/state/chat-actions";
@@ -46,9 +47,9 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
     const words = text.projects;
     // Also a project that has left the list, while its chats are still here.
     const everybody = () => {
-      const { projects, chats } = data.get();
+      const { projects, chats, repeats } = data.get();
       const used = chats.filter((chat) => placeOf(chat) === "chats").map(({ projectId }) => projectId);
-      return [...new Set([...projects.map(({ id }) => id), ...used])];
+      return [...new Set([...projects.map(({ id }) => id), ...used, ...(repeats.some(({ on }) => on) ? [CLOCK] : [])])];
     };
     return [
       [
@@ -104,11 +105,7 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
       {folded ? <Inside group={group} status={status} /> : null}
     </>
   );
-  const nameStyle = cn(
-    "flex min-w-0 flex-1 items-center gap-2 rounded-lg pe-2 text-small font-medium text-muted-foreground",
-    "transition-colors duration-150 group-hover/project:text-foreground",
-    dense ? "min-h-row" : "min-h-control",
-  );
+  const nameStyle = groupName(dense);
   const { isOver, ...dropping } = useDrop(project);
   const where = dense ? "sidebar" : "page";
   const choosing = useChoosing(where);
@@ -130,22 +127,7 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
         )}
       >
         {chats.length + terminal.length > 0 ? (
-          <button
-            type="button"
-            aria-label={text.projects.chatsIn(name)}
-            aria-expanded={!folded}
-            aria-controls={folded ? undefined : controls}
-            onClick={() => fold(projectId, !folded)}
-            className={cn(
-              "group/arrow relative flex w-7.5 shrink-0 items-center rounded-lg ps-1 text-muted-foreground hover:text-foreground",
-              // A finger has more of it than is seen: up to the edge of the screen, and over the first letter of the name.
-              "pointer-coarse:z-1 pointer-coarse:-ms-1.5 pointer-coarse:-me-2 pointer-coarse:w-11 pointer-coarse:ps-2.5",
-            )}
-          >
-            <span className="rounded-md p-1 transition-colors duration-150 group-hover/arrow:bg-selected">
-              <ChevronRight className={cn("size-3.5 transition-transform duration-150", !folded && "rotate-90")} />
-            </span>
-          </button>
+          <FoldArrow label={text.projects.chatsIn(name)} id={projectId} folded={folded} controls={controls} />
         ) : (
           <span className="w-7.5 shrink-0" />
         )}
@@ -192,6 +174,58 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
   );
 }
 
+/** What the name of a group looks like that leads somewhere. */
+const groupName = (dense?: boolean) =>
+  cn(
+    "flex min-w-0 flex-1 items-center gap-2 rounded-lg pe-2 text-small font-medium text-muted-foreground",
+    "transition-colors duration-150 group-hover/project:text-foreground",
+    dense ? "min-h-row" : "min-h-control",
+  );
+
+interface FoldArrowProps extends Pick<ProjectRowProps, "folded" | "controls"> {
+  label: string;
+  /** Of the group, as it is kept in the setting. */
+  id: string;
+}
+
+function FoldArrow({ label, id, folded, controls }: FoldArrowProps) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={!folded}
+      aria-controls={folded ? undefined : controls}
+      onClick={() => fold(id, !folded)}
+      className={cn(
+        "group/arrow relative flex w-7.5 shrink-0 items-center rounded-lg ps-1 text-muted-foreground hover:text-foreground",
+        // A finger has more of it than is seen: up to the edge of the screen, and over the first letter of the name.
+        "pointer-coarse:z-1 pointer-coarse:-ms-1.5 pointer-coarse:-me-2 pointer-coarse:w-11 pointer-coarse:ps-2.5",
+      )}
+    >
+      <span className="rounded-md p-1 transition-colors duration-150 group-hover/arrow:bg-selected">
+        <ChevronRight className={cn("size-3.5 transition-transform duration-150", !folded && "rotate-90")} />
+      </span>
+    </button>
+  );
+}
+
+/** The name over the chats with a schedule. It leads to all of it, as the name of a project leads to its page. */
+export function ClockRow({ chats, folded, controls, status, dense }: Omit<ProjectRowProps, "group"> & { chats: Chat[] }) {
+  return (
+    <div className="group/project relative flex min-w-0 items-stretch rounded-lg transition-colors duration-150 hover:bg-hover">
+      <FoldArrow label={text.clock.chats} id={CLOCK} folded={folded} controls={controls} />
+      <h2 className="flex min-w-0 flex-1">
+        <Link href={settingsAddress("clock")} draggable={false} className={groupName(dense)}>
+          <span className="min-w-0 truncate" title={text.clock.toAll}>
+            {text.clock.group}
+          </span>
+          {folded ? <Inside group={{ chats, terminal: [] }} status={status} /> : null}
+        </Link>
+      </h2>
+    </div>
+  );
+}
+
 /** Chats that are dropped on the name of a project move there, after a question. */
 function useDrop(project: Project | undefined) {
   const [isOver, setOver] = useState(false);
@@ -218,8 +252,12 @@ function useDrop(project: Project | undefined) {
   };
 }
 
+interface InsideProps extends Pick<ProjectRowProps, "status"> {
+  group: Pick<Group, "project" | "chats" | "terminal">;
+}
+
 /** What the chats of a project have to say while they are folded away. Its place is taken by the buttons that come with the mouse. */
-function Inside({ group: { project, chats, terminal }, status }: Pick<ProjectRowProps, "group" | "status">) {
+function Inside({ group: { project, chats, terminal }, status }: InsideProps) {
   return (
     <span
       className={cn(

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Rule } from "@/api/types";
-import { nextOf, ruleWords, whenWords } from "./rule";
+import { nextOf, ruleWords, shortWhen, whenWords } from "./rule";
 
 const every = (minutes: number): Rule => ({ kind: "every", minutes });
 const at = (days: number[], time = "09:30"): Rule => ({ kind: "at", time, days });
@@ -46,5 +46,7 @@ describe("the next time", () => {
     expect(whenWords(local(29, 9, 30), now)).toBe("Во вторник в 09:30");
     // In a week it is a Thursday again, and "on Thursday" would mean today.
     expect(whenWords(local(31, 9, 30), now)).toBe("31 декабря в 09:30");
+    // At the edge of a row there is room for little.
+    expect([24, 25, 29, 31].map((day) => shortWhen(local(day, 9, 30), now))).toEqual(["09:30", "пт 09:30", "вт 09:30", "31 дек."]);
   });
 });
