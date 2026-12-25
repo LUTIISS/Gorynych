@@ -12,7 +12,6 @@ test("the look changes with a press, and goes back with a word about it when the
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`${core.url}/settings`);
   const look = section(page, "Вид");
-  // The language, the theme, the palette and the size of the letters.
   // Language, light, palette, size, icon and companion.
   await expect(look.getByRole("radio", { checked: true })).toHaveCount(6);
   await look.getByRole("radio", { name: "Тёмная" }).check();
@@ -27,7 +26,8 @@ test("the look changes with a press, and goes back with a word about it when the
   const pictures = await look
     .locator("[data-palette]")
     .evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
-  expect(new Set(pictures).size).toBe(4);
+  // The four palettes and the themes of the library.
+  expect(new Set(pictures).size).toBe(11);
   expect(pictures[2]).toBe(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
 
   core.failures.push({ request: "PATCH /api/settings", how: "refuse", problem: "Хранилище занято." });
