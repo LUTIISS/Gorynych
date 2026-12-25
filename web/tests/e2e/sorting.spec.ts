@@ -27,7 +27,8 @@ test("a folder full of different things says so, and one press puts every chat i
   const result = page.getByRole("region", { name: "Переехали 9 чатов" });
   await expect(result.getByRole("heading")).toBeFocused();
   await expect(result.getByRole("link")).toHaveText(["recipes: 4 чата", "studio-site: 2 чата", "telegram-bot: 2 чата", "Диплом: 1 чат"]);
-  expect(core.sent("POST /api/chats/move").flatMap(({ body }) => body.moves).slice(0, 5).at(-1)).toEqual({
+  const moves = core.sent("POST /api/chats/move").flatMap(({ body }) => body.moves as { chatId: string }[]);
+  expect(moves.find(({ chatId }) => chatId === "tuesdays")).toEqual({
     chatId: "tuesdays",
     path: "/Users/me/github/telegram-bot",
     folder: "/Users/me/github/telegram-bot-trees/reminders",
@@ -102,7 +103,7 @@ test("the offer can be put away for good, and the menu of the project still lead
   await expect(page.getByText("Больше не предложу. Разложить можно в меню проекта.")).toBeVisible();
   await expect.poll(() => core.state.settings.unsorted).toEqual(["me"]);
   await page.reload();
-  const row = page.getByRole("button", { name: /^me/ }).first();
+  const row = page.getByRole("link", { name: /^me/ }).first();
   await row.hover();
   await expect(offer).toHaveCount(0);
   await page.getByRole("button", { name: "Действия с проектом me" }).click();
