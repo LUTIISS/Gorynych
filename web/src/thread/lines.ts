@@ -19,3 +19,10 @@ export function lineIn(piece: Element, { top: edge, bottom }: DOMRect): Line | u
   }
   return undefined;
 }
+
+/** The same line where it is now, as long as it begins in sight. */
+export function lineAgain(line: Line | undefined, { top: edge, bottom }: DOMRect): Line | undefined {
+  if (!line?.element.isConnected) return undefined;
+  const { top } = line.element.getBoundingClientRect();
+  return top >= edge && top < bottom ? { element: line.element, top: top - edge } : undefined;
+}

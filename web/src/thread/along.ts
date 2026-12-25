@@ -1,4 +1,4 @@
-import { type Line, lineIn } from "@/thread/lines";
+import { type Line, lineAgain, lineIn } from "@/thread/lines";
 
 /** What stays free under an answer that is taller than the view, once its end is in sight. */
 const AIR = 16;
@@ -49,15 +49,19 @@ const alongIn = (chat: Element) => [...chat.querySelectorAll<HTMLElement>("[data
 /** Those that stop twice. */
 const goingIn = (chat: Element) => alongIn(chat).filter((answer) => answer.matches("[data-goes]"));
 
-/** `view`: where the chat is seen on the screen. */
-export function noteSeen(chat: Element, view: DOMRect, isAtEnd: boolean) {
+/**
+ * `view`: where the chat is seen on the screen. `isStill`: nobody has scrolled since the last time. Then they still read the same line, also
+ * when another one begins above it now, as in a window that is pulled wider and narrower again.
+ */
+export function noteSeen(chat: Element, view: DOMRect, isAtEnd: boolean, isStill = false) {
   if (isAtEnd) layAsWritten(chat);
   const left: [answer: HTMLElement, ahead: number][] = [];
   for (const answer of alongIn(chat)) {
     const { top, bottom, height } = answer.getBoundingClientRect();
     const ahead = aheadOf(answer);
     const is = isAtEnd ? "end" : bottom > view.top && top < view.bottom ? "read" : "away";
-    seen.set(answer, { ahead, top: top - view.top, height, line: is === "read" ? lineIn(answer, view) : undefined, is });
+    const before = isStill ? lineAgain(seen.get(answer)?.line, view) : undefined;
+    seen.set(answer, { ahead, top: top - view.top, height, line: is === "read" ? (before ?? lineIn(answer, view)) : undefined, is });
     // Whoever comes back to it from below finds its end there, and from then on it goes with the scroll.
     if (is === "away" && answer.matches("[data-goes]") && Math.abs(lowerOf(answer) - ahead) > 1) left.push([answer, ahead]);
   }
@@ -97,18 +101,18 @@ function lowerNow(answer: HTMLElement): number {
 
 /**
  * At another width all lines are broken in other places. The line that somebody had before them stays there, and when none had begun
- * in sight the place is found by its share of the whole.
+ * in sight the place is found by its share of the whole. As while more is written, that goes before the end of the longest one: the row
+ * may be longer for as long as somebody reads.
  */
 export function layAnew(chat: Element, { top: edge }: DOMRect) {
   const places = goingIn(chat).map((answer) => {
     const was = seen.get(answer);
-    const room = roomOf(answer);
-    if (!was || was.is !== "read") return { answer, lower: was && was.top < 0 ? room : 0 };
+    if (!was || was.is !== "read") return { answer, lower: was && was.top < 0 ? roomOf(answer) : 0 };
     const now = answer.getBoundingClientRect();
     const top = was.line?.element.isConnected
       ? was.line.top - (was.line.element.getBoundingClientRect().top - now.top)
       : was.top * (was.top < 0 ? now.height / was.height : 1);
-    return { answer, lower: Math.min(room, edge + top - answer.parentElement!.getBoundingClientRect().top) };
+    return { answer, lower: edge + top - answer.parentElement!.getBoundingClientRect().top };
   });
   for (const { answer, lower } of places) lay(answer, lower);
 }

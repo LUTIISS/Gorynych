@@ -161,5 +161,5 @@ test("the search finds what can be done by its name, with its keys, and does it"
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${core.url}/settings`);
   await page.goBack();
-  await expect(page).toHaveURL(`${core.url}/chat/safari`);
+  await expect(page).toHaveURL(`${core.url}/chat/video`);
 });

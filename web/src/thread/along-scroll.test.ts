@@ -114,7 +114,7 @@ class Chat {
     return { top: 0, bottom: this.view } as DOMRect;
   }
   private measure = () => measureAll(this.answers, this.view);
-  private look = () => noteSeen(this.body, this.sight, this.scrolled >= this.end);
+  private look = (isStill = false) => noteSeen(this.body, this.sight, this.scrolled >= this.end, isStill);
 
   toEnd() {
     this.way = 0;
@@ -149,7 +149,7 @@ class Chat {
     layAsWritten(this.body);
     this.scrolled += held.topOf(paragraph) - before;
     layAnew(this.body, this.sight);
-    this.look();
+    this.look(true);
   }
 }
 
@@ -198,6 +198,19 @@ describe("an answer that is taller than the view, beside a longer one", () => {
     const [line, held] = [short.firstInSight(), long.firstInSight()];
     const at = short.topOf(line);
     for (const width of [300, 520, 260, 400]) {
+      chat.widen(width, long, held);
+      expect(short.topOf(line), `${width} px`).toBe(at);
+    }
+  });
+
+  it("keeps it also when so much was written to it that it hangs below the longer one", () => {
+    const { chat, short, long } = open(170);
+    chat.scroll(-900);
+    chat.grow(short, paragraphs(12));
+    expect(short.row.height, "it does").toBeGreaterThan(long.offsetHeight);
+    const [line, held] = [short.firstInSight(), long.firstInSight()];
+    const at = short.topOf(line);
+    for (const width of [300, 520, 400]) {
       chat.widen(width, long, held);
       expect(short.topOf(line), `${width} px`).toBe(at);
     }

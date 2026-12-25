@@ -3,7 +3,7 @@ import { aheadOf, answersIn, layAnew, layAsSeen, layAsWritten, layBy, leads, mea
 import { markFound, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
 import { watchHands } from "@/thread/hands";
-import { type Line, lineIn } from "@/thread/lines";
+import { type Line, lineAgain, lineIn } from "@/thread/lines";
 import { isSelectedIn } from "@/thread/selected";
 import { type Turn, watchTurns } from "@/thread/stray-keys";
 
@@ -139,17 +139,20 @@ export function useThreadScroll(options: Options): ThreadScroll {
     /** A message is a field for the moment, which grows with the words of the person. */
     let wasChanging = false;
 
-    const remember = () => {
+    const remember = (isStill: boolean) => {
       const sight = box.getBoundingClientRect();
       const { top: start, bottom: end } = sight;
       anchors = [];
-      line = undefined;
+      const holds = (piece: Element) => aheadOf(piece) === 0 && leads(piece);
+      const before = isStill ? lineAgain(line, sight) : undefined;
+      const its = before?.element.closest("[data-anchor]");
+      line = its && holds(its) ? before : undefined;
       for (const piece of body.querySelectorAll<HTMLElement>("[data-anchor]")) {
         const { top, bottom } = piece.getBoundingClientRect();
         if (bottom <= start || top >= end) continue;
         const ahead = aheadOf(piece);
         if (bottom - ahead > start) anchors.push({ name: piece.dataset.anchor!, top: top - ahead - start, height: bottom - top });
-        if (!line && ahead === 0 && leads(piece)) line = lineIn(piece, sight);
+        if (!line && holds(piece)) line = lineIn(piece, sight);
       }
     };
 
@@ -187,8 +190,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
       box.scrollTop = box.scrollHeight;
     };
 
-    const look = () => {
-      noteSeen(body, box.getBoundingClientRect(), follower.goes());
+    /** `isStill`: nobody has scrolled since the last time. */
+    const look = (isStill = false) => {
+      noteSeen(body, box.getBoundingClientRect(), follower.goes(), isStill);
       if (follower.goes()) way = undefined;
       last = sightOf(box);
       // Out of sight nobody misses the room under the chat.
@@ -199,7 +203,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       }
       lastWidth = box.clientWidth;
       follower.looked(last);
-      remember();
+      remember(isStill);
       const { complete, asking } = now.current;
       hadEnd = complete;
       const left = last.end - last.top;
@@ -223,8 +227,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
       // The browser has moved it because it has become shorter at another width, and has not told about that yet.
       if (box.clientWidth !== lastWidth) return settle();
       const { top, end } = sightOf(box);
+      const isStill = top === last.top;
       const goes = top < last.top ? "up" : "down";
-      if (top !== last.top && goes !== way) {
+      if (!isStill && goes !== way) {
         way = goes;
         layAsSeen(body);
       }
@@ -232,7 +237,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       if (!follower.goes()) moveBy(shiftOf());
       // The browser has taken it away from the end, or more was written, and nobody may come by to measure it.
       else if (top <= last.top && end - top > 1) moveToEnd();
-      look();
+      look(isStill);
     };
 
     /** The words that somebody has just pressed stay under their hand, however the others around them are laid out now. */
@@ -287,7 +292,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       // All of it is in sight, or it has become so much shorter that its end is.
       if (end <= 1 || (!isAnew && longer < -1 && box.scrollTop >= end - 1)) follower.go();
       if (written > 1) setGrown(true);
-      look();
+      look(true);
     };
     settleAgain.current = () => settle(true);
     lookAgain.current = () => {
