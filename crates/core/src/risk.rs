@@ -11,14 +11,21 @@ use std::path::{Component, Path, PathBuf};
 use crate::model::Mode;
 use crate::shell::{self, Command, Step};
 
+mod acts;
+pub use acts::{Act, Acts, acts};
+
 /// What an agent asks for.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Need {
     /// The command, and the folder it starts in, if that is not the one of the project.
     Command(String, Option<PathBuf>),
     Edit(Vec<String>),
-    /// Reads, searches, opens a page.
+    /// Reads, searches.
     Look,
+    /// Opens this file.
+    Read(String),
+    /// Opens a page, or looks for one.
+    Web,
     /// A tool of a connected server that does more than look, as `server/tool`. The person can allow it for good.
     Tool(String),
     /// Something whose effect is not known here.
@@ -63,10 +70,11 @@ impl Need {
 }
 
 /// Whether the mode says yes for the person. `notes` are folders with context (context.rs): they are the person's own, and
-/// agents only read there.
-pub fn allows(mode: Mode, need: &Need, project: &Path, notes: &[PathBuf]) -> bool {
+/// agents only read there. `granted` is what the person has said yes to before, with the line up to which the work goes
+/// (`bounds.rs`).
+pub fn allows(mode: Mode, need: &Need, project: &Path, notes: &[PathBuf], granted: &Acts) -> bool {
     let home = std::env::home_dir().unwrap_or_default();
-    decide(mode, need, &Place { notes, ..Place::new(&home, project) })
+    decide(mode, need, &Place { notes, granted, ..Place::new(&home, project) })
 }
 
 fn decide(mode: Mode, need: &Need, place: &Place) -> bool {
@@ -77,7 +85,8 @@ fn decide(mode: Mode, need: &Need, place: &Place) -> bool {
             let here = from.clone().or_else(|| place.here.clone());
             !is_risky(command, &Place { here, ..place.clone() })
         }
-        (Mode::Auto, Need::Look) => true,
+        (Mode::Auto, Need::Look | Need::Web) => true,
+        (Mode::Auto, Need::Read(path)) => !is_secret(path),
         (Mode::Auto | Mode::Edits, Need::Edit(paths)) => {
             let may = |path: &String| {
                 place.at(path).is_some_and(|whole| place.owns(&whole) && !is_history(&whole)) && !is_secret(path)
@@ -146,6 +155,14 @@ struct Place<'a> {
     project: &'a Path,
     /// Folders beside the project in which nothing changes without a yes.
     notes: &'a [PathBuf],
+    /// Nobody is asked about these.
+    granted: &'a Acts,
+    /// The branch that a command before this one has gone to.
+    branch: Option<String>,
+    /// What the commands before this one have written into files, for a script that is made and run in one go.
+    written: HashMap<PathBuf, String>,
+    /// How many scripts stand around this one.
+    depth: usize,
     /// Of the project. The working copies beside it have the same one.
     repository: Option<PathBuf>,
     /// `None` after a way that only the shell knows, like `cd "$X"`.
@@ -290,6 +307,10 @@ impl<'a> Place<'a> {
             home,
             project,
             notes: &[],
+            granted: &acts::NONE,
+            branch: None,
+            written: HashMap::new(),
+            depth: 0,
             // Somebody may keep the whole home folder in git. That does not make it one project.
             repository: repository_of(project).filter(|git| !git.parent().is_some_and(|top| home.starts_with(top))),
             here: Some(project.to_owned()),
@@ -418,7 +439,8 @@ impl<'a> Place<'a> {
                 && !word.contains('$')
                 && !whole.exists()
         };
-        NOWHERE.contains(&word) || self.holds(word) || self.whole(word).is_some_and(is_new)
+        let is_hook = self.whole(word).is_some_and(|whole| runs_by_itself(&whole));
+        !is_hook && (NOWHERE.contains(&word) || self.holds(word) || self.whole(word).is_some_and(is_new))
     }
 
     /// The home folder can be a project too. What programs keep there for themselves is still not a part of it.
@@ -468,6 +490,7 @@ impl<'a> Place<'a> {
 
     /// What the next commands have to know about this one.
     fn remember(&mut self, words: &[String], is_piped: bool) {
+        self.follow(words);
         let Some((program, rest)) = words.split_first() else { return };
         let to = rest.iter().map(String::as_str).find(|word| *word != "--");
         match base(program) {
@@ -525,6 +548,9 @@ impl<'a> Place<'a> {
 
     /// Whether the person has to be asked about this one, with its words after those of the shell.
     fn asks(&self, words: &[String]) -> bool {
+        if self.is_granted(words) {
+            return false;
+        }
         let Some((program, rest)) = words.split_first() else { return false };
         let name = base(program);
         // These only change what is known here, and `command -v` only tells where a program is.
@@ -673,7 +699,8 @@ impl<'a> Place<'a> {
         let first = others.first().copied().unwrap_or_default();
         let is_forced = has(&["f", "force"]);
         match *act {
-            "push" | "filter-branch" | "filter-repo" | "update-ref" | "send-email" | "credential" => true,
+            "push" => !has(&["n", "dry-run"]),
+            "filter-branch" | "filter-repo" | "update-ref" | "send-email" | "credential" => true,
             "lfs" | "subtree" => first == "push",
             "submodule" => matches!(first, "foreach" | "deinit"),
             "clean" => !has(&["n", "dry-run"]),
@@ -713,9 +740,11 @@ fn gh_asks(rest: &[String], args: &Args) -> bool {
         "api" => {
             let args = Args::read("gh api", rest);
             let method = args.values(&["X", "method"]).last();
-            // A question to GraphQL is a field as well.
-            let changes = |word: &String| word.contains("query=mutation") || word.contains("query= mutation");
-            let is_question = args.plain.contains(&"graphql") && !rest.iter().any(changes);
+            // A question to GraphQL is a field as well. Nobody reads a file here to see whether it is one.
+            let changes = |word: &String| {
+                word.split_once("query=").is_some_and(|(_, query)| query.contains("mutation") || query.starts_with('@'))
+            };
+            let is_question = args.plain.contains(&"graphql") && !args.has(&["input"]) && !rest.iter().any(changes);
             let has_fields = args.has(&["f", "F", "field", "raw-field", "input"]);
             method.map_or(has_fields && !is_question, |method| !only_asks(method))
         }
@@ -786,6 +815,19 @@ fn only_asks(method: &str) -> bool {
     ["GET", "HEAD", "OPTIONS"].contains(&method.to_uppercase().as_str())
 }
 
+/// Whether an address is one of this Mac.
+fn is_here(address: &str) -> bool {
+    let from = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let host = from.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or_default();
+    let name = host.split(':').next().unwrap_or_default();
+    host.starts_with("[::1]")
+        || name == "0.0.0.0"
+        || name.starts_with("127.")
+        || name == "localhost"
+        || name.ends_with(".localhost")
+}
+
 /// What `curl` and `wget` do.
 struct Request<'a> {
     sends: bool,
@@ -805,20 +847,9 @@ impl<'a> Request<'a> {
         let has_data = args.options.iter().any(|option| (program == "curl" || option.0.len() > 1) && is_data(option));
         let method = args.values(&["X", "request", "method"]).last();
         let sends = method.map_or(has_data && !args.has(&["G", "get"]), |method| !only_asks(method));
-        let is_here = |address: &&str| {
-            let from = address.split_once("://").map_or(*address, |(_, rest)| rest);
-            let host = from.split(['/', '?', '#']).next().unwrap_or_default();
-            let host = host.rsplit('@').next().unwrap_or_default();
-            let name = host.split(':').next().unwrap_or_default();
-            host.starts_with("[::1]")
-                || name == "0.0.0.0"
-                || name.starts_with("127.")
-                || name == "localhost"
-                || name.ends_with(".localhost")
-        };
         let mut addresses = args.plain.iter().copied().chain(args.values(&["url"]));
         let to: &[&str] = if program == "curl" { &["o", "output"] } else { &["O", "P", "output-document"] };
-        Self { sends, is_foreign: addresses.any(|address| !is_here(&address)), saves: args.values(to).collect() }
+        Self { sends, is_foreign: addresses.any(|address| !is_here(address)), saves: args.values(to).collect() }
     }
 }
 
@@ -916,6 +947,7 @@ fn runs_another(program: &str) -> Option<usize> {
 fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
     match program {
         "git" => ("Cc", &["git-dir", "work-tree", "namespace"]),
+        "glab" => ("R", &["repo"]),
         "gh" => ("R", &["repo", "hostname"]),
         "gh api" => ("XfFHqt", &["method", "field", "raw-field", "input", "header", "jq", "template", "hostname"]),
         "npm" => ("w", &["prefix", "workspace", "registry"]),
@@ -933,7 +965,7 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "caffeinate" => ("tw", &[]),
         "timeout" | "gtimeout" => ("sk", &["signal", "kill-after"]),
         "xargs" => ("InPLsEJRda", &["max-args", "max-procs", "delimiter", "arg-file"]),
-        "sh" | "bash" | "zsh" | "dash" => ("coO", &[]),
+        "sh" | "bash" | "zsh" | "dash" | "ksh" | "csh" | "tcsh" | "fish" => ("coO", &[]),
         "python" | "python3" => ("cmWX", &[]),
         "node" | "tsx" => ("epr", &["eval", "print", "require", "import", "env-file"]),
         "ruby" | "perl" => ("eI", &[]),
@@ -1027,11 +1059,18 @@ fn base(word: &str) -> &str {
 
 /// Scripts of a project have any names, and these ones say what they do.
 fn says_far(name: &str) -> bool {
+    says_it_leaves(name) || says_it_empties(name)
+}
+
+fn says_it_leaves(name: &str) -> bool {
     let parts: Vec<&str> = name.split([':', '-', '_', '.']).collect();
     let is_only_a_try = ["check", "dry", "notes", "test"].iter().any(|part| parts.contains(part));
     let leaves = parts.contains(&"deploy") || parts.contains(&"publish") || parts[0] == "release";
-    let empties = ["db:drop", "db:reset", "db:wipe", "migrate:fresh", "migrate:reset"];
-    leaves && !is_only_a_try || empties.iter().any(|end| name.contains(end))
+    leaves && !is_only_a_try
+}
+
+fn says_it_empties(name: &str) -> bool {
+    ["db:drop", "db:reset", "db:wipe", "migrate:fresh", "migrate:reset"].iter().any(|end| name.contains(end))
 }
 
 /// A pattern like `*` or `?[a-z]*`, without one letter that would choose something.
@@ -1051,6 +1090,12 @@ fn is_everything(pattern: &str) -> bool {
 fn is_history(whole: &Path) -> bool {
     let is_lock = whole.extension().is_some_and(|end| end == "lock");
     whole.components().any(|part| part.as_os_str() == ".git") && !is_lock
+}
+
+/// What git runs with the next commit or push, and what tells it where that lies.
+fn runs_by_itself(whole: &Path) -> bool {
+    let whole = whole.to_string_lossy();
+    whole.contains("/.git/hooks/") || whole.ends_with("/.git/config")
 }
 
 /// The `.git` that a path belongs to. A working copy (`git worktree`) has only a file there, which leads to the real one.

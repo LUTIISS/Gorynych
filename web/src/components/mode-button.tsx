@@ -100,7 +100,7 @@ export function ModeButton({ mode, onChoose, onEach, disabled, crowded, bounds }
                   aria-describedby={`mode-${one}`}
                   className={cn(menuItem, "items-start gap-3 py-2")}
                 >
-                  <ModeWords mode={one} hintId={`mode-${one}`} hint={one === "full" ? bounds.full : undefined} />
+                  <ModeWords mode={one} hintId={`mode-${one}`} hint={bounds.hints[one]} />
                   <DropdownMenu.ItemIndicator className="mt-0.5">
                     <Check />
                   </DropdownMenu.ItemIndicator>

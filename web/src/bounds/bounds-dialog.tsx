@@ -39,7 +39,7 @@ function Places({ chain }: { chain: Chain }) {
   const kind = (one: Place) => (one === "everywhere" ? "everywhere" : one.startsWith("projects/") ? "project" : "chat");
   const whom = (one: Place) =>
     kind(one) === "project" ? words.whom.project(projects.find(({ id }) => id === idOf(one))?.name ?? "") : words.whom[kind(one) as "chat" | "everywhere"];
-  const mode = useModeIn(nearest);
+  const { mode, providers } = usePeopleIn(nearest);
   return (
     <div className="flex flex-col gap-4">
       {chain.length > 1 ? (
@@ -51,17 +51,29 @@ function Places({ chain }: { chain: Chain }) {
         />
       ) : null}
       <p className="text-small text-muted-foreground">{whom(place)}</p>
-      <BoundsEditor chain={chain.slice(at) as unknown as Chain} mode={at === 0 && isOfChat ? mode : undefined} onGo={go} />
+      <BoundsEditor
+        chain={chain.slice(at) as unknown as Chain}
+        mode={at === 0 && isOfChat ? mode : undefined}
+        providers={at === 0 ? providers : undefined}
+        onGo={go}
+      />
     </div>
   );
 }
 
-/** The mode of all who are in a chat, or will be. */
-function useModeIn(place: Place) {
+/** The mode of all who are in a chat, or will be, and their programs, as far as they are known. */
+function usePeopleIn(place: Place) {
   const chat = useData((data) => data.chats.find(({ id }) => id === idOf(place)));
   const modeOf = useModeOf();
   const chosen = useStore(newChatDraft, ({ members }) => members);
   const usual = useSetting("mode", readMode);
-  const modes = place === "new" ? Object.values(chosen ?? {}).map(({ mode }) => mode) : (chat?.members.map(modeOf) ?? []);
-  return modes.length > 0 ? (commonMode(modes) ?? "each") : usual;
+  const accounts = useData((data) => data.accounts);
+  const members = Object.entries(chosen ?? {});
+  const modes = place === "new" ? members.map(([, { mode }]) => mode) : (chat?.members.map(modeOf) ?? []);
+  const inForm = members.flatMap(([id]) => accounts.find((account) => account.id === id)?.provider ?? []);
+  const providers = place === "new" ? inForm : (chat?.members.map(({ provider }) => provider) ?? []);
+  return {
+    mode: modes.length > 0 ? (commonMode(modes) ?? ("each" as const)) : usual,
+    providers: providers.length > 0 ? providers : undefined,
+  };
 }

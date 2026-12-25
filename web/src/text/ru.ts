@@ -1,5 +1,20 @@
 import type { ListName } from "@/api/calls";
-import type { AccountStatus, FileState, Finish, Mode, PaperKind, Provider, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
+import type {
+  AccountStatus,
+  Act,
+  FileState,
+  Finish,
+  Mode,
+  Never,
+  PaperKind,
+  Provider,
+  Rule,
+  Session,
+  Sign,
+  Skill,
+  Task,
+  Why,
+} from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { View } from "@/board/team";
 import type { Line } from "@/bounds/bounds";
@@ -230,6 +245,7 @@ const text = {
     /** Beside the title in the menu of the modes. */
     none: "не заданы",
     onlyWords: "своими словами",
+    onlyNever: "есть запреты",
 
     /** Whom they are for. */
     where: "Для кого",
@@ -255,14 +271,30 @@ const text = {
       draft: "правки, коммит в своей ветке, push, черновик пул-реквеста",
       ready: "правки, коммит в своей ветке, push, пул-реквест для ревью",
     } satisfies Record<Finish, string>,
+    /** The same for somebody who lets the main branch be changed. A pull request comes from a branch of its own in any case. */
+    doesHere: {
+      commit: "правки, коммит в текущей ветке",
+      branch: "правки, коммит в текущей ветке, push",
+    },
+    /** What lies beyond the line. What is left alone besides stands behind it. */
     leaves: {
-      task: "ничего не исключено",
-      files: "коммит, push, пул-реквест",
+      files: "коммит, push, пул-реквест, слияние",
       commit: "push, пул-реквест, слияние",
-      branch: "пул-реквест, push в main, слияние, публикация",
-      draft: "push в main, слияние, публикация",
-      ready: "push в main, слияние, публикация",
-    } satisfies Record<Finish, string>,
+      branch: "пул-реквест, слияние",
+      draft: "запрос ревью, слияние",
+      ready: "слияние",
+    } satisfies Record<Line, string>,
+    leavesNothing: "ничего не исключено",
+    short: {
+      main: "правки в main",
+      lose: "необратимое",
+      keys: "ключи и .env",
+      comments: "слова от твоего имени",
+      publish: "публикация",
+      money: "траты",
+      packages: "зависимости",
+      web: "интернет",
+    } satisfies Record<Never, string>,
     asksIn: {
       full: "только то, что решать тебе",
       auto: "перед push, публикацией, удалением чужого и ключами",
@@ -271,6 +303,8 @@ const text = {
       plan: "можно ли выполнять план",
       program: "как настроено в самой программе",
     } satisfies Record<Mode, string>,
+    /** The mode that decides by itself, where there are boundaries. */
+    asksBeyond: "перед каждым шагом за границы",
     /** They differ, or it is not about one chat. */
     asksByMode: "смотря какой у чата режим",
     asksEach: "у каждого свой режим",
@@ -284,8 +318,12 @@ const text = {
       draft: ["Черновик пул-реквеста", "Команда его увидит, ревью он ещё не просит."],
       ready: ["Готовый пул-реквест", "Можно сразу смотреть."],
     } satisfies Record<Finish, readonly [name: string, hint: string]>,
+    linesHere: {
+      commit: ["Коммит", "В той ветке, что сейчас в папке. С этого Mac ничего не уйдёт."],
+      branch: ["Push на GitHub", "Той ветки, что сейчас в папке, даже если это main."],
+    } as const,
     /** Behind the last line. */
-    beyond: ["Слияние и публикация", "Всегда остаются за тобой."],
+    beyond: ["Слияние", "Всегда остаётся за тобой."],
     /** On the button of the mode, after its name: "Без вопросов, до черновика PR". */
     upTo: {
       files: "до правок",
@@ -303,12 +341,62 @@ const text = {
       ready: "Сам дойдёт до готового пул-реквеста и остановится. Спросит, только если нужен твой выбор.",
     } satisfies Record<Line, string>,
 
+    fullHere: {
+      commit: "Сам дойдёт до коммита в текущей ветке и остановится. Спросит, только если нужен твой выбор.",
+      branch: "Сам дойдёт до push и остановится. Спросит, только если нужен твой выбор.",
+    },
+    /** The same without a line, when something is left alone. */
+    fullWithout: "Делает всё, что велит задача, кроме того, что ты запретил. Спросит, только если нужен твой выбор.",
+    /** What the mode that decides by itself does where there are boundaries. */
+    auto: "Правит и запускает команды сам. Спросит перед каждым шагом за границы.",
+
+    never: "Чего не трогает",
+    nevers: {
+      main: ["Ветку main", "Ни коммитов, ни push прямо в неё."],
+      lose: ["Необратимое", "Менять и удалять файлы вне проекта, выбрасывать правки без коммита, трогать настройки Mac."],
+      keys: ["Ключи и пароли", "Файлы вроде .env не открывает."],
+      comments: ["Слова от твоего имени", "Комментарии, ревью и задачи на GitHub, письма, сообщения."],
+      publish: ["Публикацию и деплой", "npm publish, релизы, серверы."],
+      money: ["Деньги", "Ничего не покупает и не включает платное. Это только просьба: приложению не видно, что стоит денег."],
+      packages: ["Зависимости", "Не ставит, не обновляет и не убирает пакеты."],
+      web: ["Интернет", "Не ищет и не открывает страницы."],
+    } satisfies Record<Never, readonly [name: string, hint: string]>,
+    /** A program that does not ask about it, so nobody can hold it back. */
+    onlySaid: (names: string[]) => `Для ${list.format(names)} это только просьба.`,
+
+    /** In the chat, where an agent wanted more. */
+    notDone: (times: number) => `Не сделано${times > 1 ? `, хотя агент пробовал ${times} ${plural(times, "раз", "раза", "раз")}` : ""}:`,
+    because: {
+      commit: "Границы велят остановиться раньше.",
+      commit_main: "Границы запрещают трогать main.",
+      push: "Границы велят остановиться раньше.",
+      push_main: "Границы запрещают трогать main.",
+      draft: "Границы велят остановиться раньше.",
+      ready: "Границы велят остановиться раньше.",
+      merge: "Слияние остаётся за тобой.",
+      write: "Границы запрещают писать от твоего имени.",
+      publish: "Границы запрещают публиковать.",
+      lose: "Границы запрещают необратимое.",
+      packages: "Границы запрещают менять зависимости.",
+      keys: "Границы запрещают открывать ключи.",
+      web: "Границы запрещают выходить в интернет.",
+      unclear: "Команду не разобрать, она может зайти за границы.",
+    } satisfies Record<Act, string>,
+    allow: {
+      once: ["Один раз", "Агент сделает это и продолжит"],
+      always: ["В этом чате", "Границы этого чата станут шире"],
+    } satisfies Record<string, readonly [name: string, hint: string]>,
+    notAllowed: (problem: string) => `Разрешить не получилось. ${problem}`,
+
     own: "Своими словами",
+    ownHint: "Агент прочтёт это со следующим сообщением. Это просьба, а не замок.",
     ownExample: "Например: миграции не трогай, тексты на сайте только предлагай",
     /** Over the words of the places above, which are told as well. */
     alsoReads: "Ещё он прочтёт",
     changeThere: { project: "Проект: изменить", everywhere: "Везде: изменить" },
-    promise: "Агент прочтёт это со следующим сообщением. Это договорённость, а не замок: силой его здесь никто не держит.",
+    promise: `В режимах «${modeNames.auto}» и «${modeNames.full}» это держит само приложение: за границы команда без тебя не пройдёт. Не видно только того, что программа делает внутри.`,
+    /** For a chat in another mode, where the program decides what it asks about. */
+    onlyAsked: `В этом режиме границы только просьба: программа сама решает, о чём спросить. Держит их приложение в режимах «${modeNames.auto}» и «${modeNames.full}».`,
 
     /** What is set here goes one place up. */
     raise: { project: "Сделать так во всём проекте", everywhere: "Сделать так везде" },

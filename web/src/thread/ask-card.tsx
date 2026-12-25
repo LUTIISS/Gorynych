@@ -3,6 +3,7 @@ import { type FormEvent, type MouseEvent, useId, useState } from "react";
 import { type AskAnswer, answerAsk } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { ChatEvent, EventBody, Question } from "@/api/types";
+import { reasonOf } from "@/bounds/refused";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
@@ -53,6 +54,7 @@ function OpenAsk({ event }: { event: AskEvent }) {
   };
 
   const questions = body.questions ?? [];
+  const reason = reasonOf(body.beyond ?? []);
   const asks = questions.length > 0 ? text.ask.question(name(memberId)) : text.ask.permission(name(memberId));
   return (
     <section
@@ -66,6 +68,7 @@ function OpenAsk({ event }: { event: AskEvent }) {
         <span className="text-small font-medium text-warning">{asks}</span>
         {questions.length > 0 ? null : <What {...body} />}
       </h3>
+      {reason ? <p className="-mt-2 text-small text-muted-foreground">{reason}</p> : null}
       {questions.length > 0 ? (
         <Questions questions={questions} busy={busy} onAnswer={send} />
       ) : (

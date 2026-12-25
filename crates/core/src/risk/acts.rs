@@ -1,0 +1,1043 @@
+//! What a command would do of the things that somebody may want to keep for himself (`bounds.rs`): a commit, a push, a merge, a
+//! comment in his name. `risk.rs` says whether somebody has to be asked at all, and whatever it asks about is named here.
+//!
+//! This is no wall either. A script of the project is looked into, and so is one in another language for the words `git push`; but a
+//! program can do all of it and say nothing. What nobody can read here, like an alias, is said to be unclear.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{
+    Args, FOUND, Line, Need, Place, Request, WITH, after_words_of_the_shell, base, gh_asks, is_here, is_history,
+    is_secret, runs_another, says_it_leaves,
+};
+use crate::shell::{self, Command, Step};
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Act {
+    Commit,
+    /// The main branch gets something new here, by a commit or by a merge.
+    CommitMain,
+    Push,
+    PushMain,
+    /// A pull request that is a draft, or its title and its words.
+    Draft,
+    /// One that asks for a review.
+    Ready,
+    Merge,
+    /// A comment, a review, an issue: words under the name of the person.
+    Write,
+    /// To a registry, to a server, to everybody.
+    Publish,
+    /// Something is gone that nobody can bring back, or this Mac itself is changed.
+    Lose,
+    Packages,
+    Keys,
+    /// Pages and searches.
+    Web,
+    /// It cannot be read, so it may be anything.
+    Unclear,
+}
+
+pub type Acts = BTreeSet<Act>;
+
+pub(super) static NONE: Acts = Acts::new();
+
+/// Everything of that kind in what an agent asks for. `notes` are folders with context, as in `allows`.
+pub fn acts(need: &Need, project: &Path, notes: &[PathBuf]) -> Acts {
+    let home = std::env::home_dir().unwrap_or_default();
+    acts_at(need, &Place { notes, ..Place::new(&home, project) })
+}
+
+pub(super) fn acts_at(need: &Need, place: &Place) -> Acts {
+    let mut found = Acts::new();
+    match need {
+        Need::Command(command, from) => {
+            let here = from.clone().or_else(|| place.here.clone());
+            Place { here, ..place.clone() }.look_through(command, &mut found);
+            // As in `is_risky`: anywhere in it, also within a line of another language.
+            found.extend(is_secret(command).then_some(Act::Keys));
+        }
+        Need::Edit(paths) => {
+            // A hook that is put into `.git` runs by itself later.
+            let is_own = |path: &String| place.at(path).is_some_and(|whole| place.owns(&whole) && !is_history(&whole));
+            found.extend(paths.iter().any(|path| has_keys(path)).then_some(Act::Keys));
+            found.extend((!paths.iter().all(is_own)).then_some(Act::Lose));
+        }
+        Need::Read(path) => found.extend(has_keys(path).then_some(Act::Keys)),
+        Need::Web => _ = found.insert(Act::Web),
+        Need::Tool(name) => found.extend(place.of_a_tool(name)),
+        Need::Look | Need::Other | Need::Question | Need::Plan => {}
+    }
+    found
+}
+
+/// Keys, logins, and the `.env` of a project. One that is only an example has nothing in it.
+pub(super) fn has_keys(path: &str) -> bool {
+    let name = base(path.trim_end_matches('/')).to_lowercase();
+    let is_example = ["example", "sample", "template", "dist"].iter().any(|end| name.ends_with(end));
+    // `.env`, `.env.local`, `.env*`
+    let is_env =
+        name.strip_prefix(".env").is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '*', '?', '[']));
+    // `docker.env` is a file, and `process.env` is a word of a program.
+    let is_named = name.strip_suffix(".env").is_some_and(|before| {
+        let is_plain = before.chars().all(|letter| letter.is_alphanumeric() || "-_".contains(letter));
+        !before.is_empty() && is_plain && !["process", "deno", "bun", "meta"].contains(&before)
+    });
+    let is_key = [".pem", ".p12", ".pfx", ".key"].iter().any(|end| name.ends_with(end));
+    is_secret(path) || name == ".envrc" || (is_env || is_named) && !is_example || is_key
+}
+
+/// What these are told about a file shows nobody what is in it. The last ones hand it on to a program of the project.
+const ONLY_NAME: &[&str] = &[
+    "[", "basename", "dirname", "du", "echo", "fd", "file", "find", "ls", "mkdir", "printf", "stat", "test", "touch",
+    "tree", "dotenv", "dotenvx", "env-cmd",
+];
+
+/// The first word of these is what they look for.
+const LOOK_FOR: &[&str] = &["ag", "awk", "egrep", "fgrep", "grep", "jq", "rg", "sed"];
+
+/// Other machines, and services that are paid for or seen by everybody.
+const FAR: &[&str] = &[
+    "ansible",
+    "ansible-playbook",
+    "aws",
+    "az",
+    "fastlane",
+    "fly",
+    "flyctl",
+    "ftp",
+    "gcloud",
+    "gh-pages",
+    "gsutil",
+    "helm",
+    "heroku",
+    "kubectl",
+    "mail",
+    "netlify",
+    "np",
+    "pulumi",
+    "rclone",
+    "s3cmd",
+    "scp",
+    "semantic-release",
+    "sendmail",
+    "sftp",
+    "ssh",
+    "surge",
+    "terraform",
+    "tofu",
+    "vercel",
+    "wrangler",
+];
+
+/// All there are of git itself. Any other word is an alias or a program beside it, and nobody knows what it does.
+const OF_GIT: &[&str] = &[
+    "add",
+    "am",
+    "annotate",
+    "apply",
+    "archive",
+    "bisect",
+    "blame",
+    "branch",
+    "bundle",
+    "cat-file",
+    "check-attr",
+    "check-ignore",
+    "check-ref-format",
+    "checkout",
+    "checkout-index",
+    "cherry",
+    "cherry-pick",
+    "clean",
+    "clone",
+    "commit",
+    "commit-graph",
+    "commit-tree",
+    "config",
+    "count-objects",
+    "credential",
+    "describe",
+    "diff",
+    "diff-files",
+    "diff-index",
+    "diff-tree",
+    "difftool",
+    "fast-export",
+    "fast-import",
+    "fetch",
+    "filter-branch",
+    "filter-repo",
+    "for-each-ref",
+    "format-patch",
+    "fsck",
+    "gc",
+    "grep",
+    "hash-object",
+    "help",
+    "index-pack",
+    "init",
+    "interpret-trailers",
+    "lfs",
+    "log",
+    "ls-files",
+    "ls-remote",
+    "ls-tree",
+    "maintenance",
+    "merge",
+    "merge-base",
+    "merge-file",
+    "merge-tree",
+    "mergetool",
+    "mktree",
+    "mv",
+    "name-rev",
+    "notes",
+    "pack-refs",
+    "prune",
+    "pull",
+    "push",
+    "range-diff",
+    "read-tree",
+    "rebase",
+    "reflog",
+    "remote",
+    "repack",
+    "replace",
+    "request-pull",
+    "rerere",
+    "reset",
+    "restore",
+    "rev-list",
+    "rev-parse",
+    "revert",
+    "rm",
+    "send-email",
+    "shortlog",
+    "show",
+    "show-branch",
+    "show-ref",
+    "sparse-checkout",
+    "stash",
+    "status",
+    "stripspace",
+    "submodule",
+    "subtree",
+    "switch",
+    "symbolic-ref",
+    "tag",
+    "unpack-objects",
+    "update-index",
+    "update-ref",
+    "var",
+    "verify-commit",
+    "verify-tag",
+    "version",
+    "whatchanged",
+    "worktree",
+    "write-tree",
+];
+
+/// What the most common set of aliases for a shell (oh-my-zsh) calls a push, a commit and a merge. Claude Code takes the aliases of
+/// the person along: tried with 2.1.332 on 2026-12-25. What stands behind a name of their own nobody sees.
+const ALIASES: &[&str] = &[
+    "gc", "gca", "gcam", "gcas", "gcasm", "gcmsg", "gcn", "gcs", "gcsm", "gcss", "gcssm", "ggf", "ggfl", "ggp",
+    "ggpnp", "ggpush", "gmom", "gmum", "gp", "gpf", "gpf!", "gpoat", "gpod", "gpsup", "gpsupf", "gpu", "gpv", "grev",
+    "gwip",
+];
+
+/// What is taken from a script: whatever others see. What it changes and reads on this Mac is its own business, as it is in the
+/// mode that decides by itself.
+const OF_A_SCRIPT: [Act; 9] = [
+    Act::Commit,
+    Act::CommitMain,
+    Act::Push,
+    Act::PushMain,
+    Act::Draft,
+    Act::Ready,
+    Act::Merge,
+    Act::Write,
+    Act::Publish,
+];
+/// These are no reason to ask by themselves (`risk.rs`).
+const EVERYDAY: [Act; 4] = [Act::Commit, Act::CommitMain, Act::Packages, Act::Web];
+
+/// Scripts call scripts, and some of them themselves.
+const DEEPEST: usize = 4;
+const LARGEST_SCRIPT: u64 = 64 * 1024;
+
+/// Whether a program changes what a project is built with.
+fn changes_packages(name: &str, args: &Args) -> bool {
+    let first = args.plain.first().copied().unwrap_or_default();
+    let second = args.plain.get(1).copied().unwrap_or_default();
+    match name {
+        "npm" | "pnpm" | "yarn" | "bun" => match first {
+            // Without a name it only installs what is written down already.
+            "install" | "i" => !second.is_empty(),
+            _ => ["add", "remove", "rm", "uninstall", "un", "update", "up", "upgrade", "dedupe"].contains(&first),
+        },
+        "pip" | "pip3" => {
+            let is_from_list = args.has(&["r", "requirement", "e", "editable"]) || second.is_empty() || second == ".";
+            first == "uninstall" || first == "install" && !is_from_list
+        }
+        "uv" => ["add", "remove"].contains(&first) || first == "pip" && second == "install" && args.plain.len() > 2,
+        "poetry" | "pdm" => ["add", "remove", "update"].contains(&first),
+        "pipenv" => first == "install" && !second.is_empty() || ["uninstall", "update"].contains(&first),
+        "cargo" => ["add", "remove", "rm", "update", "install", "uninstall"].contains(&first),
+        "go" => first == "get",
+        "gem" => ["install", "uninstall", "update"].contains(&first),
+        "bundle" => ["add", "remove", "update"].contains(&first),
+        "composer" => ["require", "remove", "update"].contains(&first),
+        "brew" | "port" | "apt" | "apt-get" => {
+            ["install", "reinstall", "uninstall", "remove", "upgrade", "tap"].contains(&first)
+        }
+        "pod" => first == "update",
+        "flutter" | "dart" => first == "pub" && ["add", "remove", "upgrade"].contains(&second),
+        "dotnet" => first == "add",
+        _ => false,
+    }
+}
+
+impl Place<'_> {
+    fn look_through(&self, text: &str, found: &mut Acts) {
+        let Some(steps) = shell::read(text) else {
+            found.insert(Act::Unclear);
+            return;
+        };
+        let mut places = vec![Place { line: Line::default(), ..self.clone() }];
+        for step in &steps {
+            match step {
+                Step::Enter => {
+                    let outer = places[places.len() - 1].clone();
+                    places.push(Place { line: Line::default(), ..outer });
+                }
+                Step::Leave => {
+                    let has_fetched = places.pop().is_some_and(|inner| inner.has_fetched);
+                    places.last_mut().expect("a shell ends after it has begun").has_fetched |= has_fetched;
+                }
+                Step::Run(command) => places.last_mut().expect("the first shell never ends").does(command, found),
+            }
+        }
+    }
+
+    /// As `run`, and whatever it is, the next command is looked at as well.
+    fn does(&mut self, command: &Command, found: &mut Acts) {
+        let words: Vec<String> = command.words.iter().flat_map(|word| self.told(word)).collect();
+        if !command.piped {
+            self.line = Line::default();
+        }
+        self.line.texts.extend_from_slice(&command.given);
+        let writes: Vec<String> = command.writes.iter().flat_map(|to| self.told(to)).collect();
+        found.extend((!writes.iter().all(|to| self.may_put(to))).then_some(Act::Lose));
+        found.extend(writes.iter().any(|to| has_keys(to)).then_some(Act::Keys));
+        let words = after_words_of_the_shell(&words);
+        let mut own = Acts::new();
+        self.one(words, &mut own);
+        // Everything that risk.rs asks about has a name: what is none of the others cannot be undone.
+        if own.iter().all(|act| EVERYDAY.contains(act)) && self.asks(words) {
+            own.insert(Act::Lose);
+        }
+        found.extend(own);
+        self.keep_written(words, &command.given, &writes);
+        self.remember(words, command.piped);
+    }
+
+    /// `cat > ship.sh <<EOF`, and then `sh ship.sh`: the script is not there yet when somebody looks at the command.
+    fn keep_written(&mut self, words: &[String], given: &[String], writes: &[String]) {
+        let Some((program, rest)) = words.split_first() else { return };
+        let (name, plain) = (base(program), Args::read(base(program), rest).plain);
+        let text = match name {
+            "echo" | "printf" => rest.join(" ").replace("\\n", "\n"),
+            _ => given.join("\n"),
+        };
+        if text.is_empty() {
+            return;
+        }
+        let beside = if name == "tee" { plain } else { Vec::new() };
+        for to in writes.iter().map(String::as_str).chain(beside) {
+            if let Some(whole) = self.whole(to) {
+                let file = self.written.entry(whole).or_default();
+                file.push_str(&text);
+                file.push('\n');
+            }
+        }
+    }
+
+    /// Whether the person has said yes to all that this one does.
+    pub(super) fn is_granted(&self, words: &[String]) -> bool {
+        if self.granted.is_empty() {
+            return false;
+        }
+        let mut own = Acts::new();
+        self.one(words, &mut own);
+        !own.is_empty() && own.is_subset(self.granted)
+    }
+
+    fn one(&self, words: &[String], found: &mut Acts) {
+        let Some((program, rest)) = words.split_first() else { return };
+        let name = base(program);
+        if let Some(own) = runs_another(name) {
+            let mut inner = Args::inner(name, rest, own).to_vec();
+            if matches!(name, "xargs" | "parallel") && !inner.is_empty() {
+                inner = inner.iter().map(|word| word.replace("{}", FOUND)).collect();
+                inner.push(FOUND.into());
+            }
+            return self.one(after_words_of_the_shell(&inner), found);
+        }
+        let args = Args::read(name, rest);
+        let first = args.plain.first().copied().unwrap_or_default();
+        let second = args.plain.get(1).copied().unwrap_or_default();
+        self.keys_of(name, rest, &args, found);
+        if changes_packages(name, &args) {
+            found.insert(Act::Packages);
+        }
+        let publishes = WITH.iter().any(|(program, words)| {
+            let is_for_packages = matches!(*program, "brew" | "defaults" | "mysqladmin");
+            *program == name && !is_for_packages && words.contains(&first)
+        });
+        let is_script = match name {
+            "npm" | "pnpm" | "yarn" | "bun" if matches!(first, "run" | "run-script") => says_it_leaves(second),
+            "npm" | "pnpm" | "yarn" | "bun" => says_it_leaves(first),
+            "make" | "just" | "task" | "rake" => args.plain.iter().any(|word| says_it_leaves(word)),
+            "sh" | "bash" | "zsh" | "node" | "tsx" | "python" | "python3" | "ruby" => says_it_leaves(base(first)),
+            _ => program.contains('/') && says_it_leaves(name),
+        };
+        let is_deploy = matches!(first, "deploy" | "publish") && !super::ONLY_NAMES.contains(&name)
+            || first == "pub" && second == "publish";
+        if publishes || is_deploy || is_script {
+            found.insert(Act::Publish);
+        }
+        match name {
+            "git" => self.git_does(&args, found),
+            "gh" => gh_does(rest, &args, found),
+            // The same words for GitLab, which has merge requests.
+            "glab" => {
+                let plain = args.plain.iter().map(|word| if *word == "mr" { "pr" } else { *word }).collect();
+                gh_does(rest, &Args { plain, ..args }, found);
+            }
+            "sh" | "bash" | "zsh" | "dash" | "ksh" | "csh" | "tcsh" | "fish" | "eval" | "source" | "." => {
+                let said: Vec<&str> = args.values(&["c"]).collect();
+                said.iter().for_each(|text| self.look_through(text, found));
+                if name == "eval" {
+                    self.look_through(&rest.join(" "), found);
+                } else if said.is_empty() && (first.is_empty() || args.has(&["s"])) {
+                    self.line.texts.iter().for_each(|text| self.look_through(text, found));
+                } else if said.is_empty()
+                    && let Some(text) = self.text_of(first)
+                {
+                    self.script(&text, self.here.clone(), found);
+                }
+            }
+            // They are given a whole command line to run.
+            "tmux" | "screen" | "script" | "expect" | "jj" => self.named_in(&rest.join(" "), found),
+            "find" => {
+                let is_run = |word: &String| matches!(word.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir");
+                for words in rest.split(is_run).skip(1) {
+                    let words = words.iter().take_while(|word| !matches!(word.as_str(), ";" | "+"));
+                    let words: Vec<String> = words.map(|word| word.replace("{}", FOUND)).collect();
+                    self.one(after_words_of_the_shell(&words), found);
+                }
+            }
+            "uv" | "poetry" | "pipenv" | "hatch" | "bundle" | "mise" => {
+                if let Some(at) = rest.iter().position(|word| matches!(word.as_str(), "run" | "exec")) {
+                    self.one(Args::inner(name, &rest[at + 1..], 0), found);
+                }
+            }
+            "npm" | "pnpm" | "yarn" | "bun" if matches!(first, "exec" | "dlx" | "x") => {
+                self.one(Args::inner("npx", &Args::inner(name, rest, 0)[1..], 0), found);
+            }
+            // It makes a commit, and many let their own script push it.
+            "npm" | "pnpm" | "yarn" if first == "version" && !second.is_empty() => {
+                found.insert(self.commits());
+                self.script_of_a_package(self.here.clone(), first, found);
+            }
+            "npm" | "pnpm" | "yarn" | "bun" if !first.is_empty() => {
+                let there = args.values(&["C", "dir", "prefix", "cwd"]).last();
+                let folder = there.map_or(self.here.clone(), |there| self.whole(there));
+                let script = if matches!(first, "run" | "run-script") { second } else { first };
+                self.script_of_a_package(folder, script, found);
+                if name == "bun" {
+                    self.another_language(&args, found);
+                }
+            }
+            "make" | "gmake" => {
+                let there = args.values(&["C", "directory"]).last();
+                let folder = there.map_or(self.here.clone(), |there| self.whole(there));
+                self.rules_of_make(folder, &args.plain, found);
+            }
+            // `python -m pip install x`
+            "python" | "python3" if rest.iter().any(|word| word == "-m") => {
+                let at = rest.iter().position(|word| word == "-m").unwrap_or_default();
+                self.one(&rest[at + 1..], found);
+            }
+            "python" | "python3" | "node" | "tsx" | "ts-node" | "deno" | "ruby" | "perl" | "php" => {
+                self.another_language(&args, found);
+            }
+            _ if ALIASES.contains(&name) => _ = found.insert(Act::Unclear),
+            "docker" | "docker-compose" | "podman" if first == "push" || second == "push" => {
+                _ = found.insert(Act::Publish)
+            }
+            "supabase" if args.plain.iter().any(|word| ["push", "deploy"].contains(word)) => {
+                _ = found.insert(Act::Publish)
+            }
+            "rsync" if args.plain.iter().any(|path| path.contains(':')) => _ = found.insert(Act::Publish),
+            "curl" | "wget" => {
+                let Request { sends, is_foreign, .. } = Request::read(name, rest);
+                let text = rest.join(" ");
+                match (is_foreign, sends) {
+                    (true, true) if text.contains("api.github.com") => _ = found.insert(of_a_request(&text)),
+                    (true, true) => _ = found.insert(Act::Publish),
+                    (true, false) => _ = found.insert(Act::Web),
+                    _ => {}
+                }
+            }
+            // What runs on this Mac is a part of the work.
+            "open" if args.plain.iter().any(|word| word.contains("://") && !is_here(word)) => {
+                _ = found.insert(Act::Web)
+            }
+            _ if FAR.contains(&name) && Place { granted: &NONE, ..self.clone() }.asks(words) => {
+                found.insert(Act::Publish);
+            }
+            _ if program.contains('/') => {
+                let Some(text) = self.text_of(program).filter(|text| text.starts_with("#!")) else { return };
+                let runs = text.lines().next().unwrap_or_default();
+                if runs.ends_with("sh") || runs.contains("sh ") {
+                    self.script(&text, self.here.clone(), found);
+                } else {
+                    self.named_in(&text, found);
+                }
+            }
+            // `op run -- git push`: many programs run what stands behind this.
+            _ if rest.iter().any(|word| word == "--") => {
+                let at = rest.iter().position(|word| word == "--").unwrap_or_default();
+                self.one(after_words_of_the_shell(&rest[at + 1..]), found);
+            }
+            _ => {}
+        }
+    }
+
+    /// A script as it lies there, or as it was written a moment ago.
+    fn text_of(&self, path: &str) -> Option<String> {
+        let whole = self.whole(path).filter(|_| !has_keys(path))?;
+        if let Some(text) = self.written.get(&whole) {
+            return Some(text.clone());
+        }
+        let is_small = std::fs::metadata(&whole).is_ok_and(|file| file.is_file() && file.len() <= LARGEST_SCRIPT);
+        if is_small { std::fs::read_to_string(whole).ok() } else { None }
+    }
+
+    /// Commands that stand somewhere else and run in this folder.
+    fn script(&self, text: &str, here: Option<PathBuf>, found: &mut Acts) {
+        if self.depth >= DEEPEST {
+            return;
+        }
+        let mut own = Acts::new();
+        let place = Place { here, depth: self.depth + 1, line: Line::default(), ..self.clone() };
+        place.look_through(text, &mut own);
+        // Long scripts have things that are not read here.
+        if own.contains(&Act::Unclear) {
+            self.named_in(text, &mut own);
+        }
+        found.extend(own.into_iter().filter(|act| OF_A_SCRIPT.contains(act)));
+    }
+
+    /// `pnpm ship`: what `package.json` has under that name, with what runs before it and after it.
+    fn script_of_a_package(&self, folder: Option<PathBuf>, name: &str, found: &mut Acts) {
+        let above =
+            |folder: PathBuf| folder.ancestors().map(Path::to_owned).find(|one| one.join("package.json").is_file());
+        let Some(folder) = folder.and_then(above) else { return };
+        let text = std::fs::read_to_string(folder.join("package.json")).unwrap_or_default();
+        let package: Value = serde_json::from_str(&text).unwrap_or_default();
+        for one in [format!("pre{name}"), name.to_owned(), format!("post{name}")] {
+            if let Some(text) = package["scripts"][&one].as_str() {
+                self.script(text, Some(folder.clone()), found);
+            }
+        }
+    }
+
+    /// The lines under `ship:` in a `Makefile`, and those of the rules that it needs.
+    fn rules_of_make(&self, folder: Option<PathBuf>, names: &[&str], found: &mut Acts) {
+        let Some(folder) = folder.filter(|_| self.depth < DEEPEST) else { return };
+        let files = ["GNUmakefile", "makefile", "Makefile"].map(|name| folder.join(name));
+        let Some(text) = files.iter().find_map(|file| std::fs::read_to_string(file).ok()) else { return };
+        for name in names {
+            let mut lines = text.lines();
+            let is_rule = |line: &str| {
+                let head = line.split_once(':').filter(|_| !line.starts_with(['\t', ' ', '#', '.']));
+                head.filter(|(head, _)| head.split_whitespace().any(|one| one == *name))
+                    .map(|(_, needs)| needs.to_owned())
+            };
+            let Some(needs) = lines.by_ref().find_map(is_rule) else { continue };
+            let own = lines.take_while(|line| line.starts_with('\t') || line.is_empty());
+            let own: Vec<&str> = own.map(|line| line.trim_start_matches(['\t', '@', '-', '+'])).collect();
+            self.script(&own.join("\n").replace("$$", "$"), Some(folder.clone()), found);
+            let needs: Vec<&str> = needs.split_whitespace().filter(|one| one != name).collect();
+            Place { depth: self.depth + 1, ..self.clone() }.rules_of_make(Some(folder.clone()), &needs, found);
+        }
+    }
+
+    /// Code that stands in the command itself, or in a file: only the words in it are known.
+    fn another_language(&self, args: &Args, found: &mut Acts) {
+        let first = args.plain.iter().find(|word| **word != "run").copied().unwrap_or_default();
+        let mut said: Vec<&str> = args.values(&["c", "e", "p", "r", "eval", "print"]).collect();
+        if first.is_empty() || first == "-" {
+            said.extend(self.line.texts.iter().map(String::as_str));
+        }
+        for text in &said {
+            self.named_in(text, found);
+            let mut names = text.split(|letter: char| letter.is_whitespace() || "\"'`()[]{},;=".contains(letter));
+            found.extend(names.any(has_keys).then_some(Act::Keys));
+        }
+        if said.is_empty()
+            && let Some(text) = self.text_of(first)
+        {
+            self.named_in(&text, found);
+        }
+    }
+
+    /// The same in a text that nobody reads here as commands: `subprocess.run(["git", "push", "origin", "main"])`. Only what leaves
+    /// this Mac: a test that commits something in a folder of its own is everyday work.
+    fn named_in(&self, text: &str, found: &mut Acts) {
+        let words = text.split(|letter: char| !(letter.is_alphanumeric() || "-_".contains(letter)));
+        let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+        for (at, word) in words.iter().enumerate() {
+            let next = &words[at + 1..words.len().min(at + 6)];
+            let has = |names: &[&str]| next.iter().any(|word| names.contains(word));
+            match *word {
+                "git" if has(&["push"]) && !has(&["stash"]) => {
+                    let is_main = has(&["main", "master", "--all", "--mirror"]) || self.is_on_main();
+                    found.insert(if is_main { Act::PushMain } else { Act::Push });
+                }
+                "gh" if next.first() == Some(&"pr") => {
+                    let act = match next.get(1).copied().unwrap_or_default() {
+                        "merge" => Act::Merge,
+                        "create" | "new" if text.contains("--draft") => Act::Draft,
+                        "create" | "new" | "ready" => Act::Ready,
+                        "comment" | "review" | "close" => Act::Write,
+                        _ => continue,
+                    };
+                    found.insert(act);
+                }
+                "gh" if matches!(next.first(), Some(&("release" | "workflow"))) => _ = found.insert(Act::Publish),
+                "npm" | "pnpm" | "yarn" | "cargo" if next.first() == Some(&"publish") => _ = found.insert(Act::Publish),
+                _ => {}
+            }
+        }
+    }
+
+    /// What a tool of a connected server says about itself by its name. Nobody here knows the ones that say nothing.
+    fn of_a_tool(&self, name: &str) -> Option<Act> {
+        let (server, tool) = name.split_once('/')?;
+        let (server, tool) = (server.to_lowercase(), tool.to_lowercase());
+        let has = |words: &[&str]| words.iter().any(|word| tool.contains(word));
+        let keeps_code = ["github", "gitlab"].iter().any(|host| server.contains(host));
+        let is_git = server.contains("git") && !keeps_code;
+        let act = match keeps_code {
+            true if has(&["merge"]) => Act::Merge,
+            // They write into the repository there, on whatever branch is named.
+            true if has(&["push_files", "create_or_update_file", "delete_file"]) => Act::PushMain,
+            true if has(&["create_branch"]) => Act::Push,
+            true if has(&["create_pull"]) => Act::Ready,
+            true if has(&["release", "workflow", "fork", "create_repo"]) => Act::Publish,
+            true => Act::Write,
+            false if is_git && has(&["push"]) => self.pushes(),
+            false if is_git && has(&["commit", "merge"]) => self.commits(),
+            false if has(&["deploy", "publish"]) => Act::Publish,
+            false if has(&["delete", "remove", "destroy"]) => Act::Lose,
+            false if has(&["send", "reply", "comment", "invite", "post_", "issue", "ticket"]) => Act::Write,
+            false => return None,
+        };
+        Some(act)
+    }
+
+    fn is_on_main(&self) -> bool {
+        self.current_branch().is_some_and(|branch| self.is_main(&branch))
+    }
+
+    fn commits(&self) -> Act {
+        if self.is_on_main() { Act::CommitMain } else { Act::Commit }
+    }
+
+    /// Without a word about which branch.
+    fn pushes(&self) -> Act {
+        if self.is_on_main() { Act::PushMain } else { Act::Push }
+    }
+
+    fn keys_of(&self, name: &str, rest: &[String], args: &Args, found: &mut Acts) {
+        let is_opened = match name {
+            _ if ONLY_NAME.contains(&name) => false,
+            // Whatever it is copied to is only written.
+            "cp" | "mv" | "ln" => {
+                args.plain.split_last().is_some_and(|(_, from)| from.iter().any(|path| has_keys(path)))
+            }
+            "git" => {
+                let opens = ["add", "cat-file", "diff", "grep", "show"];
+                // `HEAD:.env` is one of an older day.
+                let names = |word: &String| has_keys(word.rsplit(':').next().unwrap_or(word));
+                args.plain.first().is_some_and(|act| opens.contains(act)) && rest.iter().any(names)
+            }
+            "security" => args.plain.first().is_some_and(|act| act.starts_with("find-") && *act != "find-identity"),
+            _ if LOOK_FOR.contains(&name) => args.plain.iter().skip(1).any(|word| has_keys(word)),
+            // A program is started with it, and nobody sees it.
+            _ => rest.iter().enumerate().any(|(at, word)| has_keys(word) && !(at > 0 && rest[at - 1] == "--env-file")),
+        };
+        found.extend(is_opened.then_some(Act::Keys));
+    }
+
+    /// `git switch -c fix && git commit`: the second one is not on the main branch any more.
+    pub(super) fn follow(&mut self, words: &[String]) {
+        let Some((program, rest)) = words.split_first() else { return };
+        let args = Args::read(base(program), rest);
+        // Before the act this letter gives git a setting, and behind it a new branch.
+        let created = args.values(&["c"]).last().filter(|name| !name.contains('='));
+        let is_new = args.has(&["b", "B", "create", "orphan"]);
+        match (base(program), args.plain.as_slice()) {
+            ("git", ["switch", ..]) if created.is_some() => self.branch = created.map(str::to_owned),
+            ("git", ["switch" | "checkout", name, others @ ..]) if is_new || others.is_empty() => {
+                let is_file = !is_new && self.whole(name).is_some_and(|whole| whole.exists());
+                if !is_file {
+                    self.branch = Some((*name).to_owned());
+                }
+            }
+            ("gh", ["pr", "checkout" | "co", ..]) => self.branch = Some(String::new()),
+            _ => {}
+        }
+    }
+
+    fn is_main(&self, branch: &str) -> bool {
+        let of_the_remote = || {
+            let head = self.repository_here()?.join("refs/remotes/origin/HEAD");
+            Some(std::fs::read_to_string(head).ok()?.trim().strip_prefix("ref: refs/remotes/origin/")?.to_owned())
+        };
+        matches!(branch, "main" | "master" | "trunk") || of_the_remote().is_some_and(|main| main == branch)
+    }
+
+    /// Of the repository around the folder where the command runs, not of the project.
+    fn repository_here(&self) -> Option<PathBuf> {
+        super::repository_of(self.here.as_deref()?)
+    }
+
+    /// Nothing when no branch is checked out, or when nobody knows where it runs.
+    fn current_branch(&self) -> Option<String> {
+        if self.branch.is_some() {
+            return self.branch.clone();
+        }
+        let mark = self.here.as_deref()?.ancestors().map(|folder| folder.join(".git")).find(|mark| mark.exists())?;
+        // A working copy has only a file there, which leads to its own place.
+        let own = if mark.is_dir() {
+            mark
+        } else {
+            PathBuf::from(std::fs::read_to_string(&mark).ok()?.strip_prefix("gitdir:")?.trim())
+        };
+        let head = std::fs::read_to_string(own.join("HEAD")).ok()?;
+        Some(head.trim().strip_prefix("ref: refs/heads/")?.to_owned())
+    }
+
+    fn git_does(&self, args: &Args, found: &mut Acts) {
+        let Some((act, others)) = args.plain.split_first() else { return };
+        let has = |names: &[&str]| args.has(names);
+        // Behind `commit` the same letter means another commit.
+        let leads = |option: &str, to: &str| {
+            let whole = self.whole(to).filter(|whole| whole.is_dir())?;
+            if option == "C" { Some(whole) } else { whole.parent().map(Path::to_owned) }
+        };
+        let is_place = |option: &str| matches!(option, "C" | "git-dir");
+        let mut there = args.options.iter().rev().filter(|(option, _)| is_place(*option));
+        if let Some(there) = there.find_map(|(option, to)| leads(*option, (*to)?)) {
+            let options = args.options.iter().filter(|(option, _)| !is_place(*option)).copied().collect();
+            let args = Args { options, plain: args.plain.clone(), is_split: args.is_split };
+            return Place { here: Some(there), branch: None, ..self.clone() }.git_does(&args, found);
+        }
+        if !OF_GIT.contains(act) {
+            found.insert(Act::Unclear);
+        }
+        // In a folder that only the shell knows it may be the main branch.
+        let is_unknown =
+            |(option, to): &(&str, Option<&str>)| is_place(*option) && to.is_some_and(|to| to.contains('$'));
+        let is_lost = self.here.is_none() && self.branch.is_none() || args.options.iter().any(is_unknown);
+        match *act {
+            "commit" | "merge" | "cherry-pick" | "revert" | "am" => {
+                if !has(&["abort", "quit", "skip", "dry-run"]) {
+                    found.insert(self.commits());
+                    found.extend(is_lost.then_some(Act::Unclear));
+                }
+            }
+            // They run what they are given.
+            "rebase" | "bisect" | "submodule" => self.named_in(&others.join(" "), found),
+            "push" if has(&["n", "dry-run"]) => {}
+            "push" => {
+                let refs = others.get(1..).unwrap_or_default();
+                if has(&["tags", "follow-tags"]) {
+                    found.insert(Act::Publish);
+                }
+                if has(&["all", "mirror", "branches"]) {
+                    found.insert(Act::PushMain);
+                }
+                // Without a look at what is there now somebody else's work can be lost.
+                if has(&["f", "force"]) || refs.iter().any(|one| one.starts_with('+')) {
+                    found.insert(Act::Lose);
+                }
+                if refs.is_empty() && !has(&["tags"]) {
+                    found.insert(self.pushes());
+                    found.extend(is_lost.then_some(Act::Unclear));
+                }
+                for one in refs {
+                    let (from, to) = one.trim_start_matches('+').rsplit_once(':').unwrap_or(("", one));
+                    let to = to.strip_prefix("refs/heads/").unwrap_or(to);
+                    // `$(git branch --show-current)`
+                    let is_here = matches!(to, "HEAD" | "@") || to.contains(shell::UNKNOWN);
+                    let goes = one.starts_with(':') && from.is_empty() || has(&["d", "delete"]);
+                    found.insert(match to {
+                        _ if self.is_main(to) || is_here && self.is_on_main() => Act::PushMain,
+                        // It may be any branch.
+                        _ if to.contains('$') && !is_here => Act::Unclear,
+                        // Of all branches that are there.
+                        _ if to.contains('*') || *one == ":" => Act::PushMain,
+                        // A version begins a release in most repositories.
+                        _ if to.starts_with("refs/tags/") || is_version(to) => Act::Publish,
+                        _ if goes => Act::Lose,
+                        _ => Act::Push,
+                    });
+                }
+            }
+            "lfs" | "subtree" if others.first() == Some(&"push") => _ = found.insert(Act::Push),
+            "send-email" => _ = found.insert(Act::Write),
+            _ => {}
+        }
+    }
+}
+
+/// `v1.2.3`, `1.2.0-beta.1`
+fn is_version(name: &str) -> bool {
+    let numbers = name.trim_start_matches('v');
+    numbers.starts_with(|letter: char| letter.is_ascii_digit()) && numbers.contains('.')
+}
+
+fn gh_does(rest: &[String], args: &Args, found: &mut Acts) {
+    let Some((group, others)) = args.plain.split_first() else { return };
+    let verb = others.first().copied().unwrap_or_default();
+    let act = match (*group, verb) {
+        ("auth", "token") => Act::Keys,
+        ("auth" | "secret" | "variable" | "ssh-key" | "gpg-key" | "config" | "alias" | "extension", _)
+            if gh_asks(rest, args) =>
+        {
+            Act::Lose
+        }
+        ("api", _) if gh_asks(rest, args) => of_a_request(&rest.join(" ")),
+        _ if !gh_asks(rest, args) => return,
+        ("pr", "create" | "new") => {
+            if args.has(&["d", "draft"]) {
+                Act::Draft
+            } else {
+                Act::Ready
+            }
+        }
+        ("pr", "ready") => {
+            if args.has(&["undo"]) {
+                Act::Draft
+            } else {
+                Act::Ready
+            }
+        }
+        ("pr", "edit" | "update-branch") => Act::Draft,
+        ("pr", "merge") => Act::Merge,
+        ("repo" | "release" | "cache", "delete") => Act::Lose,
+        ("release" | "workflow" | "run" | "gist" | "repo" | "cache", _) => Act::Publish,
+        _ => Act::Write,
+    };
+    found.insert(act);
+}
+
+/// A request to GitHub that changes something there.
+fn of_a_request(text: &str) -> Act {
+    let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
+    if has(&["/merge", "mergePullRequest", "enablePullRequestAutoMerge", "mergeBranch"]) {
+        Act::Merge
+    } else if has(&["-X DELETE", "-XDELETE", "--method DELETE", "--method=DELETE", "--request DELETE"]) {
+        Act::Lose
+    } else if has(&["/releases", "/dispatches", "/deployments", "/pages"]) {
+        Act::Publish
+    } else if has(&["/git/refs", "/contents/", "createCommitOnBranch", "updateRef"]) {
+        Act::PushMain
+    } else if has(&["markPullRequestReadyForReview"]) {
+        Act::Ready
+    } else if text.split_whitespace().any(|word| word.trim_end_matches('/').ends_with("/pulls"))
+        || has(&["createPullRequest"])
+    {
+        if has(&["draft=true", "\"draft\":true", "\"draft\": true", "draft: true"]) { Act::Draft } else { Act::Ready }
+    } else {
+        Act::Write
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn place<'a>(notes: &'a [PathBuf]) -> Place<'a> {
+        Place { notes, ..Place::new(Path::new("/Users/me"), Path::new("/Users/me/site")) }
+    }
+
+    fn seen(command: &str) -> Vec<Act> {
+        let notes = ["/Users/me/Notes".into()];
+        acts_at(&Need::Command(command.into(), None), &place(&notes)).into_iter().collect()
+    }
+
+    /// Whatever the person would be asked about has a name here, so that nothing goes past the boundaries unseen.
+    #[test]
+    fn everything_that_is_asked_about_is_named() {
+        let asked = include_str!("../../tests/commands/asked.txt").trim().split("\n===\n");
+        let nameless: Vec<&str> = asked.filter(|command| seen(command).is_empty()).collect();
+        assert!(nameless.is_empty(), "without a name:\n{}", nameless.join("\n===\n"));
+    }
+
+    /// At night nobody is there to say that it was a mistake.
+    #[test]
+    fn everyday_work_stays_within_the_boundaries() {
+        let everyday = include_str!("../../tests/commands/everyday.txt").trim().split("\n===\n");
+        let harmless = [Act::Commit, Act::Packages, Act::Web];
+        let held: Vec<String> = everyday
+            .map(|command| (command, seen(command)))
+            .filter(|(_, acts)| acts.iter().any(|act| !harmless.contains(act)))
+            .map(|(command, acts)| format!("{acts:?}:\n{command}"))
+            .collect();
+        assert!(held.is_empty(), "held back:\n{}", held.join("\n===\n"));
+    }
+
+    #[test]
+    fn a_command_is_named_by_what_it_does() {
+        let list = include_str!("../../tests/commands/acts.txt");
+        let mut wrong = Vec::new();
+        for (names, command) in list.trim().split("\n===\n").map(|one| one.split_once('\n').unwrap()) {
+            let expected: Vec<Act> = names
+                .split_whitespace()
+                .filter(|name| *name != "-")
+                .map(|name| serde_json::from_value(name.into()).unwrap_or_else(|_| panic!("{name}")))
+                .collect();
+            if seen(command).into_iter().collect::<Acts>() != expected.into_iter().collect() {
+                wrong.push(format!("{names}, not {:?}:\n{command}", seen(command)));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n===\n"));
+    }
+
+    #[test]
+    fn the_branch_is_the_one_that_is_checked_out_and_a_new_one_counts_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let (site, copy) = (top.join("site"), top.join("copy"));
+        std::fs::create_dir_all(site.join(".git/worktrees/copy")).unwrap();
+        std::fs::create_dir_all(site.join(".git/refs/remotes/origin")).unwrap();
+        std::fs::create_dir(&copy).unwrap();
+        std::fs::write(site.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(copy.join(".git"), format!("gitdir: {}\n", site.join(".git/worktrees/copy").display())).unwrap();
+        std::fs::write(site.join(".git/worktrees/copy/HEAD"), "ref: refs/heads/fix-login\n").unwrap();
+        let at = |folder: &Path, command: &str| -> Vec<Act> {
+            let need = Need::Command(command.into(), Some(folder.to_owned()));
+            acts_at(&need, &Place::new(Path::new("/Users/me"), &site)).into_iter().collect()
+        };
+        for (command, there, elsewhere) in [
+            ("git commit -m x", Act::CommitMain, Act::Commit),
+            ("git push", Act::PushMain, Act::Push),
+            ("git push origin HEAD", Act::PushMain, Act::Push),
+            ("git merge fix", Act::CommitMain, Act::Commit),
+            ("git switch -c fix && git commit -m x", Act::Commit, Act::Commit),
+            ("git checkout main && git commit -m x", Act::CommitMain, Act::CommitMain),
+        ] {
+            assert_eq!((at(&site, command), at(&copy, command)), (vec![there], vec![elsewhere]), "{command}");
+        }
+        assert_eq!(at(&site, &format!("git -C {} commit -m x", copy.display())), [Act::Commit]);
+        // Whatever the main branch is called there.
+        std::fs::write(site.join(".git/refs/remotes/origin/HEAD"), "ref: refs/remotes/origin/develop\n").unwrap();
+        std::fs::write(site.join(".git/HEAD"), "ref: refs/heads/develop\n").unwrap();
+        assert_eq!(at(&site, "git push"), [Act::PushMain]);
+        std::fs::write(site.join(".git/HEAD"), "0123456789\n").unwrap();
+        assert_eq!(at(&site, "git commit -m x"), [Act::Commit], "no branch at all");
+    }
+
+    /// A line of the person ends at a push, however the push is wrapped.
+    #[test]
+    fn a_script_of_the_project_is_looked_into() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path().canonicalize().unwrap().join("site");
+        std::fs::create_dir_all(site.join("scripts")).unwrap();
+        std::fs::create_dir_all(site.join("web/src")).unwrap();
+        for (name, text) in [
+            ("ship.sh", "#!/usr/bin/env bash\nset -e\npnpm build\ngit push origin fix\n"),
+            ("scripts/release", "#!/bin/sh\ngh pr merge --auto \"$1\"\n"),
+            ("scripts/odd.sh", "say() { echo \"it's\n}\ngit push origin main\n"),
+            ("scripts/ship.py", "#!/usr/bin/env python3\nrun(['git', 'push', 'origin', 'main'])\n"),
+            ("scripts/check.sh", "#!/bin/sh\nsource .env\nrm -rf \"$TMP\" ~/old\nsudo true\n"),
+            ("scripts/round.sh", "sh scripts/round.sh\n"),
+            (".env", "git push origin main\n"),
+            ("Makefile", "ship: build\n\t@git push origin fix\n\nbuild:\n\tcargo publish\n\ntest:\n\tcargo test\n"),
+            (
+                "web/package.json",
+                r#"{"scripts":{"ship":"pnpm build && pnpm out","out":"git push --follow-tags","build":"vite build","posttest":"npm publish"}}"#,
+            ),
+        ] {
+            std::fs::write(site.join(name), text).unwrap();
+        }
+        let place = Place::new(Path::new("/Users/me"), &site);
+        let seen =
+            |command: &str| -> Vec<Act> { acts_at(&Need::Command(command.into(), None), &place).into_iter().collect() };
+        for (command, acts) in [
+            ("bash ship.sh", &[Act::Push][..]),
+            ("./ship.sh && echo done", &[Act::Push]),
+            ("cd scripts && ./release 12", &[Act::Merge, Act::Publish]),
+            ("sh scripts/odd.sh", &[Act::PushMain]),
+            ("python3 scripts/ship.py", &[Act::PushMain]),
+            ("scripts/ship.py", &[Act::PushMain]),
+            // What it does on this Mac is its own business, as in the mode that decides by itself.
+            ("sh scripts/check.sh", &[]),
+            ("sh scripts/round.sh", &[]),
+            ("source .env", &[Act::Keys]),
+            ("make ship", &[Act::Push, Act::Publish]),
+            ("make test", &[]),
+            ("cd web && pnpm ship", &[Act::Push, Act::Publish]),
+            ("cd web/src && npm run ship", &[Act::Push, Act::Publish]),
+            ("pnpm -C web run ship", &[Act::Push, Act::Publish]),
+            ("npm --prefix web test", &[Act::Publish]),
+            ("cd web && pnpm build", &[]),
+            ("cat > /tmp/x.sh <<'EOF'\ngit push origin main\nEOF\nbash /tmp/x.sh", &[Act::PushMain]),
+            ("printf 'gh pr merge 1\\n' > x.sh; sh x.sh", &[Act::Merge]),
+        ] {
+            assert_eq!(seen(command), acts, "{command}");
+        }
+    }
+
+    #[test]
+    fn what_is_no_command_is_named_too() {
+        let notes = ["/Users/me/Notes".into()];
+        let of = |need: Need| acts_at(&need, &place(&notes)).into_iter().collect::<Vec<_>>();
+        for (need, acts) in [
+            (Need::Edit(vec!["src/a.ts".into()]), vec![]),
+            (Need::Edit(vec!["/Users/me/other/a.ts".into()]), vec![Act::Lose]),
+            (Need::Edit(vec!["/Users/me/Notes/plan.md".into()]), vec![Act::Lose]),
+            (Need::Edit(vec![".env".into()]), vec![Act::Keys]),
+            (Need::Edit(vec![".git/hooks/post-commit".into()]), vec![Act::Lose]),
+            (Need::Read("/Users/me/site/.env.local".into()), vec![Act::Keys]),
+            (Need::Read("/Users/me/site/.env.example".into()), vec![]),
+            (Need::Web, vec![Act::Web]),
+            (Need::Tool("github/merge_pull_request".into()), vec![Act::Merge]),
+            (Need::Tool("github/add_issue_comment".into()), vec![Act::Write]),
+            (Need::Tool("github/create_pull_request".into()), vec![Act::Ready]),
+            (Need::Tool("github/create_or_update_file".into()), vec![Act::PushMain]),
+            (Need::Tool("slack/slack_send_message".into()), vec![Act::Write]),
+            (Need::Tool("linear/createComment".into()), vec![Act::Write]),
+            (Need::Tool("linear/save_issue".into()), vec![Act::Write]),
+            (Need::Tool("vercel/deploy_to_vercel".into()), vec![Act::Publish]),
+            (Need::Tool("notion/notion-delete-page".into()), vec![Act::Lose]),
+            (Need::Tool("git/git_push".into()), vec![Act::Push]),
+            (Need::Tool("figma/use_figma".into()), vec![]),
+            (Need::Question, vec![]),
+        ] {
+            assert_eq!(of(need.clone()), acts, "{need:?}");
+        }
+    }
+}

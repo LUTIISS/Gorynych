@@ -11,9 +11,10 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::agent::{self, Agent, In, Message, Out};
+use crate::bounds::Fence;
 use crate::core::Core;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
-use crate::risk::{self, Need};
+use crate::risk::{self, Act, Acts, Need};
 use crate::word;
 
 pub enum Order {
@@ -30,8 +31,10 @@ pub enum Order {
         note: Option<String>,
         answers: Answers,
     },
-    /// The model or the mode has changed.
+    /// The model, the mode or the boundaries have changed.
     Changed,
+    /// The person has allowed what was refused, for this time.
+    Once(Acts),
     /// Its conversation has gone on elsewhere, and a program that still runs here does not know that.
     Outgrown,
     /// The person goes on in a terminal. A program that only waits here lets go of the conversation.
@@ -65,6 +68,8 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             busy: false,
             stopping: false,
             settings: Settings::default(),
+            fence: Fence::default(),
+            once: Acts::new(),
             before: Mode::default(),
             chosen: Mode::default(),
             folder: PathBuf::new(),
@@ -96,6 +101,10 @@ struct Work {
     stopping: bool,
     /// What the running program works with.
     settings: Settings,
+    /// What it was told at its start to ask about.
+    fence: Fence,
+    /// What it may do for once although it is beyond the boundaries.
+    once: Acts,
     /// The mode before the last change, if the program does not take the new one.
     before: Mode,
     /// The mode the person has chosen. Asks of the program are answered by it, whatever the program was started with.
@@ -118,8 +127,12 @@ impl Work {
         let mut idle_since = Instant::now();
         loop {
             // With what it was given at the very end of its answer the program begins the next one by itself.
-            if !self.busy && self.given.is_empty() && self.next() {
-                continue;
+            if !self.busy && self.given.is_empty() {
+                if self.next() {
+                    continue;
+                }
+                // It was meant for what is over now.
+                self.once.clear();
             }
             if self.busy {
                 idle_since = Instant::now();
@@ -139,6 +152,7 @@ impl Work {
                     },
                     Some(Order::Answer { id, allow, note, answers }) => self.answered(&id, allow, note, answers, false),
                     Some(Order::Changed) => self.changed(),
+                    Some(Order::Once(acts)) => self.once = acts,
                     Some(Order::Outgrown) => self.outgrown = true,
                     Some(Order::Rest) => if !self.busy && !self.background {
                         self.close();
@@ -219,11 +233,23 @@ impl Work {
         }
     }
 
-    /// Whether nobody has to be asked: by the mode, or because the person has allowed this very thing for good.
+    /// Whether nobody has to be asked: by the mode, or because the person has allowed this very thing for good. Never about
+    /// something beyond the boundaries.
     fn may(&self, need: &Need) -> bool {
+        if !self.beyond(need).is_empty() {
+            return false;
+        }
         let for_good = || need.lasting().is_some_and(|name| self.core.is_allowed_for_good(name));
-        risk::allows(self.chosen, need, &self.folder, &self.core.context_of(&self.id))
+        let granted = &self.core.bounds_now(&self.id).granted() | &self.once;
+        risk::allows(self.chosen, need, &self.folder, &self.core.context_of(&self.id), &granted)
             || (self.chosen != Mode::Plan && for_good())
+    }
+
+    /// What of it goes further than the person wants, the furthest at the end.
+    fn beyond(&self, need: &Need) -> Vec<Act> {
+        let acts = risk::acts(need, &self.folder, &self.core.context_of(&self.id));
+        let beyond = self.core.bounds_now(&self.id).beyond(&acts);
+        beyond.into_iter().filter(|act| !self.once.contains(act)).collect()
     }
 
     /// Takes the next message of the queue. `false` when there is none.
@@ -235,7 +261,8 @@ impl Work {
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);
-        if self.agent.is_some() && (self.settings != settings || is_outgrown) {
+        let is_fenced_otherwise = self.fence != self.core.fence_for(&self.id, settings.mode);
+        if self.agent.is_some() && (self.settings != settings || is_outgrown || is_fenced_otherwise) {
             self.close();
         }
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
@@ -256,6 +283,7 @@ impl Work {
                 Ok(launch) => {
                     self.folder.clone_from(&launch.folder);
                     self.settings = Settings { model: launch.model.clone(), mode: launch.mode };
+                    self.fence = launch.fence;
                     self.core.works_with(&self.id, Some(&self.settings));
                     self.agent = Some(agent::start(launch));
                 }
@@ -341,17 +369,27 @@ impl Work {
             }
             Out::Ask { id: ask, tool, title, detail, questions, need } => {
                 core.end_block(&id);
-                if !self.stopping && self.may(&need) {
-                    // The action itself is told about. That nobody had to be asked is no news.
-                    return self.tell(In::Answer { id: ask, allow: true, note: None, answers: Answers::new() });
-                }
                 // The part before the colon leads an answer back to this member.
                 let name = format!("{id}:{}", Uuid::new_v4());
-                let always = need.lasting().map(str::to_owned);
+                let beyond = self.beyond(&need);
+                if let Some(act) = beyond.last().filter(|_| !self.stopping && self.chosen == Mode::Full) {
+                    let why = core.bounds_now(&id).refusal(*act);
+                    let detail = Some(detail).filter(|detail| !detail.is_empty() && *detail != title);
+                    core.emit(&id, Body::Refused { id: name, tool, title, detail, beyond });
+                    return self.tell(In::Refuse { id: ask, why });
+                }
+                if !self.stopping && self.may(&need) {
+                    // The action itself is told about. That nobody had to be asked is no news.
+                    let done = risk::acts(&need, &self.folder, &core.context_of(&id));
+                    self.once.retain(|act| !done.contains(act));
+                    return self.tell(In::Answer { id: ask, allow: true, note: None, answers: Answers::new() });
+                }
+                // A yes for good does not reach beyond the boundaries.
+                let always = need.lasting().filter(|_| beyond.is_empty()).map(str::to_owned);
                 self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask, need });
                 // In this order: whoever sees the ask must find the member waiting.
                 core.set_state(&id, MemberState::Waiting);
-                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always });
+                core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always, beyond });
             }
             Out::AskGone(ask) => {
                 if let Some(place) = self.asks.iter().position(|open| open.of_the_program == ask) {

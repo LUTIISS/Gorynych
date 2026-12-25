@@ -214,6 +214,7 @@ export const en: Words = {
       lead: "Where an agent stops when it works on its own, and what is fine with you. A project and a single chat can differ.",
       none: "not set",
       onlyWords: "in your words",
+      onlyNever: "some things ruled out",
 
       where: "Who they are for",
       places: { chat: "This chat", project: "Project", everywhere: "Everywhere" },
@@ -236,13 +237,27 @@ export const en: Words = {
         draft: "change files, commit on its own branch, push, open a draft pull request",
         ready: "change files, commit on its own branch, push, open a pull request for review",
       },
+      doesHere: {
+        commit: "change files, commit on the current branch",
+        branch: "change files, commit on the current branch, push",
+      },
       leaves: {
-        task: "nothing is ruled out",
-        files: "commit, push, open a pull request",
+        files: "commit, push, open a pull request, merge",
         commit: "push, open a pull request, merge",
-        branch: "open a pull request, push to main, merge, publish",
-        draft: "push to main, merge, publish",
-        ready: "push to main, merge, publish",
+        branch: "open a pull request, merge",
+        draft: "ask for a review, merge",
+        ready: "merge",
+      },
+      leavesNothing: "nothing is ruled out",
+      short: {
+        main: "touch main",
+        lose: "lose anything for good",
+        keys: "open keys and .env",
+        comments: "write in your name",
+        publish: "publish",
+        money: "spend money",
+        packages: "change dependencies",
+        web: "use the internet",
       },
       asksIn: {
         full: "only what is yours to decide",
@@ -252,6 +267,7 @@ export const en: Words = {
         plan: "whether to go ahead with the plan",
         program: "as the program itself is set up",
       },
+      asksBeyond: "before every step beyond the boundaries",
       asksByMode: "depends on the mode of the chat",
       asksEach: "each has a mode of its own",
 
@@ -264,7 +280,11 @@ export const en: Words = {
         draft: ["A draft pull request", "The team can see it, nobody is asked to review it yet."],
         ready: ["A pull request for review", "The review can begin right away."],
       },
-      beyond: ["Merging and publishing", "Always stay with you."],
+      linesHere: {
+        commit: ["A commit", "On the branch that the folder is on. Nothing leaves this Mac."],
+        branch: ["A push to GitHub", "Of the branch that the folder is on, even when that is main."],
+      },
+      beyond: ["Merging", "Always stays with you."],
       upTo: {
         files: "up to changes",
         commit: "up to a commit",
@@ -280,11 +300,58 @@ export const en: Words = {
         ready: "Goes as far as a pull request for review and stops. Asks only when the choice is yours.",
       },
 
+      fullHere: {
+        commit: "Goes as far as a commit on the current branch and stops. Asks only when the choice is yours.",
+        branch: "Goes as far as a push and stops. Asks only when the choice is yours.",
+      },
+      fullWithout: "Does all that the task says, except what you have ruled out. Asks only when the choice is yours.",
+      auto: "Edits and runs commands on its own. Asks before every step beyond the boundaries.",
+
+      never: "What it leaves alone",
+      nevers: {
+        main: ["The main branch", "No commits and no pushes right into it."],
+        lose: ["What cannot be undone", "Changing or deleting files outside the project, throwing away uncommitted changes, changing this Mac."],
+        keys: ["Keys and passwords", "Does not open files like .env."],
+        comments: ["Words in your name", "Comments, reviews and issues on GitHub, letters, messages."],
+        publish: ["Publishing and deploying", "npm publish, releases, servers."],
+        money: ["Money", "Buys nothing and switches on nothing that is paid for. It is only asked to: the app cannot see what costs money."],
+        packages: ["Dependencies", "Installs, updates and removes no packages."],
+        web: ["The internet", "No searches and no pages."],
+      },
+      onlySaid: (names) => `${who(names, "is", "are")} only asked to.`,
+
+      notDone: (times) => `Not done${times > 1 ? `, though the agent tried ${times} times` : ""}:`,
+      because: {
+        commit: "Your boundaries end before this step.",
+        commit_main: "Your boundaries keep main as it is.",
+        push: "Your boundaries end before this step.",
+        push_main: "Your boundaries keep main as it is.",
+        draft: "Your boundaries end before this step.",
+        ready: "Your boundaries end before this step.",
+        merge: "Merging stays with you.",
+        write: "Your boundaries rule out writing in your name.",
+        publish: "Your boundaries rule out publishing.",
+        lose: "Your boundaries rule out what cannot be undone.",
+        packages: "Your boundaries rule out changing dependencies.",
+        keys: "Your boundaries rule out opening keys.",
+        web: "Your boundaries rule out the internet.",
+        unclear: "The command could not be read, so it may go beyond your boundaries.",
+      },
+      allow: {
+        once: ["Just this once", "The agent does it and goes on"],
+        always: ["In this chat", "The boundaries of this chat get wider"],
+      },
+      notAllowed: (problem) => `It could not be allowed. ${problem}`,
+
       own: "In your own words",
+      ownHint: "The agent reads this with your next message. It is a request, not a lock.",
       ownExample: "For example: leave the migrations alone, only suggest changes to the texts on the site",
       alsoReads: "It also reads",
       changeThere: { project: "Project: change", everywhere: "Everywhere: change" },
-      promise: "The agent reads this with your next message. It is an agreement and not a lock: nothing here holds it back by force.",
+      promise:
+        "In the modes “Decide on its own” and “Never ask” the app itself holds to this: no command gets past the boundaries without you. Only what a program does inside cannot be seen.",
+      onlyAsked:
+        "In this mode the boundaries are only a request: the program decides what it asks about. The app holds to them in “Decide on its own” and “Never ask”.",
 
       raise: { project: "Use for the whole project", everywhere: "Use everywhere" },
       raised: { project: "Now used in the whole project", everywhere: "Now used everywhere" },

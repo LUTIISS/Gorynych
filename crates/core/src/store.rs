@@ -1445,6 +1445,16 @@ impl Store {
         Ok(open)
     }
 
+    /// Something that a member of this chat was refused, as long as nobody has allowed it since.
+    pub fn refusal(&self, chat: &str, id: &str) -> Result<Option<Body>> {
+        let sql = format!(
+            "{EVENT} WHERE chat = ?1 AND kind = 'refused' AND body ->> 'id' = ?2 AND NOT EXISTS (SELECT 1 FROM event done
+            WHERE done.chat = ?1 AND done.kind = 'ask_done' AND done.body ->> 'id' = ?2)"
+        );
+        let found = self.db.query_row(&sql, params![chat, id], event).optional()?;
+        Ok(found.map(|event| event.body))
+    }
+
     // Limits
 
     /// Keeps how much was spent, for the picture of it. Not every answer: a point when it has changed, or twice an hour.

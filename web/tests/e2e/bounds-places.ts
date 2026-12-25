@@ -8,6 +8,10 @@ export const panel = (page: Page) => page.getByRole("dialog", { name: word("Гр
 export const line = (page: Page, name: string) => page.getByRole("radiogroup", { name: word("Где остановится", "Where it stops") }).getByRole("radio", { name, exact: true });
 export const ownWords = (page: Page) => page.getByRole("textbox", { name: word("Своими словами", "In your own words") });
 
+/** One of the things that an agent can leave alone. */
+export const leaves = (page: Page, name: string) =>
+  page.getByRole("list", { name: word("Чего не трогает", "What it leaves alone") }).getByRole("switch", { name: new RegExp(`^${name}`) });
+
 /** From the field of a chat to everything that can be set about how far its agents go. */
 export async function openBounds(page: Page) {
   await modeButton(page).click();
@@ -20,6 +24,20 @@ export function someBounds(core: MockCore, chatId: string) {
   core.fences.keep("everywhere", "", { words: word("Коммиты и пул-реквесты на английском.", "Commits and pull requests in English.") });
   core.fences.keep("projects", core.chat(chatId).projectId, { finish: "draft", words: word("Миграции не трогай.", "Leave the migrations alone.") });
   for (const { id } of core.chat(chatId).members) core.setMember(id, { mode: "full" });
+}
+
+/** An agent that asks about nothing has met its boundaries three times. */
+export function someRefusals(core: MockCore, chatId: string) {
+  someBounds(core, chatId);
+  const actor = core.actor(chatId);
+  const tool = word("Команда", "Command");
+  actor.say(word("Причина в пределе размера на сервере. Поправил и проверил.", "The reason is a size limit on the server. Fixed and checked."));
+  actor.refused({ tool, title: "git push origin main", beyond: ["push_main"] });
+  actor.tool(tool, "git switch -c fix-upload && git push -u origin fix-upload");
+  actor.refused({ tool, title: "gh pr merge 42", beyond: ["ready", "merge"] });
+  actor.refused({ tool, title: "echo $(git push", beyond: ["unclear"] });
+  actor.say(word("Черновик пул-реквеста #42 открыт.", "Draft pull request #42 is open."));
+  actor.finish();
 }
 
 /** For the tests that go through all places. */
@@ -39,6 +57,7 @@ export const boundsPlaces = () => [
       await expect(page.getByText(word("Ещё он прочтёт", "It also reads"))).toBeVisible();
     },
   },
+  { name: "what an agent was refused, in the chat", path: "/chat/video", before: (core: MockCore) => someRefusals(core, "video") },
   { name: "how far agents go in a project", path: "/chats?open=bounds&for=projects%2Fgorynych" },
   { name: "how far agents go, in the settings", path: "/settings#bounds" },
 ];

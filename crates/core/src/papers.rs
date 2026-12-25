@@ -744,7 +744,10 @@ pub(crate) fn places(body: &Body) -> Vec<Place> {
             all.extend(detail.as_deref().map(names::in_words).unwrap_or_default());
             all
         }
-        Body::AskDone { .. } | Body::Turn { .. } | Body::Read { .. } | Body::Moved { .. } => Vec::new(),
+        // What was refused has not been done, and names nothing that is there.
+        Body::AskDone { .. } | Body::Turn { .. } | Body::Read { .. } | Body::Moved { .. } | Body::Refused { .. } => {
+            Vec::new()
+        }
     }
 }
 

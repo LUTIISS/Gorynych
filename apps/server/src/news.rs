@@ -346,7 +346,15 @@ mod tests {
         let (id, tool) = (format!("{member}:1"), "Команда".into());
         event(
             member,
-            Body::Ask { id, tool, title: "git push".into(), detail: "git push".into(), questions, always: None },
+            Body::Ask {
+                id,
+                tool,
+                title: "git push".into(),
+                detail: "git push".into(),
+                questions,
+                always: None,
+                beyond: Vec::new(),
+            },
         )
     }
 
@@ -463,8 +471,15 @@ mod tests {
         ] {
             let mut watch = Watch::default();
             let (tool, title, detail) = (tool.to_owned(), title.to_owned(), detail.to_owned());
-            let ask =
-                Body::Ask { id: "m0:1".into(), tool, title: title.clone(), detail, questions: None, always: None };
+            let ask = Body::Ask {
+                id: "m0:1".into(),
+                tool,
+                title: title.clone(),
+                detail,
+                questions: None,
+                always: None,
+                beyond: Vec::new(),
+            };
             let news = told(&mut watch, &[now(&[Waiting], false), event("m0", ask)]).remove(0);
             assert_eq!(news.can, can, "{title}");
         }

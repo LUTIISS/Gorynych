@@ -40,6 +40,7 @@ export function OwnWords({ place, words }: OwnWordsProps) {
   return (
     <Area
       label={text.bounds.own}
+      hint={text.bounds.ownHint}
       data-kept
       rows={3}
       value={typed ?? words}

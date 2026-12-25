@@ -23,11 +23,11 @@ test("the mode says how far an agent goes, and one press says the rest in plain 
   await line(page, DRAFT).check();
   await expect(sums).toHaveText([
     "правки, коммит в своей ветке, push, черновик пул-реквеста",
-    "push в main, слияние, публикация",
+    "запрос ревью, слияние, правки в main, необратимое, ключи и .env, слова от твоего имени, публикация, траты",
     "только то, что решать тебе",
   ]);
   await expect.poll(() => core.state.bounds.chats.video).toEqual({ finish: "draft" });
-  await expect(panel(page).getByText("Это договорённость, а не замок")).toBeVisible();
+  await expect(panel(page).getByText("это держит само приложение")).toBeVisible();
   await page.getByRole("button", { name: "Закрыть" }).click();
 
   await expect(modeButton(page)).toHaveAccessibleName("Режим: Без вопросов, до черновика PR");

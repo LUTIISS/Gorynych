@@ -242,6 +242,10 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   yes to everyday commands and edits inside the project, a question to the person about what cannot be undone or leaves
   the Mac (`crates/core/src/risk.rs`). It is a list of what people regret, not a wall. The working copies of the same
   repository count as the project, and something new may be put anywhere in the home folder.
+- **Boundaries are held where they can be, and only said where they cannot.** An agent that asks about nothing goes as far as a line:
+  changed files, a commit, a branch, a draft or a ready pull request. It leaves alone what the person wants it to. The core
+  names what a command does (`crates/core/src/risk/acts.rs`), refuses what goes further, and the agent hears why and goes on. What
+  a program does without asking is only said to it, and the page says which of both it is.
 - **Further accounts work by the rules of the main one.** `CLAUDE.md`, settings with their guards, skills and commands are
   links to the ones in the home folder. The login and the conversations are not.
 - **Speech is written down on this Mac** by Whisper. The model is fetched on demand and checked, the sound is not kept. A program

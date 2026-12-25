@@ -7,16 +7,19 @@ import { type Line, lines } from "./bounds";
 
 interface LadderProps {
   value: Finish;
+  /** See `InForce`. */
+  ownBranch: boolean;
   onChange(value: Finish): void;
 }
 
 /**
  * Where the work ends. All lines stand on one road: whatever lies before the chosen one belongs to it. The road goes on behind
- * the last of them and is closed there, because merging and publishing stay with the person.
+ * the last of them and is closed there, because merging stays with the person.
  */
-export function Ladder({ value, onChange }: LadderProps) {
+export function Ladder({ value, ownBranch, onChange }: LadderProps) {
   const group = useId();
-  const { line, lines: names, beyond } = text.bounds;
+  const { line, beyond } = text.bounds;
+  const names = ownBranch ? text.bounds.lines : { ...text.bounds.lines, ...text.bounds.linesHere };
   const end = lines.indexOf(value as Line);
   const rung = (one: Finish, road?: Road) => (
     <Rung key={one} group={group} value={one} name={names[one][0]} hint={names[one][1]} on={one === value} road={road} onChoose={() => onChange(one)} />

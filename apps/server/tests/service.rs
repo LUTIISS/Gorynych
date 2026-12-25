@@ -659,6 +659,16 @@ async fn how_far_agents_go_is_set_everywhere_in_a_project_and_with_a_new_chat() 
     // A line that nobody knows is not taken for none.
     assert!(put("/api/bounds", json!({ "finish": "merge" })).await.status.is_client_error());
     assert_eq!(bounds().await["everywhere"], json!({ "finish": "commit" }));
+    let never = json!({ "finish": "commit", "never": { "main": false, "web": true } });
+    assert_eq!(put("/api/bounds", never.clone()).await.status, StatusCode::OK);
+    assert_eq!(bounds().await["everywhere"], never);
+    // What was never refused cannot be allowed.
+    let member = desk.get(&mac, "/api/state").await.body["chats"][0]["members"][0]["id"].as_str().unwrap().to_owned();
+    let answer = desk.post(&mac, &format!("/api/refusals/{member}:1"), json!({ "always": true })).await;
+    assert_eq!(
+        (answer.status, &answer.body["problem"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("На это уже ответили"))
+    );
 }
 
 #[test(flavor = "multi_thread")]

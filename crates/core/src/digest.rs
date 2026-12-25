@@ -425,6 +425,7 @@ impl Core {
             more: Vec::new(),
             model,
             mode: Mode::Ask,
+            fence: Default::default(),
             session: None,
             suggests: false,
             copies: false,

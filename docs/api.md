@@ -33,7 +33,8 @@ the core, which answers for the person as far as the mode goes (`crates/core/src
 - `edits`: edits inside the project are made at once, commands are asked about.
 - `auto`: also commands, except those that could do harm that is hard to undo or that leave this Mac: `sudo`, deleting
   outside the project, `git push`, publishing, keys, scripts that come from the net and go right into a shell.
-- `full`: nothing is asked but questions and the approval of a plan. No mode answers those.
+- `full`: nothing is asked but questions and the approval of a plan. No mode answers those. What is beyond the boundaries of the
+  person is refused, see "How far an agent goes".
 - `plan`: only looks and writes a plan. When it is approved, the mode from before it comes back; a chat that has begun
   with a plan goes on with `auto`.
 - `program`: as the program itself is set up.
@@ -48,21 +49,45 @@ change to a wider mode also answers what has been asked before.
 
 ### How far an agent goes
 
-The mode says whether an agent asks. `Bounds` say where its work ends (`crates/core/src/bounds.rs`): `{ finish?, words? }`.
+The mode says whether an agent asks. `Bounds` say where its work ends and what it leaves alone (`crates/core/src/bounds.rs`):
+`{ finish?, never?, words? }`.
 
 - `finish` is the line: `files` (changed files, nothing is committed), `commit` (on a branch of its own), `branch` (that branch on
   GitHub), `draft` (a draft pull request) or `ready` (one that is ready for review). `task` means that there is none and the task
-  says it, as without anything. Merging and publishing are beyond every line.
+  says it, as without anything. Merging is beyond every line.
+- `never` is what it leaves alone, by name, `true` or `false`: `main` (no commit and no push on the main branch), `lose` (whatever
+  cannot be brought back), `keys` (files like `.env`), `comments` (words in the name of the person), `publish`, `money`, `packages`
+  (the dependencies) and `web`. The first six come along with a line, and the last two are off until somebody wants them.
 - `words` is what is fine and what is not, as the person has written it, up to 4000 characters.
 
 They are set for everything, for a project and for one chat: `State.bounds` is `{ everywhere, projects, chats }`, the last two by
 id, with only those in it that have any. The `finish` of a chat goes before the one of its project, and that before the one of
-everything. The `words` of all three are told, the nearest last. Every change comes as `{ type: "bounds", bounds }`, all of them.
+everything, and so does each name of `never`. The `words` of all three are told, the nearest last. Every change comes as
+`{ type: "bounds", bounds }`, all of them.
 
 A member is told with its next message, once in its conversation and again when something has changed. It hears that this is the
 go-ahead of the person for these steps, because many people have a rule for their agents that nothing is committed without one, and
-that the last line of an answer says where the work stands. Whoever checks the others (`Chat.check`) has nothing to finish. All of
-this is said in words, and no program is held back by it.
+that the last line of an answer says where the work stands. Whoever checks the others (`Chat.check`) has nothing to finish.
+
+The core also compares what an agent wants to do with them (`crates/core/src/risk/acts.rs` says what a command does):
+
+| Mode | Within the boundaries | Beyond them |
+| --- | --- | --- |
+| `full` | goes on | is refused: an event `refused`, the agent hears why and goes on with the rest |
+| `auto` | goes on, also the steps up to the line that this mode asks about otherwise | is asked about; `beyond` of the `ask` says what of it is too much |
+| `ask`, `edits`, `plan` | as without them | is asked about in any case |
+| `program` | as the program is configured | only what the program asks about by itself is asked about |
+
+`beyond` is a list of `commit`, `commit_main`, `push`, `push_main`, `draft`, `ready`, `merge`, `write`, `publish`, `lose`, `packages`,
+`keys`, `web` and `unclear` (a command that could not be read), the furthest at the end. For `auto` and `full` a program is started
+so that it asks about everything of that kind, also what its own settings allow: Claude Code with rules that ask, Codex with a
+sandbox in which files with keys are closed and searches are switched off. Antigravity does not ask before it reads a file or a
+page, so there `keys` and `web` are only told, and `money` is so for everybody. A script of the project is looked into, one of
+`package.json` and a `Makefile` too, and an alias of git counts as `unclear`. What a program does inside nobody can see.
+
+What was refused can be allowed after all: `POST /api/refusals/:id`. The agent hears it as a message of the person, and there is an
+`ask_done` with the same id. Once: until that message is answered, and each step one time. With `always` the boundaries of the chat
+are moved so far that it fits, which is not possible for `merge` and `unclear`.
 
 ### What the person has not seen
 
@@ -186,6 +211,7 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `POST /api/members/:id/stop` | | `{}` |
 | `POST /api/members/:id/again` | | `{}`; takes up its last answer, when that has broken off or was stopped. No new message appears: what comes goes on in the same place |
 | `POST /api/asks/:id` | `{ allow, note?, answers?, always? }` | `{}`; `answers` maps a question's id to the chosen labels or own words. `always` only where the `ask` has it |
+| `POST /api/refusals/:id` | `{ always? }` | `{}`; allows what was refused, once or in this chat from now on |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
 | `POST /api/here` | `{}` | `{ since?, until? }`; the person is here, see "A project from above, and a chat" |
 | `POST /api/page` | `{ page, seen }` | `{}`; see "Who looks" |

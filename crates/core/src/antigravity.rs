@@ -333,7 +333,11 @@ fn need(call: &Value) -> Need {
             let places = call["locations"].as_array().into_iter().flatten().filter_map(|place| place["path"].as_str());
             Need::Edit(places.map(str::to_owned).collect())
         }
-        (Some("read" | "search" | "fetch" | "think"), None) => Need::Look,
+        (Some("read"), None) if call["locations"][0]["path"].is_string() => {
+            Need::Read(call["locations"][0]["path"].as_str().unwrap_or_default().to_owned())
+        }
+        (Some("fetch"), None) => Need::Web,
+        (Some("read" | "search" | "think"), None) => Need::Look,
         _ => Need::Other,
     }
 }
@@ -427,6 +431,7 @@ mod tests {
             folder: "/p".into(),
             model: Some("gemini-helium-low".into()),
             mode: Mode::Edits,
+            fence: Default::default(),
             session: session.map(str::to_owned),
             running: Default::default(),
             agents: Default::default(),

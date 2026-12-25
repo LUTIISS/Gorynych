@@ -163,6 +163,7 @@ export type LaneItem =
   | { type: "answer"; event: Of<"answer"> }
   | { type: "actions"; key: string; tools: Of<"tool">[]; allowed: Of<"ask">[] }
   | { type: "ask"; event: Of<"ask">; done?: AskDone }
+  | { type: "refused"; event: Of<"refused">; times: number; done?: AskDone }
   | { type: "turn"; event: Of<"turn"> }
   | { type: "note"; event: Of<"note"> };
 
@@ -172,6 +173,8 @@ export type LaneItem =
  *
  * An ask that the mode answers is nothing to the person. Its answer comes right after it, and until then it can be told
  * by the member, who is not `waiting`.
+ *
+ * What was refused stands there once, however often the agent has tried it. That the action itself has failed says nothing more.
  */
 export function laneItems(events: ChatEvent[], answers: ReadonlyMap<string, AskDone>, waiting: boolean): LaneItem[] {
   const items: LaneItem[] = [];
@@ -189,8 +192,12 @@ export function laneItems(events: ChatEvent[], answers: ReadonlyMap<string, AskD
     return fresh;
   };
 
+  const refusedAs = (title: string) =>
+    items.find((item): item is Extract<LaneItem, { type: "refused" }> => item.type === "refused" && item.event.body.title === title);
+
   for (const event of events) {
     if (is(event, "tool")) {
+      if (event.body.failed && refusedAs(event.body.title)) continue;
       actions(event).tools.push(event);
     } else if (is(event, "ask")) {
       const done = answers.get(event.body.id);
@@ -198,6 +205,11 @@ export function laneItems(events: ChatEvent[], answers: ReadonlyMap<string, AskD
       const given = done?.allowed && !done.withdrawn && !event.body.questions?.length;
       if (given) actions(event).allowed.push(event);
       else items.push({ type: "ask", event, done });
+    } else if (is(event, "refused")) {
+      const done = answers.get(event.body.id);
+      const before = refusedAs(event.body.title);
+      if (before) Object.assign(before, { times: before.times + 1, done: before.done ?? done });
+      else items.push({ type: "refused", event, times: 1, done });
     } else if (is(event, "answer")) {
       items.push({ type: "answer", event });
     } else if (is(event, "turn")) {

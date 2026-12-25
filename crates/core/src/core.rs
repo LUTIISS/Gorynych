@@ -1248,11 +1248,16 @@ impl Core {
         }
         self.answer(ask, true, None, Answers::new())?;
         // Others may be waiting for the same.
+        self.look_again();
+        Ok(())
+    }
+
+    /// Something has changed that may answer what somebody has asked.
+    pub(crate) fn look_again(&self) {
         let tasks: Vec<_> = self.lock().tasks.values().cloned().collect();
         tasks.iter().for_each(|task| {
             let _ = task.send(Order::Changed);
         });
-        Ok(())
     }
 
     fn allowed_for_good(&self) -> Vec<String> {
@@ -1470,13 +1475,28 @@ impl Core {
         let mut run = self.worker(&member.account)?;
         run.env(MARK, &member.id);
         let is_open = self.is_open_in_terminal(&member);
+        let fence = self.fence_for(id, member.mode);
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
         let agents = self.agents.clone();
         let copied = session.as_ref().and_then(|session| session.strip_prefix(COPY_OF)).map(str::to_owned);
         let (copies, session) = (copied.is_some() || is_open, copied.or(session));
         let is_bare = false;
-        Ok(Launch { provider, run, folder, more, model, mode, session, copies, suggests, is_bare, running, agents })
+        Ok(Launch {
+            provider,
+            run,
+            folder,
+            more,
+            model,
+            mode,
+            fence,
+            session,
+            copies,
+            suggests,
+            is_bare,
+            running,
+            agents,
+        })
     }
 
     /// The person has opened its conversation in a terminal, so here a copy has to go on.

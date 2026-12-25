@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::provider::Provider;
+use crate::risk::Act;
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -398,6 +399,9 @@ pub enum Body {
         /// `server/tool`: the person can allow it once and for all.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         always: Option<String>,
+        /// What of it is beyond the boundaries (`bounds.rs`), the furthest at the end. This is why somebody is asked.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        beyond: Vec<Act>,
     },
     AskDone {
         id: String,
@@ -409,6 +413,17 @@ pub enum Body {
         /// The mode said yes, not the person.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         auto: bool,
+    },
+    /// In a mode that asks about nothing it was refused what is beyond the boundaries. It has heard so, and goes on with the rest. The
+    /// person can allow it later: then there is an `AskDone` for it.
+    Refused {
+        id: String,
+        tool: String,
+        title: String,
+        /// The whole of it, as for an ask.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        beyond: Vec<Act>,
     },
     /// This member has read a message in the middle of its answer. What it says from here on is about that one as well.
     Read {

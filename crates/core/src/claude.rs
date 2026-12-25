@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
-use crate::risk::{Need, is_secret};
+use crate::risk::Need;
 use crate::tools;
 use crate::{say, word};
 
@@ -229,6 +229,9 @@ impl Protocol for Claude {
         for folder in &launch.more {
             add("--add-dir", &folder.to_string_lossy());
         }
+        if launch.fence.is_there && matches!(launch.mode, Mode::Auto | Mode::Full) {
+            add("--settings", &json!({ "permissions": { "ask": ASKS } }).to_string());
+        }
         if launch.is_bare {
             add("--setting-sources", "");
             add("--tools", "");
@@ -394,10 +397,49 @@ impl Protocol for Claude {
             };
             json!({ "behavior": "deny", "message": said })
         };
-        io.write.push(json!({ "type": "control_response", "response": {
-            "subtype": "success", "request_id": id, "response": response
-        }}));
+        respond(id, &response, io);
     }
+
+    fn refuse(&mut self, id: &str, why: &str, io: &mut Io) {
+        if self.asks.remove(id).is_some() {
+            respond(id, &json!({ "behavior": "deny", "message": why }), io);
+        }
+    }
+}
+
+fn respond(id: &str, response: &Value, io: &mut Io) {
+    io.write.push(json!({ "type": "control_response", "response": {
+        "subtype": "success", "request_id": id, "response": response
+    }}));
+}
+
+/// What Claude Code does without a question when somebody has allowed it in its own settings, or because it only reads: a push, a
+/// `cat .env`. Where there are boundaries it has to ask about these, and the core answers. A rule that asks counts before any that
+/// allows. Tried with 2.1.332 on 2026-12-25, with a model that only pretends.
+const ASKS: [&str; 15] = [
+    "Bash",
+    "Monitor",
+    "Edit",
+    "Write",
+    "NotebookEdit",
+    "WebFetch",
+    "WebSearch",
+    "mcp__*",
+    "Read(//**/.env)",
+    "Read(//**/.env.*)",
+    "Read(//**/.envrc)",
+    "Read(//**/*.pem)",
+    "Read(//**/*.key)",
+    "Read(//**/*.p12)",
+    "Read(~/.ssh/**)",
+];
+
+/// `~/.claude/projects/-Users-me-site/memory/site.md`, or the same for a further account. It writes there without a question, until
+/// our rules make it ask about every file (`ASKS`).
+fn is_its_memory(path: &str) -> bool {
+    let Some((folder, rest)) = path.split_once("/projects/") else { return false };
+    let is_its_own = folder.ends_with("/.claude") || folder.contains("/accounts/claude/");
+    is_its_own && !path.contains("/../") && rest.split('/').nth(1) == Some("memory")
 }
 
 fn need(tool: &str, input: &Value) -> Need {
@@ -406,11 +448,13 @@ fn need(tool: &str, input: &Value) -> Need {
         QUESTION => Need::Question,
         PLAN => Need::Plan,
         "Bash" | "Monitor" => Need::Command(text("command"), None),
+        "Edit" | "MultiEdit" | "Write" if is_its_memory(&text("file_path")) => Need::Look,
         "Edit" | "MultiEdit" | "Write" => Need::Edit(vec![text("file_path")]),
         "NotebookEdit" => Need::Edit(vec![text("notebook_path")]),
-        // To read a key is not only to look.
-        "Read" | "Grep" if is_secret(&text("file_path")) || is_secret(&text("path")) => Need::Other,
-        "Read" | "Glob" | "Grep" | "LSP" | "WebFetch" | "WebSearch" => Need::Look,
+        "Read" => Need::Read(text("file_path")),
+        "Grep" if input["path"].is_string() => Need::Read(text("path")),
+        "WebFetch" | "WebSearch" => Need::Web,
+        "Glob" | "Grep" | "LSP" => Need::Look,
         // What a helper or a skill wants to do is asked about in its turn.
         "Skill" | "Task" | "Agent" | "EnterWorktree" => Need::Look,
         "ListMcpResourcesTool" | "ReadMcpResourceTool" => Need::Look,
@@ -498,7 +542,9 @@ pub fn limits_of_usage(usage: &Value) -> Vec<LimitWindow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bounds::Fence;
     use crate::provider::Provider;
+    use crate::risk::Acts;
 
     fn read(claude: &mut Claude, messages: &[Value]) -> Io {
         let mut io = Io::default();
@@ -517,6 +563,7 @@ mod tests {
             folder: "/p".into(),
             model: Some("opus".into()),
             mode,
+            fence: Fence::default(),
             session: session.map(str::to_owned),
             running: Default::default(),
             agents: Default::default(),
@@ -748,13 +795,15 @@ mod tests {
 
     #[test]
     fn a_key_is_not_read_without_a_word() {
-        for (tool, input, is_look) in [
+        for (tool, input, goes_on) in [
             ("Read", json!({"file_path": "/Users/me/site/a.ts"}), true),
             ("Read", json!({"file_path": "/Users/me/.ssh/id_ed25519"}), false),
             ("Grep", json!({"pattern": "KEY", "path": "/Users/me/.ssh"}), false),
             ("Grep", json!({"pattern": "id_rsa"}), true),
         ] {
-            assert_eq!(need(tool, &input) == Need::Look, is_look, "{tool} {input}");
+            let allowed =
+                crate::risk::allows(Mode::Auto, &need(tool, &input), Path::new("/Users/me/site"), &[], &Acts::new());
+            assert_eq!(allowed, goes_on, "{tool} {input}");
         }
     }
 
@@ -767,6 +816,49 @@ mod tests {
             old.contains("--resume s1") && old.contains("--permission-mode default") && old.contains("--model opus")
         );
         assert!(!old.contains("--session-id"));
+    }
+
+    /// Recorded with Claude Code 2.1.332 on 2026-12-25: with a rule that asks about every file it asks about these too.
+    #[test]
+    fn its_own_memory_is_its_own() {
+        for (path, is_its_own) in [
+            ("/Users/me/.claude/projects/-Users-me-site/memory/site.md", true),
+            (
+                "/Users/me/Library/Application Support/Gorynych/accounts/claude/work/projects/-Users-me-site/memory/a.md",
+                true,
+            ),
+            ("/Users/me/.claude/projects/-Users-me-site/memory/../../../settings.json", false),
+            ("/Users/me/.claude/projects/-Users-me-site/0b9c.jsonl", false),
+            ("/Users/me/.claude/settings.json", false),
+            ("/Users/me/projects/site/memory/a.md", false),
+        ] {
+            assert_eq!(need("Write", &json!({ "file_path": path })) == Need::Look, is_its_own, "{path}");
+        }
+    }
+
+    /// Recorded with Claude Code 2.1.332 on 2026-12-25: without such a rule a push goes past us when the person has allowed it there.
+    #[test]
+    fn within_boundaries_it_asks_about_everything_and_hears_why_not() {
+        let fence = Fence { is_there: true, ..Fence::default() };
+        let of = |mode, fence| claude().arguments(&Launch { fence, ..launch(None, mode) }).join(" ");
+        assert!(of(Mode::Full, fence).contains(r#"--settings {"permissions":{"ask":["Bash","#));
+        for (mode, fence) in [(Mode::Full, Fence::default()), (Mode::Ask, fence), (Mode::Program, fence)] {
+            assert!(!of(mode, fence).contains("--settings"), "{mode:?}");
+        }
+        let mut claude = claude();
+        let ask = json!({"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash",
+            "display_name":"Bash","input":{"command":"git push origin main","description":"x"},"tool_use_id":"toolu_0003",
+            "decision_reason_type":"rule","decision_reason_rule_source":"flagSettings"}});
+        read(&mut claude, &[ask]);
+        let mut io = Io::default();
+        claude.refuse("r1", "This is beyond the boundaries", &mut io);
+        claude.refuse("r1", "Again", &mut io);
+        assert_eq!(io.write.len(), 1);
+        assert_eq!(
+            io.write[0]["response"]["response"],
+            json!({"behavior":"deny","message":"This is beyond the boundaries"}),
+            "nobody says that this was the person"
+        );
     }
 
     #[test]

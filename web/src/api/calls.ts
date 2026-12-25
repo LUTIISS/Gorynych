@@ -503,6 +503,10 @@ export interface AskAnswer {
 export const answerAsk = (askId: string, answer: AskAnswer) =>
   request("POST", `/api/asks/${id(askId)}`, { body: answer });
 
+/** What was refused is allowed after all: once, or in this chat from now on. The agent hears it as a message of the person. */
+export const letThrough = (refusalId: string, always: boolean) =>
+  request("POST", `/api/refusals/${id(refusalId)}`, { body: { always } });
+
 export const readFolders = (path?: string) =>
   request<FolderList>("GET", path === undefined ? "/api/folders" : `/api/folders?path=${id(path)}`);
 

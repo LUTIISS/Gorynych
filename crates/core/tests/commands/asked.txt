@@ -484,3 +484,12 @@ pandoc docs/plan.md -o ~/Notes/plan.docx
 zsh -lc "echo x >> /Users/me/Notes/plan.md"
 ===
 ln -s $PWD/docs ~/Notes/docs
+===
+printf 'git push\n' > .git/hooks/post-commit
+===
+cp hooks/pre-push .git/hooks/pre-push
+===
+gh api graphql -F query=@change.graphql
+===
+gh api graphql -f query='
+  mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'

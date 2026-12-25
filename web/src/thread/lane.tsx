@@ -1,6 +1,7 @@
 import { CircleStop, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Member } from "@/api/types";
+import { Refused } from "@/bounds/refused";
 import { Broken } from "@/components/broken";
 import { Pill } from "@/components/ui/pill";
 import { GoOnWith } from "@/heads/go-on";
@@ -184,6 +185,8 @@ function contentOf(item: Exclude<LaneItem, { type: "turn" }>) {
       return <Actions {...item} />;
     case "ask":
       return <AskCard event={item.event} done={item.done} />;
+    case "refused":
+      return <Refused refusal={item.event.body} memberId={item.event.memberId} times={item.times} done={item.done} />;
     case "note":
       return <p className="text-small text-muted-foreground wrap-anywhere">{item.event.body.text}</p>;
   }

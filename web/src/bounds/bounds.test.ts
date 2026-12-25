@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { Bounds, BoundsOfAll } from "@/api/types";
-import { chainOf, chainOfNewChat, chainOfProject, EVERYWHERE, inForce, ownOf, type Place, raised, subjectOf, tidy, withOwn } from "./bounds";
+import {
+  chainOf,
+  chainOfNewChat,
+  chainOfProject,
+  EVERYWHERE,
+  inForce,
+  onlySaidTo,
+  ownOf,
+  type Place,
+  raised,
+  subjectOf,
+  tidy,
+  withOwn,
+} from "./bounds";
 
 const all: BoundsOfAll = {
   everywhere: { finish: "commit", words: "Коммиты на английском" },
@@ -17,7 +30,7 @@ describe("what holds in a place", () => {
     expect(holds("chats/plain")).toMatchObject({ finish: "commit", from: "everywhere" });
     // A chat can do without the line of everything.
     expect(holds("chats/old")).toMatchObject({ finish: "task", from: "chats/old" });
-    expect(inForce(EVERYWHERE, () => ({}))).toEqual({ finish: "task", from: undefined, words: [] });
+    expect(inForce(EVERYWHERE, () => ({}))).toEqual({ finish: "task", from: undefined, never: [], ownBranch: true, words: [] });
   });
 
   it("has the words of all places, the widest first", () => {
@@ -25,6 +38,37 @@ describe("what holds in a place", () => {
       { place: "everywhere", words: "Коммиты на английском" },
       { place: "projects/site", words: "Миграции не трогай" },
     ]);
+  });
+});
+
+describe("what is left alone", () => {
+  const never = (...set: Bounds[]) => {
+    const chain = (["chats/a", "projects/b", "everywhere"] as const).slice(0, set.length) as unknown as Parameters<typeof inForce>[0];
+    return inForce(chain, (place) => set[chain.indexOf(place)]!).never;
+  };
+
+  it("comes along with a line, and each of them can be said otherwise", () => {
+    expect(never({})).toEqual([]);
+    expect(never({ finish: "task" })).toEqual([]);
+    const usual = ["main", "lose", "keys", "comments", "publish", "money"];
+    expect(never({ finish: "files" })).toEqual(usual);
+    expect(never({ finish: "ready", never: { main: false, web: true } })).toEqual([...usual.slice(1), "web"]);
+    expect(never({ never: { packages: true } })).toEqual(["packages"]);
+  });
+
+  it("is said by the nearest place that says anything about it", () => {
+    expect(never({}, { never: { main: false } }, { finish: "commit", never: { main: true, web: true } })).not.toContain("main");
+    expect(never({ never: { web: false } }, {}, { never: { web: true } })).toEqual([]);
+  });
+
+  it("says before there is a line whose branch the work would be done on", () => {
+    const ownBranch = (never?: Bounds["never"]) => inForce(["everywhere"], () => ({ never })).ownBranch;
+    expect([ownBranch(), ownBranch({ main: false }), ownBranch({ main: true })]).toEqual([true, false, true]);
+  });
+
+  it("is only said to a program that does not ask about it", () => {
+    expect(onlySaidTo("keys", ["claude", "antigravity", "antigravity"])).toEqual(["antigravity"]);
+    expect(onlySaidTo("main", ["claude", "codex", "antigravity"])).toEqual([]);
   });
 });
 
@@ -39,7 +83,7 @@ describe("the address of the dialog", () => {
 
 describe("a change", () => {
   it("keeps nothing that is not set", () => {
-    expect(tidy({ finish: undefined, words: "  \n" })).toEqual({});
+    expect(tidy({ finish: undefined, never: { web: undefined }, words: "  \n" })).toEqual({});
     expect(withOwn(all, "chats/menu", {}).chats).toEqual({ old: { finish: "task" } });
     expect(withOwn(all, "projects/new", { finish: "files", words: " a " }).projects).toEqual({
       ...all.projects,
@@ -53,6 +97,10 @@ describe("a change", () => {
       finish: "draft",
       words: "Миграции не трогай\nМакеты не удаляй",
     });
-    expect(raised({ words: "а" }, { finish: "files" })).toEqual({ finish: "files", words: "а" });
+    expect(raised({ words: "а", never: { web: true } }, { finish: "files", never: { main: false, web: false } })).toEqual({
+      finish: "files",
+      never: { main: false, web: true },
+      words: "а",
+    });
   });
 });

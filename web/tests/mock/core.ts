@@ -5,6 +5,7 @@ import type { Socket } from "node:net";
 import { extname, join, normalize } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import type {
+  Act,
   Account,
   AppSetup,
   Away,
@@ -1244,7 +1245,16 @@ export class Actor {
     this.endTool(result);
   }
 
-  ask(ask: { tool: string; title: string; detail?: string; questions?: Question[]; always?: string }): string {
+  /** What is beyond its boundaries, in a mode that asks about nothing. */
+  refused({ tool, title, detail, beyond }: { tool: string; title: string; detail?: string; beyond: Act[] }) {
+    this.endBlock();
+    const id = `${this.id}:${randomUUID()}`;
+    this.core.store(this.chatId, { kind: "refused", id, tool: action(tool), title, detail, beyond }, this.id);
+    // The action itself has failed, and the program says so.
+    this.tool(tool, title, { failed: true, detail: "This is beyond the boundaries that the person has set in the app." });
+  }
+
+  ask(ask: { tool: string; title: string; detail?: string; questions?: Question[]; always?: string; beyond?: Act[] }): string {
     this.endBlock();
     const id = `${this.id}:${randomUUID()}`;
     // In this order: whoever sees the ask finds the member waiting.

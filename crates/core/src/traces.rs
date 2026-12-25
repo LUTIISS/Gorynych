@@ -224,6 +224,7 @@ mod tests {
             detail: String::new(),
             questions: None,
             always: None,
+            beyond: Vec::new(),
         };
         let done = Body::AskDone { id: "q".into(), allowed: true, answers: None, withdrawn: false, auto: false };
         let turn = || Body::Turn { status: TurnStatus::Done, problem: None };

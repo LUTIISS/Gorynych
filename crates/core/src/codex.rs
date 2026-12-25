@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
+use crate::bounds::Fence;
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -89,6 +90,9 @@ impl Codex {
         if let Some((approval, sandbox)) = rights {
             open["approvalPolicy"] = json!(approval);
             open["sandbox"] = json!(sandbox);
+            if matches!(launch.mode, Mode::Auto | Mode::Full) {
+                hold(&mut open, launch.fence);
+            }
             // Everything comes to the core, which answers for the person where the mode allows it. Codex has a reviewer of
             // its own, but not for every account, and it could not be switched off in the middle of an answer.
             open["approvalsReviewer"] = json!("user");
@@ -521,6 +525,25 @@ impl Protocol for Codex {
     }
 }
 
+/// Its sandbox lets nothing out and nothing change outside of the project, and it asks about both. But every file can be read, and
+/// searches are made by its maker. Tried with 0.178.0 on 2026-12-25, with a model that only pretends: `cat .env` is refused by macOS
+/// then, also in a conversation that is taken up or copied, and a try without the sandbox is asked about.
+fn hold(open: &mut Value, fence: Fence) {
+    if fence.keys {
+        let closed = ["**/.env", "**/.env.*", "**/.envrc", "**/*.pem", "**/*.key", "**/*.p12"];
+        let closed: serde_json::Map<String, Value> =
+            closed.map(|name| (name.to_owned(), json!("deny"))).into_iter().collect();
+        // A set of rights with a name takes the place of the sandbox, and has all that it has.
+        open.as_object_mut().expect("it is one").remove("sandbox");
+        open["permissions"] = json!("gorynych");
+        open["config"]["permissions"]["gorynych"] =
+            json!({ "extends": ":workspace", "filesystem": { ":workspace_roots": closed } });
+    }
+    if fence.web {
+        open["config"]["web_search"] = json!("disabled");
+    }
+}
+
 /// The files that a change is about. One that is moved has two places.
 fn places_of(item: &Value) -> Vec<String> {
     let changes = item["changes"].as_array().into_iter().flatten();
@@ -609,6 +632,7 @@ mod tests {
             folder: "C:\\work".into(),
             model: None,
             mode,
+            fence: Fence::default(),
             session: session.map(str::to_owned),
             running: Default::default(),
             agents: Default::default(),
@@ -794,6 +818,23 @@ mod tests {
         assert_eq!(methods, ["initialize", "initialized", "thread/start", "turn/start"]);
         assert_eq!(io.write[2]["params"]["sandbox"], "workspace-write");
         assert_eq!(io.write[3]["params"]["input"][0]["text"], "рано");
+    }
+
+    /// The names were tried with Codex 0.178.0 on 2026-12-25.
+    #[test]
+    fn within_boundaries_keys_are_closed_by_its_own_sandbox() {
+        let open = |mode, fence| Codex::new(&Launch { fence, ..launch(None, mode) }).open;
+        let usual = open(Mode::Full, Fence { is_there: true, ..Fence::default() });
+        assert_eq!((&usual["sandbox"], &usual["config"]), (&json!("workspace-write"), &Value::Null));
+        let all = Fence { is_there: true, keys: true, web: true };
+        let held = open(Mode::Full, all);
+        assert!(held["sandbox"].is_null() && held["permissions"] == "gorynych", "it takes one of them only: {held}");
+        let rights = &held["config"]["permissions"]["gorynych"];
+        assert_eq!((&rights["extends"], &held["config"]["web_search"]), (&json!(":workspace"), &json!("disabled")));
+        assert_eq!(rights["filesystem"][":workspace_roots"]["**/.env"], "deny");
+        for mode in [Mode::Ask, Mode::Program, Mode::Plan] {
+            assert!(open(mode, all)["config"].is_null(), "{mode:?}");
+        }
     }
 
     #[test]

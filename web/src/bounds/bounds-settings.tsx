@@ -9,6 +9,7 @@ import { data, useData } from "@/state/data";
 import { text } from "@/text";
 import { chainOfProject, EVERYWHERE, subjectOf } from "./bounds";
 import { BoundsEditor } from "./editor";
+import { summaryOf } from "./use-bounds-here";
 
 /** What holds everywhere, and the projects that have something of their own. */
 export function BoundsSettings() {
@@ -40,7 +41,7 @@ export function BoundsSettings() {
 function ProjectLine({ project: { id, name } }: { project: Project }) {
   const overlay = useOverlay();
   const chain = chainOfProject(id);
-  const { finish } = useInForce(chain);
+  const summary = summaryOf(useInForce(chain));
   const words = text.bounds;
   return (
     <button
@@ -50,7 +51,7 @@ function ProjectLine({ project: { id, name } }: { project: Project }) {
       className="flex min-h-12 w-full items-center gap-3 px-4 py-2 text-start transition-colors duration-150 hover:bg-hover"
     >
       <span className="min-w-0 flex-1 truncate">{name}</span>
-      <span className="text-small text-muted-foreground">{finish === "task" ? words.onlyWords : words.upTo[finish]}</span>
+      <span className="text-small text-muted-foreground">{summary}</span>
       <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
     </button>
   );

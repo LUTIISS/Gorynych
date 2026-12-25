@@ -75,9 +75,17 @@ export type Mode = "program" | "ask" | "edits" | "auto" | "full" | "plan";
  */
 export type Finish = "task" | "files" | "commit" | "branch" | "draft" | "ready";
 
+/**
+ * What an agent leaves alone. "lose" is whatever cannot be brought back, "comments" are all words in the name of the person,
+ * "web" are pages and searches. Nobody can see what costs "money", so that one is only asked for.
+ */
+export type Never = "main" | "lose" | "keys" | "comments" | "publish" | "money" | "packages" | "web";
+
 /** How far agents go by themselves in one place. What is missing comes from the place above. */
 export interface Bounds {
   finish?: Finish;
+  /** `false` where a place above has it and this one does not want it. */
+  never?: Partial<Record<Never, boolean>>;
   /** What is fine and what is not, as the person has written it. */
   words?: string;
 }
@@ -433,6 +441,23 @@ export interface PaperText {
   cut?: boolean;
 }
 
+/** What an action would have been. "unclear": nobody could read it, so it may have been anything. */
+export type Act =
+  | "commit"
+  | "commit_main"
+  | "push"
+  | "push_main"
+  | "draft"
+  | "ready"
+  | "merge"
+  | "write"
+  | "publish"
+  | "lose"
+  | "packages"
+  | "keys"
+  | "web"
+  | "unclear";
+
 // What has changed in the folder of a chat, see docs/api.md
 
 export interface Changes {
@@ -534,6 +559,8 @@ export type EventBody =
       questions?: Question[];
       /** `server/tool`: it can be allowed for good. */
       always?: string;
+      /** What of it is beyond the boundaries, the furthest at the end: this is why somebody is asked. */
+      beyond?: Act[];
     }
   | {
       kind: "ask_done";
@@ -544,6 +571,11 @@ export type EventBody =
       /** The mode said yes, not the person. */
       auto?: boolean;
     }
+  /**
+   * What it wanted to do is beyond its boundaries. In a mode without questions it was refused, and it goes on with the rest. When
+   * the person allows it later, there is an `ask_done` for it.
+   */
+  | { kind: "refused"; id: string; tool: string; title: string; detail?: string; beyond: Act[] }
   /** This member has read a message in the middle of its answer. What it says from here on is about that one as well. */
   | {
       kind: "read";

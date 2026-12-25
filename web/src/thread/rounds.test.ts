@@ -162,6 +162,26 @@ describe("what a lane shows", () => {
     expect(show([tool("a", "1"), ask("a", "q")])).toEqual(["1 действий, 0 разрешено", "ask"]);
   });
 
+  it("says once what was refused, however often it was tried, and not that the action has failed", () => {
+    const refused = (id: string, title: string) =>
+      add({ kind: "refused", id, tool: "Bash", title, beyond: ["push_main"] }, "a");
+    const events = [
+      tool("a", "ls"),
+      refused("r1", "git push"),
+      tool("a", "git push", true),
+      refused("r2", "git push"),
+      tool("a", "git push", true),
+      refused("r3", "gh pr merge 1"),
+      tool("a", "pnpm test", true),
+    ];
+    const items = laneItems([...events, askDone("a", "r2", true)], new Map([...answersToAsks([...events, askDone("a", "r2", true)])]), false);
+    expect(show(events, false)).toEqual(["1 действий, 0 разрешено", "refused", "refused", "1 действий, 0 разрешено"]);
+    expect(items.flatMap((item) => (item.type === "refused" ? [[item.event.body.id, item.times, item.done?.allowed]] : []))).toEqual([
+      ["r1", 2, true],
+      ["r3", 1, undefined],
+    ]);
+  });
+
   it("has no word about an ask that the mode answers, neither before the answer nor after it", () => {
     const auto = add({ kind: "ask_done", id: "q", allowed: true, auto: true }, "a");
     const events = [tool("a", "1"), ask("a", "q"), auto, tool("a", "2")];

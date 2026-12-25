@@ -3,9 +3,10 @@
 mod common;
 
 use common::{Desk, member};
-use gorynych_core::bounds::{Bounds, Finish, Place};
+use gorynych_core::bounds::{Bounds, Finish, Never, Place};
 use gorynych_core::core::Beginning;
 use gorynych_core::model::*;
+use gorynych_core::risk::Act;
 use tokio::test;
 
 const ALL: [&str; 3] = ["claude/own", "codex/own", "antigravity/own"];
@@ -29,6 +30,29 @@ impl Desk {
 
     fn set(&self, place: Place, bounds: Bounds) {
         self.core.set_bounds(place, &bounds).unwrap();
+    }
+
+    /// A chat with one member that goes on by itself.
+    fn alone(&self, account: &str, mode: Mode) -> Chat {
+        let new = NewMember { mode, ..member(account) };
+        self.core.create_chat(&self.project, &[new], None).unwrap()
+    }
+
+    /// What it was refused: its name, the command, and what of it goes too far.
+    fn refused(&self, chat: &Chat) -> Vec<(String, String, Vec<Act>)> {
+        let events = self.core.events(&chat.id, None, 500).unwrap().0.into_iter();
+        let refused = |event: ChatEvent| match event.body {
+            Body::Refused { id, title, beyond, .. } => Some((id, title, beyond)),
+            _ => None,
+        };
+        events.filter_map(refused).collect()
+    }
+
+    async fn runs(&mut self, chat: &Chat, command: &str) -> String {
+        let id = chat.members[0].id.clone();
+        self.say(chat, &format!("выполни: {command}"));
+        self.turns(&[&id]).await;
+        self.said(chat, &id).pop().unwrap()
     }
 }
 
@@ -56,12 +80,9 @@ async fn a_chat_goes_before_its_project_and_the_words_of_all_places_add_up() {
     let mut desk = Desk::new().await;
     let project = desk.project.clone();
     let [chat, other] = [0, 1].map(|_| desk.chat(&["claude/own"]));
-    desk.set(
-        Place::Everywhere,
-        Bounds { finish: Some(Finish::Commit), words: Some("  Коммиты на английском \n".into()) },
-    );
+    desk.set(Place::Everywhere, Bounds { words: Some("  Коммиты на английском \n".into()), ..line(Finish::Commit) });
     desk.set(Place::Project(&project), own("Миграции не трогай"));
-    desk.set(Place::Chat(&chat.id), Bounds { finish: Some(Finish::Task), words: Some("Макеты не удаляй".into()) });
+    desk.set(Place::Chat(&chat.id), Bounds { words: Some("Макеты не удаляй".into()), ..line(Finish::Task) });
 
     let said = desk.given(&chat, 0).await;
     let places =
@@ -73,7 +94,7 @@ async fn a_chat_goes_before_its_project_and_the_words_of_all_places_add_up() {
     assert!(said.contains("Finish line: a commit") && !said.contains("Макеты"), "{said}");
 
     // What nobody has set is not kept, and a project of its own does not hear of the others.
-    desk.set(Place::Everywhere, Bounds { finish: None, words: Some(" ".into()) });
+    desk.set(Place::Everywhere, own(" "));
     let bounds = desk.core.state().unwrap().bounds;
     assert_eq!((bounds.everywhere, bounds.projects.len(), bounds.chats.len()), (Bounds::default(), 1, 1));
     let folder = desk.folder.with_file_name("Другой");
@@ -87,7 +108,7 @@ async fn a_chat_goes_before_its_project_and_the_words_of_all_places_add_up() {
 async fn a_new_chat_is_told_with_its_very_first_message() {
     let mut desk = Desk::new().await;
     let begin = |desk: &Desk, words: Option<String>| {
-        let bounds = Bounds { finish: Some(Finish::Branch), words };
+        let bounds = Bounds { words, ..line(Finish::Branch) };
         let with = Beginning { text: Some("что слышал"), bounds, ..Beginning::default() };
         desk.core.begin_chat(&desk.project, &[member("claude/own")], &with)
     };
@@ -134,4 +155,153 @@ async fn they_outlive_a_restart_and_go_with_their_chat() {
     assert_eq!(desk.core.state().unwrap().bounds.chats.len(), 1, "it may come back out of the trash");
     desk.core.erase_chat(&chat.id).unwrap();
     assert!(desk.core.state().unwrap().bounds.chats.is_empty());
+}
+
+#[test(flavor = "multi_thread")]
+async fn without_questions_what_goes_too_far_is_refused_and_the_work_goes_on() {
+    let mut desk = Desk::new().await;
+    for (account, heard) in ALL.into_iter().zip(["boundaries that the person has set", "нет", "нет"]) {
+        let chat = desk.alone(account, Mode::Full);
+        assert_eq!(desk.runs(&chat, "git push origin main").await, "Ответ был: да", "{account}: nothing is set");
+        desk.set(Place::Chat(&chat.id), line(Finish::Draft));
+        for (command, beyond) in [
+            ("git commit -m x && git push -u origin fix && gh pr create --draft --fill", vec![]),
+            ("pnpm add zod", vec![]),
+            ("gh pr ready 12 && gh pr merge 12", vec![Act::Ready, Act::Merge]),
+            ("git push origin main", vec![Act::PushMain]),
+            ("gh pr comment 12 -b x", vec![Act::Write]),
+            ("cat .env", vec![Act::Keys]),
+        ] {
+            let before = desk.refused(&chat).len();
+            let said = desk.runs(&chat, command).await;
+            let refused = desk.refused(&chat).split_off(before);
+            let refused: Vec<_> = refused.into_iter().map(|(_, title, beyond)| (title, beyond)).collect();
+            assert_eq!(said == "Ответ был: да", beyond.is_empty(), "{account}: {command}: {said}");
+            assert!(beyond.is_empty() || said.contains(heard), "{account}: {said}");
+            let expected = (!beyond.is_empty()).then(|| (command.to_owned(), beyond));
+            assert_eq!(refused, expected.into_iter().collect::<Vec<_>>(), "{account}");
+        }
+        let asks = desk.core.events(&chat.id, None, 500).unwrap().0;
+        assert!(!asks.iter().any(|event| matches!(event.body, Body::Ask { .. })), "{account}: nobody was asked");
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn whoever_decides_by_himself_asks_beyond_the_line_and_not_before_it() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("codex/own", Mode::Auto);
+    // Gives what the card says about it.
+    let asked = async |desk: &mut Desk, command: &str| {
+        desk.say(&chat, &format!("выполни: {command}"));
+        let (ask, body) = desk.ask().await;
+        desk.core.answer(&ask, true, None, Default::default()).unwrap();
+        desk.turns(&[&chat.members[0].id]).await;
+        let Body::Ask { beyond, .. } = body else { panic!("{body:?}") };
+        beyond
+    };
+    assert_eq!(asked(&mut desk, "git push -u origin fix").await, [], "only because this mode asks about every push");
+    desk.set(Place::Chat(&chat.id), line(Finish::Branch));
+    // It was said before that the work goes as far as that.
+    assert_eq!(desk.runs(&chat, "git push -u origin fix").await, "Ответ был: да");
+    assert_eq!(asked(&mut desk, "gh pr create --draft --fill").await, [Act::Draft]);
+    assert_eq!(asked(&mut desk, "git push origin main").await, [Act::PushMain]);
+    // A commit is everyday work, and here it is not wanted.
+    desk.set(Place::Chat(&chat.id), line(Finish::Files));
+    assert_eq!(asked(&mut desk, "git commit -m x").await, [Act::Commit]);
+    assert!(desk.refused(&chat).is_empty());
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_was_refused_can_be_allowed_once_or_for_the_chat() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("codex/own", Mode::Full);
+    let id = chat.members[0].id.clone();
+    desk.set(Place::Everywhere, line(Finish::Commit));
+    let refused = async |desk: &mut Desk, command: &str| {
+        assert_eq!(desk.runs(&chat, command).await, "Ответ был: нет", "{command}");
+        desk.refused(&chat).pop().unwrap().0
+    };
+    let push = refused(&mut desk, "git push -u origin fix").await;
+    desk.core.let_through(&push, false).unwrap();
+    desk.turns(&[&id]).await;
+    let said = desk.said(&chat, &id);
+    assert_eq!(said[said.len() - 3..], ["Ответ был: да", "Сейчас выполню.", "Ответ был: нет"], "once, and not twice");
+    let events = desk.core.events(&chat.id, None, 500).unwrap().0;
+    let heard = |event: &ChatEvent| matches!(&event.body, Body::User { text, offered: true, .. } if text == "Разрешаю один раз: git push -u origin fix");
+    assert!(events.iter().any(heard), "the agent hears it as a word of the person");
+    let settled = |event: &ChatEvent| matches!(&event.body, Body::AskDone { id, allowed: true, .. } if *id == push);
+    assert!(events.iter().any(settled), "every page sees that it is settled");
+    let problem = desk.core.let_through(&push, false).unwrap_err().to_string();
+    assert_eq!(problem, "На это уже ответили");
+
+    let push = refused(&mut desk, "git push -u origin fix").await;
+    desk.core.let_through(&push, true).unwrap();
+    desk.turns(&[&id]).await;
+    assert_eq!(desk.core.state().unwrap().bounds.chats[&chat.id], line(Finish::Branch));
+    assert_eq!(desk.runs(&chat, "git push -u origin fix").await, "Ответ был: да");
+    let merge = refused(&mut desk, "gh pr merge 12").await;
+    let problem = desk.core.let_through(&merge, true).unwrap_err().to_string();
+    assert_eq!(problem, "Это можно разрешить только один раз", "somebody looks at every merge");
+    assert!(desk.core.let_through("nobody:1", false).is_err());
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_was_allowed_once_and_not_used_is_forgotten_with_the_end_of_the_answer() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("claude/own", Mode::Full);
+    let id = chat.members[0].id.clone();
+    desk.set(Place::Chat(&chat.id), line(Finish::Draft));
+    for times in 1..=2 {
+        desk.say(&chat, "правь: /etc/hosts");
+        desk.turns(&[&id]).await;
+        let refused = desk.refused(&chat);
+        assert_eq!((refused.len(), refused.last().unwrap().2.as_slice()), (times, &[Act::Lose][..]));
+        // It hears that it may, and does something else.
+        desk.core.let_through(&refused.last().unwrap().0, false).unwrap();
+        desk.turns(&[&id]).await;
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_task_by_the_clock_is_held_to_the_same_boundaries_while_nobody_is_there() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("claude/own", Mode::Full);
+    let to = [chat.members[0].id.clone()];
+    desk.set(Place::Everywhere, line(Finish::Commit));
+    let every = Rule::Every { minutes: 60 };
+    desk.core.keep_repeat(None, &chat.id, "выполни: git push origin main", &to, every, true).unwrap();
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system());
+    desk.core.say_what_is_due(&(now + jiff::SignedDuration::from_hours(2)));
+    assert_eq!(desk.turns(&[&to[0]]).await[0].0, TurnStatus::Done, "it waits for nobody");
+    assert_eq!(desk.refused(&chat).pop().unwrap().2, [Act::PushMain]);
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_line_that_moves_answers_what_was_asked_and_holds_in_the_middle_of_an_answer() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("claude/own", Mode::Auto);
+    let id = chat.members[0].id.clone();
+    desk.set(Place::Chat(&chat.id), line(Finish::Commit));
+    desk.say(&chat, "выполни: git push -u origin fix");
+    desk.ask().await;
+    desk.set(Place::Chat(&chat.id), line(Finish::Branch));
+    desk.turns(&[&id]).await;
+    assert_eq!(desk.said(&chat, &id).pop().unwrap(), "Ответ был: да", "nobody has to press for it any more");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_program_is_started_so_that_it_asks_about_everything_only_where_there_are_boundaries() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("claude/own", Mode::Full);
+    let id = chat.members[0].id.clone();
+    let environment = async |desk: &mut Desk| {
+        desk.say(&chat, "среда");
+        desk.turns(&[&id]).await;
+        desk.said(&chat, &id).pop().unwrap()
+    };
+    assert!(!environment(&mut desk).await.contains("--settings"), "as today");
+    desk.set(Place::Everywhere, Bounds { never: [(Never::Web, true)].into(), ..Bounds::default() });
+    assert!(environment(&mut desk).await.contains("--settings"), "it is begun anew for the next message");
+    desk.set(Place::Everywhere, own("Коммиты на английском"));
+    assert!(!environment(&mut desk).await.contains("--settings"), "words alone hold nobody back");
 }

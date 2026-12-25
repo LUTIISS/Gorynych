@@ -12,6 +12,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+use crate::bounds::Fence;
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
 use crate::processes::Agents;
 use crate::program::{ENDING, Program};
@@ -40,6 +41,8 @@ pub struct Launch {
     pub more: Vec<PathBuf>,
     pub model: Option<String>,
     pub mode: Mode,
+    /// It has to ask about everything that may be beyond the boundaries, whatever it is configured for.
+    pub fence: Fence,
     /// The conversation to go on with.
     pub session: Option<String>,
     /// Only with a copy of it: somebody else is still talking there.
@@ -85,6 +88,11 @@ pub enum In {
         allow: bool,
         note: Option<String>,
         answers: Answers,
+    },
+    /// A no that is not the person's, with what the agent has to know about it.
+    Refuse {
+        id: String,
+        why: String,
     },
     /// From now on, also in the middle of an answer.
     Mode(Mode),
@@ -164,6 +172,10 @@ pub trait Protocol: Send {
     /// Only for programs that can change it while they run (`Provider::takes_mode`).
     fn mode(&mut self, _mode: Mode, _io: &mut Io) {}
     fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io);
+    /// Most programs take no words with a no. They were told before what it means (`bounds.rs`).
+    fn refuse(&mut self, id: &str, _why: &str, io: &mut Io) {
+        self.answer(id, false, None, &Answers::new(), io);
+    }
 }
 
 pub fn protocol(launch: &Launch) -> Box<dyn Protocol> {
@@ -244,6 +256,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 Some(In::Answer { id, allow, note, answers }) => {
                     protocol.answer(&id, allow, note.as_deref(), &answers, &mut io);
                 }
+                Some(In::Refuse { id, why }) => protocol.refuse(&id, &why, &mut io),
                 Some(In::Mode(mode)) => protocol.mode(mode, &mut io),
                 Some(In::Add(name, message)) => protocol.add(name, message, &mut io),
                 Some(In::Close) | None => {

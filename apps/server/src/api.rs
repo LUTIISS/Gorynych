@@ -183,6 +183,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/sessions/bring/undo", post(take_back))
         .route("/sessions/bring/seen", post(saw_bringing))
         .route("/asks/{id}", post(answer))
+        .route("/refusals/{id}", post(let_through))
         .route("/projects", post(add_project))
         .route("/projects/{id}", delete(remove_project))
         .route("/accounts", post(create_account))
@@ -800,6 +801,18 @@ async fn answer(State(server): Shared, Path(id): Path<String>, Json(given): Json
     } else {
         server.core.answer(&id, given.allow, given.note, given.answers)?;
     }
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct LetThrough {
+    /// In this chat from now on, and not only once.
+    #[serde(default)]
+    always: bool,
+}
+
+async fn let_through(State(server): Shared, Path(id): Path<String>, Json(how): Json<LetThrough>) -> Answer<Value> {
+    server.core.let_through(&id, how.always)?;
     Ok(done())
 }
 

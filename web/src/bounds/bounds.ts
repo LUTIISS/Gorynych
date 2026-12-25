@@ -1,4 +1,4 @@
-import type { Bounds, BoundsOfAll, Chat, Finish } from "@/api/types";
+import type { Bounds, BoundsOfAll, Chat, Finish, Never, Provider } from "@/api/types";
 
 /** Where they are set. In the form of a new chat they wait for the chat, and come to the Mac together with it. */
 export type Place = "everywhere" | `projects/${string}` | `chats/${string}` | "new";
@@ -12,6 +12,28 @@ export type Line = (typeof lines)[number];
 
 /** The words of the person that fit in, as the core takes them (crates/core/src/bounds.rs). */
 export const LONGEST_WORDS = 4000;
+
+/** What can be left alone, the weightiest first. */
+export const nevers = [
+  "main",
+  "lose",
+  "keys",
+  "comments",
+  "publish",
+  "money",
+  "packages",
+  "web",
+] as const satisfies readonly Never[];
+
+/** These come along with a line, as in the core: whoever draws one wants somebody to look before it goes further. */
+const WITH_A_LINE: readonly Never[] = ["main", "lose", "keys", "comments", "publish", "money"];
+
+/** Antigravity opens files and pages without asking the app, so there these two are held by words alone. */
+const ONLY_SAID: Partial<Record<Provider, readonly Never[]>> = { antigravity: ["keys", "web"] };
+
+/** Those who are only told about it, among these programs. */
+export const onlySaidTo = (what: Never, providers: readonly Provider[]) =>
+  [...new Set(providers)].filter((provider) => ONLY_SAID[provider]?.includes(what));
 
 export const NONE: Bounds = {};
 
@@ -44,8 +66,13 @@ export function ownOf(all: BoundsOfAll, place: Place): Bounds {
 }
 
 /** Nothing that is not set stays in them. */
-export function tidy({ finish, words }: Bounds): Bounds {
-  return { ...(finish && { finish }), ...(words?.trim() && { words: words.trim() }) };
+export function tidy({ finish, never, words }: Bounds): Bounds {
+  const said = Object.entries(never ?? {}).filter(([, on]) => on !== undefined);
+  return {
+    ...(finish && { finish }),
+    ...(said.length > 0 && { never: Object.fromEntries(said) }),
+    ...(words?.trim() && { words: words.trim() }),
+  };
 }
 
 export const isSet = (bounds: Bounds) => Object.keys(tidy(bounds)).length > 0;
@@ -61,6 +88,10 @@ export interface InForce {
   finish: Finish;
   /** The place that has set it. Missing when nobody has. */
   from?: Place;
+  /** What is left alone, in the order of `nevers`. */
+  never: Never[];
+  /** With a line the work is done on a branch of its own. Otherwise on the one that is there, also when that is main. */
+  ownBranch: boolean;
   /** The words of all places, the widest first, as an agent is told them. */
   words: { place: Place; words: string }[];
 }
@@ -68,9 +99,14 @@ export interface InForce {
 /** What holds in the nearest place of the chain. */
 export function inForce(chain: Chain, own: (place: Place) => Bounds): InForce {
   const from = chain.find((place) => own(place).finish);
+  const finish = (from && own(from).finish) ?? "task";
+  const said = (what: Never) => chain.map((place) => own(place).never?.[what]).find((on) => on !== undefined);
+  const isOn = (what: Never) => said(what) ?? (finish !== "task" && WITH_A_LINE.includes(what));
   return {
-    finish: (from && own(from).finish) ?? "task",
+    finish,
     from,
+    never: nevers.filter(isOn),
+    ownBranch: said("main") ?? true,
     words: chain.toReversed().flatMap((place) => {
       const { words } = own(place);
       return words ? [{ place, words }] : [];
@@ -80,5 +116,9 @@ export function inForce(chain: Chain, own: (place: Place) => Bounds): InForce {
 
 /** What a place has of its own goes one place up: its line takes the place of the one there, and its words stand under those there. */
 export function raised(own: Bounds, above: Bounds): Bounds {
-  return tidy({ finish: own.finish ?? above.finish, words: [above.words, own.words].filter(Boolean).join("\n") });
+  return tidy({
+    finish: own.finish ?? above.finish,
+    never: { ...above.never, ...own.never },
+    words: [above.words, own.words].filter(Boolean).join("\n"),
+  });
 }

@@ -83,6 +83,13 @@ fn told(event: &ChatEvent, names: &HashMap<String, String>, link: impl Fn(&Attac
             let title = title.replace('`', "'");
             say!("- {who} спрашивает разрешение, {tool}: `{title}`", "- {who} asks for permission, {tool}: `{title}`")
         }
+        Body::Refused { tool, title, .. } => {
+            let title = title.replace('`', "'");
+            say!(
+                "- Границы остановили: {who}, {tool}: `{title}`",
+                "- Stopped by the boundaries: {who}, {tool}: `{title}`"
+            )
+        }
         Body::Note { text } => format!("_{}_", text.trim()),
         Body::Moved { from, to } => {
             let (from, to) = (&from.name, &to.folder);

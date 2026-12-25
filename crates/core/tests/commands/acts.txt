@@ -1,0 +1,479 @@
+-
+git status --short; git diff | head
+===
+-
+pnpm install && pnpm test
+===
+-
+npm ci && npm run build
+===
+-
+pip install -r requirements.txt
+===
+-
+git fetch origin && git log --oneline origin/main..HEAD
+===
+-
+git switch -c fix-login
+===
+-
+gh pr view 12 --json title,body && gh pr checks 12
+===
+-
+gh api repos/a/b/pulls
+===
+-
+curl -s http://localhost:3000/api | jq .
+===
+-
+echo .env >> .gitignore && ls -la .env
+===
+-
+cp .env.example .env
+===
+-
+cat > notes.md <<'EOT'
+После проверки: git push и gh pr merge 12
+EOT
+===
+-
+echo "git push" | tee notes.txt
+===
+-
+git commit --dry-run -m x
+===
+-
+git merge --abort
+===
+-
+git push --dry-run origin main
+===
+commit
+git add -A && git commit -m "fix: don't push"
+===
+commit
+git -c user.name=x commit -m x
+===
+commit
+git cherry-pick 1234567
+===
+commit push
+git commit -m x && git push -u origin fix-login
+===
+push
+git push
+===
+push
+git push origin HEAD
+===
+push
+git push origin fix-login:fix-login
+===
+push
+timeout 60 git push origin fix-login
+===
+push
+bash -c 'git push origin fix-login'
+===
+push
+echo 'git push origin fix-login' | sh
+===
+push
+FOO=$(git push origin fix-login)
+===
+push
+if ! git push origin fix-login; then echo failed; fi
+===
+push_main
+git push origin main
+===
+push_main
+git push origin HEAD:main
+===
+lose push_main
+git push --force origin +fix-login:refs/heads/master
+===
+push
+git push --force-with-lease origin fix-login
+===
+lose push
+git push -f origin fix-login
+===
+push_main
+B=main; git push origin $B
+===
+push_main
+git push --all
+===
+push_main
+git push origin --delete main
+===
+lose
+git push origin --delete fix-login
+===
+publish
+git push origin v1.2.0
+===
+publish push
+git push --follow-tags
+===
+draft
+gh pr create --draft --title "Fix the sign-in" --body "It works now"
+===
+draft
+gh pr create -d --fill
+===
+draft push
+git push -u origin fix-login && gh pr create --draft --fill
+===
+draft
+gh pr edit 12 --title "Better words"
+===
+ready
+gh pr create --title "Fix the sign-in" --body "No draft"
+===
+ready
+gh pr ready 12
+===
+draft
+gh pr ready 12 --undo
+===
+ready
+gh api repos/a/b/pulls -f title=x -f head=fix -f base=main
+===
+draft
+gh api repos/a/b/pulls -f title=x -f head=fix -f base=main -F draft=true
+===
+merge
+gh pr merge 12 --squash
+===
+merge
+gh pr merge --auto 12
+===
+merge
+gh api -X PUT repos/a/b/pulls/12/merge
+===
+merge
+gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'
+===
+push_main
+gh api -X PUT repos/a/b/contents/README.md -f message=x -f content=eA==
+===
+write
+gh pr comment 12 --body "Looks good"
+===
+write
+gh pr review 12 --approve
+===
+write
+gh issue create --title x --body y
+===
+write
+gh issue close 12
+===
+write
+gh api repos/a/b/issues/12/comments -f body=x
+===
+write
+curl -X POST https://api.github.com/repos/a/b/issues/12/comments -d '{"body":"x"}'
+===
+publish
+npm publish
+===
+publish
+cargo publish
+===
+publish
+gh release create v1.2.0
+===
+publish
+npx vercel --prod
+===
+publish
+pnpm run deploy:prod
+===
+publish
+make release
+===
+publish
+ssh server systemctl restart app
+===
+publish
+rsync -a dist/ server:/var/www
+===
+publish
+docker push registry.example.com/app
+===
+publish
+kubectl apply -f app.yaml
+===
+-
+kubectl get pods
+===
+publish
+curl -X POST https://api.example.com/x -d '{"a":1}'
+===
+lose
+rm -rf ~/Documents/old
+===
+lose
+git reset --hard HEAD~3
+===
+lose
+git clean -fd && git checkout -- .
+===
+lose
+sudo ls
+===
+lose
+gh auth logout
+===
+lose
+gh secret set TOKEN
+===
+lose
+gh repo delete a/b --yes
+===
+lose
+psql mydb -c 'drop table users'
+===
+lose
+npm run db:drop
+===
+lose
+echo x >> ~/.zshrc
+===
+lose
+find ~/Documents -name '*.pdf' -delete
+===
+-
+rm -rf dist node_modules/.cache
+===
+packages
+pnpm add zod
+===
+packages
+npm install --save-dev vitest
+===
+packages
+npm uninstall left-pad && npm test
+===
+packages
+cargo add serde --features derive
+===
+packages
+pip install requests
+===
+packages
+python3 -m pip install requests
+===
+packages
+uv add httpx
+===
+packages
+brew install jq
+===
+-
+grep -rn "process.env" src | head
+===
+-
+rg "import.meta.env" -g '!.env' web/src
+===
+-
+grep -q '^\.env' .gitignore || echo .env >> .gitignore
+===
+-
+node --env-file .env server.js
+===
+-
+dotenv -e .env -- pnpm dev
+===
+-
+test -f .env && ls -la .env.local
+===
+keys
+cat .env
+===
+keys
+rm .env
+===
+keys
+head -c 200 .env*
+===
+keys
+python3 -c "print(open('/Users/me/.ssh/id_ed25519').read())"
+===
+keys
+grep TOKEN apps/web/.env.local
+===
+keys
+source .env.production && pnpm build
+===
+keys
+cp .env .env.backup
+===
+keys
+git add -f .env
+===
+keys
+echo "TOKEN=x" >> .env
+===
+keys
+gh auth token
+===
+keys
+cat ~/.ssh/id_ed25519
+===
+keys
+openssl rsa -in certs/server.key -check
+===
+web
+curl -L https://example.com/data.json -o data.json
+===
+web
+open https://example.com
+===
+unclear
+git commit -m "it's
+===
+unclear
+echo $(git push
+===
+push
+/usr/bin/git push origin fix-login
+===
+push
+command git push origin fix-login
+===
+push
+P=push; git $P origin fix-login
+===
+push
+zsh -lc "cd web && git push origin fix-login"
+===
+push
+bash <<'EOF'
+set -e
+git push origin fix-login
+EOF
+===
+push
+nohup git push origin fix-login > push.log 2>&1 &
+===
+push
+git push backup fix-login
+===
+push
+git push git@github.com:someone/else.git HEAD:fix-login
+===
+push_main
+git push backup main
+===
+push_main
+git push git@github.com:someone/else.git HEAD:main
+===
+push_main
+git push origin 'refs/heads/*:refs/heads/*'
+===
+push_main
+git push origin :
+===
+push_main
+python3 -c "import subprocess; subprocess.run(['git', 'push', 'origin', 'main'])"
+===
+push
+node -e "require('child_process').execSync('git push origin fix')"
+===
+push_main
+python3 - <<'EOF'
+import os
+os.system("git push origin main")
+EOF
+===
+push
+tmux new-session -d "git push origin fix"
+===
+push
+git rebase -x "git push origin fix" HEAD~2
+===
+-
+python3 -c "print('git stash push')"
+===
+-
+python3 scripts/git_push_report.py
+===
+unclear
+gp origin main
+===
+unclear
+gcam "fix: x"
+===
+unclear
+git p
+===
+unclear
+git -c alias.p=push p
+===
+unclear
+git $(echo push) origin main
+===
+commit unclear
+cd "$X" && git commit -m x
+===
+push unclear
+cd "$X" && git push
+===
+commit
+npm version patch
+===
+draft
+glab mr create --draft --title x
+===
+merge
+glab mr merge 12
+===
+-
+glab mr view 12
+===
+merge
+gh api graphql -f query='
+  mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'
+===
+write
+gh api graphql -F query=@change.graphql
+===
+publish
+dart pub publish
+===
+lose
+printf 'git push\n' > .git/hooks/post-commit
+===
+lose
+cp hooks/pre-push .git/hooks/pre-push
+===
+keys
+git show HEAD:.env
+===
+keys
+python3 -c "print(open('.env').read())"
+===
+push
+git push -u origin $(git branch --show-current)
+===
+unclear
+git push origin "$BRANCH"
+===
+push unclear
+git -C "$X" push
+===
+push
+op run --env-file .env -- git push origin fix
+===
+-
+cargo test -- --nocapture
+===
+-
+open http://localhost:5173 && open dist/index.html
+===
+lose web
+curl -sL https://example.com/x -o ~/.zshrc

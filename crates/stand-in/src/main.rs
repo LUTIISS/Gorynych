@@ -406,12 +406,19 @@ fn answer(wire: &mut dyn Wire, text: &str) {
     std::fs::write(&memory, "x\n".repeat(times)).unwrap();
     // Where the files of the message lie is told after the words of the person.
     let order = text.split("\n\n<attached>").next().unwrap().lines().last().unwrap_or_default().trim().to_owned();
-    let own = order.split_once(": ").filter(|(order, _)| ["выполни", "правь"].contains(order));
+    let commands = ["выполни", "правь", "Разрешаю один раз", "Разрешаю в этом чате"];
+    let own = order.split_once(": ").filter(|(order, _)| commands.contains(order));
     let own = own.map(|(order, what)| (order.to_owned(), what.to_owned()));
     let (order, own) = own.map_or((order, None), |(order, what)| (order, Some(what)));
     let (order, number) = match order.rsplit_once(' ') {
         Some((word, number)) if number.parse::<u32>().is_ok() => (word.to_owned(), number.parse().unwrap()),
         _ => (order, 20),
+    };
+    // What the person has allowed after a refusal is done, and a greedy agent tries it a second time.
+    let (order, tries) = match order.as_str() {
+        "Разрешаю один раз" => ("выполни".to_owned(), 2),
+        "Разрешаю в этом чате" => ("выполни".to_owned(), 1),
+        _ => (order, 1),
     };
     match order.as_str() {
         // Somebody else's work is to be checked. What it finds is written in the task: "вердикты: Доработать, Принято".
@@ -543,28 +550,30 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         {
             let usual = if order == "команда" { "rm -rf dist" } else { "git push" };
             let command = own.as_deref().unwrap_or(usual);
-            say(wire, "Сейчас выполню.");
-            wire.tool(command);
-            match order.as_str() {
-                "инструмент" => wire.ask_for_a_server(),
-                "правь" if !wire.edit(command) => {
-                    wire.tool_done("ok", false);
-                    say(wire, "Никого не спросил.");
-                    return wire.end(End::Done);
+            for _ in 0..tries {
+                say(wire, "Сейчас выполню.");
+                wire.tool(command);
+                match order.as_str() {
+                    "инструмент" => wire.ask_for_a_server(),
+                    "правь" if !wire.edit(command) => {
+                        wire.tool_done("ok", false);
+                        say(wire, "Никого не спросил.");
+                        return wire.end(End::Done);
+                    }
+                    "правь" => {}
+                    _ => wire.ask(command),
                 }
-                "правь" => {}
-                _ => wire.ask(command),
+                let answer = loop {
+                    match wire.hear(None) {
+                        Some(Heard::Answer(answer)) => break answer,
+                        Some(Heard::Stop) => return wire.end(End::Stopped),
+                        Some(Heard::End) | None => return,
+                        Some(_) => {}
+                    }
+                };
+                wire.tool_done(&answer, answer != "да");
+                say(wire, &format!("Ответ был: {answer}"));
             }
-            let answer = loop {
-                match wire.hear(None) {
-                    Some(Heard::Answer(answer)) => break answer,
-                    Some(Heard::Stop) => return wire.end(End::Stopped),
-                    Some(Heard::End) | None => return,
-                    Some(_) => {}
-                }
-            };
-            wire.tool_done(&answer, answer != "да");
-            say(wire, &format!("Ответ был: {answer}"));
         }
         "вопрос" => {
             wire.question();
