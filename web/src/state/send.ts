@@ -1,14 +1,22 @@
-import { say } from "@/api/calls";
-import { problemText } from "@/api/request";
-import type { Attachment } from "@/api/types";
+import { keepBegun, say } from "@/api/calls";
+import { isRefusal, Problem, problemText } from "@/api/request";
+import type { Attachment, Begun } from "@/api/types";
 import { allThere, forgetOnMac, way } from "@/files/files";
 import { NOTHING } from "@/files/way";
 import { newKey } from "@/lib/key";
 import { text as words } from "@/text";
 import { onTheWayToLine } from "@/waiting/waiting";
 import { change, data, putChat } from "./data";
+import { keeper } from "./drafts";
+import { beforeLeaving, holdsBack, takesAlong } from "./luggage";
 import { modesSettled } from "./modes";
 import type { Outgoing } from "./outbox";
+import { session } from "./session";
+
+/** Later than this nobody expects any more that a message still goes by itself. */
+const SOON = 10 * 60_000;
+/** Between two tries, when the Mac is there and only the message did not get through. */
+const PAUSES = [2000, 4000, 8000, 15_000];
 
 interface SendOptions {
   /** The place whose files go along, also those that are still on their way to the Mac. */
@@ -17,9 +25,11 @@ interface SendOptions {
   offered?: boolean;
   /** Whoever is at work reads it in the middle of the answer. */
   now?: boolean;
+  /** What it was in the field until now (`keeper.take`). */
+  begun?: string;
 }
 
-export function sendMessage(chatId: string, text: string, to: string[], { filesOf, offered, now }: SendOptions = {}) {
+export function sendMessage(chatId: string, text: string, to: string[], { filesOf, offered, now, begun }: SendOptions = {}) {
   const key = newKey();
   if (filesOf !== undefined) way.hand(filesOf, key);
   // Whoever sends a message with something missing wants it to be tried again.
@@ -33,6 +43,7 @@ export function sendMessage(chatId: string, text: string, to: string[], { filesO
     // Of what is not so nothing has to be said.
     offered: offered || undefined,
     now: now || undefined,
+    begun,
     files,
     status: turnOf(chatId, files),
     after: data.get().cursor ?? 0,
@@ -51,10 +62,19 @@ export function sendAgain({ key, chatId, files, ...rest }: Outgoing) {
 
 /** The person does not want it any more. */
 export function discard(key: string) {
-  const files = find(key)?.files ?? [];
+  const { files = [], kept, begun } = find(key) ?? {};
+  over.add(key);
+  callOff(key);
+  for (const { id } of files) forgetOnMac(id);
+  if (kept) keeper.end(key);
+  if (begun) keeper.end(begun);
+}
+
+function callOff(key: string) {
   putAway(key);
   for (const chosen of heldBy(key)) way.takeBack(key, chosen.key);
-  for (const { id } of files) forgetOnMac(id);
+  // Whatever was to follow it does not wait any longer.
+  lookAnew();
 }
 
 /** Every message on its way, until it is told how it went. */
@@ -68,37 +88,91 @@ function send(message: Outgoing) {
   return told;
 }
 
-async function deliver({ key, chatId, text, to, offered, now, files, status }: Outgoing, before: (Promise<void> | undefined)[]) {
+async function deliver(message: Outgoing, before: (Promise<void> | undefined)[]) {
+  const { key, to, files, status } = message;
+  const sentAt = Date.now();
+  let turn = 0;
+  /** The Mac could not be reached. Gives whether there is still something to send when it is back. */
+  const waitForLine = async () => {
+    // Put away meanwhile.
+    if (!find(key)) return false;
+    update(key, { status: "away" });
+    await lineIsBack(PAUSES[Math.min(turn, PAUSES.length - 1)]!);
+    turn += 1;
+    // They were all cut off together, and go one after another again.
+    await Promise.all(underWayBefore(message.chatId, key).map((earlier) => going.get(earlier.key)));
+    if (!find(key)) return false;
+    if (Date.now() - sentAt <= SOON) return true;
+    fail(key, words.composer.tooLate);
+    return false;
+  };
+
   let there = files;
   if (status === "waiting") {
-    const chosen = await way.settled(key);
+    for (;;) {
+      const chosen = await way.settled(key);
+      there ??= allThere(chosen);
+      if (there) break;
+      const failed = chosen.filter(({ state }) => state === "failed");
+      const refused = failed.find(({ isCutOff }) => !isCutOff);
+      if (refused || failed.length === 0) return find(key) && fail(key, refused?.problem);
+      if (!(await waitForLine())) return;
+      update(key, { status: "waiting" });
+      way.again(key);
+    }
     // One that waits for its files is not overtaken by what was written after it.
     await Promise.all(before);
-    // Put away meanwhile.
     if (!find(key)) return;
-    there ??= allThere(chosen);
-    if (!there) return fail(key, chosen.find(({ state }) => state === "failed")?.problem);
     update(key, { status: "sending", files: there });
     way.letGo(key);
   }
-  // A mode chosen a moment ago has to be there before the message is.
-  if (!(await modesSettled(to))) return fail(key, words.mode.heldBack);
-  try {
-    const beside = there?.length ? there.map(({ id }) => id) : undefined;
-    const said = await say(chatId, { key, text, files: beside, to, offered, now });
-    if (said.waits !== undefined) {
-      putChat(said.chat);
-      // It may have left the line already, when this is the answer to a second try.
-      return putAway(key);
+  for (;;) {
+    // A mode chosen a moment ago has to be there before the message is.
+    if (!(await modesSettled(to))) return fail(key, words.mode.heldBack);
+    try {
+      return await tell(message, there);
+    } catch (error) {
+      if (isRefusal(error)) return fail(key, problemText(error));
     }
-    const { seq } = said;
-    // The stream may have been faster than this answer.
-    const arrived = data.get().history[chatId]?.events.some((event) => event.seq === seq);
-    if (arrived) putAway(key);
-    else update(key, { status: "sent", seq });
-  } catch (error) {
-    fail(key, problemText(error));
+    if (!(await waitForLine())) return;
+    update(key, { status: "sending" });
   }
+}
+
+async function tell({ key, chatId, text, to, offered, now, begun }: Outgoing, files: Attachment[] = []) {
+  const beside = files.length > 0 ? files.map(({ id }) => id) : undefined;
+  const said = await say(chatId, { key, text, files: beside, to, offered, now, begun });
+  over.add(key);
+  if (said.waits !== undefined) {
+    putChat(said.chat);
+    // It may have left the line already, when this is the answer to a second try.
+    return putAway(key);
+  }
+  const { seq } = said;
+  // The stream may have been faster than this answer.
+  const arrived = data.get().history[chatId]?.events.some((event) => event.seq === seq);
+  if (arrived) putAway(key);
+  else update(key, { status: "sent", seq });
+}
+
+const lookers = new Set<() => void>();
+
+function lookAnew() {
+  for (const look of [...lookers]) look();
+}
+
+/** Until the Mac tells how everything is, which it does first after every break. */
+function lineIsBack(pause: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearInterval(timer);
+      lookers.delete(done);
+      resolve();
+    };
+    // The stream goes on, so only this one request was lost.
+    const timer = setInterval(() => !session.get().lost && done(), pause);
+    lookers.add(done);
+  });
 }
 
 /** It stays where it has stood. Otherwise it would jump each time somebody begins or ends. */
@@ -108,6 +182,7 @@ function fail(key: string, problem?: string) {
   const own = outbox.filter(({ chatId }) => chatId === chat?.id);
   const inLine = chat !== undefined && onTheWayToLine(chat, own).some((message) => message.key === key);
   update(key, { status: "failed", problem, inLine });
+  void leaveOnMac(key);
 }
 
 const find = (key: string) => data.get().outbox.find((message) => message.key === key);
@@ -120,18 +195,127 @@ function filesThere(key: string): Attachment[] | undefined {
   return there;
 }
 
-/** Those of a chat that wait and were written earlier than this one, or than whatever comes next. */
-function waitingBefore(chatId: string, key?: string): Outgoing[] {
+/** Those of a chat that are on their way and were written earlier than this one, or than whatever comes next. */
+function underWayBefore(chatId: string, key?: string): Outgoing[] {
   const { outbox } = data.get();
   const end = outbox.findIndex((message) => message.key === key);
-  return outbox.slice(0, end === -1 ? undefined : end).filter((one) => one.chatId === chatId && one.status === "waiting");
+  return outbox.slice(0, end === -1 ? undefined : end).filter((one) => one.chatId === chatId && isUnderWay(one));
 }
+
+const isUnderWay = ({ status }: Outgoing) => status === "waiting" || status === "sending" || status === "away";
+
+/** And of these the ones that may still take a while. */
+const waitingBefore = (chatId: string, key?: string) => underWayBefore(chatId, key).filter(({ status }) => status !== "sending");
 
 /** It goes at once, or waits for its own files and for those before it. */
 const turnOf = (chatId: string, files: Attachment[] | undefined, key?: string) =>
   files && waitingBefore(chatId, key).length === 0 ? "sending" : "waiting";
 
 const putAway = (key: string) => change(({ outbox }) => ({ outbox: outbox.filter((message) => message.key !== key) }));
+
+// What has not reached the Mac when the page goes away
+
+/** Said or put away by this page. The Mac may speak of them for another moment. */
+const over = new Set<string>();
+
+/** For the next page in this place, and for every other device: there it waits until somebody sends it or puts it away. */
+async function leaveOnMac(key: string, farewell = false) {
+  const message = find(key);
+  if (!message) return;
+  const { chatId, text, to, now, begun } = message;
+  const { files, missing } = filesOf(message);
+  const choice = { kind: "unsent", to, now, missing } as const;
+  try {
+    await keepBegun(key, { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() }, farewell);
+    update(key, { kept: true });
+    if (begun) keeper.end(begun);
+  } catch (error) {
+    // It has arrived after all, and only the answer was lost.
+    if (isSaidTo(error, "over")) putAway(key);
+    else if (isSaidTo(error, "elsewhere")) update(key, { kept: true });
+  }
+}
+
+const isSaidTo = (error: unknown, code: "over" | "elsewhere") => error instanceof Problem && error.code === code;
+
+/** Those that are on the Mac, and the names of all others. */
+function filesOf({ key, files }: Outgoing): { files: Attachment[]; missing?: string[] } {
+  if (files) return { files };
+  const missing = heldBy(key).filter(({ state }) => state !== "there").map(({ name }) => name);
+  return { files: heldBy(key).flatMap(({ state, there }) => (state === "there" && there ? [there] : [])), missing };
+}
+
+/** It never goes by itself any more: nobody knows how long ago it was written. */
+function waitForPerson({ id: key, chatId, words: text, files = [], choice, device }: Begun) {
+  if (choice?.kind !== "unsent" || chatId === undefined) return;
+  const { to, now, missing = [] } = choice;
+  const problem = [words.composer.leftOn(device), ...(missing.length > 0 ? [words.composer.without(missing)] : [])].join(" ");
+  const message: Outgoing = {
+    key,
+    chatId,
+    text,
+    to: [...to],
+    now,
+    files,
+    status: "failed",
+    problem,
+    kept: true,
+    after: data.get().cursor ?? 0,
+  };
+  change(({ outbox }) => ({ outbox: [...outbox, message] }));
+}
+
+let heard: readonly Begun[] = [];
+let asOf = data.get().digestsAsOf;
+
+data.subscribe(() => {
+  const { ready, begun, outbox, digestsAsOf } = data.get();
+  // The first word after every break is how everything is.
+  if (digestsAsOf !== asOf) {
+    asOf = digestsAsOf;
+    lookAnew();
+    for (const { key, status, kept } of outbox) if (status === "failed" && !kept) void leaveOnMac(key);
+  }
+  if (!ready || begun === heard) return;
+  const gone = heard.filter(({ id }) => !begun.some((one) => one.id === id));
+  heard = begun;
+  // Somebody has sent it or put it away on another device, maybe while its files were still on their way from here.
+  for (const { id } of gone) if (find(id)?.kept && find(id)?.status !== "sent") callOff(id);
+  for (const one of begun) if (!over.has(one.id) && !find(one.id)) waitForPerson(one);
+});
+
+const isOnlyHere = (message: Outgoing) => message.status !== "sent" && !message.kept;
+
+/** What the page before this one has packed. The Mac knows best which of them have arrived after all. */
+const left = takesAlong("outbox", () => {
+  const all = data.get().outbox.filter(isOnlyHere);
+  return all.map((message) => ({ ...message, ...filesOf(message) }));
+});
+if (left) void goOnWith(left);
+
+async function goOnWith(all: (Outgoing & { missing?: string[] })[]) {
+  for (const { missing, ...message } of all) {
+    const { key, chatId, text, to, now, files = [], begun } = message;
+    const choice = { kind: "unsent", to, now, missing } as const;
+    const unsent = { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() };
+    try {
+      await keepBegun(key, unsent);
+      if (begun) keeper.end(begun);
+    } catch (error) {
+      // It has arrived after all, or the last word of that page has, and then the Mac tells of it by itself.
+      if (isSaidTo(error, "over") || isSaidTo(error, "elsewhere")) continue;
+      const problem = [words.composer.pageWasClosed, ...(missing?.length ? [words.composer.without(missing)] : [])].join(" ");
+      change(({ outbox }) => ({ outbox: [...outbox, { ...message, files, status: "failed", problem }] }));
+    }
+  }
+}
+
+beforeLeaving(() => {
+  keeper.save(true);
+  for (const message of data.get().outbox) if (isOnlyHere(message)) void leaveOnMac(message.key, true);
+});
+
+holdsBack(() => data.get().outbox.some(isUnderWay));
 
 function update(key: string, changes: Partial<Outgoing>) {
   change(({ outbox }) => ({

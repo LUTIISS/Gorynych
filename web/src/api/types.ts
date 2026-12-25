@@ -130,6 +130,42 @@ export interface Waiting {
   now?: "given" | "refused";
 }
 
+/** What somebody has begun to write and not sent. It waits wherever the chat is opened next. */
+export interface Begun {
+  id: string;
+  /** Missing for a chat that has not begun yet. */
+  chatId?: string;
+  words: string;
+  files?: Attachment[];
+  choice?: Choice;
+  version: Version;
+  at: string;
+  /** Where it was written. Missing for the app on this Mac. */
+  device?: string;
+}
+
+/** Which page has changed it last, and how many changes that page had made by then. */
+export interface Version {
+  page: string;
+  change: number;
+}
+
+/** What was chosen beside the words. The core keeps it and does not understand it. */
+export type Choice =
+  /** Whom it is for, when that is not the usual (together/recipients.ts). */
+  | { kind: "words"; turned?: readonly string[]; once?: readonly string[] }
+  /** A new chat. By account, because there are no members yet. */
+  | {
+      kind: "new";
+      projectId?: string;
+      chosenIn?: string;
+      folder?: string;
+      members?: Record<string, { model?: string; mode: Mode; role?: string; before?: Mode; byHand?: boolean }>;
+      check?: Check | null;
+    }
+  /** It was sent and has not reached the Mac. `missing`: the names of files that were still on their way with it. */
+  | { kind: "unsent"; to: string[]; now?: boolean; missing?: string[] };
+
 /** Why the line stands still although nobody is at work. */
 export interface Held {
   by: "stopped" | "failed";
@@ -582,6 +618,8 @@ export interface State {
   chats: Chat[];
   roles: Role[];
   repeats: Repeat[];
+  /** What was begun and not sent, what was changed last at the end. */
+  begun: Begun[];
   logins: Login[];
   settings: Settings;
   /** In which language the core speaks right now. The setting `language` chooses it, and it may follow the Mac. */
@@ -602,6 +640,9 @@ export type Push =
   | { type: "chat"; chat: Chat }
   /** Erased for good. */
   | { type: "chat_gone"; id: string }
+  | { type: "begun"; begun: Begun }
+  /** It was sent, emptied or thrown away. */
+  | { type: "begun_gone"; id: string }
   /** All of them, after a change. */
   | { type: "roles"; roles: Role[] }
   | { type: "repeats"; repeats: Repeat[] }

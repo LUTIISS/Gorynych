@@ -119,6 +119,17 @@ export function OutgoingQuestion({ message }: { message: Outgoing }) {
       </Question>
     );
   }
+  if (status === "away") {
+    return (
+      <Question words={words} files={beside}>
+        <Foot words={<span role="status">{text.composer.away}</span>}>
+          <Button variant="ghost" size="compact" onClick={() => discard(key)}>
+            {text.composer.discard}
+          </Button>
+        </Foot>
+      </Question>
+    );
+  }
   if (status !== "failed") {
     return <Question words={words} files={beside} side={status === "sending" ? text.composer.sending : undefined} />;
   }

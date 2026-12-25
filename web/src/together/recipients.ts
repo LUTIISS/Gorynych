@@ -1,3 +1,5 @@
+import type { Choice } from "@/api/types";
+
 /**
  * Who gets the next message. Usually everybody but the one who checks: that one gets the word by itself when the others
  * are done.
@@ -25,6 +27,14 @@ export function toggle(now: Recipients, id: string, members: readonly string[], 
   const { turned } = now;
   return { turned: turned.includes(id) ? turned.filter((other) => other !== id) : [...turned, id] };
 }
+
+/** They wait beside the words. The usual ones need no word. */
+export function choiceOf({ turned, once }: Recipients): Choice | undefined {
+  return turned.length > 0 || once ? { kind: "words", turned, once } : undefined;
+}
+
+export const recipientsOf = (choice: Choice | undefined): Recipients =>
+  choice?.kind === "words" ? { turned: choice.turned ?? [], once: choice.once } : everybody;
 
 /** The message is on its way, and the next one goes to the usual ones again. */
 export const afterSending = ({ turned }: Recipients): Recipients => ({ turned });

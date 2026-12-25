@@ -220,8 +220,8 @@ function About({ message }: { message: Shown }) {
 
 interface HeldBackRowProps {
   words: string;
-  /** Still on their way to the Mac. */
-  waitsForFiles: boolean;
+  /** For what, when it goes by itself then. */
+  waits?: string;
   /** Why it has not arrived. */
   problem?: string;
   onAgain?(): void;
@@ -229,7 +229,7 @@ interface HeldBackRowProps {
 }
 
 /** One that has not left this device. */
-export function HeldBackRow({ words, waitsForFiles, problem, onAgain, onDiscard }: HeldBackRowProps) {
+export function HeldBackRow({ words, waits, problem, onAgain, onDiscard }: HeldBackRowProps) {
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
       <div className="min-w-0 flex-1 basis-40 px-1.5 py-1.5">
@@ -240,9 +240,9 @@ export function HeldBackRow({ words, waitsForFiles, problem, onAgain, onDiscard 
           <p role="alert" className="text-danger">
             {text.line.notSent} {problem}
           </p>
-        ) : waitsForFiles ? (
+        ) : waits ? (
           <p role="status" className="text-muted-foreground">
-            {text.line.waitsForFiles}
+            {waits}
           </p>
         ) : null}
       </div>

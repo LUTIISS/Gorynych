@@ -827,7 +827,9 @@ impl Core {
 
     /// Those of chats that are gone. When it cannot be known, nothing is thrown away.
     fn forget_files(&self, inner: &Inner) {
-        self.tidy_files(|chat| inner.store.chat(chat).map_or(true, |chat| chat.is_some()));
+        let Ok(begun) = inner.begun() else { return };
+        let begun: HashSet<String> = begun.into_iter().flat_map(|one| one.files).map(|file| file.id).collect();
+        self.tidy_files(|chat| inner.store.chat(chat).map_or(true, |chat| chat.is_some()), &begun);
     }
 
     pub fn empty_trash(&self) -> Result<()> {
@@ -907,7 +909,9 @@ impl Core {
             }
             Ok(said)
         };
-        Ok(serde_json::from_str(&self.once(&message.key, act)?)?)
+        let said = serde_json::from_str(&self.once(&message.key, act)?)?;
+        self.has_come_of_begun(message.begun.as_deref(), &message.key);
+        Ok(said)
     }
 
     pub(crate) fn say_as(self: &Arc<Self>, chat: &str, message: &NewMessage, how: How) -> Result<Said> {
@@ -1647,7 +1651,7 @@ impl Inner {
         let settings = self.store.settings()?;
         language::speak(language::chosen(settings.get(language::SETTING)));
         core.send(Push::Settings { settings, language: language::now() });
-        Ok(())
+        self.tell_begun(core, None)
     }
 
     fn state(&self, voice: voice::Voice) -> Result<State> {
@@ -1663,6 +1667,7 @@ impl Inner {
             voice,
             roles: self.store.roles()?,
             repeats: self.store.repeats()?,
+            begun: self.begun()?,
             terminal: self.terminal.clone(),
             bringing: self.bringing.clone(),
         })
@@ -1756,6 +1761,7 @@ impl Inner {
             self.live.remove(&member.id);
             self.awake.set(&member.id, false);
         }
+        self.end_begun_of(core, id)?;
         self.store.erase_chat(id)?;
         core.desk.forget(id);
         core.changes().remove(id);

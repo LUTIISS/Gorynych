@@ -1,7 +1,8 @@
 import { AlarmClock, ArrowUp, CornerDownRight, ListEnd } from "lucide-react";
-import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useId, useRef } from "react";
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
+import { OtherDraft } from "@/begun/other-draft";
 import { useNextWords } from "@/bubbles/use-next-words";
 import { askToRepeat } from "@/clock/wish";
 import { readCompanion } from "@/companion/mood";
@@ -22,7 +23,7 @@ import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
 import { atWork, stopAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
-import { keepDraft, readDraft, whenTaken } from "@/state/drafts";
+import { keeper, useDraft } from "@/state/drafts";
 import { useTakesWords } from "@/state/field";
 import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
 import { atEnd } from "@/state/reading";
@@ -37,7 +38,7 @@ import { Dock } from "@/thread/dock";
 import { MemberChip, StopButton } from "@/thread/member-chip";
 import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
-import { afterSending, everybody, isChosen, toggle } from "@/together/recipients";
+import { afterSending, choiceOf, isChosen, type Recipients, recipientsOf, toggle } from "@/together/recipients";
 import { text } from "@/text";
 import { useVoice } from "@/voice/use-voice";
 import { VoiceBar } from "@/voice/voice-bar";
@@ -59,20 +60,17 @@ export function Composer() {
   const { chat, name } = usePeople();
   const { members } = chat;
   const overlay = useOverlay();
-  const [words, setWords] = useState(() => readDraft(chat.id));
-  const [recipients, setRecipients] = useState(everybody);
+  // Not in the component: it has to be there after a reload and on every other device, and may be changed from there.
+  const draft = useDraft(chat.id);
+  const words = draft?.words ?? "";
+  const recipients = recipientsOf(draft?.choice);
   const at = useSearchParams()[0].get("at");
   const modeOf = useModeOf();
   const backTab = useKeysOf()("mode") === BACK_TAB;
   const hint = useId();
 
-  // The chat has been taken out into a window, and the words went along.
-  useEffect(() => whenTaken((chatId) => chatId === chat.id && setWords("")), [chat.id]);
-
-  const write = (next: string) => {
-    setWords(next);
-    keepDraft(chat.id, next);
-  };
+  const write = (next: string) => keeper.write(chat.id, { words: next });
+  const setRecipients = (next: Recipients) => keeper.write(chat.id, { choice: choiceOf(next) });
 
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const names = [...members.map(({ id }) => name(id)), project?.name ?? ""];
@@ -107,9 +105,8 @@ export function Composer() {
     if (!ready) return;
     const offered = words.trim() === taken.current && !hasFiles;
     const now = hasTwoWays && enter.saysNow !== otherWay;
-    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered, now });
-    write("");
-    setRecipients(afterSending);
+    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered, now, begun: keeper.take(chat.id) });
+    setRecipients(afterSending(recipients));
     // Whoever has pressed the button goes on writing. A finger decides by itself whether the keyboard comes.
     if (!matchMedia(TOUCH).matches) field()?.focus({ preventScroll: true });
   };
@@ -123,7 +120,9 @@ export function Composer() {
     if (box) typeInto(box, length > 0 ? `\n${more}` : more, { from: length, to: words.length }, write);
   };
   useTakesWords(members.length > 0 ? takeUnder : undefined);
-  const isWaiting = useData(({ outbox }) => outbox.some(({ chatId, status }) => chatId === chat.id && status === "waiting"));
+  const isWaiting = useData(({ outbox }) =>
+    outbox.some(({ chatId, status }) => chatId === chat.id && (status === "waiting" || status === "away")),
+  );
   const line = useLine(() => field()?.focus({ preventScroll: true }));
   const next = useNextWords({
     isEmpty: words === "" && !hasFiles && !isWaiting && !line.isShown && voice.phase.name === "idle",
@@ -137,7 +136,7 @@ export function Composer() {
       const skill = slash.skillIn(bubble.words);
       const whom = members.filter(({ id, provider }) => (bubble.to ?? idsOf(chosen)).includes(id) && knows(skill, provider));
       if (whom.length > 0) void sendMessage(chat.id, bubble.words, idsOf(whom), { offered: true });
-      setRecipients(afterSending);
+      setRecipients(afterSending(recipients));
     },
     onLeave: () => field()?.focus({ preventScroll: true }),
   });
@@ -214,6 +213,7 @@ export function Composer() {
         {slash.skill && onlySome ? (
           <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
         ) : null}
+        <OtherDraft place={chat.id} />
         {line.card}
         {isMeeting ? (
           <Suspense>

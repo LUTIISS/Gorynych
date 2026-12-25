@@ -46,6 +46,6 @@ function nextFrame(callback: () => void) {
 }
 
 /** `select` has to return the same reference while nothing has changed. */
-export function useStore<T, S>(store: Store<T>, select: (value: T) => S): S {
+export function useStore<T, S>(store: Pick<Store<T>, "get" | "subscribe">, select: (value: T) => S): S {
   return useSyncExternalStore(store.subscribe, () => select(store.get()));
 }

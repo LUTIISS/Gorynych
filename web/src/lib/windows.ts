@@ -55,6 +55,12 @@ function openWindow(name: string, address: string, { width, height }: Shape, ane
 export const openChatWindow = (chatId: string, at?: number) =>
   openWindow(`chat-${chatId}`, chatAddress(chatId, at, true), CHAT, at !== undefined);
 
+/** It stands in such a window of the browser, and this page has opened it. In the app the page never knows. */
+export function isChatOutside(chatId: string): boolean {
+  const own = opened.get(`chat-${chatId}`);
+  return own !== undefined && !own.closed;
+}
+
 /** One window per project, with its overview. */
 export const openOverviewWindow = (projectId: string) =>
   openWindow(`overview-${projectId}`, `/o/${encodeURIComponent(projectId)}`, OVERVIEW);

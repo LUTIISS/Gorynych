@@ -1284,9 +1284,25 @@ export const en: Words = {
       send: "Send",
       sending: "Sending",
       notDelivered: "Not delivered.",
+      away: "Waiting for a connection",
+      tooLate: "There was no connection for too long.",
+      pageWasClosed: "The page was closed before it could go.",
+      leftOn: (device) => (device ? `It is still on ${device}.` : "It is still in the app on the Mac."),
+      without: (names) => `It will go without ${shortList(names)}, which did not get through in time.`,
       again: "Send again",
       discard: "Discard",
       signedOut: (name) => `${name}: the sign-in has expired`,
+    },
+
+    begun: {
+      draft: (words) => `Draft: ${words}`,
+      unsent: (words) => `Not delivered: ${words}`,
+      mark: "There is a draft",
+      other: (device) => (device ? `Another draft, ${device}:` : "Another draft:"),
+      take: "Use it",
+      takeText: "What is in the field waits in its place",
+      drop: (words) => `Discard the draft: ${words}`,
+      notNow: "The Mac cannot be reached, so there is nowhere to keep what is in the field.",
     },
 
     line: {
@@ -1529,6 +1545,8 @@ export const en: Words = {
       failed: (n, problem) => `${n === 1 ? "The file" : count(n, "file")} did not get through. ${problem}`,
       waits: "It goes out as soon as the files are through.",
       follows: "It goes out after the previous one.",
+      leftBehind: (names) =>
+        `${shortList(names)} did not get through in time. Attach ${names.length > 1 ? "them" : "it"} again.`,
       nameless: (time) => `Picture ${time}`,
       refused: {
         close: "OK",

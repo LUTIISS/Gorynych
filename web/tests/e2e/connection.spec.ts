@@ -1,5 +1,6 @@
 import { expect, test } from "./setup.ts";
 import { lanes, messages, send } from "./steps.ts";
+import { arrived, card } from "./waiting-steps.ts";
 
 const LOST = "Нет связи с Mac, переподключаюсь";
 
@@ -32,6 +33,42 @@ test("an answer cut in the middle goes on from the same place, with nothing lost
     expect(words.split(once), once).toHaveLength(2);
   }
   expect(core.sent("GET /api/stream").at(-1)!.path).toMatch(/\?after=\d+$/);
+});
+
+test("what is sent without a connection waits for it quietly, and goes by itself and in its order", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(lanes(page, "Codex").last()).toContainText("Не теряется");
+  await core.stop();
+  await send(page, "Первое");
+  await send(page, "Второе");
+  const first = messages(page).filter({ hasText: "Первое" });
+  await expect(first).toContainText("Ждёт связи");
+  await expect(first).not.toContainText("Не доставлено");
+  await expect(card(page)).toContainText("Второе");
+  await expect(page.getByText(LOST)).toBeVisible();
+
+  await core.wakeUp();
+  await expect(first).not.toContainText("Ждёт связи");
+  await arrived(page, "Второе");
+  expect(core.sent("/messages").map(({ body }) => body.text)).toEqual(["Первое", "Второе"]);
+  expect(core.chat("safari").line?.map(({ text }) => text)).toEqual(["Второе"]);
+});
+
+test("after a long time without a connection nothing goes by itself any more", async ({ page, core }) => {
+  await page.clock.install();
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(lanes(page, "Codex").last()).toContainText("Не теряется");
+  await core.stop();
+  await send(page, "Вчерашнее");
+  const message = messages(page).filter({ hasText: "Вчерашнее" });
+  await expect(message).toContainText("Ждёт связи");
+  await page.clock.fastForward(11 * 60_000);
+  await core.wakeUp();
+  await expect(message).toContainText("Не доставлено. Связи не было слишком долго.");
+  expect(core.sent("/messages")).toHaveLength(0);
+  await message.getByRole("button", { name: "Отправить ещё раз" }).click();
+  await expect(message).not.toContainText("Не доставлено");
+  expect(core.sent("/messages")).toHaveLength(1);
 });
 
 test("a short break is healed without a word", async ({ page, core }) => {
@@ -103,18 +140,17 @@ test("a stream that has died without a word is noticed, and one that is only qui
   await expect(page.getByText("Уже по новой линии.")).toHaveCount(1);
 });
 
-test("a message written without connection can be sent when it is back", async ({ page, core }) => {
+test("a message written while the connection is missing goes by itself when it is back", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
   await expect(messages(page).last()).toBeVisible();
   await core.stop();
   await expect(page.getByText(LOST)).toBeVisible();
   await send(page, "Из лифта");
   const message = messages(page).filter({ hasText: "Из лифта" });
-  await expect(message).toContainText("Не доставлено");
+  await expect(message).toContainText("Ждёт связи");
   await core.wakeUp();
   await expect(page.getByText(LOST)).toHaveCount(0);
-  await message.getByRole("button", { name: "Отправить ещё раз" }).click();
-  await expect(message).not.toContainText("Не доставлено");
+  await expect(message).not.toContainText("Ждёт связи");
   await expect(lanes(page, "Claude").last()).toContainText("Думает");
 });
 

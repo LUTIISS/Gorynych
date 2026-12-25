@@ -5,6 +5,7 @@ import { busy, world } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
 import { contextPlaces } from "./context-places.ts";
 import { hindrances, inRussian } from "./checks.ts";
+import { draftPlaces } from "./draft-places.ts";
 import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, SLOWER, test } from "./setup.ts";
@@ -235,6 +236,7 @@ const places = (): Place[] => [
   ...filePlaces(),
   ...sessionPlaces(),
   ...libraryPlaces(),
+  ...draftPlaces(),
   { name: "a chat beside many others", path: "/chat/safari", before: busy },
   { name: "all chats of many projects", path: "/chats" },
   {

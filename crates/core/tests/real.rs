@@ -5,15 +5,16 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "common/real.rs"]
+mod real;
 #[path = "common/terminal.rs"]
 mod terminal;
 
 use std::fs::File;
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read as _, Write as _};
 use std::os::fd::{FromRawFd as _, OwnedFd};
 use std::os::unix::process::CommandExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -21,124 +22,9 @@ use std::time::{Duration, Instant};
 use common::Desk;
 use gorynych_core::model::*;
 use gorynych_core::sessions::Session;
-use serde_json::{Value, json};
+use real::{Daemons, furnish, pretended_model, real_programs, until};
 use terminal::open;
 use tokio::test;
-
-/// Answers how many messages of the person it was given, and the last of them: so one sees what a conversation remembers.
-fn pretended_model() -> String {
-    let door = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = format!("http://{}", door.local_addr().unwrap());
-    std::thread::spawn(move || {
-        for visitor in door.incoming().flatten() {
-            std::thread::spawn(move || while answer(&visitor).is_some() {});
-        }
-    });
-    address
-}
-
-fn answer(mut visitor: &TcpStream) -> Option<()> {
-    let mut lines = BufReader::new(visitor);
-    let mut first = String::new();
-    lines.read_line(&mut first).ok().filter(|size| *size > 0)?;
-    let mut size = 0;
-    loop {
-        let mut line = String::new();
-        lines.read_line(&mut line).ok()?;
-        match line.to_lowercase().strip_prefix("content-length:") {
-            Some(length) => size = length.trim().parse().ok()?,
-            None if line.trim().is_empty() => break,
-            None => {}
-        }
-    }
-    let mut body = vec![0; size];
-    lines.read_exact(&mut body).ok()?;
-    let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
-    let path = first.split(' ').nth(1).unwrap_or_default().split('?').next().unwrap_or_default().to_owned();
-    let events = match path.rsplit('/').next() {
-        Some("responses") => {
-            let item = json!({"type":"message","role":"assistant","id":"m","content":[{"type":"output_text","text":words(&asked["input"])}]});
-            let usage = json!({"input_tokens":1,"input_tokens_details":null,"output_tokens":1,"output_tokens_details":null,"total_tokens":2});
-            vec![
-                json!({"type":"response.created","response":{"id":"r"}}),
-                json!({"type":"response.output_item.done","item":item}),
-                json!({"type":"response.completed","response":{"id":"r","usage":usage}}),
-            ]
-        }
-        Some("messages") => {
-            let usage = json!({"input_tokens":1,"output_tokens":1});
-            let message = json!({"id":"m","type":"message","role":"assistant","model":asked["model"],"content":[],"stop_reason":null,"stop_sequence":null,"usage":usage});
-            vec![
-                json!({"type":"message_start","message":message}),
-                json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
-                json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":words(&asked["messages"])}}),
-                json!({"type":"content_block_stop","index":0}),
-                json!({"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}),
-                json!({"type":"message_stop"}),
-            ]
-        }
-        _ => Vec::new(),
-    };
-    let (kind, said) = if events.is_empty() {
-        ("application/json", r#"{"data":[],"models":[],"input_tokens":1}"#.to_owned())
-    } else {
-        let line = |event: &Value| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap());
-        ("text/event-stream", events.iter().map(line).collect())
-    };
-    let head = format!("HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\n\r\n", said.len());
-    visitor.write_all((head + &said).as_bytes()).ok()
-}
-
-fn words(messages: &Value) -> String {
-    let mut said: Vec<String> = Vec::new();
-    for message in messages.as_array().into_iter().flatten().filter(|message| message["role"] == "user") {
-        let parts: Vec<&str> = match &message["content"] {
-            Value::String(text) => vec![text],
-            parts => parts.as_array().into_iter().flatten().filter_map(|part| part["text"].as_str()).collect(),
-        };
-        // The programs put more into the mouth of the person: where they are, and what the rules are.
-        let own = parts.into_iter().map(str::trim).filter(|text| !text.is_empty() && !text.starts_with(['<', '#']));
-        said.extend(own.map(str::to_owned));
-    }
-    format!("раз {}: {}", said.len(), said.last().map_or("", String::as_str))
-}
-
-/// The real programs, found before anything else, with homes in this folder.
-fn real_programs(home: &Path, model: &str) -> PathBuf {
-    let programs = home.join("programs");
-    std::fs::create_dir_all(&programs).unwrap();
-    for (name, home_of, folder) in [("claude", "CLAUDE_CONFIG_DIR", ".claude"), ("codex", "CODEX_HOME", ".codex")] {
-        let found = Command::new("/bin/zsh").args(["-lc", &format!("command -v {name}")]).output().unwrap();
-        let real = String::from_utf8(found.stdout).unwrap().trim().to_owned();
-        assert!(!real.is_empty(), "there is no {name} on this Mac");
-        let folder = home.join(folder);
-        std::fs::create_dir_all(&folder).unwrap();
-        let script = format!(
-            "#!/bin/sh\nexport {home_of}=\"${{{home_of}:-{}}}\"\nexport ANTHROPIC_BASE_URL={model}\n\
-             export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec {real} \"$@\"\n",
-            folder.display()
-        );
-        let file = programs.join(name);
-        std::fs::write(&file, script).unwrap();
-        assert!(Command::new("/bin/chmod").arg("+x").arg(&file).status().unwrap().success());
-    }
-    programs
-}
-
-/// As it is after the first evening with them: nothing is asked any more.
-fn furnish(home: &Path, folder: &Path, model: &str) {
-    let settings =
-        json!({"apiKeyHelper":"echo pretended","env":{"ANTHROPIC_BASE_URL":model},"model":"claude-haiku-4-5"});
-    std::fs::write(home.join(".claude/settings.json"), settings.to_string()).unwrap();
-    let known = json!({"hasCompletedOnboarding":true,"theme":"dark","projects":{folder.to_str().unwrap():{"hasTrustDialogAccepted":true}}});
-    std::fs::write(home.join(".claude/.claude.json"), known.to_string()).unwrap();
-    let config = format!(
-        "model = \"pretended\"\nmodel_provider = \"pretended\"\ncheck_for_update_on_startup = false\n\n\
-         [analytics]\nenabled = false\n\n[features]\ndaemon_updates = false\n\n[projects.{folder:?}]\ntrust_level = \"trusted\"\n\n\
-         [model_providers.pretended]\nname = \"pretended\"\nbase_url = \"{model}/v1\"\nwire_api = \"responses\"\nrequires_openai_auth = false\n"
-    );
-    std::fs::write(home.join(".codex/config.toml"), config).unwrap();
-}
 
 /// A terminal that nobody sees.
 struct Terminal {
@@ -266,21 +152,6 @@ impl Terminal {
     }
 }
 
-/// Codex leaves a program of its own running behind the terminal.
-struct Daemons(PathBuf);
-
-impl Drop for Daemons {
-    fn drop(&mut self) {
-        for name in ["daemon-updater.pid", "daemon.pid"] {
-            let note = std::fs::read(self.0.join("app-server-daemon").join(name)).unwrap_or_default();
-            if let Some(pid) = serde_json::from_slice::<Value>(&note).ok().and_then(|note| note["pid"].as_i64()) {
-                // SAFETY: the number is from a note in a folder that only this test has.
-                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
-            }
-        }
-    }
-}
-
 fn contains(folder: &Path, words: &str) -> bool {
     std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path()).any(|path| {
         if path.is_dir() {
@@ -290,14 +161,6 @@ fn contains(folder: &Path, words: &str) -> bool {
                 && std::fs::read_to_string(&path).is_ok_and(|text| text.contains(words))
         }
     })
-}
-
-async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(60);
-    while !is_so() {
-        assert!(Instant::now() < end, "waited too long for {what}");
-        tokio::time::sleep(Duration::from_millis(200)).await;
-    }
 }
 
 async fn say(desk: &mut Desk, chat: &Chat, words: &str) -> String {

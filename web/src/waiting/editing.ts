@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import type { Waiting } from "@/api/types";
 import { intoField } from "@/state/field";
+import { takesAlong } from "@/state/luggage";
 import { showNotice } from "@/state/notice";
 import { createStore, useStore } from "@/state/store";
 import { text } from "@/text";
@@ -13,8 +14,10 @@ export interface Editing {
   was: string;
 }
 
-/** By chat. Whoever looks into another chat meanwhile finds the message open, as it was left. */
-const all = createStore<Readonly<Record<string, Editing>>>({});
+type All = Readonly<Record<string, Editing>>;
+
+/** By chat. Whoever looks into another chat meanwhile finds the message open, as it was left, and so does the page after a reload. */
+const all = createStore<All>(takesAlong("changes in the line", (): All => all.get()) ?? {});
 
 export const edit = (chatId: string, editing: Editing) => all.set({ ...all.get(), [chatId]: editing });
 

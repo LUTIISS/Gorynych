@@ -12,6 +12,7 @@ import {
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Chat } from "@/api/types";
+import { BegunMark, useBegun } from "@/begun/begun-mark";
 import { ChatLink } from "@/components/chat-link";
 import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
 import { ProviderMark } from "@/components/provider-mark";
@@ -158,6 +159,7 @@ export function DenseChatRow({ chat, now, project }: ChatRowProps) {
                 {titleOf(chat)}
               </span>
               <RepeatMark chatId={chat.id} />
+              <BegunMark place={chat.id} />
             </span>
             {waits ? <span className="truncate text-warning">{peopleOf(chat)}</span> : null}
             <Unseen chat={chat} status={status} />
@@ -193,8 +195,9 @@ export function ChatRow({ chat, now, project }: ChatRowProps) {
   const kept = useKeptFocus(chat.id);
   const agreed = useAgreed();
   const waits = status === "waits";
-  // Who waits and who works comes first. The marks at the right say who is in the chat in any case.
-  const line = agreed && !waits && status !== "works" && chat.stands ? shownLine(chat.stands) : undefined;
+  // Who waits comes first. Then what was begun and not sent: nothing else here tells of it, and who works is seen at the left.
+  const begun = useBegun(chat.id);
+  const line = begun ?? (agreed && status !== "works" && chat.stands ? shownLine(chat.stands) : undefined);
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} className={chatRow}>
@@ -207,7 +210,9 @@ export function ChatRow({ chat, now, project }: ChatRowProps) {
             </span>
             <span className="flex min-w-0 gap-2 text-small text-muted-foreground">
               {/* Who waits must be read. Otherwise the marks at the right say who, and the place comes first. */}
-              <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>{line ?? peopleOf(chat)}</span>
+              <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>
+                {waits ? peopleOf(chat) : (line ?? peopleOf(chat))}
+              </span>
               {project ? <span className={cn("truncate", !waits && "max-w-2/3 shrink-0")}>{project}</span> : null}
             </span>
             {status === "works" ? null : <Unseen chat={chat} status={status} />}

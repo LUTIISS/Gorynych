@@ -1,0 +1,180 @@
+//! The real `claude` and `codex` with homes in a folder of their own, and a model that only pretends.
+
+// Every test file uses only a part of it.
+#![allow(dead_code)]
+
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+/// Answers how many messages of the person it was given, and the last of them: so one sees what a conversation remembers. Told
+/// to work (`WORK`), it runs a slow command first.
+pub fn pretended_model() -> String {
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", door.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for visitor in door.incoming().flatten() {
+            std::thread::spawn(move || while answer(&visitor).is_some() {});
+        }
+    });
+    address
+}
+
+fn answer(mut visitor: &TcpStream) -> Option<()> {
+    let mut lines = BufReader::new(visitor);
+    let mut first = String::new();
+    lines.read_line(&mut first).ok().filter(|size| *size > 0)?;
+    let mut size = 0;
+    loop {
+        let mut line = String::new();
+        lines.read_line(&mut line).ok()?;
+        match line.to_lowercase().strip_prefix("content-length:") {
+            Some(length) => size = length.trim().parse().ok()?,
+            None if line.trim().is_empty() => break,
+            None => {}
+        }
+    }
+    let mut body = vec![0; size];
+    lines.read_exact(&mut body).ok()?;
+    let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
+    let path = first.split(' ').nth(1).unwrap_or_default().split('?').next().unwrap_or_default().to_owned();
+    let events = match path.rsplit('/').next() {
+        Some("responses") => {
+            let item = if is_to_work(&asked, "input") {
+                let arguments = json!({"cmd":SLOW,"yield_time_ms":20000}).to_string();
+                json!({"type":"function_call","id":"f","call_id":"c","name":"exec_command","arguments":arguments})
+            } else {
+                json!({"type":"message","role":"assistant","id":"m","content":[{"type":"output_text","text":words(&asked["input"])}]})
+            };
+            let usage = json!({"input_tokens":1,"input_tokens_details":null,"output_tokens":1,"output_tokens_details":null,"total_tokens":2});
+            vec![
+                json!({"type":"response.created","response":{"id":"r"}}),
+                json!({"type":"response.output_item.done","item":item}),
+                json!({"type":"response.completed","response":{"id":"r","usage":usage}}),
+            ]
+        }
+        Some("messages") => {
+            let usage = json!({"input_tokens":1,"output_tokens":1});
+            let message = json!({"id":"m","type":"message","role":"assistant","model":asked["model"],"content":[],"stop_reason":null,"stop_sequence":null,"usage":usage});
+            let (block, delta, reason) = if is_to_work(&asked, "messages") {
+                let input = json!({"command":SLOW,"description":"work"}).to_string();
+                let block = json!({"type":"tool_use","id":"toolu_1","name":"Bash","input":{}});
+                (block, json!({"type":"input_json_delta","partial_json":input}), "tool_use")
+            } else {
+                let words = words(&asked["messages"]);
+                (json!({"type":"text","text":""}), json!({"type":"text_delta","text":words}), "end_turn")
+            };
+            vec![
+                json!({"type":"message_start","message":message}),
+                json!({"type":"content_block_start","index":0,"content_block":block}),
+                json!({"type":"content_block_delta","index":0,"delta":delta}),
+                json!({"type":"content_block_stop","index":0}),
+                json!({"type":"message_delta","delta":{"stop_reason":reason,"stop_sequence":null},"usage":{"output_tokens":1}}),
+                json!({"type":"message_stop"}),
+            ]
+        }
+        _ => Vec::new(),
+    };
+    let (kind, said) = if events.is_empty() {
+        ("application/json", r#"{"data":[],"models":[],"input_tokens":1}"#.to_owned())
+    } else {
+        let line = |event: &Value| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap());
+        ("text/event-stream", events.iter().map(line).collect())
+    };
+    let head = format!("HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\n\r\n", said.len());
+    visitor.write_all((head + &said).as_bytes()).ok()
+}
+
+/// To these words it runs a command that takes a while, and answers after it.
+pub const WORK: &str = "займись делом";
+const SLOW: &str = "sleep 4";
+/// Said while it works. It answers with these words as soon as it has been given them, whatever the program wraps them in.
+pub const MORE: &str = "и ещё это";
+
+/// It was told to work and has not done it yet.
+fn is_to_work(asked: &Value, said: &str) -> bool {
+    let said = asked[said].to_string();
+    let is_done = |after: &str| after.contains("tool_result") || after.contains("function_call_output");
+    let has_tools = asked["tools"].as_array().is_some_and(|tools| !tools.is_empty());
+    has_tools && said.rsplit_once(WORK).is_some_and(|(_, after)| !is_done(after))
+}
+
+fn words(messages: &Value) -> String {
+    let mut said: Vec<String> = Vec::new();
+    for message in messages.as_array().into_iter().flatten().filter(|message| message["role"] == "user") {
+        let parts: Vec<&str> = match &message["content"] {
+            Value::String(text) => vec![text],
+            parts => parts.as_array().into_iter().flatten().filter_map(|part| part["text"].as_str()).collect(),
+        };
+        // The programs put more into the mouth of the person: where they are, and what the rules are.
+        let own = parts.into_iter().map(str::trim).filter(|text| !text.is_empty() && !text.starts_with(['<', '#']));
+        said.extend(own.map(str::to_owned));
+    }
+    let last = said.last().map_or("", String::as_str);
+    let more = if messages.to_string().contains(MORE) && last != MORE { format!(", {MORE}") } else { String::new() };
+    format!("раз {}: {last}{more}", said.len())
+}
+
+/// The real programs, found before anything else, with homes in this folder.
+pub fn real_programs(home: &Path, model: &str) -> PathBuf {
+    let programs = home.join("programs");
+    std::fs::create_dir_all(&programs).unwrap();
+    for (name, home_of, folder) in [("claude", "CLAUDE_CONFIG_DIR", ".claude"), ("codex", "CODEX_HOME", ".codex")] {
+        let found = Command::new("/bin/zsh").args(["-lc", &format!("command -v {name}")]).output().unwrap();
+        let real = String::from_utf8(found.stdout).unwrap().trim().to_owned();
+        assert!(!real.is_empty(), "there is no {name} on this Mac");
+        let folder = home.join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let script = format!(
+            "#!/bin/sh\nexport {home_of}=\"${{{home_of}:-{}}}\"\nexport ANTHROPIC_BASE_URL={model}\n\
+             export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec {real} \"$@\"\n",
+            folder.display()
+        );
+        let file = programs.join(name);
+        std::fs::write(&file, script).unwrap();
+        assert!(Command::new("/bin/chmod").arg("+x").arg(&file).status().unwrap().success());
+    }
+    programs
+}
+
+/// As it is after the first evening with them: nothing is asked any more.
+pub fn furnish(home: &Path, folder: &Path, model: &str) {
+    let settings =
+        json!({"apiKeyHelper":"echo pretended","env":{"ANTHROPIC_BASE_URL":model},"model":"claude-haiku-4-5"});
+    std::fs::write(home.join(".claude/settings.json"), settings.to_string()).unwrap();
+    let known = json!({"hasCompletedOnboarding":true,"theme":"dark","projects":{folder.to_str().unwrap():{"hasTrustDialogAccepted":true}}});
+    std::fs::write(home.join(".claude/.claude.json"), known.to_string()).unwrap();
+    let config = format!(
+        "model = \"pretended\"\nmodel_provider = \"pretended\"\ncheck_for_update_on_startup = false\n\n\
+         [analytics]\nenabled = false\n\n[features]\ndaemon_updates = false\n\n[projects.{folder:?}]\ntrust_level = \"trusted\"\n\n\
+         [model_providers.pretended]\nname = \"pretended\"\nbase_url = \"{model}/v1\"\nwire_api = \"responses\"\nrequires_openai_auth = false\n"
+    );
+    std::fs::write(home.join(".codex/config.toml"), config).unwrap();
+}
+
+/// Codex leaves a program of its own running behind the terminal.
+pub struct Daemons(pub PathBuf);
+
+impl Drop for Daemons {
+    fn drop(&mut self) {
+        for name in ["daemon-updater.pid", "daemon.pid"] {
+            let note = std::fs::read(self.0.join("app-server-daemon").join(name)).unwrap_or_default();
+            if let Some(pid) = serde_json::from_slice::<Value>(&note).ok().and_then(|note| note["pid"].as_i64()) {
+                // SAFETY: the number is from a note in a folder that only this test has.
+                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+            }
+        }
+    }
+}
+
+pub async fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while !is_so() {
+        assert!(Instant::now() < end, "waited too long for {what}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}

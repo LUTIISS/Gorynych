@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::{INDEX, Store, fold, words_of};
-use crate::model::{Body, Repeat};
-use crate::word;
+use crate::model::{Begun, Body, Repeat};
+use crate::{begun, word};
 
 /// All that a copy has. A table that is not named here stays out, and so does every new one until somebody has thought about
 /// it: the connected devices with their keys never leave this Mac.
@@ -37,9 +37,9 @@ const PATHS: [(&str, &str); 5] = [
     ("shared_source", "path"),
     ("unwanted_source", "path"),
 ];
-/// What the core notes for itself, by the beginning of the name: only where conversations of the terminal go on, and which
-/// quick replies nobody wants to see again.
-const NOTED: [&str; 3] = ["session ", "terminal ", REPLIES];
+/// What the core notes for itself, by the beginning of the name: only where conversations of the terminal go on, which quick
+/// replies nobody wants to see again, and what was begun and not sent.
+const NOTED: [&str; 4] = ["session ", "terminal ", REPLIES, begun::KEPT];
 const REPLIES: &str = "replies";
 
 /// Writes a store of its own with everything that belongs into a copy, and says how many chats that are. `live` may be in use.
@@ -108,6 +108,11 @@ impl Store {
                     }
                 }
             }
+        }
+        // Half an hour of writing that was not sent is worth a copy.
+        for (_, begun) in self.owns(begun::KEPT)? {
+            sum.update((begun.len() as u64).to_le_bytes());
+            sum.update(&begun);
         }
         let sql = "SELECT coalesce(max(seq), 0), count(*) FROM event";
         let (last, many): (i64, i64) = self.db.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -182,8 +187,31 @@ impl Store {
                 // The rest is counted anew: it speaks of messages by numbers that they do not have here.
                 self.keep_own(REPLIES, json!({ "never": kept["never"] }).to_string().as_bytes())?;
             }
+            if is_empty {
+                self.take_begun(None)?;
+            }
             Ok(())
         })
+    }
+
+    /// What was begun in this chat, or in none yet, and not sent. It goes only with a press, so nothing speaks by itself.
+    fn take_begun(&self, chat: Option<&str>) -> Result<()> {
+        let sql = "SELECT name, value FROM copy.own WHERE substr(name, 1, length(?1)) = ?1 ORDER BY rowid";
+        let all: Vec<(String, Vec<u8>)> = self.all(sql, [begun::KEPT], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        for (name, kept) in all {
+            if !serde_json::from_slice::<Begun>(&kept).is_ok_and(|begun| begun.chat_id.as_deref() == chat) {
+                continue;
+            }
+            if chat.is_some() {
+                // It was over here only because its chat was erased.
+                self.db.execute("DELETE FROM main.done WHERE key = ?", [&name])?;
+            } else if self.recall(&name)?.is_some() {
+                // Sent or thrown away here since then.
+                continue;
+            }
+            self.keep_own(&name, &kept)?;
+        }
+        Ok(())
     }
 
     /// An overview says up to which event it knows its project, and here the events have other numbers. To be called when all
@@ -280,6 +308,7 @@ impl Store {
                  WHERE substr(name, 1, 8) = 'session ' AND value = CAST(? AS BLOB)",
                 [id],
             )?;
+            self.take_begun(Some(id))?;
             // Nothing begins to speak by itself on a Mac that has just been set up.
             let sql = "SELECT body FROM copy.repeat WHERE chat = ?";
             for body in self.all(sql, [id], |row| row.get::<_, String>(0))? {

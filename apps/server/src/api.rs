@@ -10,6 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use gorynych_core::begun::{Late, NewBegun};
 use gorynych_core::brief::Brief;
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::changes::Outdated;
@@ -19,8 +20,8 @@ use gorynych_core::digest::{Change, Digest};
 use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::model::{
-    Answers, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, NewMessage, Project, Repeat, Role, Rule,
-    Spent,
+    Answers, Begun, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, NewMessage, Project, Repeat, Role,
+    Rule, Spent,
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
@@ -64,6 +65,9 @@ impl IntoResponse for Refused {
         let problem = format!("{:#}", self.0);
         if self.0.is::<Changed>() || self.0.is::<Outdated>() {
             return refuse(StatusCode::CONFLICT, "changed", &problem);
+        }
+        if let Some(late) = self.0.downcast_ref::<Late>() {
+            return refuse(StatusCode::CONFLICT, late.code(), &problem);
         }
         if self.0.is::<BadKey>() {
             return refuse(StatusCode::UNPROCESSABLE_ENTITY, "bad_key", &problem);
@@ -135,6 +139,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/app/microphone", post(allow_microphone))
         .route("/chats/{id}/events", get(events))
         .route("/chats/{id}/messages", post(say))
+        .route("/begun/{id}", put(keep_begun).delete(end_begun))
         .route("/chats/{id}/replies", get(replies))
         .route("/chats/{id}/line", post(go_on))
         .route("/line/{id}", patch(change_waiting).delete(drop_waiting))
@@ -223,6 +228,8 @@ struct CreateChat {
     files: Vec<String>,
     /// A working copy of the project.
     folder: Option<String>,
+    /// What it was until now, and is over with it.
+    begun: Option<String>,
 }
 
 async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Result<Response, Refused> {
@@ -233,7 +240,23 @@ async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Resu
     };
     let CreateChat { project_id, members, text, files, .. } = &new;
     let make = || core.create_chat_in(project_id, folder.as_deref(), members, text.as_deref(), files);
-    Ok(stored(core.once(&new.key, make)?))
+    let made = core.once(&new.key, make)?;
+    core.has_come_of_begun(new.begun.as_deref(), &new.key);
+    Ok(stored(made))
+}
+
+async fn keep_begun(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(new): Json<NewBegun>,
+) -> Answer<Begun> {
+    Ok(Json(server.core.keep_begun(&id, &new, &visitor.device)?))
+}
+
+async fn end_begun(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+    server.core.end_begun(&id)?;
+    Ok(done())
 }
 
 async fn say(State(server): Shared, Path(id): Path<String>, Json(message): Json<NewMessage>) -> Answer<Value> {

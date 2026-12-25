@@ -1393,9 +1393,31 @@ const text = {
     send: "Отправить",
     sending: "Отправляю",
     notDelivered: "Не доставлено.",
+    /** The Mac cannot be reached. It goes by itself when that is over. */
+    away: "Ждёт связи",
+    tooLate: "Связи не было слишком долго.",
+    pageWasClosed: "Страница закрылась раньше, чем оно ушло.",
+    /** On another device, or in the app on this Mac. */
+    leftOn: (device?: string) => (device ? `Осталось на устройстве ${device}.` : "Осталось в приложении на Mac."),
+    without: (names: string[]) =>
+      `Уйдёт без ${names.length > 1 ? "файлов" : "файла"} ${shortList(names)}: ${names.length > 1 ? "они не успели" : "он не успел"} дойти.`,
     again: "Отправить ещё раз",
     discard: "Убрать",
     signedOut: (name: string) => `${name}: вход закончился`,
+  },
+
+  /** What was written and not sent. */
+  begun: {
+    draft: (words: string) => `Черновик: ${words}`,
+    unsent: (words: string) => `Не доставлено: ${words}`,
+    /** The sign for it, in words. */
+    mark: "Есть черновик",
+    /** Written at the same moment on two devices. */
+    other: (device?: string) => (device ? `Ещё черновик, ${device}:` : "Ещё черновик:"),
+    take: "Взять",
+    takeText: "То, что в поле, подождёт на его месте",
+    drop: (words: string) => `Убрать черновик: ${words}`,
+    notNow: "Нет связи с Mac. То, что в поле, пока негде сохранить.",
   },
 
   /** What was sent while somebody is at work. It stands over the field until its turn comes. */
@@ -1657,6 +1679,9 @@ const text = {
     waits: "Уйдёт, как только дойдут файлы.",
     /** A message without files that was written after one that waits for them. */
     follows: "Уйдёт следом за прошлым.",
+    /** They were on their way when the page was closed. */
+    leftBehind: (names: string[]) =>
+      `${shortList(names)}: ${names.length > 1 ? "не успели дойти, приложи их" : "не успел дойти, приложи его"} ещё раз.`,
     /** For a picture without a name of its own. */
     nameless: (time: string) => `Картинка ${time}`,
     refused: {

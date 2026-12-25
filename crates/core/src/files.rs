@@ -3,6 +3,7 @@
 //! a smaller copy of a large picture in `files/ID.jpg`. An agent sees a picture together with the message and is told
 //! where everything lies.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -214,6 +215,10 @@ impl Core {
         ids.iter().try_for_each(|id| self.files().about(id).map(|_| ()))
     }
 
+    pub(crate) fn known_file(&self, id: &str) -> Option<Attachment> {
+        self.files().about(id).ok().map(|about| about.file)
+    }
+
     /// From now on they belong to the chat.
     pub(crate) fn give_files(&self, ids: &[String], chat: &str) -> Result<Vec<Attachment>> {
         self.look_at_files(ids)?;
@@ -248,8 +253,8 @@ impl Core {
         files.iter().filter_map(|file| self.files().shown(file)).map(see).collect()
     }
 
-    /// Those of chats that are gone, and those that were never sent.
-    pub(crate) fn tidy_files(&self, is_there: impl Fn(&str) -> bool) {
+    /// Those of chats that are gone, and those that were never sent. `begun`: they lie beside words that wait to be sent.
+    pub(crate) fn tidy_files(&self, is_there: impl Fn(&str) -> bool, begun: &HashSet<String>) {
         let files = self.files();
         let Ok(all) = std::fs::read_dir(&files.0) else { return };
         let is_old = |path: &Path| {
@@ -262,7 +267,7 @@ impl Core {
             let Some(id) = path.file_stem().and_then(|name| name.to_str()) else { continue };
             let is_wanted = match files.about(id) {
                 Ok(About { chat: Some(chat), .. }) => is_there(&chat),
-                _ => !is_old(&path),
+                _ => begun.contains(id) || !is_old(&path),
             };
             if !is_wanted {
                 let _ = files.drop(id);

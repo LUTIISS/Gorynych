@@ -620,6 +620,50 @@ async fn a_message_waits_is_changed_and_goes_before_the_others() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_was_begun_on_the_phone_waits_on_the_mac_until_it_is_sent() {
+    let desk = Desk::new().await;
+    let (phone, mac) = (desk.device("iPhone").await, desk.device("Mac").await);
+    let send = async |cookie: &str, method: &str, path: &str, body: Value| {
+        let request = Request::builder().method(method).uri(path).header("host", HOST).header("cookie", cookie);
+        let request = request.header("x-gorynych", "1").header("content-type", "application/json");
+        desk.send(request.body(Body::from(body.to_string())).unwrap()).await
+    };
+    let members = json!([{ "accountId": "codex/own" }]);
+    let new =
+        json!({ "words": "Новый чат про вкл", "version": { "page": "p", "change": 1 }, "choice": { "kind": "new" } });
+    let kept = send(&phone, "PUT", "/api/begun/one", new).await.body;
+    assert_eq!((&kept["id"], &kept["device"], &kept["chatId"]), (&json!("one"), &json!("iPhone"), &Value::Null));
+    let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
+    assert_eq!(stream.next().await.unwrap()["state"]["begun"][0]["words"], "Новый чат про вкл");
+    let later = json!({ "words": "Другое", "version": { "page": "m", "change": 1 } });
+    let said = send(&mac, "PUT", "/api/begun/one", later).await;
+    assert_eq!((said.status, &said.body["code"]), (StatusCode::CONFLICT, &json!("elsewhere")), "it was not read there");
+
+    let make = json!({ "key": "k", "projectId": desk.project, "members": members, "begun": "one" });
+    let chat = send(&mac, "POST", "/api/chats", make).await.body;
+    let mut hear = async |kind: &str| loop {
+        let push = stream.next().await.unwrap();
+        if push["type"] == kind {
+            return push;
+        }
+    };
+    assert_eq!(hear("begun_gone").await["id"], "one");
+    let id = chat["id"].as_str().unwrap();
+    let words = json!({ "chatId": id, "words": "привет", "version": { "page": "p", "change": 2 } });
+    send(&phone, "PUT", "/api/begun/two", words.clone()).await;
+    assert_eq!(hear("begun").await["begun"]["words"], "привет");
+    let message = json!({ "key": "m", "text": "привет", "to": [chat["members"][0]["id"]], "begun": "two" });
+    send(&mac, "POST", &format!("/api/chats/{id}/messages"), message).await;
+    assert_eq!(hear("begun_gone").await["id"], "two");
+    let said = send(&phone, "PUT", "/api/begun/two", words).await;
+    assert_eq!((said.status, &said.body["code"]), (StatusCode::CONFLICT, &json!("over")));
+    let words = json!({ "chatId": id, "words": "Не нужно", "version": { "page": "p", "change": 3 } });
+    send(&phone, "PUT", "/api/begun/three", words).await;
+    assert_eq!(send(&mac, "DELETE", "/api/begun/three", json!({})).await.status, StatusCode::OK);
+    assert_eq!(hear("begun_gone").await["id"], "three");
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_the_person_often_says_goes_through() {
     let desk = Desk::new().await;
     let cookie = desk.device("Mac").await;

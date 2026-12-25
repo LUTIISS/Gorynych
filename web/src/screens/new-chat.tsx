@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from "wouter";
 import { changeChat, createChat, type NewChat } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Chat, Check, Mode, Project, Skill, Tree } from "@/api/types";
+import { OtherDraft } from "@/begun/other-draft";
 import { useFirstWords } from "@/bubbles/use-next-words";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
 import { ProjectPicker } from "@/components/project-picker";
@@ -31,8 +32,10 @@ import { SectionLabel } from "@/shell/chat-list";
 import { ScreenHeader } from "@/shell/screen";
 import { Welcome } from "@/shell/welcome";
 import { data, putChat, useData } from "@/state/data";
+import { keeper, NEW, useDraft } from "@/state/drafts";
 import { here } from "@/state/here";
-import { editNewChat, emptyDraft, inProject, NEW, newChatDraft, readMode } from "@/state/new-chat";
+import { isBegun } from "@/state/keeper";
+import { editNewChat, inProject, leaveNewChat, newChatDraft, readMode } from "@/state/new-chat";
 import { showNotice } from "@/state/notice";
 import { sendMessage } from "@/state/send";
 import { useSetting } from "@/state/settings";
@@ -113,7 +116,8 @@ function Form() {
   };
   // A task that was begun stays where it was begun. An empty form begins where the person has come from.
   const at = useStore(here, (project) => project);
-  const hasBegun = draft.words.trim() !== "";
+  const begunHere = useDraft(NEW);
+  const hasBegun = begunHere !== undefined && isBegun(begunHere);
   const isMeant = hasBegun || draft.chosenIn === at;
   const ownProject = isMeant ? draft.projectId : undefined;
   useEffect(() => {
@@ -227,14 +231,16 @@ function Form() {
     const content = JSON.stringify(chat);
     const key = lastTry.current?.content === content ? lastTry.current.key : newKey();
     lastTry.current = { key, content };
+    // Otherwise it is over with its first message, which takes the files along.
+    const begun = isForAll ? keeper.drafts.get()[NEW]?.id : undefined;
     setBusy(true);
     setProblem(undefined);
     try {
-      const created = await createChat({ key, ...chat });
+      const created = await createChat({ key, ...chat, begun });
       putChat(created);
       if (!isForAll) await begin(created, { check, words, skill: slash.skill, hasFiles: files.files.length > 0, isOffered });
       else way.letGo(NEW);
-      newChatDraft.set(emptyDraft);
+      leaveNewChat(begun);
       navigate(`/chat/${created.id}`, { replace: true });
     } catch (error) {
       setProblem(problemText(error));
@@ -288,6 +294,7 @@ function Form() {
           </p>
         ) : null}
         {first.list}
+        <OtherDraft place={NEW} />
         <div className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           {slash.list}
           {offers.first && project ? <FolderOffer folder={offers.first} project={project} onDone={offers.done} /> : null}
@@ -357,7 +364,7 @@ async function begin({ id, members }: Chat, { check, words, skill, hasFiles, isO
   // Only the one who checks knows it. Then it is the one who is meant.
   const all = to.length > 0 ? to : members.filter(({ provider }) => knows(skill, provider));
   const everyone = all.map((member) => member.id);
-  if (words || hasFiles) void sendMessage(id, words, everyone, { filesOf: NEW, offered: isOffered });
+  if (words || hasFiles) void sendMessage(id, words, everyone, { filesOf: NEW, offered: isOffered, begun: keeper.take(NEW) });
 }
 
 interface ProjectChoiceProps {

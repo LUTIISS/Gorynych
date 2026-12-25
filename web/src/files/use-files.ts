@@ -1,7 +1,5 @@
-import { useEffect } from "react";
 import type { Dropped } from "@/context/dropped";
 import { TOUCH } from "@/lib/hooks";
-import { readFiles } from "@/state/drafts";
 import { useStore } from "@/state/store";
 import { useTaker } from "./brought";
 import { way } from "./files";
@@ -23,12 +21,6 @@ export interface Files extends Held {
  */
 export function useFiles(place: string, field: string, onFolders?: (folders: readonly Dropped[]) => void): Files {
   const held = useStore(way.held, (all) => all[place] ?? NOTHING);
-
-  // Begun in the page that has opened this window, or before the window was loaded again.
-  useEffect(() => {
-    const begun = readFiles(place);
-    if (begun.length > 0 && !way.held.get()[place]) way.add(place, begun);
-  }, [place]);
 
   const take = ({ files: brought, folders = [] }: Offered) => {
     const { files, refused } = choose({ files: brought, folders: onFolders ? [] : folders }, held.files.length);

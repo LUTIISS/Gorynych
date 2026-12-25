@@ -111,11 +111,13 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, files?, folder? }` | `Chat`; `text` and `files` go to all members |
+| `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, files?, folder?, begun? }` | `Chat`; `text` and `files` go to all members |
 | `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
-| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work |
+| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now?, begun? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work |
+| `PUT /api/begun/:id` | `{ chatId?, words, files?: string[], choice?, version, seen? }` | `Begun`, see "What was begun and not sent" |
+| `DELETE /api/begun/:id` | | `{}`; it is not wanted any more |
 | `POST /api/chats/:id/line` | `{ then? }` | `Chat`; a line that stands still goes on, with `then: true` as soon as the limit is back, and the same again takes that back |
 | `PATCH /api/line/:id` | `{ text?, to?, before?, editing?, back? }` | `Chat`; `before` is the one it stands before from now on, an empty one is the end, `back: true` brings back what was taken away |
 | `DELETE /api/line/:id` | | `Chat`; it is not said, and for a day it can be brought back |
@@ -184,6 +186,23 @@ the one with the greater `rev`; a snapshot replaces everything.
 
 `key` is a random string the page makes per action. The same key twice does the thing once, so the page may repeat
 a request after a broken connection.
+
+### What was begun and not sent
+
+A page may go away at any moment, so what stands in its fields lies on the Mac: a second after the last key, and at once when the
+page is put away. `State.begun` has all of it, `begun` and `begun_gone` tell of every change. So it is there again after a
+reload, and what was begun on a phone waits in the field on the Mac. Without `chatId` it belongs to a chat that has not begun yet.
+`choice` is what was chosen beside the words, up to 50 000 characters. The core does not understand it.
+
+- `version` is `{ page, change }`: a name that the page has made for itself, and a number that grows with each of its changes.
+  `seen` is the version that this page has heard of last. Whoever has seen the newest one goes on with it. Otherwise
+  somebody else has gone on with it too, and the answer is `409 elsewhere`: the page keeps its words under another `id`, and
+  nobody's words are written over. An older change of the same page comes too late and changes nothing.
+- `begun` in a message or a new chat is what it was until then: it is over in the same moment. What still comes under a name that is
+  over gets `409 over`.
+- A message that did not reach the Mac waits in the same way, under the `key` it was sent with. When a message with this key
+  is said, by whatever page, it is over as well.
+- It goes with its chat, when that is erased. No agent hears of it, the search does not find it, and it stands in no log.
 
 A connection link looks like `<address>/connect#<code>`. The code is in the hash, so it reaches no log. A link that a
 device has made dies with the device.
@@ -435,7 +454,8 @@ height } }`. `name` is made safe and may differ a little from what was sent.
   `Content-Disposition: attachment`: a page or an SVG that somebody has sent to the person would run as one of ours.
 - Every agent is told where the files lie, also those that were not asked. They are copies in the data of the app: an agent
   that needs one in the project copies it there.
-- Files are erased with their chat, and after a day when they were never sent. One file belongs to one chat.
+- Files are erased with their chat, and after a day when they were never sent and lie beside nothing that was begun. One file
+  belongs to one chat.
 
 ## Files that a chat speaks of
 

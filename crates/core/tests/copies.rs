@@ -10,6 +10,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use common::{Desk, member};
+use gorynych_core::begun::NewBegun;
 use gorynych_core::copies::Copies;
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
@@ -183,6 +184,18 @@ async fn a_day_has_one_copy_while_nobody_works_and_only_when_something_is_new() 
 }
 
 #[test(flavor = "multi_thread")]
+async fn half_an_hour_of_writing_is_worth_a_copy_too() {
+    let desk = Desk::new().await;
+    desk.chat(&["claude/own"]);
+    let due = async |days: i64| desk.core.copy_if_due(&in_days(days)).await.unwrap();
+    assert!(due(0).await && !due(1).await);
+    let version = Version { page: "page".into(), change: 1 };
+    let begun = NewBegun { words: "Полчаса я собирал это".into(), version, ..NewBegun::default() };
+    desk.core.keep_begun("one", &begun, "nobody").unwrap();
+    assert!(due(1).await);
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_new_mac_gets_everything_back_and_goes_on_from_there() {
     let mut desk = Desk::new().await;
     // It is erased again, and from here on every event has another number than it gets on a new Mac.
@@ -307,6 +320,47 @@ async fn what_is_here_stays_as_it_is_when_something_comes_back() {
     assert!(!back.unread && events.len() == 3, "what was read then is read now");
     // Once more there is nothing to bring.
     assert_eq!(desk.core.look_into_copy(&first.name).unwrap().missing, 0);
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_was_begun_and_not_sent_comes_back_with_its_chat_and_its_files() {
+    let desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let file = desk.core.keep_file("смета.txt", b"12", None).unwrap();
+    let version = Version { page: "page".into(), change: 1 };
+    let in_chat = NewBegun {
+        chat_id: Some(chat.id.clone()),
+        words: "Проверь итог".into(),
+        files: vec![file.id.clone()],
+        version: version.clone(),
+        ..NewBegun::default()
+    };
+    desk.core.keep_begun("one", &in_chat, "nobody").unwrap();
+    let in_none = NewBegun { words: "Новая задача".into(), version, ..NewBegun::default() };
+    desk.core.keep_begun("two", &in_none, "nobody").unwrap();
+    let copy = desk.copy().await.list.remove(0).name;
+    let begun = |core: &Core| {
+        let mut all: Vec<_> = core.state().unwrap().begun.into_iter().map(|one| (one.words, one.files.len())).collect();
+        all.sort();
+        all
+    };
+
+    let mac = NewMac::new(desk.folder_of_copies());
+    let mut heard = mac.core.subscribe(None).unwrap().1;
+    mac.takes_back(&copy).await;
+    let both = [("Новая задача".to_owned(), 0), ("Проверь итог".to_owned(), 1)];
+    assert_eq!(begun(&mac.core), both);
+    assert_eq!(std::fs::read(mac.core.kept_file(&file.id, false).unwrap().path).unwrap(), b"12");
+    let told = std::iter::from_fn(|| heard.try_recv().ok()).filter(|push| matches!(**push, Push::Begun { .. })).count();
+    assert_eq!(told, 2, "a page that is open hears of it");
+
+    // Here the task has become a chat since, and the chat was erased.
+    desk.core.end_begun("two").unwrap();
+    desk.core.change_chat(&chat.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
+    desk.core.erase_chat(&chat.id).unwrap();
+    assert!(begun(&desk.core).is_empty());
+    ended(&desk.core, || desk.core.return_from_copy(&copy).unwrap()).await;
+    assert_eq!(begun(&desk.core), both[1..], "only with its chat, and not what is over");
 }
 
 /// Somebody has changed a few things since the copy, and wants only an old chat back.

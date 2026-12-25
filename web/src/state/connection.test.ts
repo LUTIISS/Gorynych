@@ -22,6 +22,7 @@ const snapshot = (lastSeq: number): Push => ({
     chats: [],
     roles: [],
     repeats: [],
+    begun: [],
     logins: [],
     settings: {},
     language: "ru",

@@ -78,7 +78,7 @@ function LineCard({ line, coming, editing, list, onLeave }: LineCardProps) {
   const [current, setCurrent] = useState<string>();
   const [told, setTold] = useState("");
   const { carried, grab } = useSort(list, line.map(({ id }) => id).join(), (id, place) => void moveTo(chat.id, id, place));
-  useNewestInSight(list, line.length + coming.length);
+  useNewestInSight(list, line.length + coming.length, coming.map(({ status }) => status).join());
 
   const all: Shown[] = [...line, ...coming.map((message) => ({ ...message, now: message.now ? ("given" as const) : undefined }))];
   // What the running work has already waits for its next step, and the others for the end of it.
@@ -138,8 +138,8 @@ function LineCard({ line, coming, editing, list, onLeave }: LineCardProps) {
   return (
     <section
       aria-label={text.line.label}
-      // Under the edge of the field, so that the two are seen as one thing.
-      className="@container mx-2 -mb-4 flex animate-fade-in flex-col rounded-t-2xl border border-b-0 bg-sunken px-1.5 pt-1 pb-3 text-small md:mx-3"
+      // Under the edge of the field, so that the two are seen as one thing. The list ends where the field begins.
+      className="@container mx-2 -mb-4 flex animate-fade-in flex-col rounded-t-2xl border border-b-0 bg-sunken px-1.5 pt-1 pb-2 text-small md:mx-3"
     >
       <Head
         first={first}
@@ -218,13 +218,17 @@ function LineCard({ line, coming, editing, list, onLeave }: LineCardProps) {
   );
 }
 
-/** What the person has just sent is seen. Whoever opens the chat sees whose turn it is. */
-function useNewestInSight(list: RefObject<HTMLElement | null>, count: number) {
-  const before = useRef(count);
+/**
+ * What the person has just sent is seen, also when a word comes to it why it has not left. Whoever opens the chat sees whose
+ * turn it is. `states`: how those are that are on their way.
+ */
+function useNewestInSight(list: RefObject<HTMLElement | null>, count: number, states: string) {
+  const before = useRef({ count, states });
   useLayoutEffect(() => {
-    if (count > before.current) list.current?.scrollTo({ top: list.current.scrollHeight });
-    before.current = count;
-  }, [list, count]);
+    const { current } = before;
+    if (count > current.count || (states !== "" && states !== current.states)) list.current?.scrollTo({ top: list.current.scrollHeight });
+    before.current = { count, states };
+  }, [list, count, states]);
 }
 
 interface HeadProps {
@@ -337,11 +341,11 @@ function Coming({ message, shown, place, all, isJoined }: ComingProps) {
   const { key, text: words, files, status, problem } = message;
   const going = useStore(way.held, (held) => held[key]?.files);
   const names = (files ?? going ?? []).map(({ name }) => name).join(", ");
-  if (status === "failed" || going?.length) {
+  if (status === "failed" || status === "away" || going?.length) {
     return (
       <HeldBackRow
         words={words || names}
-        waitsForFiles={status === "waiting"}
+        waits={status === "away" ? text.composer.away : status === "waiting" ? text.line.waitsForFiles : undefined}
         problem={status === "failed" ? (problem ?? "") : undefined}
         onAgain={status === "failed" ? () => void sendAgain(message) : undefined}
         onDiscard={() => discard(key)}

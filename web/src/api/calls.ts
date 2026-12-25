@@ -4,6 +4,7 @@ import type {
   AppFacts,
   AppSetup,
   Attachment,
+  Begun,
   Brief,
   Bringing,
   BringWish,
@@ -56,6 +57,7 @@ import type {
   Tasks,
   Traces,
   Tree,
+  Version,
   Voice,
 } from "@/api/types";
 import { onThisMac } from "@/lib/link";
@@ -109,6 +111,8 @@ export interface NewChat {
   files?: string[];
   /** A working copy, instead of the folder of the project. */
   folder?: string;
+  /** What it was in the form until now. */
+  begun?: string;
 }
 export const createChat = (chat: NewChat) => request<Chat>("POST", "/api/chats", { body: chat });
 
@@ -144,6 +148,8 @@ interface NewMessage {
   offered?: boolean;
   /** Not into the line, but into the running work. */
   now?: boolean;
+  /** What it was in the field until now. It is over in the same moment. */
+  begun?: string;
 }
 
 /** It is said, or it stands in the line of the chat, under the key it was sent with. */
@@ -151,6 +157,17 @@ export type Said = { seq: number; waits?: undefined } | { waits: string; chat: C
 
 export const say = (chatId: string, message: NewMessage) =>
   request<Said>("POST", `/api/chats/${id(chatId)}/messages`, { body: message });
+
+export interface NewBegun extends Pick<Begun, "chatId" | "words" | "choice" | "version"> {
+  files: string[];
+  /** The version that this page is about to replace. */
+  seen?: Version;
+}
+
+export const keepBegun = (name: string, begun: NewBegun, farewell?: boolean) =>
+  request<Begun>("PUT", `/api/begun/${id(name)}`, { body: begun, farewell });
+
+export const endBegun = (name: string, farewell?: boolean) => request("DELETE", `/api/begun/${id(name)}`, { farewell });
 
 export interface LineChange {
   text?: string;

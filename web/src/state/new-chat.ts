@@ -1,17 +1,14 @@
 import type { Check } from "@/api/types";
 import type { Settings } from "@/lib/chats";
 import { allModes, USUAL_MODE } from "@/lib/modes";
+import { keeper, NEW } from "./drafts";
 import { here } from "./here";
-import { takesAlong } from "./luggage";
+import type { Draft } from "./keeper";
 import { oneOf } from "./settings";
-import { createStore } from "./store";
-
-/** Its place among the chats, for whoever keeps something by the id of a chat. */
-export const NEW = "new";
 
 /**
- * The form of a new chat. Survives a walk to other pages, for example to sign in, and dies with the page.
- * What the person has not touched follows the suggestion.
+ * The form of a new chat. What was chosen in it goes along with the words, so it is as it was after a reload and on every other
+ * device. What the person has not touched follows the suggestion.
  */
 export interface NewChatDraft {
   projectId?: string;
@@ -31,12 +28,35 @@ export const readMode = oneOf(allModes, USUAL_MODE);
 
 export const emptyDraft: NewChatDraft = { words: "" };
 
-export const newChatDraft = createStore<NewChatDraft>(
-  takesAlong("new chat", (): NewChatDraft => newChatDraft.get()) ?? emptyDraft,
-);
+function formOf(draft: Draft | undefined): NewChatDraft {
+  const { choice, words = "" } = draft ?? {};
+  if (choice?.kind !== "new") return words ? { words } : emptyDraft;
+  const { kind: _new, ...form } = choice;
+  return { ...form, words };
+}
+
+let last: { draft?: Draft; form: NewChatDraft } = { form: emptyDraft };
+
+export const newChatDraft = {
+  get(): NewChatDraft {
+    const draft = keeper.drafts.get()[NEW];
+    if (draft !== last.draft) last = { draft, form: formOf(draft) };
+    return last.form;
+  },
+  subscribe: keeper.drafts.subscribe,
+};
 
 export function editNewChat(change: Partial<NewChatDraft>) {
-  newChatDraft.set({ ...newChatDraft.get(), ...change });
+  const { words, ...form } = { ...newChatDraft.get(), ...change };
+  keeper.write(NEW, { words, choice: { kind: "new", ...form } });
+}
+
+/** A chat has come of it. `begun`: the name under which the Mac has ended it together with that. */
+export function leaveNewChat(begun?: string) {
+  const id = keeper.take(NEW);
+  // Changed on another device in the meantime, it has got another name here.
+  if (id !== undefined && id !== begun) keeper.end(id);
+  keeper.write(NEW, { choice: undefined });
 }
 
 /** The person means this project, and in it this working copy or none. */

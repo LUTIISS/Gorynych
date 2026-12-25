@@ -99,6 +99,17 @@ test("whoever goes on to another message in the line has kept the first change",
   await expect.poll(() => core.chat(CHAT).line!.map(({ text }) => text)).toEqual(["Первое, но лучше", "Второе"]);
 });
 
+test("a change that was begun is still open after a reload", async ({ page, core }) => {
+  await open(page, core);
+  await wait(page, "Первое");
+  await row(page, "Первое").click();
+  await editor(page).fill("Первое, и ещё кое-что");
+  await page.reload();
+  await expect(editor(page)).toHaveValue("Первое, и ещё кое-что");
+  await editor(page).press("Escape");
+  await expect.poll(() => words(page)).toEqual(["Первое"]);
+});
+
 test("words that were written for a message that is gone meanwhile are not lost", async ({ page, core }) => {
   await open(page, core);
   await wait(page, "Первое");
@@ -400,9 +411,9 @@ test("one that is meant for the line waits there for its files, and a file that 
   await page.locator("input[type=file]").first().setInputFiles({ name: "сетка.txt", mimeType: "text/plain", buffer: Buffer.from("12 колонок") });
   await send(page, "Вот сетка");
   await expect(card(page)).toContainText("Ждёт файлы");
-  core.failures.push({ request: "POST /api/files", how: "drop" });
+  core.failures.push({ request: "POST /api/files", how: "refuse", problem: "Файл не сохранился" });
   release();
-  await expect(card(page)).toContainText("Не отправлено. Нет связи с Mac.");
+  await expect(card(page)).toContainText("Не отправлено. Файл не сохранился");
   await card(page).getByRole("button", { name: "Отправить ещё раз" }).click();
   await arrived(page, "Вот сетка");
   await expect(rows(page)).toContainText("1 файл");

@@ -35,6 +35,29 @@ test("from a link to two subscriptions that answer at once, and a crash of the M
   await expect(lane(page, "Claude")).toHaveCount(3);
 });
 
+test("what was begun and not sent is there again after the Mac was killed and the page was loaded anew", async ({ page, desk }) => {
+  await connect(page, desk);
+  await begin(page, desk, ["Claude Основная"], "привет");
+  await expect(lane(page, "Claude")).toContainText("Ты сказал: привет");
+  const field = page.getByRole("textbox", { name: "Сообщение" });
+  const kept = page.waitForResponse((answer) => answer.url().includes("/api/begun/") && answer.ok());
+  await field.fill("Полчаса я собирал это задание");
+  await kept;
+  await desk.stop("SIGKILL");
+  await desk.start();
+  const address = page.url();
+  // Not a word comes from this page any more, only from the Mac.
+  await page.close();
+  const next = await page.context().newPage();
+  await next.goto(address);
+  await expect(next.getByRole("textbox", { name: "Сообщение" })).toHaveValue("Полчаса я собирал это задание");
+  await next.getByRole("button", { name: "Отправить", exact: true }).click();
+  await expect(lane(next, "Claude").last()).toContainText("Ты сказал: Полчаса я собирал это задание");
+  await next.reload();
+  await expect(lane(next, "Claude").last()).toContainText("Ты сказал: Полчаса я собирал это задание");
+  await expect(next.getByRole("textbox", { name: "Сообщение" })).toHaveValue("");
+});
+
 for (const [member, account] of [
   ["Claude", "Claude Основная"],
   ["Codex", "Codex Основная"],

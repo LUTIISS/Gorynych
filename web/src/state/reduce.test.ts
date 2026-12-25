@@ -9,6 +9,7 @@ const state: State = {
   chats: [],
   roles: [],
   repeats: [],
+  begun: [],
   logins: [],
   settings: {},
   language: "ru",

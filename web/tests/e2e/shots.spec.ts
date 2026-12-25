@@ -2,6 +2,7 @@ import { type Page, type TestInfo, test as base } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
 import { spoken, word } from "../mock/language.ts";
 import { bigDiff, busy, manyProjects, world } from "../mock/world.ts";
+import { draftScenes } from "./draft-places.ts";
 import { pretendPhone } from "./face-steps.ts";
 import { phoneScenes } from "./phone-scenes.ts";
 import { expect, PORT, test } from "./setup.ts";
@@ -298,6 +299,7 @@ const scenes: Scene[] = [
   ...voiceScenes,
   ...togetherScenes,
   ...waitingScenes,
+  ...draftScenes,
   ...aboveScenes,
   ...fileScenes,
   ...paperScenes,

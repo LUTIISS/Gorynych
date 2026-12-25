@@ -3,11 +3,11 @@ import { boxOf, lanes, leftBelow, messageBox, messages, send, sendButton } from 
 
 test("a message that was not delivered can be sent again with the same key", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
-  core.failures.push({ request: "/messages", how: "drop" });
+  core.failures.push({ request: "/messages", how: "refuse", problem: "На диске нет места" });
   await send(page, "Дойди до Mac");
 
   const message = messages(page).filter({ hasText: "Дойди до Mac" });
-  await expect(message).toContainText("Не доставлено. Нет связи с Mac.");
+  await expect(message).toContainText("Не доставлено. На диске нет места");
   await expect(messageBox(page)).toHaveValue("");
   await message.getByRole("button", { name: "Отправить ещё раз" }).click();
   await expect(message).not.toContainText("Не доставлено");

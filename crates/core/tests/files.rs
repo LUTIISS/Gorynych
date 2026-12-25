@@ -1,6 +1,7 @@
 mod common;
 
 use common::{Desk, member};
+use gorynych_core::begun::NewBegun;
 use gorynych_core::model::*;
 use tokio::test;
 
@@ -88,16 +89,22 @@ async fn a_large_picture_is_seen_as_the_smaller_copy_and_lies_there_as_it_came()
 #[test(flavor = "multi_thread")]
 async fn files_go_with_their_chat_and_what_was_never_sent_goes_after_a_day() {
     let mut desk = Desk::new().await;
-    let [sent, taken_back, begun, old] =
-        ["a.txt", "b.txt", "c.txt", "d.txt"].map(|name| desk.core.keep_file(name, b"words", None).unwrap().id);
+    let [sent, taken_back, begun, old, beside] =
+        ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"].map(|name| desk.core.keep_file(name, b"words", None).unwrap().id);
     let chat = desk.chat(&["claude/own"]);
     let id = chat.members[0].id.clone();
     desk.core.say_with(&chat.id, "вот", std::slice::from_ref(&sent), std::slice::from_ref(&id)).unwrap();
     desk.turns(&[&id]).await;
     desk.core.drop_file(&taken_back).unwrap();
-    let about = desk.core.data().join("files").join(&old).with_extension("json");
     let yesterday = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 3600);
-    std::fs::File::options().write(true).open(about).unwrap().set_modified(yesterday).unwrap();
+    for id in [&old, &beside] {
+        let about = desk.core.data().join("files").join(id).with_extension("json");
+        std::fs::File::options().write(true).open(about).unwrap().set_modified(yesterday).unwrap();
+    }
+    // It lies beside words that were begun yesterday and are still waiting.
+    let version = Version { page: "page".into(), change: 1 };
+    let waits = NewBegun { words: "вот".into(), files: vec![beside.clone()], version, ..NewBegun::default() };
+    desk.core.keep_begun("one", &waits, "nobody").unwrap();
     let is_there = |id: &str| desk.core.kept_file(id, false).is_ok();
     assert!(is_there(&sent) && !is_there(&taken_back) && is_there(&begun) && is_there(&old));
 
@@ -105,9 +112,9 @@ async fn files_go_with_their_chat_and_what_was_never_sent_goes_after_a_day() {
     desk.core.change_chat(&chat.id, &throw_away).unwrap();
     assert!(is_there(&sent), "it can still be taken back");
     desk.core.erase_chat(&chat.id).unwrap();
-    assert!(!is_there(&sent) && is_there(&begun) && !is_there(&old));
+    assert!(!is_there(&sent) && is_there(&begun) && !is_there(&old) && is_there(&beside));
     let left = std::fs::read_dir(desk.core.data().join("files")).unwrap().count();
-    assert_eq!(left, 2, "a folder and what is known about it");
+    assert_eq!(left, 4, "of each a folder and what is known about it");
 }
 
 #[test(flavor = "multi_thread")]

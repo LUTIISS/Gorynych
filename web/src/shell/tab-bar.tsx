@@ -1,9 +1,11 @@
 import { Gauge, type LucideIcon, MessagesSquare, Plus, Settings, SquareKanban } from "lucide-react";
 import { Link, useLocation } from "wouter";
+import { BegunDot, useNameWithBegun } from "@/begun/begun-mark";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { Count } from "@/shell/sidebar";
 import { useWaitingCount } from "@/state/data";
+import { NEW } from "@/state/drafts";
 import { text } from "@/text";
 
 const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[] = [
@@ -17,6 +19,7 @@ const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[]
 export function TabBar() {
   const [path] = useLocation();
   const waiting = useWaitingCount();
+  const newChat = useNameWithBegun(text.nav.newChat, NEW);
   return (
     <nav aria-label={text.nav.label} className="shrink-0 border-t bg-sidebar pb-safe-bottom">
       <div className="flex h-16 items-center gap-2 pe-3 ps-1">
@@ -45,9 +48,10 @@ export function TabBar() {
             );
           })}
         </ul>
-        <Button asChild variant="primary" className="size-12 rounded-full p-0 [&_svg]:size-6">
-          <Link href="/new" aria-label={text.nav.newChat}>
+        <Button asChild variant="primary" className="relative size-12 rounded-full p-0 [&_svg]:size-6">
+          <Link href="/new" aria-label={newChat}>
             <Plus />
+            <BegunDot place={NEW} />
           </Link>
         </Button>
       </div>

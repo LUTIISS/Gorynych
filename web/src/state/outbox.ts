@@ -13,8 +13,16 @@ export interface Outgoing {
   now?: boolean;
   /** Beside the words. Missing until all of them are on the Mac. */
   files?: Attachment[];
-  /** `waiting`: until then, or until the message before it has gone. */
-  status: "waiting" | "sending" | "sent" | "failed";
+  /**
+   * - `waiting`: until then, or until the message before it has gone;
+   * - `away`: the Mac cannot be reached. It goes by itself when that is over;
+   * - `failed`: only the person sends it again.
+   */
+  status: "waiting" | "sending" | "sent" | "away" | "failed";
+  /** What it was in the field until then. The Mac ends that in the same moment. */
+  begun?: string;
+  /** Of one that has failed: the Mac keeps it, for every device. */
+  kept?: boolean;
   /** Why it was not delivered, ready to show. */
   problem?: string;
   /** Of one that has failed: it stood over the field, with those that wait. Until it is sent again it stays where it was. */

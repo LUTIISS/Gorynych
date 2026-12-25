@@ -486,11 +486,42 @@ pub struct State {
     pub voice: crate::voice::Voice,
     pub roles: Vec<Role>,
     pub repeats: Vec<Repeat>,
+    /// What was begun and not sent, what was changed last at the end.
+    pub begun: Vec<Begun>,
     /// Conversations that are open in a terminal at this moment.
     pub terminal: Vec<crate::sessions::Session>,
     /// How far it is to bring in what was said in the terminal, or how it has ended the last time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bringing: Option<crate::bring::Bringing>,
+}
+
+/// What somebody has begun to write and not sent. It waits wherever the chat is opened next.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Begun {
+    /// Given by the page that has begun it.
+    pub id: String,
+    /// Missing for a chat that has not begun yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_id: Option<String>,
+    pub words: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Attachment>,
+    /// What was chosen beside the words, above all whom it is for. The core keeps it and does not understand it.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub choice: serde_json::Value,
+    pub version: Version,
+    pub at: String,
+    /// The name of the device it was written on. Missing for the app on this Mac.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+}
+
+/// Which page has changed something last, and how many changes that page had made by then.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub struct Version {
+    pub page: String,
+    pub change: u64,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -523,6 +554,13 @@ pub enum Push {
         chat: Chat,
     },
     ChatGone {
+        id: String,
+    },
+    Begun {
+        begun: Begun,
+    },
+    /// It was sent, emptied or thrown away.
+    BegunGone {
         id: String,
     },
     Account {
@@ -652,6 +690,8 @@ pub struct NewMessage {
     pub offered: bool,
     /// Into the running work of those who have something to do, instead of the line.
     pub now: bool,
+    /// What it was until now, and is over with it.
+    pub begun: Option<String>,
 }
 
 /// Only what is named changes.

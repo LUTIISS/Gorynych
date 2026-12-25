@@ -32,6 +32,7 @@ import type {
   Voice,
 } from "../../src/api/types.ts";
 import { Above } from "./above.ts";
+import { Unsent } from "./begun.ts";
 import { Briefs } from "./briefs.ts";
 import { Books } from "./books.ts";
 import { CopyShelf } from "./copies.ts";
@@ -168,6 +169,7 @@ export class MockCore {
   readonly replies = new Replies(this);
   /** What is said while somebody is at work. */
   readonly line = new Line(this);
+  readonly unsent = new Unsent(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -193,6 +195,7 @@ export class MockCore {
       chats: world.chats ?? [],
       roles: firstRoles(),
       repeats: [],
+      begun: [],
       logins: [],
       settings: world.settings ?? {},
       language: spoken(),
@@ -547,6 +550,7 @@ export class MockCore {
 
   private erase(id: string) {
     if (!this.chat(id).deletedAt) throw new Refusal(word("Сначала убери чат в корзину", "Move the chat to the trash first"));
+    this.unsent.endOf(id);
     this.state.chats = this.state.chats.filter((chat) => chat.id !== id);
     this.events = this.events.filter(({ chatId }) => chatId !== id);
     // Its repeats go with it, and the real core does not say so either.
@@ -737,6 +741,8 @@ export class MockCore {
     }
     const beside = this.replies.answer(`${method} ${place}`, body) ?? this.line.answer(`${method} ${place}`, id, body);
     if (beside !== undefined) return beside;
+    const unsent = this.unsent.answer(`${method} ${place}`, id, body, device);
+    if (unsent !== undefined) return unsent;
     switch (`${method} ${place}`) {
       case "GET state":
         return this.told({ ...this.state, logins: this.logins });
@@ -757,6 +763,7 @@ export class MockCore {
             const everyone = chat.members.map((member) => member.id);
             this.say(chat.id, body.text, everyone, undefined, body.files);
           }
+          this.unsent.end(body.begun);
           return chat;
         });
       case "PATCH chats/:id": {
@@ -814,6 +821,8 @@ export class MockCore {
       case "POST chats/:id/messages":
         return this.once(body.key, () => {
           const said = this.say(id, body.text, body.to, undefined, body.files, body.offered, body.key);
+          this.unsent.end(body.begun);
+          this.unsent.end(body.key);
           return body.now && "waits" in said ? { ...said, chat: this.line.sayNow(said.waits) } : said;
         });
       case "POST chats/:id/members": {

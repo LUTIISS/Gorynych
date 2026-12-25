@@ -18,6 +18,8 @@ export interface Chosen {
   share: number;
   /** Why it has not arrived, ready to show. */
   problem?: string;
+  /** The Mac could not be reached, so the same may work a moment later. */
+  isCutOff?: boolean;
   /** What the Mac has made of it. */
   there?: Attachment;
 }
@@ -72,6 +74,8 @@ export interface Way {
   again(place: string, key?: string): void;
   /** The message takes them along. */
   hand(from: string, to: string): void;
+  /** These stand here from now on, as another device has left them. What is still on its way from here stays as well. */
+  show(place: string, files: readonly Attachment[]): void;
   /** Forgets them here. What is on the Mac already stays there. */
   letGo(place: string): void;
   /** When nothing is on its way any more: everything has arrived, or something has failed. */
@@ -148,7 +152,7 @@ export function createWay(wires: Wires): Way {
       if (task.there.picture) await wires.hold(task.there.id, large?.picture ?? file);
       put(key, { state: "there", share: 1, there: task.there });
     } catch (error) {
-      if (!signal.aborted) put(key, { state: "failed", problem: wires.reason(error) });
+      if (!signal.aborted) put(key, { state: "failed", problem: wires.reason(error), isCutOff: !wires.isRefusal(error) });
     }
   }
 
@@ -164,15 +168,17 @@ export function createWay(wires: Wires): Way {
 
   const isThere = (key: string) => heldBy(placeOf(key) ?? "").files.some((file) => file.key === key && file.state === "there");
 
+  function choose({ file, name, there }: Carried): Chosen {
+    const key = `file-${(count += 1)}`;
+    const isPicture = there ? there.picture !== undefined : file !== undefined && wires.isPicture(file);
+    tasks.set(key, { file, name, there, calledOff: new AbortController(), isSeen: !isPicture });
+    const kind = isPicture ? "picture" : "file";
+    const size = file?.size ?? there?.size ?? 0;
+    return { key, name, size, kind, state: there ? "there" : "going", share: there ? 1 : 0, there };
+  }
+
   function add(place: string, files: readonly Carried[], refused?: string) {
-    const fresh = files.map(({ file, name, there }): Chosen => {
-      const key = `file-${(count += 1)}`;
-      const isPicture = there ? there.picture !== undefined : file !== undefined && wires.isPicture(file);
-      tasks.set(key, { file, name, there, calledOff: new AbortController(), isSeen: !isPicture });
-      const kind = isPicture ? "picture" : "file";
-      const size = file?.size ?? there?.size ?? 0;
-      return { key, name, size, kind, state: there ? "there" : "going", share: there ? 1 : 0, there };
-    });
+    const fresh = files.map(choose);
     putPlace(place, { files: [...heldBy(place).files, ...fresh], refused });
     wires.changed(place);
     for (const { key } of fresh) void go(key);
@@ -213,6 +219,14 @@ export function createWay(wires: Wires): Way {
       putPlace(from, NOTHING);
       putPlace(to, { files });
       wires.changed(from);
+    },
+    show(place, files) {
+      const { files: before, refused } = heldBy(place);
+      const known = (id: string) => before.find(({ state, there }) => state === "there" && there?.id === id);
+      const there = files.map((file) => known(file.id) ?? choose({ name: file.name, there: file }));
+      const onTheWay = before.filter(({ state }) => state !== "there");
+      for (const one of before) if (!onTheWay.includes(one) && !there.includes(one)) end(one);
+      putPlace(place, { files: [...there, ...onTheWay], refused });
     },
     letGo(place) {
       heldBy(place).files.forEach(end);

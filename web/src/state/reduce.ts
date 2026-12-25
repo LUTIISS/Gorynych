@@ -1,5 +1,6 @@
 import type {
   Account,
+  Begun,
   Brief,
   Bringing,
   Chat,
@@ -40,6 +41,8 @@ export interface Data {
   chats: Chat[];
   roles: Role[];
   repeats: Repeat[];
+  /** What was begun and not sent, here and on other devices. */
+  begun: Begun[];
   logins: Login[];
   /** As the Mac has them. */
   settings: Settings;
@@ -86,6 +89,7 @@ export const emptyData: Data = {
   chats: [],
   roles: [],
   repeats: [],
+  begun: [],
   logins: [],
   settings: {},
   wanted: {},
@@ -126,6 +130,10 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole(withChat(data, push.chat));
     case "chat_gone":
       return whole(withoutChat(data, push.id));
+    case "begun":
+      return whole({ ...data, begun: [...data.begun.filter(({ id }) => id !== push.begun.id), push.begun] });
+    case "begun_gone":
+      return whole({ ...data, begun: data.begun.filter(({ id }) => id !== push.id) });
     case "roles":
       return whole({ ...data, roles: push.roles });
     case "repeats":

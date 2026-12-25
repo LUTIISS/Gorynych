@@ -19,6 +19,7 @@ import {
 import { useMemo, useState } from "react";
 import { Link, useRoute } from "wouter";
 import type { Chat } from "@/api/types";
+import { BegunDot, BegunMark, useNameWithBegun } from "@/begun/begun-mark";
 import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
@@ -38,6 +39,7 @@ import { Door } from "@/shell/door";
 import { LimitsPanel } from "@/shell/limits-panel";
 import { UpdateButton, UpdateRow } from "@/shell/update-row";
 import { useData, useWaitingCount } from "@/state/data";
+import { NEW } from "@/state/drafts";
 import { doIt, useKeysOf } from "@/state/shortcuts";
 import { text } from "@/text";
 
@@ -96,6 +98,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
           <Link href="/new">
             <Plus />
             <span className="flex-1">{text.nav.newChat}</span>
+            <BegunMark place={NEW} />
             {inApp() ? <Hint combo={keysOf("new-chat")} /> : null}
           </Link>
         </Button>
@@ -222,11 +225,14 @@ function SystemLink({ href, label, icon: Icon, side }: (typeof system)[number] &
   const [active] = useRoute(`${href}/*?`);
   const keysOf = useKeysOf();
   const own = shortcutTo[href];
+  const isNew = href === "/new";
+  const withDraft = useNameWithBegun(label, NEW);
   return (
     <Tip label={label} side={side} keys={own && inApp() ? showCombo(keysOf(own)) : undefined}>
-      <Button asChild variant="ghost" size="icon" className={cn("[&_svg]:size-4.5", active && "bg-selected text-foreground")}>
-        <Link href={href} aria-label={label} aria-current={active ? "page" : undefined}>
+      <Button asChild variant="ghost" size="icon" className={cn("relative [&_svg]:size-4.5", active && "bg-selected text-foreground")}>
+        <Link href={href} aria-label={isNew ? withDraft : label} aria-current={active ? "page" : undefined}>
           <Icon />
+          {isNew ? <BegunDot place={NEW} /> : null}
         </Link>
       </Button>
     </Tip>

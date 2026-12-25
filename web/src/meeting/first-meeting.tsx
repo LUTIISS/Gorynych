@@ -16,7 +16,7 @@ import { useOverlay } from "@/lib/overlay";
 import { useSessions } from "@/sessions/shelf";
 import { ScreenHeader } from "@/shell/screen";
 import { data, putChat, putProject, useData } from "@/state/data";
-import { editNewChat, emptyDraft, newChatDraft, readMode } from "@/state/new-chat";
+import { editNewChat, leaveNewChat, newChatDraft, readMode } from "@/state/new-chat";
 import { showNotice } from "@/state/notice";
 import { setSettings, setting, useSetting } from "@/state/settings";
 import { useStore } from "@/state/store";
@@ -241,7 +241,7 @@ function Ask({ team, folder, onOther }: { team: Account[]; folder: string; onOth
       // He takes his place there, if nobody has chosen before. Without room for him there is nobody to introduce.
       const isOpen = setting("companion", (value) => value === undefined || value === null);
       void setSettings({ meeting: isWide ? created.id : DONE, ...(isOpen && { companion: "gorynych" }) });
-      newChatDraft.set(emptyDraft);
+      leaveNewChat();
       navigate(`/chat/${created.id}`, { replace: true });
     } catch (error) {
       setProblem(problemText(error));

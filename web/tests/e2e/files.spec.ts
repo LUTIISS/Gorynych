@@ -196,10 +196,10 @@ test("a message whose file does not get through says so and can be sent again", 
   const release = core.hold("POST /api/files");
   await attach(page, picture("макет.png"));
   await send(page, "Вот макет");
-  core.failures.push({ request: "POST /api/files", how: "drop" });
+  core.failures.push({ request: "POST /api/files", how: "refuse", problem: "Файл не сохранился" });
   release();
   const message = messages(page).filter({ hasText: "Вот макет" });
-  await expect(message).toContainText("Не доставлено. Нет связи с Mac.");
+  await expect(message).toContainText("Не доставлено. Файл не сохранился");
   await message.getByRole("button", { name: "Отправить ещё раз" }).click();
   await expect(message.getByRole("button", { name: "макет.png" })).toBeVisible();
   await expect(message).not.toContainText("Не доставлено");
@@ -210,12 +210,25 @@ test("a message whose file does not get through says so and can be sent again", 
   const files = core.sent("POST /api/files").length;
   await attach(page, paper("бриф.pdf"));
   await arrived(page);
-  core.failures.push({ request: "/messages", how: "drop" });
+  core.failures.push({ request: "/messages", how: "refuse", problem: "На диске нет места" });
   await sendButton(page).click();
-  await expect(messages(page).last()).toContainText("Не доставлено. Нет связи с Mac.");
+  await expect(messages(page).last()).toContainText("Не доставлено. На диске нет места");
   await messages(page).last().getByRole("button", { name: "Отправить ещё раз" }).click();
   await expect.poll(() => lastSaid(core)).toEqual({ text: "", files: ["бриф.pdf"] });
   expect(core.sent("POST /api/files")).toHaveLength(files + 1);
+});
+
+test("a file that is cut off with its message goes once more, and then the message, without a press", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/safari`);
+  const release = core.hold("POST /api/files");
+  await attach(page, picture("макет.png"));
+  await send(page, "Вот макет");
+  core.failures.push({ request: "POST /api/files", how: "drop" });
+  release();
+  const message = messages(page).filter({ hasText: "Вот макет" });
+  await expect(message).toContainText("Ждёт связи");
+  await expect.poll(() => lastSaid(core)).toEqual({ text: "Вот макет", files: ["макет.png"] });
+  await expect(message).not.toContainText("Ждёт связи");
 });
 
 test("a cross takes a file back, here and on the Mac, and the keyboard is not lost with it", async ({ page, core, isMobile }) => {

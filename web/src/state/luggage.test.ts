@@ -2,13 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Outgoing } from "./outbox";
 
 /** A tab of a browser: its history stays when the page in it is loaded anew, and everything else begins from nothing. */
-let tab: { state: unknown; reloads: number };
+let tab: { state: unknown; reloads: number; hears: Record<string, () => void> };
 
-function load(lang = "ru", opener: object | null = null) {
+function load(lang = "ru") {
   vi.resetModules();
-  vi.stubGlobal("document", { documentElement: { lang } });
+  tab.hears = {};
+  const addEventListener = (name: string, hear: () => void) => (tab.hears[name] = hear);
+  vi.stubGlobal("document", { documentElement: { lang }, addEventListener, hidden: false });
   vi.stubGlobal("window", {
-    opener,
+    addEventListener,
     history: {
       get state() {
         return tab.state;
@@ -20,7 +22,7 @@ function load(lang = "ru", opener: object | null = null) {
 }
 
 beforeEach(() => {
-  tab = { state: null, reloads: 0 };
+  tab = { state: null, reloads: 0, hears: {} };
   load();
 });
 afterEach(() => {
@@ -90,43 +92,48 @@ describe("the language of a page", () => {
 describe("a message", () => {
   it("holds the page until it has left, also in the moment between its files and its own way", async () => {
     const { data } = await import("./data");
+    await import("./send");
     const { isHeldBack } = await luggage();
     const holds = (status: Outgoing["status"]) => {
       data.set({ ...data.get(), outbox: [{ key: "k1", chatId: "c1", text: "Уже уходит", to: [], status, after: 0 }] });
       return isHeldBack();
     };
-    expect([holds("waiting"), holds("sending"), holds("sent"), holds("failed")]).toEqual([true, true, false, false]);
+    expect([holds("waiting"), holds("sending"), holds("away"), holds("sent"), holds("failed")]).toEqual([true, true, true, false, false]);
   });
 });
 
 describe("unsent words", () => {
   const there = { id: "f1", name: "смета.pdf", size: 3 };
-  const file = new File(["abc"], "смета.pdf");
 
-  it("come along, and so do files that the Mac has", async () => {
+  it("come along, with files that the Mac has and what was chosen beside them", async () => {
     const drafts = await import("./drafts");
     drafts.keepDraft("c1", "Посмотри на ");
-    drafts.keepFiles("c1", [{ file, name: "смета.pdf", there }]);
+    drafts.keeper.write("c1", { files: [there], choice: { kind: "words", once: ["codex"] } });
     const { editNewChat } = await import("./new-chat");
     editNewChat({ projectId: "site", words: "Начни с" });
     (await luggage()).loadAnew("en");
     load("en");
     const next = await import("./drafts");
-    expect(next.readDraft("c1")).toBe("Посмотри на ");
-    expect(next.readFiles("c1")).toEqual([{ name: "смета.pdf", there }]);
+    expect(next.keeper.drafts.get().c1).toMatchObject({ words: "Посмотри на ", files: [there], choice: { once: ["codex"] } });
     expect((await import("./new-chat")).newChatDraft.get()).toEqual({ projectId: "site", words: "Начни с" });
   });
 
-  it("of a window come back into the page that has opened it, though that one was loaded anew too", async () => {
-    const memory = () => ({ gorynychDrafts: { page: new Map(), windows: new Map(), onTaken: new Set() } });
-    const [before, after] = [memory(), memory()];
-    before.gorynychDrafts.windows.set("c2", { words: "из другого окна", files: [] });
-    load("ru", before);
-    (await import("./drafts")).keepDraft("c1", "в окне");
-    (await luggage()).loadAnew("en");
-    load("en", after);
-    expect((await import("./drafts")).readDraft("c1")).toBe("в окне");
-    // What another window has written is its own business.
-    expect([...after.gorynychDrafts.windows.keys()]).toEqual(["c1"]);
+  it("lie in the history only while nobody looks at the page, and only when they are nowhere else", async () => {
+    tab.state = { fromList: true };
+    const { keepDraft } = await import("./drafts");
+    const look = (isAway: boolean) => {
+      vi.stubGlobal("document", { ...document, hidden: isAway });
+      tab.hears.visibilitychange!();
+      return JSON.stringify(tab.state);
+    };
+    (await luggage()).takesAlong("papers", () => ({}));
+    expect(look(true)).toBe('{"fromList":true}');
+    keepDraft("c1", "В метро");
+    expect(look(true)).toContain("В метро");
+    expect(look(false)).toBe('{"fromList":true}');
+    tab.hears.beforeunload!();
+    load();
+    expect((await import("./drafts")).readDraft("c1")).toBe("В метро");
+    expect(tab.state).toEqual({ fromList: true });
   });
 });

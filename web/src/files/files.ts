@@ -3,12 +3,13 @@ import { isRefusal, problemText } from "@/api/request";
 import type { Attachment } from "@/api/types";
 import { stayAwake } from "@/lib/awake";
 import { data } from "@/state/data";
-import { keepFiles, whenTaken } from "@/state/drafts";
-import { holdsBack } from "@/state/luggage";
-import { NEW } from "@/state/new-chat";
+import { keeper, NEW, whenChanged } from "@/state/drafts";
+import type { Draft } from "@/state/keeper";
+import { holdsBack, takesAlong } from "@/state/luggage";
+import { text } from "@/text";
 import { draw, mayBeDrawn } from "./draw";
 import { holdPicture } from "./own";
-import { type Chosen, createWay } from "./way";
+import { type Carried, type Chosen, createWay, NOTHING } from "./way";
 
 /** If the Mac does not hear of it, it forgets the file by itself after a day. */
 export const forgetOnMac = (id: string) => void dropFile(id).catch(() => {});
@@ -25,13 +26,64 @@ export const way = createWay({
   isRefusal,
   reason: problemText,
   changed(place) {
-    // A message on its way has a place too, and nobody goes on with it elsewhere.
-    if (place === NEW || data.get().chats.some(({ id }) => id === place)) keepFiles(place, way.carried(place));
+    if (!isField(place)) return;
+    keeper.write(place, { files: filesAt(place).flatMap(({ state, there }) => (state === "there" && there ? [there] : [])) });
   },
 });
 
-/** The message has moved into a window of its own, and there its files go on. */
-whenTaken((chatId) => way.letGo(chatId));
+/** A message on its way has a place too, and nobody goes on with that elsewhere. */
+const isField = (place: string) => place === NEW || data.get().chats.some(({ id }) => id === place);
+
+const filesAt = (place: string) => (way.held.get()[place] ?? NOTHING).files;
+
+whenChanged((place, draft) => way.show(place, draft?.files ?? []));
+
+/** Their bytes were only in the page before this one, so all that is left of them is their names. */
+const lost = takesAlong("files on their way", (): Record<string, string[]> => {
+  const onTheWay = (place: string) => filesAt(place).flatMap(({ state, name }) => (state === "there" ? [] : [name]));
+  const all = Object.keys(way.held.get()).filter(isField).map((place) => [place, onTheWay(place)] as const);
+  return Object.fromEntries(all.filter(([, names]) => names.length > 0));
+});
+for (const [place, names] of Object.entries(lost ?? {})) way.add(place, [], text.files.leftBehind(names));
+
+interface Taken {
+  draft?: Draft;
+  /** Also those that are still on their way: their bytes are only in that page. */
+  files: Carried[];
+}
+
+declare global {
+  interface Window {
+    /** Gives what was begun in a chat to the window that it is taken out into. */
+    gorynychGives?: (chatId: string) => Taken;
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.gorynychGives = (chatId) => {
+    const files = way.carried(chatId);
+    const draft = keeper.handOver(chatId);
+    way.letGo(chatId);
+    return { draft, files };
+  };
+  takeFromOpener();
+}
+
+/** Only a browser has it: in the app every window is a page of its own, and none has opened another. */
+function takeFromOpener() {
+  const [, chatId] = /^\/w\/([^/]+)/.exec(window.location.pathname) ?? [];
+  if (!chatId) return;
+  try {
+    const taken = (window.opener as Window | null)?.gorynychGives?.(chatId);
+    if (!taken) return;
+    if (taken.draft) keeper.goOnWith({ drafts: { [chatId]: taken.draft }, ending: [] });
+    way.show(chatId, taken.draft?.files ?? []);
+    const onTheWay = taken.files.filter(({ there }) => !there);
+    if (onTheWay.length > 0) way.add(chatId, onTheWay);
+  } catch {
+    // The page was opened by somebody else's page, and that one is closed to us.
+  }
+}
 
 /** Until the Mac has them their bytes are only here. */
 holdsBack(() => Object.values(way.held.get()).some(({ files }) => files.some(({ state }) => state !== "there")));
