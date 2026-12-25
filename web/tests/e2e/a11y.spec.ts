@@ -64,6 +64,8 @@ const places = (): Place[] => [
       await expect(page.getByText(word("Не доставлено.", "Not delivered."))).toBeVisible();
       await send(page, word("Дойдёт", "It will arrive"));
       const claude = core.actor("safari", 0);
+      // What is done before that would belong to the answer before.
+      await expect.poll(() => core.member(claude.id).state).toBe("working");
       claude.tool("Команда", "pnpm test", { failed: true, detail: "error" });
       claude.tool("Правка", "src/a.ts", { detail: "@@ -1 +1 @@\n-a\n+b" });
       claude.write(

@@ -368,6 +368,47 @@ test("without a connection it stands in the line all the same and says that it h
   expect(core.chat(CHAT).line).toHaveLength(1);
 });
 
+test("what has not arrived stays where it stood, whoever begins or ends meanwhile", async ({ page, core }) => {
+  await open(page, core, "safari");
+  const lose = () => core.failures.push({ request: "/messages", how: "refuse", problem: "Mac не отвечает" });
+  const said = (words: string) => messages(page).filter({ hasText: words });
+  // Everybody was free, so it was for the chat.
+  lose();
+  await send(page, "Первое");
+  await expect(said("Первое")).toContainText("Не доставлено. Mac не отвечает");
+  await send(page, "Второе");
+  await expect(lanes(page, "Claude").last()).toContainText("Думает");
+  await expect(said("Первое")).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+
+  // They are at work now, so this one was for the line.
+  lose();
+  await send(page, "Третье");
+  await expect(card(page)).toContainText("Не отправлено. Mac не отвечает");
+  for (const place of [0, 1]) core.actor("safari", place).finish();
+  await expect(page.getByRole("button", { name: /^Остановить/ })).toHaveCount(0);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(said("Первое")).toBeVisible();
+  await card(page).getByRole("button", { name: "Отправить ещё раз" }).click();
+  await expect(said("Третье")).toBeVisible();
+  await expect(card(page)).toHaveCount(0);
+});
+
+test("one that is meant for the line waits there for its files, and a file that is lost can be sent again", async ({ page, core }) => {
+  await open(page, core);
+  const release = core.hold("POST /api/files");
+  await page.locator("input[type=file]").first().setInputFiles({ name: "сетка.txt", mimeType: "text/plain", buffer: Buffer.from("12 колонок") });
+  await send(page, "Вот сетка");
+  await expect(card(page)).toContainText("Ждёт файлы");
+  core.failures.push({ request: "POST /api/files", how: "drop" });
+  release();
+  await expect(card(page)).toContainText("Не отправлено. Нет связи с Mac.");
+  await card(page).getByRole("button", { name: "Отправить ещё раз" }).click();
+  await arrived(page, "Вот сетка");
+  await expect(rows(page)).toContainText("1 файл");
+  await expect(messages(page)).toHaveCount(1);
+});
+
 test("a message whose answer was lost on the way is not told as undelivered", async ({ page, core }) => {
   await open(page, core);
   core.failures.push({ request: "/messages", how: "lose" });

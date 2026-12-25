@@ -28,8 +28,9 @@ export function hasToWait(chat: Chat, to: string[], before: Pick<Outgoing, "to">
 export function onTheWayToLine(chat: Chat, outgoing: Outgoing[]): Outgoing[] {
   const before: Outgoing[] = [];
   return outgoing.filter((message) => {
+    if (message.status === "failed") return message.inLine;
     const waits = hasToWait(chat, message.to, before);
-    if (message.status !== "failed") before.push(message);
+    before.push(message);
     return waits;
   });
 }

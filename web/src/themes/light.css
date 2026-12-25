@@ -40,8 +40,7 @@
   }
 
   /* The ground once more, over what scrolls beneath it. The light falls on the same place there: "fixed" is what a phone cannot do */
-  .theme-cover,
-  .theme-fade::before {
+  .theme-cover {
     background: var(--background);
 
     @media (pointer: fine) {
@@ -56,10 +55,21 @@
     inset: auto 0 100%;
     height: 1.5rem;
     pointer-events: none;
-    mask-image: linear-gradient(to top, black, transparent);
+    background: linear-gradient(to top, var(--background), transparent);
 
     @media (pointer: coarse) {
       opacity: var(--fade);
+    }
+  }
+
+  /*
+   * Where light falls on the ground the strip is that ground once more, behind a mask. A mask is painted anew with everything that moves
+   * beneath it, so no plain palette has one, and neither has a phone.
+   */
+  @media (pointer: fine) {
+    :root[data-palette]:not([data-palette="graphite"], [data-palette="plum"], [data-palette="sand"], [data-palette="night"]) .theme-fade::before {
+      background: var(--sky) fixed, var(--background);
+      mask-image: linear-gradient(to top, black, transparent);
     }
   }
 

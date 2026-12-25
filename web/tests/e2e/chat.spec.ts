@@ -219,6 +219,15 @@ test("unsent text waits in its own chat", async ({ page, core, viewport }) => {
   await expect(messageBox(page)).toHaveValue("Другое");
 });
 
+test("after a press on the button that sends the next message can be written at once", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "there the keyboard is the finger's business");
+  await page.goto(`${core.url}/chat/video`);
+  await send(page, "Первое");
+  await expect(messageBox(page)).toBeFocused();
+  await page.keyboard.type("next");
+  await expect(messageBox(page)).toHaveValue("next");
+});
+
 test("Enter sends from a keyboard and breaks the line on a phone", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/chat/safari`);
   const box = messageBox(page);

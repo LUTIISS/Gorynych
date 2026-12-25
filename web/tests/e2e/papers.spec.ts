@@ -39,7 +39,9 @@ test("the words about a file stay where they were when it takes its place beside
   // One answer as wide as the chat: with less room it has more lines.
   const [chat, much] = ["video", "Слова, которых много, и в узком чате они занимают больше строк, чем в широком. ".repeat(12)];
   says(core, `${much}\n\n${much}\n\nФайл: ${DECK}\n\n${much}\n\n${much}`, chat);
-  core.sayTo(chat, "Дальше", [core.actor(chat).id]);
+  const claude = core.actor(chat);
+  core.sayTo(chat, "Дальше", [claude.id]);
+  core.wake([claude.id]);
   says(core, `${much}\n\nИ в конце ещё раз ${DECK}`, chat);
   await page.goto(`${core.url}/chat/${chat}`);
   const name = lanes(page, "Claude").nth(-2).getByRole("link", { name: "RU_AIK" });
@@ -56,7 +58,7 @@ test("the words about a file stay where they were when it takes its place beside
   await expect(panel(page)).toBeVisible();
   await expect(nameIn(page, "RU_AIK")).toBeInViewport();
   await expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
-  core.sayTo(chat, "Спасибо", [core.actor(chat).id]);
+  core.sayTo(chat, "Спасибо", [claude.id]);
   await expect(messages(page).last()).toBeInViewport();
 });
 
@@ -113,8 +115,12 @@ test("only what is there becomes a file, and what is not to be opened says why",
   // The person names files as well.
   await page.getByRole("button", { name: "Закрыть", exact: true }).click();
   core.sayTo("safari", "Посмотри src/tabs.tsx, там ошибка", [core.actor("safari", 1).id]);
-  await expect(messages(page).last().getByRole("link", { name: "tabs.tsx" })).toBeVisible();
-  await expect(messages(page).last()).toContainText("Посмотри tabs.tsx, там ошибка");
+  const said = messages(page).last();
+  await expect(said).toContainText("там ошибка");
+  // Names are looked up for what is in sight, and on a phone it is further down.
+  await said.scrollIntoViewIfNeeded();
+  await expect(said.getByRole("link", { name: "tabs.tsx" })).toBeVisible();
+  await expect(said).toContainText("Посмотри tabs.tsx, там ошибка");
 });
 
 test("the sign of a file goes with its name, wherever a line ends", async ({ page, core }) => {

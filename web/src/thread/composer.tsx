@@ -13,7 +13,7 @@ import { ChosenFiles } from "@/files/chosen-files";
 import { ClipButton } from "@/files/clip-button";
 import { useFiles } from "@/files/use-files";
 import { cn } from "@/lib/cn";
-import { useMedia, WIDE } from "@/lib/hooks";
+import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
@@ -104,6 +104,8 @@ export function Composer() {
     void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered, now });
     write("");
     setRecipients(afterSending);
+    // Whoever has pressed the button goes on writing. A finger decides by itself whether the keyboard comes.
+    if (!matchMedia(TOUCH).matches) field()?.focus({ preventScroll: true });
   };
 
   const field = () => document.getElementById(voice.id) as HTMLTextAreaElement | null;

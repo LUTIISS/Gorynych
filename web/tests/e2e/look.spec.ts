@@ -213,3 +213,19 @@ test("all themes are one choice in the settings, those with a light in a part of
   await expect(html(page)).toHaveAttribute("data-palette", "mine");
   await expect(group.getByRole("radio", { checked: true })).toHaveCount(1);
 });
+
+test("a chat goes out softly over the field, and only where light falls on it that takes a mask", async ({ page, core, viewport }) => {
+  const strip = () =>
+    page.evaluate(() => {
+      const { maskImage, opacity } = getComputedStyle(document.querySelector(".theme-fade")!, "::before");
+      return { hasMask: maskImage !== "none", isSeen: opacity === "1" };
+    });
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(lanes(page, "Claude").first()).toBeVisible();
+  expect(await strip()).toEqual({ hasMask: false, isSeen: true });
+
+  core.push({ type: "settings", settings: { palette: "stove" }, language: "ru" });
+  await expect(html(page)).toHaveAttribute("data-palette", "stove");
+  // A phone paints a mask anew with everything that scrolls beneath it, so it has none, and no strip where light comes from below.
+  expect(await strip()).toEqual(isWide(viewport?.width) ? { hasMask: true, isSeen: true } : { hasMask: false, isSeen: false });
+});

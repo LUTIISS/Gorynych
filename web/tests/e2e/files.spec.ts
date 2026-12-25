@@ -206,6 +206,7 @@ test("a message whose file does not get through says so and can be sent again", 
   await expect.poll(() => lastSaid(core)).toEqual({ text: "Вот макет", files: ["макет.png"] });
 
   // The files are there, and only the message is lost on its way: they are not sent once more.
+  for (const place of [0, 1]) core.actor("safari", place).finish();
   const files = core.sent("POST /api/files").length;
   await attach(page, paper("бриф.pdf"));
   await arrived(page);

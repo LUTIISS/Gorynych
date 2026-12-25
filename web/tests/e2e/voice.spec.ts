@@ -14,6 +14,7 @@ import {
   refuseMicrophone,
   speak,
 } from "./voice-steps.ts";
+import { rows } from "./waiting-steps.ts";
 
 test.beforeEach(({ page }) => pretend(page));
 
@@ -456,11 +457,11 @@ test("a new chat is spoken into as well, and begins at once when that is wanted"
   const { path } = core.sent("?at=0&")[0]!;
   expect(new URL(path, core.url).searchParams.get("words")).toBe("Claude, Antigravity, studio-site");
 
-  // The same in a chat: the words go off together with what was there.
+  // The same in a chat: the words go off together with what was there. Everybody is at work by now, so they wait.
   await messageBox(page).fill("И ещё.");
   await speak(page);
   await finishButton(page).click();
-  await expect(messages(page).last()).toContainText("И ещё. Проверь, пожалуйста, вход.");
+  await expect(rows(page)).toContainText("И ещё. Проверь, пожалуйста, вход.");
   await expect(messageBox(page)).toHaveValue("");
 });
 

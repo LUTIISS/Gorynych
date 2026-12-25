@@ -17,6 +17,8 @@ export interface Outgoing {
   status: "waiting" | "sending" | "sent" | "failed";
   /** Why it was not delivered, ready to show. */
   problem?: string;
+  /** Of one that has failed: it stood over the field, with those that wait. Until it is sent again it stays where it was. */
+  inLine?: boolean;
   /** Known as soon as the Mac has answered. */
   seq?: number;
   /** The newest event of the chat at the moment of sending: the stored copy can only come later. */

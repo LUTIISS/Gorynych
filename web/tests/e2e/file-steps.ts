@@ -79,10 +79,13 @@ export async function carry(over: Locator, files: Given[]) {
   return { drop: () => call("drop"), leave: () => call("leave") };
 }
 
-/** The person has said this some time ago, maybe on another device. Codex works on it. */
+/** The person has said this some time ago, maybe on another device. Codex works on it, and is done with what was before. */
 export function saidWith(core: MockCore, words: string, files: Given[], chatId = "safari") {
   const ids = files.map(({ name, type, bytes }) => core.shelf.keep(name, bytes, type === "image/png" ? sizeOf(bytes) : undefined).id);
-  core.sayTo(chatId, words, [core.actor(chatId, core.chat(chatId).members.length - 1).id], ids);
+  const codex = core.actor(chatId, core.chat(chatId).members.length - 1);
+  core.wake([codex.id]);
+  if (core.member(codex.id).state !== "idle") codex.finish();
+  core.sayTo(chatId, words, [codex.id], ids);
   return ids;
 }
 

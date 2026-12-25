@@ -5,6 +5,7 @@ import { allThere, forgetOnMac, way } from "@/files/files";
 import { NOTHING } from "@/files/way";
 import { newKey } from "@/lib/key";
 import { text as words } from "@/text";
+import { onTheWayToLine } from "@/waiting/waiting";
 import { change, data, putChat } from "./data";
 import { modesSettled } from "./modes";
 import type { Outgoing } from "./outbox";
@@ -76,12 +77,12 @@ async function deliver({ key, chatId, text, to, offered, now, files, status }: O
     // Put away meanwhile.
     if (!find(key)) return;
     there ??= allThere(chosen);
-    if (!there) return update(key, { status: "failed", problem: chosen.find(({ state }) => state === "failed")?.problem });
+    if (!there) return fail(key, chosen.find(({ state }) => state === "failed")?.problem);
     update(key, { status: "sending", files: there });
     way.letGo(key);
   }
   // A mode chosen a moment ago has to be there before the message is.
-  if (!(await modesSettled(to))) return update(key, { status: "failed", problem: words.mode.heldBack });
+  if (!(await modesSettled(to))) return fail(key, words.mode.heldBack);
   try {
     const beside = there?.length ? there.map(({ id }) => id) : undefined;
     const said = await say(chatId, { key, text, files: beside, to, offered, now });
@@ -96,8 +97,17 @@ async function deliver({ key, chatId, text, to, offered, now, files, status }: O
     if (arrived) putAway(key);
     else update(key, { status: "sent", seq });
   } catch (error) {
-    update(key, { status: "failed", problem: problemText(error) });
+    fail(key, problemText(error));
   }
+}
+
+/** It stays where it has stood. Otherwise it would jump each time somebody begins or ends. */
+function fail(key: string, problem?: string) {
+  const { chats, outbox } = data.get();
+  const chat = chats.find(({ id }) => id === find(key)?.chatId);
+  const own = outbox.filter(({ chatId }) => chatId === chat?.id);
+  const inLine = chat !== undefined && onTheWayToLine(chat, own).some((message) => message.key === key);
+  update(key, { status: "failed", problem, inLine });
 }
 
 const find = (key: string) => data.get().outbox.find((message) => message.key === key);

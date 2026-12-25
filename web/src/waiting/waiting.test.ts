@@ -77,6 +77,14 @@ describe("where a message is seen before the Mac has answered", () => {
     expect(onTheWayToLine(chat([member("a"), member("b")]), [both[0]!, sent("two", ["b"])])).toEqual([]);
     expect(onTheWayToLine(chat([member("a")]), [sent("one", ["a"], "failed"), both[1]!])).toEqual([]);
   });
+
+  it("leaves one that has not arrived where it stood, whoever begins or ends meanwhile", () => {
+    const failed = sent("one", ["a"], "failed");
+    expect(onTheWayToLine(chat([busy("a")]), [failed])).toEqual([]);
+    expect(onTheWayToLine(chat([member("a")]), [{ ...failed, inLine: true }])).toHaveLength(1);
+    // Sent once more, it goes where the others go.
+    expect(onTheWayToLine(chat([member("a")]), [{ ...failed, inLine: true, status: "sending" }])).toEqual([]);
+  });
 });
 
 describe("why the line waits", () => {
