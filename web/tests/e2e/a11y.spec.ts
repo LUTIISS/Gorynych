@@ -257,6 +257,7 @@ const places = (): Place[] => [
     },
   },
   { name: "the settings in the app", path: "/settings", before: (core) => core.setUpdate({ version: "0.3.0" }) },
+  { name: "the first meeting", path: "/", before: (core) => void Object.assign(core.state, { chats: [], projects: [], settings: {} }) },
   { name: "the first page, with everything as it was", path: "/", before: (core) => void begin(core) },
   ...abovePlaces(),
   ...contextPlaces(),
@@ -266,6 +267,12 @@ const places = (): Place[] => [
     { name: `a new chat, ${palette}`, path: "/new" },
     { name: `subscriptions, ${palette}`, path: "/accounts" },
   ]),
+  // What can be read in every light is counted in src/themes/themes.test.ts. Here it is only seen that they stand.
+  ...["aurora", "stove"].map((palette): Place => ({
+    name: `a chat, ${palette}`,
+    path: "/chat/order",
+    before: (core) => (core.state.settings = { palette, companion: "cat" }),
+  })),
 ];
 
 /** The same Mac on its first day. */

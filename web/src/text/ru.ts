@@ -1174,6 +1174,46 @@ const text = {
     } satisfies Record<Icon, readonly [name: string, about: string]>,
   },
 
+  /** What whoever opens the app for the first time sees. */
+  meeting: {
+    title: "Знакомство",
+    skip: "Пропустить",
+    who: "Горыныч собирает твоих агентов",
+    whoLead: "Работают на подписках, которые у тебя уже есть.",
+    states: {
+      checking: "проверяю вход",
+      ready: "готов",
+      signed_out: "нужно войти",
+      not_installed: "не установлен",
+      problem: "не отвечает",
+    } satisfies Record<AccountStatus, string>,
+    install: "Поставить",
+    nobody: "Хватит и одной программы. Как только она будет готова, выберем папку.",
+    where: "Где работаем?",
+    whereKnown: "Здесь они уже работали в терминале.",
+    whereNew: "Агенты читают и меняют файлы в папке проекта.",
+    choose: "Выбрать папку",
+    other: "Другая папка",
+    ask: (names: string[]) => (names.length > 2 ? "Спроси сразу троих" : names.length > 1 ? "Спроси сразу двоих" : `Спроси ${names[0]}`),
+    askLead: (count: number, folder: string) =>
+      count > 1 ? `Они прочтут папку «${folder}» и ответят рядом.` : `Он прочтёт папку «${folder}» и ответит.`,
+    field: "Первый вопрос",
+    question: "Что это за проект и с чего бы ты начал? Два-три предложения, ничего не меняй.",
+    send: "Спросить",
+    sending: "Спрашиваю",
+    checkTitle: "Теперь пусть один проверит другого",
+    checkText: "Ошибаются они по-разному, и второй часто видит то, что пропустил первый.",
+    check: (checker: string, other: string) => `${checker}, проверь ${other}`,
+    checkWords: (other: string) => `Проверь, что ответил ${other}: всё ли верно и чего не хватает. Коротко, ничего не меняй.`,
+    later: "Потом",
+    aloneTitle: "Вдвоём они проверяют друг друга",
+    aloneText: "Подключи вторую программу, когда захочешь, и она сможет проверять первую.",
+    connect: "Подключить",
+    stays: "Горыныч посидит тут",
+    staysText: "Принесёт письмо, когда ты нужен. Сменить или убрать его можно правой кнопкой.",
+    fine: "Хорошо",
+  },
+
   /** Whoever stands on the edge of the field and shows how things are. */
   companion: {
     title: "Спутник",

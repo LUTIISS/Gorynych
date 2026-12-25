@@ -14,6 +14,7 @@ import { ClipButton } from "@/files/clip-button";
 import { useFiles } from "@/files/use-files";
 import { cn } from "@/lib/cn";
 import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
+import { readMeeting } from "@/meeting/state";
 import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
@@ -46,6 +47,8 @@ import { hasToWait, isCall } from "@/waiting/waiting";
 
 /** Whoever has no companion loads none. */
 const OverTheField = lazy(() => import("@/companion/companion"));
+/** Only in the first chat there is. */
+const Introduction = lazy(() => import("@/meeting/introduction"));
 
 const idsOf = (members: Member[]) => members.map(({ id }) => id);
 
@@ -174,6 +177,9 @@ export function Composer() {
 
   const onlySome = slash.skill !== undefined && able.length < chosen.length;
   const companion = useCompanion(members, later.length > 0 || onlySome);
+  // Not only while the end of the chat is seen, as he is: a row that comes and goes would move that end itself.
+  const isRoomy = useMedia(WIDE);
+  const isMeeting = useSetting("meeting", readMeeting) === chat.id && isRoomy;
 
   return (
     <Dock>
@@ -194,6 +200,11 @@ export function Composer() {
           <OnlySome skill={slash.skill.name} members={members} able={able} chosen={chosen} only={slash.skill.only} />
         ) : null}
         {line.card}
+        {isMeeting ? (
+          <Suspense>
+            <Introduction chat={chat} />
+          </Suspense>
+        ) : null}
         <div className="relative">
           {slash.list}
           <form

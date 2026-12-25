@@ -1,5 +1,5 @@
 import { FolderPlus, SquareTerminal } from "lucide-react";
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "wouter";
 import { changeChat, createChat, type NewChat } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -24,6 +24,7 @@ import { commonMode, nextMode } from "@/lib/modes";
 import { accountName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
+import { useIsFirst } from "@/meeting/state";
 import { CopyChoice, useCopies } from "@/project/copy-choice";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { BringWelcome } from "@/sessions/bring/bring-welcome";
@@ -49,8 +50,20 @@ import { useVoice } from "@/voice/use-voice";
 import { VoiceBar } from "@/voice/voice-bar";
 import { VoiceButton } from "@/voice/voice-button";
 
+/** Only for whoever opens the app for the first time. */
+const FirstMeeting = lazy(() => import("@/meeting/first-meeting"));
+
 export function NewChatScreen({ home }: { home?: boolean }) {
   const ready = useData((state) => state.ready);
+  const isFirst = useIsFirst();
+  // Whoever goes to a new chat on purpose gets the form.
+  if (home && isFirst) {
+    return (
+      <Suspense>
+        <FirstMeeting />
+      </Suspense>
+    );
+  }
   return (
     <DropPlace>
       <ScreenHeader
