@@ -643,18 +643,12 @@ fn call_of(method: &str, params: &Value) -> String {
     }
 }
 
-/// Where a person keeps keys beside those of a project: what `risk.rs` knows of them, in the words of Codex.
-const KEYS_AT_HOME: [&str; 12] = [
-    "~/.ssh",
-    "~/.aws",
-    "~/.gnupg",
-    "~/.netrc",
-    "~/.npmrc",
-    "~/.config/gh",
-    "~/.docker/config.json",
+/// Sign-ins that nobody but their own programs has to read. No more than these: what is closed here stays closed for a command that somebody
+/// has said yes to as well, and `git push` over ssh, `gh` and `npm` need what lies in `~/.ssh`, `~/.config/gh` and `~/.npmrc`. Who wants
+/// to look into those is asked about at the gate (`gate.rs`). Tried with Codex 0.178.0 on 2026-12-25.
+const SIGN_INS: [&str; 4] = [
     "~/.codex/auth.json",
     "~/.claude/.credentials.json",
-    "~/Library/Keychains",
     "~/Library/Application Support/Gorynych/accounts",
     "~/Library/Application Support/Gorynych/outside",
 ];
@@ -671,7 +665,7 @@ fn hold(open: &mut Value, fence: Fence) {
         open.as_object_mut().expect("it is one").remove("sandbox");
         open["permissions"] = json!("gorynych");
         let mut places = json!({ ":workspace_roots": closed });
-        KEYS_AT_HOME.iter().for_each(|place| places[place] = json!("deny"));
+        SIGN_INS.iter().for_each(|place| places[place] = json!("deny"));
         open["config"]["permissions"]["gorynych"] = json!({ "extends": ":workspace", "filesystem": places });
     }
     if fence.web {
@@ -1077,15 +1071,18 @@ mod tests {
         assert!(matches!(io.out.last(), Some(Out::Ask { .. })));
     }
 
-    /// Most keys of a person lie beside no project. The names were tried with Codex 0.178.0 on 2026-12-25: `cat ~/.ssh/id_ed25519` went
-    /// through without a word while only those of the project were closed.
+    /// A place that is closed there is closed for good: tried with Codex 0.178.0 on 2026-12-25, `ssh -F ~/.ssh/config -G box` and
+    /// `gh config get git_protocol` were refused although the person had said yes to leaving the sandbox.
     #[test]
-    fn within_boundaries_the_keys_at_home_are_closed_as_well() {
+    fn within_boundaries_sign_ins_are_closed_and_what_an_allowed_push_needs_is_not() {
         let keys = Fence { is_there: true, keys: true, web: false };
         let held = Codex::new(&Launch { fence: keys, ..launch(None, Mode::Full) }).open;
         let closed = &held["config"]["permissions"]["gorynych"]["filesystem"];
-        for place in ["~/.ssh", "~/.aws", "~/.config/gh", "~/Library/Keychains", "~/.claude/.credentials.json"] {
+        for place in ["~/.codex/auth.json", "~/.claude/.credentials.json"] {
             assert_eq!(closed[place], "deny", "{place}");
+        }
+        for place in ["~/.ssh", "~/.config/gh", "~/.netrc", "~/.npmrc", "~/.gnupg", "~/Library/Keychains"] {
+            assert!(closed[place].is_null(), "{place}");
         }
     }
 
