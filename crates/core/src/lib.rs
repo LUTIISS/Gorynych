@@ -15,6 +15,7 @@ pub mod brief;
 pub mod bring;
 pub mod changes;
 mod checks;
+pub mod chronicle;
 mod claude;
 mod codex;
 pub mod context;

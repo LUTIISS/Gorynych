@@ -27,6 +27,8 @@ export const TOUCH = "(pointer: coarse)";
 export const WIDE = "(width >= 48rem)";
 /** From here on the sidebar is open by default. The same as `lg` in the styles. */
 export const ROOMY = "(width >= 64rem)";
+/** Nothing should move for whoever has said so in the settings of their device. */
+export const CALM = "(prefers-reduced-motion: reduce)";
 /** From here on the overview of a project fits beside a chat. */
 export const SPACIOUS = "(width >= 80rem)";
 /** From here on a file stands beside the chat that speaks of it. A tablet that is held upright is as wide, and has no room. */

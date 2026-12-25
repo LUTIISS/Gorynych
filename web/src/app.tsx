@@ -42,6 +42,7 @@ import { WayToTheMac } from "@/way/steps";
 
 /** With all the figures in it, which hardly anybody needs every day. */
 const WardrobeScreen = lazy(() => import("@/wardrobe/wardrobe-screen"));
+const ChronicleScreen = lazy(() => import("@/chronicle/chronicle-screen"));
 
 export function App() {
   const [path] = useLocation();
@@ -110,6 +111,11 @@ function Pages() {
       <Route path="/wardrobe">
         <Suspense>
           <WardrobeScreen />
+        </Suspense>
+      </Route>
+      <Route path="/chronicle">
+        <Suspense>
+          <ChronicleScreen />
         </Suspense>
       </Route>
       {/* The settings have taken its place on the phone */}

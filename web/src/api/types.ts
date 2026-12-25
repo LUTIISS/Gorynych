@@ -122,6 +122,23 @@ export interface Member {
 /** What had just happened when something was said. */
 export type Sign = "start" | "plan" | "push" | "commit" | "error" | "question" | "tests" | "changes";
 
+/** Something that the person and the agents have done together. `who` are the programs in the order of the story. */
+export interface Deed {
+  /** The page knows the words and the picture of each, and leaves out what it does not know. */
+  id: string;
+  at: string;
+  /** It may be gone since. */
+  chatId: string;
+  who?: Provider[];
+}
+
+export interface Chronicle {
+  /** The newest first. */
+  done: Deed[];
+  /** On their way, as far as they can be counted. */
+  near: { id: string; have: number; of: number }[];
+}
+
 /** A quick reply that comes from how the person talks. */
 export interface Reply {
   words: string;

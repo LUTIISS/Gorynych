@@ -22,7 +22,7 @@ const basket: Piece[] = [
 ];
 
 /** Masha and the bear: he carries her home in a basket and does not know it. */
-function bear({ lid = 0.3, arm = "down" }: Pose = {}): Piece[] {
+export function bear({ lid = 0.3, arm = "down" }: Pose = {}): Piece[] {
   const all: Piece[] = [
     { d: "M23 55h8.6v6h2.4a2.6 2.6 0 0 1 2.6 2.6v.4H22.4Z", ink: "bark", part: "left" },
     { d: "M36 55h8.6v6h2.4a2.6 2.6 0 0 1 2.6 2.6v.4H35.4Z", ink: "bark", part: "right" },

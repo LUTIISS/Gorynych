@@ -4,6 +4,7 @@ import { word } from "../mock/language.ts";
 import { busy, world } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
 import { boundsPlaces } from "./bounds-places.ts";
+import { chroniclePlaces } from "./chronicle-places.ts";
 import { contextPlaces } from "./context-places.ts";
 import { hindrances, inRussian } from "./checks.ts";
 import { draftPlaces } from "./draft-places.ts";
@@ -118,6 +119,7 @@ const places = (): Place[] => [
   { name: "projects", path: "/projects" },
   { name: "the settings", path: "/settings" },
   { name: "the wardrobe", path: "/wardrobe", before: (core) => (core.state.settings = { companion: "bear", icon: "egg" }) },
+  ...chroniclePlaces(),
   {
     name: "keys that are taken",
     path: "/settings#keys",

@@ -24,6 +24,7 @@ import type {
 import type { Column } from "@/board/columns";
 import type { View } from "@/board/team";
 import type { Line } from "@/bounds/bounds";
+import type { DeedId } from "@/chronicle/deeds";
 import type { Pose } from "@/companion/kit";
 import type { Companion } from "@/companion/mood";
 import type { Standing } from "@/worktrees/standing";
@@ -43,6 +44,20 @@ import type { Verdict } from "@/way/signs";
  * Every word the page says. Plain Russian, addressed as "ты", without exclamation marks. This is the source, and every
  * other language says the same.
  */
+
+/** What a gingerbread says. Where it follows the programs who were there, it gets their names, and maybe none: they may have been gone since. */
+type Told = string | ((names: string[]) => string);
+interface DeedWords {
+  title: string;
+  /** Under it, what has happened. */
+  line: Told;
+  /** On its back: the same in two rows. */
+  fact: Told;
+  /** And what somebody has said to that. */
+  word: Told;
+  /** Before it has happened. */
+  hint: string;
+}
 
 const modeNames: Record<Mode, string> = {
   program: "Как настроено в программе",
@@ -2058,6 +2073,141 @@ const text = {
       spent: "Кончился лимит",
       sleeps: "Ночь",
     } satisfies Record<Pose, string>,
+  },
+
+  /**
+   * What was done together, as gingerbreads. The names are those of the tales, and under each stands in plain words what has happened. `fact` and `word` are
+   * pressed into the back: what it was, and what somebody has said to it. Where names come in, they are those who have really done it.
+   */
+  chronicle: {
+    title: "Летопись",
+    lead: "Что вы сделали вместе. Считается само, спешить некуда.",
+    hint: "Что было сделано вместе, пряниками. Считается само.",
+    fresh: "Новое",
+    loading: "Листаем чаты.",
+    failed: "Летопись не открылась",
+    none: "Что вы сделали вместе. Считается само, и первый пряник ещё в печи.",
+    /** Before the first look at it: everything that was there already. */
+    before: (many: number) =>
+      `Пока никто не считал, испеклось ${["два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять", "одиннадцать", "двенадцать"][many - 2] ?? many}`,
+    beforeText: "За этими работами вас застали ещё до летописи.",
+    oven: "В печи",
+    ovenLead: "Румянится, пока вы работаете.",
+    unnamed: "Пока без имени",
+    commits: (have: number, of: number) => `${have} ${plural(have, "коммит", "коммита", "коммитов")} из ${of}`,
+    boxes: "Не открывать",
+    boxesLead: "Откроются сами. Что внутри, не скажем.",
+    box: "НЕ ОТКРЫВАТЬ",
+    /** What comes out of it when somebody tries nevertheless, one after the other. */
+    fromTheBox: { first: "ПРОСИЛИ ЖЕ", second: "НУ ПРАВДА", third: "ОНО СПИТ", last: "ЛАДНО, КЫШ" },
+    showAll: "Открыть всё сразу",
+    hideAll: "Спрятать, чего ещё не было",
+    toCome: "Ещё впереди",
+    toComeWord: "Место для даты",
+    off: "Без летописи",
+    isOff: "Летописи нет",
+    isOffText: "Ничего не считается, и никто о ней не напомнит. Вернёшь, и посчитается всё, что было.",
+    on: "Вернуть летопись",
+    turnOver: "Перевернуть",
+    showOthers: "Показать другому",
+    copied: "Картинка в буфере обмена. Чата и даты на ней нет.",
+    how: "Пряник. Стрелки поворачивают, Enter переворачивает.",
+    front: (title: string, line: string) => `${title}. ${line}`,
+    back: (words: string) => `На обороте: ${words}`,
+    chat: (name: string) => `Чат «${name}»`,
+    openChat: "Открыть чат",
+    chatIsGone: "Чата уже нет",
+    said: (word: string) => `«${word}»`,
+    baked: (title: string) => `Испеклось: ${title}`,
+    look: "Посмотреть",
+    later: "Потом",
+    deeds: {
+      three: {
+        title: "Одна голова хорошо",
+        line: (names: string[]) => `Спрошены были ${names.length === 2 ? "двое" : "все трое"} сразу, и каждый ответил своё.`,
+        fact: (names: string[]) => `Первый вопрос\nсразу ${names.length === 2 ? "двоим" : "всем троим"}.`,
+        word: "Мы ошибаемся по-разному",
+        hint: "Один ответ хорошо. А если спросить сразу нескольких?",
+      },
+      head: {
+        title: "Отрубили голову, выросла другая",
+        line: "В тот день кончился лимит, а работа не кончилась.",
+        fact: "Лимит кончился,\nработа нет.",
+        word: "Рубите: у меня вторая подписка",
+        hint: "Однажды кончится лимит. Не расстраивайся.",
+      },
+      check: {
+        title: "Доверяй, но проверяй",
+        line: "И нашёл один ошибку у другого, и не промолчал.",
+        fact: ([finder, other]: string[]) => (finder && other && finder !== other ? `${finder} нашёл ошибку\nу ${other}.` : "Один нашёл ошибку\nу другого."),
+        word: "Уверенно, красиво, неправильно",
+        hint: "Пусть один посмотрит, что сделал другой.",
+      },
+      night: {
+        title: "Утро вечера мудренее",
+        line: "Сели за работу в сумерках, а к утру было готово.",
+        fact: "Работа шла всю ночь\nи к утру готова.",
+        word: "Ты спал. Мы нет",
+        hint: "Кто-то должен поспать, пока остальные работают.",
+      },
+      bun: {
+        title: "Колобок",
+        line: "Долго ловили ошибку двое, а поймал третий.",
+        fact: "Двое не поймали ошибку,\nтретий поймал.",
+        word: ([first, second, third]: string[]) =>
+          first && second && third ? `Я от ${first} ушёл, я от ${second} ушёл, к ${third} пришёл` : "Я от первого ушёл, я от второго ушёл, к третьему пришёл",
+        hint: "Если двое не поймали, позови третьего.",
+      },
+      fish: {
+        title: "Золотая рыбка",
+        line: "Трижды переделали и вернули, как было.",
+        fact: "Три круга правок\nи снова первый вариант.",
+        word: "Верните, как было",
+        hint: "Бывает, что лучше всего было вначале.",
+      },
+      thirty: {
+        title: "Тридцать три богатыря",
+        line: "И стало коммитов тридцать три, и все были по делу.",
+        fact: "33 коммита\nв одном проекте.",
+        word: "Все как на подбор: fix, fix, fix",
+        hint: "Начинается всё с одного коммита.",
+      },
+      turnip: {
+        title: "Репка",
+        line: "Тянули все трое, и ты с ними, и вытянули.",
+        fact: "Одну задачу тянули\nвсе трое и ты.",
+        word: "Последний коммит сделала мышка",
+        hint: "Тянуть надо всем вместе, до самого коммита.",
+      },
+      stove: {
+        title: "Тридцать лет и три года",
+        line: "Лежал проект три месяца, а потом встал и пошёл.",
+        fact: "Проект лежал три месяца\nи встал.",
+        word: "Встал и сделал",
+        hint: "Вспомни про то, что давно лежит.",
+      },
+      what: {
+        title: "То, не знаю что",
+        line: "Сказано было три слова, и сделано с первого раза.",
+        fact: "Просьба в три слова,\nпринято с первого раза.",
+        word: "Принёс. Не знаю что",
+        hint: "Скажи коротко. Очень коротко.",
+      },
+      iron: {
+        title: "Куй железо, пока горячо",
+        line: "Двое взялись разом, и никто никому не попал по пальцам.",
+        fact: "Двое работали разом\nнад одним делом.",
+        word: "Пальцы целы",
+        hint: "Два молота, одно железо.",
+      },
+      wolf: {
+        title: "Работа не волк",
+        line: "Неделю никто ничего не просил. В лес она не убежала.",
+        fact: "Неделю отдыхали,\nи ничего не случилось.",
+        word: "Я тут ни при чём",
+        hint: "Отдохни неделю. Правда.",
+      },
+    } satisfies Record<DeedId, DeedWords>,
   },
 
   /** Pictures of the app. Each has a name and says something about work. */

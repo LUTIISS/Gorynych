@@ -1,0 +1,187 @@
+/*
+ * A gingerbread on its shelf (flat.tsx), and the table it is held over (deed-window.tsx).
+ *
+ * Under the pointer it turns its face to it: --x and --y say where the pointer is, from -1 to 1. Every part of the picture stands as high over the dough as
+ * it is thick, so the parts move against each other by themselves, and their shadows stay below. Everything here is only moved, and at rest nothing is lifted.
+ */
+:root {
+  --biscuit-shade: light-dark(#3c1e0a29, #0000005c);
+}
+
+@layer components {
+  .biscuit {
+    --x: 0;
+    --y: 0;
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    perspective: 47.5rem;
+
+    /* It has been taken into the hand (deed-window.tsx) */
+    &[data-gone] {
+      visibility: hidden;
+    }
+    svg {
+      pointer-events: none;
+    }
+  }
+
+  .biscuit-tilt {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    transition: transform 650ms cubic-bezier(0.2, 0.9, 0.25, 1);
+
+    > * {
+      transition:
+        transform 650ms cubic-bezier(0.2, 0.9, 0.25, 1),
+        opacity 400ms;
+    }
+    > [data-cast] {
+      opacity: 0;
+    }
+
+    .biscuit[data-near] & {
+      transform: rotateX(calc(var(--y) * -13deg)) rotateY(calc(var(--x) * 15deg));
+      transition-duration: 160ms;
+
+      > * {
+        transition-duration: 160ms, 400ms;
+      }
+      > [data-part="under"] {
+        transform: translate3d(calc(var(--x) * -7px), calc(var(--y) * -5px + 6px), -14px);
+      }
+      > [data-part="pearls"] {
+        transform: translateZ(5px);
+      }
+      > [data-part="0"] {
+        transform: translateZ(11px);
+      }
+      > [data-part="1"] {
+        transform: translateZ(23px);
+      }
+      > [data-part="2"] {
+        transform: translateZ(38px);
+      }
+      > [data-cast] {
+        opacity: 0.36;
+      }
+      > [data-cast="0"] {
+        transform: translate3d(0.5px, 1.5px, 6px);
+      }
+      > [data-cast="1"] {
+        transform: translate3d(1.5px, 3.5px, 12px);
+      }
+      > [data-cast="2"] {
+        opacity: 0.28;
+        transform: translate3d(2px, 3.5px, 24px);
+      }
+      > .biscuit-light {
+        opacity: 1;
+        /* Over the picture, and small enough to stay on the dough when all of it leans */
+        transform: translateZ(25px) scale(0.93);
+      }
+    }
+  }
+
+  /* The lamp of the room goes over it with the pointer */
+  .biscuit-light {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+
+    > * {
+      position: absolute;
+      inset: -60%;
+      background: radial-gradient(circle, #fff0d657, #fff0d61a 26%, transparent 46%);
+      transition: transform 160ms;
+      transform: translate(calc(var(--x) * 30%), calc(var(--y) * 30%));
+    }
+  }
+
+  /* A finger presses it a little into the shelf */
+  @media (hover: none) {
+    .biscuit {
+      transition: transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1);
+    }
+    button:active .biscuit {
+      transform: scale(0.965);
+    }
+  }
+
+  /* As large as the page allows, and never without the words below it */
+  .biscuit-table {
+    height: min(36rem, 100dvh - 12rem);
+    min-height: 16rem;
+    background: #2b1c12;
+    color: #fff6ea;
+    cursor: default;
+
+    &:focus-visible {
+      outline-color: #fff6ea;
+      outline-offset: -4px;
+    }
+
+    @media (width < 48rem) {
+      height: min((100vw - 2rem) * 1.2, 100dvh - 15rem - var(--safe-top) - var(--safe-bottom));
+    }
+  }
+
+  /* On the table, by day and by night the same */
+  .biscuit-close {
+    background: #140e0a8c;
+    color: #fff6ea;
+
+    &:hover {
+      background: #140e0abf;
+    }
+    &:focus-visible {
+      outline-color: #fff6ea;
+    }
+  }
+
+  /* The first time all of them fall onto the shelf, one after the other */
+  .animate-fall {
+    animation: fall 620ms cubic-bezier(0.3, 0.7, 0.3, 1) backwards;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+    }
+  }
+}
+
+/* Something moves in the box when somebody tries to open it */
+@layer components {
+  .animate-rattle {
+    animation: rattle 420ms ease-in-out;
+  }
+}
+@keyframes rattle {
+  20% {
+    transform: translate(-3px, -1px) rotate(-3deg);
+  }
+  40% {
+    transform: translate(3px, 1px) rotate(3deg);
+  }
+  60% {
+    transform: translate(-2px, 0) rotate(-2deg);
+  }
+  80% {
+    transform: translate(2px, 0) rotate(1deg);
+  }
+}
+
+@keyframes fall {
+  from {
+    transform: translateY(-70vh) rotate(-14deg);
+  }
+  62% {
+    transform: translateY(0) rotate(2deg);
+  }
+  78% {
+    transform: translateY(-0.6rem) rotate(-1deg);
+  }
+}

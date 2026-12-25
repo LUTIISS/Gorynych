@@ -1,5 +1,5 @@
 import { AlarmClock, ArrowUp, CornerDownRight, ListEnd } from "lucide-react";
-import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, useId, useRef } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useId, useRef } from "react";
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
 import { OtherDraft } from "@/begun/other-draft";
@@ -7,6 +7,7 @@ import { chainOfChat } from "@/bounds/bounds";
 import { useBoundsHere } from "@/bounds/use-bounds-here";
 import { useNextWords } from "@/bubbles/use-next-words";
 import { askToRepeat } from "@/clock/wish";
+import { useBaked } from "@/chronicle/use-baked";
 import { readCompanion } from "@/companion/mood";
 import { Extra } from "@/components/broken";
 import { ModeAnnouncer, ModeButton } from "@/components/mode-button";
@@ -64,6 +65,7 @@ const OverTheField = lazy(() => import("@/companion/companion"));
 const Introduction = lazy(() => import("@/meeting/introduction"));
 /** Only in a few weeks of the year. */
 const Present = lazy(() => import("@/present/present"));
+const Baked = lazy(() => import("@/chronicle/baked"));
 
 const idsOf = (members: Member[]) => members.map(({ id }) => id);
 
@@ -223,11 +225,14 @@ export function Composer() {
   const hasBox = year !== undefined && isEdgeFree && stageOf(present, year) === "closed";
   /** What stands on the edge, in rem. The quick replies end before it. */
   const edge = (companion ? 5.25 : 0) + (hasBox ? 3 : 0);
+  const baked = useBaked(chat, words !== "" || isMeeting);
+  /** With what he has brought from the oven. */
+  const onEdge = edge + (baked && companion ? 3 : 0);
 
   return (
     <Dock>
       {/* What is offered lies above all of this, or it would cover a word about somebody who cannot answer */}
-      <div className="relative flex flex-col gap-2" style={{ "--taken": `${edge}rem` } as CSSProperties}>
+      <div className="relative flex flex-col gap-2" style={{ "--taken": `${onEdge}rem` } as CSSProperties}>
         {next.list}
         {/* On the edge of whatever is the highest here: the field, or the line of messages that wait */}
         {companion ? (
@@ -239,6 +244,11 @@ export function Composer() {
           <Extra where="present">
             <Present year={year} isFree={isEdgeFree} hasCompanion={companion !== undefined} />
           </Extra>
+        ) : null}
+        {baked ? (
+          <Suspense>
+            <Baked {...baked} beside={companion ? edge : undefined} />
+          </Suspense>
         ) : null}
         <OtherVersion isShown={way !== undefined} />
         <RoomLine />

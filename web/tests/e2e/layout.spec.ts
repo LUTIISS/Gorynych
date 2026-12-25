@@ -3,6 +3,7 @@ import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
 import { boundsPlaces } from "./bounds-places.ts";
+import { chroniclePlaces } from "./chronicle-places.ts";
 import { contextPlaces } from "./context-places.ts";
 import { pastTheEdge, tooSmall } from "./checks.ts";
 import { draftPlaces } from "./draft-places.ts";
@@ -110,6 +111,7 @@ const places = (): Place[] => [
   ...profilePlaces(),
   ...libraryPlaces(),
   ...draftPlaces(),
+  ...chroniclePlaces(),
   {
     name: "many chats of many projects, in large letters",
     path: "/chats",

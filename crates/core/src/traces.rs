@@ -71,7 +71,7 @@ fn commit_in(line: &str) -> Option<(&str, &str)> {
 }
 
 /// The newest first. One that was made anew with the same words is there once.
-fn commits_in(events: &[ChatEvent]) -> Vec<Commit> {
+pub(crate) fn commits_in(events: &[ChatEvent]) -> Vec<Commit> {
     let mut commits: Vec<Commit> = Vec::new();
     for event in events {
         let Some((_, printed)) = command(event).filter(|(command, _)| command.contains("commit")) else { continue };

@@ -1010,6 +1010,22 @@ impl Store {
         self.all(&sql, params![chat, after, since, most as i64], event)
     }
 
+    /// A chat from its beginning, as the chronicle reads it: of an answer nothing, of an action only what it was, and what a commit
+    /// has printed.
+    pub fn story(&self, chat: &str) -> Result<Vec<ChatEvent>> {
+        let light = "CASE
+            WHEN kind IN ('user', 'relay', 'turn', 'ask_done') THEN body
+            WHEN kind = 'tool' AND body ->> 'title' LIKE '%commit%' THEN body
+            WHEN kind = 'tool' THEN json_object('kind', kind, 'id', '', 'name', body ->> 'name', 'title', '',
+                'failed', json(iif(body ->> 'failed', 'true', 'false')))
+            ELSE '{\"kind\":\"note\",\"text\":\"\"}' END";
+        self.all(
+            &format!("SELECT seq, chat, member, at, {light} FROM event WHERE chat = ? ORDER BY seq"),
+            [chat],
+            event,
+        )
+    }
+
     /// For good.
     pub fn erase_chat(&mut self, id: &str) -> Result<()> {
         let change = self.db.transaction()?;

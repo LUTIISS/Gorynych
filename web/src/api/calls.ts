@@ -15,6 +15,7 @@ import type {
   Chat,
   ChatEvent,
   Check,
+  Chronicle,
   ContextFolder,
   Copies,
   Device,
@@ -251,6 +252,9 @@ export const readReplies = (chatId: string) => request<Reply[]>("GET", `/api/cha
 
 /** And with what they often begin in a project. */
 export const readFirstReplies = (projectId: string) => request<Reply[]>("GET", about(projectId, "replies"));
+
+/** What was done together. The first time after a start it takes a moment: everything is read. */
+export const readChronicle = () => request<Chronicle>("GET", "/api/chronicle");
 
 export const readLearned = () => request<Reply[]>("GET", "/api/replies");
 

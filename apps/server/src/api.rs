@@ -16,6 +16,7 @@ use gorynych_core::bounds::{Bounds, Place};
 use gorynych_core::brief::{Brief, Cause};
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::changes::Outdated;
+use gorynych_core::chronicle::Chronicle;
 use gorynych_core::context::ContextFolder;
 use gorynych_core::core::{Beginning, Said};
 use gorynych_core::digest::{Change, Digest};
@@ -165,6 +166,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/tasks", get(tasks))
         .route("/projects/{id}/replies", get(first_replies))
         .route("/replies", get(learned).patch(change_learned))
+        .route("/chronicle", get(chronicle))
         .route("/tasks", get(my_tasks))
         .route("/tasks/login", post(login_for_tasks))
         .route("/tasks/text", get(task_text))
@@ -441,6 +443,10 @@ async fn replies(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Re
 
 async fn first_replies(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Reply>> {
     at_leisure(&server, move |core| core.first_replies(&id)).await
+}
+
+async fn chronicle(State(server): Shared) -> Answer<Chronicle> {
+    at_leisure(&server, |core| core.chronicle()).await
 }
 
 async fn learned(State(server): Shared) -> Answer<Vec<Reply>> {

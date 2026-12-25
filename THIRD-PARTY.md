@@ -55,6 +55,13 @@ that they come from (`web`):
 
 - Geist and Geist Mono, https://github.com/vercel/geist-font, Copyright 2024 The Geist Project Authors: the page and the site.
 - Commissioner, https://github.com/kosbarts/Commissioner, Copyright 2019 The Commissioner Project Authors: the site.
+- Podkova, https://github.com/cyrealtype/Podkova, Copyright 2011 The Podkova Project Authors: what is pressed into the backs of the
+  gingerbreads in the chronicle (`web/src/chronicle/thing/photos`), only the letters that are needed there.
+
+## Photographs
+
+The gingerbreads of the chronicle are lit by a room and lie on a table that exist: "Church Museum Table" and "Wood Table Worn" from
+https://polyhaven.com, CC0. The pictures in `web/src/chronicle/thing/photos` were computed from them.
 
 ## The way from outside
 

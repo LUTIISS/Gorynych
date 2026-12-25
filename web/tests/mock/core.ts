@@ -11,6 +11,7 @@ import type {
   Away,
   Chat,
   ChatEvent,
+  Chronicle,
   Device,
   Diary,
   EventBody,
@@ -347,6 +348,8 @@ export class MockCore {
 
   /** Before the New Year a box stands on the field, and tests do not know what day it is. So there is one only for those who want it. */
   hasPresents = false;
+  /** What was done together. A test says what: nothing here reads the chats, as crates/core/src/chronicle.rs does. */
+  chronicle: Chronicle = { done: [], near: [] };
   private told<T extends { settings: Settings }>(said: T): T {
     return this.hasPresents ? said : { ...said, settings: { present: { year: 9999, isDone: true }, ...said.settings } };
   }
@@ -864,6 +867,8 @@ export class MockCore {
     switch (`${method} ${place}`) {
       case "GET state":
         return this.told({ ...this.state, logins: this.logins });
+      case "GET chronicle":
+        return this.state.settings.chronicle === "off" ? { done: [], near: [] } : this.chronicle;
       case "GET chats/:id/events": {
         const before = Number(url.searchParams.get("before") ?? Number.POSITIVE_INFINITY);
         const limit = Number(url.searchParams.get("limit") ?? 100);

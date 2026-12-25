@@ -1,4 +1,4 @@
-import { BookOpen, ChevronRight, Folder, Gauge, type LucideIcon, MonitorSmartphone, Shirt } from "lucide-react";
+import { BookOpen, ChevronRight, Cookie, Folder, Gauge, type LucideIcon, MonitorSmartphone, Shirt } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Mode } from "@/api/types";
@@ -248,6 +248,7 @@ const places: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/skills", label: text.library.title, icon: BookOpen },
   { href: "/devices", label: text.nav.devices, icon: MonitorSmartphone },
   { href: "/wardrobe", label: text.wardrobe.title, icon: Shirt },
+  { href: "/chronicle", label: text.chronicle.title, icon: Cookie },
 ];
 
 /** On a phone this page is also the way to the others. */

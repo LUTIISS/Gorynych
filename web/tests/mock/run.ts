@@ -1,4 +1,5 @@
 import { setTimeout as pause } from "node:timers/promises";
+import { someChronicle } from "./chronicle.ts";
 import { type Actor, MockCore } from "./core.ts";
 import { fromAbove, someDigest } from "./from-above.ts";
 import { fromLibrary } from "./from-library.ts";
@@ -21,6 +22,7 @@ fromAbove(core);
 fromTerminal(core);
 fromLibrary(core);
 core.replies.learned = someReplies();
+core.chronicle = someChronicle();
 core.above.onMake = (projectId) => {
   setTimeout(() => core.above.written(projectId, someDigest({ at: new Date().toISOString() })), 4000);
 };

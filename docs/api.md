@@ -436,6 +436,12 @@ it is not in `GET /api/replies`. Whoever has such a set gets at most two others,
 `suggestion` that means the same as something the person says comes in their words, and what they do not want to see again does not
 come from a program either. `suggest: false` ends all of this.
 
+**The chronicle.** `GET /api/chronicle` is `{ done, near }`: what the person and the agents have done together. `done` is
+`{ id, at, chatId, who? }[]`, the newest first; `who` are the programs it is about, in the order in which the story tells of them. `near` is
+`{ id, have, of }[]`, those on their way that can be counted. It is found by reading what has happened in the chats, on this Mac alone and without
+a model, from the first message on, so the first answer after a start takes a moment. Every one happens once and stays, also when its chat is
+gone: then `chatId` leads nowhere. A page leaves out an `id` that it does not know. The setting `chronicle: "off"` ends all of it.
+
 **The clock.** `State.repeats` are `{ id, chatId, text, to, rule, on, next? }`, `rule` is `{ kind: "every", minutes }` from 5 on or
 `{ kind: "at", time: "09:30", days: [1, 2, 3, 4, 5] }` with 1 for Monday, in the time of the Mac. What the clock says is a
 `user` event with `repeated: true`. Who is still busy with the last one is left out; what was missed while the Mac slept is

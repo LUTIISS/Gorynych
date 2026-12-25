@@ -18,6 +18,7 @@ use crate::bounds::{self, Bounds, Place};
 use crate::brief::{Cause, LONG};
 use crate::bring::{self, Bringing};
 use crate::changes;
+use crate::chronicle;
 use crate::context;
 use crate::copies;
 use crate::ear::Ear;
@@ -193,6 +194,8 @@ pub struct Core {
     making: Mutex<HashSet<String>>,
     /// What the person often says.
     habits: Mutex<replies::Memory>,
+    /// What the chronicle has read.
+    chapters: Mutex<chronicle::Memory>,
     home: PathBuf,
     /// Claude can say what the person could say next.
     suggests: AtomicBool,
@@ -393,6 +396,7 @@ impl Core {
             seen: Arc::default(),
             making: Mutex::default(),
             habits: Mutex::default(),
+            chapters: Mutex::default(),
             home: paths.home.clone(),
             suggests: AtomicBool::new(false),
             pages: Mutex::default(),
@@ -513,6 +517,10 @@ impl Core {
 
     pub(crate) fn habits(&self) -> &Mutex<replies::Memory> {
         &self.habits
+    }
+
+    pub(crate) fn read_chapters(&self) -> &Mutex<chronicle::Memory> {
+        &self.chapters
     }
 
     pub(crate) fn running(&self) -> Arc<AtomicUsize> {
