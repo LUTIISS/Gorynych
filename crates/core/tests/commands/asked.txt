@@ -293,6 +293,14 @@ gtimeout 60 ssh server ls
 ===
 nice -n 10 git push
 ===
+xcrun git push origin main
+===
+arch -arm64 git push origin main
+===
+taskpolicy -c utility git push origin main
+===
+sandbox-exec -p '(version 1)(allow default)' git push origin main
+===
 env -u GIT_DIR git push
 ===
 xargs -n 1 git push < remotes.txt

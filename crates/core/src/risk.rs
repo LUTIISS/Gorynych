@@ -957,6 +957,8 @@ fn runs_another(program: &str) -> Option<usize> {
         "timeout" | "gtimeout" => Some(1),
         "env" | "command" | "builtin" | "exec" | "nohup" | "time" | "nice" | "setsid" | "stdbuf" | "caffeinate"
         | "watch" | "xargs" | "parallel" | "npx" | "bunx" | "pnpx" | "uvx" => Some(0),
+        // Those of macOS.
+        "arch" | "sandbox-exec" | "ssh-agent" | "taskpolicy" | "xcrun" => Some(0),
         _ => None,
     }
 }
@@ -976,6 +978,11 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "docker" | "docker-compose" | "podman" => ("Hfp", &["context", "host", "file", "project-name", "profile"]),
         "make" => ("Cf", &["directory", "file"]),
         "env" => ("uCPS", &["unset", "chdir"]),
+        "arch" => ("ed", &[]),
+        "sandbox-exec" => ("fnpD", &[]),
+        "ssh-agent" => ("aEPt", &[]),
+        "taskpolicy" => ("cdglpt", &[]),
+        "xcrun" => ("", &["sdk", "toolchain"]),
         "exec" => ("a", &[]),
         "nice" | "watch" => ("n", &["adjustment", "interval"]),
         "time" => ("of", &[]),

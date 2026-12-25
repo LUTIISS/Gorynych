@@ -200,6 +200,12 @@ find . -name '*.orig' | xargs rm
 ===
 git ls-files -d | xargs git rm
 ===
+arch && arch -arm64 brew list --versions node
+===
+xcrun simctl list devices booted | head -5
+===
+xcrun --sdk macosx swiftc -O tools/icon.swift -o build/icon
+===
 pkill -f "vite --port 5173" || true
 ===
 rm -rf dist/$NAME
