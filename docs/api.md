@@ -595,8 +595,9 @@ setting `awake: false` ends that. On the battery it sleeps as usual.
 ### The address
 
 A program inside the app (`helpers/tunnel`) is a node of its own in the network of Tailscale and keeps a public address
-there (Funnel). Nothing is installed on the phone, the Mac opens no port, and the VPN of the Mac stays as it is. The name
-of the address becomes public, so the link and the face are what protects.
+there (Funnel). Nothing is installed on the phone, the Mac opens no port, and the VPN of the Mac stays as it is. A phone that
+has the app of Tailscale and is signed in to the same account comes to the same address by a shorter way. The name of the
+address becomes public, so the link and the face are what protects, on both ways.
 
 `Outside` is `{ step, url?, address?, why?, problem? }`, and every change comes as `{ type: "outside", outside }`:
 

@@ -118,7 +118,8 @@ as plain folders. No link that leads out of a skill is followed, and what the li
 In the app, “Devices”, “Access from anywhere”, “Turn on”. It takes three steps, once: signing in to Tailscale with a free
 account, a yes to a public address for this Mac, and up to ten minutes until the address is known. Then “Connect an iPhone”
 shows a code for the camera. The phone needs no app and no VPN: it opens the page in Safari, makes a key behind its Face ID
-and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news.
+and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news. If it has the app of Tailscale
+anyway, the same address works through that as well. All of this is a beta.
 
 An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. While the Mac sleeps the page
 says so and goes on by itself. Closing the access leaves the address to this Mac, giving it up makes the next one another.
@@ -209,6 +210,9 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   is installed on the phone, the VPN of the Mac stays as it is, and TLS ends on the Mac, so nobody on the way can read
   anything. The helper opens its connections to the relays itself, IPv4 first: some VPNs hand out an IPv6 that leads nowhere,
   and the library would take it (`helpers/tunnel/relays.go`). Browsers here use `gorynych.localhost` and not `localhost`, whose cookies go to every other local server as well.
+- **The address has two doors.** Most phones come through the relays. One with the app of Tailscale, signed in to the same account,
+  is told an address inside that network for the same name and comes straight to the Mac. With the public door alone it is refused
+  there at once, and nothing on the phone says why (`openBothWays` in `helpers/tunnel/main.go`).
 - **Nobody is cut off at the public address, however slow they are.** iOS shows any connection that ends too early as one that is
   “not secure” and stays there, so the helper waits longer than an iPhone does, and a full house makes room for whoever comes
   (`helpers/tunnel/guests.go`). The first words of the page and the script that asks again stand in the page itself.

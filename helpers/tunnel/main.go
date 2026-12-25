@@ -1,6 +1,7 @@
 // The way in from outside, for a phone. It is a node of its own in the network of Tailscale and takes what comes to its
-// public address (Funnel). All of it lives inside this program: no network interface, no root, nothing to install on
-// the phone, and the VPN of this Mac stays as it is. TLS ends here, so the relay on the way sees only sealed bytes.
+// public address (Funnel), and from the devices of the same person in that network. All of it lives inside this program: no
+// network interface, no root, nothing to install on the phone, and the VPN of this Mac stays as it is. TLS ends here, so
+// the relay on the way sees only sealed bytes.
 //
 //	gorynych-tunnel <folder with its keys> <socket of the service> <name for a new address>
 //
@@ -123,7 +124,7 @@ func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *
 	if err != nil {
 		return err
 	}
-	outside, err := node.ListenFunnel("tcp", ":443", tsnet.FunnelOnly())
+	outside, err := openBothWays(node)
 	if err != nil {
 		return err
 	}
@@ -158,6 +159,13 @@ func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *
 		go entrances.note(line)
 		go guests.handOver(line)
 	}
+}
+
+// openBothWays takes whoever comes to the address. A phone without the app of Tailscale comes by way of the relays. One that
+// has the app, signed in to the same account, is told another address for the same name and comes straight to this node.
+// With the public way alone (tsnet.FunnelOnly) it is refused, whatever the person tries. Both have to show a face.
+func openBothWays(node *tsnet.Server, options ...tsnet.FunnelOption) (net.Listener, error) {
+	return node.ListenFunnel("tcp", ":443", options...)
 }
 
 // getReady waits until the node is in the network and may be reached from outside. It gives the public name.

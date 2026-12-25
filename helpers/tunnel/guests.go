@@ -167,10 +167,14 @@ func (n *noted) Write(data []byte) (int, error) {
 	return n.Writer.Write(data)
 }
 
-// addressOf is who has really come, and not the relay on the way.
+// addressOf is who has really come, and not the relay on the way. A device of the same network has come without one.
 func addressOf(line net.Conn) string {
-	if funnel, ok := unsealed(line).(*ipn.FunnelConn); ok {
+	line = unsealed(line)
+	if funnel, ok := line.(*ipn.FunnelConn); ok {
 		return funnel.Src.Addr().String()
+	}
+	if there, ok := line.RemoteAddr().(*net.TCPAddr); ok {
+		return there.AddrPort().Addr().Unmap().String()
 	}
 	return ""
 }
