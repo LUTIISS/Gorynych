@@ -68,6 +68,8 @@ export interface Keeper {
    * stay: the answer may get lost.
    */
   offer(place: string): string | undefined;
+  /** Nothing has come of it, as far as anybody here knows. `isSure`: the Mac has said so itself. */
+  withdraw(id: string, isSure: boolean): void;
   /**
    * A message or a chat comes of it, so it leaves the field. Gives the name under which the Mac knows it, for the Mac to end
    * it in the same moment.
@@ -95,8 +97,10 @@ export function createKeeper(wires: Wires): Keeper {
   const drafts = createStore<Readonly<Record<string, Draft>>>({});
   /** This page has ended them. The Mac may speak of them for another moment. */
   const over = new Set<string>();
-  /** Something was to come of them, and nobody has said yet whether it has. */
+  /** Something is about to come of them. */
   const offered = new Set<string>();
+  /** Something was to come of them, and the answer got lost. If the Mac still has them, nothing has. */
+  const unsure = new Set<string>();
   /** Of these the Mac has not heard yet. */
   const ending = new Set<string>();
   /** What the Mac has told by itself, as far as this page has looked at it. */
@@ -151,13 +155,14 @@ export function createKeeper(wires: Wires): Keeper {
     for (const [place, draft] of Object.entries(drafts.get())) {
       if (!isGone(draft.id)) continue;
       // Sent or emptied on another device. What was written here since then is not in that.
-      if (!isSaved(draft) || offered.has(draft.id)) put(place, underNewName(draft));
+      if (!isSaved(draft) || offered.has(draft.id) || unsure.has(draft.id)) put(place, underNewName(draft));
       else {
         put(place, undefined);
         wires.changed(place, undefined);
       }
     }
     known = new Map(all.map(({ id, version }) => [id, version]));
+    for (const id of unsure) if (known.has(id)) unsure.delete(id);
     // Of several for one empty field it is the last one.
     for (const begun of news.toReversed()) {
       if (begun.choice?.kind === "unsent" || over.has(begun.id)) continue;
@@ -273,6 +278,10 @@ export function createKeeper(wires: Wires): Keeper {
       const draft = drafts.get()[place];
       if (draft) offered.add(draft.id);
       return draft?.id;
+    },
+    withdraw(id, isSure) {
+      offered.delete(id);
+      if (!isSure) unsure.add(id);
     },
     take(place) {
       const draft = drafts.get()[place];

@@ -2,7 +2,7 @@ import { FolderPlus, SquareTerminal } from "lucide-react";
 import { type FormEvent, lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "wouter";
 import { changeChat, createChat, type NewChat } from "@/api/calls";
-import { problemText } from "@/api/request";
+import { isRefusal, problemText } from "@/api/request";
 import type { Account, Chat, Check, Mode, Project, Skill, Tree } from "@/api/types";
 import { OtherDraft } from "@/begun/other-draft";
 import { chainOfNewChat, isSet } from "@/bounds/bounds";
@@ -247,6 +247,7 @@ function Form() {
       leaveNewChat(begun);
       navigate(`/chat/${created.id}`, { replace: true });
     } catch (error) {
+      if (begun !== undefined) keeper.withdraw(begun, isRefusal(error));
       setProblem(problemText(error));
       setBusy(false);
     }

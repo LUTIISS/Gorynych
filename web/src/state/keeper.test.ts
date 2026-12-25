@@ -151,21 +151,44 @@ describe("what is written into a field", () => {
     const phone = page("p");
     phone.type("Собери главную", "new");
     await pass(1000);
-    const begun = phone.offer("new");
-    expect(begun).toBe("p1");
-    // A chat has come of it, and only the answer got lost.
-    end(begun!);
+    // A chat has come of it, and only the answer got lost. The Mac says that it is over before that is noticed here, or after it.
+    expect(phone.offer("new")).toBe("p1");
+    end("p1");
+    phone.withdraw("p1", false);
     expect(phone.words("new"), "for the next try").toBe("Собери главную");
     await pass(1000);
     expect(all()).toEqual(["p2: Собери главную"]);
+    expect(phone.offer("new")).toBe("p2");
+    phone.withdraw("p2", false);
+    end("p2");
+    expect(phone.words("new"), "and for one more").toBe("Собери главную");
+    await pass(1000);
 
     // This time the answer has come.
-    expect(phone.offer("new")).toBe("p2");
-    expect(phone.take("new")).toBe("p2");
-    end("p2");
+    expect(phone.offer("new")).toBe("p3");
+    expect(phone.take("new")).toBe("p3");
+    end("p3");
     await pass(1000);
     expect([phone.words("new"), all()]).toEqual(["", []]);
     expect(requests.filter((what) => what.startsWith("end"))).toEqual([]);
+  });
+
+  it("goes with what comes of it on another device, when nothing had come of it here", async () => {
+    const { page, end, all, line, tell } = mac();
+    const phone = page("p");
+    for (const isSure of [true, false]) {
+      phone.type("Собери главную", "new");
+      await pass(1000);
+      line.isGone = !isSure;
+      const begun = phone.offer("new")!;
+      phone.withdraw(begun, isSure);
+      // Back from under the ground, it hears that the Mac still has it.
+      line.isGone = false;
+      if (!isSure) tell();
+      end(begun);
+      await pass(1000);
+      expect([phone.words("new"), all()], `sure: ${isSure}`).toEqual(["", []]);
+    }
   });
 
   it("does not come back into a field that it was sent from, however late the Mac speaks of it", async () => {
