@@ -13,7 +13,7 @@ test("whoever only wants to know whether all is well reads one line, and finds w
   await expect(verdict(page)).toContainText("Горыныч открыт 4 ч 12 мин.");
   const [chat] = core.state.chats.filter(({ members }) => members.some(({ state }) => state === "working"));
   await expect(health(page).getByRole("link", { name: chat!.title }).first()).toHaveAttribute("href", `/chat/${chat!.id}`);
-  await expect(health(page).getByText("Свободно", { exact: true })).toContainText("12,4 ГБ");
+  await expect(health(page).getByText(/^Свободно/)).toHaveText("Свободно12,4 ГБ");
   await expect(health(page)).toContainText("За неделю ничего не сломалось.");
   // The numbers are there for whoever asks for them.
   await expect(health(page).getByRole("table")).toBeHidden();
