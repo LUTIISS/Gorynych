@@ -263,7 +263,7 @@ test.describe("whoever wonders why the phone could not get in", () => {
     // The Mac tells of the way once more, and the page asks what is new.
     core.setOutside({ step: "open", address: ADDRESS });
     // The night in which the Mac slept and the update are in the list and not in the sentence.
-    await expect(block(page)).toContainText("За сутки телефон не мог войти 4 раза, дольше всего 1 мин.");
+    await expect(block(page)).toContainText("За сутки Mac был недоступен 4 раза, дольше всего 1 мин.");
     await expect(block(page)).toContainText("Чаще всего Mac не хватало памяти");
     await block(page).getByText("Когда именно").click();
     const rows = block(page).getByRole("listitem");
@@ -282,7 +282,7 @@ test.describe("whoever wonders why the phone could not get in", () => {
     core.outside = { step: "open", address: ADDRESS };
     await letIn(context, core, phone);
     await page.goto(`${core.phoneUrl}/devices`);
-    await expect(block(page)).toContainText(/С \d\d:\d\d телефон не мог войти один раз: 38 с\./);
+    await expect(block(page)).toContainText(/С \d\d:\d\d Mac был недоступен один раз: 38 с\./);
     await expect(block(page)).toContainText("Если на нём включён VPN, дело скорее всего в нём.");
   });
 
@@ -291,6 +291,6 @@ test.describe("whoever wonders why the phone could not get in", () => {
     core.pauses = { pauses: [] };
     await page.goto(`${core.url}/devices`);
     await expect(block(page).getByText(ADDRESS)).toBeVisible();
-    await expect(block(page)).not.toContainText(/не мог войти|без перерывов/);
+    await expect(block(page)).not.toContainText(/недоступен|без перерывов/);
   });
 });

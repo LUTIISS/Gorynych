@@ -55,7 +55,7 @@
 	<key>NSFileProviderDomainUsageDescription</key>
 	<string>В облачной папке лежит проект, папка с контекстом, копии чатов или файл, о котором агенты пишут в чате.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Команда агента обращается к устройству в твоей сети.</string>
+	<string>Телефон с приложением Tailscale приходит дома прямо сюда, или команда агента обращается к устройству в твоей сети.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Команда агента управляет другой программой.</string>
 	<key>NSMicrophoneUsageDescription</key>

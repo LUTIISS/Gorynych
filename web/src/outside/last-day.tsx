@@ -6,13 +6,13 @@ import { CopyButton } from "@/components/copy-button";
 import { useNow } from "@/lib/hooks";
 import { clock, moment, span } from "@/lib/time";
 import { lastDay, report } from "@/outside/pauses";
+import { PhoneSide } from "@/outside/phone-side";
 import { text } from "@/text";
 
 const long = (ms: number) => (ms < 60_000 ? text.time.seconds(Math.round(ms / 1000)) : span(ms));
 
 /** Whether a phone could have come in, how often it could not, and what was behind that. */
 export function LastDay({ way }: { way: Outside }) {
-  const words = text.outside;
   const now = useNow();
   const [known, setKnown] = useState<{ kept: Pauses; version: string }>();
   // The Mac tells of the way again when there is something new to ask for.
@@ -23,7 +23,19 @@ export function LastDay({ way }: { way: Outside }) {
       () => {},
     );
   }, [way]);
-  const told = known && lastDay(known.kept, now);
+  if (!known) return null;
+  return (
+    <div className="flex flex-col gap-3 empty:hidden">
+      <PhoneSide known={known.kept} now={now} />
+      <OwnSide {...known} now={now} />
+    </div>
+  );
+}
+
+/** When the Mac itself has seen that nobody could come in. */
+function OwnSide({ kept, version, now }: { kept: Pauses; version: string; now: number }) {
+  const words = text.outside;
+  const told = lastDay(kept, now);
   if (!told) return null;
   const { pauses, count, longest, why } = told;
   const when = told.isWhole ? words.wholeDay : words.sinceThen(clock(told.since));
@@ -48,7 +60,7 @@ export function LastDay({ way }: { way: Outside }) {
               <Row key={one.from} pause={one} now={now} />
             ))}
           </ul>
-          <CopyButton value={report(known.kept, known.version, now)} label={words.copyPauses} worded />
+          <CopyButton value={report(kept, version, now)} label={words.copyPauses} worded />
           <p className="text-muted-foreground">{words.copyPausesHint}</p>
         </div>
       </details>

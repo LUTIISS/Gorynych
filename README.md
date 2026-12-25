@@ -48,7 +48,8 @@ themselves and wait for a press.
 Nothing by way of us: there is no server of ours and no telemetry. The three programs talk to their makers as they do in a
 terminal. The app itself goes into the net for three things: a newer version of itself, once in six hours; the model for speech,
 if you want to speak; and the address for your phone through Tailscale Funnel, if you turn that on. What goes through that
-address is sealed on the phone and opened on the Mac.
+address is sealed on the phone and opened on the Mac. A phone that cannot reach your Mac asks Apple and Tailscale whether there is
+a net at all, so that it can say where the way ends. That request says nothing about you.
 
 It never reads, copies or keeps a login. Signing in is done by the programs, and limits are asked from them.
 
@@ -169,8 +170,12 @@ shows a code for the camera. The phone needs no app and no VPN: it opens the pag
 and puts Gorynych on the Home Screen, from where it opens over the whole screen and gets news. If it has the app of Tailscale
 anyway, the same address works through that as well. All of this is a beta.
 
-An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. While the Mac sleeps the page
-says so and goes on by itself. Closing the access leaves the address to this Mac, giving it up makes the next one another.
+An iPhone gets news from iOS 16.4 on, and they lead to the right chat reliably from 18.4 on. When the phone does not get through,
+the page says where the way ends, at the internet, at Tailscale, at the address or at the Mac itself, and what helps. It goes on by
+itself as soon as the Mac answers, and hands over what it has written down meanwhile. “Devices” lays that beside what the Mac has
+noticed itself and says on which side the fault was. All of it stays on your Mac, for a week. “Try the way” there does the same from the
+other end: the Mac goes to its own address as a phone would, with the app of Tailscale and without it. Closing the access leaves the
+address to this Mac, giving it up makes the next one another.
 
 The page keeps a copy of itself on the phone, so from the second time on it opens at once, also while the Mac is busy or away.
 The very first opening from the Home Screen has none yet and needs an answer. If the iPhone says “This Connection Is Not

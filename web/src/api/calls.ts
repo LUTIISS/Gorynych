@@ -18,6 +18,7 @@ import type {
   ContextFolder,
   Copies,
   Device,
+  Diary,
   Digest,
   Extent,
   Face,
@@ -63,6 +64,7 @@ import type {
   TeamBoard,
   Traces,
   Tree,
+  Trial,
   Version,
   View,
   Voice,
@@ -92,9 +94,13 @@ export const handFace = (face: Face) => request("POST", "/api/face/done", { body
 
 export const readOutside = () => request<Outside>("GET", "/api/outside");
 
+export const tellMisses = (diary: Diary) => request<object>("POST", "/api/outside/misses", { body: diary });
 export const readPauses = () => request<Pauses>("GET", "/api/outside/pauses");
 
 export const openOutside = (on: boolean) => request<Outside>("POST", "/api/outside", { body: { on } });
+
+/** Goes through both doors as a phone would, and takes as long as the slowest: 12 seconds at most. */
+export const tryOutside = () => request<Trial>("POST", "/api/outside/try", { body: {} });
 
 /** Gives the address back. The next one will be another. */
 export const forgetOutside = () => request<Outside>("DELETE", "/api/outside");

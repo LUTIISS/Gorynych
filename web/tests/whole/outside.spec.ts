@@ -1,5 +1,6 @@
 import { type Browser, devices, type Page } from "@playwright/test";
 import { finishButton, microphone, pretend } from "../e2e/voice-steps.ts";
+import { pretendOthers } from "../mock/others.ts";
 import { type Desk, expect, test } from "./desk.ts";
 import { linkForPhone } from "./steps.ts";
 
@@ -9,6 +10,7 @@ const HEADERS = { "x-gorynych": "1" };
 async function phone(browser: Browser): Promise<Page> {
   const { defaultBrowserType: _, ...iphone } = devices["iPhone 15"];
   const context = await browser.newContext({ ...iphone, ignoreHTTPSErrors: true, locale: "ru-RU" });
+  await pretendOthers(context);
   const page = await context.newPage();
   const tools = await context.newCDPSession(page);
   await tools.send("WebAuthn.enable");
@@ -140,7 +142,8 @@ test("while the Mac is away the phone opens a page of ours that says so, and goe
   await far.waitForFunction(async () => (await (await caches.open("gorynych-page")).match("/")) !== undefined);
   await desk.stop();
   await far.reload();
-  await expect(far.getByText("Mac не отвечает")).toBeVisible();
+  // The other words when the Mac that runs this test is on its battery: then it has most likely fallen asleep.
+  await expect(far.getByRole("heading", { name: /^(Дорога до Mac обрывается сразу|Mac, скорее всего, спит)$/ })).toBeVisible({ timeout: 12_000 });
   // The way is opened again by itself.
   await desk.start();
   await expect(far.getByRole("link", { name: /привет/ })).toBeVisible({ timeout: 30_000 });

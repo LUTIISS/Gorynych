@@ -7,7 +7,7 @@
 "NSRemovableVolumesUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are on an external drive.";
 "NSNetworkVolumesUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are on a network drive.";
 "NSFileProviderDomainUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are in a cloud folder.";
-"NSLocalNetworkUsageDescription" = "A command of an agent talks to a device in your network.";
+"NSLocalNetworkUsageDescription" = "A phone with the Tailscale app comes straight here at home, or a command of an agent talks to a device in your network.";
 "NSAppleEventsUsageDescription" = "A command of an agent controls another program.";
 "NSMicrophoneUsageDescription" = "To speak instead of typing. Speech becomes text on this Mac and does not leave it.";
 "NSCameraUsageDescription" = "A command of an agent asks for the camera.";

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { pretendOthers } from "../mock/others.ts";
 import { install, letIn, test } from "./face-steps.ts";
 import { news, pretendNews, setNews } from "./news-steps.ts";
 import { expect } from "./setup.ts";
@@ -179,8 +180,8 @@ test("while the Mac sleeps our own page opens and says so, and goes on by itself
   await isKept(page);
   await core.stop();
   await page.goto(`${core.phoneUrl}/chat/order`);
-  // A phone far away says so after five seconds.
-  await expect(page.getByRole("heading", { name: "Mac не отвечает" })).toBeVisible({ timeout: 12_000 });
+  // A phone far away says so after five seconds, and where the way ends. Here nobody listens at the address any more.
+  await expect(page.getByRole("heading", { name: "Дорога до Mac обрывается сразу" })).toBeVisible({ timeout: 12_000 });
   // In the look of the person, and with nothing of the chats: those were never kept.
   await expect(page.locator("html")).toHaveAttribute("data-palette", "night");
   await expect(page.getByText("Порядок лимитов")).toHaveCount(0);
@@ -210,6 +211,7 @@ test("without a network the phone is blamed, not the Mac", async ({ page, contex
   await page.goto(`${core.phoneUrl}/`);
   await isKept(page);
   await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => false }));
+  await pretendOthers(context, { internet: false, tailscale: false });
   await core.stop();
   await page.goto(`${core.phoneUrl}/`);
   await expect(page.getByRole("heading", { name: "Здесь нет интернета" })).toBeVisible({ timeout: 12_000 });

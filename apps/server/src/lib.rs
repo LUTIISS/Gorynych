@@ -9,11 +9,13 @@ mod folders;
 mod guard;
 mod journal;
 mod library;
+mod misses;
 pub mod news;
 mod outside;
 mod page;
 mod papers;
 mod pauses;
+mod power;
 pub mod push;
 mod stream;
 
@@ -74,6 +76,10 @@ pub enum News {
     },
     /// One more device, or one less, or its key: ask again.
     Devices,
+    /// Whether the Mac runs on its battery. Only whoever comes from outside is told.
+    Power {
+        battery: bool,
+    },
     Update {
         update: Update,
     },

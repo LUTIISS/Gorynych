@@ -11,9 +11,12 @@ import { MoreButton } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
 import { Switch } from "@/components/ui/switch";
 import { onThisMac } from "@/lib/link";
+import { EndsSoon } from "@/outside/ends-soon";
 import { LastDay } from "@/outside/last-day";
+import { useTrial, WhatWasTried } from "@/outside/try-the-way";
 import { mayGetThrough } from "@/outside/use-outside";
 import { useOverlay } from "@/lib/overlay";
+import { useApp } from "@/settings/app-settings";
 import { showNotice } from "@/state/notice";
 import { askOutside } from "@/state/outside";
 import { setSettings, unlessNo, useSetting } from "@/state/settings";
@@ -126,7 +129,9 @@ function Opened({ name, way }: { name: string; way: Outside }) {
   const overlay = useOverlay();
   const { busy, wish, said } = useWish();
   const [leaving, setLeaving] = useState(false);
+  const { start, ...tried } = useTrial();
   const isOpen = way.step === "open";
+  const until = way.step === "open" ? way.until : undefined;
   const isSetUp = isOpen || way.step === "broken";
   return (
     <div className="flex flex-col gap-4">
@@ -145,6 +150,7 @@ function Opened({ name, way }: { name: string; way: Outside }) {
         ) : null}
       </div>
       {way.step === "open" ? <Address>{way.address}</Address> : null}
+      {until ? <EndsSoon until={until} /> : null}
       {way.step === "broken" ? (
         <div>
           <p>{words.broken}</p>
@@ -152,16 +158,21 @@ function Opened({ name, way }: { name: string; way: Outside }) {
         </div>
       ) : null}
       {isSetUp ? <LastDay way={way} /> : null}
-      {isSetUp ? <StayAwake /> : <Steps way={way} />}
+      {isSetUp ? <Lasting /> : <Steps way={way} />}
       <div className="flex flex-wrap gap-2">
         {isOpen ? (
           <Button variant="primary" onClick={() => overlay.open("device-link")}>
             {words.connectPhone}
           </Button>
         ) : null}
+        {isSetUp ? (
+          <Button aria-disabled={tried.isTrying} onClick={() => void start()}>
+            {words.trial.action}
+          </Button>
+        ) : null}
         <Button
           variant="ghost"
-          className={isOpen ? undefined : "-ms-4"}
+          className={isSetUp ? undefined : "-ms-4"}
           disabled={busy}
           onClick={() => void wish(() => openOutside(false), isSetUp ? () => showNotice(words.closed) : undefined)}
         >
@@ -169,6 +180,7 @@ function Opened({ name, way }: { name: string; way: Outside }) {
         </Button>
       </div>
       {said}
+      {isSetUp ? <WhatWasTried {...tried} until={until} /> : null}
       <Confirm
         open={leaving}
         onClose={() => setLeaving(false)}
@@ -181,17 +193,35 @@ function Opened({ name, way }: { name: string; way: Outside }) {
   );
 }
 
-/** The usual thing, but it costs power, so it is said and can be ended. */
-function StayAwake() {
+/** What the way needs to last while nobody is at the Mac. */
+function Lasting() {
   const words = text.outside;
-  const on = useSetting("awake", unlessNo);
+  const isAwake = useSetting("awake", unlessNo);
+  const { facts, openAtLogin } = useApp();
+  // Whoever has it on already does not need to read about it here. Pressed, it stays where the finger is.
+  const [isTouched, setTouched] = useState(false);
+  const atLogin = facts?.window?.atLogin;
   return (
-    <Switch
-      label={words.awake}
-      hint={words.awakeHint}
-      on={on}
-      onChange={(on) => void setSettings({ awake: on ? null : false })}
-    />
+    <div className="flex flex-col gap-3">
+      {/* The usual thing, but it costs power, so it is said and can be ended */}
+      <Switch
+        label={words.awake}
+        hint={words.awakeHint}
+        on={isAwake}
+        onChange={(on) => void setSettings({ awake: on ? null : false })}
+      />
+      {atLogin === false || (atLogin && isTouched) ? (
+        <Switch
+          label={words.atLogin}
+          hint={words.atLoginHint}
+          on={atLogin}
+          onChange={(on) => {
+            setTouched(true);
+            openAtLogin(on);
+          }}
+        />
+      ) : null}
+    </div>
   );
 }
 

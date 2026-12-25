@@ -12,6 +12,7 @@ import type {
   Chat,
   ChatEvent,
   Device,
+  Diary,
   EventBody,
   FolderList,
   Found,
@@ -20,6 +21,7 @@ import type {
   Live,
   Login,
   Member,
+  Miss,
   Mode,
   NewMember,
   Outside,
@@ -32,6 +34,7 @@ import type {
   Settings,
   Skill,
   State,
+  Trial,
   Update,
   Voice,
 } from "../../src/api/types.ts";
@@ -77,7 +80,7 @@ const own = async () => {
 const SAFETY = {
   // Chrome quietly repeats a request when a connection it has used before breaks. Tests want to see the break.
   connection: "close",
-  "content-security-policy": `default-src 'self'; script-src 'self' 'sha256-${await own()}'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+  "content-security-policy": `default-src 'self'; connect-src 'self' https://www.apple.com https://derp1.tailscale.com; script-src 'self' 'sha256-${await own()}'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   "x-content-type-options": "nosniff",
 };
 
@@ -106,6 +109,8 @@ export type Failure = {
   /** "POST /api/chats/c1/messages", or a part of it. */
   request: string;
   times?: number;
+  /** Only after so many milliseconds. */
+  after?: number;
 } & ({ how: "refuse"; status?: number; code?: string; problem: string } | { how: "drop" | "lose" });
 
 interface World {
@@ -137,9 +142,15 @@ export class MockCore {
   /** What pages have said about whether anybody can see them. */
   readonly pagesSeen: boolean[] = [];
   /** When nobody could have come in. The Mac has looked for a while and found nothing. */
-  pauses: Pauses = { since: new Date(Date.now() - 3 * 86_400_000).toISOString(), pauses: [] };
+  pauses: Omit<Pauses, "misses"> = { since: new Date(Date.now() - 3 * 86_400_000).toISOString(), pauses: [] };
+  /** What phones have written down while they did not get through. */
+  misses: Miss[] = [];
+  /** What comes of it when the Mac tries the way itself. */
+  trial: Trial = { net: true, relay: "Frankfurt", outer: { took: 612 }, inner: { took: 24 } };
   /** When nobody was here, if the person has just come back. */
   away?: Away;
+  /** What the Mac runs on. Only phones are told. */
+  onBattery = false;
   /** Whom news are sent to, by device. */
   readonly news = new Map<string, PushSubscriptionJSON>();
   readonly guard = new Guard(() => this.devices);
@@ -663,6 +674,7 @@ export class MockCore {
     if (failure) {
       failure.times = (failure.times ?? 1) - 1;
       if (failure.times <= 0) this.failures.splice(this.failures.indexOf(failure), 1);
+      if (failure.after) await pause(failure.after);
       if (failure.how === "drop") return void request.socket.destroy();
       if (failure.how === "refuse") {
         const { status = 422, code = "refused", problem } = failure;
@@ -735,6 +747,8 @@ export class MockCore {
     const state = this.told({ ...this.state, logins: this.logins });
     write({ type: "snapshot", state, live: [...this.live.values()], lastSeq: this.lastSeq });
     if (this.update) write({ type: "update", update: this.update });
+    write({ type: "outside", outside: this.outside });
+    if (visit.outside) write({ type: "power", battery: this.onBattery });
     const after = url.searchParams.get("after");
     if (after !== null) {
       for (const event of this.events) if (event.seq > Number(after)) write({ type: "event", event });
@@ -1094,7 +1108,17 @@ export class MockCore {
       case "GET outside":
         return this.outside;
       case "GET outside/:id":
-        return this.pauses;
+        return { ...this.pauses, misses: this.misses };
+      case "POST outside/:id": {
+        if (id === "try") return this.trial;
+        const { now, misses } = body as Diary;
+        const shift = Date.now() - Date.parse(now);
+        const here = (at: string) => new Date(Date.parse(at) + shift).toISOString();
+        const { name } = this.devices.find(({ id }) => id === device)!;
+        this.misses.push(...misses.map((one) => ({ ...one, from: here(one.from), to: here(one.to), name })));
+        this.push({ type: "outside", outside: this.outside });
+        return {};
+      }
       case "POST outside":
       case "DELETE outside":
         if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));

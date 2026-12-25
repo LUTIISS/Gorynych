@@ -1,5 +1,8 @@
 import type { Pause, Pauses } from "@/api/types";
 
+/** What the Mac has noticed by itself. */
+type OwnSide = Omit<Pauses, "misses">;
+
 const DAY = 24 * 60 * 60_000;
 
 export interface LastDay {
@@ -22,7 +25,7 @@ const RESTS: readonly Pause["why"][] = ["asleep", "closed"];
 const lengthOf = ({ from, to }: Pause) => Date.parse(to) - Date.parse(from);
 
 /** Nothing when nobody has looked yet. */
-export function lastDay({ since: begun, pauses }: Pauses, now: number): LastDay | undefined {
+export function lastDay({ since: begun, pauses }: OwnSide, now: number): LastDay | undefined {
   if (begun === undefined) return undefined;
   const since = Math.max(Date.parse(begun), now - DAY);
   const inside = pauses.filter(({ to }) => Date.parse(to) > since).toReversed();
@@ -36,7 +39,7 @@ export function lastDay({ since: begun, pauses }: Pauses, now: number): LastDay 
 }
 
 /** For whoever repairs this: English, in the time of nobody, and nothing in it says whose Mac it is. */
-export function report({ since, pauses }: Pauses, version: string, now: number): string {
+export function report({ since, pauses }: OwnSide, version: string, now: number): string {
   const time = (at: string | number) => `${new Date(at).toISOString().slice(0, 19)}Z`;
   const lines = pauses.map((one) => `${time(one.from)}  ${lengthOf(one) / 1000} s  ${one.why}  load ${one.load}`);
   const head = [`Gorynych ${version}, access from anywhere`, `watched since ${since ? time(since) : "never"}, asked at ${time(now)}`];

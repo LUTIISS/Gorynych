@@ -1,6 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
 import { type Language, speak } from "../mock/language.ts";
+import { pretendOthers } from "../mock/others.ts";
 import { chat, claudeOwn, codexOwn, projects, Scribe, world } from "../mock/world.ts";
 
 interface Options {
@@ -36,6 +37,7 @@ export const test = base.extend<Options & Fixtures>({
     const core = new MockCore(world());
     await core.start(PORT + info.parallelIndex);
     await context.addCookies([core.cookie]);
+    await pretendOthers(context);
     await use(core);
     await core.stop();
   },

@@ -6,7 +6,7 @@
 //	gorynych-tunnel <folder with its keys> <socket of the service> <name for a new address>
 //
 // What happens is said in lines of JSON. The program ends when its input is closed: nobody needs it any more. The word
-// "forget" on its input takes the node out of the network first.
+// "forget" on its input takes the node out of the network first, and "try" goes through both doors and tells what came of it.
 package main
 
 import (
@@ -38,6 +38,8 @@ type said struct {
 	Step    string `json:"step"`
 	URL     string `json:"url,omitempty"`
 	Address string `json:"address,omitempty"`
+	// When the sign-in ends. Empty when it does not.
+	Until string `json:"until,omitempty"`
 	// Why the address does not answer yet: "certificate", "relay", "name", "silence" or "refused".
 	Why     string `json:"why,omitempty"`
 	Problem string `json:"problem,omitempty"`
@@ -89,12 +91,13 @@ func main() {
 	}
 	guests := newGuests(func() (net.Conn, error) { return net.Dial("unix", os.Args[2]) })
 	entrances := readEntrances(filepath.Join(os.Args[1], "entrances.json"))
-	go listenToTheService(node, client, guests)
+	go listenToTheService(node, client, guests, func() { sayTrial(tryBothDoors(node, client, guests.ours)) })
 	// For the entrances of Tailscale this node can be gone while everything looks well from here (tailscale/tailscale#21114), and then
 	// only joining the network anew helps. So the program ends as it does with the app, and the service starts another. The address
 	// is not closed first: the names of the world would forget it for minutes.
 	anew := func() {
-		say(said{Step: "broken", Problem: "the address was silent for too long"})
+		// The service has words for this one, in the language of the person (apps/server/src/outside.rs).
+		say(said{Step: "broken", Problem: "silence"})
 		time.AfterFunc(10*time.Second, func() { os.Exit(1) })
 		guests.sayGoodbye()
 		node.Close()
@@ -113,10 +116,15 @@ func main() {
 	}
 }
 
-func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests) {
+func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests, try func()) {
 	lines, forget := bufio.NewScanner(os.Stdin), false
 	for !forget && lines.Scan() {
-		forget = lines.Text() == "forget"
+		switch lines.Text() {
+		case "forget":
+			forget = true
+		case "try":
+			go try()
+		}
 	}
 	guests.sayGoodbye()
 	if forget {
@@ -151,7 +159,7 @@ func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *
 	default:
 	}
 	go func() {
-		ask := askAt(address, guests.ours)
+		ask := askAt(address, guests.ours, nil)
 		isAnswered := sayWhenOpen(ctx, client, name, address, ask, guests.reached)
 		watch := &watch{
 			ask: ask, others: reachesOthers, visited: guests.areThere, came: guests.lastCame, state: howItIs, tell: sayPause,
@@ -160,12 +168,17 @@ func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *
 		watch.run(ctx)
 	}()
 	go func() {
-		// The key of the node lives for half a year. Then the person has to sign in again.
+		// The key of the node lives for half a year. Then the person has to sign in again, or has taken the end away before.
 		for ctx.Err() == nil {
 			time.Sleep(20 * time.Second)
-			if status, err := client.StatusWithoutPeers(ctx); err == nil && status.BackendState == "NeedsLogin" {
+			status, err := client.StatusWithoutPeers(ctx)
+			if err != nil {
+				continue
+			}
+			if status.BackendState == "NeedsLogin" {
 				outside.Close()
 			}
+			sayUntil(endOf(status))
 		}
 	}()
 	for {
@@ -243,19 +256,44 @@ func sayWhenOpen(
 	for wait := 3 * time.Second; ctx.Err() == nil; wait = min(wait+time.Second, 15*time.Second) {
 		why, err := look(ctx, client, name, ask)
 		if err == nil {
-			say(said{Step: "open", Address: address})
+			sayOpen(ctx, client, address)
 			return true
 		}
 		say(said{Step: "opening", Address: address, Why: why, Problem: err.Error()})
 		select {
 		case <-reached:
-			say(said{Step: "open", Address: address})
+			sayOpen(ctx, client, address)
 			return false
 		case <-ctx.Done():
 		case <-time.After(wait):
 		}
 	}
 	return false
+}
+
+func sayOpen(ctx context.Context, client *local.Client, address string) {
+	open := said{Step: "open", Address: address}
+	if status, err := client.StatusWithoutPeers(ctx); err == nil {
+		open.Until = endOf(status)
+	}
+	say(open)
+}
+
+// sayUntil says once more that the address is open, when the end of the sign-in has changed.
+func sayUntil(end string) {
+	saying.Lock()
+	defer saying.Unlock()
+	if last.Step == "open" && last.Until != end {
+		last.Until = end
+		json.NewEncoder(os.Stdout).Encode(last)
+	}
+}
+
+func endOf(status *ipnstate.Status) string {
+	if status.Self == nil || status.Self.KeyExpiry == nil {
+		return ""
+	}
+	return status.Self.KeyExpiry.UTC().Format(time.RFC3339)
 }
 
 // look gives the reason in one word, and in the words of the program.

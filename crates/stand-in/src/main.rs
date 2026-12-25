@@ -162,7 +162,8 @@ fn ear(model: &Path, silence: &Path) {
 }
 
 /// Keeps no address and says that it does. A file `signed-in` in its folder is the person who has signed in, a file `break`
-/// ends it once, and a file `pause` has what it has noticed. Its own file `goodbye` says that it was given time to leave.
+/// ends it once, and a file `pause` has what it has noticed. Its own file `goodbye` says that it was given time to leave. Asked to
+/// try the way it finds that a phone with the app of Tailscale is refused.
 fn tunnel(folder: &Path, door: &Path) {
     let say = |said: Value| write(said);
     std::fs::create_dir_all(folder).unwrap();
@@ -170,11 +171,19 @@ fn tunnel(folder: &Path, door: &Path) {
     let home = folder.to_owned();
     std::thread::spawn(move || {
         for line in std::io::stdin().lines() {
-            if line.unwrap() == "forget" {
-                // The real one says goodbye to its network first.
-                std::thread::sleep(Duration::from_millis(400));
-                std::fs::write(home.parent().unwrap().with_extension("forgotten"), "").unwrap();
-                std::process::exit(0);
+            match line.unwrap().as_str() {
+                "forget" => {
+                    // The real one says goodbye to its network first.
+                    std::thread::sleep(Duration::from_millis(400));
+                    std::fs::write(home.parent().unwrap().with_extension("forgotten"), "").unwrap();
+                    std::process::exit(0);
+                }
+                "try" => {
+                    // The real one needs a second, and by then somebody else may want to know it as well.
+                    std::thread::sleep(Duration::from_millis(200));
+                    write(json!({"trial":{"net":true,"relay":"Frankfurt","outer":{"took":612},"inner":{"why":"refused"}}}));
+                }
+                _ => {}
             }
         }
         // The real one closes every open page first.

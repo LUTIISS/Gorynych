@@ -22,6 +22,9 @@ use crate::{Door, Server};
 #[folder = "../../web/dist"]
 struct Files;
 
+/// Whom the page of a phone asks whether there is a net at all, while it cannot reach this Mac (web/src/way/way.ts).
+const OTHERS: &str = "https://www.apple.com https://derp1.tailscale.com";
+
 /// Agents write what is shown in the page. Nothing of theirs may run, and no picture of theirs may call out. The one script that
 /// stands in the page itself is let in by what it says.
 pub static RULES: LazyLock<HeaderValue> = LazyLock::new(|| {
@@ -30,7 +33,7 @@ pub static RULES: LazyLock<HeaderValue> = LazyLock::new(|| {
         .map(|script| format!(" 'sha256-{}'", STANDARD.encode(Sha256::digest(script))))
         .collect::<String>();
     let rules = format!(
-        "default-src 'self'; script-src 'self'{own}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        "default-src 'self'; connect-src 'self' {OTHERS}; script-src 'self'{own}; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     );
     HeaderValue::from_str(&rules).expect("only letters")
 });
@@ -183,6 +186,12 @@ mod tests {
         // As `openssl dgst -sha256 -binary | base64` says it of the words between the tags.
         assert_eq!(scripts_in("<script>a()</script><script src=\"/b.js\"></script>").collect::<Vec<_>>(), ["a()"]);
         assert_eq!(STANDARD.encode(Sha256::digest("a()")), "qVpDBgj7bpq5hMAcGp3AOc79J3Y1Z4HvySTwKrWDoy4=");
+    }
+
+    #[test]
+    fn the_page_speaks_to_this_mac_and_to_two_others_that_say_whether_there_is_a_net() {
+        let calls = RULES.to_str().unwrap().split("; ").find(|rule| rule.starts_with("connect-src")).unwrap();
+        assert_eq!(calls, "connect-src 'self' https://www.apple.com https://derp1.tailscale.com");
     }
 
     #[test]

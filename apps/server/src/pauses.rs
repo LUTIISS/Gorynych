@@ -25,6 +25,9 @@ pub struct Pauses {
     /// The app has ended then, and the way has not been open since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<Timestamp>,
+    /// The way was still open then. After a sudden end nobody has said goodbye, and this is the last that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<Timestamp>,
     pub pauses: Vec<Pause>,
 }
 
@@ -60,6 +63,11 @@ impl Pauses {
     /// Nothing depends on it, so a disk that is full does not close the way.
     pub fn write(&self, folder: &Path) {
         let _ = serde_json::to_vec(self).map(|kept| std::fs::write(folder.join(FILE), kept));
+    }
+
+    /// The app begins, and the way was to be open all the time. A Mac without power, or an app that was killed, says nothing.
+    pub fn begin(&mut self) {
+        self.closed = self.closed.or(self.open.take());
     }
 
     /// The same break may come by two ways: this Mac has stood still, and the address did not answer.
@@ -111,6 +119,20 @@ mod tests {
         // The app was restarted, and its program needed two attempts.
         assert_eq!(told(&[(0, 30, "closed"), (12, 30, "way")]), [pause(0, 30, "closed")]);
         assert_eq!(told(&[(0, 20, "way"), (26, 40, "way")]).len(), 2);
+    }
+
+    #[test]
+    fn a_sudden_end_is_known_by_the_last_time_when_the_way_was_open() {
+        let begun = |closed: Option<i64>, open: Option<i64>| {
+            let mut pauses = Pauses { closed: closed.map(at), open: open.map(at), ..Default::default() };
+            pauses.begin();
+            (pauses.closed, pauses.open)
+        };
+        assert_eq!(begun(None, Some(100)), (Some(at(100)), None), "the power was gone");
+        assert_eq!(begun(Some(160), Some(100)), (Some(at(160)), None), "somebody has said goodbye");
+        // The next start did not get as far as an open way either.
+        assert_eq!(begun(Some(160), None), (Some(at(160)), None));
+        assert_eq!(begun(None, None), (None, None));
     }
 
     #[test]

@@ -37,6 +37,7 @@ import { useStore } from "@/state/store";
 import { welcome } from "@/state/welcome";
 import { text } from "@/text";
 import { FilesScreen } from "@/tree/files-screen";
+import { WayToTheMac } from "@/way/steps";
 
 /** With all the figures in it, which hardly anybody needs every day. */
 const WardrobeScreen = lazy(() => import("@/wardrobe/wardrobe-screen"));
@@ -131,15 +132,17 @@ function Home() {
 /** There was no answer from the very beginning, so there is nothing to keep on the screen. */
 function Unreachable() {
   const words = text.connection;
-  const [title, why] = onThisMac()
-    ? [words.neverTitle, words.neverText]
-    : navigator.onLine
-      ? [words.asleepTitle, words.asleepText]
-      : [words.noNetworkTitle, words.noNetworkText];
+  if (!onThisMac()) {
+    return (
+      <Screen title={text.app.name} saysLost>
+        <WayToTheMac />
+      </Screen>
+    );
+  }
   return (
     <Screen title={text.app.name}>
-      <Message title={title} action={<Button onClick={() => void tryNow()}>{words.tryNow}</Button>}>
-        {why}
+      <Message title={words.neverTitle} action={<Button onClick={() => void tryNow()}>{words.tryNow}</Button>}>
+        {words.neverText}
       </Message>
     </Screen>
   );

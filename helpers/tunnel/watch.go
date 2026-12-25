@@ -298,8 +298,9 @@ func (p *pulse) stood(from, to time.Time) (asleep, still time.Duration) {
 }
 
 // askAt opens the page anew, with a connection of its own, and waits as long as an iPhone does. `ours` tells our own door who asks.
-func askAt(address, ours string) func(context.Context) error {
-	browser := &http.Client{Timeout: time.Minute, Transport: &http.Transport{DisableKeepAlives: true}}
+// The way there is the usual one of this Mac, or another that is given.
+func askAt(address, ours string, dial func(ctx context.Context, network, address string) (net.Conn, error)) func(context.Context) error {
+	browser := &http.Client{Timeout: time.Minute, Transport: &http.Transport{DisableKeepAlives: true, DialContext: dial}}
 	return func(ctx context.Context) error {
 		request, err := http.NewRequestWithContext(ctx, "GET", address+"/api/hello", nil)
 		if err != nil {

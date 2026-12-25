@@ -14,10 +14,11 @@ use gorynych_core::model::Push;
 use gorynych_core::word;
 use serde::Deserialize;
 use tokio::sync::broadcast::Receiver;
+use tokio::sync::mpsc;
 
 use crate::api::Refused;
 use crate::guard::Visitor;
-use crate::{News, Server};
+use crate::{News, Server, power};
 
 #[derive(Deserialize)]
 pub struct From {
@@ -35,6 +36,8 @@ struct Flow {
     visitor: Visitor,
     /// An open page is a page in use, even while nobody types.
     in_use: tokio::time::Interval,
+    /// What the Mac runs on, for whoever is far away.
+    power: Option<mpsc::Receiver<bool>>,
     server: Arc<Server>,
     _looking: Looking,
 }
@@ -44,6 +47,14 @@ fn event(push: &Push) -> Event {
     match push {
         Push::Event { event: stored } => event.id(stored.seq.to_string()),
         _ => event,
+    }
+}
+
+/// Never, when there is nobody to listen to.
+async fn heard(power: &mut Option<mpsc::Receiver<bool>>) -> Option<bool> {
+    match power {
+        Some(power) => power.recv().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -63,12 +74,15 @@ pub async fn stream(
         return Err(anyhow::anyhow!(word!("Это устройство не подключено", "This device is not connected")).into());
     }
     let in_use = tokio::time::interval(Duration::from_secs(5 * 60));
+    let power = (!visitor.is_on_this_mac()).then(power::changes);
     let mut waiting: VecDeque<Event> = first.iter().map(event).collect();
-    // Whoever comes later hears of it as well.
+    // Whoever comes later hears of it as well. How the way is now is told because it may have changed after the page has asked for it
+    // and before anybody listened here, or while the line was broken for a moment, and nobody says such a thing twice.
     waiting.extend(server.update().map(|update| told(&News::Update { update })));
+    waiting.push_back(told(&News::Outside { outside: server.outside() }));
     let page = from.page.filter(|page| (1..=100).contains(&page.len()));
     let _looking = server.core.page_opens(page, from.seen.unwrap_or(true));
-    let flow = Flow { waiting, pushes, cut, news, visitor, in_use, server, _looking };
+    let flow = Flow { waiting, pushes, cut, news, visitor, in_use, power, server, _looking };
     let stream = futures_util::stream::unfold(flow, |mut flow| async move {
         loop {
             if let Some(event) = flow.waiting.pop_front() {
@@ -81,6 +95,7 @@ pub async fn stream(
                     Err(_) => return None,
                 },
                 Ok(news) = flow.news.recv() => flow.waiting.push_back(told(&news)),
+                Some(battery) = heard(&mut flow.power) => flow.waiting.push_back(told(&News::Power { battery })),
                 _ = flow.in_use.tick() => {
                     if !flow.visitor.may_stay(&flow.server) {
                         return None;

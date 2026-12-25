@@ -1,8 +1,9 @@
 import type { BrowserContext, Page } from "@playwright/test";
-import type { Outside, Pause } from "../../src/api/types.ts";
+import type { Miss, Outside, Pause, Trial } from "../../src/api/types.ts";
 import type { Authenticator } from "../mock/authenticator.ts";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
+import { type Others, pretendOthers } from "../mock/others.ts";
 import { confirm, install, letIn } from "./face-steps.ts";
 import { type News, pretendNews } from "./news-steps.ts";
 import { expect } from "./setup.ts";
@@ -57,17 +58,40 @@ export function somePauses(): Pause[] {
   return [pause(700, 420 * 60, "asleep", 3), pause(215, 17, "closed", 0), pause(130, 66, "memory", 102), pause(84, 21, "line", 40), pause(40, 71, "memory", 132), pause(9, 12, "memory", 95)];
 }
 
-/** `pauses` lie there before the page asks: until its stream is open it would not hear that there is something new. */
-const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unknown>, pauses?: () => Pause[]): PhoneScene => ({
+/** Three times on the same day: the phone, the Mac, and nobody knows. */
+function someMisses(): Miss[] {
+  const miss = (minutesAgo: number, seconds: number, why: Miss["why"], how?: Miss["how"]): Miss => {
+    const from = Date.now() - minutesAgo * 60_000;
+    return { from: new Date(from).toISOString(), to: new Date(from + seconds * 1000).toISOString(), why, how, name: "iPhone" };
+  };
+  return [miss(700, 90, "silent", "silent"), miss(131, 70, "silent", "silent"), miss(63, 1021, "refused", "refused")];
+}
+
+/** `before`: what lies there before the page asks. */
+const way = (name: string, outside: Outside, act?: (stage: Stage) => Promise<unknown>, before?: (core: MockCore) => unknown): PhoneScene => ({
   name: `outside-${name}`,
   async go(stage) {
     stage.core.outside = outside;
-    if (pauses) stage.core.pauses.pauses = pauses();
+    before?.(stage.core);
     await stage.page.goto(`${stage.core.url}/devices`);
     await expect(stage.page.getByRole("region", { name: word(/Доступ снаружи/, /Access from anywhere/) })).toBeVisible();
     await act?.(stage);
   },
 });
+
+const tryIt = ({ page }: Stage) => page.getByRole("button", { name: word("Проверить дорогу", "Try the way") }).click();
+
+/** The Mac has tried the way itself, and this came of it. The title is a question, because its language is known only when the scene is played. */
+const tried = (name: string, title: () => string, trial: Partial<Trial>): PhoneScene =>
+  way(
+    `tried-${name}`,
+    { step: "open", address: ADDRESS, until: "2027-06-22T09:00:00Z" },
+    async (stage) => {
+      await tryIt(stage);
+      await expect(stage.page.getByRole("status").filter({ hasText: title() })).toBeVisible();
+    },
+    (core) => Object.assign(core.trial, trial),
+  );
 
 const link = (name: string, outside: Outside, act: (stage: Stage) => Promise<unknown>): PhoneScene => ({
   name: `link-${name}`,
@@ -75,6 +99,37 @@ const link = (name: string, outside: Outside, act: (stage: Stage) => Promise<unk
     stage.core.outside = outside;
     await stage.page.goto(`${stage.core.url}/devices?open=device-link`);
     await act(stage);
+  },
+});
+
+/** The page lies on the phone as a whole, so that it opens without the Mac. */
+export const isKept = (page: Page) =>
+  expect.poll(() => page.evaluate(async () => (await (await caches.open("gorynych-page")).match("/")) !== undefined)).toBe(true);
+
+/**
+ * A phone has a disk. The browser of a test keeps everything in its memory, and there the engine of Safari forgets what a page has kept as
+ * soon as nobody has it open. So somebody has.
+ */
+export async function pretendDisk(page: Page, core: MockCore) {
+  const other = await page.context().newPage();
+  await other.goto(`${core.phoneUrl}/sw.js`);
+  await other.evaluate(async () => Object.assign(globalThis, { held: await caches.open("gorynych-way") }));
+}
+
+/** A phone that knows the Mac and does not get through to it any more. `how` breaks the way. */
+const lost = (name: string, title: () => string, how: (stage: Stage) => unknown, there?: Others): PhoneScene => ({
+  name: `lost-${name}`,
+  async go(stage) {
+    const { page, context, core, phone } = stage;
+    await letIn(context, core, phone);
+    await page.goto(`${core.phoneUrl}/`);
+    await isKept(page);
+    await pretendOthers(context, there);
+    await how(stage);
+    await page.goto(`${core.phoneUrl}/`);
+    await expect(heading(page, title())).toBeVisible({ timeout: 15_000 });
+    // Until everybody has answered it says so.
+    await expect(page.getByText(word("Смотрю, где обрывается", "Looking for the place"))).toHaveCount(0);
   },
 });
 
@@ -90,7 +145,34 @@ export const phoneScenes: PhoneScene[] = [
   way("opening-relay", { step: "opening", address: ADDRESS, why: "relay", problem: "Tailscale could not connect to the 'Helsinki' relay server." }),
   way("opening-certificate", { step: "opening", address: ADDRESS, why: "certificate", problem: "429 urn:ietf:params:acme:error:rateLimited" }),
   way("open", { step: "open", address: ADDRESS }),
-  way("pauses", { step: "open", address: ADDRESS }, ({ page }) => page.getByText(word("Когда именно", "When exactly")).click(), somePauses),
+  way("pauses", { step: "open", address: ADDRESS }, ({ page }) => page.getByText(word("Когда именно", "When exactly")).click(), (core) => {
+    core.pauses.pauses = somePauses();
+  }),
+  way(
+    "both-sides",
+    { step: "open", address: ADDRESS },
+    ({ page }) => page.getByText(word("Ещё 1 за сутки", "1 more in the last day")).click(),
+    (core) => {
+      core.pauses = { since: new Date(Date.now() - 6 * 3_600_000).toISOString(), pauses: somePauses().slice(1) };
+      core.misses = someMisses();
+    },
+  ),
+  way("ends-soon", { step: "open", address: ADDRESS, until: new Date(Date.now() + 9 * 86_400_000).toISOString() }, ({ page }) =>
+    expect(page.getByText(word("Вход в Tailscale закончится", "The sign-in to Tailscale ends"))).toBeVisible(),
+  ),
+  way(
+    "trying",
+    { step: "open", address: ADDRESS },
+    async (stage) => {
+      await tryIt(stage);
+      await expect(stage.page.getByRole("status").filter({ hasText: word("Проверяю дорогу", "Trying the way") })).toBeVisible();
+    },
+    (core) => core.hold("/api/outside/try"),
+  ),
+  tried("good", () => word("Телефон войдёт", "A phone gets in"), {}),
+  tried("refused", () => word("Телефон с приложением Tailscale не войдёт", "A phone with the Tailscale app does not get in"), { inner: { why: "refused" } }),
+  tried("alone", () => word("Через интернет адрес не отвечает", "The address does not answer over the internet"), { outer: { why: "silence" } }),
+  tried("offline", () => word("Mac без интернета", "The Mac has no internet"), { net: false, relay: undefined, outer: { why: "name" } }),
   way("broken", { step: "broken", problem: 'Get "http://local-tailscaled.sock/localapi/v0/status": context deadline exceeded' }),
   link("phone", { step: "open", address: ADDRESS }, ({ page }) => expect(page.getByRole("img", { name: word(/QR-код/, /QR code/) })).toBeVisible()),
   link("here", { step: "open", address: ADDRESS }, async ({ page }) => {
@@ -215,16 +297,38 @@ export const phoneScenes: PhoneScene[] = [
       await expect(page.getByRole("dialog", { name: word(/Поставь Горыныча/, /Add Gorynych/) })).toBeVisible();
     },
   },
+  lost("at-once", () => word("Дорога до Mac обрывается сразу", "The way to the Mac breaks off at once"), ({ core }) => core.stop()),
+  lost("in-silence", () => word("Mac не отвечает", "The Mac is not responding"), ({ core }) =>
+    core.failures.push({ request: "GET /api/hello", how: "drop", after: 2500, times: Number.POSITIVE_INFINITY }),
+  ),
+  lost("busy", () => word("Mac занят", "The Mac is busy"), ({ core }) =>
+    core.failures.push({ request: "GET /api/hello", how: "refuse", status: 503, code: "busy", problem: "", times: Number.POSITIVE_INFINITY }),
+  ),
+  lost("without-a-net", () => word("Интернет здесь не работает", "The internet does not work here"), ({ core }) => core.stop(), { internet: false, tailscale: false }),
+  lost("without-tailscale", () => word("Эта сеть не пускает к Tailscale", "This network blocks Tailscale"), ({ core }) => core.stop(), { internet: true, tailscale: false }),
   {
-    name: "asleep",
+    name: "lost-asleep",
     async go({ page, context, core, phone }) {
+      core.onBattery = true;
       await letIn(context, core, phone);
+      await pretendDisk(page, core);
       await page.goto(`${core.phoneUrl}/`);
-      const isKept = () => page.evaluate(async () => (await (await caches.open("gorynych-page")).match("/")) !== undefined);
-      await expect.poll(isKept).toBe(true);
+      await isKept(page);
+      await page.goto("about:blank");
       await core.stop();
       await page.goto(`${core.phoneUrl}/`);
-      await expect(heading(page, word("Mac не отвечает", "The Mac is not responding"))).toBeVisible({ timeout: 12_000 });
+      await expect(heading(page, word("Mac, скорее всего, спит", "The Mac is probably asleep"))).toBeVisible({ timeout: 15_000 });
+    },
+  },
+  {
+    name: "lost-in-a-chat",
+    async go({ page, context, core, phone }) {
+      await letIn(context, core, phone);
+      await page.goto(`${core.phoneUrl}/chat/safari`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await core.stop();
+      await page.getByRole("button", { name: word("Mac недоступен", "Mac unreachable") }).click({ timeout: 15_000 });
+      await expect(page.getByRole("dialog").getByRole("list")).toBeVisible();
     },
   },
 ];

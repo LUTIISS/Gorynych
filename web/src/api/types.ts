@@ -696,9 +696,28 @@ export type Outside =
   | { step: "sign_in" | "approve" | "allow"; url: string }
   /** As far as the Mac can see. `why`: what is still missing, `problem` the same in the words of a program, English. */
   | { step: "opening"; address: string; why?: "certificate" | "relay" | "name" | "silence" | "refused"; problem?: string }
-  | { step: "open"; address: string }
+  /** `until`: when the sign-in to Tailscale ends. Missing when it does not. */
+  | { step: "open"; address: string; until?: string }
   /** In the words of a program, English. */
   | { step: "broken"; problem: string };
+
+/** The way tried from the Mac, because somebody who sits there wants to know whether a phone gets in. */
+export interface Trial {
+  /** Others on the net answer the Mac. */
+  net: boolean;
+  /** The relay of Tailscale that it is connected to, by its city. Without one nobody comes in from the internet. */
+  relay?: string;
+  /** A phone comes to the first by way of the internet, and to the second when it has the app of Tailscale. */
+  outer: Door;
+  inner: Door;
+}
+
+/** In how many milliseconds Gorynych has answered behind it, or why it has not. */
+export interface Door {
+  took?: number;
+  /** "name": the address is not to be found from the Mac. "certificate": somebody else has answered there. */
+  why?: "name" | "certificate" | "refused" | "busy" | "silence";
+}
 
 /** A time in which nobody could have come in from outside. */
 export interface Pause {
@@ -717,11 +736,51 @@ export interface Pause {
   load: number;
 }
 
-/** The last week, the oldest first. */
+/**
+ * The step at which the way from a phone to the Mac ends, as far as the phone can see:
+ * - "offline": it is on no net at all;
+ * - "no_internet": it is on one, and nobody answers;
+ * - "no_tailscale": others answer, and Tailscale does not, through which the way leads;
+ * - "stranger": somebody else has answered in the place of the Mac, as in the Wi-Fi of a hotel;
+ * - "refused": all of them answer, and the address refuses at once, as with a VPN on the phone;
+ * - "asleep", "silent": all of them answer, and the Mac does not. With the first it ran on its battery when it was heard last;
+ * - "busy": the Mac is awake, and Gorynych on it has not answered in time;
+ * - "slow": the Mac answers, and nothing larger gets through.
+ */
+export type WayEnds = "offline" | "no_internet" | "no_tailscale" | "stranger" | "refused" | "asleep" | "silent" | "busy" | "slow";
+
+/**
+ * How a question of a phone to the Mac has ended. A browser says nothing but that it has failed, so the time it took has to speak:
+ * - "refused": at once. Nobody takes the connection, or the name leads nowhere: these two look the same from there;
+ * - "broken": the connection was taken and broke off before the Mac had said a word;
+ * - "silent": nothing has come for as long as a question waits;
+ * - "busy": the keeper of the address has answered in the place of Gorynych;
+ * - "wrong": somebody else has answered.
+ */
+export type Ending = "answered" | "refused" | "broken" | "silent" | "busy" | "wrong";
+
+/** A time in which a phone did not get through, as it has written it down itself. */
+export interface Miss {
+  from: string;
+  to: string;
+  why: WayEnds;
+  how?: Ending;
+  /** Of the device. Missing when it is not connected any more. */
+  name?: string;
+}
+
+/** What a phone has written down, with its own clock beside it. */
+export interface Diary {
+  now: string;
+  misses: Omit<Miss, "name">[];
+}
+
+/** The last week from both sides, the oldest first. */
 export interface Pauses {
   /** Missing when nobody has looked yet. */
   since?: string;
   pauses: Pause[];
+  misses: Miss[];
 }
 
 /** Whether news come to this device while its page is closed. */
@@ -836,6 +895,8 @@ export type Push =
   | { type: "settings"; settings: Settings; language: State["language"] }
   | { type: "voice"; voice: Voice }
   | { type: "outside"; outside: Outside }
+  /** Only to whoever comes from outside: whether the Mac runs on its battery, at the beginning and with every change. */
+  | { type: "power"; battery: boolean }
   | { type: "digest"; projectId: string; digest: Digest }
   | { type: "brief"; chatId: string; brief: Brief }
   /** All that are open in a terminal now. */

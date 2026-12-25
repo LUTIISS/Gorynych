@@ -853,6 +853,12 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     let mac = desk.device("Mac").await;
     desk.server.open_outside_again();
     assert_eq!(desk.get(&mac, "/api/outside").await.body, json!({ "step": "off" }));
+    let said = desk.post(&mac, "/api/outside/try", json!({})).await;
+    assert_eq!(
+        (said.status, &said.body["code"]),
+        (StatusCode::UNPROCESSABLE_ENTITY, &json!("refused")),
+        "nothing to try"
+    );
     let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
     assert_eq!(desk.post(&mac, "/api/outside", json!({ "on": true })).await.body["step"], "starting");
     let asked = until_step(&mut stream, "sign_in").await;
@@ -860,6 +866,11 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     let node = desk.dir.path().join("data/outside/node");
     std::fs::write(node.join("signed-in"), "").unwrap();
     assert_eq!(until_step(&mut stream, "open").await["address"], "https://gorynych.example.ts.net");
+    // Two windows want to know at once whether a phone gets in, and one question is enough for both.
+    let [one, other] = [(); 2].map(|()| desk.post(&mac, "/api/outside/try", json!({})));
+    let (one, other) = tokio::join!(one, other);
+    let tried = json!({ "net": true, "relay": "Frankfurt", "outer": { "took": 612 }, "inner": { "why": "refused" } });
+    assert_eq!((one.body, other.body), (tried.clone(), tried));
     let said = knock(&desk, "gorynych.example.ts.net").await;
     assert!(said.starts_with("HTTP/1.1 200") && said.contains(r#""needs":"link_or_face""#), "{said}");
     assert!(
@@ -884,6 +895,72 @@ async fn the_way_from_outside_opens_once_the_person_has_signed_in_and_again_afte
     assert!(link["url"].as_str().unwrap().starts_with("http://gorynych.localhost:8800/connect#"), "{link}");
 }
 
+/// On GitHub the page had asked, then the way broke, and only then did its stream begin. It showed the old state from then on.
+#[test(flavor = "multi_thread")]
+async fn a_page_that_begins_to_listen_hears_at_once_how_the_way_is() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    desk.server.open_outside_again();
+    assert_eq!(desk.get(&mac, "/api/outside").await.body["step"], "off");
+    desk.server.open_outside().unwrap();
+    let changed = async {
+        while desk.get(&mac, "/api/outside").await.body["step"] != "sign_in" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), changed).await.expect("it waits for the person");
+    // From now on nothing changes any more.
+    let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
+    until_step(&mut stream, "sign_in").await;
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_a_phone_has_written_down_while_it_did_not_get_through_lies_beside_what_the_mac_has_noticed() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let phone = desk.phone(&Phone::new(1)).await;
+    std::fs::create_dir_all(desk.dir.path().join("data/outside")).unwrap();
+    let now = jiff::Timestamp::now();
+    let ago = |seconds: i64| (now - jiff::SignedDuration::from_secs(seconds)).to_string();
+    let miss =
+        json!({ "from": ago(1200), "to": ago(180), "why": "refused", "how": "refused", "device": "somebody else" });
+    let diary = json!({ "now": now.to_string(), "misses": [miss] });
+    let tell = async |cookie: &str| desk.outside(cookie, "/api/outside/misses", diary.clone()).await.status;
+    assert_eq!(tell("").await, StatusCode::UNAUTHORIZED, "nobody hears a stranger");
+    assert_eq!(tell(&phone).await, StatusCode::OK);
+    // On this Mac there is no way that could break.
+    desk.post(&mac, "/api/outside/misses", diary.clone()).await;
+    let known = async || desk.get(&mac, "/api/outside/pauses").await.body["misses"].clone();
+    let told = known().await;
+    assert_eq!((told.as_array().unwrap().len(), &told[0]["name"]), (1, &json!("iPhone")), "{told}");
+    assert_eq!((&told[0]["why"], &told[0]["how"]), (&json!("refused"), &json!("refused")));
+    desk.disconnect(&mac, "iPhone").await;
+    assert!(known().await[0]["name"].is_null(), "a phone that is gone has no name");
+}
+
+#[test(flavor = "multi_thread")]
+async fn only_whoever_is_far_away_is_told_what_the_mac_runs_on() {
+    let desk = Desk::new().await;
+    let phone = desk.phone(&Phone::new(1)).await;
+    let mut stream = Stream::through(&desk.outside, OUTSIDE, &phone, "/api/stream").await;
+    let told = async {
+        loop {
+            let push = stream.next().await.unwrap();
+            if push["type"] == "power" {
+                return push["battery"].is_boolean();
+            }
+        }
+    };
+    assert!(tokio::time::timeout(Duration::from_secs(10), told).await.expect("it is told at once"));
+    let mac = desk.device("Mac").await;
+    let mut here = Stream::open(&desk, &mac, "/api/stream").await;
+    let first = [here.next().await, here.next().await].map(|push| push.unwrap()["type"].clone());
+    assert_eq!(first, ["snapshot", "outside"]);
+    // Whatever comes next on this Mac, it is not that.
+    let next = tokio::time::timeout(Duration::from_millis(500), here.next()).await;
+    assert!(next.is_err() || next.unwrap().unwrap()["type"] != "power");
+}
+
 #[test(flavor = "multi_thread")]
 async fn the_end_of_the_app_leaves_time_for_a_goodbye_and_the_way_opens_again_at_the_next_start() {
     let desk = Desk::new().await;
@@ -905,11 +982,18 @@ async fn the_end_of_the_app_leaves_time_for_a_goodbye_and_the_way_opens_again_at
     assert!(desk.get(&mac, "/api/outside/pauses").await.body["closed"].is_null(), "how long it takes nobody knows yet");
     said["closed"] = json!((jiff::Timestamp::now() - jiff::SignedDuration::from_secs(20)).to_string());
     std::fs::write(&kept, said.to_string()).unwrap();
+    let told = starts_again(&desk, &mac).await;
+    let all = told["pauses"].as_array().unwrap();
+    assert_eq!((all.len(), all[0]["why"].as_str()), (1, Some("closed")), "{told}");
+}
+
+/// The next start of the app. Gives what is known about the time before, once the way is open again.
+async fn starts_again(desk: &Desk, mac: &str) -> Value {
     let next = Server::new(desk.core.clone(), 8800, None);
     next.open_outside_again();
     let told = async {
         loop {
-            let told = desk.get(&mac, "/api/outside/pauses").await.body;
+            let told = desk.get(mac, "/api/outside/pauses").await.body;
             if told["pauses"] != json!([]) {
                 return told;
             }
@@ -917,9 +1001,33 @@ async fn the_end_of_the_app_leaves_time_for_a_goodbye_and_the_way_opens_again_at
         }
     };
     let told = tokio::time::timeout(Duration::from_secs(10), told).await.expect("it opens again by itself");
-    let all = told["pauses"].as_array().unwrap();
-    assert_eq!((all.len(), all[0]["why"].as_str()), (1, Some("closed")), "{told}");
     assert!(matches!(next.outside(), Outside::Open { .. }));
+    told
+}
+
+/// No power, a fallen system or a killed app: nobody has said goodbye. A phone that did not get through at that time must not
+/// be told that the Mac has noticed nothing.
+#[test(flavor = "multi_thread")]
+async fn after_a_sudden_end_of_the_mac_it_is_known_since_when_nobody_could_come_in() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
+    desk.server.open_outside().unwrap();
+    until_step(&mut stream, "sign_in").await;
+    let folder = desk.dir.path().join("data/outside");
+    std::fs::write(folder.join("node/signed-in"), "").unwrap();
+    until_step(&mut stream, "open").await;
+    let kept = folder.join("pauses.json");
+    let mut said: Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    assert!(said["open"].is_string() && said["closed"].is_null(), "{said}");
+    assert!(desk.get(&mac, "/api/outside/pauses").await.body["open"].is_null(), "that is nobody's business");
+    desk.server.close().await;
+    // As it lay there before that, half an hour ago.
+    let then = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(30);
+    said["open"] = json!(then.to_string());
+    std::fs::write(&kept, said.to_string()).unwrap();
+    let told = starts_again(&desk, &mac).await;
+    assert_eq!((&told["pauses"][0]["why"], &told["pauses"][0]["from"]), (&json!("closed"), &said["open"]), "{told}");
 }
 
 #[test(flavor = "multi_thread")]
@@ -927,7 +1035,7 @@ async fn one_can_read_when_a_phone_could_not_have_come_in_and_why() {
     let desk = Desk::new().await;
     let mac = desk.device("Mac").await;
     let pauses = async || desk.get(&mac, "/api/outside/pauses").await.body;
-    assert_eq!(pauses().await, json!({ "pauses": [] }), "nobody has looked yet");
+    assert_eq!(pauses().await, json!({ "pauses": [], "misses": [] }), "nobody has looked yet");
     let mut stream = Stream::open(&desk, &mac, "/api/stream").await;
     desk.server.open_outside().unwrap();
     until_step(&mut stream, "sign_in").await;
@@ -944,7 +1052,7 @@ async fn one_can_read_when_a_phone_could_not_have_come_in_and_why() {
     std::fs::rename(node.join("pause.new"), node.join("pause")).unwrap();
     // An open page hears that there is something to ask for.
     until_step(&mut stream, "open").await;
-    assert_eq!(pauses().await, json!({ "since": first["since"], "pauses": [noticed] }));
+    assert_eq!(pauses().await, json!({ "since": first["since"], "pauses": [noticed], "misses": [] }));
     // A break that is healed at once is not worth a word.
     std::fs::write(node.join("break"), "").unwrap();
     until_step(&mut stream, "broken").await;

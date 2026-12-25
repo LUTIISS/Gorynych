@@ -2,17 +2,21 @@ import type { ListName } from "@/api/calls";
 import type {
   AccountStatus,
   Act,
+  Door,
+  Ending,
   FileState,
   Finish,
   Mode,
   Never,
   PaperKind,
+  Pause,
   Provider,
   Rule,
   Session,
   Sign,
   Skill,
   Task,
+  WayEnds,
   Why,
 } from "@/api/types";
 import type { Column } from "@/board/columns";
@@ -25,11 +29,13 @@ import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
 import { plural } from "@/lib/plural";
 import type { Order } from "@/library/find";
+import type { Finding } from "@/outside/trial";
 import type { BlockId } from "@/overview/arrangement";
 import type { About } from "@/papers/foot";
 import type { TaskState } from "@/project/tasks";
 import type { Whose } from "@/project/whose";
 import type { Icon, Palette, TextSize, Theme } from "@/state/look";
+import type { Verdict } from "@/way/signs";
 
 /**
  * Every word the page says. Plain Russian, addressed as "ты", without exclamation marks. This is the source, and every
@@ -1446,7 +1452,7 @@ const text = {
     today: "Сегодня",
     theDayBefore: "Вчера",
     lessThanMinute: "меньше минуты",
-    seconds: (n: number) => `${n} с`,
+    seconds: (n: number | string) => `${n} с`,
     minutes: (n: number) => `${n} мин`,
     hours: (n: number) => `${n} ч`,
     days: (n: number) => `${n} дн`,
@@ -1462,11 +1468,89 @@ const text = {
     neverTitle: "Mac не отвечает",
     neverText: "Проверь, что он включён и не спит. Я пробую снова сам, страницу обновлять не нужно.",
     tryNow: "Попробовать сейчас",
-    asleepTitle: "Mac не отвечает",
-    asleepText:
-      "Он спит, без сети или так занят, что всё на нём замерло. Горыныч откроется сам, как только Mac ответит. Если это надолго, попробуй выключить VPN на телефоне. Не помогло: посмотри на Mac раздел «Устройства», доступ снаружи могли закрыть.",
-    noNetworkTitle: "Здесь нет интернета",
-    noNetworkText: "Горыныч откроется сам, как только появится связь.",
+  },
+
+  /**
+   * On a phone that does not get through to the Mac: the step at which the way ends, and what can be done about it. `device` is
+   * "iPhone" or "iPad", and missing for any other. `when` is the last word of the Mac, "14:03" or "22 дек., 14:03".
+   */
+  way: {
+    /** The step at which the way ends. */
+    title: {
+      looking: "Mac не отвечает",
+      offline: "Здесь нет интернета",
+      no_internet: "Интернет здесь не работает",
+      no_tailscale: "Эта сеть не пускает к Tailscale",
+      stranger: "Вместо Mac отвечает кто-то другой",
+      busy: "Mac занят",
+      slow: "Связь слишком слабая",
+      asleep: "Mac, скорее всего, спит",
+      refused: "Дорога до Mac обрывается сразу",
+      silent: "Mac не отвечает",
+    } satisfies Record<Verdict, string>,
+    /** What can be done about it. */
+    what: {
+      looking: () => "Смотрю, где обрывается дорога до него.",
+      offline: () => "Горыныч откроется сам, как только появится связь.",
+      no_internet: () =>
+        "Не отвечает никто: ни Apple, ни Tailscale, ни твой Mac. Так бывает при слабом сигнале, в Wi-Fi, где сначала нужно войти на его странице, и когда завис VPN. Открой любой сайт, а если не поможет, выключи VPN.",
+      no_tailscale: () =>
+        "Через него идёт дорога к твоему Mac, а остальной интернет работает. Попробуй мобильную сеть вместо Wi-Fi или наоборот. Если включён VPN, выключи его на минуту.",
+      stranger: () => "Так выглядит Wi-Fi, в котором сначала нужно войти на его странице. Открой любой сайт и войди.",
+      busy: () => "Он не спит, и дорога до него цела, но на нём столько работы, что Горыныч не успевает ответить. Откроется сам.",
+      slow: () => "Mac отвечает, а страница сюда не доходит. Горыныч пробует дальше сам. Быстрее может оказаться другая сеть.",
+      asleep: (device?: string) =>
+        `Последний раз он отвечал, когда работал от батареи. С закрытой крышкой он от неё засыпает, и ${device ? `с ${device}` : "отсюда"} его не разбудить. Горыныч откроется сам, когда Mac проснётся. Если он точно не спит, выключи здесь VPN на минуту.`,
+      refused: (device?: string) =>
+        `Интернет и Tailscale работают. Чаще всего так мешает VPN ${device ? `на ${device}` : "на этом устройстве"}: выключи его на минуту или смени Wi-Fi на мобильную сеть. Не помогло: значит, Mac без сети или спит, или на нём закрыт доступ снаружи.`,
+      silent: (device?: string) =>
+        `Дорога до него есть, а сам он молчит: спит, выключен или остался без сети. ${device ? `С ${device}` : "Отсюда"} его не разбудить. Горыныч откроется сам, как только Mac ответит.`,
+    } satisfies Record<Verdict, (device?: string) => string>,
+    /** The same in the line under the title of a page, while what is on it stays. Beside three buttons a phone has room for twenty letters. */
+    short: {
+      looking: "Нет связи с Mac",
+      offline: "Нет интернета",
+      no_internet: "Интернет не работает",
+      no_tailscale: "Tailscale недоступен",
+      stranger: "Нужен вход в Wi-Fi",
+      busy: "Mac занят, жду ответа",
+      slow: "Слабая связь",
+      asleep: "Mac, похоже, спит",
+      refused: "Mac недоступен",
+      silent: "Mac не отвечает",
+    } satisfies Record<Verdict, string>,
+    why: "Почему нет связи с Mac",
+    steps: "Что проверено",
+    net: {
+      good: (device?: string) => (device ? `Интернет на ${device} есть` : "Интернет есть"),
+      bad: (device?: string) => (device ? `Интернета на ${device} нет` : "Интернета нет"),
+      going: () => "Проверяю интернет",
+      unknown: () => "Интернет отсюда пока не проверить",
+    },
+    tailscale: {
+      good: "Tailscale отвечает",
+      bad: "Tailscale не отвечает",
+      going: "Проверяю Tailscale",
+      unknown: "Tailscale отсюда пока не проверить",
+    },
+    address: {
+      going: "Стучусь в Mac",
+      unknown: "Адрес Mac отсюда пока не проверить",
+      answered: "Адрес Mac отвечает",
+      busy: "Адрес Mac отвечает",
+      refused: "Адрес Mac отказал сразу",
+      broken: "Адрес Mac оборвал разговор",
+      silent: "Адрес Mac молчит",
+      wrong: "По адресу Mac отвечает кто-то другой",
+    } satisfies Record<Ending | "going" | "unknown", string>,
+    mac: {
+      awake: "Mac не спит",
+      heard: (when: string, onBattery: boolean) => `Последний ответ Mac: ${when}, ${onBattery ? "он был на батарее" : "он был на зарядке"}`,
+      unknown: "Про сам Mac отсюда ничего не видно",
+    },
+    tryNow: "Попробовать сейчас",
+    trying: "Пробую",
+    asked: (time: string) => `Проверено в ${time}`,
   },
 
   nav: {
@@ -2397,6 +2481,8 @@ const text = {
     firstText: "Сейчас Горыныч открывается только на самом Mac. Доступ снаружи включается один раз, и дальше хватит кода для камеры.",
     firstAction: "Включить доступ снаружи",
     linkEarly: "Адрес совсем новый. Если телефон скажет, что сервер не найден, подожди минуту и открой ещё раз.",
+    /** Nobody has come by the code for a while. Before the page has opened once, the phone itself cannot say why. */
+    nobody: "Не открывается? Выключи на телефоне VPN на минуту или смени Wi-Fi на мобильную сеть, а потом наведи камеру ещё раз.",
     notYetTitle: "Доступ снаружи ещё готовится",
     notYetText: "Как только он откроется, здесь будет код для камеры телефона.",
     notYetAction: "Что осталось сделать",
@@ -2463,18 +2549,20 @@ const text = {
     isOpen: "Открыт",
     copyAddress: "Скопировать адрес",
     connectPhone: "Подключить iPhone",
+    atLogin: "Открывать Горыныча при входе в систему",
+    atLoginHint: "После перезагрузки Mac доступ вернётся сам, как только ты введёшь пароль.",
     awake: "Не давать Mac засыпать",
     awakeHint: "Только на зарядке. Спящий Mac с телефона не разбудить.",
     broken: "Доступ прервался, пробую снова сам.",
     because: (problem: string) => `Причина: ${problem}`,
-    /** How it was, for whoever wonders why the phone could not get in. */
+    /** What the Mac has noticed itself, for whoever wonders why the phone could not get in. */
     wholeDay: "За сутки",
     sinceThen: (time: string) => `С ${time}`,
     noPause: (when: string) => `${when} без перерывов.`,
     pauses: (when: string, n: number, longest: string) =>
       n === 1
-        ? `${when} телефон не мог войти один раз: ${longest}.`
-        : `${when} телефон не мог войти ${n} ${plural(n, "раз", "раза", "раз")}, дольше всего ${longest}.`,
+        ? `${when} Mac был недоступен один раз: ${longest}.`
+        : `${when} Mac был недоступен ${n} ${plural(n, "раз", "раза", "раз")}, дольше всего ${longest}.`,
     pauseWhy: {
       closed: "Сам Горыныч был закрыт, например обновлялся.",
       asleep: "Mac спал, а спящий Mac с телефона не разбудить.",
@@ -2494,8 +2582,93 @@ const text = {
       way: "Не отвечал Tailscale",
     },
     pausesWhen: "Когда именно",
+    /** What a phone has told about itself, beside what the Mac knows of the same time. `when` is "с 10:03 до 10:20" or "в 10:03". */
+    missed: (name: string, when: string) => `${name}: не получалось войти ${when}`,
+    missedFrom: (from: string, to: string) => `с ${from} до ${to}`,
+    missedAt: (time: string) => `в ${time}`,
+    somePhone: "Телефон",
+    /** The Mac was to blame. */
+    missHere: {
+      closed: "Горыныч на Mac был в это время закрыт.",
+      asleep: "Mac в это время спал, а спящий Mac с телефона не разбудить. На зарядке он не засыпает и с закрытой крышкой.",
+      memory: "Mac в это время не хватало памяти, и Горыныч на нём не отвечал.",
+      busy: "Mac был в это время так занят, что всё на нём замирало.",
+      service: "Mac не спал и дорога до него была цела, но Горыныч на нём не успевал ответить.",
+      line: "На Mac в это время не было интернета. Если на нём включён VPN, дело, скорее всего, в нём.",
+      way: "Не отвечал сам Tailscale, через который приходит телефон.",
+    } satisfies Record<Pause["why"], string>,
+    /** It was not, as far as the Mac knows: it has looked all the time and noticed nothing. */
+    missThere: {
+      offline: "Телефон был без интернета.",
+      no_internet: "На телефоне не работал интернет: не отвечал никто, не только Mac. Так бывает при слабом сигнале и в Wi-Fi со страницей входа.",
+      no_tailscale: "Сеть, в которой был телефон, не пускала к Tailscale. Помогает другая сеть.",
+      stranger: "Вместо Mac телефону отвечал кто-то другой: так выглядит Wi-Fi со страницей входа.",
+      refused: "Телефону отказывали сразу, а сам Mac перерыва у себя не заметил. Скорее всего, мешал VPN на телефоне: выключи его на минуту и открой снова.",
+      asleep: "Телефон не дождался ответа, а сам Mac перерыва у себя не заметил. Скорее всего, дело в сети телефона или в его VPN.",
+      silent: "Телефон не дождался ответа, а сам Mac перерыва у себя не заметил. Скорее всего, дело в сети телефона или в его VPN.",
+      busy: "Mac не спал и дорога до него была цела, но Горыныч на нём не успевал ответить.",
+      slow: "Mac отвечал, а данные до телефона не доходили: слишком слабая связь.",
+    } satisfies Record<WayEnds, string>,
+    /** Nobody has looked on the Mac at that time, so only the phone can speak. */
+    missUnknown: {
+      refused: "Телефону отказывали сразу. Так бывает, когда на нём включён VPN или когда доступ снаружи закрыт.",
+      asleep: "Телефон не дождался ответа. Последний раз Mac работал от батареи и, скорее всего, спал.",
+      silent: "Телефон не дождался ответа. Mac спал, был без сети или выключен.",
+    },
+    missedMore: (n: number) => `Ещё ${n} за сутки`,
     copyPauses: "Скопировать для отчёта",
     copyPausesHint: "Там только время и причины, без адреса и имён.",
+    /** The Mac goes the way itself, because the person wants to know whether a phone gets in. */
+    trial: {
+      action: "Проверить дорогу",
+      goingTitle: "Проверяю дорогу",
+      goingWhat: "Захожу на свой адрес так, как зашёл бы телефон. Это займёт не больше двенадцати секунд.",
+      steps: "Что проверено",
+      title: {
+        good: "Телефон войдёт",
+        busy: "Mac слишком занят",
+        offline: "Mac без интернета",
+        no_relay: "Mac не на связи с Tailscale",
+        stranger: "По адресу отвечает кто-то другой",
+        hidden: "Отсюда адреса не видно",
+        only_inner: "Через интернет адрес не отвечает",
+        only_outer: "Телефон с приложением Tailscale не войдёт",
+        silent: "Телефон сейчас не войдёт",
+      } satisfies Record<Finding, string>,
+      what: {
+        good: "Со стороны Mac дорога цела. Если телефон всё равно не входит, дело на его стороне: открой на нём Горыныча, он скажет, на каком шаге всё обрывается.",
+        busy: "Дорога до него цела, но сам Горыныч не успевает ответить. Помогает закрыть лишнее и не запускать столько сборок сразу.",
+        offline: "Не отвечает никто. Проверь Wi-Fi или кабель. Если на Mac включён VPN, дело, скорее всего, в нём: выбери другой его сервер.",
+        no_relay: "Через его посредника приходит телефон. Чаще всего мешает VPN: выбери другой его сервер. Горыныч пробует снова сам.",
+        stranger: "Сертификат у этого адреса чужой. Так выглядит Wi-Fi со страницей входа или программа на Mac, которая читает весь трафик. Телефону это не мешает, попробуй с него.",
+        hidden: "Так бывает, когда на Mac включён VPN: он не находит имя этого адреса. Телефон ищет его сам и, скорее всего, войдёт. Попробуй с него.",
+        only_inner: "Сам Mac в порядке. Чаще всего это сбой у Tailscale, и Горыныч пробует дальше сам. Телефон, на котором есть приложение Tailscale с тем же аккаунтом, войдёт и сейчас.",
+        only_outer: "Без этого приложения войдёт. Выключи на телефоне Tailscale, пока это не пройдёт.",
+        silent: "Интернет на Mac есть, а его адрес молчит. Горыныч чинит это сам: если не пройдёт за три минуты, он подключится к Tailscale заново.",
+      } satisfies Record<Finding, string>,
+      /** Where Tailscale writes about its own troubles. */
+      status: "Есть ли сбой у Tailscale",
+      net: { going: "Проверяю интернет", good: "Интернет на Mac есть", bad: "Интернета на Mac нет" },
+      relay: { going: "Проверяю Tailscale", good: (city?: string) => `Mac на связи с Tailscale${city ? `, посредник: ${city}` : ""}`, bad: "Mac не на связи с Tailscale" },
+      until: (day: string) => `Вход в Tailscale действует до ${day}`,
+      outer: (how: string) => `Телефон без приложения Tailscale: ${how}`,
+      inner: (how: string) => `Телефон с приложением Tailscale: ${how}`,
+      through: (took: string) => `входит, ответ за ${took}`,
+      trying: "пробую",
+      door: {
+        name: "отсюда адреса не видно",
+        certificate: "по адресу отвечает кто-то другой",
+        refused: "адрес отказал",
+        busy: "Горыныч не успел ответить",
+        silence: "адрес молчит",
+      } satisfies Record<NonNullable<Door["why"]>, string>,
+      asked: (time: string) => `Проверено в ${time}`,
+    },
+    /** Two weeks before the end, while there is time for it. */
+    ends: (day: string) => `Вход в Tailscale закончится ${day}`,
+    endsText:
+      "После этого телефон не войдёт, пока ты не войдёшь в Tailscale на Mac ещё раз. Можно снять срок совсем: на странице Tailscale открой меню этого Mac и выбери Disable key expiry.",
+    endsOpen: "Открыть страницу Tailscale",
     close: "Закрыть доступ",
     closed: "Доступ закрыт. Адрес остался за этим Mac.",
     more: "Ещё о доступе снаружи",

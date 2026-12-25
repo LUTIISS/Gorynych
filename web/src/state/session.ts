@@ -2,6 +2,7 @@ import { hello, turnPage } from "@/api/calls";
 import { whenHeldBack } from "@/api/request";
 import type { Hello, Needs } from "@/api/types";
 import { onThisMac } from "@/lib/link";
+import { asksTheMac, heardTheMac, lostTheMac, macRunsOn, putAside, tellTheMac } from "@/way/way";
 import { createConnection, DOUBT, isStranger } from "./connection";
 import { data } from "./data";
 import { outside } from "./outside";
@@ -54,21 +55,33 @@ const connection = createConnection({
   // From outside a connection alone takes a second, and on a busy Mac or in a train many more.
   patience: onThisMac() ? 1500 : 5000,
   hello: async (signal) => {
+    const hasEnded = asksTheMac();
     // Several of them wait side by side, and Safari opens only six connections to one Mac.
-    const said = await hello(onThisMac() ? 5000 : 15_000, signal);
+    const said = await hello(onThisMac() ? 5000 : 15_000, signal).catch((error) => {
+      // The one that was called off says nothing about the way.
+      if (!signal.aborted) hasEnded(error);
+      throw error;
+    });
+    hasEnded();
     if (said.connected) heard = Date.now();
     if (said.connected && session.get().phase === "unknown") put({ phase: "connected" });
     return said;
   },
   apply(push) {
     heard = Date.now();
+    heardTheMac();
     if (push.type === "outside") outside.set(push.outside);
+    if (push.type === "power") macRunsOn(push.battery);
+    if (push.type === "snapshot") void tellTheMac();
     const applied = applyPush(data.get(), push);
     data.setSoon(applied.data);
     return applied;
   },
   cursor: () => data.get().cursor,
-  onLost: (lost) => put({ lost }),
+  onLost: (lost) => {
+    lostTheMac(lost);
+    put({ lost });
+  },
   onShut: shut,
 });
 
@@ -206,6 +219,7 @@ export function watchPage() {
     // Without an answer nothing is lost: the next stream says it once more.
     if (begun) turnPage(page, isSeen()).catch(() => {});
     if (isSeen()) wake();
+    else putAside();
   });
   // Windows that stand side by side are never hidden. The face may have been shown in the one that was left.
   window.addEventListener("focus", () => {

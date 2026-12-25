@@ -37,7 +37,7 @@ export function ago(at: string, now: number): string {
   return day(at, now);
 }
 
-export function day(at: string, now: number): string {
+export function day(at: string | number, now: number): string {
   const date = new Date(at);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
   return date.toLocaleDateString(locale, { day: "numeric", month: "short", year: sameYear ? undefined : "numeric" });
@@ -75,6 +75,16 @@ export function clock(at: string | number): string {
   return new Date(at).toLocaleTimeString(locale, { ...hours, minute: "2-digit" });
 }
 
+/** "14:03:21", where two tries a moment apart are to be told from each other. */
+export function clockWithSeconds(at: number): string {
+  return new Date(at).toLocaleTimeString(locale, { ...hours, minute: "2-digit", second: "2-digit" });
+}
+
+const tenths = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** "0,6 с". By how much something was faster than a tenth of a second nobody asks. */
+export const tenthsOfSeconds = (ms: number) => text.time.seconds(tenths.format(Math.max(ms, 100) / 1000));
+
 /** A time of the day as the clock on the Mac has it: "09:30". */
 export function clockOf(time: string): string {
   const [hour = 0, minute = 0] = time.split(":").map(Number);
@@ -82,7 +92,7 @@ export function clockOf(time: string): string {
 }
 
 /** "14:03" today, "22 дек., 14:03" on any other day. */
-export function moment(at: string, now: number): string {
+export function moment(at: string | number, now: number): string {
   return isSameDay(at, now) ? clock(at) : `${day(at, now)}, ${clock(at)}`;
 }
 

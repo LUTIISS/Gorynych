@@ -16,10 +16,11 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixListener;
 use tokio::process::Command;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinHandle};
 
 use crate::face::Place;
+use crate::misses::{self, Diary, Miss};
 use crate::pauses::{Pause, Pauses};
 use crate::{Door, News, Server, router};
 
@@ -56,6 +57,9 @@ pub enum Outside {
     },
     Open {
         address: String,
+        /// When the sign-in to Tailscale ends. Missing when it does not.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<Timestamp>,
     },
     Broken {
         problem: String,
@@ -65,7 +69,7 @@ pub enum Outside {
 impl Outside {
     fn address(&self) -> Option<&str> {
         match self {
-            Self::Opening { address, .. } | Self::Open { address } => Some(address),
+            Self::Opening { address, .. } | Self::Open { address, .. } => Some(address),
             _ => None,
         }
     }
@@ -89,6 +93,33 @@ pub struct Way {
     awake: Mutex<Option<Caffeine>>,
     /// Since when it is broken.
     broken: Mutex<Option<Timestamp>>,
+    /// What was noticed lies in files, and whoever changes one does so alone.
+    writing: Mutex<()>,
+    /// Leads to the program that keeps the address, as long as there is one.
+    curious: Mutex<Option<mpsc::Sender<Curious>>>,
+}
+
+/// The way tried from this end, because somebody who sits at the Mac wants to know whether a phone gets in.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Trial {
+    /// Others on the net answer this Mac.
+    net: bool,
+    /// The relay of Tailscale that it is connected to, by its city.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay: Option<String>,
+    /// A phone comes to the first by way of the internet, and to the second when it has the app of Tailscale.
+    outer: Behind,
+    inner: Behind,
+}
+
+/// In how many milliseconds the service has answered behind a door, or why it has not.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+struct Behind {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    took: Option<u64>,
+    /// `name`, `certificate`, `refused`, `busy` or `silence`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    why: Option<String>,
 }
 
 /// What the program that keeps the address says in a line of its own.
@@ -97,7 +128,11 @@ pub struct Way {
 enum Said {
     Step(Outside),
     Pause { pause: Pause },
+    Trial { trial: Trial },
 }
+
+/// Whoever wants to know whether the way is good waits for the answer here.
+type Curious = oneshot::Sender<Trial>;
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -105,8 +140,12 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// As long as in helpers/tunnel/watch.go.
 const WORTH_A_WORD: SignedDuration = SignedDuration::from_secs(10);
+/// So often it is written down that the way is open: this is how well the moment of a sudden end is known.
+const STILL_OPEN: Duration = Duration::from_secs(60);
 
 const HELPER: &str = "gorynych-tunnel";
+/// The program ends because its address has not answered for minutes, and wants to be started again (helpers/tunnel/watch.go).
+const SILENCE: &str = "silence";
 /// Its presence says that the way is to be open.
 const ON: &str = "on";
 /// How the Mac is called in that network, with which its address begins.
@@ -148,6 +187,7 @@ impl Server {
                 let broken = broken.take();
                 self.change_pauses(|pauses| {
                     pauses.since.get_or_insert(now);
+                    pauses.open = Some(now);
                     for (begun, why) in [(pauses.closed.take(), "closed"), (broken, "way")] {
                         if let Some(from) = begun.filter(|from| now.duration_since(*from) >= WORTH_A_WORD) {
                             pauses.add(Pause { from, to: now, why: why.into(), load: 0 }, now);
@@ -161,6 +201,7 @@ impl Server {
     }
 
     fn change_pauses(&self, change: impl FnOnce(&mut Pauses)) {
+        let _alone = locked(&self.way.writing);
         let folder = self.outside_folder();
         let mut pauses = Pauses::read(&folder);
         change(&mut pauses);
@@ -168,7 +209,33 @@ impl Server {
     }
 
     pub(crate) fn pauses(&self) -> Pauses {
-        Pauses { closed: None, ..Pauses::read(&self.outside_folder()) }
+        Pauses { closed: None, open: None, ..Pauses::read(&self.outside_folder()) }
+    }
+
+    /// What a phone has written down while it did not get through. Whoever looks at the way right now asks for all of it again.
+    pub(crate) fn take_diary(&self, diary: Diary, device: &str) {
+        let folder = self.outside_folder();
+        let alone = locked(&self.way.writing);
+        let mut known = misses::read(&folder);
+        misses::add(&mut known, diary, device, Timestamp::now());
+        misses::write(&folder, &known);
+        drop(alone);
+        self.tell(News::Outside { outside: self.outside() });
+    }
+
+    pub(crate) fn misses(&self) -> Vec<Miss> {
+        misses::read(&self.outside_folder())
+    }
+
+    /// Goes through both doors as a phone would. It takes as long as the slowest of them, 12 seconds at most (helpers/tunnel/try.go).
+    pub(crate) async fn try_the_way(&self) -> Result<Trial> {
+        const LONGEST: Duration = Duration::from_secs(20);
+        let not_open = || word!("Доступ снаружи сейчас не открыт", "Access from anywhere is not open right now");
+        let program = locked(&self.way.curious).clone().with_context(not_open)?;
+        let (tell, told) = oneshot::channel();
+        program.send(tell).await.ok().with_context(not_open)?;
+        // It was closed meanwhile, or the program is stuck itself.
+        tokio::time::timeout(LONGEST, told).await.ok().and_then(Result::ok).with_context(not_open)
     }
 
     /// A phone cannot wake the Mac up. So on the charger it does not fall asleep while the way is open, unless the person
@@ -191,6 +258,9 @@ impl Server {
     pub fn open_outside_again(self: &Arc<Self>) {
         let is_wanted = self.outside_folder().join(ON).exists();
         *locked(&self.way.now) = if gorynych_core::helper(HELPER).is_some() { Outside::Off } else { Outside::Missing };
+        if is_wanted {
+            self.change_pauses(Pauses::begin);
+        }
         if is_wanted && let Err(problem) = self.open_outside() {
             self.tell_outside(Outside::Broken { problem: format!("{problem:#}") });
         }
@@ -228,7 +298,7 @@ impl Server {
         let folder = self.outside_folder();
         let _ = std::fs::remove_file(folder.join(ON));
         // From now on nobody is meant to come in.
-        self.change_pauses(|pauses| pauses.closed = None);
+        self.change_pauses(|pauses| (pauses.closed, pauses.open) = (None, None));
         let stop = locked(&self.way.stop).take();
         let end = if forget { End::Forget } else { End::Keep };
         let is_told = stop.is_some_and(|stop| stop.send(end).is_ok());
@@ -243,8 +313,14 @@ impl Server {
     /// phone asks again at once, instead of waiting for a word from a program that is gone.
     pub(crate) async fn leave_outside(&self) {
         const LONGEST: Duration = Duration::from_secs(2);
-        if matches!(self.outside(), Outside::Open { .. }) {
-            self.change_pauses(|pauses| pauses.closed = Some(Timestamp::now()));
+        let (now, broken) = (Timestamp::now(), locked(&self.way.broken).take());
+        if broken.is_some() || matches!(self.outside(), Outside::Open { .. }) {
+            self.change_pauses(|pauses| {
+                if let Some(from) = broken.filter(|from| now.duration_since(*from) >= WORTH_A_WORD) {
+                    pauses.add(Pause { from, to: now, why: "way".into(), load: 0 }, now);
+                }
+                (pauses.closed, pauses.open) = (Some(now), None);
+            });
         }
         let (stop, last) = (locked(&self.way.stop).take(), locked(&self.way.last).take());
         if let (Some(stop), Some(last)) = (stop, last)
@@ -329,6 +405,17 @@ impl Drop for Guests {
     }
 }
 
+/// What the program itself has decided is said in the language of the person. The rest are words of macOS and of Tailscale.
+fn say_it_ourselves(problem: &mut String) {
+    if problem == SILENCE {
+        *problem = word!(
+            "Адрес слишком долго молчал, подключаюсь к Tailscale заново",
+            "The address was silent for too long, connecting to Tailscale anew"
+        )
+        .into();
+    }
+}
+
 /// `None` when it was told to stop, otherwise what went wrong.
 async fn run(
     server: &Arc<Server>,
@@ -358,13 +445,21 @@ async fn run(
     let errors = tokio::spawn(last_words(child.stderr.take().context("no errors")?));
     let mut lines = BufReader::new(child.stdout.take().context("no output")?).lines();
     let mut last = String::new();
+    let (ask, mut curious) = mpsc::channel(4);
+    *locked(&server.way.curious) = Some(ask);
+    let mut waiting: Vec<Curious> = Vec::new();
+    let mut still_open = tokio::time::interval(STILL_OPEN);
     loop {
         tokio::select! {
+            _ = still_open.tick() => if matches!(server.outside(), Outside::Open { .. }) {
+                server.change_pauses(|pauses| pauses.open = Some(Timestamp::now()));
+            },
             line = lines.next_line() => match line {
                 Ok(Some(line)) => match serde_json::from_str(&line) {
-                    Ok(Said::Step(now)) => {
-                        if let Outside::Broken { problem } = &now {
+                    Ok(Said::Step(mut now)) => {
+                        if let Outside::Broken { problem } = &mut now {
                             log::heard(Speaker::Helper, "tunnel", "the address does not work", problem);
+                            say_it_ourselves(problem);
                             last.clone_from(problem);
                         }
                         server.tell_outside(now);
@@ -374,6 +469,7 @@ async fn run(
                         // Whoever looks at the way right now asks for the pauses again.
                         server.tell(News::Outside { outside: server.outside() });
                     }
+                    Ok(Said::Trial { trial }) => waiting.drain(..).for_each(|one| drop(one.send(trial.clone()))),
                     Err(_) => {}
                 },
                 _ => {
@@ -386,6 +482,13 @@ async fn run(
                     return Ok(Some(ended));
                 }
             },
+            Some(one) = curious.recv() => {
+                // One answer is for all who wait.
+                if waiting.is_empty() && let Some(input) = &mut child.stdin {
+                    let _ = input.write_all(b"try\n").await;
+                }
+                waiting.push(one);
+            }
             end = &mut *stop => {
                 let mut input = child.stdin.take();
                 if end == Ok(End::Forget) && let Some(input) = &mut input {
@@ -422,8 +525,19 @@ mod tests {
     }
 
     #[test]
+    fn a_new_beginning_after_a_silence_is_told_in_the_language_of_the_person() {
+        let program = include_str!("../../../helpers/tunnel/main.go");
+        assert!(program.contains(&format!("say(said{{Step: \"broken\", Problem: \"{SILENCE}\"}})")));
+        let [mut ours, mut theirs] = [SILENCE.to_owned(), "the relay is gone".to_owned()];
+        say_it_ourselves(&mut ours);
+        say_it_ourselves(&mut theirs);
+        assert!(ours.contains("Tailscale") && ours != SILENCE, "{ours}");
+        assert_eq!(theirs, "the relay is gone");
+    }
+
+    #[test]
     fn the_mac_stays_awake_only_while_a_phone_can_come() {
-        let open = Outside::Open { address: "https://a.example".into() };
+        let open = Outside::Open { address: "https://a.example".into(), until: None };
         let broken = Outside::Broken { problem: "no net".into() };
         for way in [&open, &broken] {
             assert!(wants_awake(way, None) && wants_awake(way, Some(&Value::Bool(true))));

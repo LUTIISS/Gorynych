@@ -40,7 +40,7 @@ use gorynych_core::trees::Tree;
 use gorynych_core::worktrees::Worktrees;
 use gorynych_core::{Fork, LONGEST_VOICE, Piece, Source, Taken, Voice};
 use gorynych_core::{note, word};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
@@ -52,6 +52,8 @@ use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
 use crate::journal::Reason;
 use crate::library;
+use crate::misses::{Diary, Miss};
+use crate::outside::Trial;
 use crate::papers;
 use crate::pauses::Pauses;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
@@ -211,6 +213,8 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/push", get(push).post(take_push).delete(drop_push))
         .route("/outside", get(outside).post(open_outside).delete(forget_outside))
         .route("/outside/pauses", get(pauses))
+        .route("/outside/misses", post(take_diary))
+        .route("/outside/try", post(try_the_way))
         .merge(copies::routes())
         .merge(files::routes())
         .merge(library::routes())
@@ -1016,8 +1020,42 @@ async fn outside(State(server): Shared) -> Json<Outside> {
     Json(server.outside())
 }
 
-async fn pauses(State(server): Shared) -> Json<Pauses> {
-    Json(server.pauses())
+/// Both sides of what went wrong on the way: what this Mac has noticed, and what phones have written down.
+#[derive(Serialize)]
+struct BothSides {
+    #[serde(flatten)]
+    here: Pauses,
+    misses: Vec<Told>,
+}
+
+#[derive(Serialize)]
+struct Told {
+    #[serde(flatten)]
+    miss: Miss,
+    /// Missing when the device is not connected any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
+
+async fn pauses(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<BothSides> {
+    let devices = server.core.devices(&visitor.device)?;
+    let named = |miss: Miss| {
+        let name = devices.iter().find(|device| device.id == miss.device).map(|device| device.name.clone());
+        Told { miss, name }
+    };
+    Ok(Json(BothSides { here: server.pauses(), misses: server.misses().into_iter().map(named).collect() }))
+}
+
+/// Only from outside. On this Mac nobody has a way to lose.
+async fn take_diary(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(diary): Json<Diary>,
+) -> Answer<Value> {
+    if !visitor.is_on_this_mac() {
+        server.take_diary(diary, &visitor.device);
+    }
+    Ok(done())
 }
 
 #[derive(Deserialize)]
@@ -1042,6 +1080,11 @@ async fn open_outside(
     on_this_mac(&visitor)?;
     if open.on { server.open_outside() } else { server.close_outside(false) }?;
     Ok(Json(server.outside()))
+}
+
+async fn try_the_way(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Trial> {
+    on_this_mac(&visitor)?;
+    Ok(Json(server.try_the_way().await?))
 }
 
 async fn forget_outside(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Outside> {

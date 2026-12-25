@@ -308,6 +308,8 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `DELETE /api/push` | | `{}` |
 | `POST /api/outside` | `{ on }` | `Outside`; opens or closes the way from outside. Only on the Mac itself |
 | `DELETE /api/outside` | | `Outside`; closes it and gives the address back: no phone will find the next one. Only on the Mac itself |
+| `POST /api/outside/try` | | `Trial`: the Mac goes through both doors as a phone would, see "From outside". It takes 12 seconds at most. Only on the Mac itself |
+| `POST /api/outside/misses` | `{ now, misses }` | `{}`; what a phone has written down while it did not get through, see "From outside". On the Mac itself it is not kept |
 | `DELETE /api/devices/:id` | | `{}`; the device is cut off at once |
 | `POST /api/pair` | `{ code, name }` | `{}` and the cookie |
 
@@ -919,7 +921,8 @@ there (Funnel). Nothing is installed on the phone, the Mac opens no port, and th
 has the app of Tailscale and is signed in to the same account comes to the same address by a shorter way. The name of the
 address becomes public, so the link and the face are what protects, on both ways.
 
-`Outside` is `{ step, url?, address?, why?, problem? }`, and every change comes as `{ type: "outside", outside }`:
+`Outside` is `{ step, url?, address?, until?, why?, problem? }`, and every change comes as `{ type: "outside", outside }`. How it is comes with every
+stream as well, right after the `snapshot`, so nothing that has changed while nobody listened is missed:
 
 | `step` | What it means |
 | --- | --- |
@@ -930,16 +933,16 @@ address becomes public, so the link and the face are what protects, on both ways
 | `approve` | The Mac waits to be let into the network of a company, at `url` |
 | `allow` | Signed in, and has to allow a public address at `url`, once |
 | `opening` | `address` is known and does not answer yet, as far as this Mac can see: a minute, the first time up to ten. `why` is what is missing: `certificate`, `relay` (this Mac cannot connect to a relay of Tailscale), `name`, `silence` or `refused`, `problem` the same in the words of the program. Links lead to the address already, because a phone may see it before the Mac does, unless a certificate or a relay is missing: then nobody gets through; the first guest who gets through makes it `open` |
-| `open` | A phone gets in at `address` |
-| `broken` | `problem` in the words of the program, English. It is tried again by itself |
+| `open` | A phone gets in at `address`. `until` is when the sign-in to Tailscale ends, and is missing when it does not. The page speaks of it two weeks before |
+| `broken` | `problem` in the words of the program, English, unless it has decided to begin anew itself. It is tried again by itself |
 
-**Pauses** are the times in which nobody could have come in: `{ since?, pauses: { from, to, why, load }[] }`, the last week, the
-oldest first. While the way is open the Mac asks its own address as a phone does, once a minute and more often while somebody is
+**Pauses** are the times in which nobody could have come in: `{ since?, pauses: { from, to, why, load }[], misses }`, the last week,
+the oldest first. While the way is open the Mac asks its own address as a phone does, once a minute and more often while somebody is
 inside, and feels whether it stands still itself. What took ten seconds or longer is kept, with the reason behind it:
 
 | `why` | What it means |
 | --- | --- |
-| `closed` | Gorynych itself was closed, for an update as well |
+| `closed` | Gorynych itself was closed, for an update as well. After a sudden end it is known to the minute since when |
 | `asleep` | The Mac slept |
 | `memory` | It was on and stood still, because it was short of memory |
 | `busy` | It was on and stood still for another reason |
@@ -948,13 +951,49 @@ inside, and feels whether it stands still itself. What took ten seconds or longe
 | `way` | Only the address was silent |
 
 `load` is how many programs wanted to work at once, 0 when nobody knows. `since` is when somebody has begun to look. A new pause
-comes with the same `{ type: "outside", outside }` as before: ask again then. There is no address and no name in it, so it can be
-shown to others.
+comes with the same `{ type: "outside", outside }` as before: ask again then. There is no address and no name in the pauses, so they can
+be shown to others.
 
 When only the address is silent, the program that keeps it does what may help: new lines to the relays after 20 seconds, and after
 three minutes it begins anew. When it is the service that is silent, the program answers `GET /api/hello` in its place, after 8
 seconds, with `503 {"code":"busy"}`: the way is good and the Mac awake, and only Gorynych itself has too much to do. This is so for
 the first request of a connection. A later one waits for the service.
+
+A `Trial` is the way tried from this end, because somebody at the Mac wants to know whether a phone gets in: `{ net, relay?, outer, inner }`.
+`net` says whether others on the net answer the Mac, `relay` is the city of the relay that it is connected to: without one nobody comes in
+from the internet. `outer` is the door for everybody, reached by way of the names and the relays of the world, `inner` the one for a phone
+with the app of Tailscale. Each is `{ took }`, in milliseconds until Gorynych has answered behind it, or `{ why }`: `name` (the address is
+not to be found from the Mac, a VPN may hide it), `certificate` (somebody else has answered there), `refused`, `busy` (the way is good, and
+Gorynych itself has not answered) or `silence`.
+
+`{ type: "power", battery }` comes only to whoever is outside, at the beginning of a stream and with every change. On its battery and
+with the lid closed the Mac falls asleep, so a phone that has lost it can say what has most likely happened.
+
+**A phone that does not get through** says at which step the way ends (`web/src/way`). A browser tells a page only that a question has
+failed, so the page goes by the time that took, by `busy`, and by two others whom it asks whether there is a net at all:
+`https://www.apple.com/library/test/success.html` and `https://derp1.tailscale.com/generate_204`. It asks them only while the Mac
+cannot be reached, twice a minute at most, without cookies and without saying where it comes from, and nobody reads the answer.
+`connect-src` lets the page speak to these two and to nobody else.
+
+It writes down when that was, `{ from, to, why, how? }`, and hands it over with the next connection. The Mac keeps it for a week beside
+its own pauses, puts it into its own time by `now`, adds the name of the device, and tells it nobody else. `how` is how the last
+question to the Mac has ended: `refused` at once, `silent` for as long as the page waits, `broken` off, `wrong` (an answer, and not of
+this Mac), `busy` or `answered`. `why` is the step that follows from it:
+
+| `why` | What the phone has seen |
+| --- | --- |
+| `offline` | It was on no net |
+| `no_internet` | It was on a net, and nobody has answered |
+| `no_tailscale` | Others have answered, and Tailscale has not |
+| `stranger` | Somebody else has answered in place of the Mac, as in the network of a hotel |
+| `refused` | Everybody has answered, and the address of the Mac was refused at once |
+| `silent` | Everybody has answered, and the address of the Mac was silent |
+| `busy` | The Mac was awake, and Gorynych itself has not answered |
+| `slow` | The Mac has answered, and nothing larger got through |
+| `asleep` | The Mac was last heard on its battery, so it has most likely fallen asleep |
+
+Where a miss and a pause overlap, both sides say the same. Where the Mac was well all the time, the fault was on the side of the phone,
+and "Devices" says so.
 
 `{ type: "devices" }` says that a device came or went: ask for `GET /api/devices` again.
 

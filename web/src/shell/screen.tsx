@@ -3,10 +3,12 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { onThisMac } from "@/lib/link";
 import { isAlone } from "@/lib/windows";
 import { useWaitingCount } from "@/state/data";
 import { useSession } from "@/state/session";
 import { text } from "@/text";
+import { WhyLost } from "@/way/why-lost";
 
 /** The name of the page in the tab, and how many chats wait for the person. A window of a chat is named by the chat. */
 export function usePageTitle(title: string | undefined, asksHere = 0) {
@@ -66,6 +68,8 @@ interface HeaderProps {
   mark?: ReactNode;
   /** Under the title, quieter. */
   below?: ReactNode;
+  /** The page itself says that there is no connection, and why. */
+  saysLost?: boolean;
   actions?: ReactNode;
   /** How many questions are open in this very chat. Only for a window of its own. */
   asksHere?: number;
@@ -82,6 +86,7 @@ export function ScreenHeader({
   isDeep = false,
   mark,
   below,
+  saysLost = false,
   actions,
   asksHere,
   column = pageColumn,
@@ -111,7 +116,7 @@ export function ScreenHeader({
             </h1>
             {mark}
           </div>
-          <Below>{below}</Below>
+          {saysLost ? null : <Below>{below}</Below>}
         </div>
         {actions}
       </div>
@@ -129,14 +134,16 @@ function Below({ children }: { children?: ReactNode }) {
     // As wide as the title leaves it, and never the reason why that is wider.
     <div className="w-0 min-w-full text-small text-muted-foreground">
       {lost ? null : <p className="truncate">{children}</p>}
-      <p role="status" className="flex items-center gap-2">
-        {lost ? (
+      <div role="status" className="flex items-center gap-2">
+        {!lost ? null : onThisMac() ? (
           <>
             <span className="size-1.5 shrink-0 rounded-full bg-warning-mark" />
             <span className="truncate">{text.connection.lost}</span>
           </>
-        ) : null}
-      </p>
+        ) : (
+          <WhyLost />
+        )}
+      </div>
     </div>
   );
 }

@@ -7,8 +7,8 @@ import { text } from "@/text";
 export class Problem extends Error {
   readonly code: string;
 
-  constructor(code: string, message: string) {
-    super(message);
+  constructor(code: string, message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "Problem";
     this.code = code;
   }
@@ -95,8 +95,8 @@ async function send(
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
     });
     return { status: response.status, answer: understand(await response.text(), response.status) };
-  } catch {
-    throw new Problem("no_connection", text.problem.noConnection);
+  } catch (cause) {
+    throw new Problem("no_connection", text.problem.noConnection, { cause });
   }
 }
 

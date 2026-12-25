@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { useNow } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { countdown } from "@/lib/time";
+import { useTrial, WhatWasTried } from "@/outside/try-the-way";
 import { mayGetThrough, useOutside } from "@/outside/use-outside";
 import { useData } from "@/state/data";
 import { askOutside } from "@/state/outside";
@@ -30,6 +31,9 @@ export function DeviceLinkDialog({ open, onClose }: DeviceLinkDialogProps) {
 
 /** A link and the moment it has come, by the clock of this page. */
 type Made = DeviceLink & { since: number };
+
+/** By then most people have found the camera, and the page is open on the phone if the way is good. */
+const LONG = 25_000;
 
 /** "phone" leads to the address outside, "here" to this very Mac. */
 type Kind = "phone" | "here";
@@ -173,7 +177,25 @@ function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMa
         <CopyButton value={link.url} label={words.copyLink} />
       </div>
       <p className="text-small text-muted-foreground tabular-nums">{words.validFor(countdown(left))}</p>
+      {kind === "phone" && now - link.since > LONG ? <NobodyComes /> : null}
     </>
+  );
+}
+
+/** Until its page has opened once the phone cannot say what is wrong, so whatever can be said stands here. */
+function NobodyComes() {
+  const { start, ...tried } = useTrial();
+  const words = text.outside.trial;
+  return (
+    <div className="flex flex-col items-start gap-3 border-t pt-4">
+      <p className="text-small text-soft-foreground">{text.devices.nobody}</p>
+      {onThisMac() ? (
+        <Button aria-disabled={tried.isTrying} onClick={() => void start()}>
+          {words.action}
+        </Button>
+      ) : null}
+      <WhatWasTried {...tried} />
+    </div>
   );
 }
 
