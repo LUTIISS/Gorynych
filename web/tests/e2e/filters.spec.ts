@@ -132,6 +132,8 @@ test("a sheet from below goes away with a finger that moves down, and what is sc
   const inside = sheet.locator(".scroller");
   const down = (length: number) => Array.from({ length: 8 }, (_, step): Finger[] => [[180, 20 + (step * length) / 7]]);
   await openFilters(page);
+  // It is still coming up.
+  await sheet.evaluate((one) => Promise.all(one.getAnimations().map(({ finished }) => finished)));
   const { y } = await boxOf(sheet);
   await touch(inside, ...down(50));
   await expect.poll(async () => Math.abs((await boxOf(sheet)).y - y)).toBeLessThanOrEqual(1);
