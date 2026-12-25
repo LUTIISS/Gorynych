@@ -17,7 +17,7 @@ test.beforeEach(({ core }) => fromTerminal(core));
 
 test("everything from the terminal is added at once, and what would come is said before", async ({ page, core }) => {
   await page.goto(`${core.url}/sessions`);
-  await expect(main(page)).toContainText("Ещё не добавлено: 10");
+  await expect(main(page)).toContainText("Новых: 10");
   await add(page).click();
   const asked = dialog(page);
   await expect(asked).toContainText("Каждый разговор станет чатом с теми же словами и датами. В терминале всё останется как есть.");
@@ -74,7 +74,7 @@ test("only the last month or only one project comes, when that is chosen", async
   await expect(line(page)).toContainText("Все стоят среди чатов.");
   expect(wishes(core)).toEqual([{ folder: "/Users/me/Projects/recipes", mode: "auto" }]);
   await line(page).getByRole("button", { name: "Понятно" }).click();
-  await expect(main(page)).toContainText("Ещё не добавлено: 8");
+  await expect(main(page)).toContainText("Новых: 8");
 });
 
 test("it goes on while one is somewhere else, can be stopped, and goes on from there", async ({ page, core, viewport }) => {
@@ -119,7 +119,7 @@ test("all of it is taken back together, and a chat that has gone on stays", asyn
   await sure.getByRole("button", { name: "Убрать в корзину" }).click();
   await expect(notice(page, "В корзине 9 чатов, 1 остался: там есть новое")).toBeVisible();
   await expect(line(page)).toHaveCount(0);
-  await expect(main(page)).toContainText("Ещё не добавлено: 9");
+  await expect(main(page)).toContainText("Новых: 9");
   expect(thrown() - before).toBe(9);
 });
 

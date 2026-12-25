@@ -38,7 +38,12 @@ export function LastDay({ way }: { way: Outside }) {
           {words.pausesWhen}
         </summary>
         <div className="flex flex-col items-start gap-3 ps-5.5 pb-1">
-          <ul className="scroller grid max-h-48 w-full max-w-read grid-cols-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+          <ul
+            // After a bad day it scrolls, and there is nothing in it that a key could reach.
+            tabIndex={0}
+            aria-label={words.pausesWhen}
+            className="scroller grid max-h-48 w-full max-w-read grid-cols-[auto_auto_minmax(0,1fr)] gap-x-4 gap-y-1"
+          >
             {pauses.map((one) => (
               <Row key={one.from} pause={one} now={now} />
             ))}

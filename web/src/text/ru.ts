@@ -466,7 +466,8 @@ const text = {
     all: "Добавить все",
     count: (n: number) => `${n} ${plural(n, "разговор", "разговора", "разговоров")}`,
     /** Over the list: what is in the terminal and not here. */
-    notHere: (n: number) => `Ещё не добавлено: ${n}`,
+    /** Beside a button that takes half of a small phone, in large letters too. */
+    notHere: (n: number) => `Новых: ${n}`,
     /** From how many folders, and since when. */
     about: (folders: number, since: string | undefined) =>
       [`${folders} ${plural(folders, "папка", "папки", "папок")}`, since && `самый старый от ${since}`].filter(Boolean).join(", "),
