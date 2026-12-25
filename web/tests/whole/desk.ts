@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -34,6 +34,8 @@ export class Desk {
     mkdirSync(place("programs"));
     for (const name of ["claude", "codex", "agy", "gorynych-ear"]) copyFileSync(this.#built.standIn, place("programs", name));
     copyFileSync(this.#built.draw, place("programs", "gorynych-draw"));
+    // The real one, as in the tests of the core: it changes nothing outside of this desk.
+    symlinkSync("/usr/bin/git", place("programs", "git"));
     // The models for speech. Nobody looks into them.
     writeFileSync(place("programs", "ggml-silero-v5.1.2.bin"), "");
     mkdirSync(place("data", "models"), { recursive: true });
