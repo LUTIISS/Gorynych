@@ -8,7 +8,8 @@ const news = (page: Page) => page.getByRole("button", { name: "Новое ниж
 const isAtEnd = (page: Page) => expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
 const placeOf = (page: Page) => thread(page).evaluate((view) => view.scrollTop);
 
-const lines = (count: number, word: string) => Array.from({ length: count }, (_, line) => `${word} ${line}.`).join("\n\n");
+const lines = (count: number, word: string, more = "") =>
+  Array.from({ length: count }, (_, line) => `${word} ${line}.${more}`).join("\n\n");
 
 async function open(page: Page, core: MockCore) {
   await page.goto(`${core.url}/chat/long`);
@@ -104,6 +105,64 @@ test.describe("beside a longer answer", () => {
     await expect(first).toBeInViewport({ ratio: 1 });
     expect(await placeIn(first)).toBe(beginning);
     expect(before - (await placeOf(page))).toBeLessThan(height);
+
+    // From the end the way up is the same every time.
+    await down(page).click();
+    await scroll(page, -200);
+    expect(await placeIn(last)).toBe(end + 200);
+  });
+
+  test("whoever comes up to it from below finds its end, and it goes with the scroll at once", async ({ page, long }) => {
+    await shortAndLong(page, long, lines(40, "Коротко"), lines(140, "Строка"));
+    await send(page, "Дальше");
+    long.actor("long", 0).say(lines(60, "Ещё"));
+    await expect(page.getByText("Ещё 59.", { exact: true })).toBeInViewport();
+    const last = page.getByText("Коротко 39.", { exact: true });
+    const place = async () => Math.round((await boxOf(last)).y);
+    const { y: edge } = await boxOf(thread(page));
+    for (let step = 0; step < 40 && (await place()) < edge + 60; step += 1) await scroll(page, -100);
+    const before = await place();
+    expect(before).toBeGreaterThanOrEqual(edge + 60);
+    await scroll(page, -120);
+    expect(await place()).toBe(before + 120);
+  });
+
+  test("the line one reads in it stays, while more is written to it and in a window of any width", async ({ page, long }) => {
+    const more = " Ещё слова, чтобы в узком окне строк было больше, чем в широком.".repeat(3);
+    await open(page, long);
+    await send(page, "Сравните");
+    await expect(messages(page).last()).toContainText("Сравните");
+    const [claude, codex] = [long.actor("long", 0), long.actor("long", 1)];
+    claude.say(lines(20, "Коротко", more));
+    codex.say(lines(60, "Строка", more));
+    codex.finish();
+    await isAtEnd(page);
+    await scroll(page, -900);
+    const read = await thread(page).evaluate((view) => {
+      const { top } = view.getBoundingClientRect();
+      const all = [...view.querySelectorAll("p")].filter((one) => one.innerText.startsWith("Коротко"));
+      return all.find((one) => one.getBoundingClientRect().top >= top)!.innerText.split(".")[0]!;
+    });
+    const line = page.getByText(new RegExp(`^${read}\\.`));
+    const { y } = await boxOf(line);
+    const moved = async () => Math.abs((await boxOf(line)).y - y);
+    claude.say(lines(12, "Добавлю"));
+    claude.finish();
+    await expect(page.getByText("Добавлю 11.", { exact: true })).toBeAttached();
+    expect(await moved()).toBeLessThanOrEqual(1);
+
+    for (const width of [1060, 1400, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(250);
+      expect(await moved(), `${width} px`).toBeLessThanOrEqual(2);
+    }
+    // Where they stand one under another there is no room for any of this, and nothing is left of it.
+    await page.setViewportSize({ width: 560, height: 800 });
+    const gap = () =>
+      lanes(page, "Claude")
+        .last()
+        .evaluate((lane) => lane.getBoundingClientRect().top - lane.parentElement!.getBoundingClientRect().top);
+    await expect.poll(gap).toBe(0);
   });
 
   test("one that is taller than the view can be read to its last line", async ({ page, long }) => {

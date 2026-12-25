@@ -1,8 +1,9 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { aheadOf, answersIn, goingIn, layAsSeen, layAsWritten, measureAll, UNDER } from "@/thread/along";
+import { aheadOf, answersIn, layAnew, layAsSeen, layAsWritten, layBy, leads, measureAll, noteSeen, UNDER } from "@/thread/along";
 import { markFound, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
 import { watchHands } from "@/thread/hands";
+import { type Line, lineIn } from "@/thread/lines";
 import { isSelectedIn } from "@/thread/selected";
 import { type Turn, watchTurns } from "@/thread/stray-keys";
 
@@ -111,9 +112,10 @@ export function useThreadScroll(options: Options): ThreadScroll {
     let lastWidth = box.clientWidth;
     let hadEnd = now.current.complete;
     let anchors: Anchor[] = [];
-    /** Tall answers beside taller ones, where they were seen last. */
-    let going: ReturnType<typeof goingIn> = [];
-    let goesUp = false;
+    /** What begins first in sight. */
+    let line: Line | undefined;
+    /** Which way the person was scrolling when the answers that stop twice were laid as they are seen. Nothing: they are not. */
+    let way: "up" | "down" | undefined;
     /**
      * What was pressed and stays under the hand. The name of a file: it opens beside the chat, and there is less room for the words
      * then. What folds a long text from its end. Or the arrows between two versions, and the one that comes is longer or shorter.
@@ -125,13 +127,16 @@ export function useThreadScroll(options: Options): ThreadScroll {
     let wasChanging = false;
 
     const remember = () => {
-      const { top: start, bottom: end } = box.getBoundingClientRect();
+      const sight = box.getBoundingClientRect();
+      const { top: start, bottom: end } = sight;
       anchors = [];
+      line = undefined;
       for (const piece of body.querySelectorAll<HTMLElement>("[data-anchor]")) {
         const { top, bottom } = piece.getBoundingClientRect();
         if (bottom <= start || top >= end) continue;
         const ahead = aheadOf(piece);
         if (bottom - ahead > start) anchors.push({ name: piece.dataset.anchor!, top: top - ahead - start, height: bottom - top });
+        if (!line && ahead === 0 && leads(piece)) line = lineIn(piece, sight);
       }
     };
 
@@ -141,17 +146,22 @@ export function useThreadScroll(options: Options): ThreadScroll {
      * exactly as much as the person has scrolled since. When the chat has become shorter than that place, it was the browser that
      * has moved, and the person has not scrolled at all.
      *
-     * `isAnew`: all lines are broken in other places, so the piece that begins above the view has another height now. What
-     * begins in sight stays where it is instead.
+     * `isAnew`: all lines are broken in other places, so the piece that begins above the view has another height now. The first
+     * line that begins in sight stays where it is instead. Where there is none, like in a long piece of code, the same share of
+     * the piece is above the view.
      */
     const shiftOf = (isAnew = false) => {
       const { top: at, end } = sightOf(box);
       const scrolled = last.top > end ? 0 : at - last.top;
-      const begin = isAnew ? anchors.filter(({ top }) => top >= 0) : [];
-      for (const { name, top } of [...begin, ...anchors]) {
+      const { top: edge } = box.getBoundingClientRect();
+      if (isAnew && line?.element.isConnected) return line.element.getBoundingClientRect().top - edge - (line.top - scrolled);
+      for (const { name, top, height } of anchors) {
         // Several are remembered, because one may go: actions that follow each other become one line.
         const piece = body.querySelector(`[data-anchor="${name}"]`);
-        if (piece) return piece.getBoundingClientRect().top - aheadOf(piece) - box.getBoundingClientRect().top - (top - scrolled);
+        if (!piece) continue;
+        const now = piece.getBoundingClientRect();
+        const was = isAnew && top < 0 ? (top * now.height) / height : top;
+        return now.top - aheadOf(piece) - edge - (was - scrolled);
       }
       return 0;
     };
@@ -164,9 +174,8 @@ export function useThreadScroll(options: Options): ThreadScroll {
     };
 
     const look = () => {
-      // The end of the chat has the ends of all answers.
-      if (follower.goes()) layAsWritten(body);
-      going = goingIn(body);
+      noteSeen(body, box.getBoundingClientRect(), follower.goes());
+      if (follower.goes()) way = undefined;
       last = sightOf(box);
       lastWidth = box.clientWidth;
       follower.looked(last);
@@ -191,11 +200,13 @@ export function useThreadScroll(options: Options): ThreadScroll {
     };
 
     const onScroll = () => {
+      // The browser has moved it because it has become shorter at another width, and has not told about that yet.
+      if (box.clientWidth !== lastWidth) return settle();
       const { top, end } = sightOf(box);
-      const isTurn = goesUp ? top > last.top : top < last.top;
-      if (isTurn) {
-        goesUp = !goesUp;
-        layAsSeen(going);
+      const goes = top < last.top ? "up" : "down";
+      if (top !== last.top && goes !== way) {
+        way = goes;
+        layAsSeen(body);
       }
       follower.moved(sightOf(box), performance.now());
       if (!follower.goes()) moveBy(shiftOf());
@@ -214,7 +225,10 @@ export function useThreadScroll(options: Options): ThreadScroll {
         if (place() >= 0) return true;
         follower.rest(() => name.isConnected, performance.now());
       }
-      box.scrollTop += place() - top;
+      // One that goes along is not moved by the scroll alone, and the longer one beside it has its own place.
+      const answer = name.closest<HTMLElement>("[data-goes]");
+      if (answer && aheadOf(answer) > 0) layBy(answer, top - place());
+      else box.scrollTop += place() - top;
       return true;
     };
 
@@ -233,24 +247,29 @@ export function useThreadScroll(options: Options): ThreadScroll {
       wasChanging = isChanging;
       const written = isOld ? 0 : longer;
       follower.settled(written, performance.now());
-      if (!holdPressed()) {
-        if (follower.goes()) moveToEnd();
-        else moveBy(shift);
+      if (!follower.goes()) {
+        moveBy(shift);
+        if (isAnew) layAnew(body, box.getBoundingClientRect());
       }
+      if (!holdPressed() && follower.goes()) moveToEnd();
       // All of it is in sight, or it has become so much shorter that its end is.
       if (end <= 1 || (!isAnew && longer < -1 && box.scrollTop >= end - 1)) follower.go();
       if (written > 1) setGrown(true);
       look();
     };
     settleAgain.current = () => settle(true);
-    lookAgain.current = look;
+    lookAgain.current = () => {
+      way = undefined;
+      look();
+    };
 
     /** To the first word of an answer: from its end (`AnswerActs`), or from another one (`OtherAnswers`). */
     const toBeginning = (answer: HTMLElement) => {
       // One that goes along has its beginning close by, and the longer one beside it stays nearly where it is read.
       const isClose = aheadOf(answer) > 0;
-      if (isClose) layAsSeen(going);
+      if (isClose) layAsSeen(body);
       else layAsWritten(body);
+      way = undefined;
       box.scrollTop += answer.getBoundingClientRect().top - box.getBoundingClientRect().top - (isClose ? UNDER : ABOVE);
       follower.led(sightOf(box), () => answer.isConnected, performance.now());
       look();
@@ -281,9 +300,12 @@ export function useThreadScroll(options: Options): ThreadScroll {
         follower.rest(() => now.current.isOther || performance.now() - at < BY_PRESS, at);
       }
       const name = target.closest(".paper-name, [data-holds]") ?? arrows;
-      const { top } = box.getBoundingClientRect();
-      // In an answer that goes along the name stays in sight by itself.
-      pressed = name && aheadOf(name) === 0 ? { name, at, top: name.getBoundingClientRect().top - top } : undefined;
+      const sight = box.getBoundingClientRect();
+      // What is opened at the end of the chat is read from now on, and the end does not count for the moment.
+      noteSeen(body, sight, follower.goes());
+      // In a short answer that goes along the name stays in sight by itself.
+      const isHeld = name && (aheadOf(name) === 0 || name.closest("[data-goes]"));
+      pressed = isHeld ? { name, at, top: name.getBoundingClientRect().top - sight.top } : undefined;
     };
 
     let stillness: ReturnType<typeof setTimeout> | undefined;

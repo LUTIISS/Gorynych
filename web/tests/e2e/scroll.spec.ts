@@ -229,6 +229,30 @@ test("another width of the window leaves the person at what they are reading", a
   expect(Math.abs((await top()) - read), "after new words").toBeLessThanOrEqual(2);
 });
 
+test("the line one reads in an answer longer than the view stays there at every width", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "nobody pulls the window of a phone wider");
+  await page.goto(`${core.url}/chat/video`);
+  const much = "Слова, которых много, и в узком чате они занимают больше строк, чем в широком. ".repeat(4);
+  core.actor("video").say(Array.from({ length: 40 }, (_, line) => `Абзац ${line}. ${much}`).join("\n\n"));
+  core.actor("video").finish();
+  await expect(page.getByText(/^Абзац 39\. /)).toBeInViewport();
+  await thread(page).hover();
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(() => leftBelow(page)).toBeGreaterThan(1900);
+  await page.waitForTimeout(800);
+  const top = () => page.locator("[data-read]").evaluate((one) => one.getBoundingClientRect().top);
+  await thread(page).evaluate((view) => {
+    const { top } = view.getBoundingClientRect();
+    [...view.querySelectorAll("p")].find((one) => one.getBoundingClientRect().top >= top)!.setAttribute("data-read", "");
+  });
+  const read = await top();
+  for (const width of [1500, 800, 1100, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(250);
+    expect(Math.abs((await top()) - read), `${width} px`).toBeLessThanOrEqual(2);
+  }
+});
+
 test("the details of the last action open in place", async ({ page, long }) => {
   await page.goto(`${long.url}/chat/long`);
   await send(page, "Сделай");
