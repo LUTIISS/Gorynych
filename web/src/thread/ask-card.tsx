@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { toolName } from "@/lib/names";
+import { answered } from "@/state/reading";
 import { whatOf } from "@/thread/actions";
 import { Output } from "@/thread/code-block";
 import { Markdown } from "@/thread/markdown";
@@ -44,6 +45,7 @@ function OpenAsk({ event }: { event: AskEvent }) {
     try {
       // The card goes away when the stream brings the answer back, so every device shows the same.
       await answerAsk(body.id, answer);
+      answered.set(answered.get() + 1);
     } catch (error) {
       setProblem(problemText(error));
       setBusy(false);

@@ -8,7 +8,8 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { useFreshNames } from "@/papers/named";
 import { loadOlder } from "@/state/history";
-import { atEnd } from "@/state/reading";
+import type { Outgoing } from "@/state/outbox";
+import { answered, atEnd } from "@/state/reading";
 import type { History } from "@/state/reduce";
 import { AgainAll } from "@/thread/again";
 import { Announcer } from "@/thread/announcer";
@@ -45,14 +46,16 @@ interface ThreadViewProps {
   history: History;
   /** Has to be among the loaded events. */
   goal?: Goal;
+  /** The chat leaves the page. `follows`: it was going with its end, so it was not left at the goal. */
+  onGone(follows: boolean): void;
 }
 
-export function ThreadView({ chat, history, goal }: ThreadViewProps) {
+export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const { name } = usePeople();
   const { events, more, status } = history;
   const now = useNow();
   // Those that will have to wait stand over the field.
-  const { inChat: outgoing } = useOutgoing(chat);
+  const { inChat: outgoing, inLine } = useOutgoing(chat);
   const thread = useMemo(() => buildThread(events), [events]);
   const answers = useMemo(() => answersToAsks(events), [events]);
   const asks = useMemo(() => openAsks(events, waitingIds(chat)), [events, chat]);
@@ -62,11 +65,16 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
   const [range, setRange] = useState(() => (goal ? rangeAround(parts, goal.seq, AROUND) : EVERYTHING));
   const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isIn(part, range))), [parts, range]);
   const complete = range.to === EVERYTHING.to;
-  const { view, content, away, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece } = useThreadScroll({
+  const { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece } = useThreadScroll({
     complete,
     fromEnd: goal === undefined,
     asking: [...new Set(asks.flatMap(({ memberId }) => memberId ?? []))],
+    onGone,
   });
+  // Something new may also be where nothing is drawn, and nothing on the page has grown then.
+  const last = events.at(-1)?.seq;
+  const [seen, setSeen] = useState(last);
+  if (!away && seen !== last) setSeen(last);
 
   // Where to go once what has to be there is drawn.
   const next = useRef<{ piece: string; words: string } | { ask: string } | "end" | null>(null);
@@ -112,11 +120,9 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
     setRange(rangeAround(parts, ask.seq, AROUND));
   };
 
-  // One's own message is always worth seeing, wherever the page was.
-  const sent = outgoing.at(-1)?.key;
-  useEffect(() => {
-    if (sent) goToEnd();
-  }, [sent, goToEnd]);
+  // Whoever has said something wants to see what comes of it, wherever they were reading.
+  useSent(outgoing, inLine, goToEnd);
+  useEffect(() => answered.subscribe(goToEnd), [goToEnd]);
 
   const widenBy = (side: "from" | "to") => setRange((range) => widen(known.current.parts, range, side, AROUND));
   const hasAbove = range.from !== EVERYTHING.from;
@@ -132,7 +138,7 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
     onNear: () => widenBy("to"),
   });
   useAskAbove(chat, history, asks);
-  useReading(chat, events.at(-1)?.seq, !away);
+  useReading(chat, last, !away);
   useFreshNames(chat.id, events);
   useEffect(() => atEnd.set(isAtEnd), [isAtEnd]);
 
@@ -177,7 +183,7 @@ export function ThreadView({ chat, history, goal }: ThreadViewProps) {
         {away ? (
           <Button className="rounded-full shadow-soft" onClick={goToEnd}>
             <ArrowDown />
-            {text.chat.down}
+            {hasGrown || seen !== last ? text.chat.downToNew : text.chat.down}
           </Button>
         ) : null}
       </div>
@@ -234,6 +240,16 @@ function RoundView({ round, thread, answers, now, alone }: RoundViewProps) {
       <AgainAll thread={thread} round={round} />
     </div>
   );
+}
+
+/** Tells when the person has sent something from here, also into the line. What did not arrive before is nothing new. */
+function useSent(inChat: Outgoing[], inLine: Outgoing[], onSent: () => void) {
+  const known = useRef(new Set([...inChat, ...inLine].map(({ key }) => key)));
+  useLayoutEffect(() => {
+    const fresh = [...inChat, ...inLine].filter(({ key }) => !known.current.has(key));
+    for (const { key } of fresh) known.current.add(key);
+    if (fresh.length > 0) onSent();
+  }, [inChat, inLine, onSent]);
 }
 
 interface Edge {

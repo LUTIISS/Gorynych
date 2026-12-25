@@ -1103,6 +1103,8 @@ const text = {
     yourMessage: "Твоё сообщение",
     answerOf: (name: string) => `Ответ: ${name}`,
     down: "Вниз",
+    /** Something was written there since the person has gone up. */
+    downToNew: "Новое ниже",
     lookingFor: "Ищу это место в чате",
     placeGone: "Этого сообщения в чате нет, показываю конец.",
     inTrash: (when: string) => `Чат в корзине. ${when}.`,

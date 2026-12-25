@@ -1,5 +1,5 @@
 import { AppWindow, SlidersHorizontal, Undo2 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
 import type { Chat, Project } from "@/api/types";
@@ -130,6 +130,10 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
     // Once for every wish, not every time the chat goes on.
   }, [wanted, arrived]);
 
+  // Whoever was led to a message and has gone on from there is not led back when the chat is drawn anew, after a long break.
+  const [left, setLeft] = useState<Goal>();
+  const goal = isThere && left !== wanted ? wanted : undefined;
+
   useShortcut("archive", chat.deletedAt ? undefined : () => void archive(chat, !chat.archived));
 
   return (
@@ -144,7 +148,7 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
           />
         </div>
       ) : history?.loaded && !tooFar ? (
-        <ThreadView chat={chat} history={history} goal={isThere ? wanted : undefined} />
+        <ThreadView chat={chat} history={history} goal={goal} onGone={(follows) => follows && setLeft(wanted)} />
       ) : (
         <ThreadSkeleton
           className={threadWidth(chat)}

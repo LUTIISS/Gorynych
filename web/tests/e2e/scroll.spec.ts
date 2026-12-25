@@ -166,7 +166,9 @@ test("new text is followed only while the person is at the end", async ({ page, 
   await expect(lanes(page, "Claude").last()).toContainText("Абзац 24.");
   expect(await thread(page).evaluate((view) => view.scrollTop)).toBe(place);
 
-  await down.click();
+  const news = page.getByRole("button", { name: "Новое ниже" });
+  await news.click();
+  await expect(news).toHaveCount(0);
   await expect.poll(() => leftBelow(page)).toBeLessThanOrEqual(1);
   await expect(down).toHaveCount(0);
   claude.write(paragraph(25));
@@ -257,7 +259,10 @@ test("typing moves the chat neither at its end nor in the middle", async ({ page
  * What may happen between two frames: the content and the position have changed, the browser tells about a scroll, and
  * nobody has measured anything yet. Returns how far from the end the chat is once everything has settled.
  */
-async function betweenFrames(page: Page, change: "shrinks and grows" | "grows under the wheel"): Promise<number> {
+async function betweenFrames(
+  page: Page,
+  change: "shrinks and grows" | "shrinks and grows under a press" | "grows under the wheel",
+): Promise<number> {
   return thread(page).evaluate(async (view, what) => {
     const frame = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
     const block = (height: number) => {
@@ -269,13 +274,17 @@ async function betweenFrames(page: Page, change: "shrinks and grows" | "grows un
     const tail = block(300);
     await frame();
     await frame();
-    if (what === "shrinks and grows") {
+    if (what === "grows under the wheel") {
+      view.dispatchEvent(new WheelEvent("wheel", { deltaY: -200 }));
+      view.scrollTop -= 200;
+    } else {
+      if (what === "shrinks and grows under a press") {
+        view.dispatchEvent(new PointerEvent("pointerdown"));
+        view.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+      }
       tail.remove();
       // Asking for the position makes the browser move up to the new end at once.
       void view.scrollTop;
-    } else {
-      view.dispatchEvent(new WheelEvent("wheel", { deltaY: -200 }));
-      view.scrollTop -= 200;
     }
     block(500);
     view.dispatchEvent(new Event("scroll"));
@@ -289,6 +298,12 @@ test("only the person can stop following: the browser's own step up does not cou
   await page.goto(`${long.url}/chat/long`);
   await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();
   expect(await betweenFrames(page, "shrinks and grows")).toBeLessThanOrEqual(1);
+});
+
+test("a press or a letter in the same moment does not make a scroll of it", async ({ page, long }) => {
+  await page.goto(`${long.url}/chat/long`);
+  await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();
+  expect(await betweenFrames(page, "shrinks and grows under a press")).toBeLessThanOrEqual(1);
 });
 
 test("a turn of the wheel stops following even in the same moment as new text", async ({ page, long }) => {
@@ -312,7 +327,7 @@ test("a turn of the wheel stops following even while text is pouring in", async 
     const place = await thread(page).evaluate((view) => view.scrollTop);
     await page.waitForTimeout(500);
     expect(await thread(page).evaluate((view) => view.scrollTop)).toBe(place);
-    await expect(page.getByRole("button", { name: "Вниз" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Новое ниже" })).toBeVisible();
   } finally {
     clearInterval(pour);
   }

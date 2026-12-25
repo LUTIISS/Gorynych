@@ -5,3 +5,6 @@ export const reading = createStore<string | null>(null);
 
 /** The open chat stands at its very end, whoever is looking. What floats in the room below it would cover anything else. */
 export const atEnd = createStore(true);
+
+/** How many asks the person has answered on this page. Whoever does that wants to see what comes of it. */
+export const answered = createStore(0);

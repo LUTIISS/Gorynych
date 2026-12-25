@@ -1015,6 +1015,7 @@ export const en: Words = {
       yourMessage: "Your message",
       answerOf: (name) => `Answer: ${name}`,
       down: "To the end",
+      downToNew: "New below",
       lookingFor: "Looking for this place in the chat",
       placeGone: "This message is not in the chat. Showing the end instead.",
       inTrash: (when) => `The chat is in the trash. ${when}.`,

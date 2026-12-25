@@ -1,14 +1,13 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { markForMoment, placesOf } from "@/thread/find-words";
+import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
 
-/** Coming back down this close to the end means the person wants to follow again. */
-const NEAR = 32;
 /** This far from the end the way back deserves a button. */
 const FAR = 96;
 /** What floats over the room below the last answer (`pb-16` in thread-view.tsx) does not touch the answer until here. */
 const VERY_END = 12;
-/** A scroll this soon after a wheel, a finger or a key is the person's. */
-const BY_HAND = 700;
+/** What changes this soon after a press has been changed by it. */
+const BY_PRESS = 700;
 
 interface Options {
   /** The end of the chat is drawn. Without it there is nothing to follow, however far down the person goes. */
@@ -17,6 +16,8 @@ interface Options {
   fromEnd: boolean;
   /** Members with an open ask, also when the ask is not drawn. */
   asking: string[];
+  /** The chat is taken from the page. `follows`: it was going with its end. */
+  onGone(follows: boolean): void;
 }
 
 interface ThreadScroll {
@@ -24,6 +25,8 @@ interface ThreadScroll {
   content: RefObject<HTMLDivElement | null>;
   /** The person has gone up and new text comes out of sight. */
   away: boolean;
+  /** Something was written there since. */
+  hasGrown: boolean;
   /** Nothing is left below, not even a line. */
   isAtEnd: boolean;
   /** Members whose open ask is out of sight or not drawn. */
@@ -41,44 +44,59 @@ interface Anchor {
   top: number;
 }
 
+const sightOf = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement): Sight => ({
+  top: scrollTop,
+  end: scrollHeight - clientHeight,
+  height: clientHeight,
+});
+
+const FIELDS = "input, textarea, select, [contenteditable]";
+
+/** Where a key takes the chat. In a field the same keys move the cursor. */
+function wayOf({ key, shiftKey, target }: KeyboardEvent): "up" | "down" | undefined {
+  if (target instanceof Element && target.closest(FIELDS)) return undefined;
+  if (key === "ArrowUp" || key === "PageUp" || key === "Home" || (key === " " && shiftKey)) return "up";
+  return key === "ArrowDown" || key === "PageDown" || key === "End" || key === " " ? "down" : undefined;
+}
+
 /**
- * Keeps the reading place. At the end it follows new text. Anywhere else what the person sees stays where it is,
- * whatever grows above it: older messages, or the answer of a member that is still busy with an earlier one.
+ * Keeps the reading place. The chat goes with its end, and when it does is told by follow.ts. Anywhere else what the person sees
+ * stays where it is, whatever grows above it: older messages, or the answer of a member that is still busy with an earlier one.
  *
  * Pieces are marked with `data-anchor`, open asks with `data-open-ask`.
  */
 export function useThreadScroll(options: Options): ThreadScroll {
   const view = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const following = useRef(options.fromEnd);
+  // Read by what runs between renders.
+  const now = useRef(options);
+  const [follower] = useState(() => createFollower(options.fromEnd, () => now.current.complete));
   const [away, setAway] = useState(!options.fromEnd);
+  const [hasGrown, setGrown] = useState(false);
   const [isAtEnd, setAtEnd] = useState(options.fromEnd);
   const [hiddenAsks, setHiddenAsks] = useState<string[]>([]);
 
-  // Read by what runs between renders.
-  const now = useRef(options);
+  /** Puts everything into its place, and looks at where that is. */
+  const settleAgain = useRef(() => {});
   const lookAgain = useRef(() => {});
   const asking = options.asking.join();
   useLayoutEffect(() => {
     now.current = options;
   });
-  useLayoutEffect(() => lookAgain.current(), [options.complete, asking]);
+  useLayoutEffect(() => settleAgain.current(), [options.complete, asking]);
 
   useLayoutEffect(() => {
     const box = view.current;
     const body = content.current;
     if (!box || !body) return;
-    let lastTop = box.scrollTop;
-    let lastEnd = 0;
+    let last = sightOf(box);
     let lastWidth = box.clientWidth;
-    let hands = Number.NEGATIVE_INFINITY;
+    let hadEnd = now.current.complete;
     let anchors: Anchor[] = [];
     /** The name of a file that was pressed. It opens beside the chat, and there is less room for the words then. */
-    let pressed: { name: Element; top: number } | undefined;
-
-    /** The largest possible position. */
-    const end = () => box.scrollHeight - box.clientHeight;
-    const left = () => end() - box.scrollTop;
+    let pressed: { name: Element; top: number; at: number } | undefined;
+    /** When details in the text were opened or folded. */
+    let unfolded = Number.NEGATIVE_INFINITY;
 
     const remember = () => {
       const { top: start, bottom: end } = box.getBoundingClientRect();
@@ -90,34 +108,45 @@ export function useThreadScroll(options: Options): ThreadScroll {
     };
 
     /**
-     * New content may already be in the page when the browser tells about a scroll, so looking at where things are now
-     * is not enough. A piece has to be where it was, moved by exactly as much as the person has scrolled since. When the chat
-     * has become shorter than that place, it was the browser that has moved, and the person has not scrolled at all.
+     * How far what the person reads has been moved by something above it. New content may already be in the page when the
+     * browser tells about a scroll, so looking at where things are now is not enough. A piece has to be where it was, moved by
+     * exactly as much as the person has scrolled since. When the chat has become shorter than that place, it was the browser that
+     * has moved, and the person has not scrolled at all.
      *
      * `isAnew`: all lines are broken in other places, so the piece that begins above the view has another height now. What
      * begins in sight stays where it is instead.
      */
-    const hold = (isAnew = false) => {
-      const scrolled = lastTop > end() ? 0 : box.scrollTop - lastTop;
+    const shiftOf = (isAnew = false) => {
+      const { top: at, end } = sightOf(box);
+      const scrolled = last.top > end ? 0 : at - last.top;
       const begin = isAnew ? anchors.filter(({ top }) => top >= 0) : [];
       for (const { name, top } of [...begin, ...anchors]) {
         // Several are remembered, because one may go: actions that follow each other become one line.
         const piece = body.querySelector(`[data-anchor="${name}"]`);
-        if (!piece) continue;
-        const shift = piece.getBoundingClientRect().top - box.getBoundingClientRect().top - (top - scrolled);
-        if (Math.abs(shift) >= 1) box.scrollTop += shift;
-        return;
+        if (piece) return piece.getBoundingClientRect().top - box.getBoundingClientRect().top - (top - scrolled);
       }
+      return 0;
+    };
+
+    const moveBy = (shift: number) => {
+      if (Math.abs(shift) >= 1) box.scrollTop += shift;
+    };
+    const moveToEnd = () => {
+      box.scrollTop = box.scrollHeight;
     };
 
     const look = () => {
-      lastTop = box.scrollTop;
-      lastEnd = end();
+      last = sightOf(box);
       lastWidth = box.clientWidth;
+      follower.looked(last);
       remember();
       const { complete, asking } = now.current;
-      setAway(!following.current && (left() > FAR || !complete));
-      setAtEnd(complete && left() <= VERY_END);
+      hadEnd = complete;
+      const left = last.end - last.top;
+      const isAway = !follower.goes() && (left > FAR || !complete);
+      setAway(isAway);
+      if (!isAway) setGrown(false);
+      setAtEnd(complete && left <= VERY_END);
       const { top, bottom } = box.getBoundingClientRect();
       const isHidden = (card: Element) => {
         const place = card.getBoundingClientRect();
@@ -130,89 +159,151 @@ export function useThreadScroll(options: Options): ThreadScroll {
       setHiddenAsks((before) => (before.join() === hidden.join() ? before : hidden));
     };
 
-    const onHands = () => {
-      hands = performance.now();
-    };
-
     const onScroll = () => {
-      const top = box.scrollTop;
-      // The browser itself moves up when the content or the view changes and the old position is past the end.
-      // So a move means the person only when nothing else has changed, or when there was a hand in it.
-      const byHand = performance.now() - hands < BY_HAND;
-      const byPerson = byHand || (top !== lastTop && end() === lastEnd);
-      if (left() <= 1 && byPerson) following.current = now.current.complete;
-      else if (top < lastTop && byPerson) following.current = false;
-      else if (top > lastTop && left() < NEAR) following.current = now.current.complete;
-      if (!following.current) hold();
+      const { top, end } = sightOf(box);
+      follower.moved(sightOf(box), performance.now());
+      if (!follower.goes()) moveBy(shiftOf());
+      // The browser has taken it away from the end, or more was written, and nobody may come by to measure it.
+      else if (top <= last.top && end - top > 1) moveToEnd();
       look();
     };
 
     /** The words that somebody has just pressed stay under their hand, however the others around them are laid out now. */
     const holdPressed = (): boolean => {
-      if (!pressed?.name.isConnected || performance.now() - hands > BY_HAND) return false;
-      const place = () => pressed!.name.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      if (following.current) {
-        box.scrollTop = box.scrollHeight;
+      if (!pressed?.name.isConnected || performance.now() - pressed.at > BY_PRESS) return false;
+      const { name, top } = pressed;
+      const place = () => name.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      if (follower.goes()) {
+        moveToEnd();
         if (place() >= 0) return true;
-        following.current = false;
+        follower.rest(() => name.isConnected, performance.now());
       }
-      box.scrollTop += place() - pressed.top;
+      box.scrollTop += place() - top;
       return true;
     };
 
     // Runs after the layout and before the paint, so the correction is never seen.
-    const onResize = () => {
-      // At another width everything is as long as it never was before. Whoever is at the end then has not gone there.
+    const settle = () => {
+      const { end, height } = sightOf(box);
+      // At another width everything is as long as it never was before. That is no news.
       const isAnew = box.clientWidth !== lastWidth;
+      const shift = shiftOf(isAnew);
+      const longer = end + height - last.end - last.height - shift;
+      // Nor is what has been there all the time and is only drawn now, or what the person has unfolded.
+      const isOld = isAnew || !hadEnd || performance.now() - unfolded < BY_PRESS;
+      const written = isOld ? 0 : longer;
+      follower.settled(written, performance.now());
       if (!holdPressed()) {
-        if (following.current) box.scrollTop = box.scrollHeight;
-        else hold(isAnew);
+        if (follower.goes()) moveToEnd();
+        else moveBy(shift);
       }
-      if (left() <= 1 && (!isAnew || end() <= 1)) following.current = now.current.complete;
+      // All of it is in sight, or it has become so much shorter that its end is.
+      if (end <= 1 || (!isAnew && longer < -1 && box.scrollTop >= end - 1)) follower.go();
+      if (written > 1) setGrown(true);
       look();
     };
+    settleAgain.current = settle;
     lookAgain.current = look;
 
-    // Opening the details of something at the end must not push it out of sight.
     const onClick = ({ target }: MouseEvent) => {
       if (!(target instanceof Element)) return;
-      if (target.closest("[aria-expanded]")) following.current = false;
+      const at = performance.now();
+      // Opening the details of something at the end must not push it out of sight. A menu says in the same way that it is open,
+      // but nothing in the text does.
+      const line = target.closest("[aria-expanded]:not([aria-haspopup])");
+      if (line) {
+        unfolded = at;
+        follower.rest(() => line.isConnected && line.getAttribute("aria-expanded") === "true", at);
+      }
       const name = target.closest(".paper-name");
-      pressed = name ? { name, top: name.getBoundingClientRect().top - box.getBoundingClientRect().top } : undefined;
-      if (name) onHands();
+      pressed = name ? { name, at, top: name.getBoundingClientRect().top - box.getBoundingClientRect().top } : undefined;
     };
 
-    const observer = new ResizeObserver(onResize);
+    let stillness: ReturnType<typeof setTimeout> | undefined;
+    const pull = (way: "up" | "down") => {
+      follower.pull(way, performance.now());
+      // The last words may have come while the hand was moving, and nothing after them.
+      clearTimeout(stillness);
+      stillness = setTimeout(settle, BY_HAND);
+    };
+    const onWheel = ({ deltaX, deltaY, ctrlKey }: WheelEvent) => {
+      // Two fingers that make the page larger turn a wheel as well.
+      if (!ctrlKey && Math.abs(deltaY) > Math.abs(deltaX)) pull(deltaY < 0 ? "up" : "down");
+    };
+    let finger = 0;
+    const onFinger = ({ type, touches }: TouchEvent) => {
+      const { clientY } = touches[0] ?? { clientY: finger };
+      // What is under a finger goes with it, so a finger that goes down leads up.
+      if (type === "touchmove" && clientY !== finger) pull(clientY > finger ? "up" : "down");
+      finger = clientY;
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const way = wayOf(event);
+      if (way) pull(way);
+    };
+
+    let hand = "";
+    const onHand = ({ type, clientX, clientY }: PointerEvent) => {
+      // The browser tells of a move also when the chat has moved under a hand that is still.
+      const place = `${clientX} ${clientY}`;
+      if (type === "pointerdown" || place !== hand) follower.touch(performance.now());
+      hand = place;
+    };
+
+    const onLeave = () => follower.leaves();
+    // While a window is covered nothing is measured, and nobody knows what the browser tells first when it is seen again.
+    const onReturn = () => {
+      settle();
+      follower.comesBack(performance.now());
+    };
+    const onSeen = () => {
+      if (document.hidden) onLeave();
+      else if (document.hasFocus()) onReturn();
+      else settle();
+    };
+
+    const observer = new ResizeObserver(settle);
     observer.observe(box);
     observer.observe(body);
     const listening = new AbortController();
     const { signal } = listening;
-    box.addEventListener("scroll", onScroll, { passive: true, signal });
-    for (const kind of ["wheel", "touchmove", "pointerdown", "keydown"]) {
-      box.addEventListener(kind, onHands, { passive: true, signal });
-    }
+    const quiet = { passive: true, signal };
+    box.addEventListener("scroll", onScroll, quiet);
+    box.addEventListener("wheel", onWheel, quiet);
+    box.addEventListener("touchstart", onFinger, quiet);
+    box.addEventListener("touchmove", onFinger, quiet);
+    box.addEventListener("keydown", onKey, quiet);
+    box.addEventListener("pointermove", onHand, quiet);
+    box.addEventListener("pointerdown", onHand, quiet);
     body.addEventListener("click", onClick, { capture: true, signal });
-    onResize();
+    window.addEventListener("blur", onLeave, { signal });
+    window.addEventListener("focus", onReturn, { signal });
+    document.addEventListener("visibilitychange", onSeen, { signal });
+    settle();
     return () => {
+      clearTimeout(stillness);
       observer.disconnect();
       listening.abort();
+      now.current.onGone(follower.goes());
     };
   }, []);
 
   const toEnd = useCallback(() => {
     const box = view.current;
     if (!box) return;
-    following.current = true;
-    setAway(false);
+    follower.go();
     // At once: a glide would run against the text that is being added meanwhile, and stop short of the end.
     box.scrollTop = box.scrollHeight;
+    lookAgain.current();
   }, []);
 
   const toAsk = useCallback((memberId: string) => {
+    const box = view.current;
     const card = content.current?.querySelector<HTMLElement>(`[data-open-ask="${CSS.escape(memberId)}"]`);
-    if (!card) return false;
-    following.current = false;
+    if (!box || !card) return false;
     card.scrollIntoView({ block: "center" });
+    // The card is gone once somebody has answered.
+    follower.led(sightOf(box), () => card.isConnected, performance.now());
     lookAgain.current();
     card.focus({ preventScroll: true });
     return true;
@@ -222,7 +313,6 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const box = view.current;
     const piece = content.current?.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(name)}"]`);
     if (!box || !piece) return false;
-    following.current = false;
     const places = placesOf(piece, words);
     const { top, height } = box.getBoundingClientRect();
     // An answer may be several screens long. Then its middle means nothing, and the found words are what is wanted.
@@ -230,6 +320,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const wanted = whole.height > height * 0.8 && places[0] ? places[0].getBoundingClientRect() : whole;
     const above = wanted.height > height * 0.8 ? height * 0.2 : (height - wanted.height) / 2;
     box.scrollTop += wanted.top - top - above;
+    follower.led(sightOf(box), () => piece.isConnected, performance.now());
     // What was in sight before has nothing to do with this place, so it must not be held on to.
     lookAgain.current();
     markForMoment(piece, places);
@@ -239,5 +330,5 @@ export function useThreadScroll(options: Options): ThreadScroll {
     return true;
   }, []);
 
-  return { view, content, away, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece };
+  return { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece };
 }
