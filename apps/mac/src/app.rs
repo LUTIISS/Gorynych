@@ -645,6 +645,8 @@ impl Desk {
                     alert::tell_over(self.main.native(), word!("Не получилось", "That did not work"), &problem);
                 }
             }
+            Pick::Back => self.in_front().step(-1),
+            Pick::Forward => self.in_front().step(1),
             Pick::Reload => self.in_front().reload(),
             Pick::Bigger => {
                 let sheet = self.in_front();

@@ -1531,6 +1531,8 @@ const text = {
       overview: "Сводка проекта",
       "new-chat": "Новый чат",
       "own-window": "Чат в отдельном окне",
+      back: "Назад",
+      forward: "Вперёд",
       settings: "Настройки",
       "close-window": "Закрыть окно",
     } satisfies Record<ShortcutId, string>,

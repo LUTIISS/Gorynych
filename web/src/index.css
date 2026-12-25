@@ -555,7 +555,8 @@
   body {
     height: 100%;
     overflow: hidden;
-    overscroll-behavior: none;
+    /* Sideways nothing scrolls here, and two fingers on a trackpad lead back and forward */
+    overscroll-behavior: auto none;
   }
 
   html {
@@ -713,7 +714,7 @@
 @utility scroller {
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto contain;
 }
 
 /* The same in both directions, for lines that are never broken */

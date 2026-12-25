@@ -1363,6 +1363,8 @@ export const en: Words = {
         overview: "Project overview",
         "new-chat": "New chat",
         "own-window": "Chat in its own window",
+        back: "Back",
+        forward: "Forward",
         settings: "Settings",
         "close-window": "Close the window",
       },

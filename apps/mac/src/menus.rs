@@ -17,6 +17,8 @@ pub enum Pick {
     Browser,
     Settings,
     AtLogin,
+    Back,
+    Forward,
     Reload,
     Bigger,
     Smaller,
@@ -25,7 +27,7 @@ pub enum Pick {
     Quit,
 }
 
-const ALL: [(Pick, &str); 13] = [
+const ALL: [(Pick, &str); 15] = [
     (Pick::Show, "show"),
     (Pick::NewChat, "new-chat"),
     (Pick::Detach, "detach"),
@@ -33,6 +35,8 @@ const ALL: [(Pick, &str); 13] = [
     (Pick::Browser, "browser"),
     (Pick::Settings, "settings"),
     (Pick::AtLogin, "at-login"),
+    (Pick::Back, "back"),
+    (Pick::Forward, "forward"),
     (Pick::Reload, "reload"),
     (Pick::Bigger, "bigger"),
     (Pick::Smaller, "smaller"),
@@ -119,6 +123,9 @@ pub fn main_menu(at_login: bool) -> Result<(Menu, CheckMenuItem)> {
         word!("Вид", "View"),
         true,
         &[
+            &Pick::Back.item(word!("Назад", "Back"), Some(Code::BracketLeft)),
+            &Pick::Forward.item(word!("Вперёд", "Forward"), Some(Code::BracketRight)),
+            &Mac::separator(),
             &Pick::Bigger.item(word!("Крупнее", "Zoom In"), Some(Code::Equal)),
             &Pick::Smaller.item(word!("Мельче", "Zoom Out"), Some(Code::Minus)),
             &Pick::UsualSize.item(word!("Обычный размер", "Actual Size"), Some(Code::Digit0)),

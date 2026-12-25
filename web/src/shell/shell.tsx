@@ -13,6 +13,7 @@ import { Rail, Sidebar } from "@/shell/sidebar";
 import { TabBar } from "@/shell/tab-bar";
 import { useData } from "@/state/data";
 import { here, projectAt } from "@/state/here";
+import { keepList } from "@/state/lists";
 import { showNotice } from "@/state/notice";
 import { useShortcut } from "@/state/shortcuts";
 import { collapsed, toggleSidebar } from "@/state/sidebar";
@@ -34,6 +35,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (project) here.set(project);
   }, [project]);
+  useEffect(() => keepList(path, search), [path, search]);
 
   // A chat, an overview or a file alone: no sidebar, no tabs, no way to other places.
   if (/^\/[wof]\//.test(path)) {

@@ -167,7 +167,7 @@ test("a shortcut gets new keys, a taken one is told by its name, and the usual o
   await expect(keys.getByText("Закрыть окно")).toHaveCount(0);
   core.app = { atLogin: false };
   await page.reload();
-  await expect(keys.getByRole("list", { name: "Эти клавиши принадлежат меню приложения" }).getByRole("listitem")).toHaveCount(4);
+  await expect(keys.getByRole("list", { name: "Эти клавиши принадлежат меню приложения" }).getByRole("listitem")).toHaveCount(6);
 });
 
 test("a section that a link leads to stays in sight while the lists above it are still coming", async ({ page, core }) => {

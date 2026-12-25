@@ -42,6 +42,7 @@ import { LimitsPanel } from "@/shell/limits-panel";
 import { UpdateButton, UpdateRow } from "@/shell/update-row";
 import { useData, useWaitingCount } from "@/state/data";
 import { NEW } from "@/state/drafts";
+import { useWayTo } from "@/state/lists";
 import { doIt, useKeysOf } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
@@ -78,6 +79,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
   const chats = useData((data) => data.chats);
   const overlay = useOverlay();
   const keysOf = useKeysOf();
+  const toChats = useWayTo("/chats");
   const now = useNow();
   const archived = chats.filter((chat) => placeOf(chat) === "archive").length;
   const seen = useStore(face, (value) => value);
@@ -130,7 +132,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
             </button>
             <Tip label={text.nav.allChats}>
               <Button asChild variant="ghost" size="icon" className="[&_svg]:size-4">
-                <Link href="/chats" aria-label={text.nav.allChats}>
+                <Link href={toChats} aria-label={text.nav.allChats}>
                   <List />
                 </Link>
               </Button>
@@ -239,6 +241,7 @@ const shortcutTo: Record<string, ShortcutId> = { "/new": "new-chat", "/settings"
 /** Where one goes once a day, so an icon is enough. */
 function SystemLink({ href, label, icon: Icon, side }: (typeof system)[number] & { side: "top" | "right" }) {
   const [active] = useRoute(`${href}/*?`);
+  const way = useWayTo(href);
   const keysOf = useKeysOf();
   const own = shortcutTo[href];
   const isNew = href === "/new";
@@ -246,7 +249,7 @@ function SystemLink({ href, label, icon: Icon, side }: (typeof system)[number] &
   return (
     <Tip label={label} side={side} keys={own && inApp() ? showCombo(keysOf(own)) : undefined}>
       <Button asChild variant="ghost" size="icon" className={cn("relative [&_svg]:size-4.5", active && "bg-selected text-foreground")}>
-        <Link href={href} aria-label={isNew ? withDraft : label} aria-current={active ? "page" : undefined}>
+        <Link href={way} aria-label={isNew ? withDraft : label} aria-current={active ? "page" : undefined}>
           <Icon />
           {isNew ? <BegunDot place={NEW} /> : null}
         </Link>

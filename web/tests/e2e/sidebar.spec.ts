@@ -235,3 +235,25 @@ test("the row of the open chat is always in sight, however one has come there", 
   await page.evaluate(() => history.pushState(null, "", "/chat/video"));
   await expect(row(page, "Тексты для трёх")).toHaveCount(0);
 });
+
+test("a list opens as it was left, and a press on it from itself shows all of it again", async ({ page, core }) => {
+  const [toChats, toBoard] = [side(page).getByRole("link", { name: "Все чаты" }), side(page).getByRole("link", { name: "Доска" })];
+  const search = () => new URL(page.url()).search;
+  await page.goto(`${core.url}/chats?project=studio-site`);
+  await expect(page.getByRole("main").locator("[data-chat]")).not.toHaveCount(0);
+  await row(page, "Тексты для трёх").getByRole("link").click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Тексты для трёх кейсов на сайт");
+  await toChats.click();
+  await expect.poll(search).toBe("?project=studio-site");
+  await toChats.click();
+  await expect.poll(search).toBe("");
+
+  // The board has a choice of its own. The archive was looked into for one thing, and the list is no archive afterwards.
+  await page.goto(`${core.url}/board?project=studio-site`);
+  await side(page).getByRole("link", { name: "Архив" }).click();
+  await expect.poll(search).toBe("?tab=archive");
+  await toBoard.click();
+  await expect.poll(search).toBe("?project=studio-site");
+  await toChats.click();
+  await expect.poll(search).toBe("");
+});

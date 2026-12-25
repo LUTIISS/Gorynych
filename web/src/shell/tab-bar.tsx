@@ -6,9 +6,17 @@ import { cn } from "@/lib/cn";
 import { Count } from "@/shell/sidebar";
 import { useWaitingCount } from "@/state/data";
 import { NEW } from "@/state/drafts";
+import { useWayTo } from "@/state/lists";
 import { text } from "@/text";
 
-const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[] = [
+interface Place {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  paths: string[];
+}
+
+const tabs: Place[] = [
   { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats", "/files", "/sessions"] },
   { href: "/board", label: text.nav.board, icon: SquareKanban, paths: ["/board"] },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
@@ -17,36 +25,14 @@ const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[]
 
 /** The bottom of the phone, under the thumb: four places to go and, apart from them, the main thing to do. */
 export function TabBar() {
-  const [path] = useLocation();
-  const waiting = useWaitingCount();
   const newChat = useNameWithBegun(text.nav.newChat, NEW);
   return (
     <nav aria-label={text.nav.label} className="shrink-0 border-t bg-sidebar pb-safe-bottom">
       <div className="flex h-16 items-center gap-2 pe-3 ps-1">
         <ul className="flex h-full flex-1">
-          {tabs.map(({ href, label, icon: Icon, paths }) => {
-            const active = paths.includes(path) || (href === "/settings" && path.startsWith("/project/"));
-            const count = href === "/chats" ? waiting : 0;
-            return (
-              <li key={href} className="h-full flex-1">
-                <Link
-                  href={href}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "flex h-full flex-col items-center justify-center gap-1 rounded-lg text-label font-medium",
-                    active ? "text-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  <span className="relative px-3">
-                    <Icon className={cn("size-6", active && "text-foreground")} strokeWidth={1.75} />
-                    {count > 0 ? <Count value={count} /> : null}
-                  </span>
-                  {label}
-                  {count > 0 ? <span className="sr-only">{text.nav.needsMeCount(count)}</span> : null}
-                </Link>
-              </li>
-            );
-          })}
+          {tabs.map((place) => (
+            <Tab key={place.href} {...place} />
+          ))}
         </ul>
         <Button asChild variant="primary" className="relative size-12 rounded-full p-0 [&_svg]:size-6">
           <Link href="/new" aria-label={newChat}>
@@ -56,5 +42,34 @@ export function TabBar() {
         </Button>
       </div>
     </nav>
+  );
+}
+
+function Tab({ href, label, icon: Icon, paths }: Place) {
+  const [path] = useLocation();
+  const way = useWayTo(href);
+  const waiting = useWaitingCount();
+  const active = paths.includes(path) || (href === "/settings" && path.startsWith("/project/"));
+  const count = href === "/chats" ? waiting : 0;
+  return (
+    <li className="h-full flex-1">
+      <Link
+        href={way}
+        aria-current={active ? "page" : undefined}
+        // As everywhere on a phone: a press on the place where one is leads to its top.
+        onClick={() => path === href && document.querySelector("main .scroller")?.scrollTo({ top: 0 })}
+        className={cn(
+          "flex h-full flex-col items-center justify-center gap-1 rounded-lg text-label font-medium",
+          active ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        <span className="relative px-3">
+          <Icon className={cn("size-6", active && "text-foreground")} strokeWidth={1.75} />
+          {count > 0 ? <Count value={count} /> : null}
+        </span>
+        {label}
+        {count > 0 ? <span className="sr-only">{text.nav.needsMeCount(count)}</span> : null}
+      </Link>
+    </li>
   );
 }

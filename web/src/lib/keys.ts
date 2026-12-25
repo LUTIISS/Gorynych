@@ -21,6 +21,8 @@ export type ShortcutId =
   | "overview"
   | "new-chat"
   | "own-window"
+  | "back"
+  | "forward"
   | "settings"
   | "close-window";
 
@@ -46,6 +48,8 @@ export const shortcuts: readonly Shortcut[] = [
   { id: "overview", usual: "mod+alt+KeyB" },
   { id: "new-chat", usual: "mod+KeyN", app: true },
   { id: "own-window", usual: "mod+shift+KeyN", app: true },
+  { id: "back", usual: "mod+BracketLeft", app: true },
+  { id: "forward", usual: "mod+BracketRight", app: true },
   { id: "settings", usual: "mod+Comma", app: true },
   { id: "close-window", usual: "mod+KeyW", app: true },
 ];

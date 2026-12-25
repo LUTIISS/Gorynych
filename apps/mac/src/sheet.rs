@@ -81,6 +81,8 @@ impl Sheet {
             .with_url(format!("{origin}{}", kind.path))
             .with_background_color(ground(window.theme()))
             .with_devtools(cfg!(debug_assertions))
+            // Two fingers on the trackpad, as in every browser. The page keeps its steps in the history.
+            .with_back_forward_navigation_gestures(true)
             // To speak instead of typing. macOS itself asks the person, once.
             .with_permission_handler(|what| match what {
                 PermissionKind::Microphone => PermissionResponse::Allow,
@@ -189,6 +191,11 @@ impl Sheet {
     pub fn go(&self, path: &str) {
         let _ = self.page.evaluate_script(&format!("history.pushState(null, '', '{path}')"));
         self.show();
+    }
+
+    /// Back or forward among the pages that were seen in this window. Where there is none, nothing happens.
+    pub fn step(&self, by: i32) {
+        let _ = self.page.evaluate_script(&format!("history.go({by})"));
     }
 
     /// Tells the page of something that only the app has seen. The page has no way back.

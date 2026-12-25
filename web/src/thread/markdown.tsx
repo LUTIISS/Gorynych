@@ -30,7 +30,7 @@ function Picture({ src, alt }: Props<"img">) {
 function Table({ children }: Props<"table">) {
   return (
     // Scrolls inside itself, so the keyboard has to be able to reach it.
-    <div role="region" aria-label={text.chat.table} tabIndex={0} className="overflow-x-auto rounded-lg border">
+    <div role="region" aria-label={text.chat.table} tabIndex={0} className="overflow-x-auto overscroll-x-contain rounded-lg border">
       <table className="min-w-full">{children}</table>
     </div>
   );
