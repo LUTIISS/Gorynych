@@ -261,7 +261,7 @@ async fn many_chats_move_at_once_and_all_of_it_can_be_taken_back() {
     desk.say(busy, "медленно 9000");
     let done = desk.core.move_chats(&[to(first, &site), to(second, &shop), to(busy, &site)]).await.unwrap();
     assert_eq!((done.back.len(), done.made.len(), done.stayed.len()), (2, 2, 0));
-    assert_eq!(done.waits, [&busy.id]);
+    assert_eq!(done.waits, [busy.id.as_str()]);
     assert_eq!(home_of(&desk.core, first), site.to_str().unwrap());
     assert_eq!(home_of(&desk.core, second), shop.to_str().unwrap());
     assert_eq!((when(&desk.core, first), when(&desk.core, second)), before);
@@ -294,7 +294,7 @@ async fn what_was_set_for_the_whole_folder_holds_for_the_part_that_becomes_a_pro
     let (site, shop) = (thing(desk.folder.join("site")), thing(desk.folder.join("shop")));
     let calls = desk.folder.with_file_name("Созвоны");
     std::fs::create_dir(&calls).unwrap();
-    let line = |finish: Finish| Bounds { finish: Some(finish), words: None };
+    let line = |finish: Finish| Bounds { finish: Some(finish), ..Bounds::default() };
     desk.core.set_bounds(Place::Project(&desk.project), &line(Finish::Commit)).unwrap();
     desk.core.set_sources(&desk.project, &[calls.to_str().unwrap().into()]).unwrap();
     // The person has said something about this one before, and has taken it out of the list.
@@ -318,7 +318,7 @@ async fn one_that_waits_to_go_can_be_told_to_stay() {
     let site = thing(desk.folder.join("site"));
     let busy = desk.chat(&["codex/own"]);
     desk.say(&busy, "медленно 9000");
-    assert_eq!(desk.core.move_chats(&[to(&busy, &site)]).await.unwrap().waits, [&busy.id]);
+    assert_eq!(desk.core.move_chats(&[to(&busy, &site)]).await.unwrap().waits, [busy.id.as_str()]);
     let stay = Move { chat_id: busy.id.clone(), project_id: Some(desk.project.clone()), ..Move::default() };
     assert_eq!(desk.core.move_chats(&[stay]).await.unwrap(), Default::default());
     desk.core.stop(&busy.members[0].id).unwrap();

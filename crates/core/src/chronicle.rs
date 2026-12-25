@@ -83,7 +83,10 @@ struct Story<'a> {
 /// By whom, and in which event it was done.
 type Found = Option<(usize, Vec<Provider>)>;
 
-const OF_A_CHAT: [(&str, fn(&Story) -> Found); 9] = [
+/// A name, and how it is found out.
+type Rule = (&'static str, fn(&Story) -> Found);
+
+const OF_A_CHAT: [Rule; 9] = [
     ("three", asked_at_once),
     ("head", grew_again),
     ("check", was_caught),

@@ -3,11 +3,11 @@
 mod common;
 
 use common::{Desk, member};
+use gorynych_core::Fork;
 use gorynych_core::bounds::{Bounds, Finish, Never, Place};
 use gorynych_core::core::Beginning;
 use gorynych_core::model::*;
 use gorynych_core::risk::Act;
-use gorynych_core::ways::Fork;
 use tokio::test;
 
 const ALL: [&str; 3] = ["claude/own", "codex/own", "antigravity/own"];

@@ -28,7 +28,7 @@ async fn what_was_done_before_counts_as_well_and_stays_when_its_chat_is_gone() {
     desk.say(&both, "Что скажете");
     desk.turns(&ids.iter().map(String::as_str).collect::<Vec<_>>()).await;
     let three = ("three".to_owned(), vec![Provider::Claude, Provider::Codex]);
-    assert_eq!(found(&desk), [three.clone()]);
+    assert_eq!(found(&desk), std::slice::from_ref(&three));
 
     // The person has been away since, and comes back to another chat.
     older(&desk, &both.id, 12);
