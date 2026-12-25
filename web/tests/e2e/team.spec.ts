@@ -143,10 +143,10 @@ test("the place for cards without a status goes away with the last of them, and 
 });
 
 test("a card stays where it was put, also when an answer from before comes after it", async ({ page, core }) => {
-  inTeam(core);
-  core.state.settings = { boardView: "team", movesCards: true };
+  core.state.settings = { movesCards: true };
   await page.clock.install();
-  await page.goto(`${core.url}/board`);
+  // The first answer has to be there before the next one is held back.
+  await open(page, core);
   await column(page, "Ready");
   /** GitHub takes its time with a request, until the returned function is called. What it says is from the moment when it was asked. */
   const hold = async (what: RegExp, isAsked: boolean) => {
