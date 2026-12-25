@@ -68,6 +68,7 @@ import type {
   Spent,
   TakenProfile,
   Tasks,
+  TaskText,
   TeamBoard,
   Traces,
   Tree,
@@ -366,12 +367,25 @@ export const readTasks = (projectId: string, anew: boolean) =>
   request<Tasks>("GET", `${about(projectId, "tasks")}${anew ? "?anew=true" : ""}`, { timeout: LONG });
 
 /** Everything that is on the person, wherever it lies. The Mac keeps it for a minute. */
-export const readTeamBoard = (board: string, all: boolean, anew: boolean) =>
-  request<TeamBoard>("GET", `/api/boards/${id(board)}?all=${all}${anew ? "&anew=true" : ""}`, { timeout: LONG });
+/** By its address on the web. */
+export const readTaskText = (url: string, anew: boolean) =>
+  request<TaskText>("GET", `/api/tasks/text?url=${id(url)}${anew ? "&anew=true" : ""}`, { timeout: LONG });
+
+/** Puts the person on a task, or takes them off it. The whole team sees it. */
+export const takeTask = (url: string, mine: boolean) => request("PUT", "/api/tasks/mine", { body: { url, mine }, timeout: LONG });
+
+/** Where a picture in the text of a task comes from: only `gh` is signed in there. */
+export const taskPicture = (url: string) => `/api/tasks/picture?url=${id(url)}`;
+
+/** Without a view it is the first one of the team. */
+export const readTeamBoard = (board: string, view: string, all: boolean, anew: boolean) =>
+  request<TeamBoard>("GET", `/api/boards/${id(board)}?all=${all}${view ? `&view=${id(view)}` : ""}${anew ? "&anew=true" : ""}`, {
+    timeout: LONG,
+  });
 
 /** Into another column, or into none. The whole team sees it. */
-export const moveTeamCard = (board: string, card: string, column: string | null) =>
-  request("PATCH", `/api/boards/${id(board)}/cards/${id(card)}`, { body: { column }, timeout: LONG });
+export const moveTeamCard = (board: string, view: string, card: string, column: string | null) =>
+  request("PATCH", `/api/boards/${id(board)}/cards/${id(card)}`, { body: { column, view: view || undefined }, timeout: LONG });
 
 export const readMyTasks = (anew: boolean) => request<Tasks>("GET", `/api/tasks${anew ? "?anew=true" : ""}`, { timeout: LONG });
 
@@ -583,8 +597,8 @@ export const refreshAccount = (accountId: string) => request("POST", `/api/accou
 
 export const startLogin = (accountId: string) => request<Login>("POST", `/api/accounts/${id(accountId)}/login`);
 
-/** Of `gh`, the program that the tasks come through. Signed in already, it gets the right to read boards. */
-export const startTaskLogin = () => request<Login>("POST", "/api/tasks/login");
+/** Of `gh`, the program that the tasks come through. Signed in already, it gets a right: to read boards, or to move their cards. */
+export const startTaskLogin = (toMove: boolean) => request<Login>("POST", `/api/tasks/login${toMove ? "?moves=true" : ""}`);
 
 export const sendLoginCode = (loginId: string, code: string) =>
   request<Login>("POST", `/api/logins/${id(loginId)}/code`, { body: { code } });

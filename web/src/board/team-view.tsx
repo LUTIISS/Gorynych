@@ -1,37 +1,39 @@
-import { ExternalLink, SquareKanban } from "lucide-react";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import type { TeamBoard, TeamCard as Card } from "@/api/types";
+import { Check, ChevronDown, ExternalLink, SquareKanban } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
+import { type ReactNode, useCallback, useMemo, useRef } from "react";
+import type { TeamBoard, TeamCard as Card, TeamViewName } from "@/api/types";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { Confirm } from "@/components/ui/dialog";
-import type { MenuGroups } from "@/components/ui/menu";
+import { type MenuGroups, menuItem, menuPanel } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { ago } from "@/lib/time";
 import { useSlow } from "@/lib/use-slow";
+import { keepOff } from "@/lib/windows";
 import { StandDot } from "@/project/stands";
 import { Trouble } from "@/project/trouble";
 import { chooseWhose, type Whose } from "@/project/whose";
-import { setSettings, useSetting, yes } from "@/state/settings";
+import { useTaskHere } from "@/task/open";
 import { text } from "@/text";
 import { KeptScroll } from "./kept-scroll";
 import { PhoneColumns } from "./phone-columns";
-import { type Choice, type Lane, lanesOf, NONE, NOWHERE, titleOfCard } from "./team";
+import { type Choice, type Lane, lanesOf, NONE, NOWHERE, type TeamFilters, titleOfCard } from "./team";
 import { TeamCard } from "./team-card";
-import { moveOnBoard } from "./team-move";
 import { useCards } from "./use-cards";
 import { type Held, tint } from "./use-hold";
+import { nameOfLane, useMoveCard } from "./use-move-card";
 import type { useTeam } from "./use-team";
 
 interface TeamViewProps {
   team: ReturnType<typeof useTeam>;
-  words: string;
+  filters: TeamFilters;
   wide: boolean;
 }
 
 /** The board of the team as it is on GitHub: its columns with their names and colours, its cards in their order. */
-export function TeamView({ team: { mine, whose, choices, current, choose, shelf }, words, wide }: TeamViewProps) {
+export function TeamView({ team, filters, wide }: TeamViewProps) {
+  const { mine, whose, choices, current, choose, views, shelf } = team;
   const now = useNow();
   const { value: said } = mine;
   if (said === undefined) {
@@ -50,7 +52,11 @@ export function TeamView({ team: { mine, whose, choices, current, choose, shelf 
   return (
     <>
       {/* A phone has no room for a name where there is nothing to choose */}
-      {choices.length > 1 || (wide && current.id !== NONE) ? <Boards choices={choices} current={current} onChoose={choose} /> : null}
+      {choices.length > 1 || views.length > 1 || (wide && current.id !== NONE) ? (
+        <Boards choices={choices} current={current} onChoose={choose}>
+          {views.length > 1 ? <Views views={views} current={team.view} onChoose={team.chooseView} /> : null}
+        </Boards>
+      ) : null}
       {said.lacks === "boards" ? <Line>{<Trouble said={said} />}</Line> : null}
       {board === undefined ? (
         problem ? <Failure title={text.team.failed} problem={problem} onRetry={again} className="p-4 md:p-6" /> : <Coming />
@@ -63,7 +69,7 @@ export function TeamView({ team: { mine, whose, choices, current, choose, shelf 
           ) : null}
           {board.cards.length === 0 ? <Nothing whose={whose} /> : null}
           {/* Another board, or another person's cards, are read from the beginning */}
-          <Columns key={`${board.id} ${whose}`} board={board} words={words} whose={whose} me={said.me} wide={wide} />
+          <Columns key={`${board.id} ${board.view} ${whose}`} board={board} filters={filters} whose={whose} me={said.me} wide={wide} />
           {board.more > 0 ? <Line>{text.team.more(board.cards.length, board.more)}</Line> : null}
         </>
       )}
@@ -111,10 +117,12 @@ interface BoardsProps {
   choices: Choice[];
   current: Choice;
   onChoose(id: string): void;
+  /** After them, before the way to GitHub. */
+  children: ReactNode;
 }
 
 /** Which board is looked at, with how much on each is the person's. */
-function Boards({ choices, current, onChoose }: BoardsProps) {
+function Boards({ choices, current, onChoose, children }: BoardsProps) {
   return (
     <div className="flex shrink-0 items-center gap-1 border-b px-3 py-0.5 md:px-5 md:py-1.5">
       <div role="group" aria-label={text.team.boards} className="no-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto overscroll-x-contain">
@@ -137,6 +145,7 @@ function Boards({ choices, current, onChoose }: BoardsProps) {
           </button>
         ))}
       </div>
+      {children}
       {current.url ? (
         <Tip label={text.team.open}>
           <Button asChild variant="ghost" size="icon">
@@ -150,23 +159,53 @@ function Boards({ choices, current, onChoose }: BoardsProps) {
   );
 }
 
-const nameOfLane = ({ name }: Lane) => name ?? text.team.noColumn;
+interface ViewsProps {
+  views: TeamViewName[];
+  current: string | undefined;
+  onChoose(id: string): void;
+}
+
+/** The ways of the team to look at its board, by the names that they have there. */
+function Views({ views, current, onChoose }: ViewsProps) {
+  const name = views.find(({ id }) => id === current)?.name ?? "";
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button variant="ghost" size="compact" aria-label={text.team.view(name)} title={text.team.view(name)} className="max-w-1/2 min-w-0 font-normal">
+          <span className="truncate">{name}</span>
+          <ChevronDown />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={keepOff(8)} className={cn(menuPanel, "min-w-56")}>
+          <DropdownMenu.RadioGroup value={current} onValueChange={onChoose}>
+            {views.map((one) => (
+              <DropdownMenu.RadioItem key={one.id} value={one.id} className={menuItem}>
+                <span className="min-w-0 flex-1 wrap-anywhere">{one.name}</span>
+                <Check aria-hidden="true" className={cn("text-primary-text", one.id !== current && "invisible")} />
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
 
 interface ColumnsProps {
   board: TeamBoard;
-  words: string;
+  filters: TeamFilters;
   whose: Whose;
   me?: string;
   wide: boolean;
 }
 
-function Columns({ board, words, whose, me, wide }: ColumnsProps) {
-  const lanes = useMemo(() => lanesOf(board, words), [board, words]);
+function Columns({ board, filters, whose, me, wide }: ColumnsProps) {
+  const lanes = useMemo(() => lanesOf(board, filters), [board, filters]);
   const view = useRef<HTMLDivElement>(null);
   const now = useNow();
-  /** The person has been told once what it means to move a card, and has said yes. */
-  const isTold = useSetting("movesCards", yes);
-  const [asked, setAsked] = useState<{ card: Card; lane: Lane }>();
+  const { move, question } = useMoveCard(board);
+  const opened = useTaskHere();
   // Where no board says it, the place of a card follows from its task.
   const isFixed = board.id === NONE;
   const isMixed = new Set(board.cards.flatMap(({ task }) => task?.repository ?? [])).size > 1;
@@ -177,13 +216,6 @@ function Columns({ board, words, whose, me, wide }: ColumnsProps) {
     if (!from) return undefined;
     return { id, from, targets: isFixed ? [] : lanes.map((lane) => lane.id).filter((lane) => lane !== from) };
   };
-  const move = useCallback(
-    (card: Card, lane: Lane) => {
-      if (isTold) void moveOnBoard(board, card, lane.id, nameOfLane(lane));
-      else setAsked({ card, lane });
-    },
-    [isTold, board],
-  );
   const { held, said, onPress, stopAt, group } = useCards<string>({
     view,
     columns: lanes.map(({ id }) => id),
@@ -221,6 +253,7 @@ function Columns({ board, words, whose, me, wide }: ColumnsProps) {
           isAmongAll={whose === "all"}
           me={me}
           isStop={stop === card.id}
+          isOpen={opened !== undefined && opened === card.task?.url}
           isHeld={held?.id === card.id}
           onPress={onPress}
           moves={moves}
@@ -252,7 +285,7 @@ function Columns({ board, words, whose, me, wide }: ColumnsProps) {
                   <span className="truncate">{nameOfLane(lane)}</span>
                   <span className="font-normal text-muted-foreground tabular-nums">{lane.cards.length}</span>
                 </h2>
-                <KeptScroll of={`${board.id} ${lane.id}`}>{draw(lane)}</KeptScroll>
+                <KeptScroll of={`${board.id} ${board.view} ${lane.id}`}>{draw(lane)}</KeptScroll>
               </section>
             ))}
           </div>
@@ -271,19 +304,7 @@ function Columns({ board, words, whose, me, wide }: ColumnsProps) {
           {(id) => draw(lanes.find((lane) => lane.id === id)!)}
         </PhoneColumns>
       )}
-      <Confirm
-        open={asked !== undefined}
-        onClose={() => setAsked(undefined)}
-        title={text.team.ask}
-        text={asked ? text.team.askText(titleOfCard(asked.card), nameOfLane(asked.lane), board.title) : ""}
-        action={text.team.move}
-        isMild
-        onConfirm={async () => {
-          if (!asked) return;
-          void setSettings({ movesCards: true });
-          void moveOnBoard(board, asked.card, asked.lane.id, nameOfLane(asked.lane));
-        }}
-      />
+      {question}
     </div>
   );
 }

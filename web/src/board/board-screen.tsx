@@ -21,8 +21,10 @@ import { titleOf } from "@/state/chat-actions";
 import { data, useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { oneOf, setSettings, useSetting } from "@/state/settings";
+import { useTaskHere } from "@/task/open";
+import { TaskSide } from "@/task/panel";
 import { text } from "@/text";
-import { AboutTasks, pickTasks, pickWhose } from "./about-tasks";
+import { AboutTasks, pickPerson, pickRepository, pickTasks, pickWhose } from "./about-tasks";
 import { ChatCard, TaskCard, taskId } from "./card";
 import {
   type About,
@@ -39,7 +41,7 @@ import { KeptScroll } from "./kept-scroll";
 import { actionsFor } from "./keys";
 import { moveTo } from "./move";
 import { PhoneColumns } from "./phone-columns";
-import type { View } from "./team";
+import { peopleOn, repositoriesOn, type TeamFilters, type View } from "./team";
 import { TeamView } from "./team-view";
 import { type BoardTasks, useBoardTasks } from "./use-board-tasks";
 import { useCards } from "./use-cards";
@@ -80,9 +82,42 @@ export function BoardScreen() {
     pickAccount(accounts, accountId, (account) => set({ account })),
     pickProject(lately(projects, chats), projectId, (project) => set({ project })),
   ];
-  const groups = isTeam ? [pickWhose(team.whose, team.isChosen)] : forChats;
+  const [person, repository] = [get("person"), get("repository")];
+  const teamFilters = useMemo<TeamFilters>(() => ({ words, person, repository }), [words, person, repository]);
+  const forTeam = [
+    pickWhose(team.whose, team.isChosen),
+    // Among one's own cards everybody is the person.
+    pickPerson(team.whose === "all" ? peopleOn(team.shelf.value) : [], person, (person) => set({ person })),
+    pickRepository(repositoriesOn(team.shelf.value), repository, (repository) => set({ repository })),
+  ];
+  const groups = isTeam ? forTeam : forChats;
   const field = { find: isTeam ? text.team.find : text.board.find, words, onWords: setWords };
   const hasChips = groups.some(({ options }) => options.some(({ chip }) => chip)) || words.trim() !== "";
+  const body = !ready ? (
+    <div className="p-4 md:px-6">
+      <SkeletonRows count={4} className="h-24 rounded-xl" />
+    </div>
+  ) : isTeam ? (
+    <TeamView team={team} filters={teamFilters} wide={wide} />
+  ) : isEmpty ? (
+    <div className="p-4 md:px-6 md:pt-6">
+      <Message
+        title={text.board.empty}
+        action={
+          <Button asChild variant="primary">
+            <Link href="/new">
+              <Plus />
+              {text.nav.newChat}
+            </Link>
+          </Button>
+        }
+      >
+        {text.board.emptyText}
+      </Message>
+    </div>
+  ) : (
+    <Board filters={filters} tasks={tasks} byProject={byProject} wide={wide} />
+  );
   return (
     <>
       <ScreenHeader
@@ -113,31 +148,11 @@ export function BoardScreen() {
           {wide ? <FilterBar groups={groups} field={field} /> : <FilterChips groups={groups} field={field} withWords />}
         </div>
       )}
-      {!ready ? (
-        <div className="p-4 md:px-6">
-          <SkeletonRows count={4} className="h-24 rounded-xl" />
-        </div>
-      ) : isTeam ? (
-        <TeamView team={team} words={words} wide={wide} />
-      ) : isEmpty ? (
-        <div className="p-4 md:px-6 md:pt-6">
-          <Message
-            title={text.board.empty}
-            action={
-              <Button asChild variant="primary">
-                <Link href="/new">
-                  <Plus />
-                  {text.nav.newChat}
-                </Link>
-              </Button>
-            }
-          >
-            {text.board.emptyText}
-          </Message>
-        </div>
-      ) : (
-        <Board filters={filters} tasks={tasks} byProject={byProject} wide={wide} />
-      )}
+      {/* The task that is read stands beside the columns, and the head above both of them stays as it is */}
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">{body}</div>
+        <TaskSide />
+      </div>
     </>
   );
 }
@@ -386,6 +401,7 @@ interface CardListProps {
 function CardList(props: CardListProps) {
   const { column, chats, tasks, most, nameOf, about, isAmongAll, me, now, stop, held, onPress, moves, foot } = props;
   const [showsAll, setShowsAll] = useState(false);
+  const opened = useTaskHere();
   const size = chats.length + tasks.length;
   const isShort = !showsAll && size > most + 1;
   const some = isShort ? chats.slice(0, most) : chats;
@@ -427,6 +443,7 @@ function CardList(props: CardListProps) {
               isAmongAll={isAmongAll}
               me={me}
               isStop={stop === id}
+              isOpen={opened === task.url}
               isHeld={held === id}
               onPress={onPress}
             />

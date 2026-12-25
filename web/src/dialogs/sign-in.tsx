@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Failed, PageLink, ShowCode, Waiting } from "@/dialogs/sign-in-steps";
-import { TASKS, TaskSignIn } from "@/dialogs/sign-in-tasks";
+import { MOVES, TASKS, TaskSignIn } from "@/dialogs/sign-in-tasks";
 import { twinOf } from "@/lib/accounts";
 import { useNow } from "@/lib/hooks";
 import { signInWarning } from "@/lib/limits";
@@ -22,14 +22,14 @@ interface SignInDialogProps {
 
 export function SignInDialog({ open, accountId, onClose }: SignInDialogProps) {
   const account = useData((data) => data.accounts.find(({ id }) => id === accountId));
-  const isForTasks = accountId === TASKS;
+  const isForTasks = accountId === TASKS || accountId === MOVES;
   return (
     <Dialog
       open={open && (account !== undefined || isForTasks)}
       onClose={onClose}
       title={isForTasks ? text.signIn.tasks : account ? text.signIn.title(providerNames[account.provider], account.name) : ""}
     >
-      {isForTasks ? <TaskSignIn onClose={onClose} /> : account ? <SignIn account={account} onClose={onClose} /> : null}
+      {isForTasks ? <TaskSignIn toMove={accountId === MOVES} onClose={onClose} /> : account ? <SignIn account={account} onClose={onClose} /> : null}
     </Dialog>
   );
 }

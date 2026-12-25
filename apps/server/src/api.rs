@@ -6,12 +6,12 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Extension, Path, Query, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use gorynych_core::begun::{Late, NewBegun};
-use gorynych_core::boards::TeamBoard;
+use gorynych_core::boards::{MayNotMove, TeamBoard};
 use gorynych_core::bounds::{Bounds, Place};
 use gorynych_core::brief::{Brief, Cause};
 use gorynych_core::bring::{self, Bringing, TakenBack};
@@ -30,6 +30,7 @@ use gorynych_core::model::{
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
 use gorynych_core::provider::Provider;
+use gorynych_core::reading::TaskText;
 use gorynych_core::replies::{Learning, Reply};
 use gorynych_core::room;
 use gorynych_core::sessions::{OpenSession, Sessions};
@@ -94,6 +95,9 @@ impl Refused {
         }
         if self.0.is::<BadKey>() {
             return refuse(StatusCode::UNPROCESSABLE_ENTITY, "bad_key", &problem);
+        }
+        if self.0.is::<MayNotMove>() {
+            return refuse(StatusCode::UNPROCESSABLE_ENTITY, "may_not_move", &problem);
         }
         // Of a file that is not shown the page tells why, each reason with a way out of its own.
         if let Some(why) = self.0.downcast_ref::<Why>() {
@@ -163,6 +167,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/replies", get(learned).patch(change_learned))
         .route("/tasks", get(my_tasks))
         .route("/tasks/login", post(login_for_tasks))
+        .route("/tasks/text", get(task_text))
+        .route("/tasks/picture", get(task_picture))
+        .route("/tasks/mine", put(take_task))
         .route("/boards/{id}", get(team_board))
         .route("/boards/{id}/cards/{card}", patch(move_card))
         .route("/projects/{id}/digest", get(digest).post(make_digest).patch(change_digest))
@@ -764,12 +771,54 @@ async fn my_tasks(State(server): Shared, Query(how): Query<Anew>) -> Answer<Task
     Ok(Json(server.core.my_tasks(how.anew).await?))
 }
 
-async fn login_for_tasks(State(server): Shared) -> Answer<Login> {
-    Ok(Json(server.core.start_task_login()?))
+#[derive(Deserialize)]
+struct Signing {
+    /// To put cards into other columns, and not only to see them.
+    #[serde(default)]
+    moves: bool,
+}
+
+async fn login_for_tasks(State(server): Shared, Query(how): Query<Signing>) -> Answer<Login> {
+    Ok(Json(server.core.start_task_login(how.moves)?))
+}
+
+#[derive(Deserialize)]
+struct Reading {
+    url: String,
+    #[serde(default)]
+    anew: bool,
+}
+
+async fn task_text(State(server): Shared, Query(what): Query<Reading>) -> Answer<TaskText> {
+    Ok(Json(server.core.read_task(&what.url, what.anew).await?))
+}
+
+#[derive(Deserialize)]
+struct Taking {
+    url: String,
+    mine: bool,
+}
+
+async fn take_task(State(server): Shared, Json(what): Json<Taking>) -> Answer<Value> {
+    server.core.take_task(&what.url, what.mine).await?;
+    Ok(done())
+}
+
+async fn task_picture(State(server): Shared, Query(what): Query<Reading>) -> Result<Response, Refused> {
+    let (bytes, media) = server.core.task_picture(&what.url).await?;
+    let headers = [
+        (header::CONTENT_TYPE, HeaderValue::from_static(media)),
+        // Under one address it never changes, but a phone that is lost should not keep it for long.
+        (header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600")),
+    ];
+    Ok((headers, Body::from(bytes)).into_response())
 }
 
 #[derive(Deserialize)]
 struct Drawing {
+    /// One of the views of the team, and without it the first one.
+    #[serde(default)]
+    view: String,
     #[serde(default)]
     all: bool,
     #[serde(default)]
@@ -777,11 +826,14 @@ struct Drawing {
 }
 
 async fn team_board(State(server): Shared, Path(id): Path<String>, Query(how): Query<Drawing>) -> Answer<TeamBoard> {
-    Ok(Json(server.core.team_board(&id, how.all, how.anew).await?))
+    Ok(Json(server.core.team_board(&id, &how.view, how.all, how.anew).await?))
 }
 
 #[derive(Deserialize)]
 struct MovingCard {
+    /// The one that the column belongs to.
+    #[serde(default)]
+    view: String,
     column: Option<String>,
 }
 
@@ -790,7 +842,7 @@ async fn move_card(
     Path((board, card)): Path<(String, String)>,
     Json(to): Json<MovingCard>,
 ) -> Answer<Value> {
-    server.core.move_card(&board, &card, to.column.as_deref()).await?;
+    server.core.move_card(&board, &to.view, &card, to.column.as_deref()).await?;
     Ok(done())
 }
 

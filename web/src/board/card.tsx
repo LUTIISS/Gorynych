@@ -15,6 +15,7 @@ import { useBeginChat } from "@/project/begin-chat";
 import { StandSigns, WhoseSign } from "@/project/stands";
 import { PullSign, takeWords, TaskIcon } from "@/project/task-line";
 import { peopleOf, useChatMenu } from "@/shell/chat-row";
+import { useOpenTask, useStaysSeen } from "@/task/open";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { text } from "@/text";
@@ -44,6 +45,9 @@ export const sign = "me-1.5 inline-flex align-[-0.1em]";
 
 /** What else there is to know, in a few words beside each other. */
 export const line = "flex min-w-0 gap-x-2 text-muted-foreground tabular-nums";
+
+/** The one that is read beside the board. */
+export const opened = "border-ring hover:border-ring";
 
 /** The whole card is one thing to press, named by its title. What else can be pressed lies over it. */
 export const go = "absolute inset-0 rounded-xl outline-none";
@@ -144,32 +148,35 @@ interface TaskCardProps extends CardProps {
   isAmongAll: boolean;
   /** Who the person is there. */
   me?: string;
+  /** It is read right now, beside the board. */
+  isOpen: boolean;
 }
 
 export const taskId = ({ url }: Task) => `task ${url}`;
 
 /** Pale: a task that no chat has taken yet. */
 export const TaskCard = memo(function TaskCard(props: TaskCardProps) {
-  const { task, project, isAmongAll, me, isStop, isHeld, onPress } = props;
+  const { task, project, isAmongAll, me, isStop, isOpen, isHeld, onPress } = props;
   const begin = useBeginChat();
+  const openTask = useOpenTask();
+  const place = useStaysSeen<HTMLLIElement>(isOpen);
   const name = useId();
   const id = taskId(task);
   const words = text.tasks;
   return (
     <li
+      ref={place}
       data-card={id}
       onPointerDown={(event) => onPress(event, id)}
-      className={cn(card, "border-dashed bg-background hover:border-input", isHeld && "opacity-40")}
+      className={cn(card, "border-dashed bg-background hover:border-input", isOpen && opened, isHeld && "opacity-40")}
     >
       <p id={name} className="line-clamp-3 text-soft-foreground wrap-anywhere">
         <TaskIcon task={task} className={cn(sign, "size-3.5")} />
         {task.title}
       </p>
       <a
-        href={task.url}
-        target="_blank"
-        rel="noreferrer"
-        title={words.onGitHub}
+        {...openTask(task.url)}
+        aria-current={isOpen || undefined}
         data-go
         aria-labelledby={name}
         draggable={false}

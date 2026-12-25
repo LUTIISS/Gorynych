@@ -15,6 +15,7 @@ use crate::boards;
 use crate::core::Core;
 use crate::github::{self, Refused, Reply, Repository};
 use crate::notes::{self, Note};
+use crate::reading;
 use crate::store::now;
 use crate::trees::{Tree, trees_of};
 use crate::word;
@@ -129,6 +130,8 @@ pub enum Lacks {
     Login,
     /// The right to read boards. The tasks come without it, but nobody knows where they stand.
     Boards,
+    /// The right to change them.
+    Moves,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize)]
@@ -262,6 +265,7 @@ pub struct Heard {
     /// Which project a repository belongs to, by the name that it has now.
     pub(crate) projects: HashMap<String, String>,
     pub(crate) boards: boards::Heard,
+    pub(crate) texts: reading::Heard,
 }
 
 impl Heard {
@@ -269,6 +273,14 @@ impl Heard {
     pub(crate) fn forget(&mut self, board: &str) {
         self.boards.forget(board);
         self.kept.clear();
+        self.texts.clear();
+    }
+
+    /// After a task was given to the person or taken from them: whatever says whose the tasks are. Where they lie stays known.
+    pub(crate) fn forget_whose(&mut self) {
+        self.kept.clear();
+        self.texts.clear();
+        self.boards.forget("");
     }
 
     /// After a sign-in: somebody else may be there now.
@@ -327,9 +339,18 @@ impl Core {
 
     /// What the last answer about the person has lacked, without asking again.
     pub(crate) fn my_tasks_lack(&self) -> Option<Lacks> {
+        self.look_at_mine(|mine| mine.lacks).flatten()
+    }
+
+    /// Whether the last answer about the person says that this one waits for their review.
+    pub(crate) fn is_asked_for(&self, url: &str) -> bool {
+        self.look_at_mine(|mine| mine.tasks.iter().any(|task| task.asked && task.url == url)).unwrap_or_default()
+    }
+
+    fn look_at_mine<T>(&self, look: impl Fn(&Tasks) -> T) -> Option<T> {
         let kept = self.heard_tasks().kept.get("").cloned()?;
         let kept = kept.try_lock().ok()?;
-        kept.as_ref()?.tasks.lacks
+        kept.as_ref().map(|known| look(&known.tasks))
     }
 
     /// All that is open in the repository of a project.

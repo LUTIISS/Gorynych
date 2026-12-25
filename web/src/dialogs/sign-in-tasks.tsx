@@ -9,8 +9,10 @@ import { text } from "@/text";
 
 /** The sign-in of the program that the tasks come through. It belongs to no subscription (crates/core/src/login.rs). */
 export const TASKS = "tasks";
+/** The same, for the right to put cards into other columns. */
+export const MOVES = "moves";
 
-export function TaskSignIn({ onClose }: { onClose(): void }) {
+export function TaskSignIn({ toMove, onClose }: { toMove: boolean; onClose(): void }) {
   const login = useData((data) => data.logins.find(({ accountId }) => accountId === TASKS));
   const [refused, setRefused] = useState<string>();
   const begun = useRef(false);
@@ -19,11 +21,11 @@ export function TaskSignIn({ onClose }: { onClose(): void }) {
   const start = useCallback(async () => {
     setRefused(undefined);
     try {
-      putLogin(await startTaskLogin());
+      putLogin(await startTaskLogin(toMove));
     } catch (error) {
       setRefused(problemText(error));
     }
-  }, []);
+  }, [toMove]);
 
   // Opening this is already the wish to sign in. A sign-in that is under way goes on, also after a reload.
   const goesOn = login !== undefined && login.step !== "failed" && login.step !== "done";
@@ -55,7 +57,7 @@ export function TaskSignIn({ onClose }: { onClose(): void }) {
       <div role="status" className="flex flex-col items-start gap-4">
         <div className="flex flex-col gap-1">
           <p className="font-medium">{text.signIn.done}</p>
-          <p className="text-soft-foreground">{text.signIn.tasksDone}</p>
+          <p className="text-soft-foreground">{toMove ? text.signIn.movesDone : text.signIn.tasksDone}</p>
         </div>
         <Button variant="primary" onClick={onClose}>
           {text.common.ready}
@@ -65,7 +67,7 @@ export function TaskSignIn({ onClose }: { onClose(): void }) {
   }
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-soft-foreground">{text.signIn.tasksText}</p>
+      <p className="text-soft-foreground">{toMove ? text.signIn.movesText : text.signIn.tasksText}</p>
       {login?.url && login.step === "show_code" ? (
         <ShowCode login={login} url={login.url} />
       ) : (

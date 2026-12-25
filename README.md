@@ -114,9 +114,10 @@ in the column where it is by itself, with its task and how far its pull request 
 are on you, from all repositories, with the status they have on the board of your team. The page of a project has the issues
 and pull requests of its repository, the working copies and the notes, brought together by numbers and names.
 
-The other side of the board is the one of your team, as it is on GitHub: its columns, its names and colours, its order. A chat
-stands on the card of its task, and a card that you put into another column moves for the whole team, after you have said yes
-once.
+The other side of the board is the one of your team, as it is on GitHub: its views, its columns, its names and colours, its order. A
+chat stands on the card of its task, and a card that you put into another column moves for the whole team, after you have said yes
+once. A press on a card opens the task beside the board, on a phone over it: what it is about, what was said, pictures as well, and the
+way to begin a chat about it. When the work begins, the card can go into the column of what is being done by itself.
 
 The tasks come through `gh`, the program of GitHub, and it keeps the sign-in: `brew install gh`, then “Sign in to GitHub” on the
 board shows a code for the page of GitHub.

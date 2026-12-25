@@ -72,8 +72,8 @@ export function cardsOf(chats: Chat[], tasks: Task[], { words = "", projectId, a
 }
 
 /** What a task is found by. */
-export const wordsOf = ({ number, title, labels, stands, repository }: Task) =>
-  [`#${number}`, title, ...labels, ...stands.map(({ column }) => column), repository].join(" ");
+export const wordsOf = ({ number, title, labels, stands, repository, assignees }: Task) =>
+  [`#${number}`, title, ...labels, ...stands.map(({ column }) => column), repository, ...assignees].join(" ");
 
 export const sizeOf = ({ chats, tasks }: Cards, column: Column) =>
   chats[column].length + (column === "queue" ? tasks.length : 0);

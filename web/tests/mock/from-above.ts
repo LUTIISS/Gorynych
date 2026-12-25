@@ -1,4 +1,4 @@
-import type { Board, Digest, Item, Note, Spent, Stand, Task, TeamBoard, TeamCard, Tree } from "../../src/api/types.ts";
+import type { Board, Digest, Item, Note, Spent, Stand, Task, TaskText, TeamBoard, TeamCard, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { chat, claudeOwn, codexOwn, earlier } from "./world.ts";
@@ -214,8 +214,68 @@ function releaseBoard(tasks: Task[]): TeamBoard {
   });
   const note: TeamCard = { id: "note-1", column: "a1", note: word("Спросить студию про шрифт", "Ask the studio about the typeface") };
   const over: TeamCard = { id: "card-over", column: "e5", task: finished() };
-  return { at: earlier(MINUTE), id, title, url, columns: columns.map(([id, name, color]) => ({ id, name, color })), cards: [note, ...cards, over], more: 0 };
+  const views = [{ id: "PVTV_all", name: word("Всё", "Everything") }];
+  return { at: earlier(MINUTE), id, title, url, views, view: "PVTV_all", columns: columns.map(([id, name, color]) => ({ id, name, color })), cards: [note, ...cards, over], more: 0 };
 }
+
+/** What is written in two of them, as people write there: a hint of the template, a pasted picture, a number, a report of a program. */
+const someTexts = (): Record<string, Partial<TaskText>> => ({
+  "https://github.com/example/gorynych/issues/18": {
+    createdAt: earlier(5 * DAY),
+    body: word(
+      `<!-- Расскажи, что случилось и как это повторить -->
+Когда переключаешь вкладки лимитов, подложка на секунду растягивается на всю строку. В Chrome такого нет.
+
+### Как повторить
+
+1. Открыть Горыныча в Safari 26
+2. Нажать на «Codex Основная» и сразу на «Claude Работа»
+
+<img width="1200" height="400" alt="Подложка на всю строку" src="https://github.com/user-attachments/assets/stretched" />
+
+Похоже на #22, там тоже переход по \`left\` и \`width\`.`,
+      `<!-- Tell us what happened and how to repeat it -->
+When you switch between the tabs of the limits, the highlight stretches over the whole row for a second. Chrome does not do that.
+
+### How to repeat it
+
+1. Open Gorynych in Safari 26
+2. Press “Codex Main” and right after it “Claude Work”
+
+<img width="1200" height="400" alt="The highlight over the whole row" src="https://github.com/user-attachments/assets/stretched" />
+
+It looks like #22, which moves by \`left\` and \`width\` as well.`,
+    ),
+    comments: [
+      {
+        id: "c1",
+        author: "masha",
+        at: earlier(4 * DAY),
+        body: word("На iPhone то же самое. По кадрам видно, что виновата ширина, а не место.", "The same on an iPhone. Frame by frame it is the width, not the place."),
+      },
+      { id: "c2", author: "vercel", bot: true, at: earlier(3 * DAY), body: "| Project | Status |\n| --- | --- |\n| gorynych | Ready |" },
+      {
+        id: "c3",
+        author: "me",
+        at: earlier(5 * HOUR),
+        body: word("Берусь. Подложку будет держать сама вкладка, тогда считать нечего.", "I take it. The tab itself will carry the highlight, so there is nothing to count."),
+      },
+    ],
+  },
+  "https://github.com/example/gorynych/pull/31": {
+    author: "me",
+    createdAt: earlier(4 * HOUR),
+    body: word(
+      "Закрывает #18.\n\nПодложку рисует сама вкладка, поэтому при нажатии ничего не считается.\n\n- [x] Safari\n- [x] Chrome\n- [ ] iPad",
+      "Closes #18.\n\nThe tab itself draws the highlight, so a press counts nothing.\n\n- [x] Safari\n- [x] Chrome\n- [ ] iPad",
+    ),
+    comments: [
+      { id: "r1", author: "petya", at: earlier(4 * HOUR), body: word("На iPad вкладка прыгает, если быстро нажать дважды.", "On an iPad the tab jumps after two quick presses."), verdict: "changes" },
+      { id: "r2", author: "masha", at: earlier(3 * HOUR), body: "", verdict: "approved" },
+    ],
+    changes: { files: 3, added: 82, removed: 64, remarks: 2 },
+  },
+});
 
 /** A team that keeps its tasks on two boards of GitHub, seen by one of them. */
 export function inTeam(core: MockCore) {
@@ -227,6 +287,7 @@ export function inTeam(core: MockCore) {
   const headline = elsewhere();
   above.mine = { at: earlier(MINUTE), me: "me", boards: boards(), tasks: [...tasks.filter((one) => one.mine || one.asked), headline] };
   above.boards[RELEASE] = releaseBoard(tasks);
+  Object.assign(above.texts, someTexts());
   const doing = word("В работе", "Doing");
   above.boards[STUDIO] = {
     ...above.boards[RELEASE]!,

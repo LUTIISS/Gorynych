@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContextFolder, Digest, FreeBranch, Item, Note, Spent, Tasks, TeamBoard, Tree, Worktree, Worktrees } from "../../src/api/types.ts";
+import type { ContextFolder, Digest, FreeBranch, Item, Note, Spent, Tasks, TaskText, TeamBoard, TeamCard, Tree, Worktree, Worktrees } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
@@ -27,6 +27,12 @@ export class Above {
   mine?: Tasks;
   /** The boards of the team by their ids, with everybody's cards. */
   readonly boards: Record<string, TeamBoard> = {};
+  /** What is written in tasks, by their addresses. One that is not mentioned has no description, and nobody has said anything. */
+  readonly texts: Record<string, Partial<TaskText>> = {};
+  /** The pictures in them, by their addresses on GitHub. */
+  readonly pictures: Record<string, Buffer> = {};
+  /** The label that a view of a board lets through, by the id of the view. */
+  readonly labels: Record<string, string> = {};
   readonly notes: Record<string, Note[]> = {};
   /** How the folders with context are, by path. One that is not mentioned is there and has a few notes. */
   readonly folders: Record<string, Partial<ContextFolder>> = {};
@@ -78,6 +84,18 @@ export class Above {
     this.put(projectId, { problem });
   }
 
+  private read(address: string): TaskText {
+    const lists = [this.mine, ...Object.values(this.tasks)].flatMap((one) => one?.tasks ?? []);
+    const all = [...lists, ...Object.values(this.boards).flatMap(({ cards }) => cards.flatMap(({ task }) => task ?? []))];
+    // GitHub leads from an issue to the pull request with that number, and so does the Mac.
+    const place = address.replace(/\/(issues|pull)\//, " ");
+    const task = all.find((one) => one.url.replace(/\/(issues|pull)\//, " ") === place);
+    if (!task) throw new Refusal(word("Этой задачи больше нет, или она тебе не видна", "This task is gone, or you cannot see it"));
+    const changes = task.kind === "pull" ? { files: 3, added: 82, removed: 64, remarks: 0 } : undefined;
+    const at = new Date().toISOString();
+    return { at, me: "me", task, author: "masha", createdAt: task.updatedAt, body: "", comments: [], earlier: 0, changes, ...this.texts[task.url] };
+  }
+
   private tell(projectId: string) {
     this.core.push({ type: "digest", projectId, digest: this.digest(projectId) });
   }
@@ -108,11 +126,24 @@ export class Above {
         const tasks = all.flatMap((one) => one.tasks).filter(({ mine, asked }) => mine || asked);
         return this.mine ?? { at: new Date().toISOString(), me: "me", boards: all.flatMap(({ boards }) => boards), tasks };
       }
+      case "GET tasks/:id":
+        return id === "text" ? this.read(url.searchParams.get("url") ?? "") : undefined;
+      case "PUT tasks/:id": {
+        const lists = [this.mine, ...Object.values(this.tasks)].flatMap((one) => one?.tasks ?? []);
+        const all = [...lists, ...Object.values(this.boards).flatMap(({ cards }) => cards.flatMap(({ task }) => task ?? []))];
+        for (const task of new Set(all.filter((one) => one.url === body.url))) {
+          task.assignees = [...task.assignees.filter((login) => login !== "me"), ...(body.mine ? ["me"] : [])];
+          task.mine = body.mine;
+        }
+        return {};
+      }
       case "GET boards/:id": {
         const board = this.boards[id];
         if (!board) throw new Refusal(word("Этой доски больше нет, или она тебе не видна", "This board is gone, or you cannot see it"));
-        if (url.searchParams.get("all") === "true") return board;
-        return { ...board, cards: board.cards.filter(({ task }) => task?.mine || task?.asked) };
+        const view = board.views.find((one) => one.id === url.searchParams.get("view"))?.id ?? board.view;
+        const isWanted = ({ task }: TeamCard) => url.searchParams.get("all") === "true" || Boolean(task?.mine || task?.asked);
+        const passes = ({ task }: TeamCard) => !this.labels[view] || Boolean(task?.labels.includes(this.labels[view]));
+        return { ...board, view, cards: board.cards.filter((card) => isWanted(card) && passes(card)) };
       }
       case "PATCH boards/:id/cards": {
         const card = this.boards[id]?.cards.find((one) => one.id === decodeURIComponent(url.pathname.split("/").at(-1)!));

@@ -1,4 +1,4 @@
-import { ExternalLink, MessageSquarePlus, StickyNote } from "lucide-react";
+import { ExternalLink, MessageSquarePlus, StickyNote, UserRoundPlus } from "lucide-react";
 import { memo, useId } from "react";
 import type { TeamCard as Card } from "@/api/types";
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,9 @@ import { WhoseSign } from "@/project/stands";
 import { PullSign, takeWords, TaskIcon } from "@/project/task-line";
 import { useData } from "@/state/data";
 import { text } from "@/text";
-import { type CardProps, card as look, go, line, sign } from "./card";
+import { useOpenTask, useStaysSeen } from "@/task/open";
+import { canTake, take } from "@/task/take";
+import { type CardProps, card as look, go, line, opened, sign } from "./card";
 import { titleOfCard } from "./team";
 
 interface TeamCardProps extends CardProps<string> {
@@ -23,25 +25,30 @@ interface TeamCardProps extends CardProps<string> {
   isAmongAll: boolean;
   /** Who the person is there. */
   me?: string;
+  /** It is read right now, beside the board. */
+  isOpen: boolean;
   /** Puts it somewhere else, from its menu. */
   moves(card: Card, column: string): MenuGroups[number];
 }
 
 /** A task as it stands on the board of the team, with the chats here that are about it. */
 export const TeamCard = memo(function TeamCard(props: TeamCardProps) {
-  const { card, column, board, isMixed, isAmongAll, me, isStop, isHeld, onPress, moves } = props;
+  const { card, column, board, isMixed, isAmongAll, me, isStop, isOpen, isHeld, onPress, moves } = props;
   const { task } = card;
   const title = titleOfCard(card);
   const begin = useBeginChat();
+  const openTask = useOpenTask();
+  const place = useStaysSeen<HTMLLIElement>(isOpen);
   const name = useId();
   const all = useData((data) => data.chats);
   const chats = all.filter(({ id, deletedAt }) => task?.chats.includes(id) && !deletedAt);
   const words = text.tasks;
   const href = task?.url ?? board;
-  const take = () => begin({ projectId: task?.projectId, words: task ? takeWords(task) : title, folder: task?.trees[0] });
+  const beginChat = () => begin({ projectId: task?.projectId, words: task ? takeWords(task) : title, folder: task?.trees[0] });
   const groups: MenuGroups = [
     [
-      { label: words.begin, icon: MessageSquarePlus, run: take },
+      { label: words.begin, icon: MessageSquarePlus, run: beginChat },
+      ...(task && canTake(task, me) ? [{ label: text.task.take(task.assignees.length), icon: UserRoundPlus, run: () => void take(task, me) }] : []),
       ...(href ? [{ label: words.onGitHub, icon: ExternalLink, run: () => void window.open(href, "_blank", "noreferrer") }] : []),
     ],
     moves(card, column),
@@ -50,9 +57,10 @@ export const TeamCard = memo(function TeamCard(props: TeamCardProps) {
   return (
     <WithContextMenu groups={groups}>
       <li
+        ref={place}
         data-card={card.id}
         onPointerDown={(event) => onPress(event, card.id)}
-        className={cn(look, "bg-card hover:border-input data-[state=open]:border-input", isHeld && "opacity-40")}
+        className={cn(look, "bg-card hover:border-input data-[state=open]:border-input", isOpen && opened, isHeld && "opacity-40")}
       >
         <p id={name} className={cn("line-clamp-3 wrap-anywhere", task?.over && "text-soft-foreground")}>
           {task ? (
@@ -63,10 +71,9 @@ export const TeamCard = memo(function TeamCard(props: TeamCardProps) {
           {title}
         </p>
         <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          title={words.onGitHub}
+          // A note is written on the board itself, and is read there.
+          {...(task ? openTask(task.url) : { href, target: "_blank", rel: "noreferrer", title: words.onGitHub })}
+          aria-current={isOpen || undefined}
           data-go
           aria-labelledby={name}
           draggable={false}
@@ -105,7 +112,7 @@ export const TeamCard = memo(function TeamCard(props: TeamCardProps) {
                 tabIndex={isStop ? 0 : -1}
                 title={words.begin}
                 aria-label={`${words.begin}: ${title}`}
-                onClick={take}
+                onClick={beginChat}
                 className="size-7 pointer-coarse:size-control [&_svg]:size-4"
               >
                 <MessageSquarePlus />

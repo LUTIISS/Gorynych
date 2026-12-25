@@ -19,7 +19,8 @@ export type OverlayName =
   | "return"
   | "profile"
   | "profile-save"
-  | "new-skill";
+  | "new-skill"
+  | "task";
 
 interface Overlay {
   name: OverlayName | null;
@@ -48,9 +49,10 @@ export function useOverlay(): Overlay {
       if (subject === undefined) next.delete("for");
       else next.set("for", subject);
       const state: HistoryState = { overlay: replace ? isPushed() : true };
-      navigate(`${path}?${next}`, { replace, state });
+      // On the page that is open at that moment: whoever asks may have been on another one when they began.
+      navigate(`${window.location.pathname}?${next}`, { replace, state });
     },
-    [navigate, path],
+    [navigate],
   );
 
   const close = useCallback(() => {

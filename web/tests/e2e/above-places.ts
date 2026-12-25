@@ -167,6 +167,11 @@ export const abovePlaces = (): Place[] => [
     },
   },
   {
+    name: "a task that is read beside the board",
+    path: "/board?column=d4&open=task&for=github.com%2Fexample%2Fgorynych%2Fissues%2F18",
+    act: (page) => expect(page.getByText(word("Берусь.", "I take it."))).toBeVisible(),
+  },
+  {
     name: "a card that moves on GitHub for the first time",
     path: "/board",
     act: async (page) => {

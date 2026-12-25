@@ -12,7 +12,7 @@ import { text } from "@/text";
 type Props<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<Tag> & ExtraProps;
 
 /** Agents often link to files on the Mac. Those that are there have been marked before (`Marked`), any other is only its words. */
-function Link({ href, children }: Props<"a">) {
+export function Link({ href, children }: Props<"a">) {
   if (!isWebLink(href)) return <span title={href}>{children}</span>;
   return (
     <a href={href} target="_blank" rel="noopener noreferrer">
@@ -62,7 +62,7 @@ function Marked({ node, children }: Props<"span">) {
   return typeof place === "number" ? <PaperMark place={place}>{children}</PaperMark> : <span>{children}</span>;
 }
 
-const components: Components = {
+export const components: Components = {
   a: Link,
   span: Marked,
   img: Picture,
@@ -79,7 +79,7 @@ const components: Components = {
 const plugins = [remarkGfm];
 
 /** Addresses stay as they were written: `Link` lets only those of the web become links, and `file:` leads to a file. */
-const asWritten = (address: string) => address;
+export const asWritten = (address: string) => address;
 
 const NONE: readonly Paper[] = [];
 

@@ -1,14 +1,17 @@
 //! GitHub, as the program `gh` of this Mac sees it: which repository a folder is a copy of, many tasks with one question, and
-//! the boards of a team. `gh` keeps the login. Nothing is changed there but the column of a card, when the person puts it into
-//! another one. What leaves this file could have come from another place as well: a task, a board, a column.
+//! the boards of a team. `gh` keeps the login. Two things are changed there, and only when the person does it: the column of a
+//! card, and whether a task is theirs. What leaves this file could have come from another place as well: a task, a board, a column.
 
 use std::path::Path;
 use std::process::Output;
 use std::time::Duration;
 
 use serde_json::Value;
+use tokio::process::Command;
 
-use crate::boards::{Card, Column};
+use crate::boards::{Card, Column, ViewName};
+use crate::reading::{Changes, Comment, TaskText, Verdict};
+use crate::store::now;
 use crate::tasks::{Board, Checks, Kind, Lacks, Over, Stand, Task};
 use crate::{program, say, trees, word};
 
@@ -253,15 +256,36 @@ pub enum Whose {
     In(Vec<String>),
 }
 
-/// How a board looks there: the field that makes its columns, and what its first view lets through.
+/// How a board looks there.
 #[derive(Clone, Debug)]
 pub struct Frame {
     pub title: String,
     pub url: String,
+    /// Those that show columns, in the order of the team. There is one at least.
+    views: Vec<View>,
+}
+
+/// One way of the team to look at its board: the field that makes the columns, and what it lets through.
+#[derive(Clone, Debug)]
+pub struct View {
+    pub id: String,
+    pub name: String,
     field: String,
     field_name: String,
     pub columns: Vec<Column>,
-    filter: String,
+    pub filter: String,
+}
+
+impl Frame {
+    /// The one that is asked for. A team can take one away, and then it is the first one again.
+    pub fn view(&self, id: &str) -> &View {
+        self.views.iter().find(|view| view.id == id).unwrap_or(&self.views[0])
+    }
+
+    /// What the team calls them.
+    pub fn names(&self) -> Vec<ViewName> {
+        self.views.iter().map(|View { id, name, .. }| ViewName { id: id.clone(), name: name.clone() }).collect()
+    }
 }
 
 /// Ids and places in a list, as GitHub gives them, become a part of the question.
@@ -279,7 +303,8 @@ pub async fn frame(host: &str, folder: &Path, board: &str) -> Result<Frame, Refu
     }
     let lists = format!(
         "node(id: \"{board}\") {{ ... on ProjectV2 {{ title url field(name: \"Status\") {{ ...column }}
-            views(first: 20) {{ nodes {{ layout filter verticalGroupByFields(first: 1) {{ nodes {{ ...column }} }} }} }} }} }}"
+            views(first: 20) {{ nodes {{ id name layout filter
+                verticalGroupByFields(first: 1) {{ nodes {{ ...column }} }} }} }} }} }}"
     );
     const COLUMN: &str = "fragment column on ProjectV2FieldConfiguration { \
         ... on ProjectV2SingleSelectField { id name options { id name color } } }";
@@ -289,21 +314,28 @@ pub async fn frame(host: &str, folder: &Path, board: &str) -> Result<Frame, Refu
         return Err(unknown_board());
     }
     let is_board = |view: &&Value| view["layout"] == "BOARD_LAYOUT" && !by(view)["options"].is_null();
-    let view = nodes(&board["views"]).find(is_board);
-    let field = view.map_or(&board["field"], by);
+    let mut views: Vec<View> = nodes(&board["views"]).filter(is_board).map(|view| seen_by(view, by(view))).collect();
+    if views.is_empty() {
+        // A team that only has tables. The usual field makes columns all the same.
+        views.push(seen_by(&Value::Null, &board["field"]));
+    }
+    Ok(Frame { title: text(&board["title"]), url: text(&board["url"]), views })
+}
+
+fn seen_by(view: &Value, field: &Value) -> View {
     let columns = field["options"].as_array().into_iter().flatten().map(|option| Column {
         id: text(&option["id"]),
         name: text(&option["name"]),
         color: option["color"].as_str().map(str::to_lowercase),
     });
-    Ok(Frame {
-        title: text(&board["title"]),
-        url: text(&board["url"]),
+    View {
+        id: text(&view["id"]),
+        name: text(&view["name"]),
         field: text(&field["id"]),
         field_name: text(&field["name"]),
         columns: columns.collect(),
-        filter: view.map(|view| text(&view["filter"])).unwrap_or_default(),
-    })
+        filter: text(&view["filter"]),
+    }
 }
 
 /// The field by which a view makes its columns.
@@ -324,7 +356,7 @@ pub async fn cards(
     host: &str,
     folder: &Path,
     board: &str,
-    frame: &Frame,
+    view: &View,
     everybody: bool,
     after: Option<&str>,
 ) -> Result<Sheet, Refused> {
@@ -342,8 +374,8 @@ pub async fn cards(
     );
     let mine = if everybody { "" } else { " assignee:@me" };
     let variables = [
-        ("filter".to_owned(), format!("{}{mine}", frame.filter)),
-        ("field".to_owned(), if frame.field_name.is_empty() { "Status".to_owned() } else { frame.field_name.clone() }),
+        ("filter".to_owned(), format!("{}{mine}", view.filter)),
+        ("field".to_owned(), if view.field_name.is_empty() { "Status".to_owned() } else { view.field_name.clone() }),
     ];
     let answer = ask(host, folder, &lists, &pieces(false), &variables).await?;
     let items = &answer["data"]["node"]["items"];
@@ -376,15 +408,15 @@ pub async fn move_card(
     host: &str,
     folder: &Path,
     board: &str,
-    frame: &Frame,
+    view: &View,
     card: &str,
     column: Option<&str>,
 ) -> Result<(), Refused> {
-    let is_known = column.is_none_or(|column| frame.columns.iter().any(|one| one.id == column));
-    if ![board, card, &frame.field].into_iter().all(is_id) || !is_known {
+    let is_known = column.is_none_or(|column| view.columns.iter().any(|one| one.id == column));
+    if ![board, card, &view.field].into_iter().all(is_id) || !is_known {
         return Err(unknown_board());
     }
-    let place = format!("projectId: \"{board}\", itemId: \"{card}\", fieldId: \"{}\"", frame.field);
+    let place = format!("projectId: \"{board}\", itemId: \"{card}\", fieldId: \"{}\"", view.field);
     let change = match column {
         Some(column) => {
             format!(
@@ -395,13 +427,141 @@ pub async fn move_card(
     };
     match run(host, folder, &format!("mutation {{ {change} {{ projectV2Item {{ id }} }} }}"), &[]).await {
         Ok(_) => Ok(()),
-        Err(Refused { lacks: Some((Lacks::Boards, _)), .. }) => Err(Refused::plain(say!(
-            "У программы gh нет права менять доски. Набери в Терминале: gh auth refresh{} --scopes project",
-            "The program gh may not change boards. Type in Terminal: gh auth refresh{} --scopes project",
-            on(host)
-        ))),
+        Err(Refused { lacks: Some((Lacks::Boards, _)), .. }) => {
+            let words = word!("У программы gh нет права менять доски", "The program gh may not change boards");
+            Err(Refused::lacks(Lacks::Moves, words, format!("gh auth refresh{} --scopes project", on(host))))
+        }
         Err(refused) => Err(refused),
     }
+}
+
+/// How much of what was said comes with a task. Whoever wants the beginning of a very long talk reads it on GitHub.
+const SAID: usize = 50;
+
+/// Which task that is: `https://github.com/studio/site/issues/12`, also with a comment behind it.
+pub fn place_of(url: &str) -> Option<(Repository, u64)> {
+    let parts: Vec<&str> = url.strip_prefix("https://")?.split(['/', '?', '#']).collect();
+    let [host, owner, name, "issues" | "pull", number, ..] = parts[..] else { return None };
+    if ![host, owner, name].into_iter().all(is_name) {
+        return None;
+    }
+    Some((Repository { host: host.to_lowercase(), name: format!("{owner}/{name}") }, number.parse().ok()?))
+}
+
+/// It becomes an argument of a program and a part of an address.
+fn is_name(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with(['-', '.'])
+        && text.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_.".contains(letter))
+}
+
+/// A task with what is written in it.
+pub async fn read_task(repository: &Repository, folder: &Path, number: u64) -> Result<TaskText, Refused> {
+    const BY: &str = "author { __typename login }";
+    let (owner, name) = repository.name.split_once('/').unwrap_or_default();
+    let written = format!(
+        "createdAt body {BY} comments(last: {SAID}) {{ totalCount nodes {{ id createdAt isMinimized body {BY} }} }}"
+    );
+    let lists = format!(
+        "repository(owner: $owner, name: $name) {{ issueOrPullRequest(number: {number}) {{ ...issue ...pull
+            ... on Issue {{ {written} }}
+            ... on PullRequest {{ {written} additions deletions changedFiles reviewThreads(first: 1) {{ totalCount }}
+                reviews(last: {SAID}) {{ nodes {{ id submittedAt state body {BY} }} }} }} }} }}"
+    );
+    let variables = [("owner".to_owned(), owner.to_owned()), ("name".to_owned(), name.to_owned())];
+    let (answer, _) = ask_about_boards(&repository.host, folder, &lists, &variables).await?;
+    let me = text(&answer["data"]["viewer"]["login"]);
+    let of = &answer["data"]["repository"]["issueOrPullRequest"];
+    let task = task(of, &me).ok_or_else(gone)?;
+    let comments = nodes(&of["comments"]).filter(|one| one["isMinimized"] != true).map(|one| comment(one, "createdAt"));
+    // Whoever only writes beside lines of the code leaves a review without a word, and one that was not sent yet has no time.
+    let reviews = nodes(&of["reviews"]).filter(|one| one["submittedAt"].is_string()).filter_map(|one| {
+        let verdict = match one["state"].as_str() {
+            Some("APPROVED") => Some(Verdict::Approved),
+            Some("CHANGES_REQUESTED") => Some(Verdict::Changes),
+            _ => None,
+        };
+        let review = Comment { verdict, ..comment(one, "submittedAt") };
+        (verdict.is_some() || !review.body.trim().is_empty()).then_some(review)
+    });
+    let mut said: Vec<Comment> = comments.chain(reviews).collect();
+    said.sort_by(|a, b| a.at.cmp(&b.at));
+    let count = |value: &Value| value.as_u64().unwrap_or_default();
+    Ok(TaskText {
+        at: now(),
+        author: of["author"]["login"].as_str().map(str::to_owned),
+        created_at: text(&of["createdAt"]),
+        body: text(&of["body"]),
+        comments: said,
+        earlier: count(&of["comments"]["totalCount"]).saturating_sub(nodes(&of["comments"]).count() as u64),
+        changes: (task.kind == Kind::Pull).then(|| Changes {
+            files: count(&of["changedFiles"]),
+            added: count(&of["additions"]),
+            removed: count(&of["deletions"]),
+            remarks: count(&of["reviewThreads"]["totalCount"]),
+        }),
+        task,
+        me,
+    })
+}
+
+/// Puts the person on a task, or takes them off it. The team sees it, and GitHub tells those who follow the task.
+pub async fn assign(repository: &Repository, folder: &Path, number: u64, is_theirs: bool) -> Result<(), Refused> {
+    let host = &repository.host;
+    let (owner, name) = repository.name.split_once('/').unwrap_or_default();
+    let who = format!(
+        "viewer {{ id }} repository(owner: $owner, name: $name) {{ issueOrPullRequest(number: {number}) {{
+            ... on Issue {{ id }} ... on PullRequest {{ id }} }} }}"
+    );
+    let variables = [("owner".to_owned(), owner.to_owned()), ("name".to_owned(), name.to_owned())];
+    let answer = ask(host, folder, &who, "", &variables).await?;
+    let person = text(&answer["data"]["viewer"]["id"]);
+    let task = text(&answer["data"]["repository"]["issueOrPullRequest"]["id"]);
+    if ![&person, &task].into_iter().all(|id| is_id(id)) {
+        return Err(gone());
+    }
+    let change = if is_theirs { "addAssigneesToAssignable" } else { "removeAssigneesFromAssignable" };
+    let input = format!("input: {{ assignableId: \"{task}\", assigneeIds: [\"{person}\"] }}");
+    run(host, folder, &format!("mutation {{ {change}({input}) {{ assignable {{ __typename }} }} }}"), &[]).await?;
+    Ok(())
+}
+
+fn gone() -> Refused {
+    Refused::plain(word!("Этой задачи больше нет, или она тебе не видна", "This task is gone, or you cannot see it"))
+}
+
+fn comment(of: &Value, when: &str) -> Comment {
+    Comment {
+        id: text(&of["id"]),
+        author: of["author"]["login"].as_str().map(str::to_owned),
+        bot: of["author"]["__typename"] == "Bot",
+        at: text(&of[when]),
+        body: text(&of["body"]),
+        verdict: None,
+    }
+}
+
+/// Where a picture lies that somebody has put into a text there. The login goes along only to the host itself: `gh` leaves it out
+/// for any other, also when it is led on to one.
+pub fn host_of_picture(url: &str) -> Option<&str> {
+    let (host, path) = url.strip_prefix("https://")?.split_once('/')?;
+    let parts: Vec<&str> = path.split('/').collect();
+    let is_there = match parts[..] {
+        ["user-attachments", "assets", id] => is_name(id),
+        [owner, name, "assets", number, id] => [owner, name, number, id].into_iter().all(is_name),
+        _ => false,
+    };
+    (is_there && is_name(host)).then_some(host)
+}
+
+pub async fn picture(folder: &Path, url: &str) -> Result<Vec<u8>, Refused> {
+    let mut run = program(folder)?;
+    run.args(["api", url]);
+    let said = program::ask(run, PATIENCE).await.map_err(|_| Refused::plain(too_slow()))?;
+    if said.status.success() {
+        return Ok(said.stdout);
+    }
+    Err(refused(HOST, &Value::Null, &String::from_utf8_lossy(&said.stderr)))
 }
 
 fn read(answer: &Value, is_blind: bool) -> Reply {
@@ -440,7 +600,8 @@ async fn ask(
     run(host, folder, &question, variables).await
 }
 
-async fn run(host: &str, folder: &Path, question: &str, variables: &[(String, String)]) -> Result<Value, Refused> {
+/// `gh`, in a folder that belongs to no repository, so that it asks only about what it is told.
+fn program(folder: &Path) -> Result<Command, Refused> {
     let program = program::find("gh").ok_or_else(|| {
         let words = word!(
             "На этом Mac нет программы gh, а задачи приходят через неё",
@@ -449,11 +610,16 @@ async fn run(host: &str, folder: &Path, question: &str, variables: &[(String, St
         Refused::lacks(Lacks::Program, words, "brew install gh".into())
     })?;
     let mut run = program::command(&program);
-    run.args(["api", "graphql", "--hostname", host, "-f", &format!("query={question}")]).current_dir(folder);
+    run.current_dir(folder).envs(QUIET);
+    Ok(run)
+}
+
+async fn run(host: &str, folder: &Path, question: &str, variables: &[(String, String)]) -> Result<Value, Refused> {
+    let mut run = program(folder)?;
+    run.args(["api", "graphql", "--hostname", host, "-f", &format!("query={question}")]);
     for (name, value) in variables {
         run.args(["-f", &format!("{name}={value}")]);
     }
-    run.envs(QUIET);
     let said = program::ask(run, PATIENCE).await.map_err(|_| Refused::plain(too_slow()))?;
     heard(host, &said)
 }

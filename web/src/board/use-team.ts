@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useMyTasks, useTeamBoard } from "@/project/shelf";
+import { useMyTasks, useTeamBoard, useTeamViews } from "@/project/shelf";
 import { useWhose, whoseOf } from "@/project/whose";
 import { useData } from "@/state/data";
 import { setSettings, useSetting, words } from "@/state/settings";
@@ -8,6 +8,10 @@ import { useAllTasks } from "./use-board-tasks";
 
 const CHOSEN = "teamBoard";
 const read = words();
+/** By board. */
+const VIEWS = "teamViews";
+const asItIs = (value: unknown) => value;
+const viewsIn = (value: unknown) => (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
 
 /** Which boards there are, the one that is looked at, and whose cards. `isWanted`: somebody looks at it now. */
 export function useTeam(isWanted: boolean) {
@@ -30,7 +34,13 @@ export function useTeam(isWanted: boolean) {
   const canAsk = mine.value !== undefined && mine.value.lacks !== "program" && mine.value.lacks !== "login";
   // While the boards are still being found, what stands on none is not what one has come for.
   const isFound = current.id !== NONE || wanted === NONE || !isLoading;
-  const shelf = useTeamBoard(current.id, whose, isWanted && canAsk && isFound);
+  const chosenViews = useSetting(VIEWS, asItIs);
+  const views = useTeamViews(current.id);
+  const kept = viewsIn(chosenViews)[current.id];
+  // One that the team has taken away is not looked for. Until its views are known the person is believed.
+  const view = typeof kept === "string" && (views.length === 0 || views.some(({ id }) => id === kept)) ? kept : "";
+  const shelf = useTeamBoard(current.id, whose, isWanted && canAsk && isFound, view);
   const choose = (id: string) => void setSettings({ [CHOSEN]: id });
-  return { mine, whose, isChosen: chosen !== "", choices, current, choose, shelf };
+  const chooseView = (id: string) => void setSettings({ [VIEWS]: { ...viewsIn(chosenViews), [current.id]: id } });
+  return { mine, whose, isChosen: chosen !== "", choices, current, choose, views, view: view || views[0]?.id, chooseView, shelf };
 }

@@ -1,42 +1,17 @@
 //! Tasks from GitHub: those that are on the person, those of a project, and what lies on the Mac about each.
 
 mod common;
+#[path = "common/github.rs"]
+mod github;
 
 use std::collections::BTreeSet;
-use std::path::Path;
-use std::process::Command;
 
 use common::{Desk, member};
-use gorynych_core::model::{Login, LoginStep, Push};
+use github::written;
+use gorynych_core::model::{LoginStep, Push};
 use gorynych_core::tasks::{Checks, Lacks, Task, Tasks};
 use serde_json::{Value, json};
 use tokio::test;
-
-fn git(folder: &Path, words: &[&str]) {
-    let me = ["-c", "user.name=Тест", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null"];
-    let done = Command::new("git").arg("-C").arg(folder).args(me).args(words).output().unwrap();
-    assert!(done.status.success(), "{words:?}: {}", String::from_utf8_lossy(&done.stderr));
-}
-
-/// As GitHub writes it, with `more` over the usual.
-fn written(repository: &str, kind: &str, number: u64, more: Value) -> Value {
-    let mut task = json!({
-        "number": number, "title": format!("Задача {number}"), "updatedAt": "2026-12-23T10:00:00Z",
-        "url": format!("https://github.com/{repository}/{kind}/{number}"),
-        "labels": { "nodes": [] }, "assignees": { "nodes": [] }, "projectItems": { "nodes": [] },
-    });
-    if kind == "pull" {
-        task["author"] = json!({ "login": "somebody" });
-        task["headRefName"] = format!("branch-{number}").into();
-        task["closingIssuesReferences"] = json!({ "nodes": [] });
-    } else {
-        task["closedByPullRequestsReferences"] = json!({ "nodes": [] });
-    }
-    for (name, value) in more.as_object().unwrap() {
-        task[name] = value.clone();
-    }
-    task
-}
 
 fn to_me() -> Value {
     json!({ "nodes": [{ "login": "somebody" }, { "login": "me" }] })
@@ -48,28 +23,6 @@ fn on_board(column: &str) -> Value {
     let stand =
         json!({ "isArchived": false, "project": board, "fieldValueByName": { "name": column, "color": "PURPLE" } });
     json!({ "nodes": [stand] })
-}
-
-impl Desk {
-    fn copy_of(&self, repository: &str) {
-        git(&self.folder, &["init", "-q", "-b", "main"]);
-        std::fs::write(self.folder.join("a.txt"), "one").unwrap();
-        git(&self.folder, &["add", "-A"]);
-        git(&self.folder, &["commit", "-q", "-m", "Первый шаг"]);
-        git(&self.folder, &["remote", "add", "origin", &format!("git@github.com:{repository}.git")]);
-    }
-
-    /// What GitHub knows, for the program `gh`, which pretends.
-    fn github(&self, world: &Value) {
-        let place = self.data.join("quiet/.gh");
-        std::fs::create_dir_all(&place).unwrap();
-        std::fs::write(place.join("world.json"), world.to_string()).unwrap();
-    }
-
-    /// How many questions GitHub has got.
-    fn questions(&self) -> usize {
-        std::fs::read_to_string(self.data.join("quiet/.gh/asked")).unwrap_or_default().lines().count()
-    }
 }
 
 fn by_number(tasks: &Tasks, number: u64) -> &Task {
@@ -282,32 +235,13 @@ async fn a_repository_that_has_moved_is_known_by_its_old_name() {
     );
 }
 
-impl Desk {
-    /// The next step of the sign-in for the tasks.
-    async fn sign_in_is(&mut self, step: LoginStep) -> Login {
-        self.until("a step of the sign-in", |push| match push {
-            Push::Login { login } if login.account_id == "tasks" && login.step == step => Some(login.clone()),
-            _ => None,
-        })
-        .await
-    }
-
-    fn say_to_gh(&self, word: &str) {
-        std::fs::write(self.data.join("quiet/.gh").join(word), "").unwrap();
-    }
-
-    fn signing(&self) -> String {
-        std::fs::read_to_string(self.data.join("quiet/.gh/signing")).unwrap()
-    }
-}
-
 #[test(flavor = "multi_thread")]
 async fn gh_is_signed_in_with_a_code_from_any_device_and_the_clipboard_is_left_alone() {
     let mut desk = Desk::new().await;
     desk.copy_of("studio/site");
     let issue = written("studio/site", "issues", 12, json!({ "assignees": to_me() }));
     assert_eq!(desk.core.my_tasks(false).await.unwrap().lacks, Some(Lacks::Login));
-    desk.core.start_task_login().unwrap();
+    desk.core.start_task_login(false).unwrap();
     let shown = desk.sign_in_is(LoginStep::ShowCode).await;
     assert_eq!(
         (shown.user_code.as_deref(), shown.url.as_deref()),
@@ -332,21 +266,21 @@ async fn whoever_is_signed_in_only_adds_the_right_to_read_boards() {
     desk.core.my_tasks(false).await.unwrap();
     // An older `gh` does not know every word.
     desk.say_to_gh("old");
-    desk.core.start_task_login().unwrap();
+    desk.core.start_task_login(false).unwrap();
     desk.sign_in_is(LoginStep::ShowCode).await;
     assert_eq!(desk.signing(), "auth refresh --hostname github.com --scopes read:project");
     desk.say_to_gh("refused");
     let failed = desk.sign_in_is(LoginStep::Failed).await;
     assert!(failed.problem.as_ref().unwrap().contains("access_denied"), "{failed:?}");
 
-    desk.core.start_task_login().unwrap();
+    desk.core.start_task_login(false).unwrap();
     desk.sign_in_is(LoginStep::ShowCode).await;
     desk.say_to_gh("typed");
     desk.sign_in_is(LoginStep::Done).await;
     let mine = desk.core.my_tasks(false).await.unwrap();
     assert_eq!((mine.lacks, mine.tasks[0].stands.len()), (None, 1));
 
-    let login = desk.core.start_task_login().unwrap();
+    let login = desk.core.start_task_login(false).unwrap();
     desk.sign_in_is(LoginStep::ShowCode).await;
     desk.core.cancel_login(&login.id);
     let id = login.id;

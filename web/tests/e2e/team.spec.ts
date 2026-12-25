@@ -4,7 +4,7 @@ import { fromAbove, inTeam } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { hindrances, pastTheEdge, tooSmall } from "./checks.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, chip, filter } from "./steps.ts";
+import { boxOf, chip, filter, openFilters } from "./steps.ts";
 
 // The board of a team as it is on GitHub: the other way to look at the board.
 
@@ -85,6 +85,37 @@ test("the boards stand beside each other with how much on each is the person's, 
   await card(page, "Подвал сайта").getByRole("button", { name: /^Действия:/ }).click();
   await expect(page.getByRole("menuitem", { name: "Начать чат" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /^Перенести/ })).toHaveCount(0);
+});
+
+test("a board is looked at in every way that the team has for it, and each board remembers its own", async ({ page, core }) => {
+  inTeam(core);
+  core.above.boards[RELEASE]!.views.push({ id: "PVTV_look", name: "Дизайн" });
+  core.above.labels.PVTV_look = "вид";
+  core.state.settings = { boardView: "team", movesCards: true };
+  await page.goto(`${core.url}/board`);
+  const seenAs = (name: string) => page.getByRole("button", { name: `Вид доски: ${name}` });
+  await seenAs("Всё").click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Всё", "Дизайн"]);
+  await page.getByRole("menuitemradio", { name: "Дизайн" }).click();
+  await expect(await titles(page, "Ready")).toHaveText([HINTS]);
+  await expect(await titles(page, "In review")).toHaveCount(0);
+  await expect.poll(() => core.state.settings.teamViews).toEqual({ [RELEASE]: "PVTV_look" });
+  // A card goes into a column of the view that is looked at.
+  await column(page, "Ready");
+  await card(page, HINTS).getByRole("button", { name: /^Действия:/ }).click();
+  await page.getByRole("menuitem", { name: "Перенести в «Done»" }).click();
+  await expect.poll(() => core.sent("PATCH /api/boards/").map(({ body }) => body)).toEqual([{ column: "e5", view: "PVTV_look" }]);
+  await page.reload();
+  await expect(seenAs("Дизайн")).toBeVisible();
+  await expect(await titles(page, "Done")).toHaveText([HINTS]);
+  // Where there is only one way there is nothing to choose.
+  await boards(page).nth(1).click();
+  await expect(await titles(page, "В работе")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Вид доски/ })).toHaveCount(0);
+  // The team has taken it away meanwhile.
+  core.above.boards[RELEASE]!.views.pop();
+  await boards(page).first().click();
+  await expect(await titles(page, "In review")).toHaveCount(3);
 });
 
 test("a chat stands on the card of its task, and another one begins with a press", async ({ page, core }) => {
@@ -245,6 +276,31 @@ test("everybody's cards say whose they are, with the notes that the team has put
   await expect(card(page, TURN)).toContainText("ты, masha");
   await chip(page, "Задачи всех").click();
   await expect(await titles(page, "In progress")).toHaveText([TURN]);
+});
+
+test("everybody's cards are narrowed by a person and by a repository, and the address keeps it", async ({ page, core }) => {
+  inTeam(core);
+  const old = core.above.boards[RELEASE]!.cards.find(({ task }) => task?.number === 12)!;
+  old.task = { ...old.task!, repository: "example/site" };
+  core.state.settings = { boardView: "team", tasksOf: "all" };
+  await page.goto(`${core.url}/board`);
+  await expect(await titles(page, "In progress")).toHaveCount(2);
+  await filter(page, "masha");
+  await expect(chip(page, "masha")).toBeVisible();
+  await expect(await titles(page, "In progress")).toHaveCount(2);
+  await expect(await titles(page, "Ready")).toHaveCount(0);
+  await filter(page, "example/site");
+  await expect(await titles(page, "Backlog")).toHaveText(["Собрать тексты для первой страницы"]);
+  await expect(await titles(page, "In progress")).toHaveCount(0);
+  await page.reload();
+  await expect(chip(page, "example/site")).toBeVisible();
+  await chip(page, "masha").click();
+  await chip(page, "example/site").click();
+  await expect(await titles(page, "Ready")).toHaveCount(1);
+  // Among one's own there is nobody else to choose.
+  await filter(page, "Мои");
+  await openFilters(page);
+  await expect(page.getByRole("group", { name: "На ком" })).toHaveCount(0);
 });
 
 test("whoever has nothing on them finds the boards of their projects all the same", async ({ page, core }) => {

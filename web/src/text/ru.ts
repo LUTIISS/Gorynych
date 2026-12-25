@@ -17,6 +17,7 @@ import type {
   Sign,
   Skill,
   Task,
+  TaskComment,
   WayEnds,
   Why,
 } from "@/api/types";
@@ -1326,6 +1327,10 @@ const text = {
     noColumn: "Без статуса",
     note: "Заметка на доске",
     open: "Открыть доску на GitHub",
+    person: "На ком",
+    repository: "Репозиторий",
+    /** One of the ways of the team to look at it, with the name that it has there. */
+    view: (name: string) => `Вид доски: ${name}`,
     noneOfMine: "На этой доске на тебе ничего нет.",
     empty: "На этой доске пока ничего нет.",
     more: (shown: number, more: number) => `Здесь первые ${shown}, на GitHub ещё ${more}.`,
@@ -1372,6 +1377,7 @@ const text = {
     showAll: "Показать все",
     signIn: "Войти в GitHub",
     allowBoards: "Разрешить читать доски",
+    allowMoves: "Разрешить",
     /** Before the command that does the same as the button above it. */
     orType: "Или в Терминале:",
     /** Under the word that boards may not be read. */
@@ -1450,6 +1456,42 @@ const text = {
     branchAlone: "только на этом Mac",
     openBranch: "Открыть в своей папке",
     all: "Сколько они занимают и что можно убрать",
+  },
+
+  /** A task of GitHub that is read here. */
+  task: {
+    one: "Задача",
+    name: (n: number) => `Задача #${n}`,
+    width: "Ширина задачи",
+    /** What scrolls, for those who listen. */
+    text: "Текст задачи",
+    issue: { open: "Открыта", closed: "Закрыта", merged: "Закрыта" },
+    pull: { open: "Открыт", closed: "Закрыт", merged: "Влит" },
+    /** Before the name, for those who listen. */
+    author: "Автор:",
+    /** Instead of a name. */
+    nobody: "Удалённый аккаунт",
+    bot: "бот",
+    empty: "Описания нет.",
+    talk: "Обсуждение",
+    earlier: (n: number) => `Раньше ещё ${n}, на GitHub`,
+    verdicts: { approved: "Одобрено", changes: "Просит правки" } satisfies Record<NonNullable<TaskComment["verdict"]>, string>,
+    unfold: "Показать",
+    fold: "Свернуть",
+    files: (n: number) => `${n} ${plural(n, "файл", "файла", "файлов")}`,
+    remarks: (n: number) => `${n} ${plural(n, "замечание", "замечания", "замечаний")} в коде`,
+    closes: "Закрывает",
+    isDoneIn: "В работе:",
+    beginAnother: "Начать ещё один чат",
+    failed: "Задача не открылась",
+    old: (problem: string, ago: string) => `${problem}. Здесь то, что было ${ago}.`,
+    /** `n` are on it already: GitHub puts the person beside them, and nobody is put off it. */
+    take: (n: number) => (n > 0 ? "Добавить себя" : "Взять себе"),
+    taken: (n: number) => `Задача #${n} теперь на тебе`,
+    /** Over the field of a new chat about it. */
+    follow: (n: number, column: string) => `Заодно перенести #${n} в «${column}» на GitHub`,
+    /** Of the button that puts it into another column. */
+    standsIn: (column: string, board: string) => `Статус: ${column}, доска «${board}»`,
   },
 
   /** Working copies of a project. */
@@ -2362,6 +2404,9 @@ const text = {
     tasks: "Вход в GitHub",
     tasksText: "Войдёт программа gh на этом Mac, через неё приходят задачи и доски команды. Вход хранит она сама.",
     tasksDone: "Задачи уже идут.",
+    /** The same, for the right to put cards into other columns. */
+    movesText: "Программа gh на этом Mac получит право менять доски. Подтверди это на странице GitHub.",
+    movesDone: "Теперь карточки можно переносить.",
     whose:
       "Подключится тот аккаунт, в который ты вошёл на странице по ссылке. Если нужен другой, скопируй ссылку и открой её в приватном окне.",
     starting: "Готовлю вход на Mac",

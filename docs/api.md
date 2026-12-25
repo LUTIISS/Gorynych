@@ -156,7 +156,10 @@ overview of the chat loses the lines that came from there, and is written anew f
 | `GET /api/projects/:id/worktrees` | `Worktrees`: the same with everything that has to be known before one of them may go, see "Working copies" |
 | `GET /api/projects/:id/tasks?anew=true` | `Tasks`: all that are open in its repository |
 | `GET /api/tasks?anew=true` | `Tasks`: those that are on the person, from every repository |
-| `GET /api/boards/:id?all=true&anew=true` | `TeamBoard`: the cards of the person, with `all` everybody's. With `none` as the id what stands on no board |
+| `GET /api/tasks/text?url=ADDRESS&anew=true` | `TaskText`: one task with everything that is written in it |
+| `GET /api/tasks/picture?url=ADDRESS` | a picture out of such a text, as it is |
+| `PUT /api/tasks/mine` | `{ url, mine }`: puts the person on a task on GitHub, or takes them off it. The whole team sees it |
+| `GET /api/boards/:id?view=ID&all=true&anew=true` | `TeamBoard`: the cards of the person, with `all` everybody's. Without a `view` it is the first one of the team. With `none` as the id what stands on no board |
 | `GET /api/projects/:id/notes?q=WORDS` | `Note[]`, up to 40 |
 | `GET /api/limits?days=7` | `Spent[]` |
 | `GET /api/devices` | `Device[]` |
@@ -274,8 +277,8 @@ when the person has closed the app, nor with the setting `goOn: false`: then the
 | `POST /api/projects/:id/digest` | `{ ifOld? }` | `Digest` |
 | `POST /api/briefs` | `{ chats: string[], ifOld? }` | `{}`; begins to write about these chats, see "A project from above, and a chat" |
 | `PATCH /api/chats/:id/brief` | as below for a project, with `list: "check" \| "decide" \| "left" \| "done" \| "decided"`, or `{ do: "about", text }` | `Brief`; without words the model says again what the chat is about |
-| `PATCH /api/boards/:id/cards/:card` | `{ column }` | `{}`; puts a card into another column on GitHub, `null` into none. The whole team sees it |
-| `POST /api/tasks/login` | | `Login` with the `accountId` `tasks`: signs `gh` in, or gets it the right to read boards |
+| `PATCH /api/boards/:id/cards/:card` | `{ column, view? }` | `{}`; puts a card into another column on GitHub, `null` into none. `view` is the one that the column belongs to. The whole team sees it |
+| `POST /api/tasks/login?moves=true` | | `Login` with the `accountId` `tasks`: signs `gh` in, or gets it the right to read boards, with `moves` the one to change them |
 | `PATCH /api/projects/:id/digest` | `{ do: "add", list: "next" \| "remember", text }`, `{ do: "change", id, text?, done? }` or `{ do: "drop", id }` | `Digest` |
 | `PATCH /api/replies` | `{ do: "never", words }`, `{ do: "forget" }` or `{ do: "back" }` | `Reply[]`, as they are now. `back` takes the last of the other two back |
 | `POST /api/roles` | `{ name, words, mode? }` | `Role` |
@@ -872,21 +875,32 @@ in, so that is a proposal. Nothing is changed on GitHub.
 GitHub is not asked more often than once a minute about the tasks of the person and once in three minutes about a project, `anew=true`
 asks at once. When little is left of the limit that the agents of the person live on as well, it is once in a quarter of an hour.
 
-**A board of the team** is `TeamBoard`, `{ at, id, title, url?, columns, cards, more }`, as it is on GitHub. `columns` are `{ id, name,
-color? }` from left to right, by the field that makes the columns of its first board view, also the empty ones. `cards` are `{ id,
+**A task that is read** is `TaskText`, `{ at, me, task, author?, createdAt, body, comments, earlier, changes? }`: the same `Task` with
+everything that is written in it, by its address on the web. `body` is Markdown as it was written, with the HTML that GitHub lets in,
+and the page makes nothing of that but pictures and words. `comments` are `{ id, author?, bot?, at, body, verdict? }`, the oldest first
+and the last fifty of them, together with the reviews of a pull request: `verdict` is `"approved"` or `"changes"`. `earlier` is how many
+have not come, `changes` are `{ files, added, removed, remarks }`. It is kept for a minute. Only GitHub itself is asked, or another one
+that a project here comes from: an address may have been written by anybody. A picture in the text is given out only to whoever is signed
+in there, so it comes through the Mac, and only from the places where GitHub keeps them.
+
+**A board of the team** is `TeamBoard`, `{ at, id, title, url?, views, view, columns, cards, more }`, as it is on GitHub. `views` are
+the ways of the team to look at it, `{ id, name }`, as far as they show columns, and `view` is the id of this one. `columns` are `{ id,
+name, color? }` from left to right, by the field that makes the columns of that view, also the empty ones. `cards` are `{ id,
 column?, task?, note? }` in the order of the team, as far as the filter of that view lets them through; `note` are words without a
 task. There are 300 at most, and `more` says how many are missing. A task that is over has `over`, `"merged"` or `"closed"`. Under the
 id `none` are the tasks that stand on no board, in columns that follow from what GitHub knows: open, in review, merged and closed
 in the last two weeks. The frame of a board is kept for ten minutes, its cards for one. When something goes wrong the answer is a
 refusal, and the page keeps what it had.
 
-Moving a card is the only thing that is changed on GitHub, and it needs a right of its own (`project`). The page asks before the first
-time and keeps the yes as `movesCards`. `gh` is signed in as a program of a subscription is: `Login` shows a code (`show_code`) for the
-page of GitHub, which can be opened on any device. Nothing of it comes into the clipboard of the Mac.
+Two things are changed on GitHub, and only by a press of the person: whose a task is, and the column of a card, which needs a right of
+its own (`project`). Without it the refusal has the code `may_not_move`, and the page offers to get it with a code. Before the first
+card moves the page asks, and keeps the yes as `movesCards`. `gh` is signed in as a program of a subscription is: `Login` shows a code
+(`show_code`) for the page of GitHub, which can be opened on any device. Nothing of it comes into the clipboard of the Mac.
 
 Whose tasks the person wants to see is kept in the settings: `tasksOf` is `"mine"` or `"all"`, without it their own ones wherever there
 are any. `boardTasks: false` keeps all of them off the board of the chats. `boardView` is what the board shows, `"chats"` or `"team"`,
-and `teamBoard` the id of the board of the team that was looked at last.
+`teamBoard` the id of the board of the team that was looked at last, and `teamViews` the views that were chosen, by board. With `movesOnBegin` the card of a task goes into the column of
+what is being done when a chat about it begins.
 
 **Folders with context** lie beside a project: calls, plans, notes, for example a vault of Obsidian. `Project.sources` belong to one
 project, `State.sources` to all of them, except for those in its `Project.unwanted`. An agent is told once where they are, how many notes

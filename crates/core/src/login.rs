@@ -95,8 +95,8 @@ impl Core {
         Ok(login)
     }
 
-    /// Signs `gh` in, or gets it the right to read boards when it is signed in without that.
-    pub fn start_task_login(self: &Arc<Self>) -> Result<Login> {
+    /// Signs `gh` in, or gets it a right when it is signed in without that: to read boards, or to put cards into other columns.
+    pub fn start_task_login(self: &Arc<Self>, to_move: bool) -> Result<Login> {
         if program::find("gh").is_none() {
             bail!(word!(
                 "На этом Mac нет программы gh. Её ставят командой brew install gh",
@@ -124,7 +124,8 @@ impl Core {
         let (core, id) = (self.clone(), login.id.clone());
         tokio::spawn(async move {
             let at_work = core.at_work();
-            let problem = match tokio::time::timeout(PATIENCE, core.sign_in_for_tasks(&id, called_off)).await {
+            let signing = core.sign_in_for_tasks(&id, to_move, called_off);
+            let problem = match tokio::time::timeout(PATIENCE, signing).await {
                 Ok(Ok(())) => None,
                 Ok(Err(error)) => Some(format!("{error:#}")),
                 Err(_) => {
@@ -144,10 +145,14 @@ impl Core {
     async fn sign_in_for_tasks(
         self: &Arc<Self>,
         id: &str,
+        to_move: bool,
         mut called_off: mpsc::UnboundedReceiver<String>,
     ) -> Result<()> {
         let gh = program::find("gh").context("gh is gone")?;
-        let is_signed_in = self.my_tasks_lack() == Some(Lacks::Boards);
+        let lacks = self.my_tasks_lack();
+        // Whoever wants to move a card has seen it, so they are signed in.
+        let is_signed_in = lacks == Some(Lacks::Boards) || to_move && lacks.is_none();
+        let right = if to_move { "project" } else { "read:project" };
         let mut last = String::new();
         // It puts the code into the clipboard of the Mac by itself, where the person may have something else. Older ones do not
         // know the word against it, and do not do it either.
@@ -156,7 +161,7 @@ impl Core {
             // What it says to the person comes as an error.
             run.args(["-c", "exec \"$@\" 2>&1", "sh"]).arg(&gh).arg("auth");
             run.args(if is_signed_in { &["refresh"][..] } else { &["login", "--web"] });
-            run.args(["--hostname", github::HOST, "--scopes", "read:project"]).args(hands_off);
+            run.args(["--hostname", github::HOST, "--scopes", right]).args(hands_off);
             run.envs(github::QUIET);
             let mut run = without_browser(run);
             run.current_dir(self.quiet_folder());

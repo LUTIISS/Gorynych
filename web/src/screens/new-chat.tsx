@@ -45,6 +45,7 @@ import { sendMessage } from "@/state/send";
 import { useSetting } from "@/state/settings";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
+import { useFollow } from "@/task/follow";
 import { knows } from "@/slash/find";
 import { ROOM_FOR_SLASH, SlashButton } from "@/slash/slash-button";
 import { useSlash } from "@/slash/use-slash";
@@ -209,6 +210,7 @@ function Form() {
     onLeave: () => field()?.focus({ preventScroll: true }),
   });
   const isOffered = draft.words.trim() === taken.current && files.files.length === 0;
+  const follow = useFollow(draft.words);
 
   // Whom it is for, or that it was offered, is said when the chat is there. It does not wait for its first files either: it
   // opens, and there one sees how they come.
@@ -248,6 +250,7 @@ function Form() {
       if (!isForAll) await begin(created, { check, words, skill: slash.skill, hasFiles: files.files.length > 0, isOffered });
       else way.letGo(NEW);
       leaveNewChat(begun);
+      follow.begun();
       navigate(`/chat/${created.id}`, { replace: true });
     } catch (error) {
       if (begun !== undefined) keeper.withdraw(begun, isRefusal(error));
@@ -304,6 +307,7 @@ function Form() {
         ) : null}
         {first.list}
         <OtherDraft place={NEW} />
+        {follow.line}
         <div className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           {slash.list}
           {offers.first && project ? <FolderOffer folder={offers.first} project={project} onDone={offers.done} /> : null}

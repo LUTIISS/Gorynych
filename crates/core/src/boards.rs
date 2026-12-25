@@ -5,15 +5,16 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Error, Result, anyhow};
 use jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use tokio::task::JoinSet;
 
 use crate::core::Core;
-use crate::github::{self, Frame, Refused, Whose};
+use crate::github::{self, Frame, Refused, View, Whose};
+use crate::once::{Once, once};
 use crate::store::now;
-use crate::tasks::{Kind, Over, Task};
+use crate::tasks::{Kind, Lacks, Over, Task};
 use crate::word;
 
 const FRESH: Duration = Duration::from_secs(60);
@@ -37,6 +38,12 @@ pub struct Column {
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct ViewName {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Card {
     /// Of the card, which is not the one of the task.
     pub id: String,
@@ -57,19 +64,19 @@ pub struct TeamBoard {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// The ways of the team to look at it, and which of them this is. Only those that show columns.
+    pub views: Vec<ViewName>,
+    pub view: String,
     pub columns: Vec<Column>,
     pub cards: Vec<Card>,
     /// So many more there are than have come.
     pub more: usize,
 }
 
-/// A board with the moment when it has come. Held while somebody asks for it, so that others wait for that answer.
-type Drawn = tokio::sync::Mutex<Option<(Instant, TeamBoard)>>;
-
 /// What was heard about boards the last time.
 #[derive(Default)]
 pub struct Heard {
-    drawn: HashMap<String, Arc<Drawn>>,
+    drawn: HashMap<String, Arc<Once<TeamBoard>>>,
     frames: HashMap<String, (Instant, Frame)>,
 }
 
@@ -84,8 +91,23 @@ fn host_of(url: &str) -> Option<&str> {
     url.strip_prefix("https://")?.split('/').next()
 }
 
-fn words(refused: Refused) -> anyhow::Error {
-    anyhow!(refused.words)
+/// A card stays where it was because `gh` may only read boards. The person can give it the right, and the page offers that.
+#[derive(Debug)]
+pub struct MayNotMove(String);
+
+impl std::fmt::Display for MayNotMove {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MayNotMove {}
+
+fn words(refused: Refused) -> Error {
+    match refused.lacks {
+        Some((Lacks::Moves, _)) => MayNotMove(refused.words).into(),
+        _ => anyhow!(refused.words),
+    }
 }
 
 /// Where a task is without a board that says so.
@@ -111,39 +133,75 @@ fn stages() -> Vec<Column> {
 }
 
 impl Core {
-    /// A board with the cards of the person, or with everybody's.
-    pub async fn team_board(self: &Arc<Self>, board: &str, everybody: bool, anew: bool) -> Result<TeamBoard> {
-        let place = self.heard_tasks().boards.drawn.entry(format!("{board} {everybody}")).or_default().clone();
-        let now = Instant::now();
-        // Whoever comes while a question is on its way waits for that answer.
-        let mut kept = place.lock().await;
-        let known = kept.as_ref().filter(|(came, _)| *came > now || !anew && came.elapsed() < FRESH);
-        let mut drawn = match known {
-            Some((_, drawn)) => drawn.clone(),
-            None => {
-                let drawn = if board == NONE {
-                    self.without_board(everybody).await?
-                } else {
-                    self.draw(board, everybody).await?
-                };
-                kept.insert((Instant::now(), drawn)).1.clone()
+    /// A board with the cards of the person, or with everybody's. `view` is one of its views, and the first one when it is empty.
+    pub async fn team_board(
+        self: &Arc<Self>,
+        board: &str,
+        view: &str,
+        everybody: bool,
+        anew: bool,
+    ) -> Result<TeamBoard> {
+        let place = self.place_of_board(board, view, everybody);
+        let ask = async {
+            if board == NONE {
+                self.without_board(everybody).await
+            } else {
+                self.draw(board, view, everybody, anew).await
             }
         };
-        drop(kept);
+        let mut drawn = once(&place, anew, FRESH, ask).await?;
         let mut tasks: Vec<&mut Task> = drawn.cards.iter_mut().filter_map(|card| card.task.as_mut()).collect();
         self.give_projects(tasks.iter_mut().map(|task| &mut **task));
         self.look_at_belongings(tasks).await?;
         Ok(drawn)
     }
 
-    async fn draw(self: &Arc<Self>, board: &str, everybody: bool) -> Result<TeamBoard> {
+    fn place_of_board(&self, board: &str, view: &str, everybody: bool) -> Arc<Once<TeamBoard>> {
+        self.heard_tasks().boards.drawn.entry(format!("{board} {view} {everybody}")).or_default().clone()
+    }
+
+    async fn draw(self: &Arc<Self>, board: &str, asked: &str, everybody: bool, anew: bool) -> Result<TeamBoard> {
         let mine = self.my_tasks(false).await?;
         let (host, frame) = self.frame(board, &mine.boards).await?;
+        let view = frame.view(asked);
+        if everybody {
+            return self.read_cards(&host, board, &frame, view, true).await;
+        }
+        if !view.filter.is_empty() {
+            // Only GitHub knows what a filter lets through. So all that it lets through is asked for, and the person's are among them.
+            let place = self.place_of_board(board, asked, true);
+            let mut all = once(&place, anew, FRESH, self.read_cards(&host, board, &frame, view, true)).await?;
+            let is_mine = |task: &Task| task.mine || mine.tasks.iter().any(|one| one.url == task.url);
+            all.cards.retain(|card| card.task.as_ref().is_some_and(is_mine));
+            return Ok(all);
+        }
+        let mut drawn = self.read_cards(&host, board, &frame, view, false).await?;
+        // A pull request is the person's also without being assigned to them, and so is one that waits for their review.
+        for task in mine.tasks {
+            let Some(stand) = task.stands.iter().find(|stand| stand.board == board).cloned() else { continue };
+            if drawn.cards.iter().any(|card| card.id == stand.card) {
+                continue;
+            }
+            let column = drawn.columns.iter().find(|column| Some(&column.name) == stand.column.as_ref());
+            let column = column.map(|column| column.id.clone());
+            drawn.cards.push(Card { id: stand.card, column, task: Some(task), note: None });
+        }
+        Ok(drawn)
+    }
+
+    /// What a view lets through, in the order of the team.
+    async fn read_cards(
+        &self,
+        host: &str,
+        board: &str,
+        frame: &Frame,
+        view: &View,
+        everybody: bool,
+    ) -> Result<TeamBoard> {
         let folder = self.quiet_folder();
         let (mut cards, mut all, mut after): (Vec<Card>, usize, Option<String>) = (Vec::new(), 0, None);
         loop {
-            let sheet =
-                github::cards(&host, &folder, board, &frame, everybody, after.as_deref()).await.map_err(words)?;
+            let sheet = github::cards(host, &folder, board, view, everybody, after.as_deref()).await.map_err(words)?;
             cards.extend(sheet.cards);
             all = all.max(sheet.all);
             after = sheet.next.filter(|_| cards.len() < MOST);
@@ -151,31 +209,16 @@ impl Core {
                 break;
             }
         }
-        let more = if cards.len() < MOST { 0 } else { all.saturating_sub(cards.len()) };
-        if !everybody {
-            // A pull request is the person's also without being assigned to them, and so is one that waits for their review.
-            for task in mine.tasks {
-                let Some(stand) = task.stands.iter().find(|stand| stand.board == board).cloned() else { continue };
-                if cards.iter().any(|card| card.id == stand.card) {
-                    continue;
-                }
-                let column = frame.columns.iter().find(|column| Some(&column.name) == stand.column.as_ref());
-                cards.push(Card {
-                    id: stand.card,
-                    column: column.map(|column| column.id.clone()),
-                    task: Some(task),
-                    note: None,
-                });
-            }
-        }
         Ok(TeamBoard {
             at: self::now(),
             id: board.to_owned(),
-            title: frame.title,
-            url: Some(frame.url),
-            columns: frame.columns,
+            title: frame.title.clone(),
+            url: Some(frame.url.clone()),
+            views: frame.names(),
+            view: view.id.clone(),
+            columns: view.columns.clone(),
+            more: if cards.len() < MOST { 0 } else { all.saturating_sub(cards.len()) },
             cards,
-            more,
         })
     }
 
@@ -239,6 +282,8 @@ impl Core {
             id: NONE.into(),
             title: word!("Без доски", "On no board").into(),
             url: None,
+            views: Vec::new(),
+            view: String::new(),
             columns: stages(),
             cards: tasks.into_iter().map(card).collect(),
             more: 0,
@@ -246,10 +291,11 @@ impl Core {
     }
 
     /// Puts a card into another column of its board, or into none, where the whole team sees it.
-    pub async fn move_card(self: &Arc<Self>, board: &str, card: &str, column: Option<&str>) -> Result<()> {
+    pub async fn move_card(self: &Arc<Self>, board: &str, view: &str, card: &str, column: Option<&str>) -> Result<()> {
         let mine = self.my_tasks(false).await?;
         let (host, frame) = self.frame(board, &mine.boards).await?;
-        github::move_card(&host, &self.quiet_folder(), board, &frame, card, column).await.map_err(words)?;
+        let folder = self.quiet_folder();
+        github::move_card(&host, &folder, board, frame.view(view), card, column).await.map_err(words)?;
         // What was known about it is over, also about the statuses of the tasks.
         self.heard_tasks().forget(board);
         Ok(())

@@ -21,6 +21,7 @@ import { BringDialog } from "@/sessions/bring/bring-dialog";
 import { SessionQuestion } from "@/sessions/question";
 import { CommandDialog } from "@/sessions/to-terminal";
 import { isCovered, useShortcut } from "@/state/shortcuts";
+import { TaskDrawer } from "@/task/panel";
 
 /** All dialogs that have an address. Any page can open them, for example a new chat opens the sign-in. */
 export function Overlays() {
@@ -79,6 +80,7 @@ export function Overlays() {
       <OverviewDrawer />
       <PaperSheet />
       <PaperPreview />
+      <TaskDrawer />
       <CommandDialog />
       <ChatQuestions />
       <RepeatDialog />

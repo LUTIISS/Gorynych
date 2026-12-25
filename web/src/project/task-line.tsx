@@ -24,6 +24,7 @@ import { stateOf, type TaskState } from "@/project/tasks";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { useHasField } from "@/state/field";
+import { useOpenTask } from "@/task/open";
 import { text } from "@/text";
 
 /** The colour says whether somebody has to do something. Everything else is quiet. */
@@ -87,6 +88,7 @@ export function useTaskMenu(task: Task): MenuGroups {
 export function TaskLine({ task }: { task: Task }) {
   const { say } = usePlace();
   const groups = useTaskMenu(task);
+  const openTask = useOpenTask();
   const name = useId();
   const state = stateOf(task);
   const words = text.tasks;
@@ -107,7 +109,7 @@ export function TaskLine({ task }: { task: Task }) {
           {task.kind === "issue" && task.labels.length > 0 ? task.labels.join(", ") : words.states[state]}
         </span>
       </p>
-      <a href={task.url} target="_blank" rel="noreferrer" aria-labelledby={name} title={words.onGitHub} className={cover} />
+      <a {...openTask(task.url)} aria-labelledby={name} className={cover} />
     </Row>
   );
 }

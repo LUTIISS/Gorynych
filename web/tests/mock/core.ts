@@ -752,6 +752,11 @@ export class MockCore {
         const name = `attachment; filename*=UTF-8''${encodeURIComponent(`${word("Мой Горыныч", "My Gorynych")}.gorynych`)}`;
         return void response.writeHead(200, { "content-type": "application/octet-stream", "content-disposition": name, ...SAFETY }).end(EMPTY_ZIP);
       }
+      if (path === "/api/tasks/picture") {
+        const picture = this.above.pictures[url.searchParams.get("url") ?? ""];
+        if (!picture) throw new Refusal(word("GitHub не ответил: HTTP 404", "GitHub did not answer: HTTP 404"));
+        return void response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store", ...SAFETY }).end(picture);
+      }
       // As it is at this moment: by the time it is sent, things may have moved on.
       const answer = structuredClone(
         await (isFile

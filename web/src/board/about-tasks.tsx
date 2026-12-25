@@ -1,4 +1,4 @@
-import type { FilterGroup } from "@/components/filters";
+import { type FilterGroup, pick } from "@/components/filters";
 import { Button } from "@/components/ui/button";
 import { useSlow } from "@/lib/use-slow";
 import { Trouble } from "@/project/trouble";
@@ -46,6 +46,16 @@ export function pickWhose(whose: Whose, isChosen: boolean): FilterGroup {
     })),
   };
 }
+
+type Change = (id: string | undefined) => void;
+const byName = (names: string[]) => names.map((name) => ({ id: name, label: name }));
+
+/** Whom a card of the team is on. */
+export const pickPerson = (people: string[], chosen: string | undefined, onChange: Change) =>
+  pick(text.team.person, chosen, byName(people), onChange);
+
+export const pickRepository = (repositories: string[], chosen: string | undefined, onChange: Change) =>
+  pick(text.team.repository, chosen, byName(repositories), onChange);
 
 const REMINDED = "boardsReminder";
 

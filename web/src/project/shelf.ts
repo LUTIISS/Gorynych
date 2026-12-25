@@ -1,7 +1,7 @@
-import { readMyTasks, readTeamBoard, readNotes, readTasks, readTrees } from "@/api/calls";
+import { readMyTasks, readNotes, readTasks, readTaskText, readTeamBoard, readTrees } from "@/api/calls";
 import { useWhileSeen } from "@/lib/hooks";
 import { working } from "@/lib/chats";
-import type { Project, TeamCard } from "@/api/types";
+import type { Project, Task, Tasks, TeamBoard, TeamCard, TeamViewName } from "@/api/types";
 import { useContextOf } from "@/context/shelf";
 import { useData } from "@/state/data";
 import { createShelves, type Shelves } from "@/state/shelves";
@@ -30,27 +30,68 @@ export function useTasks(projectId: string) {
 
 /** By the board and by whose cards are wanted. */
 const teamBoards = createShelves((key, anew) => {
-  const [board, whose] = key.split(" ");
-  return readTeamBoard(board!, whose === "all", anew);
+  const [board, whose, view] = key.split(" ");
+  return readTeamBoard(board!, view ?? "", whose === "all", anew);
 }, MINUTE);
-const boardKey = (board: string, whose: Whose) => `${board} ${whose}`;
 
-export function useTeamBoard(board: string, whose: Whose, wanted: boolean) {
-  const key = boardKey(board, whose);
+/** `view`: another one than the first of the team. */
+export function useTeamBoard(board: string, whose: Whose, wanted: boolean, view = "") {
+  const key = [board, whose, view].join(" ").trimEnd();
   useWhileSeen(() => wanted && void teamBoards.load(key), MINUTE, `${key} ${wanted}`);
   return useShelf(teamBoards, key, wanted);
 }
 
-/** Is seen at once, before the team has it. */
+/** The ways of the team to look at a board, from any of them that has come. */
+export function useTeamViews(board: string): TeamViewName[] {
+  const all = teamBoards.useAll();
+  return Object.entries(all).find(([key, { value }]) => key.startsWith(`${board} `) && value)?.[1].value?.views ?? [];
+}
+
+/** Is seen at once, before the team has it. A view may make its columns of something else, and knows nothing about this one then. */
 export function putTeamCard(board: string, card: string, column: string | undefined) {
   const put = (one: TeamCard) => (one.id === card ? { ...one, column } : one);
-  for (const whose of ["mine", "all"] as const) {
-    teamBoards.change(boardKey(board, whose), (value) => ({ ...value, cards: value.cards.map(put) }));
+  const isKnown = ({ columns }: TeamBoard) => column === undefined || columns.some(({ id }) => id === column);
+  for (const key of teamBoards.keys()) {
+    if (!key.startsWith(`${board} `)) continue;
+    teamBoards.change(key, (value) => (isKnown(value) ? { ...value, cards: value.cards.map(put) } : value));
   }
 }
 
 /** After a card was moved the statuses of the tasks are others as well. */
 export const askAboutMine = () => mine.load(ALL_OF_THEM, true);
+
+/** Is seen at once in every list, on every board and in the task itself. */
+export function putPerson(url: string, me: string, isTheirs: boolean) {
+  const put = (task: Task): Task => {
+    if (task.url !== url) return task;
+    const others = task.assignees.filter((login) => login !== me);
+    // A pull request stays the one of the person who has opened it.
+    return { ...task, assignees: isTheirs ? [...others, me] : others, mine: isTheirs || (task.kind === "pull" && task.mine) };
+  };
+  const inList = (value: Tasks) => ({ ...value, tasks: value.tasks.map(put) });
+  for (const key of mine.keys()) mine.change(key, inList);
+  for (const key of tasks.keys()) tasks.change(key, inList);
+  for (const key of teamBoards.keys()) {
+    teamBoards.change(key, (value) => ({ ...value, cards: value.cards.map((card) => (card.task ? { ...card, task: put(card.task) } : card)) }));
+  }
+  for (const key of texts.keys()) texts.change(key, (value) => ({ ...value, task: put(value.task) }));
+}
+
+/** Tasks with everything that is written in them, by their addresses on the web. */
+const texts = createShelves(readTaskText, MINUTE);
+
+export function useTaskText(url: string, wanted = true) {
+  useWhileSeen(() => wanted && void texts.load(url), MINUTE, `${url} ${wanted}`);
+  return useShelf(texts, url, wanted);
+}
+
+/** What the lists and the boards have said already about a task and about who the person is, so that nobody has to wait for that. */
+export function useKnownTask(url: string): { task?: Task; me?: string } {
+  const lists = [mine.useAll(), tasks.useAll()].flatMap((all) => Object.values(all).flatMap(({ value }) => value ?? []));
+  const cards = Object.values(teamBoards.useAll()).flatMap(({ value }) => value?.cards ?? []);
+  const known = [...lists.flatMap((one) => one.tasks), ...cards.flatMap(({ task }) => task ?? [])];
+  return { task: known.find((task) => task.url === url), me: lists.find(({ me }) => me)?.me };
+}
 
 export function useMyTasks(wanted: boolean) {
   useWhileSeen(() => wanted && void mine.load(ALL_OF_THEM), MINUTE, `${wanted}`);

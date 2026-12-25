@@ -26,6 +26,7 @@ import { Trouble } from "@/project/trouble";
 import { chooseWhose, isMine, useShown } from "@/project/whose";
 import { WideRow } from "@/project/wide-row";
 import { useData } from "@/state/data";
+import { useOpenTask } from "@/task/open";
 import { text } from "@/text";
 
 const MOST = 6;
@@ -134,6 +135,7 @@ function TaskRow({ task, me, now }: { task: Task; me?: string; now: number }) {
   const { project } = usePlace();
   const begin = useBeginChat();
   const groups = useTaskMenu(task);
+  const openTask = useOpenTask();
   const state = stateOf(task);
   const words = text.tasks;
   const { number, title, url, labels, updatedAt, branch } = task;
@@ -155,7 +157,7 @@ function TaskRow({ task, me, now }: { task: Task; me?: string; now: number }) {
       }}
       menu={{ label: words.actions(number), groups }}
       title={
-        <a href={url} target="_blank" rel="noreferrer" title={words.onGitHub} className={cn("rounded-sm hover:underline", tall)}>
+        <a {...openTask(url)} className={cn("rounded-sm hover:underline", tall)}>
           {title}
         </a>
       }

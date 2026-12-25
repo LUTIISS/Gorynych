@@ -20,6 +20,8 @@ export interface Shelves<T> {
   useAll(): Readonly<Record<string, Shelf<T>>>;
   /** What there is at this very moment, for whoever only looks. */
   get(projectId: string): Shelf<T>;
+  /** Whatever was asked for so far. */
+  keys(): string[];
   /** Asks if what there is has become old. `anew` asks in any case. */
   load(projectId: string, anew?: boolean): Promise<void>;
   /** After a change of one's own, without waiting for the next question. */
@@ -93,6 +95,7 @@ export function createShelves<T>(read: (projectId: string, anew: boolean) => Pro
     },
     useAll: () => useStore(all, (shelves) => shelves),
     get,
+    keys: () => Object.keys(all.get()),
     load,
     change(projectId, update) {
       const { value, isLoading } = get(projectId);

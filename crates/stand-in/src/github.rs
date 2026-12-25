@@ -4,10 +4,14 @@
 //!
 //! The world is `{ login, left?, blind?, mayMove?, trouble?, repositories: { "owner/name": { now?, issues, pulls } }, boards? }`.
 //!
-//! - The tasks are written as GitHub writes them, open where nothing else is said, and a pull request may have `reviewers`.
-//! - `boards` are `{ id: { title, options: [[id, name, color]], filter?, items: [{ id, option?, url?, note?, archived? }] } }`, with
-//!   the address of a task or a note in every item. Without them a task may have `projectItems` of its own.
-//! - `blind`: without the right to read boards, `mayMove: false`: without the one to change them. `trouble`: `forgotten`,
+//! - The tasks are written as GitHub writes them, open where nothing else is said, and a pull request may have `reviewers`. What is
+//!   written in one (`body`, `comments`, `reviews`) comes only when it is asked about alone. A picture in it is a file with the last
+//!   part of its address as the name, in `.gh/pictures`.
+//! - `boards` are `{ id: { title, options: [[id, name, color]], filter?, views?, items: [{ id, option?, url?, note?, archived? }] } }`,
+//!   with the address of a task or a note in every item. `views` are `[[id, name, filter]]`, and without them there is one with
+//!   `filter`. It understands `is:open`, `assignee:@me` and `label:NAME`. Without boards a task may have `projectItems` of its own.
+//! - `blind`: without the right to read boards, `mayMove: false`: without the one to change them, `mayTake: false`: a stranger in a
+//!   repository, who cannot put themselves on a task. `trouble`: `forgotten`,
 //!   `offline`, `slow` or `limit`. Without a world nobody is signed in.
 
 use std::collections::HashMap;
@@ -36,6 +40,9 @@ fn sign_in(words: &[&str]) -> i32 {
                 let mut world: Value =
                     serde_json::from_str(&std::fs::read_to_string(".gh/world.json").unwrap()).unwrap();
                 world["blind"] = false.into();
+                if words.contains(&"project") {
+                    world["mayMove"] = true.into();
+                }
                 std::fs::write(".gh/world.json", world.to_string()).unwrap();
             }
             eprintln!("\u{2713} Authentication complete.");
@@ -54,6 +61,11 @@ fn sign_in(words: &[&str]) -> i32 {
 pub fn gh(words: &[&str]) -> i32 {
     if words.first() == Some(&"auth") {
         return sign_in(words);
+    }
+    if let ["api", url] = words
+        && let Some((_, name)) = url.rsplit_once('/')
+    {
+        return picture(url, name);
     }
     let Some(["api", "graphql", "--hostname", _]) = words.get(..4) else { panic!("nobody taught me gh {words:?}") };
     let fields: Fields = words[4..].chunks(2).filter_map(|pair| pair.get(1)?.split_once('=')).collect();
@@ -94,6 +106,9 @@ pub fn gh(words: &[&str]) -> i32 {
     if world["blind"] == true && speaks_of_boards {
         return refuse(without_right("projectItems", "read:project"));
     }
+    if let Some(number) = between(question, "issueOrPullRequest(number: ", ")") {
+        return read(&world, &fields, number, speaks_of_boards);
+    }
     match between(question, "node(id: \"", "\"") {
         Some(board) => draw(&world, &fields, question, board),
         None => list(&world, &fields, question.contains("projectItems")),
@@ -101,11 +116,26 @@ pub fn gh(words: &[&str]) -> i32 {
 }
 
 fn write_down(fields: &Fields) {
-    let _ = std::fs::create_dir_all(".gh");
     let asked: Vec<&str> = fields.iter().filter(|(name, _)| **name != "query").map(|(_, value)| *value).collect();
+    note(&asked.join(" "));
+}
+
+fn note(asked: &str) {
+    let _ = std::fs::create_dir_all(".gh");
     if let Ok(mut file) = std::fs::File::options().create(true).append(true).open(".gh/asked") {
-        writeln!(file, "{}", asked.join(" ")).unwrap();
+        writeln!(file, "{asked}").unwrap();
     }
+}
+
+fn picture(url: &str, name: &str) -> i32 {
+    note(url);
+    let Ok(bytes) = std::fs::read(std::path::Path::new(".gh/pictures").join(name)) else {
+        println!("Not Found");
+        eprintln!("gh: HTTP 404");
+        return 1;
+    };
+    std::io::stdout().write_all(&bytes).unwrap();
+    0
 }
 
 /// What stands behind some words, up to an end.
@@ -230,14 +260,8 @@ fn list(world: &Value, fields: &Fields, with_boards: bool) -> i32 {
     }
     let mut errors: Vec<Value> = Vec::new();
     let mut look = |place: &str, owner: &str, name: &str| -> Option<String> {
-        let whole = format!("{owner}/{name}");
-        // Letters may be large or small.
-        let known =
-            entries(&world["repositories"]).map(|(name, _)| name).find(|name| name.eq_ignore_ascii_case(&whole));
-        if known.is_none() {
-            errors.push(not_there(place, format!("Could not resolve to a Repository with the name '{whole}'.")));
-        }
-        known.map(|name| now(world, name))
+        let known = name_of(world, &format!("{owner}/{name}"));
+        known.map_err(|message| errors.push(not_there(place, message))).ok()
     };
     for number in 0.. {
         let of = |letter: char| fields.get(&*format!("{letter}{number}"));
@@ -255,6 +279,46 @@ fn list(world: &Value, fields: &Fields, with_boards: bool) -> i32 {
         });
     }
     say(&data, &errors)
+}
+
+/// The name of a repository that somebody asks for, in large or small letters, or why there is none.
+fn name_of(world: &Value, whole: &str) -> Result<String, String> {
+    let known = entries(&world["repositories"]).map(|(name, _)| name).find(|name| name.eq_ignore_ascii_case(whole));
+    known
+        .map(|name| now(world, name))
+        .ok_or_else(|| format!("Could not resolve to a Repository with the name '{whole}'."))
+}
+
+/// A question about one task, with everything that is written in it.
+fn read(world: &Value, fields: &Fields, number: &str, with_boards: bool) -> i32 {
+    let viewer = json!({ "login": world["login"], "id": id_of_person(world) });
+    let mut data = json!({ "viewer": viewer, "rateLimit": { "remaining": 4_900 }, "repository": null });
+    let name = match name_of(world, &format!("{}/{}", fields["owner"], fields["name"])) {
+        Ok(name) => name,
+        Err(message) => return say(&data, &[not_there("repository", message)]),
+    };
+    let is_it =
+        |task: &Value| task["repository"]["nameWithOwner"] == name.as_str() && task["number"].to_string() == number;
+    let Some(mut task) = tasks(world).into_iter().find(is_it) else {
+        data["repository"] = json!({ "issueOrPullRequest": null });
+        let message = format!("Could not resolve to an issue or pull request with the number of {number}.");
+        return say(&data, &[not_there("repository", message)]);
+    };
+    if !with_boards {
+        task.as_object_mut().unwrap().remove("projectItems");
+    }
+    let nothing = || json!({ "totalCount": 0, "nodes": [] });
+    let usual = [("createdAt", "2026-12-20T09:00:00Z".into()), ("body", "".into()), ("comments", nothing())];
+    let of_pulls = [("reviews", nothing()), ("reviewThreads", nothing())];
+    let is_pull = task["__typename"] == "PullRequest";
+    task["id"] = id_of(&task).into();
+    for (field, value) in usual.into_iter().chain(of_pulls.into_iter().filter(|_| is_pull)) {
+        if task[field].is_null() {
+            task[field] = value;
+        }
+    }
+    data["repository"] = json!({ "issueOrPullRequest": task });
+    say(&data, &[])
 }
 
 /// The name that a repository has now. It may be asked for by an old one.
@@ -275,12 +339,20 @@ fn draw(world: &Value, fields: &Fields, question: &str, id: &str) -> i32 {
         let options: Vec<Value> = list_of(&board["options"]).map(option).collect();
         let status = json!({ "id": "PVTSSF_1", "name": "Status", "options": options });
         // The first view is a table, as on many boards, and its filter is no concern of the columns.
-        let table =
-            json!({ "layout": "TABLE_LAYOUT", "filter": "no:assignee", "verticalGroupByFields": { "nodes": [] } });
-        let filter = board["filter"].as_str().unwrap_or_default();
-        let view =
-            json!({ "layout": "BOARD_LAYOUT", "filter": filter, "verticalGroupByFields": { "nodes": [status] } });
-        let views = json!({ "nodes": [table, view] });
+        let table = json!({
+            "id": "PVTV_table", "name": "All tasks", "layout": "TABLE_LAYOUT", "filter": "no:assignee",
+            "verticalGroupByFields": { "nodes": [] },
+        });
+        let usual = json!([["PVTV_1", "View 1", board["filter"]]]);
+        let named = if board["views"].is_array() { &board["views"] } else { &usual };
+        let view = |one: &Value| {
+            json!({
+                "id": one[0], "name": one[1], "layout": "BOARD_LAYOUT", "filter": one[2],
+                "verticalGroupByFields": { "nodes": [status] },
+            })
+        };
+        let all: Vec<Value> = std::iter::once(table).chain(list_of(named).map(view)).collect();
+        let views = json!({ "nodes": all });
         data["node"] = json!({ "title": board["title"], "url": address_of(id), "field": status, "views": views });
         return say(&data, &[]);
     }
@@ -292,6 +364,12 @@ fn draw(world: &Value, fields: &Fields, question: &str, id: &str) -> i32 {
         let is_mine = task.is_some_and(|task| is_among(&task["assignees"], &world["login"]));
         let is_open = task.is_none_or(|task| task["state"] == "OPEN");
         if filter.contains("assignee:@me") && !is_mine || filter.contains("is:open") && !is_open {
+            continue;
+        }
+        let label = filter.split_whitespace().find_map(|word| word.strip_prefix("label:"));
+        let has_it =
+            |label: &str| task.is_some_and(|task| list_of(&task["labels"]["nodes"]).any(|one| one["name"] == label));
+        if label.is_some_and(|label| !has_it(label)) {
             continue;
         }
         let note = || json!({ "__typename": "DraftIssue", "title": item["note"] });
@@ -309,8 +387,48 @@ fn draw(world: &Value, fields: &Fields, question: &str, id: &str) -> i32 {
     say(&data, &[])
 }
 
+/// Like the ones of GitHub, which nobody can read either.
+fn id_of(task: &Value) -> String {
+    let url = task["url"].as_str().unwrap_or_default();
+    format!("T_{}", url.replace(|letter: char| !letter.is_ascii_alphanumeric(), "_"))
+}
+
+fn id_of_person(world: &Value) -> String {
+    format!("U_{}", world["login"].as_str().unwrap_or_default())
+}
+
+/// Puts the person on a task, or takes them off it, in the world itself.
+fn assign(mut world: Value, question: &str, to_them: bool) -> i32 {
+    let doing = if to_them { "addAssigneesToAssignable" } else { "removeAssigneesFromAssignable" };
+    let login = world["login"].clone();
+    if world["mayTake"] == false {
+        let message = format!("me does not have the correct permissions to execute `{doing}`");
+        return refuse(json!({ "type": "FORBIDDEN", "path": [doing], "message": message }));
+    }
+    let id = between(question, "assignableId: \"", "\"").unwrap_or_default();
+    assert!(question.contains(&id_of_person(&world)), "nobody else is put on a task from here");
+    let repositories = world["repositories"].as_object_mut().into_iter().flat_map(|all| all.values_mut());
+    let lists = repositories.flat_map(|one| one.as_object_mut().into_iter().flat_map(|lists| lists.values_mut()));
+    let Some(task) = lists.filter_map(Value::as_array_mut).flatten().find(|task| id_of(task) == id) else {
+        let message = format!("Could not resolve to a node with the global id of '{id}'.");
+        return say(&json!({ doing: null }), &[not_there(doing, message)]);
+    };
+    let people = task["assignees"]["nodes"].as_array_mut().unwrap();
+    people.retain(|one| one["login"] != login);
+    if to_them {
+        people.push(json!({ "login": login }));
+    }
+    std::fs::write(".gh/world.json", world.to_string()).unwrap();
+    say(&json!({ doing: { "assignable": { "__typename": "Issue" } } }), &[])
+}
+
 /// Puts a card into another column, in the world itself.
 fn change(mut world: Value, question: &str) -> i32 {
+    for (doing, to_them) in [("addAssigneesToAssignable", true), ("removeAssigneesFromAssignable", false)] {
+        if question.contains(doing) {
+            return assign(world, question, to_them);
+        }
+    }
     const DOING: &str = "updateProjectV2ItemFieldValue";
     if world["mayMove"] == false {
         return refuse(without_right(DOING, "project"));

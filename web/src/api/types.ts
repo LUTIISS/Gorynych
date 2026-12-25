@@ -1182,6 +1182,36 @@ export interface Moves {
   made: string[];
 }
 
+/** A task with everything that is written in it. */
+export interface TaskText {
+  at: string;
+  /** Who the person is there. */
+  me: string;
+  task: Task;
+  /** Missing when the account is gone. */
+  author?: string;
+  createdAt: string;
+  /** Markdown, as it was written. */
+  body: string;
+  /** The oldest first. */
+  comments: TaskComment[];
+  /** So many are older than these, and have not come. */
+  earlier: number;
+  /** What a pull request changes. `remarks` stand beside lines of its code. */
+  changes?: { files: number; added: number; removed: number; remarks: number };
+}
+
+export interface TaskComment {
+  id: string;
+  author?: string;
+  /** A program has written it. */
+  bot?: boolean;
+  at: string;
+  body: string;
+  /** What somebody has decided who has looked at a pull request. */
+  verdict?: "approved" | "changes";
+}
+
 /** Where a task stands on a board of the team, in the words and the colour of that board. */
 export interface Stand {
   /** Its id, and the one of the card that stands there for the task. */
@@ -1252,11 +1282,20 @@ export interface Tasks {
 }
 
 /** A board of the team, with its columns and its cards in the order that the team has given them. */
+/** One way of a team to look at its board. */
+export interface TeamViewName {
+  id: string;
+  name: string;
+}
+
 export interface TeamBoard {
   at: string;
   id: string;
   title: string;
   url?: string;
+  /** The ways of the team to look at it, as far as they show columns, and which of them this is. */
+  views: TeamViewName[];
+  view: string;
   columns: TeamColumn[];
   cards: TeamCard[];
   /** So many more there are than have come. */

@@ -822,6 +822,43 @@ async fn the_board_of_a_team_and_a_card_on_it_go_through() {
     assert_eq!(desk.get(&mac, "/api/boards/PVT_1?all=true").await.body["cards"][0]["column"], "b");
     let refused = desk.send(move_to(json!("zz"))).await;
     assert!(!refused.status.is_success() && refused.body["problem"].is_string(), "{}", refused.body);
+    std::fs::write(
+        place.join("world.json"),
+        json!({ "login": "me", "mayMove": false, "boards": world["boards"] }).to_string(),
+    )
+    .unwrap();
+    assert_eq!(desk.send(move_to(json!("a"))).await.body["code"], "may_not_move", "the page offers the way out");
+}
+
+#[tokio::test]
+async fn a_task_is_read_and_its_picture_comes_through_the_mac() {
+    let desk = Desk::new().await;
+    let world = json!({ "login": "me", "repositories": { "studio/site": { "issues": [{
+        "number": 7, "title": "Подвал", "url": "https://github.com/studio/site/issues/7", "updatedAt": "2026-12-24T10:00:00Z",
+        "labels": { "nodes": [] }, "assignees": { "nodes": [] }, "body": "Добавить телефон",
+    }] } } });
+    let place = desk.core.data().join("quiet/.gh");
+    std::fs::create_dir_all(place.join("pictures")).unwrap();
+    std::fs::write(place.join("world.json"), world.to_string()).unwrap();
+    std::fs::write(place.join("pictures/a-b-c"), b"\x89PNG\r\n\x1a\nthe rest").unwrap();
+    let mac = desk.device("Mac").await;
+    let text = "/api/tasks/text?url=https%3A%2F%2Fgithub.com%2Fstudio%2Fsite%2Fissues%2F7";
+    let picture = "/api/tasks/picture?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fa-b-c";
+    for path in [text, picture] {
+        assert_eq!(desk.get("", path).await.status, StatusCode::UNAUTHORIZED, "nothing for a stranger: {path}");
+    }
+    let read = desk.get(&mac, text).await.body;
+    assert_eq!((&read["body"], &read["task"]["number"]), (&json!("Добавить телефон"), &json!(7)));
+    let seen = desk.get(&mac, picture).await;
+    assert_eq!((seen.status, seen.headers[header::CONTENT_TYPE].to_str().unwrap()), (StatusCode::OK, "image/png"));
+    assert_eq!(seen.headers[header::CACHE_CONTROL], "private, max-age=3600");
+    let take = Request::put("/api/tasks/mine").header(header::HOST, HOST).header(header::COOKIE, &mac);
+    let take = take.header(header::CONTENT_TYPE, "application/json").header("x-gorynych", "1");
+    let mine = json!({ "url": "https://github.com/studio/site/issues/7", "mine": true });
+    assert_eq!(desk.send(take.body(Body::from(mine.to_string())).unwrap()).await.status, StatusCode::OK);
+    assert_eq!(desk.get(&mac, text).await.body["task"]["mine"], true);
+    let elsewhere = desk.get(&mac, "/api/tasks/picture?url=https%3A%2F%2Fexample.com%2Fa.png").await;
+    assert!(!elsewhere.status.is_success() && elsewhere.body["problem"].is_string(), "{}", elsewhere.body);
 }
 
 async fn knock(desk: &Desk, host: &str) -> String {
