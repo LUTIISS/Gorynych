@@ -1,4 +1,4 @@
-import { type MouseEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import type { Provider } from "@/api/types";
 import { WithContextMenu } from "@/components/ui/menu";
 import { type Doing, doingOf } from "@/heads/doing";
@@ -34,7 +34,6 @@ interface CompanionProps {
  */
 export default function OverTheField({ who, isTyping }: CompanionProps) {
   const { chat } = usePeople();
-  const place = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState<HTMLButtonElement | null>(null);
   const inSight = useInSight(shown);
   const accounts = useData((data) => data.accounts);
@@ -43,7 +42,7 @@ export default function OverTheField({ who, isTyping }: CompanionProps) {
   const isBusy = useSpeaksAny(chat.members) && inSight;
   const once = useOnce(chat.id, mood === "works", mood === "rests" && inSight);
   const atWork = useAtWork();
-  const looksLeft = useSideOfPointer(place, mood === "rests" && once === undefined);
+  const looksLeft = useSideOfPointer(shown, mood === "rests" && once === undefined);
   const pose: Pose = once ?? mood;
 
   /** What he has brought lies open in the chat. */
@@ -52,10 +51,7 @@ export default function OverTheField({ who, isTyping }: CompanionProps) {
   return (
     <WithContextMenu groups={choicesFor(who)}>
       <button
-        ref={(element) => {
-          place.current = element;
-          setShown(element);
-        }}
+        ref={setShown}
         type="button"
         tabIndex={-1}
         aria-hidden="true"
@@ -123,14 +119,14 @@ function useOnce(chatId: string, works: boolean, isFree: boolean): keyof typeof 
 }
 
 /** Whether the pointer has been to the left of him for a while. A finger is not looked after, and neither is anybody at night. */
-function useSideOfPointer(place: RefObject<HTMLElement | null>, isFree: boolean): boolean {
+function useSideOfPointer(place: HTMLElement | null, isFree: boolean): boolean {
   const [isLeft, setLeft] = useState(false);
   useEffect(() => {
-    if (!isFree) return setLeft(false);
+    if (!place || !isFree) return setLeft(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let wanted = false;
     const look = ({ clientX, pointerType }: PointerEvent) => {
-      const box = pointerType === "mouse" ? place.current?.getBoundingClientRect() : undefined;
+      const box = pointerType === "mouse" ? place.getBoundingClientRect() : undefined;
       if (!box) return;
       const next = clientX < box.left;
       if (next === wanted) return;

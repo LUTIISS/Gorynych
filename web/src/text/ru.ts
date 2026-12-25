@@ -18,6 +18,7 @@ import type {
 import type { Column } from "@/board/columns";
 import type { View } from "@/board/team";
 import type { Line } from "@/bounds/bounds";
+import type { Pose } from "@/companion/kit";
 import type { Companion } from "@/companion/mood";
 import type { Standing } from "@/worktrees/standing";
 import type { ShortcutId, Taken } from "@/lib/keys";
@@ -1621,6 +1622,28 @@ const text = {
     againFailed: (name: string, problem: string) => `Не получилось продолжить: ${name}. ${problem}`,
   },
 
+  /** What the app wears, on a page of its own. */
+  wardrobe: {
+    title: "Гардероб",
+    lead: "Темы, спутники и значки: во что Горыныч одет.",
+    mirror: "Как это выглядит вместе",
+    themes: "Темы",
+    companions: "Спутники",
+    icons: "Значки",
+    nobody: "Выбери спутника ниже, и он встанет на край поля.",
+    shows: (name: string) => `Что умеет ${name}`,
+    poses: {
+      rests: "Тихо",
+      walks: "Гуляет",
+      sits: "Ты пишешь",
+      works: "Идёт работа",
+      needed: "Нужен ты",
+      done: "Трудное сделано",
+      spent: "Кончился лимит",
+      sleeps: "Ночь",
+    } satisfies Record<Pose, string>,
+  },
+
   /** Pictures of the app. Each has a name and says something about work. */
   icons: {
     title: "Значок",
@@ -1648,7 +1671,7 @@ const text = {
     tryOn: "Примерить",
     no: "Не надо",
     tried: "Как тебе?",
-    triedText: "Снегурочка ждёт там же, где остальные спутники: в настройках, раздел «Вид».",
+    triedText: "Снегурочка ждёт в гардеробе, это в настройках. Там и всё остальное.",
     keep: "Оставить",
     giveBack: "Вернуть, как было",
   },
@@ -1706,6 +1729,13 @@ const text = {
       cat: "Кот учёный",
       wolf: "Серый волк",
       bear: "Маша и медведь",
+      bun: "Колобок",
+      fish: "Золотая рыбка",
+      emelya: "Емеля со щукой",
+      sack: "Двое из сумы",
+      koschei: "Кощей",
+      yaga: "Баба-яга",
+      firebird: "Жар-птица",
       frost: "Дед Мороз",
       maiden: "Снегурочка",
     } satisfies Record<Companion, string>,

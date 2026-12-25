@@ -58,6 +58,7 @@ const places = (): Place[] => [
   { name: "projects", path: "/projects" },
   { name: "devices", path: "/devices" },
   { name: "the settings", path: "/settings" },
+  { name: "the wardrobe", path: "/wardrobe" },
   { name: "settings of a chat", path: "/chat/safari?open=settings" },
   { name: "folders", path: "/projects?open=folders" },
   {

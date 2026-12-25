@@ -1,24 +1,23 @@
 import { useId, useState } from "react";
 import { cn } from "@/lib/cn";
-import { Labelled } from "@/settings/parts";
 import { type Icon, icons, readIcon } from "@/state/look";
 import { setSettings, useSetting } from "@/state/settings";
 import { text } from "@/text";
 
 /** Another picture for the app. What it is about is told below, of the one that is pointed at or else of the chosen one. */
-export function IconSettings() {
+export function IconsShelf() {
   const words = text.icons;
   const chosen = useSetting("icon", readIcon);
   const [pointed, setPointed] = useState<Icon>();
   const id = useId();
   const [name, about] = words.all[pointed ?? chosen];
   return (
-    <Labelled label={words.title}>
+    <>
       <div
         role="radiogroup"
         aria-label={words.title}
         onPointerLeave={() => setPointed(undefined)}
-        className="grid w-full max-w-md grid-cols-5 gap-3 sm:gap-4"
+        className="grid w-full grid-cols-5 gap-3 sm:grid-cols-8 sm:gap-4"
       >
         {icons.map((icon) => (
           <label
@@ -45,10 +44,10 @@ export function IconSettings() {
           </label>
         ))}
       </div>
-      <p id={`${id}-about`} className="text-small text-soft-foreground">
+      <p id={`${id}-about`} className="mt-4 text-small text-soft-foreground">
         <span className="font-medium text-foreground">{name}.</span> {about}
       </p>
-      <p className="text-small text-pretty text-muted-foreground">{words.hint}</p>
-    </Labelled>
+      <p className="mt-1 text-small text-pretty text-muted-foreground">{words.hint}</p>
+    </>
   );
 }

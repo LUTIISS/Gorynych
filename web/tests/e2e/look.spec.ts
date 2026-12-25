@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import { word } from "../mock/language.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { lanes } from "./steps.ts";
 
@@ -132,42 +131,6 @@ test("found words, limits and those who wait have the colours of their meaning i
   expect(seen.size).toBe(1);
 });
 
-test("the app takes another icon, and what each is about is told while the mouse is on it", async ({ page, core, viewport }) => {
-  await page.goto(`${core.url}/settings`);
-  const group = page.getByRole("radiogroup", { name: word("Значок", "Icon"), exact: true });
-  const of = (name: string) => group.getByRole("radio", { name, exact: true });
-  const about = group.locator("xpath=following-sibling::p[1]");
-  await group.scrollIntoViewIfNeeded();
-  await expect(group.getByRole("radio")).toHaveCount(11);
-  await expect(of(word("Три головы", "Three heads"))).toBeChecked();
-  // Each of them is really there, and none is only its name.
-  const seen = await group.locator("img").evaluateAll((all) => Promise.all(all.map(async (one) => (await (one as HTMLImageElement).decode(), (one as HTMLImageElement).naturalWidth))));
-  expect(seen.every((width) => width > 0)).toBe(true);
-
-  const egg = of(word("Игла в яйце", "Needle in an egg"));
-  if (isWide(viewport?.width)) {
-    await egg.hover();
-    await expect(about).toContainText(word("Там, где и лежал", "Where it has always been"));
-    expect(core.state.settings.icon, "to look at it is not to take it").toBeUndefined();
-  }
-  await egg.click();
-  await expect.poll(() => core.state.settings.icon).toBe("egg");
-  await expect(egg).toBeChecked();
-  await expect(egg).toHaveAccessibleDescription(new RegExp(word("Там, где и лежал", "Where it has always been")));
-  // A phone finds it here when the page is put on the Home Screen.
-  const link = page.locator("link[rel=apple-touch-icon]");
-  await expect(link).toHaveAttribute("href", "/icons/choice/egg.png");
-  expect((await page.request.get(`${core.url}/icons/choice/egg.png`)).headers()["content-type"]).toContain("image/png");
-
-  // The arrows go through them like through every set of this kind, and the usual one leaves nothing behind in the settings.
-  await of(word("С Новым годом", "Happy New Year")).click();
-  if (isWide(viewport?.width)) await page.keyboard.press("ArrowLeft");
-  else await of(word("Три головы", "Three heads")).click();
-  await expect(of(word("Три головы", "Three heads"))).toBeChecked();
-  await expect.poll(() => core.state.settings.icon ?? null).toBeNull();
-  await expect(link).toHaveAttribute("href", "/icons/apple-touch-icon.png");
-});
-
 test("a theme of the library lights the page, draws beside the field where there is room, and fetches only what it shows", async ({ page, core, viewport }) => {
   const fetched: string[] = [];
   page.on("request", (request) => void (/\/assets\/(day|night)-/.test(request.url()) && fetched.push(request.url())));
@@ -201,17 +164,6 @@ test("a theme of the library lights the page, draws beside the field where there
   core.push({ type: "settings", settings: core.state.settings, language: "ru" });
   await expect.poll(light).not.toContain("gradient");
   await expect.poll(() => shore.evaluate((one) => getComputedStyle(one).backgroundImage)).toBe("none");
-});
-
-test("all themes are one choice in the settings, those with a light in a part of their own", async ({ page, core }) => {
-  await page.goto(`${core.url}/settings`);
-  const group = page.getByRole("radiogroup", { name: word("Палитра", "Palette"), exact: true });
-  await expect(group.getByRole("radio")).toHaveCount(12);
-  await expect(group).toContainText(word("Опыты", "Experiments"));
-  await group.getByRole("radio", { name: word("Шахта", "Mine") }).check({ force: true });
-  await expect.poll(() => core.state.settings.palette).toBe("mine");
-  await expect(html(page)).toHaveAttribute("data-palette", "mine");
-  await expect(group.getByRole("radio", { checked: true })).toHaveCount(1);
 });
 
 test("a chat goes out softly over the field, and only where light falls on it that takes a mask", async ({ page, core, viewport }) => {

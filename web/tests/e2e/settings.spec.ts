@@ -12,38 +12,31 @@ test("the look changes with a press, and goes back with a word about it when the
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`${core.url}/settings`);
   const look = section(page, "Вид");
-  // Language, light, palette, size, icon and companion.
-  await expect(look.getByRole("radio", { checked: true })).toHaveCount(6);
+  // The language, light or dark, and the size of the letters.
+  await expect(look.getByRole("radio", { checked: true })).toHaveCount(3);
   await look.getByRole("radio", { name: "Тёмная" }).check();
   await expect(html(page)).toHaveAttribute("data-theme", "dark");
-  await look.getByRole("radio", { name: "Песок" }).check();
-  await expect(html(page)).toHaveAttribute("data-palette", "sand");
   await look.getByRole("radio", { name: "Крупнее" }).check();
-  await expect.poll(() => core.state.settings).toEqual({ theme: "dark", palette: "sand", text: "large" });
+  await expect.poll(() => core.state.settings).toEqual({ theme: "dark", text: "large" });
   const size = await page.evaluate(() => Number.parseFloat(getComputedStyle(document.body).fontSize));
 
-  // Every picture has the colours of its own palette, whatever the page has.
-  const pictures = await look
-    .locator("[data-palette]")
-    .evaluateAll((all) => all.map((one) => getComputedStyle(one).backgroundColor));
-  // The palettes and the themes of the library: no two of them have the same ground.
-  expect(pictures.length).toBeGreaterThan(4);
-  expect(new Set(pictures).size).toBe(pictures.length);
-  expect(pictures[2]).toBe(await page.evaluate(() => getComputedStyle(document.body).backgroundColor));
-
   core.failures.push({ request: "PATCH /api/settings", how: "refuse", problem: "Хранилище занято." });
-  await look.getByRole("radio", { name: "Ночь" }).click();
+  await look.getByRole("radio", { name: "Светлая" }).click();
   await expect(page.getByText("Настройка не сохранилась. Хранилище занято.")).toBeVisible();
-  await expect(html(page)).toHaveAttribute("data-palette", "sand");
-  await expect(look.getByRole("radio", { name: "Песок" })).toBeChecked();
+  await expect(html(page)).toHaveAttribute("data-theme", "dark");
+  await expect(look.getByRole("radio", { name: "Тёмная" })).toBeChecked();
 
   // The usual values are no settings at all, so a newer version may have better ones.
   await look.getByRole("radiogroup", { name: "Тема" }).getByRole("radio", { name: "Как в системе" }).check();
-  await look.getByRole("radio", { name: "Графит" }).check();
   await look.getByRole("radio", { name: "Обычный" }).check();
   await expect.poll(() => core.state.settings).toEqual({});
-  await expect(html(page)).not.toHaveAttribute("data-palette");
+  await expect(html(page)).not.toHaveAttribute("data-theme");
   expect(await page.evaluate(() => Number.parseFloat(getComputedStyle(document.body).fontSize))).toBeLessThan(size);
+
+  // Everything that is worn has a page of its own.
+  await look.getByRole("link", { name: /^Гардероб/ }).click();
+  await expect(page).toHaveURL(`${core.url}/wardrobe`);
+  await expect(page.getByRole("heading", { level: 1, name: "Гардероб" })).toBeVisible();
 });
 
 test("new chats begin with the chosen mode, and until then the agents decide by themselves", async ({ page, core }) => {

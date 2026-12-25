@@ -17,13 +17,13 @@ const choose = (core: MockCore, who: string) => {
 };
 const moving = (place: Locator) => place.evaluate((one) => one.getAnimations({ subtree: true }).filter(({ playState }) => playState === "running").length);
 
-test("nobody stands on the field until somebody is chosen in the settings, and nobody is a choice as well", async ({ page, core, viewport }) => {
+test("nobody stands on the field until somebody is chosen in the wardrobe, and nobody is a choice as well", async ({ page, core, viewport }) => {
   await byDay(page);
   await page.goto(`${core.url}/chat/safari`);
   await expect(field(page)).toBeVisible();
   await expect(companion(page)).toHaveCount(0);
 
-  await page.goto(`${core.url}/settings`);
+  await page.goto(`${core.url}/wardrobe`);
   const group = page.getByRole("radiogroup", { name: word("Спутник", "Companion") });
   await expect(group.getByRole("radio", { name: word("Никого", "Nobody") })).toBeChecked();
   await group.getByRole("radio", { name: word("Илья", "Ilya") }).check();

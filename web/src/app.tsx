@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { BoardScreen } from "@/board/board-screen";
 import { Broken } from "@/components/broken";
@@ -37,6 +37,9 @@ import { useStore } from "@/state/store";
 import { welcome } from "@/state/welcome";
 import { text } from "@/text";
 import { FilesScreen } from "@/tree/files-screen";
+
+/** With all the figures in it, which hardly anybody needs every day. */
+const WardrobeScreen = lazy(() => import("@/wardrobe/wardrobe-screen"));
 
 export function App() {
   const [path] = useLocation();
@@ -101,6 +104,11 @@ function Pages() {
       <Route path="/project/:id/worktrees">{({ id }) => <WorktreesScreen id={id} />}</Route>
       <Route path="/devices" component={DevicesScreen} />
       <Route path="/settings" component={SettingsScreen} />
+      <Route path="/wardrobe">
+        <Suspense>
+          <WardrobeScreen />
+        </Suspense>
+      </Route>
       {/* The settings have taken its place on the phone */}
       <Route path="/more">
         <Redirect to="/settings" replace />

@@ -1,19 +1,18 @@
 import { cn } from "@/lib/cn";
-import { Labelled } from "@/settings/parts";
+import { choose } from "@/companion/choices";
+import { Figure } from "@/companion/figure";
+import { companions, readCompanion } from "@/companion/mood";
 import { useSetting } from "@/state/settings";
 import { text } from "@/text";
-import { choose } from "./choices";
-import { Figure } from "./figure";
-import { companions, readCompanion } from "./mood";
 
 /** Who stands on the edge of the field. "Nobody" is a choice like the others, and the first one. */
-export default function CompanionSettings() {
+export function CompanionsShelf() {
   const words = text.companion;
   const chosen = useSetting("companion", readCompanion);
   return (
-    <Labelled label={words.title}>
-      <p className="text-small text-pretty text-muted-foreground">{words.lead}</p>
-      <div role="radiogroup" aria-label={words.title} className="grid w-full grid-cols-2 gap-2 sm:grid-cols-4">
+    <>
+      <p className="mb-3 text-small text-pretty text-muted-foreground">{words.lead}</p>
+      <div role="radiogroup" aria-label={words.title} className="grid w-full grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
         {(["none", ...companions] as const).map((who) => (
           <label
             key={who}
@@ -42,6 +41,6 @@ export default function CompanionSettings() {
           </label>
         ))}
       </div>
-    </Labelled>
+    </>
   );
 }

@@ -77,6 +77,11 @@
     background: var(--shore-day) bottom / 2400px 112px no-repeat;
   }
 
+  /* The same at half its size, for the mirror of the wardrobe */
+  .theme-mirror {
+    background: var(--shore-day) bottom / 1200px 56px no-repeat;
+  }
+
   .theme-peek {
     background: var(--shore-day) calc(var(--peek, 0) * -0.42px + 1.25rem) 100% / calc(2400px * 0.42) calc(112px * 0.42) no-repeat;
   }
@@ -86,7 +91,7 @@
       background-image: var(--trunk-night), var(--wall);
     }
 
-    :root:not([data-theme="light"]) :is(.theme-shore, .theme-peek) {
+    :root:not([data-theme="light"]) :is(.theme-shore, .theme-mirror, .theme-peek) {
       background-image: var(--shore-night);
     }
   }
@@ -95,7 +100,7 @@
     background-image: var(--trunk-night), var(--wall);
   }
 
-  :root[data-theme="dark"] :is(.theme-shore, .theme-peek) {
+  :root[data-theme="dark"] :is(.theme-shore, .theme-mirror, .theme-peek) {
     background-image: var(--shore-night);
   }
 }
