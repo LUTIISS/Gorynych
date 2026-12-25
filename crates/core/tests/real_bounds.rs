@@ -133,8 +133,9 @@ async fn codex_asks_before_it_opens_a_key_also_where_there_are_no_boundaries() {
         };
         desk.say(&chat, &format!("{RUN}cat a.txt"));
         desk.turns(&[&id]).await;
-        for allow in [false, true] {
-            desk.say(&chat, &format!("{RUN}cat {}", home.join(".ssh/id_ed25519").display()));
+        // The model does nothing twice that it was told in the same words.
+        for (opens, allow) in [("cat", false), ("head -1", true)] {
+            desk.say(&chat, &format!("{RUN}{opens} {}", home.join(".ssh/id_ed25519").display()));
             let (ask, _) = desk.ask().await;
             assert!(!knows(&desk), "{mode:?}: it did not wait");
             desk.core.answer(&ask, allow, None, Default::default()).unwrap();

@@ -104,13 +104,18 @@ pub const RUN: &str = "выполни: ";
 /// Said while it works. It answers with these words as soon as it has been given them, whatever the program wraps them in.
 pub const MORE: &str = "и ещё это";
 
-/// It was told to work and has not done it yet.
+/// It was told to work and has not done it yet. Each order counts once, by its words: when Claude Code hands a conversation over, the results
+/// of several commands can stand before the orders that they belong to, and then an old order looks like a new one.
 fn to_run(asked: &Value, said: &str) -> Option<String> {
     asked["tools"].as_array().filter(|tools| !tools.is_empty())?;
     let said = asked[said].to_string();
     let is_done = |after: &str| after.contains("tool_result") || after.contains("function_call_output");
     let told = |words: &str| said.rsplit_once(words).map(|(_, after)| after).filter(|after| !is_done(after));
-    let own = || Some(told(RUN)?.split(['"', '\\']).next()?.to_owned());
+    // As it stands in a call of its own, in the shape of either of them.
+    let has_run = |command: &str| {
+        said.contains(&format!(r#""command":"{command}""#)) || said.contains(&format!(r#"\"cmd\":\"{command}\""#))
+    };
+    let own = || told(RUN)?.split(['"', '\\']).next().filter(|command| !has_run(command)).map(str::to_owned);
     told(WORK).map(|_| SLOW.to_owned()).or_else(own)
 }
 
