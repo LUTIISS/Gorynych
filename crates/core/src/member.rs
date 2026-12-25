@@ -15,6 +15,7 @@ use crate::bounds::Fence;
 use crate::core::Core;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
 use crate::risk::{self, Act, Acts, Need};
+use crate::tools;
 use crate::word;
 
 pub enum Order {
@@ -391,6 +392,7 @@ impl Work {
             }
             Out::Ask { id: ask, tool, title, detail, questions, need } => {
                 core.end_block(&id);
+                let (title, detail) = (tools::seen(&title), tools::seen(&detail));
                 // The part before the colon leads an answer back to this member.
                 let name = format!("{id}:{}", Uuid::new_v4());
                 let beyond = self.beyond(&need);

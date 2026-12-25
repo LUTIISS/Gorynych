@@ -117,6 +117,24 @@ async fn an_account_works_in_its_own_folder_and_nothing_foreign_comes_along() {
     }
 }
 
+/// One letter of these turns all that follow around, and another one is not seen at all: the person would say yes to something else.
+#[test(flavor = "multi_thread")]
+async fn a_command_that_is_asked_about_looks_like_what_would_run() {
+    let mut desk = Desk::new().await;
+    for account in ALL {
+        let chat = desk.chat(&[account]);
+        let id = chat.members[0].id.clone();
+        desk.say(&chat, "выполни: git push \u{202e}niam\u{202c} o\u{200b}ld # ёлка 👩\u{200d}💻");
+        let (ask, body) = desk.ask().await;
+        let Body::Ask { title, detail, .. } = body else { panic!() };
+        let seen = "git push \\u{202e}niam\\u{202c} o\\u{200b}ld # ёлка 👩\\u{200d}💻";
+        assert_eq!((title.as_str(), detail.lines().next()), (seen, Some(seen)), "{account}");
+        // The program gets its own command back, letter by letter (the stand-in looks at that).
+        desk.core.answer(&ask, true, None, Default::default()).unwrap();
+        assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done, "{account}");
+    }
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_command_waits_for_the_person_with_every_program() {
     let mut desk = Desk::new().await;

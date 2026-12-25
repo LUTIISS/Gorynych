@@ -44,6 +44,29 @@ pub fn whole(text: &str, title: &str) -> Option<String> {
     (!text.is_empty() && text != title).then(|| shorten(text, LONGEST_WHOLE))
 }
 
+/// For what the person is to say yes to. Some letters are not seen, and some turn all that follow around: with them a command reads
+/// as another one than it is. Here they stand as what they are.
+pub fn seen(text: &str) -> String {
+    let mut seen = String::with_capacity(text.len());
+    let mut letters = text.chars().peekable();
+    while let Some(letter) = letters.next() {
+        let is_hidden = match letter {
+            '\n' | '\t' => false,
+            '\r' => letters.peek() != Some(&'\n'),
+            '\u{ad}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' => true,
+            '\u{3164}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}' => true,
+            letter => letter.is_control(),
+        };
+        if is_hidden { seen.extend(letter.escape_unicode()) } else { seen.push(letter) }
+    }
+    seen
+}
+
 pub fn detail(text: &str) -> Option<String> {
     let text = text.trim_end();
     (!text.trim().is_empty()).then(|| shorten(text, LONGEST_DETAIL))
