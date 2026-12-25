@@ -1239,6 +1239,12 @@ impl Core {
         Ok(member)
     }
 
+    /// How much this one asks now.
+    pub fn mode_of(&self, member: &str) -> Result<Mode> {
+        let row = self.lock().store.member(member)?;
+        Ok(row.context(word!("Такого участника нет", "There is no such member"))?.mode)
+    }
+
     pub fn change_member(
         self: &Arc<Self>,
         id: &str,

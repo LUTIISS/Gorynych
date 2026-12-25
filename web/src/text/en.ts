@@ -3136,7 +3136,7 @@ export const en: Words = {
       startOver: "Connect again with a link",
 
       moreTitle: "Confirm that it is you",
-      moreText: "A new device, project or subscription opens the door wider, so the Mac checks again.",
+      moreText: "A new device, project or subscription and the mode “Never ask” give more than before, so the Mac checks again.",
 
       problem: {
         calledOff: "The confirmation was canceled.",

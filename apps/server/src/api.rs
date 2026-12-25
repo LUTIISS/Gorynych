@@ -27,8 +27,8 @@ use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::log;
 use gorynych_core::model::{
-    Answers, Begun, Chat, ChatChange, Device, Found, Login, Member, Mode, NewMember, NewMessage, Project, Repeat, Role,
-    Rule, Spent, View,
+    Answers, Begun, Chat, ChatChange, Device, Found, Login, Mode, NewMember, NewMessage, Project, Repeat, Role, Rule,
+    Spent, View,
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
@@ -315,7 +315,21 @@ struct CreateChat {
     bounds: Bounds,
 }
 
-async fn create_chat(State(server): Shared, Json(new): Json<CreateChat>) -> Result<Response, Refused> {
+/// Whether an agent would do everything without a question from now on. Nobody who has picked up an open phone may say that for the person.
+/// Where new chats begin like this anyway, the person has said it for all of them.
+fn stops_asking(server: &Server, modes: impl IntoIterator<Item = Mode>) -> bool {
+    let usual = server.core.setting("mode").and_then(|mode| serde_json::from_value(mode).ok());
+    usual != Some(Mode::Full) && modes.into_iter().any(|mode| mode == Mode::Full)
+}
+
+async fn create_chat(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(new): Json<CreateChat>,
+) -> Result<Response, Refused> {
+    if stops_asking(&server, new.members.iter().map(|member| member.mode)) && !visitor.may_open_wider(&server) {
+        return Ok(guard::once_more());
+    }
     let core = &server.core;
     let folder = match &new.folder {
         Some(folder) => core.is_tree(&new.project_id, folder).await?,
@@ -555,8 +569,16 @@ async fn search(State(server): Shared, Query(Search { q, chat }): Query<Search>)
     }))
 }
 
-async fn add_member(State(server): Shared, Path(id): Path<String>, Json(new): Json<NewMember>) -> Answer<Member> {
-    Ok(Json(server.core.add_member(&id, &new)?))
+async fn add_member(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(new): Json<NewMember>,
+) -> Result<Response, Refused> {
+    if stops_asking(&server, [new.mode]) && !visitor.may_open_wider(&server) {
+        return Ok(guard::once_more());
+    }
+    Ok(Json(server.core.add_member(&id, &new)?).into_response())
 }
 
 #[derive(Deserialize)]
@@ -566,13 +588,22 @@ struct ChangeMember {
     role: Option<String>,
 }
 
-async fn change_member(State(server): Shared, Path(id): Path<String>, Json(new): Json<ChangeMember>) -> Answer<Member> {
+async fn change_member(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(new): Json<ChangeMember>,
+) -> Result<Response, Refused> {
+    let now = server.core.mode_of(&id)?;
+    if stops_asking(&server, new.mode.filter(|mode| *mode != now)) && !visitor.may_open_wider(&server) {
+        return Ok(guard::once_more());
+    }
     if let Some(role) = &new.role {
         // An empty one ends the part.
         server.core.play_role(&id, Some(role.as_str()).filter(|role| !role.is_empty()))?;
     }
     // An empty model means the program's own choice.
-    Ok(Json(server.core.change_member(&id, new.model.map(Some), new.mode)?))
+    Ok(Json(server.core.change_member(&id, new.model.map(Some), new.mode)?).into_response())
 }
 
 async fn skills(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Skill>> {
@@ -1362,7 +1393,8 @@ async fn set(
 ) -> Result<Response, Refused> {
     // From then on conversations bring their projects along, as if somebody had added all of them.
     let brings = changes.get(bring::SETTING).is_some_and(|since| !since.is_null());
-    if brings && !visitor.may_open_wider(&server) {
+    let mode: Option<Mode> = changes.get("mode").and_then(|mode| serde_json::from_value(mode.clone()).ok());
+    if (brings || stops_asking(&server, mode)) && !visitor.may_open_wider(&server) {
         return Ok(guard::once_more());
     }
     server.core.set(&changes)?;

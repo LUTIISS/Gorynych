@@ -80,9 +80,10 @@ export class Guard {
     return { connected: false, needs: pass };
   }
 
-  /** Lets in or refuses with the words of the real one. */
-  letIn(visit: Visit, method: string, path: string): string {
+  /** Lets in or refuses with the words of the real one. `stopsAsking`: an agent would do everything without a question from then on. */
+  letIn(visit: Visit, method: string, path: string, stopsAsking = false): string {
     const wider =
+      stopsAsking ||
       (method === "POST" && ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring", "/api/profile/take"].includes(path)) ||
       (method === "DELETE" && path.startsWith("/api/accounts/"));
     const pass = this.pass(visit, wider);

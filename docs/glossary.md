@@ -85,7 +85,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | --- | --- | --- |
 | device | A browser or a phone that was connected by a link | «Подключить устройство», “Connect a device” |
 | door, visitor | Where a request came in, and who has sent it. The listener knows it, not the request | |
-| fresh face | Face ID of a moment ago. From outside it is needed for whatever lets somebody in | |
+| fresh face | Face ID of a moment ago. From outside it is needed for whatever lets somebody in, and before an agent stops asking | |
 | wish | What only the app can do and a page may ask for (`Wish`) | |
 | outside | The public address of this Mac (`outside.rs`, `helpers/tunnel`) | «Доступ снаружи», “Access from anywhere” |
 | relay, entrance, guest | In `helpers/tunnel`: a server of Tailscale that passes sealed bytes on, the one that a phone comes in by, and who is inside | |

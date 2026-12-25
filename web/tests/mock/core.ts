@@ -417,6 +417,15 @@ export class MockCore {
     return chat;
   }
 
+  /** As `stops_asking` in the service. */
+  private stopsAsking(path: string, body: Record<string, any> | undefined): boolean {
+    if (this.state.settings.mode === "full" || !body) return false;
+    const [, , what = "", id = "", more] = path.split("/");
+    if (what === "members" && !more) return body.mode === "full" && this.member(decodeURIComponent(id)).mode !== "full";
+    if (what === "chats") return body.mode === "full" || (body.members ?? []).some(({ mode }: { mode?: Mode }) => mode === "full");
+    return what === "settings" && body.mode === "full";
+  }
+
   member(id: string): Member {
     const member = this.state.chats.flatMap(({ members }) => members).find((other) => other.id === id);
     if (!member) throw new Refusal(word("Такого участника нет", "There is no such member"));
@@ -745,7 +754,7 @@ export class MockCore {
 
     try {
       if (path.startsWith("/api/face")) return await this.face(path, body, visit, response);
-      const device = this.guard.letIn(visit, method, path);
+      const device = this.guard.letIn(visit, method, path, changes && this.stopsAsking(path, body));
       if (path === "/api/stream") return this.stream(url, visit, response);
       const fileId = path.split("/")[3] ?? "";
       if (isFile && !changes) {

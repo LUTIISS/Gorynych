@@ -355,7 +355,7 @@ test("what lets somebody new in asks for the face once more, and the dialog that
   phone.mood = "NotAllowedError";
   await page.getByRole("button", { name: "Подключить устройство" }).click();
   const question = page.getByRole("dialog", { name: "Подтверди, что это ты" });
-  await expect(question).toContainText("Новое устройство, проект или подписка");
+  await expect(question).toContainText("Новое устройство, проект, подписка");
   // Called off: the dialog underneath is still there and says why there is no link.
   await question.getByRole("button", { name: "Закрыть" }).click();
   const dialog = page.getByRole("dialog", { name: "Подключить устройство" });
@@ -372,6 +372,36 @@ test("what lets somebody new in asks for the face once more, and the dialog that
   await expect.poll(() => core.listeners).toBe(1);
   expect(core.sent("GET /api/stream").length).toBeLessThanOrEqual(lost + 1);
   expect(await stranger()).toBe(false);
+});
+
+test("an agent stops asking only after a face, and without one the mode stays as it was", async ({ page, context, core, phone }) => {
+  await letIn(context, core, phone);
+  await page.goto(`${core.phoneUrl}/chat/safari`);
+  const button = page.getByRole("button", { name: /^Режим/ });
+  const question = page.getByRole("dialog", { name: "Подтверди, что это ты" });
+  const modes = () => core.chat("safari").members.map(({ mode }) => mode);
+  const choose = async (name: string) => {
+    await button.click();
+    await page.getByRole("menuitemradio", { name }).click();
+  };
+  await expect(button).toHaveAccessibleName("Режим: Как в программе");
+  core.pass(6);
+  // One that asks about whatever could do harm needs no face.
+  await choose("Решает сам");
+  await expect.poll(modes).toEqual(["auto", "auto"]);
+
+  phone.mood = "NotAllowedError";
+  await choose("Без вопросов");
+  await expect(question).toContainText("режим «Без вопросов»");
+  await question.getByRole("button", { name: "Закрыть" }).click();
+  await expect(button).toHaveAccessibleName("Режим: Решает сам");
+  expect(modes()).toEqual(["auto", "auto"]);
+
+  phone.mood = "agrees";
+  await choose("Без вопросов");
+  await expect.poll(modes).toEqual(["full", "full"]);
+  await expect(question).toHaveCount(0);
+  await expect(button).toHaveAccessibleName("Режим: Без вопросов");
 });
 
 test("a page that comes to the front while the cookie changes waits for the new one, and loses nothing", async ({

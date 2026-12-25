@@ -1943,6 +1943,47 @@ async fn what_opens_the_door_wider_asks_for_the_face_again() {
     assert_eq!(desk.set_outside(&cookie, json!({ "bringNew": bring_new })).await.status, StatusCode::OK);
 }
 
+/// Whoever has picked up an open phone cannot let an agent do everything without a question.
+#[test(flavor = "multi_thread")]
+async fn from_outside_an_agent_stops_asking_only_behind_a_face() {
+    let desk = Desk::new().await;
+    let phone = Phone::new(1);
+    let cookie = desk.phone(&phone).await;
+    let begin = async |cookie: &str, key: &str, mode: &str| {
+        let member = json!({ "accountId": "claude/own", "mode": mode });
+        desk.outside(cookie, "/api/chats", json!({ "key": key, "projectId": desk.project, "members": [member] })).await
+    };
+    let chat = begin(&cookie, "k1", "ask").await.body;
+    let (chat, member) = (chat["id"].as_str().unwrap(), chat["members"][0]["id"].as_str().unwrap());
+    let change = async |cookie: &str, change: Value| {
+        desk.changes_outside(Request::patch(format!("/api/members/{member}")), cookie, change).await
+    };
+    let full = json!({ "accountId": "claude/own", "mode": "full" });
+    desk.later("proven = proven - 400");
+    for said in [
+        change(&cookie, json!({ "mode": "full" })).await,
+        begin(&cookie, "k2", "full").await,
+        desk.outside(&cookie, &format!("/api/chats/{chat}/members"), full).await,
+        desk.set_outside(&cookie, json!({ "mode": "full" })).await,
+    ] {
+        assert_eq!((said.status, &said.body["code"]), (StatusCode::FORBIDDEN, &json!("show_face")), "{}", said.body);
+    }
+    let state = desk.core.state().unwrap();
+    let modes: Vec<_> = state.chats.iter().flat_map(|chat| &chat.members).map(|member| member.mode).collect();
+    assert_eq!((modes, state.settings.get("mode")), (vec![Mode::Ask], None), "nothing of it has happened");
+    // A mode that asks about whatever could do harm needs no face, and neither does another model.
+    assert_eq!(change(&cookie, json!({ "mode": "auto" })).await.status, StatusCode::OK);
+
+    let cookie = desk.show(&cookie, &phone, &desk.question().await).await.new_cookie();
+    assert_eq!(change(&cookie, json!({ "mode": "full" })).await.status, StatusCode::OK);
+    desk.later("proven = proven - 400");
+    assert_eq!(change(&cookie, json!({ "mode": "full" })).await.status, StatusCode::OK, "it is so already");
+    assert_eq!(begin(&cookie, "k3", "full").await.status, StatusCode::FORBIDDEN, "another one is another matter");
+    // What the person has made the usual mode is given to every new chat anyway.
+    desk.core.set(json!({ "mode": "full" }).as_object().unwrap()).unwrap();
+    assert_eq!(begin(&cookie, "k4", "full").await.status, StatusCode::OK);
+}
+
 #[test(flavor = "multi_thread")]
 async fn on_the_mac_itself_no_face_is_asked() {
     let desk = Desk::new().await;

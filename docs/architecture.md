@@ -173,7 +173,8 @@ flowchart LR
 - **No port is opened.** The helper calls out to the relays and is a node of its own in the network of Tailscale (`helpers/tunnel/main.go`).
   It watches its own address as a phone sees it and repairs a silent one (`helpers/tunnel/watch.go`).
 - **Who may come in**: a link works once and for five minutes; from outside the phone also makes a key behind Face ID (`apps/server/src/face.rs`). The
-  face is asked for again after an hour without use, once a day, and right before anything that opens the door wider.
+  face is asked for again after an hour without use, once a day, and right before anything that opens the door wider or lets an agent do
+  everything without a question.
 - **What is kept**: only hashes of cookies and codes. The window of the app has a key in its `User-Agent`, new at every start and written nowhere.
 - **News** to a closed page are sealed for the phone and handed to its push service, which sees whom to wake and not what for (`push.rs`).
   What has become of each is kept for a week (`sent.rs`). A chat that lies open on the Mac counts as read only when somebody is there
