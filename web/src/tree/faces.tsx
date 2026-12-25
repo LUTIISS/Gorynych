@@ -1,5 +1,7 @@
 import { type ReactNode, useId } from "react";
+import { Pill } from "@/components/ui/pill";
 import { cn } from "@/lib/cn";
+import { useWaitingCount } from "@/state/data";
 import { text } from "@/text";
 import type { Face } from "./state";
 
@@ -16,11 +18,12 @@ const faces: { face: Face; label: string }[] = [
 /** What the list below shows: the chats, or the files in which they work. */
 export function Faces({ value, onChange }: FacesProps) {
   const name = useId();
+  const waiting = useWaitingCount();
   const one = (face: Face, label: ReactNode) => (
     <label
       key={face}
       className={cn(
-        "relative flex h-7 flex-1 cursor-pointer items-center justify-center rounded-md text-small font-medium pointer-coarse:h-control",
+        "relative flex h-7 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md text-small font-medium pointer-coarse:h-control",
         "text-muted-foreground transition-colors duration-150 hover:text-foreground",
         "has-checked:bg-selected has-checked:text-foreground",
         "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring",
@@ -35,6 +38,13 @@ export function Faces({ value, onChange }: FacesProps) {
         className="absolute inset-0 cursor-pointer appearance-none opacity-0"
       />
       {label}
+      {/* Among the files nobody sees the list in which they stand first */}
+      {face === "chats" && value !== "chats" && waiting > 0 ? (
+        <Pill tone="warning" className="px-1.5 py-0 text-label tabular-nums">
+          <span aria-hidden="true">{waiting}</span>
+          <span className="sr-only">{text.nav.needsMeCount(waiting)}</span>
+        </Pill>
+      ) : null}
     </label>
   );
   return (

@@ -92,6 +92,30 @@ test("files open one after another beside the chat, and the tree stays where it 
   expect(core.sent("/papers/look").at(-1)!.path).toContain("/api/projects/gorynych/papers/look");
 });
 
+test("whoever has pressed a file with the mouse writes on, and sees from there who waits", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "a phone has no keys, and the count stands under the thumb there");
+  work(core);
+  await toFiles(page, core);
+  await expect(face(page, "Чаты")).toHaveAccessibleName("Чаты 1 чат ждёт ответа");
+  await line(page, "README").click();
+  await expect(panel(page)).toContainText("README.md");
+  // A letter with which a file begins as well.
+  await page.keyboard.type("docs");
+  await expect(messageBox(page)).toBeFocused();
+  await expect(messageBox(page)).toHaveValue("docs");
+  // After the arrows the letters are for the tree again.
+  await messageBox(page).fill("");
+  await line(page, "README").click();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("d");
+  await expect(messageBox(page)).toHaveValue("");
+  const active = await tree(page).evaluate((element) => document.getElementById(element.getAttribute("aria-activedescendant") ?? "")?.title);
+  expect(active).toBe("docs");
+  // Among the chats they stand first by themselves.
+  await face(page, "Чаты").click();
+  await expect(face(page, "Чаты")).toHaveAccessibleName("Чаты");
+});
+
 test("the keys lead through the tree as through the Finder", async ({ page, core, isMobile }) => {
   test.skip(isMobile, "a phone has no keys");
   work(core);

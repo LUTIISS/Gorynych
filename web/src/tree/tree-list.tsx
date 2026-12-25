@@ -3,10 +3,12 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent, type SyntheticE
 import type { FolderItem } from "@/api/types";
 import { MoreButton, WithContextMenu } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
+import { isIdle } from "@/lib/focus";
 import { TOUCH, useMedia, useNow } from "@/lib/hooks";
 import { KindIcon } from "@/papers/kinds";
 import { MiddleName } from "@/papers/middle-name";
 import { closePreview, pageInPreview, pointAt, pointAway, showByKeys } from "@/papers/pointed";
+import { useHasField } from "@/state/field";
 import { text } from "@/text";
 import { inSight, isFolder, type Row, rowsOf, step } from "./rows";
 import { colourOf, HandMark, StateSign } from "./sign";
@@ -67,8 +69,13 @@ export function TreeList({ place, tree, label, actions, deskOf }: TreeListProps)
   };
   const nameOf = (way: string | undefined) => (way === undefined ? null : (document.getElementById(`${id} ${way}`) ?? null));
 
+  // Whoever has pressed a file with the mouse and types writes to the agents. After the arrows the letters lead through the tree.
+  const hasField = useHasField();
+  const isWalked = useRef(false);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.target !== event.currentTarget) return;
+    const isLetter = [...event.key].length === 1 && event.key !== " ";
+    if (isLetter && hasField && !isWalked.current && isIdle(event.currentTarget)) return;
     const own = rows[at];
     if (event.key === "Enter" && own) act(own, nameOf(own.way));
     else if (event.key === " " && own?.item && !isFolder(own.item) && !own.item.secret) showByKeys(nameOf(own.way)!, deskOf, wanted(lying(own)));
@@ -79,6 +86,7 @@ export function TreeList({ place, tree, label, actions, deskOf }: TreeListProps)
       if (!next) return;
       reach(next);
     }
+    isWalked.current = true;
     event.preventDefault();
   };
 
@@ -95,6 +103,7 @@ export function TreeList({ place, tree, label, actions, deskOf }: TreeListProps)
   };
   // A long press is told to nobody: the menu opens by itself, and has to know by then what it is about.
   const onPointerDown = (event: PointerEvent) => {
+    isWalked.current = false;
     if (event.pointerType !== "mouse") setAbout(under(event));
   };
   const menu = about?.item ? menuOf(lying(about)) : [];
