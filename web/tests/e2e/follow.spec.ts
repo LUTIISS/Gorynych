@@ -101,12 +101,15 @@ test("whoever has answered an ask sees what comes of it", async ({ page, long })
   await isAtEnd(page);
 });
 
-test("a chat that is opened at its last message goes on with its end", async ({ page, long }) => {
-  await page.clock.install();
-  const last = long.events.findLast(({ body }) => body.kind === "answer")!;
-  await open(page, long, `?at=${last.seq}`);
-  await isAtEnd(page);
-  await page.clock.fastForward(16_000);
+test("a chat that is opened at a message goes on with its end, when that is near and the person is elsewhere", async ({ page, long }) => {
+  // As from the search: the message is in the middle of the view, and the end a little under it.
+  const near = long.events.find(({ body }) => body.kind === "user" && body.text === `Вопрос ${ROUNDS - 1}`)!;
+  await page.goto(`${long.url}/chat/long?at=${near.seq}`);
+  await expect(page.getByText(`Вопрос ${ROUNDS - 1}`, { exact: true })).toBeInViewport();
+  await goesOn(page, long);
+  await expect(news(page)).toBeVisible();
+  await expect(page.getByText(`Вопрос ${ROUNDS - 1}`, { exact: true })).toBeInViewport();
+  await goElsewhere(page);
   await goesOn(page, long);
   await isAtEnd(page);
 });
@@ -207,9 +210,9 @@ test("a window that was covered shows the newest at once, before the browser mea
     Object.defineProperty(document, "visibilityState", { get: () => (cover.isCovered ? "hidden" : "visible") });
   });
   await open(page, long);
-  await scroll(page, -300);
-  // A moment after a hand has scrolled, the chat looks at itself once more. Between the two pieces it would have gone to its end.
-  await page.waitForTimeout(800);
+  // With the scrollbar. After a wheel the page looks once more when the hand is still, and nobody can say when that is.
+  await thread(page).evaluate((view) => view.scrollBy(0, -300));
+  await expect(down(page)).toBeVisible();
   await page.evaluate(() => {
     Object.assign((window as unknown as { cover: Cover }).cover, { isCovered: true, measures: false });
     window.dispatchEvent(new Event("blur"));

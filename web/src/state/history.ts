@@ -1,6 +1,7 @@
 import { readEvents } from "@/api/calls";
 import { change, data } from "./data";
 import { undelivered } from "./outbox";
+import { placeIn } from "./places";
 import { type History, mergeEvents } from "./reduce";
 
 const PAGE = 100;
@@ -48,9 +49,15 @@ export async function loadOlder(chatId: string, limit = PAGE) {
   }
 }
 
-/** A chat that is not on the screen keeps only its end, so the next opening is quick. */
+/**
+ * A chat that is not on the screen keeps only its end, so the next opening is quick. Whoever was reading above comes back to that
+ * place, and then everything from there on is kept, with a page before it.
+ */
 export function leaveHistory(chatId: string) {
   const held = data.get().history[chatId];
-  if (!held?.loaded || held.events.length <= PAGE) return;
-  put(chatId, (history) => ({ ...history, events: history.events.slice(-PAGE), more: true }));
+  if (!held?.loaded) return;
+  const place = placeIn(chatId);
+  const at = place ? held.events.findIndex(({ seq }) => seq >= place.seq) : -1;
+  const first = (at === -1 ? held.events.length : at) - PAGE;
+  if (first > 0) put(chatId, (history) => ({ ...history, events: history.events.slice(first), more: true }));
 }

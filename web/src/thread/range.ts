@@ -77,6 +77,9 @@ export function isIn(part: Part, { from, to }: Range): boolean {
 /** The name under which a piece of the chat can be found on the page. */
 export const nameOf = (item: LaneItem) => (item.type === "actions" ? item.key : `event-${item.event.seq}`);
 
+/** The number of the event that a piece begins with, from its name. */
+export const seqOf = (name: string) => Number(name.slice(name.lastIndexOf("-") + 1));
+
 /** Where to go for an event: the piece that shows it, or the message of the round it belongs to. */
 export function pieceWith(parts: Part[], seq: number, answers: ReadonlyMap<string, AskDone>): string | undefined {
   const part = parts[placeOf(parts, seq)];

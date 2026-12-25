@@ -26,6 +26,7 @@ import { archive, restore, titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { LEAP, leaveHistory, loadOlder, openHistory } from "@/state/history";
 import { showNotice } from "@/state/notice";
+import { placeIn } from "@/state/places";
 import { useSession } from "@/state/session";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { Composer } from "@/thread/composer";
@@ -117,8 +118,12 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
   }, [lost]);
 
   const wanted = useGoal();
+  // Whoever was led to a message and has left it is not led there again when the chat is drawn anew, after a long break.
+  const [left, setLeft] = useState<Goal>();
+  const goesTo = wanted !== left ? wanted?.seq : undefined;
+  const begins = goesTo ?? placeIn(chat.id)?.seq;
   const oldest = history?.events[0]?.seq;
-  const tooFar = wanted !== undefined && history?.loaded && history.more && oldest !== undefined && oldest > wanted.seq;
+  const tooFar = begins !== undefined && history?.loaded && history.more && oldest !== undefined && oldest > begins;
   const stuck = tooFar && history.status === "failed";
   useEffect(() => {
     if (tooFar && history?.status === "idle") void loadOlder(chat.id, LEAP);
@@ -131,10 +136,6 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
     if (arrived && !isThere) showNotice(text.chat.placeGone);
     // Once for every wish, not every time the chat goes on.
   }, [wanted, arrived]);
-
-  // Whoever was led to a message and has gone on from there is not led back when the chat is drawn anew, after a long break.
-  const [left, setLeft] = useState<Goal>();
-  const goal = isThere && left !== wanted ? wanted : undefined;
 
   useShortcut("archive", chat.deletedAt ? undefined : () => void archive(chat, !chat.archived));
 
@@ -150,7 +151,12 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
           />
         </div>
       ) : history?.loaded && !tooFar ? (
-        <ThreadView chat={chat} history={history} goal={goal} onGone={(follows) => follows && setLeft(wanted)} />
+        <ThreadView
+          chat={chat}
+          history={history}
+          goal={isThere && wanted !== left ? wanted : undefined}
+          onGone={() => setLeft(wanted)}
+        />
       ) : (
         <ThreadSkeleton
           className={threadWidth(chat)}

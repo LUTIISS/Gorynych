@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { aheadOf, answersIn, stopAll } from "@/thread/along";
 import { markForMoment, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
 
@@ -16,8 +17,8 @@ interface Options {
   fromEnd: boolean;
   /** Members with an open ask, also when the ask is not drawn. */
   asking: string[];
-  /** The chat is taken from the page. `follows`: it was going with its end. */
-  onGone(follows: boolean): void;
+  /** The chat is taken from the page. `at`: the piece at the upper edge, for whoever was reading above. */
+  onGone(at: Anchor | undefined): void;
 }
 
 interface ThreadScroll {
@@ -36,12 +37,15 @@ interface ThreadScroll {
   toAsk(memberId: string): boolean;
   /** Puts a piece in the middle, or the found words when the piece is taller than the view, marks it and goes to it. */
   toPiece(name: string, words: string): boolean;
+  /** Puts a piece where it was once. */
+  toPlace(name: string, was: Pick<Anchor, "top" | "height">): boolean;
 }
 
-interface Anchor {
+export interface Anchor {
   name: string;
-  /** From the top of the view. */
+  /** From the top of the view, where it lies. An answer that goes along with a longer one is seen somewhere else (along.ts). */
   top: number;
+  height: number;
 }
 
 const sightOf = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement): Sight => ({
@@ -51,6 +55,13 @@ const sightOf = ({ scrollTop, scrollHeight, clientHeight }: HTMLElement): Sight 
 });
 
 const FIELDS = "input, textarea, select, [contenteditable]";
+
+/** Puts a piece, or something in it, into the middle of the view. Of what is taller than the view the beginning is wanted. */
+function bring(box: HTMLElement, piece: Element, wanted: DOMRect) {
+  const { top, height } = box.getBoundingClientRect();
+  const above = wanted.height > height * 0.8 ? height * 0.2 : (height - wanted.height) / 2;
+  box.scrollTop += wanted.top - aheadOf(piece) - top - above;
+}
 
 /** Where a key takes the chat. In a field the same keys move the cursor. */
 function wayOf({ key, shiftKey, target }: KeyboardEvent): "up" | "down" | undefined {
@@ -103,7 +114,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
       anchors = [];
       for (const piece of body.querySelectorAll<HTMLElement>("[data-anchor]")) {
         const { top, bottom } = piece.getBoundingClientRect();
-        if (bottom > start && top < end) anchors.push({ name: piece.dataset.anchor!, top: top - start });
+        if (bottom <= start || top >= end) continue;
+        const ahead = aheadOf(piece);
+        if (bottom - ahead > start) anchors.push({ name: piece.dataset.anchor!, top: top - ahead - start, height: bottom - top });
       }
     };
 
@@ -123,7 +136,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       for (const { name, top } of [...begin, ...anchors]) {
         // Several are remembered, because one may go: actions that follow each other become one line.
         const piece = body.querySelector(`[data-anchor="${name}"]`);
-        if (piece) return piece.getBoundingClientRect().top - box.getBoundingClientRect().top - (top - scrolled);
+        if (piece) return piece.getBoundingClientRect().top - aheadOf(piece) - box.getBoundingClientRect().top - (top - scrolled);
       }
       return 0;
     };
@@ -185,6 +198,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     // Runs after the layout and before the paint, so the correction is never seen.
     const settle = () => {
       const { end, height } = sightOf(box);
+      if (height !== last.height) stopAll(answersIn(body), height);
       // At another width everything is as long as it never was before. That is no news.
       const isAnew = box.clientWidth !== lastWidth;
       const shift = shiftOf(isAnew);
@@ -216,7 +230,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
         follower.rest(() => line.isConnected && line.getAttribute("aria-expanded") === "true", at);
       }
       const name = target.closest(".paper-name");
-      pressed = name ? { name, at, top: name.getBoundingClientRect().top - box.getBoundingClientRect().top } : undefined;
+      const { top } = box.getBoundingClientRect();
+      // In an answer that goes along the name stays in sight by itself.
+      pressed = name && aheadOf(name) === 0 ? { name, at, top: name.getBoundingClientRect().top - top } : undefined;
     };
 
     let stillness: ReturnType<typeof setTimeout> | undefined;
@@ -284,7 +300,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
       clearTimeout(stillness);
       observer.disconnect();
       listening.abort();
-      now.current.onGone(follower.goes());
+      // The first one that begins in sight, or the one that fills all of it.
+      const first = anchors.find(({ top }) => top >= 0) ?? anchors[0];
+      now.current.onGone(follower.readsAbove() ? first : undefined);
     };
   }, []);
 
@@ -301,7 +319,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const box = view.current;
     const card = content.current?.querySelector<HTMLElement>(`[data-open-ask="${CSS.escape(memberId)}"]`);
     if (!box || !card) return false;
-    card.scrollIntoView({ block: "center" });
+    bring(box, card, card.getBoundingClientRect());
     // The card is gone once somebody has answered.
     follower.led(sightOf(box), () => card.isConnected, performance.now());
     lookAgain.current();
@@ -314,12 +332,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
     const piece = content.current?.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(name)}"]`);
     if (!box || !piece) return false;
     const places = placesOf(piece, words);
-    const { top, height } = box.getBoundingClientRect();
     // An answer may be several screens long. Then its middle means nothing, and the found words are what is wanted.
     const whole = piece.getBoundingClientRect();
-    const wanted = whole.height > height * 0.8 && places[0] ? places[0].getBoundingClientRect() : whole;
-    const above = wanted.height > height * 0.8 ? height * 0.2 : (height - wanted.height) / 2;
-    box.scrollTop += wanted.top - top - above;
+    bring(box, piece, whole.height > box.clientHeight * 0.8 && places[0] ? places[0].getBoundingClientRect() : whole);
     follower.led(sightOf(box), () => piece.isConnected, performance.now());
     // What was in sight before has nothing to do with this place, so it must not be held on to.
     lookAgain.current();
@@ -330,5 +345,18 @@ export function useThreadScroll(options: Options): ThreadScroll {
     return true;
   }, []);
 
-  return { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece };
+  const toPlace = useCallback((name: string, { top, height }: Pick<Anchor, "top" | "height">) => {
+    const box = view.current;
+    const piece = content.current?.querySelector(`[data-anchor="${CSS.escape(name)}"]`);
+    if (!box || !piece) return false;
+    const place = piece.getBoundingClientRect();
+    // What had gone by at the upper edge has another height at another width.
+    const wanted = top < 0 && height > 0 ? (top * place.height) / height : top;
+    box.scrollTop += place.top - aheadOf(piece) - box.getBoundingClientRect().top - wanted;
+    follower.led(sightOf(box), () => piece.isConnected, performance.now());
+    lookAgain.current();
+    return true;
+  }, []);
+
+  return { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace };
 }

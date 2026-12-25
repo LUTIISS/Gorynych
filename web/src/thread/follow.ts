@@ -68,6 +68,8 @@ export function createFollower(begins: boolean, hasEnd: () => boolean) {
   return {
     goes: () => goes,
     go,
+    /** The person has gone up to read there. */
+    readsAbove: () => !goes && !isOpen && gone > NEAR,
 
     looked(sight: Sight) {
       last = sight;

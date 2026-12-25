@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { useFreshNames } from "@/papers/named";
 import { loadOlder } from "@/state/history";
+import { keepPlace, type Place, placeIn } from "@/state/places";
 import type { Outgoing } from "@/state/outbox";
 import { answered, atEnd } from "@/state/reading";
 import type { History } from "@/state/reduce";
@@ -18,7 +19,7 @@ import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
 import { usePeople } from "@/thread/people";
 import { OutgoingQuestion, SentQuestion } from "@/thread/question";
-import { EVERYTHING, isIn, pieceWith, rangeAround, rangeOfEnd, startOf, widen } from "@/thread/range";
+import { EVERYTHING, isIn, pieceWith, rangeAround, rangeOfEnd, seqOf, startOf, widen } from "@/thread/range";
 import { answersToAsks, buildThread, openAsks, type Round, type Thread } from "@/thread/rounds";
 import { useReading } from "@/thread/use-reading";
 import { useThreadScroll } from "@/thread/use-thread-scroll";
@@ -45,10 +46,10 @@ export interface Goal {
 interface ThreadViewProps {
   chat: Chat;
   history: History;
-  /** Has to be among the loaded events. */
+  /** Has to be among the loaded events, like the place where the person was reading here last (state/places.ts). */
   goal?: Goal;
-  /** The chat leaves the page. `follows`: it was going with its end, so it was not left at the goal. */
-  onGone(follows: boolean): void;
+  /** The chat leaves the page. */
+  onGone(): void;
 }
 
 export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
@@ -62,23 +63,29 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const asks = useMemo(() => openAsks(events, waitingIds(chat)), [events, chat]);
   const { parts } = thread;
 
+  // Whoever was reading above comes back to that place. A message that the chat is opened at goes before it.
+  const [kept] = useState(() => (goal ? undefined : placeIn(chat.id)));
+  const begins = goal?.seq ?? kept?.seq;
   // A chat is drawn as a whole, until a place far up is wanted: thousands of events would hold a phone for seconds.
-  const [range, setRange] = useState(() => (goal ? rangeAround(parts, goal.seq, AROUND) : EVERYTHING));
+  const [range, setRange] = useState(() => (begins === undefined ? EVERYTHING : rangeAround(parts, begins, AROUND)));
   const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isIn(part, range))), [parts, range]);
   const complete = range.to === EVERYTHING.to;
-  const { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece } = useThreadScroll({
+  const last = events.at(-1)?.seq;
+  const { view, content, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace } = useThreadScroll({
     complete,
-    fromEnd: goal === undefined,
+    fromEnd: begins === undefined,
     asking: [...new Set(asks.flatMap(({ memberId }) => memberId ?? []))],
-    onGone,
+    onGone(at) {
+      keepPlace(chat.id, at && { ...at, seq: seqOf(at.name), last: last ?? 0 });
+      onGone();
+    },
   });
   // Something new may also be where nothing is drawn, and nothing on the page has grown then.
-  const last = events.at(-1)?.seq;
-  const [seen, setSeen] = useState(last);
+  const [seen, setSeen] = useState(kept?.last ?? last);
   if (!away && seen !== last) setSeen(last);
 
   // Where to go once what has to be there is drawn.
-  const next = useRef<{ piece: string; words: string } | { ask: string } | "end" | null>(null);
+  const next = useRef<{ piece: string; words: string } | { ask: string } | { back: Place } | "end" | null>(kept ? { back: kept } : null);
   const known = useRef({ parts, answers, asks });
   useLayoutEffect(() => {
     known.current = { parts, answers, asks };
@@ -97,21 +104,25 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
     if (goal) goTo(goal.seq, goal.words);
   }, [goal, goTo]);
 
-  useLayoutEffect(() => {
-    const wanted = next.current;
-    if (!wanted) return;
-    next.current = null;
-    if (wanted === "end") toEnd();
-    else if ("ask" in wanted) toAsk(wanted.ask);
-    else toPiece(wanted.piece, wanted.words);
-  }, [range, toEnd, toAsk, toPiece]);
-
   const goToEnd = useCallback(() => {
     next.current = "end";
     setRange((range) =>
       range.to === EVERYTHING.to ? { ...range } : rangeOfEnd(known.current.parts, AROUND),
     );
   }, []);
+
+  useLayoutEffect(() => {
+    const wanted = next.current;
+    if (!wanted) return;
+    next.current = null;
+    if (wanted === "end") toEnd();
+    else if ("ask" in wanted) toAsk(wanted.ask);
+    else if ("back" in wanted) {
+      const { parts, answers } = known.current;
+      const name = pieceWith(parts, wanted.back.seq, answers);
+      if (!name || !toPlace(name, wanted.back)) goToEnd();
+    } else toPiece(wanted.piece, wanted.words);
+  }, [range, toEnd, toAsk, toPiece, toPlace, goToEnd]);
 
   const goToAsk = (memberId: string) => {
     if (toAsk(memberId)) return;

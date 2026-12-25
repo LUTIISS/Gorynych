@@ -10,6 +10,7 @@ import { useNamed } from "@/papers/named";
 import { NamedPapers } from "@/papers/paper-name";
 import { useData } from "@/state/data";
 import { Actions, whatOf } from "@/thread/actions";
+import { goesAlong } from "@/thread/along";
 import { AskCard } from "@/thread/ask-card";
 import { Markdown } from "@/thread/markdown";
 import { MemberName, usePeople } from "@/thread/people";
@@ -31,7 +32,7 @@ interface LaneViewProps {
 
 /**
  * One member's side of a round. Its name stays in sight while the answer is read, so on a phone, where answers go one
- * under another, it is always clear whose words these are.
+ * under another, it is always clear whose words these are. Beside a longer answer all of it stays in sight (along.ts).
  */
 export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewProps) {
   const { member, name, chat } = usePeople();
@@ -45,10 +46,12 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
   const judged = check && status !== "busy" ? judge(items) : { items };
   const left = useBroken(thread, round)(lane);
   const isLastWord = judged.verdict === "again" && check?.round === chat.check?.rounds && thread.parts.at(-1) === round;
-  return (
+  const answer = (
     <article
+      ref={alone ? undefined : goesAlong}
+      data-along={alone ? undefined : ""}
       aria-label={text.chat.answerOf(name(memberId))}
-      className={cn(saidGroup, "@container flex min-w-0 flex-col", !alone && "overflow-clip rounded-xl border bg-card")}
+      className={cn(saidGroup, "@container flex min-w-0 flex-col", !alone && "sticky overflow-clip rounded-xl border bg-card")}
     >
       <header
         className={cn(
@@ -79,7 +82,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
           </time>
         ) : null}
       </header>
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
+      <div className={cn("flex min-w-0 flex-col gap-2 px-3.5 md:px-4", alone ? "pt-1.5" : "py-3")}>
         {judged.items.map((item) => (
           <Item key={nameOf(item)} item={item} isPast={status === "busy" || (item.type === "turn" && item.event !== last)}>
             {left && item.type === "turn" && item.event === last ? (
@@ -99,6 +102,7 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
       </div>
     </article>
   );
+  return alone ? answer : <div className="min-w-0">{answer}</div>;
 }
 
 /** The verdict goes from the answer into the head of it, and what is left stays in its place. */
