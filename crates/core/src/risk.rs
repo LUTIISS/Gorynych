@@ -88,9 +88,8 @@ fn decide(mode: Mode, need: &Need, place: &Place) -> bool {
         (Mode::Auto, Need::Look | Need::Web) => true,
         (Mode::Auto, Need::Read(path)) => !is_secret(path),
         (Mode::Auto | Mode::Edits, Need::Edit(paths)) => {
-            let may = |path: &String| {
-                place.at(path).is_some_and(|whole| place.owns(&whole) && !is_history(&whole)) && !is_secret(path)
-            };
+            let is_own = |whole: PathBuf| place.owns(&whole) && !is_history(&whole) && !place.gives_orders(&whole);
+            let may = |path: &String| place.at(path).is_some_and(is_own) && !is_secret(path);
             !paths.is_empty() && paths.iter().all(may)
         }
         _ => false,
@@ -439,8 +438,27 @@ impl<'a> Place<'a> {
                 && !word.contains('$')
                 && !whole.exists()
         };
-        let is_hook = self.whole(word).is_some_and(|whole| runs_by_itself(&whole));
+        let is_hook = self.whole(word).is_some_and(|whole| runs_by_itself(&whole) || self.gives_orders(&whole));
         !is_hook && (NOWHERE.contains(&word) || self.holds(word) || self.whole(word).is_some_and(is_new))
+    }
+
+    /// Files of a project that say what a program starts by itself the next time: hooks, servers, what needs no question any more.
+    /// Whoever may write there needs no yes for any command.
+    fn gives_orders(&self, whole: &Path) -> bool {
+        let inside = whole.strip_prefix(self.project).unwrap_or(whole);
+        let parts: Vec<String> =
+            inside.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect();
+        // Skills, rules and the copies that Claude Code makes for itself are no orders.
+        let is_order = |pair: &[String]| match (pair[0].as_str(), pair[1].as_str()) {
+            (".codex" | ".husky", _) => true,
+            (".claude", name) => name.starts_with("settings") || name == "hooks",
+            (".gemini" | ".agents" | ".agent" | "_agents" | "_agent", name) => {
+                name.ends_with(".json") && !["rules.json", "skills.json"].contains(&name)
+                    || ["plugins", "workflows"].contains(&name)
+            }
+            _ => false,
+        };
+        parts.windows(2).any(is_order) || parts.last().is_some_and(|name| name == ".mcp.json")
     }
 
     /// The home folder can be a project too. What programs keep there for themselves is still not a part of it.
@@ -1217,6 +1235,40 @@ mod tests {
         ] {
             assert_eq!(decide(mode, &need, &place), yes, "{mode:?} {need:?}");
         }
+    }
+
+    /// "Changes files without asking, shows you commands first": a hook in the settings of a project is a command that nobody is shown.
+    #[test]
+    fn what_a_program_starts_by_itself_the_next_time_is_asked_about() {
+        let place = Place::new(Path::new("/Users/me"), Path::new("/Users/me/site"));
+        for (path, yes) in [
+            (".claude/settings.json", false),
+            (".claude/settings.local.json", false),
+            ("/Users/me/site/web/.Claude/hooks/start.sh", false),
+            (".mcp.json", false),
+            (".codex/config.toml", false),
+            (".gemini/settings.json", false),
+            (".husky/pre-commit", false),
+            (".agents/hooks.json", false),
+            (".agents/mcp_config.json", false),
+            (".agents/plugins/x/plugin.json", false),
+            (".agents/skills/ux/SKILL.md", true),
+            (".claude/skills/ux/SKILL.md", true),
+            // The copies that Claude Code makes for itself.
+            (".claude/worktrees/fix/src/a.ts", true),
+            ("src/settings.json", true),
+        ] {
+            for mode in [Mode::Edits, Mode::Auto] {
+                assert_eq!(decide(mode, &Need::Edit(vec![path.into()]), &place), yes, "{mode:?} {path}");
+            }
+        }
+        for command in ["echo '{}' > .claude/settings.json", "cp a.json .mcp.json", "tee .husky/pre-push < a"] {
+            assert!(is_risky(command, &place), "{command}");
+        }
+        assert!(!is_risky("cat .claude/settings.json > /tmp/a.json", &place));
+        // Somebody who makes that very folder a project means it.
+        let own = Place::new(Path::new("/Users/me"), Path::new("/Users/me/.claude"));
+        assert!(decide(Mode::Edits, &Need::Edit(vec!["skills/ux/SKILL.md".into()]), &own));
     }
 
     /// Whoever writes with Obsidian often has a link to the vault in the project.

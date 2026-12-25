@@ -63,8 +63,9 @@ pub(super) fn acts_at(need: &Need, place: &Place) -> Acts {
             found.extend(is_secret(command).then_some(Act::Keys));
         }
         Need::Edit(paths) => {
-            // A hook that is put into `.git` runs by itself later.
-            let is_own = |path: &String| place.at(path).is_some_and(|whole| place.owns(&whole) && !is_history(&whole));
+            // A hook that is put into `.git` or into the settings of a program runs by itself later.
+            let is_safe = |whole: PathBuf| place.owns(&whole) && !is_history(&whole) && !place.gives_orders(&whole);
+            let is_own = |path: &String| place.at(path).is_some_and(is_safe);
             found.extend(paths.iter().any(|path| has_keys(path)).then_some(Act::Keys));
             found.extend((!paths.iter().all(is_own)).then_some(Act::Lose));
         }
@@ -1066,6 +1067,7 @@ mod tests {
             (Need::Edit(vec!["/Users/me/Notes/plan.md".into()]), vec![Act::Lose]),
             (Need::Edit(vec![".env".into()]), vec![Act::Keys]),
             (Need::Edit(vec![".git/hooks/post-commit".into()]), vec![Act::Lose]),
+            (Need::Edit(vec![".claude/settings.json".into()]), vec![Act::Lose]),
             (Need::Read("/Users/me/site/.env.local".into()), vec![Act::Keys]),
             (Need::Read("/Users/me/site/.env.example".into()), vec![]),
             (Need::Web, vec![Act::Web]),
