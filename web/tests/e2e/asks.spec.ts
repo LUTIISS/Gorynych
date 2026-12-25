@@ -48,10 +48,10 @@ test("what the mode allows by itself leaves no trace but the action", async ({ p
   await expect(page).toHaveTitle(/^\(1\) /);
 });
 
-/** Behind enough spaces a command looks like another one, and the scrollbar shows itself only while one scrolls. */
+/** Under enough empty lines a command looks like another one, and the scrollbar shows itself only while one scrolls. */
 test("a command that goes on below the edge of its box shows that it does", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/video`);
-  core.actor("video").ask({ tool: "Команда", title: "ls -la src", detail: `ls -la src${" ".repeat(9000)}; rm -rf ~/Documents` });
+  core.actor("video").ask({ tool: "Команда", title: "ls -la src", detail: `ls -la src${"\n".repeat(60)}rm -rf ~/Documents` });
   const box = page.getByRole("region", { name: /^Claude просит разрешения/ }).getByRole("region");
   await expect(box).toBeVisible();
   expect(await box.evaluate((one) => one.scrollHeight > one.clientHeight)).toBe(true);
