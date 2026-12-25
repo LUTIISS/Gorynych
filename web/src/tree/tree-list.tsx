@@ -1,5 +1,5 @@
 import { ChevronRight, Lock } from "lucide-react";
-import { type KeyboardEvent, type MouseEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, type PointerEvent, type SyntheticEvent, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FolderItem } from "@/api/types";
 import { MoreButton, WithContextMenu } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
@@ -84,11 +84,18 @@ export function TreeList({ place, tree, label, actions, deskOf }: TreeListProps)
 
   // One menu for the whole tree, about the line under the hand.
   const [about, setAbout] = useState<Row>();
+  const under = ({ target }: SyntheticEvent) => {
+    const way = target instanceof Element ? target.closest<HTMLElement>("[data-way]")?.dataset.way : undefined;
+    return rows.find((one) => one.way === (way ?? active));
+  };
   const onContextMenu = (event: MouseEvent) => {
-    const way = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-way]")?.dataset.way : undefined;
-    const row = rows.find((one) => one.way === (way ?? active));
+    const row = under(event);
     setAbout(row);
     if (row) setActive(row.way);
+  };
+  // A long press is told to nobody: the menu opens by itself, and has to know by then what it is about.
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.pointerType !== "mouse") setAbout(under(event));
   };
   const menu = about?.item ? menuOf(lying(about)) : [];
 
@@ -104,6 +111,7 @@ export function TreeList({ place, tree, label, actions, deskOf }: TreeListProps)
         tabIndex={0}
         onKeyDown={onKeyDown}
         onContextMenuCapture={onContextMenu}
+        onPointerDownCapture={onPointerDown}
         onScroll={look}
         onBlur={closePreview}
         className="group/tree quiet-scrollbar fade-below min-h-24 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2.5 outline-none"

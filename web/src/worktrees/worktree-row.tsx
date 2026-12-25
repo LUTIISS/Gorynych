@@ -183,7 +183,7 @@ function Unsaved({ copy, said, onAsk }: { copy: Worktree; said: Worktrees; onAsk
         <button
           type="button"
           onClick={onAsk}
-          className="rounded-sm font-medium text-primary-text hover:underline pointer-coarse:-my-3 pointer-coarse:py-3"
+          className="flex items-center rounded-sm font-medium text-primary-text hover:underline pointer-coarse:-my-3 pointer-coarse:min-h-control"
         >
           {words.askToSave}
         </button>
