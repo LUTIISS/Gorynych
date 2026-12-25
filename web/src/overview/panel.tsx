@@ -1,34 +1,47 @@
-import { AppWindow, ChevronLeft, X } from "lucide-react";
+import { AppWindow, ChevronLeft, PanelRight, X } from "lucide-react";
 import { Dialog } from "radix-ui";
+import type { ReactNode } from "react";
 import { useRoute } from "wouter";
-import type { Project } from "@/api/types";
+import type { Chat, Project } from "@/api/types";
 import { Broken } from "@/components/broken";
 import { Side } from "@/components/side";
+import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tooltip";
 import { SPACIOUS, TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { openOverviewWindow } from "@/lib/windows";
-import { arrange, NARROWEST, useArrangement, WIDEST } from "@/overview/arrangement";
+import { ArrangeMenu } from "@/overview/arrange-menu";
+import { arrange, type Face, NARROWEST, useArrangement, WIDEST } from "@/overview/arrangement";
+import { useBrief, write } from "@/overview/brief";
+import { ChatFace } from "@/overview/chat-face";
 import type { Say } from "@/overview/context";
-import { OverviewHead } from "@/overview/head";
+import { make, useDigest } from "@/overview/digest";
+import { FaceSwitch } from "@/overview/face-switch";
+import { Head, Made, Renew } from "@/overview/head";
 import { Overview } from "@/overview/overview";
-import { useIsOut } from "@/overview/own-window";
+import { bringBack, useIsOut } from "@/overview/own-window";
 import { useSayInChat } from "@/overview/say";
 import { useData } from "@/state/data";
 import { letNoticeBe } from "@/state/notice";
 import { text } from "@/text";
 
-const titleStyle = "truncate text-title font-semibold outline-none";
+/** Of what the overview speaks here: the chat that is open, in a window of its own as well, and its project if it has one. */
+interface Subject {
+  chat: Chat;
+  project: Project | undefined;
+  face: Face;
+}
 
-/** The project of the chat that is open, in a window of its own as well. */
-function useProjectOfChat(): Project | undefined {
+function useSubject(): Subject | undefined {
   const [, inPage] = useRoute("/chat/:id");
   const [, alone] = useRoute("/w/:id");
   const id = (inPage ?? alone)?.id;
-  const projectId = useData((data) => data.chats.find((chat) => chat.id === id)?.projectId);
-  return useData((data) => data.projects.find((project) => project.id === projectId));
+  const chat = useData((data) => data.chats.find((one) => one.id === id));
+  const project = useData((data) => data.projects.find((one) => one.id === chat?.projectId));
+  const { face } = useArrangement();
+  return chat && { chat, project, face: project ? face : "chat" };
 }
 
 /**
@@ -36,12 +49,11 @@ function useProjectOfChat(): Project | undefined {
  * chat of a project to another leaves it as it is.
  */
 export function OverviewPanel() {
-  const project = useProjectOfChat();
+  const subject = useSubject();
   const isSpacious = useMedia(SPACIOUS);
-  const isOut = useIsOut(project?.id);
   const { shown, width } = useArrangement();
   const say = useSayInChat();
-  if (!project || !isSpacious || !shown || isOut) return null;
+  if (!subject || !isSpacious || !shown) return null;
   return (
     <Side
       label={text.overview.title}
@@ -51,9 +63,8 @@ export function OverviewPanel() {
       most={WIDEST}
       onWidth={(width) => arrange({ width })}
     >
-      <Broken key={project.id}>
-        <OverviewHead project={project} title={<h2 className={titleStyle}>{text.overview.title}</h2>}>
-          <ToWindow project={project} />
+      <Broken key={keyOf(subject)}>
+        <Face {...subject}>
           <Tip label={text.overview.hide}>
             <Button
               variant="ghost"
@@ -65,31 +76,118 @@ export function OverviewPanel() {
               <X />
             </Button>
           </Tip>
-        </OverviewHead>
-        <Body project={project} say={say} />
+        </Face>
+        <Body {...subject} say={say} />
       </Broken>
     </Side>
   );
 }
 
-function Body({ project, say }: { project: Project; say: Say | undefined }) {
+/** What is read in one of them, how far it is scrolled and what is unfolded there says nothing about another. */
+const keyOf = ({ chat, project, face }: Subject) => (face === "chat" ? chat.id : project?.id);
+
+interface FaceProps extends Subject {
+  title?: ReactNode;
+  before?: ReactNode;
+  children: ReactNode;
+}
+
+/** The head of it: the two faces, how fresh the one that is seen is, and what can be done with it. */
+function Face({ face, title, ...props }: FaceProps) {
+  const Side = face === "chat" ? OfChat : OfProject;
+  return <Side {...props} title={props.project ? <FaceSwitch face={face} /> : (title ?? <Title />)} />;
+}
+
+const Title = () => <h2 className="truncate text-title font-semibold">{text.overview.title}</h2>;
+
+type SideProps = Omit<FaceProps, "face">;
+
+function OfChat({ chat, title, before, children }: SideProps) {
+  const { brief } = useBrief(chat.id);
+  return (
+    <Head title={title} before={before} below={<Made sheet={brief} instead={text.overview.title} />}>
+      {chat.deletedAt ? null : <Renew sheet={brief} onRenew={() => void write(chat.id)} />}
+      <ArrangeMenu face="chat" />
+      {children}
+    </Head>
+  );
+}
+
+function OfProject({ project, title, before, children }: SideProps) {
+  const { digest } = useDigest(project!.id);
+  const isOut = useIsOut(project!.id);
+  if (isOut) {
+    return (
+      <Head title={title} before={before} below={<Made sheet={undefined} instead={project!.name} />}>
+        {children}
+      </Head>
+    );
+  }
+  return (
+    <Head title={title} before={before} below={<Made sheet={digest} instead={project!.name} />}>
+      <Renew sheet={digest} onRenew={() => void make(project!.id)} />
+      <ArrangeMenu />
+      <ToWindow project={project!} />
+      {children}
+    </Head>
+  );
+}
+
+interface BodyProps extends Subject {
+  say: Say | undefined;
+  leave?(then: () => void): void;
+}
+
+function Body({ chat, project, face, say, leave }: BodyProps) {
   return (
     <div className="scroller quiet-scrollbar min-h-0 flex-1 pb-safe-bottom">
-      <Overview project={project} say={say} />
+      {face === "chat" || !project ? (
+        <ChatFace chat={chat} say={say} leave={leave} />
+      ) : (
+        <OfThatProject project={project} say={say} />
+      )}
+    </div>
+  );
+}
+
+/** While it lives in a window of its own it is not here as well. */
+function OfThatProject({ project, say }: { project: Project; say: Say | undefined }) {
+  const isOut = useIsOut(project.id);
+  const words = text.overview;
+  if (!isOut) return <Overview project={project} say={say} />;
+  return (
+    <div className="p-4">
+      <Message
+        title={words.isOut}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => openOverviewWindow(project.id)}>{words.toWindow}</Button>
+            <Button variant="ghost" onClick={() => bringBack(project.id)}>
+              <PanelRight />
+              {words.bringBack}
+            </Button>
+          </div>
+        }
+      />
     </div>
   );
 }
 
 function ToWindow({ project }: { project: Project }) {
   const touch = useMedia(TOUCH);
-  if (touch) return null;
+  const wide = useMedia(WIDE);
+  if (touch || !wide) return null;
   return (
     <Tip label={text.windows.open}>
       <Button
         variant="ghost"
         size="icon"
         aria-label={text.windows.open}
-        onClick={() => openOverviewWindow(project.id)}
+        onClick={() => {
+          openOverviewWindow(project.id);
+          // From now on it is seen there, and here there is room for the other one.
+          arrange({ face: "chat" });
+        }}
         className="[&_svg]:size-4"
       >
         <AppWindow />
@@ -100,23 +198,22 @@ function ToWindow({ project }: { project: Project }) {
 
 /** Where there is no room beside the chat it lies over it, and on a phone it takes the whole screen. It has an address. */
 export function OverviewDrawer() {
-  const project = useProjectOfChat();
+  const subject = useSubject();
   const isSpacious = useMedia(SPACIOUS);
-  const isOut = useIsOut(project?.id);
   const { name, close } = useOverlay();
-  const open = name === "overview" && !isSpacious && !isOut && project !== undefined;
+  const open = name === "overview" && !isSpacious && subject !== undefined;
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && close()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-x-0 top-app-top flex h-app justify-end bg-veil data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in">
-          {project ? <DrawerContent project={project} /> : null}
+          {subject ? <DrawerContent {...subject} /> : null}
         </Dialog.Overlay>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function DrawerContent({ project }: { project: Project }) {
+function DrawerContent(subject: Subject) {
   const wide = useMedia(WIDE);
   const { width } = useArrangement();
   const { leave } = useOverlay();
@@ -140,10 +237,10 @@ function DrawerContent({ project }: { project: Project }) {
       }}
       className="flex h-full w-full flex-col bg-sidebar shadow-soft outline-none data-[state=closed]:animate-aside-out data-[state=open]:animate-aside-in md:w-auto md:border-s"
     >
-      <Broken>
-        <OverviewHead
-          project={project}
-          title={<Dialog.Title className={titleStyle}>{text.overview.title}</Dialog.Title>}
+      <Dialog.Title className="sr-only">{text.overview.title}</Dialog.Title>
+      <Broken key={keyOf(subject)}>
+        <Face
+          {...subject}
           before={
             <Dialog.Close asChild>
               <Button data-before variant="ghost" size="icon" aria-label={text.common.back} className="md:hidden">
@@ -152,14 +249,13 @@ function DrawerContent({ project }: { project: Project }) {
             </Dialog.Close>
           }
         >
-          {wide ? <ToWindow project={project} /> : null}
           <Dialog.Close asChild>
             <Button variant="ghost" size="icon" aria-label={text.common.close} className="max-md:hidden [&_svg]:size-4">
               <X />
             </Button>
           </Dialog.Close>
-        </OverviewHead>
-        <Body project={project} say={say} />
+        </Face>
+        <Body {...subject} say={say} leave={leave} />
       </Broken>
     </Dialog.Content>
   );

@@ -902,6 +902,35 @@ async fn a_setting_a_look_and_speech_go_through() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn the_overview_of_a_chat_goes_through() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let new =
+        json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "text": "привет" });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/chats/{chat}/brief");
+    let empty = json!({ "about": "", "stands": "", "left": [], "done": [], "decided": [], "seq": 0 });
+    assert_eq!(desk.get(&cookie, &path).await.body, empty);
+    let change = async |change: Value| {
+        let request = Request::patch(&path).header("host", HOST).header("cookie", &cookie).header("x-gorynych", "1");
+        let request = request.header("content-type", "application/json").body(Body::from(change.to_string()));
+        desk.send(request.unwrap()).await.body
+    };
+    let brief = change(json!({ "do": "about", "text": "Вход без пароля" })).await;
+    assert_eq!((&brief["about"], &brief["byHand"]), (&json!("Вход без пароля"), &json!(true)));
+    let brief = change(json!({ "do": "add", "list": "left", "text": "Спросить Аню" })).await;
+    assert_eq!((&brief["left"][0]["text"], &brief["left"][0]["byHand"]), (&json!("Спросить Аню"), &json!(true)));
+    let refused = change(json!({ "do": "add", "list": "next", "text": "Из другой сводки" })).await;
+    assert_eq!(refused["problem"], "Здесь такого списка нет");
+    // Nobody has agreed to it, so a list that is only looked at costs nothing.
+    let asked = desk.post(&cookie, "/api/briefs", json!({ "chats": [chat], "ifOld": true })).await;
+    assert_eq!((asked.status, asked.body), (StatusCode::OK, json!({})));
+    assert_eq!(desk.get(&cookie, &path).await.body.get("making"), None);
+    let traces = desk.get(&cookie, &format!("/api/chats/{chat}/traces")).await.body;
+    assert_eq!((&traces["commits"], &traces["loose"]), (&json!([]), &json!(0)));
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_somebody_says_comes_in_pieces_and_goes_back_as_text() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;

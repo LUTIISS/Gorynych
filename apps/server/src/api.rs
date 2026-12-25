@@ -10,6 +10,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use gorynych_core::brief::Brief;
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::changes::Outdated;
 use gorynych_core::context::ContextFolder;
@@ -28,6 +29,7 @@ use gorynych_core::replies::{Learning, Reply};
 use gorynych_core::sessions::{OpenSession, Sessions};
 use gorynych_core::skills::Skill;
 use gorynych_core::tasks::Tasks;
+use gorynych_core::traces::Traces;
 use gorynych_core::trees::Tree;
 use gorynych_core::word;
 use gorynych_core::{LONGEST_VOICE, Piece, Source, Taken, Voice};
@@ -138,6 +140,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/line/{id}", patch(change_waiting).delete(drop_waiting))
         .route("/line/{id}/first", post(begin_with))
         .route("/line/{id}/now", post(say_now))
+        .route("/chats/{id}/brief", get(brief).patch(change_brief))
+        .route("/chats/{id}/traces", get(traces))
+        .route("/briefs", post(write_briefs))
         .route("/chats/{id}/members", post(add_member))
         .route("/members/{id}", patch(change_member).delete(remove_member))
         .route("/members/{id}/stop", post(stop))
@@ -548,6 +553,31 @@ async fn make_digest(State(server): Shared, Path(id): Path<String>, Json(make): 
 
 async fn change_digest(State(server): Shared, Path(id): Path<String>, Json(change): Json<Change>) -> Answer<Digest> {
     Ok(Json(server.core.change_digest(&id, change)?))
+}
+
+async fn brief(State(server): Shared, Path(id): Path<String>) -> Answer<Brief> {
+    Ok(Json(server.core.brief(&id)?))
+}
+
+async fn change_brief(State(server): Shared, Path(id): Path<String>, Json(change): Json<Change>) -> Answer<Brief> {
+    Ok(Json(server.core.change_brief(&id, change)?))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Seen {
+    chats: Vec<String>,
+    #[serde(default)]
+    if_old: bool,
+}
+
+async fn write_briefs(State(server): Shared, Json(seen): Json<Seen>) -> Answer<Value> {
+    server.core.write_briefs(&seen.chats, seen.if_old)?;
+    Ok(done())
+}
+
+async fn traces(State(server): Shared, Path(id): Path<String>) -> Answer<Traces> {
+    Ok(Json(server.core.traces(&id).await?))
 }
 
 #[derive(Deserialize)]

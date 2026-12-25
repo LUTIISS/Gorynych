@@ -16,6 +16,8 @@ import { useNow } from "@/lib/hooks";
 import { showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
 import { inApp, openChatWindow, projectAddress } from "@/lib/windows";
+import { arrange } from "@/overview/arrangement";
+import { useStandsOnPhone } from "@/overview/brief";
 import { OverviewButton } from "@/overview/button";
 import { PapersButton } from "@/papers/of-chat";
 import { erasedWhen } from "@/shell/chat-row";
@@ -187,6 +189,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const overlay = useOverlay();
   const keysOf = useKeysOf();
+  const stands = useStandsOnPhone(chat);
   return (
     <ScreenHeader
       title={titleOf(chat)}
@@ -197,16 +200,20 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
       mark={<RepeatButton chatId={chat.id} />}
       below={
         <span className="flex">
-          <span className="truncate">
-            {project && !alone ? (
-              <Link href={projectAddress(project.id)} title={text.projects.pageOf(project.name)} className="rounded-sm hover:text-foreground hover:underline pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.25">
-                {project.name}
-              </Link>
-            ) : (
-              <span title={chat.place}>{project?.name ?? placeName(chat, []) ?? text.chats.noProject}</span>
-            )}
-            {copyOf(chat, project)}
-          </span>
+          {stands ? (
+            <WhereItStands line={stands} />
+          ) : (
+            <span className="truncate">
+              {project && !alone ? (
+                <Link href={projectAddress(project.id)} title={text.projects.pageOf(project.name)} className="rounded-sm hover:text-foreground hover:underline pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.25">
+                  {project.name}
+                </Link>
+              ) : (
+                <span title={chat.place}>{project?.name ?? placeName(chat, []) ?? text.chats.noProject}</span>
+              )}
+              {copyOf(chat, project)}
+            </span>
+          )}
           {project ? <KnownButton project={project} /> : null}
         </span>
       }
@@ -233,10 +240,28 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
             </HeaderButton>
           )}
           <PapersButton chatId={chat.id} />
-          {project ? <OverviewButton project={project} /> : null}
+          <OverviewButton />
         </div>
       }
     />
+  );
+}
+
+/** Whoever comes back to one of many chats on a phone asks first where it stands. A press shows the rest. */
+function WhereItStands({ line }: { line: string }) {
+  const overlay = useOverlay();
+  return (
+    <button
+      type="button"
+      aria-label={text.overview.chat.open(line)}
+      onClick={() => {
+        arrange({ face: "chat" });
+        overlay.open("overview");
+      }}
+      className="-ms-2 min-w-0 truncate rounded-sm ps-2 text-start pointer-coarse:-my-3.25 pointer-coarse:py-3.25"
+    >
+      {line}
+    </button>
   );
 }
 

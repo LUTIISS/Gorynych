@@ -23,6 +23,7 @@ import { cn } from "@/lib/cn";
 import { ROOMY, useMedia, useNow, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { NewsOffer } from "@/news/news-offer";
+import { useLinesOf } from "@/overview/brief";
 import { BringRow } from "@/sessions/bring/bring-row";
 import { filterOpen } from "@/sessions/sessions";
 import { useInTerminal } from "@/sessions/shelf";
@@ -134,6 +135,7 @@ export function ChatsScreen() {
 }
 
 const NONE: Session[] = [];
+const NO_CHATS: Chat[] = [];
 
 /** A chat that waits for the person comes up among the chats even when it lies in the archive. */
 const isIn = (chat: Chat, place: Place) =>
@@ -201,6 +203,7 @@ function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProp
   const open = useMemo(() => filterOpen(terminal, filters), [terminal, filters]);
   const words = filters.words?.trim();
   const [many, setMany] = useState(PART);
+  useLinesOf(place === "chats" ? found : NO_CHATS);
 
   if (chats.length + terminal.length > 0 && found.length + open.length === 0 && filtered) {
     return (

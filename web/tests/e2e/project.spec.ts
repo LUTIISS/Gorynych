@@ -267,7 +267,7 @@ test("a project that is not in the list says so and leads back", async ({ page, 
 test("beside a chat a task goes into the message, and its other chats are one press away", async ({ page, core, isMobile }) => {
   test.skip(isMobile, "the same menu, reached with a longer way");
   fromAbove(core);
-  core.state.settings = { overview: { shown: true } };
+  core.state.settings = { overview: { shown: true, face: "project" } };
   core.chat("order").members.push(member("order", core.state.accounts[4]!));
   await page.goto(`${core.url}/chat/order`);
   const tasks = page.getByRole("region", { name: "Задачи" }).getByRole("listitem");

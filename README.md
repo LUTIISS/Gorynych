@@ -18,7 +18,8 @@ this app is about.
 - **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.
 - **What they make opens in the chat.** Point at the name of a deck, a PDF, a picture, a table or a text in an answer and leaf
   through it, press it and it opens beside the conversation, on the phone as well. When an agent writes it anew, you see it anew.
-- **What is done, what is next.** An overview of each project, a board of all chats, issues and pull requests, working copies.
+- **What is done, what is next.** An overview of each chat and each project, a board of all chats, issues and pull requests,
+  working copies.
 - **They know your calls, plans and notes.** Connect a folder once, for one project or for all of them, and every agent looks there
   when a task needs it. Nothing is copied, and nothing in it changes without your permission.
 - **A library of skills.** Every skill of all three programs in one place, with every version it has had.
@@ -83,10 +84,16 @@ chat has and goes on from there.
 
 “Chats as files” in the same place is a zip with every chat as Markdown, one file each, in folders by project. It can be read without us.
 
-## A project from above
+## A chat and its project from above
 
-The panel beside a chat, and a window of its own, says what has happened, how far the plan is, what comes next and what
-must not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`,
+Whoever works in ten chats comes back to each of them after hours. The panel beside a chat says first where that chat stands: what
+waits for you, what it is about, what is left, done and decided. Every line leads to the message it comes from, and every line can
+be corrected. Commits, a pull request, files that are in no commit and the time of the agents are counted and not written. One line of
+it stands under the title in the list of all chats, and on a phone in the head of the chat. The lightest model writes it, when you
+come back and something is new.
+
+The other face of the panel, and a window of its own, speaks of the project: what has happened, how far the plan is, what comes next
+and what must not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`,
 `TODO.md`) and folders with context: calls, plans and notes, for example a vault of Obsidian. The board shows every chat
 in the column where it is by itself, and in the queue the tasks of GitHub that are on you, from all repositories, with the
 status they have on the board of your team. The page of a project has the issues and pull requests of its repository, the

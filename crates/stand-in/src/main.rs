@@ -438,6 +438,30 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             ];
             say(wire, &json!({ "replies": replies }).to_string());
         }
+        // Where several chats stand: says of each what it was shown.
+        "</chats>" => {
+            // A model may forget one of many.
+            let chats = text.split("\n## Chat \"").skip(1).filter(|chat| !chat.contains("Забудь"));
+            let chats = chats.map(|chat| {
+                let id = chat.split_once("\", id ").map_or("", |(_, rest)| rest.lines().next().unwrap_or_default());
+                let said: Vec<&str> = chat.lines().filter(|line| line.contains(" The person] ")).collect();
+                let last = said.last().copied().unwrap_or_default();
+                let number: i64 =
+                    last.trim_start_matches('[').split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                let words = last.split_once("] ").map_or("", |(_, words)| words);
+                let first = said.first().and_then(|line| line.split_once("] ")).map_or("", |(_, words)| words);
+                let known = chat.lines().filter(|line| line.starts_with("- ")).count();
+                json!({
+                    "id": id,
+                    "about": "Починить вход",
+                    "stands": format!("Прочитано сообщений: {}, строк из прошлой сводки: {known}", said.len()),
+                    "left": [{ "text": "Проверить на iPhone", "from": number }],
+                    "done": [{ "text": format!("Сделано: {words}"), "from": number }],
+                    "decided": [{ "text": format!("Начало: {first}"), "from": 1_000_000 }],
+                })
+            });
+            say(wire, &json!({ "chats": chats.collect::<Vec<_>>() }).to_string());
+        }
         // An overview of a project: says what it was shown.
         "</material>" => {
             let chat = text.split_once("\", id ").map(|(_, rest)| rest.lines().next().unwrap_or_default().to_owned());

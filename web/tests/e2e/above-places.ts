@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { withBriefs } from "../mock/briefs.ts";
 import { fromAbove, inTeam, someDigest } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
@@ -26,7 +27,27 @@ const awkward = () =>
 
 /** Projects from above, the board and the limits over time, for the checks that go through all pages. */
 export const abovePlaces = (): Place[] => [
-  { name: "a chat without an overview yet", path: "/chat/safari", act: seeOverview },
+  { name: "a chat without an overview yet", path: "/chat/safari", act: (page) => seeOverview(page, "Чат") },
+  { name: "a project without an overview yet", path: "/chat/safari", act: (page) => seeOverview(page) },
+  {
+    name: "what a chat is about and where it stands",
+    path: "/chat/order",
+    before: withBriefs,
+    act: async (page) => {
+      await seeOverview(page, "Чат");
+      await wordsOf(linesOf(page, "Осталось").first()).click();
+    },
+  },
+  {
+    name: "the overview of a chat in trouble",
+    path: "/chat/order",
+    before(core) {
+      const long = awkward();
+      core.briefs.put("order", { about: long, stands: long, problem: `${word("Модель ответила не тем, что нужно", "The model answered with something else")}: ${long}` });
+    },
+    act: (page) => seeOverview(page, "Чат"),
+  },
+  { name: "all chats, each with its line", path: "/chats" },
   {
     name: "an overview beside a chat",
     path: "/chat/safari",

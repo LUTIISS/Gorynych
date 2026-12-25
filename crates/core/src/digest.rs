@@ -23,7 +23,13 @@ use crate::word;
 
 const PATIENCE: Duration = Duration::from_secs(150);
 /// While somebody looks, it is made anew when something has happened, and not more often than this.
-const OLD: Duration = Duration::from_secs(10 * 60);
+pub(crate) const OLD: Duration = Duration::from_secs(10 * 60);
+/// This moment is so long ago, or there was none.
+pub(crate) fn is_old(at: Option<&str>, old: Duration) -> bool {
+    let when = at.and_then(|at| at.parse::<jiff::Timestamp>().ok());
+    when.is_none_or(|when| when.duration_until(jiff::Timestamp::now()).unsigned_abs() > old)
+}
+
 const MOST: usize = 70_000;
 const PLANS: &[&str] =
     &["PLAN.md", "ROADMAP.md", "TODO.md", "plan.md", "docs/plan.md", "docs/PLAN.md", "docs/roadmap.md"];
@@ -71,8 +77,12 @@ pub struct Item {
     /// The person has written it. No model changes or drops it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub by_hand: bool,
+    /// Which chat it is from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
+    /// In the overview of a chat: which event it is from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<i64>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -95,15 +105,123 @@ pub struct Step {
 pub enum List {
     Next,
     Remember,
+    /// Of a chat.
+    Left,
+    Done,
+    Decided,
 }
 
 /// What the person does with it.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Change {
-    Add { list: List, text: String },
-    Change { id: String, text: Option<String>, done: Option<bool> },
-    Drop { id: String },
+    Add {
+        list: List,
+        text: String,
+    },
+    Change {
+        id: String,
+        text: Option<String>,
+        done: Option<bool>,
+    },
+    Drop {
+        id: String,
+    },
+    /// What a chat is about. Without words the model says it again.
+    About {
+        text: String,
+    },
+}
+
+/// So much of what somebody has written is kept.
+const LONGEST_LINE: usize = 300;
+
+/// Words for one line.
+pub(crate) fn one_line(text: &str) -> String {
+    shorten(text.trim(), LONGEST_LINE)
+}
+
+/// Lists of lines that a model writes and the person corrects.
+pub(crate) trait Lists {
+    /// `None` when it has no such list.
+    fn list(&mut self, list: List) -> Option<&mut Vec<Item>>;
+
+    fn lists(&mut self) -> Vec<&mut Vec<Item>>;
+
+    fn change(&mut self, change: Change) -> Result<()> {
+        let nothing_like_it = || word!("Здесь такого списка нет", "There is no such list here");
+        match change {
+            Change::Add { list, text } => {
+                let text = one_line(&text);
+                if text.is_empty() {
+                    bail!(word!("Напиши, о чём не забыть", "Write what not to forget"));
+                }
+                let item = Item { id: Uuid::new_v4().to_string(), text, by_hand: true, ..Item::default() };
+                self.list(list).with_context(nothing_like_it)?.push(item);
+            }
+            Change::Change { id, text, done } => {
+                let item = self.lists().into_iter().flatten().find(|item| item.id == id);
+                let item = item.context(word!("Этой строки больше нет", "This line is gone"))?;
+                if let Some(text) = text.map(|text| one_line(&text)).filter(|text| !text.is_empty()) {
+                    (item.text, item.by_hand) = (text, true);
+                }
+                item.done = done.unwrap_or(item.done);
+            }
+            Change::Drop { id } => {
+                for list in self.lists() {
+                    list.retain(|item| item.id != id);
+                }
+            }
+            Change::About { .. } => bail!(nothing_like_it()),
+        }
+        Ok(())
+    }
+}
+
+impl Lists for Digest {
+    fn list(&mut self, list: List) -> Option<&mut Vec<Item>> {
+        match list {
+            List::Next => Some(&mut self.next),
+            List::Remember => Some(&mut self.remember),
+            _ => None,
+        }
+    }
+
+    fn lists(&mut self) -> Vec<&mut Vec<Item>> {
+        vec![&mut self.next, &mut self.remember]
+    }
+}
+
+pub(crate) fn lines_in(value: &Value) -> Vec<Value> {
+    value.as_array().cloned().unwrap_or_default()
+}
+
+pub(crate) fn words_in(value: &Value) -> String {
+    one_line(value.as_str().unwrap_or_default())
+}
+
+/// The new lines of a list, with everything that belongs to the person kept. `comes_from` fills in where a new one is from.
+pub(crate) fn renewed(old: &[Item], new: &Value, most: usize, comes_from: impl Fn(&Value, &mut Item)) -> Vec<Item> {
+    let mut items: Vec<Item> = old.iter().filter(|item| item.by_hand && !item.done).cloned().collect();
+    for one in lines_in(new).iter().take(most) {
+        let known = old.iter().find(|item| one["id"] == item.id.as_str());
+        let done = one["done"] == true || known.is_some_and(|item| item.done);
+        match known {
+            Some(item) if item.by_hand => {
+                if let Some(kept) = items.iter_mut().find(|kept| kept.id == item.id) {
+                    kept.done = done;
+                }
+            }
+            _ if words_in(&one["text"]).is_empty() || known.is_some_and(|item| item.done) => {}
+            known => {
+                let id = known.map_or_else(|| Uuid::new_v4().to_string(), |item| item.id.clone());
+                let mut item = Item { id, text: words_in(&one["text"]), done, ..Item::default() };
+                comes_from(one, &mut item);
+                items.push(item);
+            }
+        }
+    }
+    items
 }
 
 const TASK: &str = "You keep a short overview of a project for one person, who works on it together with several agents. \
@@ -122,100 +240,66 @@ only when the material shows it. Otherwise null.\n\
 Keep the id of a line that stays, and give no id to a new one. Set done to true when the material shows that it is done. \
 Leave out what was marked as done before. Lines \"by hand\" belong to the person: repeat them word for word.";
 
-/// What a model has written, if it is what it was asked for. There may be words or a fence around it.
-fn read(said: &str) -> Option<Value> {
+/// What a model has written, if it has the list that it was asked for. There may be words or a fence around it.
+pub(crate) fn read(said: &str, list: &str) -> Option<Value> {
     let (from, to) = (said.find('{')?, said.rfind('}')?);
-    serde_json::from_str::<Value>(said.get(from..=to)?).ok().filter(|value| value["lately"].is_array())
+    serde_json::from_str::<Value>(said.get(from..=to)?).ok().filter(|value| value[list].is_array())
+}
+
+pub(crate) fn not_understood() -> &'static str {
+    word!("Модель ответила не тем, что нужно. Попробуй ещё раз", "The model answered with something else. Try again")
+}
+
+pub(crate) fn nobody_writes() -> &'static str {
+    word!(
+        "Некому написать сводку: ни одна подписка не вошла",
+        "Nobody can write the overview: no subscription is signed in"
+    )
+}
+
+/// The lines of the last overview, as the model has to see them.
+pub(crate) fn known_lines<'a>(lists: impl IntoIterator<Item = (&'a str, &'a Vec<Item>)>) -> Vec<String> {
+    let all = lists.into_iter().flat_map(|(list, items)| items.iter().map(move |item| (list, item)));
+    let line = |(list, item): (&str, &Item)| {
+        let marks = [(item.done, ", done"), (item.by_hand, ", by hand")];
+        let marks: String = marks.iter().filter(|(is, _)| *is).map(|(_, words)| *words).collect();
+        format!("- {list}, id {}{marks}: {}", item.id, item.text)
+    };
+    all.map(line).collect()
 }
 
 impl Digest {
-    fn item(&mut self, id: &str) -> Option<&mut Item> {
-        self.next.iter_mut().chain(&mut self.remember).find(|item| item.id == id)
-    }
-
     /// The new words, with everything that belongs to the person kept.
     fn renewed(&self, said: &Value, chats: &[String], seq: i64) -> Self {
-        let words = |value: &Value| shorten(value.as_str().unwrap_or_default().trim(), 300);
         let chat = |value: &Value| value.as_str().filter(|id| chats.iter().any(|known| known == id)).map(str::to_owned);
-        let lines = |value: &Value| value.as_array().cloned().unwrap_or_default();
-        let items = |old: &[Item], new: &Value, most: usize| -> Vec<Item> {
-            let mut items: Vec<Item> = old.iter().filter(|item| item.by_hand && !item.done).cloned().collect();
-            for one in lines(new).iter().take(most) {
-                let known = old.iter().find(|item| one["id"] == item.id.as_str());
-                let done = one["done"] == true || known.is_some_and(|item| item.done);
-                match known {
-                    Some(item) if item.by_hand => {
-                        if let Some(kept) = items.iter_mut().find(|kept| kept.id == item.id) {
-                            kept.done = done;
-                        }
-                    }
-                    _ if words(&one["text"]).is_empty() || known.is_some_and(|item| item.done) => {}
-                    known => items.push(Item {
-                        id: known.map_or_else(|| Uuid::new_v4().to_string(), |item| item.id.clone()),
-                        text: words(&one["text"]),
-                        done,
-                        by_hand: false,
-                        chat: chat(&one["chat"]),
-                    }),
-                }
-            }
-            items
-        };
-        let steps: Vec<Step> = lines(&said["plan"]["steps"])
+        let comes_from = |one: &Value, item: &mut Item| item.chat = chat(&one["chat"]);
+        let steps: Vec<Step> = lines_in(&said["plan"]["steps"])
             .iter()
             .take(12)
-            .map(|step| Step { text: words(&step["text"]), done: step["done"] == true })
+            .map(|step| Step { text: words_in(&step["text"]), done: step["done"] == true })
             .filter(|step| !step.text.is_empty())
             .collect();
         let done = steps.iter().filter(|step| step.done).count();
         let plan = (!steps.is_empty()).then(|| Plan {
-            title: words(&said["plan"]["title"]),
+            title: words_in(&said["plan"]["title"]),
             percent: (done * 100 / steps.len().max(1)) as u8,
             steps,
         });
         Self {
             at: Some(crate::store::now()),
-            lately: lines(&said["lately"])
+            lately: lines_in(&said["lately"])
                 .iter()
                 .take(6)
-                .map(|line| Line { text: words(&line["text"]), chat: chat(&line["chat"]) })
+                .map(|line| Line { text: words_in(&line["text"]), chat: chat(&line["chat"]) })
                 .filter(|line| !line.text.is_empty())
                 .collect(),
             plan,
-            next: items(&self.next, &said["next"], 7),
-            remember: items(&self.remember, &said["remember"], 6),
+            next: renewed(&self.next, &said["next"], 7, comes_from),
+            remember: renewed(&self.remember, &said["remember"], 6, comes_from),
             making: false,
             problem: None,
             seq,
         }
-    }
-
-    fn change(&mut self, change: Change) -> Result<()> {
-        match change {
-            Change::Add { list, text } => {
-                let text = shorten(text.trim(), 300);
-                if text.is_empty() {
-                    bail!(word!("Напиши, о чём не забыть", "Write what not to forget"));
-                }
-                let item = Item { id: Uuid::new_v4().to_string(), text, by_hand: true, ..Item::default() };
-                match list {
-                    List::Next => self.next.push(item),
-                    List::Remember => self.remember.push(item),
-                }
-            }
-            Change::Change { id, text, done } => {
-                let item = self.item(&id).context(word!("Этой строки больше нет", "This line is gone"))?;
-                if let Some(text) = text.map(|text| shorten(text.trim(), 300)).filter(|text| !text.is_empty()) {
-                    (item.text, item.by_hand) = (text, true);
-                }
-                item.done = done.unwrap_or(item.done);
-            }
-            Change::Drop { id } => {
-                self.next.retain(|item| item.id != id);
-                self.remember.retain(|item| item.id != id);
-            }
-        }
-        Ok(())
     }
 }
 
@@ -255,9 +339,7 @@ impl Core {
             let inner = self.lock();
             inner.store.last_word(project)? > last.seq
         };
-        let when = last.at.as_ref().and_then(|at| at.parse::<jiff::Timestamp>().ok());
-        let is_old = when.is_none_or(|when| when.duration_until(jiff::Timestamp::now()).unsigned_abs() > OLD);
-        if if_old && !(is_new && is_old) || !self.making().insert(project.to_owned()) {
+        if if_old && !(is_new && is_old(last.at.as_deref(), OLD)) || !self.making().insert(project.to_owned()) {
             return self.digest(project);
         }
         let (core, id) = (self.clone(), project.to_owned());
@@ -279,15 +361,9 @@ impl Core {
     async fn write_digest(self: &Arc<Self>, project: &str, folder: &Path) -> Result<()> {
         let last = self.lock().store.digest(project)?;
         let (material, chats, seq) = self.material(project, folder, &last).await?;
-        let (account, model) = self.who_writes().context(word!(
-            "Некому написать сводку: ни одна подписка не вошла",
-            "Nobody can write the overview: no subscription is signed in"
-        ))?;
+        let (account, model) = self.who_writes().context(nobody_writes())?;
         let said = self.ask_once(&account, model, &format!("{TASK}\n\n<material>\n{material}\n</material>")).await?;
-        let said = read(&said).context(word!(
-            "Модель ответила не тем, что нужно. Попробуй ещё раз",
-            "The model answered with something else. Try again"
-        ))?;
+        let said = read(&said, "lately").context(not_understood())?;
         let inner = self.lock();
         // The person may have changed something while it was being written.
         let digest = inner.store.digest(project)?.renewed(&said, &chats, seq);
@@ -383,14 +459,7 @@ impl Core {
             now.strftime("%A, %Y-%m-%d %H:%M"),
             last.at.as_deref().unwrap_or("none")
         )];
-        let mut known = Vec::new();
-        for (list, items) in [("next", &last.next), ("remember", &last.remember)] {
-            known.extend(items.iter().map(|item| {
-                let marks = [(item.done, ", done"), (item.by_hand, ", by hand")];
-                let marks: String = marks.iter().filter(|(is, _)| *is).map(|(_, words)| *words).collect();
-                format!("- {list}, id {}{marks}: {}", item.id, item.text)
-            }));
-        }
+        let known = known_lines([("next", &last.next), ("remember", &last.remember)]);
         if !known.is_empty() {
             parts.push(format!("## Lines of the last overview\n{}", known.join("\n")));
         }
@@ -467,7 +536,7 @@ mod tests {
     use super::*;
 
     fn item(id: &str, text: &str, by_hand: bool, done: bool) -> Item {
-        Item { id: id.into(), text: text.into(), by_hand, done, chat: None }
+        Item { id: id.into(), text: text.into(), by_hand, done, ..Item::default() }
     }
 
     #[test]
@@ -504,9 +573,9 @@ mod tests {
 
     #[test]
     fn an_answer_is_found_among_other_words() {
-        assert!(read("Вот:\n```json\n{\"lately\": []}\n```\nГотово.").is_some());
+        assert!(read("Вот:\n```json\n{\"lately\": []}\n```\nГотово.", "lately").is_some());
         for bad in ["", "Не могу", "{\"next\": []}", "{ lately }"] {
-            assert!(read(bad).is_none(), "{bad}");
+            assert!(read(bad, "lately").is_none(), "{bad}");
         }
     }
 

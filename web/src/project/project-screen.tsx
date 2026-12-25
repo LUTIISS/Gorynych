@@ -13,6 +13,7 @@ import { inApp, sessionsAddress } from "@/lib/windows";
 import { ArrangeMenu } from "@/overview/arrange-menu";
 import type { BlockId } from "@/overview/arrangement";
 import { PlaceContext } from "@/overview/context";
+import { make, useDigest } from "@/overview/digest";
 import { Made, Renew } from "@/overview/head";
 import { Overview } from "@/overview/overview";
 import { useSayInNewChat } from "@/overview/say";
@@ -61,6 +62,7 @@ function Whole({ project }: { project: Project }) {
   const say = useSayInNewChat(project.id);
   const begin = useBeginChat();
   const place = useMemo(() => ({ project, say }), [project, say]);
+  const { digest } = useDigest(project.id);
   const chats = useData((data) => data.chats.filter((chat) => chat.projectId === project.id && placeOf(chat) === "chats").length);
   const words = text.projects;
   return (
@@ -91,10 +93,10 @@ function Whole({ project }: { project: Project }) {
           <div className="grid items-start gap-4 @3xl:grid-cols-[minmax(20rem,5fr)_minmax(0,7fr)] @5xl:gap-5">
             <Part
               title={text.overview.title}
-              below={<Made project={project} />}
+              below={<Made sheet={digest} />}
               side={
                 <>
-                  <Renew project={project} />
+                  <Renew sheet={digest} onRenew={() => void make(project.id)} />
                   <ArrangeMenu />
                 </>
               }

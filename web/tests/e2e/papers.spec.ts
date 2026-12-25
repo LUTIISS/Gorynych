@@ -561,7 +561,7 @@ test("a file takes the place of the overview, and gives it back", async ({ page,
   test.skip(isMobile, "a phone shows one thing at a time");
   deck(core);
   says(core, `Файл: ${DECK}`);
-  core.putSettings({ overview: { shown: true } });
+  core.putSettings({ overview: { shown: true, face: "project" } });
   await page.goto(`${core.url}/chat/safari`);
   const overview = page.getByRole("complementary", { name: "Сводка" });
   await expect(overview).toBeVisible();

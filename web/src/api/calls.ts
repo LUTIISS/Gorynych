@@ -4,6 +4,7 @@ import type {
   AppFacts,
   AppSetup,
   Attachment,
+  Brief,
   Bringing,
   BringWish,
   Changes,
@@ -53,6 +54,7 @@ import type {
   SkillPage,
   Spent,
   Tasks,
+  Traces,
   Tree,
   Voice,
 } from "@/api/types";
@@ -230,13 +232,32 @@ export const readDigest = (projectId: string) => request<Digest>("GET", about(pr
 export const makeDigest = (projectId: string, ifOld = false) =>
   request<Digest>("POST", about(projectId, "digest"), { body: { ifOld } });
 
-export type ListName = "next" | "remember";
-export type DigestChange =
+/** Of a project the first two, of a chat the others. */
+export type ListName = "next" | "remember" | "left" | "done" | "decided";
+/** What the person does to an overview. `about` is only there in the one of a chat, and without words the model says it again. */
+export type SheetChange =
   | { do: "add"; list: ListName; text: string }
   | { do: "change"; id: string; text?: string; done?: boolean }
-  | { do: "drop"; id: string };
-export const changeDigest = (projectId: string, change: DigestChange) =>
+  | { do: "drop"; id: string }
+  | { do: "about"; text: string };
+export const changeDigest = (projectId: string, change: SheetChange) =>
   request<Digest>("PATCH", about(projectId, "digest"), { body: change });
+
+export const readBrief = (chatId: string) => request<Brief>("GET", `/api/chats/${id(chatId)}/brief`);
+
+/**
+ * Begins to write about these chats, and the news come as pushes. With `ifOld` the Mac picks those where something has ended
+ * since the last time, and only when the person has agreed to it (the setting `briefs`).
+ */
+export const writeBriefs = (chats: string[], ifOld = false) =>
+  request("POST", "/api/briefs", { body: { chats, ifOld } });
+
+export const changeBrief = (chatId: string, change: SheetChange) =>
+  request<Brief>("PATCH", `/api/chats/${id(chatId)}/brief`, { body: change });
+
+/** git is asked for it. */
+export const readTraces = (chatId: string) =>
+  request<Traces>("GET", `/api/chats/${id(chatId)}/traces`, { timeout: LONG });
 
 /** None without git. */
 export const readTrees = (projectId: string) => request<Tree[]>("GET", about(projectId, "trees"), { timeout: LONG });

@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
 
 use crate::accounts::AccountRef;
+use crate::brief::Brief;
 use crate::digest::Digest;
 use crate::language;
 use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role, TurnStatus};
@@ -487,6 +488,59 @@ impl Store {
         Ok(())
     }
 
+    /// The overview of a chat lies in the same table, under the id of the chat: every id here is random, so none of them is also
+    /// the one of a project, and the tables need no new version. It goes when the chat is erased (`erase_chat`).
+    pub fn brief(&self, chat: &str) -> Result<Brief> {
+        let sql = "SELECT body FROM digest WHERE project = ?";
+        let body: Option<String> = self.db.query_row(sql, [chat], |row| row.get(0)).optional()?;
+        Ok(body.and_then(|body| serde_json::from_str(&body).ok()).unwrap_or_default())
+    }
+
+    pub fn keep_brief(&self, chat: &str, brief: &Brief) -> Result<()> {
+        let body = serde_json::to_string(brief)?;
+        self.db.execute("INSERT OR REPLACE INTO digest(project, body) VALUES(?, ?)", [chat, &body])?;
+        Ok(())
+    }
+
+    /// Where a chat stands, in one line. After a try that has failed the old one may not be true any more, and in a list nobody
+    /// would see that.
+    pub fn stands(&self, chat: &str) -> Result<Option<String>> {
+        let sql = "SELECT json_extract(body, '$.stands') FROM digest
+            WHERE project = ? AND json_extract(body, '$.problem') IS NULL";
+        let words: Option<Option<String>> = self.db.query_row(sql, [chat], |row| row.get(0)).optional()?;
+        Ok(words.flatten().filter(|words| !words.is_empty()))
+    }
+
+    /// The last time that somebody has answered in a chat, or an answer has ended.
+    pub fn last_answer(&self, chat: &str) -> Result<i64> {
+        let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ? AND kind IN ('answer', 'turn')";
+        Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
+    }
+
+    /// What was said in a chat after an event, without what the tools have done: the last of it, the oldest first.
+    pub fn said_after(&self, chat: &str, seq: i64, most: usize) -> Result<Vec<ChatEvent>> {
+        let sql = format!(
+            "{EVENT} WHERE chat = ? AND seq > ? AND kind IN ('user', 'relay', 'answer', 'ask', 'turn')
+            ORDER BY seq DESC LIMIT ?"
+        );
+        let mut said = self.all(&sql, params![chat, seq, most as i64], event)?;
+        said.reverse();
+        Ok(said)
+    }
+
+    /// The message with which a chat has begun.
+    pub fn first_words(&self, chat: &str) -> Result<Option<ChatEvent>> {
+        let sql = format!("{EVENT} WHERE chat = ? AND kind = 'user' ORDER BY seq LIMIT 1");
+        Ok(self.db.query_row(&sql, [chat], event).optional()?)
+    }
+
+    /// When somebody was asked to do something in a chat, when that ended, and when the person was waited for.
+    pub fn marks(&self, chat: &str) -> Result<Vec<ChatEvent>> {
+        let sql =
+            format!("{EVENT} WHERE chat = ? AND kind IN ('user', 'relay', 'ask', 'ask_done', 'turn') ORDER BY seq");
+        self.all(&sql, [chat], event)
+    }
+
     /// The last event in any chat of a project that says something.
     pub fn last_word(&self, project: &str) -> Result<i64> {
         let sql = "SELECT coalesce(max(e.seq), 0) FROM chat c JOIN event e ON e.chat = c.id
@@ -767,6 +821,7 @@ impl Store {
         for table in ["event", "member", "repeat", "line"] {
             change.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
         }
+        change.execute("DELETE FROM digest WHERE project = ?", [id])?;
         change.execute("DELETE FROM chat WHERE id = ?", [id])?;
         change.commit()?;
         Ok(())

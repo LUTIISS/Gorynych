@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
+import { withBriefs } from "../mock/briefs.ts";
 import { fromAbove } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { busy, crew } from "../mock/world.ts";
-import { linesOf, openOverview, overview, wordsOf } from "./overview-steps.ts";
+import { linesOf, overview, seeOverview, wordsOf } from "./overview-steps.ts";
 import { expect } from "./setup.ts";
 import { boxOf } from "./steps.ts";
 
@@ -19,13 +20,16 @@ interface Scene {
 /** Beside the chat on a wide screen, and on a phone behind its button. */
 const shown = (core: MockCore) => {
   fromAbove(core);
-  core.state.settings = { ...core.state.settings, overview: { shown: true } };
+  core.state.settings = { ...core.state.settings, overview: { shown: true, face: "project" } };
 };
-const see = async (page: Page) => {
-  const button = page.getByRole("main").getByRole("button", { name: word("Показать сводку", "Show the overview") });
-  if (await button.isVisible()) await openOverview(page);
+const seeFace = async (page: Page, name: "Чат" | "Проект") => {
+  await seeOverview(page, name);
   await expect(overview(page)).toBeVisible();
 };
+const see = (page: Page) => seeFace(page, "Проект");
+const seeChat = (page: Page) => seeFace(page, "Чат");
+/** The one of a chat stands there from the beginning. */
+const beside = { overview: { shown: true } };
 
 /** Weeks of work, with somebody in every column. */
 const full = (core: MockCore) => {
@@ -41,17 +45,39 @@ const atWork = async (_page: Page, core: MockCore) => {
 
 /** Projects from above, the board and the limits over time, for the camera. */
 export const aboveScenes: Scene[] = [
+  {
+    name: "brief",
+    path: "/chat/order",
+    before(core) {
+      core.state.settings = { ...beside };
+      withBriefs(core);
+    },
+    act: seeChat,
+  },
+  { name: "brief-first", path: "/chat/safari", before: (core) => (core.state.settings = { ...beside }), act: seeChat },
+  {
+    name: "brief-making",
+    path: "/chat/safari",
+    before: (core) => (core.state.settings = { ...beside }),
+    act: async (page) => {
+      await seeChat(page);
+      await overview(page).getByRole("button", { name: word("Собрать", "Write it"), exact: true }).click();
+      await expect(overview(page).getByText(word("Читаю чат", "Reading the chat"))).toBeVisible();
+    },
+  },
+  { name: "brief-line", path: "/chat/safari", only: "phone", before: withBriefs },
+  { name: "brief-chats", path: "/chats", before: withBriefs },
   { name: "overview", path: "/chat/order", before: shown, act: see },
   {
     name: "overview-first",
     path: "/chat/safari",
-    before: (core) => (core.state.settings = { overview: { shown: true } }),
+    before: (core) => (core.state.settings = { overview: { shown: true, face: "project" } }),
     act: see,
   },
   {
     name: "overview-making",
     path: "/chat/safari",
-    before: (core) => (core.state.settings = { overview: { shown: true } }),
+    before: (core) => (core.state.settings = { overview: { shown: true, face: "project" } }),
     act: async (page) => {
       await see(page);
       await overview(page).getByRole("button", { name: word("Собрать", "Write it"), exact: true }).click();

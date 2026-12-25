@@ -166,6 +166,8 @@ export interface Chat {
   check?: Check;
   /** Where the person has put it on the board, in words of the page (src/board/columns.ts). */
   stage?: string;
+  /** Where it stands, in one line of its overview (`Brief`). Missing until that was written, and when the last try has failed. */
+  stands?: string;
   /** The working copy it works in. Missing when that is the folder of the project. */
   folder?: string;
   /** The folder of its project, only when that is not in the list. */
@@ -615,6 +617,7 @@ export type Push =
   | { type: "voice"; voice: Voice }
   | { type: "outside"; outside: Outside }
   | { type: "digest"; projectId: string; digest: Digest }
+  | { type: "brief"; chatId: string; brief: Brief }
   /** All that are open in a terminal now. */
   | { type: "terminal"; sessions: Session[] }
   /** Without it: it was taken back. */
@@ -722,6 +725,42 @@ export interface Item {
   byHand?: boolean;
   /** The chat it has come from. */
   chat?: string;
+  /** In the overview of a chat: the `seq` of the message it has come from. */
+  from?: number;
+}
+
+/** What a chat is about and where it stands: for whoever comes back to one of many. */
+export interface Brief {
+  /** When it was written. Missing until the first time. */
+  at?: string;
+  /** In one sentence. `byHand`: in the words of the person. */
+  about: string;
+  byHand?: boolean;
+  /** Where it is now, in one line for a list of many chats. The same as `Chat.stands`. */
+  stands: string;
+  left: Item[];
+  done: Item[];
+  decided: Item[];
+  /** A new one is being written at this moment. */
+  making?: boolean;
+  /** Why the last try has failed. What was there before stays. */
+  problem?: string;
+  /** The last event that it knows about. */
+  seq: number;
+}
+
+/** What a chat has left behind, counted and not written by a model. */
+export interface Traces {
+  /** Of the folder it works in. Missing without git. */
+  branch?: string;
+  /** Those that were made in this chat, the newest first. `seq` is the event. */
+  commits: { hash: string; subject: string; at: string; seq: number }[];
+  /** How many files that were changed here are in no commit. */
+  loose: number;
+  /** The last one that was opened from here. */
+  pull?: { number: number; url: string };
+  /** For how many seconds somebody was at work, without waiting for the person. */
+  worked: number;
 }
 
 /** A working copy of a project, as git knows it. */

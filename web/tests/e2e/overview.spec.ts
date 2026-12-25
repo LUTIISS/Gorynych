@@ -1,7 +1,7 @@
 import { fromAbove, someDigest, someNotes } from "../mock/from-above.ts";
 import { earlier } from "../mock/world.ts";
 import { folderDialog, openFolder } from "./folder-steps.ts";
-import { addLine, block, linesOf, openOverview, overview, overviewButton, wordsOf } from "./overview-steps.ts";
+import { addLine, block, face, linesOf, openOverview, overview, overviewButton, wordsOf } from "./overview-steps.ts";
 import { expect, test } from "./setup.ts";
 import { boxOf, commandKey, messageBox } from "./steps.ts";
 
@@ -448,7 +448,7 @@ test.describe("on a wide screen", () => {
 
   test("its edge is pulled with the mouse or moved with the arrows, and the width is kept", async ({ page, core }) => {
     fromAbove(core);
-    core.state.settings = { overview: { shown: true } };
+    core.state.settings = { overview: { shown: true, face: "project" } };
     await page.goto(`${core.url}/chat/safari`);
     const edge = page.getByRole("separator", { name: "Ширина сводки" });
     const before = await boxOf(overview(page));
@@ -471,7 +471,7 @@ test.describe("on a wide screen", () => {
 
   test("where there is no room beside the chat it lies over it, and goes with Escape or a line taken from it", async ({ page, core }) => {
     fromAbove(core);
-    core.state.settings = { overview: { shown: true } };
+    core.state.settings = { overview: { shown: true, face: "project" } };
     await page.setViewportSize({ width: 1120, height: 800 });
     await page.goto(`${core.url}/chat/safari`);
     await expect(messageBox(page)).toBeVisible();
@@ -490,7 +490,7 @@ test.describe("on a wide screen", () => {
 
   test("a line is taken away with the keyboard, and the hand goes on from the next one", async ({ page, core }) => {
     fromAbove(core);
-    core.state.settings = { overview: { shown: true } };
+    core.state.settings = { overview: { shown: true, face: "project" } };
     await page.goto(`${core.url}/chat/safari`);
     const lines = linesOf(page, "Не забыть");
     await wordsOf(lines.first()).focus();
@@ -514,7 +514,7 @@ test.describe("a window of its own", () => {
 
   test.beforeEach(({ core }) => {
     fromAbove(core);
-    core.state.settings = { overview: { shown: true } };
+    core.state.settings = { overview: { shown: true, face: "project" } };
   });
 
   test("the overview is taken out into a window and called back from it", async ({ page, core }) => {
@@ -529,14 +529,15 @@ test.describe("a window of its own", () => {
     // Nothing leads from there to other places.
     await expect(own.getByRole("navigation")).toHaveCount(0);
 
-    // Here it is closed, and one line says where it is.
-    await expect(overview(page)).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Сводка в своём окне" })).toBeVisible();
+    // Here there is room for the one of the chat now, and in its old place a line says where it is.
+    await expect(face(page, "Чат")).toBeChecked();
+    await face(page, "Проект").check();
+    await expect(overview(page).getByText("Сводка проекта в своём окне")).toBeVisible();
     const closing = own.waitForEvent("close");
     await own.getByRole("button", { name: "Вернуть в окно чата" }).click();
     await closing;
-    await expect(overview(page)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Сводка в своём окне" })).toHaveCount(0);
+    await expect(linesOf(page, "Не забыть")).toHaveCount(3);
+    await expect(overview(page).getByText("Сводка проекта в своём окне")).toHaveCount(0);
   });
 
   test("the window can also be called back from the chat, and closing it is enough", async ({ page, core }) => {
@@ -545,21 +546,22 @@ test.describe("a window of its own", () => {
       const opening = page.waitForEvent("popup");
       await overview(page).getByRole("button", { name: "В отдельном окне" }).click();
       const own = await opening;
-      await expect(page.getByRole("button", { name: "Сводка в своём окне" })).toBeVisible();
+      await face(page, "Проект").check();
+      await expect(overview(page).getByText("Сводка проекта в своём окне")).toBeVisible();
       return own;
     };
     const own = await open();
     // Brought forward and not opened a second time.
-    await page.getByRole("button", { name: "Сводка в своём окне" }).click();
+    await overview(page).getByRole("button", { name: "Показать окно" }).click();
     expect(page.context().pages()).toHaveLength(2);
     const closing = own.waitForEvent("close");
     await page.getByRole("button", { name: "Вернуть сюда" }).click();
     await closing;
-    await expect(overview(page)).toBeVisible();
+    await expect(linesOf(page, "Не забыть")).toHaveCount(3);
 
     const again = await open();
     await again.evaluate(() => window.close());
-    await expect(overview(page)).toBeVisible();
+    await expect(linesOf(page, "Не забыть")).toHaveCount(3);
     expect(core.state.settings["overviewOut:gorynych"]).toBeUndefined();
   });
 
@@ -598,14 +600,14 @@ test.describe("a window of its own", () => {
     // The app makes the window by itself, and the page that has asked for it gets nothing back.
     const own = await context.newPage();
     await own.goto(`${core.url}/o/gorynych`);
-    await expect(page.getByRole("button", { name: "Сводка в своём окне" })).toBeVisible();
+    await expect(overview(page).getByText("Сводка проекта в своём окне")).toBeVisible();
     await own.keyboard.press(`${await commandKey(own)}+Alt+b`);
     await expect(own.getByText("Сводка снова в окне чата")).toBeVisible();
     await expect(own.getByText("Это окно можно закрыть.")).toBeVisible();
-    await expect(overview(page)).toBeVisible();
+    await expect(linesOf(page, "Не забыть")).toHaveCount(3);
     await own.getByRole("button", { name: "Оставить здесь" }).click();
     await expect(own.getByRole("list", { name: "Не забыть" })).toBeVisible();
-    await expect(overview(page)).toHaveCount(0);
+    await expect(overview(page).getByText("Сводка проекта в своём окне")).toBeVisible();
   });
 
   test("a window whose word did not get through stays open", async ({ page, core }) => {

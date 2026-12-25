@@ -5,7 +5,6 @@ In the order in which it is likely to come. What is done stands in the [releases
 ## Being built
 
 - [ ] Edit, send again and branch: what one knows from other chats, for three agents at once
-- [ ] An overview of each task, not only of the project
 - [ ] Files and working copies in the sidebar, and moving a chat to another project
 - [ ] The board of your team from GitHub, with its own columns
 - [ ] A page that says what runs, what it costs and where everything lies

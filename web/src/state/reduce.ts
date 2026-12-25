@@ -1,5 +1,6 @@
 import type {
   Account,
+  Brief,
   Bringing,
   Chat,
   ChatEvent,
@@ -61,7 +62,9 @@ export interface Data {
   libraryAsOf: number;
   /** By project: only those that somebody has asked for, or that were written meanwhile. */
   digests: Record<string, Digest>;
-  /** Grows when the connection was missing for a while: the state that comes first says nothing about the digests. */
+  /** The same by chat. */
+  briefs: Record<string, Brief>;
+  /** Grows when the connection was missing for a while: the state that comes first says nothing about the overviews. */
   digestsAsOf: number;
   /** What each member is writing or doing right now, by member. */
   live: Record<string, Live>;
@@ -91,6 +94,7 @@ export const emptyData: Data = {
   devicesAsOf: 0,
   libraryAsOf: 0,
   digests: {},
+  briefs: {},
   digestsAsOf: 0,
   live: {},
   history: {},
@@ -146,6 +150,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, update: push.update });
     case "digest":
       return whole({ ...data, digests: { ...data.digests, [push.projectId]: push.digest } });
+    case "brief":
+      return whole({ ...data, briefs: { ...data.briefs, [push.chatId]: push.brief } });
     case "terminal":
       return whole({ ...data, terminal: push.sessions });
     case "copies":
@@ -188,6 +194,7 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     devicesAsOf: data.ready ? data.devicesAsOf + 1 : data.devicesAsOf,
     libraryAsOf: data.ready ? data.libraryAsOf + 1 : data.libraryAsOf,
     digests: replaced ? {} : data.digests,
+    briefs: replaced ? {} : data.briefs,
     digestsAsOf: data.ready ? data.digestsAsOf + 1 : data.digestsAsOf,
     liveAsOf: push.lastSeq,
   };

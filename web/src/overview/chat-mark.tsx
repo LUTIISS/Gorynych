@@ -2,6 +2,7 @@ import { MessageSquare } from "lucide-react";
 import { useRoute } from "wouter";
 import { ChatLink } from "@/components/chat-link";
 import { TOUCH, useMedia } from "@/lib/hooks";
+import { useSheet } from "@/overview/context";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { text } from "@/text";
@@ -20,6 +21,29 @@ export const STICKS = "\u00a0";
 export const chatSign = (
   <MessageSquare aria-hidden="true" className="inline size-3.5 align-[-0.15em] text-muted-foreground" />
 );
+
+/** The message of this very chat that a line has come from. A finger finds the same way in the menu of the line. */
+export function PlaceMark({ seq, words }: { seq: number | undefined; words: string }) {
+  const { goTo } = useSheet();
+  const touch = useMedia(TOUCH);
+  if (seq === undefined || !goTo) return null;
+  if (touch) return <>{STICKS}{chatSign}</>;
+  const label = text.overview.inChat;
+  return (
+    <>
+      {STICKS}
+      <button
+        type="button"
+        aria-label={`${label}: ${words}`}
+        title={label}
+        onClick={() => goTo(seq)}
+        className="relative inline-block rounded-sm before:absolute before:-inset-1.5 hover:[&_svg]:text-foreground"
+      >
+        {chatSign}
+      </button>
+    </>
+  );
+}
 
 /** The same as the way there. A finger would miss it, and finds that way in the menu of the line. */
 export function ChatMark({ chatId }: { chatId: string | undefined }) {

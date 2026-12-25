@@ -1,19 +1,15 @@
 import { type ReactNode, useMemo } from "react";
-import type { Digest, Project } from "@/api/types";
-import { Button } from "@/components/ui/button";
-import { useOverlay } from "@/lib/overlay";
+import type { Project } from "@/api/types";
 import { useSlow } from "@/lib/use-slow";
 import { type BlockId, useArrangement } from "@/overview/arrangement";
 import { Coming, FewNotes, FewTasks, FewTrees } from "@/overview/at-hand";
 import { Block } from "@/overview/block";
-import { PlaceContext, type Say, usePlace } from "@/overview/context";
-import { lookAgain, make, useDigest, useFreshDigest } from "@/overview/digest";
+import { PlaceContext, type Say, SheetContext } from "@/overview/context";
+import { digests, lookAgain, make, useDigest, useFreshDigest } from "@/overview/digest";
 import { ItemList } from "@/overview/items";
 import { Lately } from "@/overview/lately";
 import { Plan } from "@/overview/plan";
-import { readChosen, writerName, writerOf } from "@/overview/writer";
-import { useData } from "@/state/data";
-import { useSetting } from "@/state/settings";
+import { FirstTime, NotLoaded, NotWritten } from "@/overview/states";
 import { text } from "@/text";
 
 interface OverviewProps {
@@ -32,6 +28,7 @@ export function Overview({ project, say, only }: OverviewProps) {
   const { digest, problem, unsaved } = useDigest(project.id);
   const { order, hidden } = useArrangement();
   const place = useMemo(() => ({ project, say }), [project, say]);
+  const sheet = useMemo(() => ({ lines: digests.linesOf(project.id), say }), [project.id, say]);
   const isNew = digest !== undefined && !digest.at;
   const isWanted = (id: BlockId) => (only ? only.includes(id) : !hidden.includes(id));
   const shown = order.filter((id) => isWanted(id) && !(isNew && written.includes(id)));
@@ -56,90 +53,28 @@ export function Overview({ project, say, only }: OverviewProps) {
 
   return (
     <PlaceContext value={place}>
-      {problem === undefined ? null : <NotLoaded problem={problem} />}
-      {digest?.problem && !digest.making ? <NotWritten problem={digest.problem} /> : null}
-      <FirstTime digest={digest} />
-      {shown.length === 0 ? <p className="p-4 text-small text-muted-foreground">{text.overview.nothingShown}</p> : null}
-      {/* Without a connection there is nothing to say about any of them */}
-      {problem === undefined
-        ? shown.map((id) => (
-            <Block key={id} id={id} side={sides[id]}>
-              {blocks[id]()}
-            </Block>
-          ))
-        : null}
+      <SheetContext value={sheet}>
+        {problem === undefined ? null : <NotLoaded problem={problem} onRetry={() => lookAgain(project.id)} />}
+        {digest?.problem && !digest.making ? (
+          <NotWritten problem={digest.problem} onRetry={() => void make(project.id)} />
+        ) : null}
+        <FirstTime
+          sheet={digest}
+          making={text.overview.makingFirst}
+          none={text.overview.none}
+          willWrite={text.overview.willWrite}
+          onMake={() => void make(project.id)}
+        />
+        {shown.length === 0 ? <p className="p-4 text-small text-muted-foreground">{text.overview.nothingShown}</p> : null}
+        {/* Without a connection there is nothing to say about any of them */}
+        {problem === undefined
+          ? shown.map((id) => (
+              <Block key={id} id={id} side={sides[id]}>
+                {blocks[id]()}
+              </Block>
+            ))
+          : null}
+      </SheetContext>
     </PlaceContext>
-  );
-}
-
-/** Before the first one: who will write it and from what. It costs a little, so it begins with a press. */
-function FirstTime({ digest }: { digest: Digest | undefined }) {
-  const { project } = usePlace();
-  const accounts = useData((data) => data.accounts);
-  const chosen = useSetting("digest", asItIs);
-  const overlay = useOverlay();
-  const words = text.overview;
-  if (!digest || digest.at) return null;
-  if (digest.making) {
-    return (
-      <div className="px-4 py-3">
-        <p role="status" className="flex items-center gap-2 text-small text-soft-foreground">
-          <span className="flex w-4 shrink-0 justify-center">
-            <span className="size-1.5 animate-breathe rounded-full bg-current" />
-          </span>
-          {words.makingFirst}
-        </p>
-        <Coming lines={3} />
-      </div>
-    );
-  }
-  const writer = writerOf(accounts, readChosen(chosen));
-  // Right after the start of the Mac nobody is known to be signed in, and most likely somebody is.
-  const isKnown = !accounts.some(({ status }) => status === "checking");
-  const name = writer ? writerName(writer) : isKnown ? undefined : words.somebody;
-  return (
-    <div className="flex flex-col items-start gap-3 px-4 py-4 text-small">
-      <div>
-        <h3 className="font-semibold">{words.none}</h3>
-        <p className="mt-0.5 text-soft-foreground">{name ? words.willWrite(name) : words.nobodyWrites}</p>
-      </div>
-      {name ? (
-        <Button variant="primary" onClick={() => void make(project.id)}>
-          {words.make}
-        </Button>
-      ) : (
-        <Button onClick={() => overlay.open("add-account")}>{text.accounts.addAny}</Button>
-      )}
-    </div>
-  );
-}
-
-const asItIs = (value: unknown) => value;
-
-/** The old one stays as it was, and this is why there is no new one. */
-function NotWritten({ problem }: { problem: string }) {
-  const { project } = usePlace();
-  return (
-    <div className="flex items-center gap-2 bg-danger-tint py-2 ps-4 pe-2 text-small text-danger">
-      <p role="alert" className="min-w-0 flex-1 wrap-anywhere">
-        {text.overview.failed(problem)}
-      </p>
-      <Button variant="ghost" size="compact" className="text-danger" onClick={() => void make(project.id)}>
-        {text.common.retry}
-      </Button>
-    </div>
-  );
-}
-
-function NotLoaded({ problem }: { problem: string }) {
-  const { project } = usePlace();
-  return (
-    <div role="alert" className="flex flex-col items-start gap-3 p-4 text-small">
-      <div>
-        <p className="font-semibold">{text.overview.loadFailed}</p>
-        <p className="mt-0.5 text-soft-foreground">{problem}</p>
-      </div>
-      <Button onClick={() => lookAgain(project.id)}>{text.common.retry}</Button>
-    </div>
   );
 }

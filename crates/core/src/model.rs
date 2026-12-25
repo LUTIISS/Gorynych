@@ -208,6 +208,9 @@ pub struct Chat {
     /// Where the person has put it on the board, in words of the page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
+    /// Where it stands, in one line of its overview (`brief.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stands: Option<String>,
     /// The working copy it works in, if that is not the folder of the project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
@@ -557,6 +560,11 @@ pub enum Push {
     Digest {
         project_id: String,
         digest: crate::digest::Digest,
+    },
+    #[serde(rename_all = "camelCase")]
+    Brief {
+        chat_id: String,
+        brief: crate::brief::Brief,
     },
     /// A skill has a new version, or is gone.
     Library {},

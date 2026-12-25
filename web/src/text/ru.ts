@@ -1,3 +1,4 @@
+import type { ListName } from "@/api/calls";
 import type { AccountStatus, Mode, PaperKind, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { Companion } from "@/companion/mood";
@@ -712,7 +713,7 @@ const text = {
     menu: "Настроить сводку",
 
     backToChat: "Вернуть в окно чата",
-    isOut: "Сводка в своём окне",
+    isOut: "Сводка проекта в своём окне",
     bringBack: "Вернуть сюда",
     isBack: "Сводка снова в окне чата",
     isBackText: "Это окно можно закрыть.",
@@ -748,8 +749,19 @@ const text = {
     stepsDone: (n: number) => `${plural(n, "Сделан", "Сделано", "Сделано")} ${n} ${plural(n, "шаг", "шага", "шагов")}`,
     stepsMore: (n: number) => `Ещё ${n}`,
     less: "Свернуть",
-    /** What the field at the end of a list is for. */
-    add: { next: "Что ещё сделать", remember: "О чём не забыть" },
+    lists: {
+      next: "Что дальше",
+      remember: "Не забыть",
+      left: "Осталось",
+      done: "Сделано",
+      decided: "Решили",
+    } satisfies Record<ListName, string>,
+    /** What the field at the end of a list is for. What is done and what was decided only comes out of a chat. */
+    add: {
+      next: "Что ещё сделать",
+      remember: "О чём не забыть",
+      left: "Что ещё сделать",
+    } satisfies Partial<Record<ListName, string>>,
     toChat: "В чат",
     toNewChat: "В новый чат",
     copy: "Скопировать",
@@ -768,6 +780,32 @@ const text = {
     writer: "Кто собирает",
     writerUsual: "Самая лёгкая модель",
     nothingShown: "Все блоки скрыты.",
+
+    /** Of what it speaks beside a chat. */
+    faces: { label: "О чём сводка", chat: "Чат", project: "Проект" },
+    toWindow: "Показать окно",
+    /** The message that a line has come from. */
+    inChat: "Показать в чате",
+    chat: {
+      none: "Сводки этого чата пока нет",
+      willWrite: (name: string) =>
+        `${name} прочитает чат и напишет, о чём он, что сделано и что осталось. Дальше сводки будут появляться сами, когда ты возвращаешься к чатам.`,
+      making: "Читаю чат, обычно это меньше минуты",
+      about: "О чём этот чат",
+      waits: "Ждёт ответа",
+      answer: (words: string) => `Ответить: ${words}`,
+      behind: "Что изменилось",
+      pull: (n: number) => `Пул-реквест #${n}`,
+      openPull: (n: number) => `Открыть пул-реквест #${n} на GitHub`,
+      commit: (words: string) => `Коммит: ${words}. Показать в чате`,
+      moreCommits: (n: number) => `Ещё ${n} ${plural(n, "коммит", "коммита", "коммитов")}`,
+      loose: (n: number) => `${n} ${plural(n, "файл", "файла", "файлов")} без коммита`,
+      showFiles: "Показать файлы чата",
+      worked: (time: string) => `Агенты работали ${time}`,
+      open: (line: string) => `Сводка: ${line}`,
+      byItself: "Обновлять сводки чатов",
+      byItselfHint: "Когда ты возвращаешься к чату, а в нём есть новое",
+    },
   },
 
   /** Issues and pull requests of GitHub. */

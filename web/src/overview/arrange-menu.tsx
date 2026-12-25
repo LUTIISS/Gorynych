@@ -5,18 +5,23 @@ import { Button } from "@/components/ui/button";
 import { Labelled } from "@/components/ui/labelled";
 import { menuPanel } from "@/components/ui/menu";
 import { type Option, Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Tick } from "@/components/ui/tick";
 import { cn } from "@/lib/cn";
 import { accountLabel } from "@/lib/names";
 import { keepOff } from "@/lib/windows";
-import { allBlocks, arrange, type BlockId, moved, useArrangement, without } from "@/overview/arrangement";
+import { allBlocks, arrange, type BlockId, type Face, moved, useArrangement, without } from "@/overview/arrangement";
+import { agree, useAgreed } from "@/overview/brief";
 import { type Chosen, readChosen, usualWriter, writerName } from "@/overview/writer";
 import { useData } from "@/state/data";
 import { setSettings, useSetting } from "@/state/settings";
 import { providerNames, text } from "@/text";
 
-/** What the overview consists of and in which order, and who writes it. The same for every project. */
-export function ArrangeMenu() {
+/**
+ * What the overview consists of and in which order, and who writes it: the same for every project. The one of a chat has always
+ * the same order, and is written by itself or only when somebody asks.
+ */
+export function ArrangeMenu({ face = "project" }: { face?: Face }) {
   const words = text.overview;
   return (
     <Popover.Root>
@@ -33,11 +38,20 @@ export function ArrangeMenu() {
           collisionPadding={keepOff(8)}
           className={cn(menuPanel, "w-80 p-0 outline-none")}
         >
-          <Blocks />
+          {face === "project" ? <Blocks /> : <ByItself />}
           <WriterChoice />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+function ByItself() {
+  const words = text.overview.chat;
+  return (
+    <div className="px-2.5 py-1.5">
+      <Switch label={words.byItself} hint={words.byItselfHint} on={useAgreed()} onChange={agree} />
+    </div>
   );
 }
 

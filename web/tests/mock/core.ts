@@ -32,6 +32,7 @@ import type {
   Voice,
 } from "../../src/api/types.ts";
 import { Above } from "./above.ts";
+import { Briefs } from "./briefs.ts";
 import { Books } from "./books.ts";
 import { CopyShelf } from "./copies.ts";
 import { Edited } from "./edited.ts";
@@ -156,6 +157,8 @@ export class MockCore {
   readonly edited = new Edited(this);
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
+  /** What chats are about and where they stand. Empty until a test fills them. */
+  readonly briefs = new Briefs(this);
   /** Conversations that were begun without Gorynych. None until a test has some. */
   readonly terminals = new Terminals(this);
   readonly copies = new CopyShelf(this);
@@ -728,7 +731,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.above, this.terminals, this.copies, this.books]) {
+    for (const part of [this.above, this.briefs, this.terminals, this.copies, this.books]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }

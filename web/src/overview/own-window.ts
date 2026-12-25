@@ -19,7 +19,7 @@ export function useIsOut(projectId: string | undefined): boolean {
 
 /** Back beside the chat, where it is seen at once. The window hears of it and goes. */
 export function bringBack(projectId: string) {
-  arrange({ shown: true });
+  arrange({ shown: true, face: "project" });
   void setSettings({ [nameOf(projectId)]: null });
 }
 

@@ -62,7 +62,9 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/folders/find?q=WORDS` | `FolderList` with up to 40 folders whose names have all the words, projects with git first. `path` is the home folder. Takes up to 1.5 seconds |
 | `GET /api/context?project=ID` | `ContextFolder[]`, see "Folders with context"; without `project`, all there are. Waits up to 8 seconds for a drive that sleeps |
 | `GET /api/projects/:id/skills` | `Skill[]`, see "Working together" |
-| `GET /api/projects/:id/digest` | `Digest`, see "A project from above" |
+| `GET /api/projects/:id/digest` | `Digest`, see "A project from above, and a chat" |
+| `GET /api/chats/:id/brief` | `Brief`, see "A project from above, and a chat" |
+| `GET /api/chats/:id/traces` | `Traces`, see there |
 | `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
 | `GET /api/projects/:id/tasks?anew=true` | `Tasks`: all that are open in its repository |
 | `GET /api/tasks?anew=true` | `Tasks`: those that are on the person, from every repository |
@@ -138,6 +140,8 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `POST /api/projects/:id/trees` | `{ branch }` | `Tree`; an old branch is taken as it is |
 | `DELETE /api/projects/:id/trees?path=PATH` | | `{}` |
 | `POST /api/projects/:id/digest` | `{ ifOld? }` | `Digest` |
+| `POST /api/briefs` | `{ chats: string[], ifOld? }` | `{}`; begins to write about these chats, see "A project from above, and a chat" |
+| `PATCH /api/chats/:id/brief` | as below for a project, with `list: "left" \| "done" \| "decided"`, or `{ do: "about", text }` | `Brief`; without words the model says again what the chat is about |
 | `PATCH /api/projects/:id/digest` | `{ do: "add", list: "next" \| "remember", text }`, `{ do: "change", id, text?, done? }` or `{ do: "drop", id }` | `Digest` |
 | `PATCH /api/replies` | `{ do: "never", words }`, `{ do: "forget" }` or `{ do: "back" }` | `Reply[]`, as they are now. `back` takes the last of the other two back |
 | `POST /api/roles` | `{ name, words, mode? }` | `Role` |
@@ -530,7 +534,7 @@ through a link that leads out of it, never into keys and never into what program
 `.gemini`, `.mcp.json`), also behind a link. `was` are the lines from before, so the same request undoes it. It becomes a `tool` event without
 `memberId`, and the agents are told of it with their next message, so that nobody puts their own lines back.
 
-## A project from above
+## A project from above, and a chat
 
 **The overview** is `Digest`: `{ at?, lately: { text, chat? }[], plan?: { title, percent, steps: { text, done }[] }, next: Item[],
 remember: Item[], making?, problem? }` with `Item = { id, text, done, byHand?, chat? }`. A small model of a subscription that is
@@ -539,6 +543,23 @@ signed in writes it from the chats of the last day, git, a file with a plan, new
 so only when something has happened since and the last one is older than ten minutes; the page sends that when the overview
 comes into view and every five minutes while it is seen. What the person has written or ticked stays. The setting `digest`
 `{ account, model }` chooses who writes; without it Claude Haiku, a small Gemini or a small GPT.
+
+**A chat from above** is `Brief`: `{ at?, about, byHand?, stands, left: Item[], done: Item[], decided: Item[], making?, problem?, seq }`, for
+whoever comes back to one of many chats after hours. `about` is what the person wants there in one sentence, `stands` where it
+is now, in one line. The same words are in `Chat.stands`, so every list of chats has them at hand, unless the last try has failed. `Item.from` is the `seq` of the message
+that a line has come from. The model that writes the overviews of projects reads the last one and what was said since, without
+the words between the steps of an answer. What the person has written or ticked stays, here too.
+
+`POST /api/briefs` begins to write, and every change comes as `{ type: "brief", chatId, brief }`. With `ifOld: true` a page only says
+which chats are in sight. Then the Mac picks up to eight of them, for one question about all: those in which an answer has
+ended since the last time, where nobody is at work, and where nobody has tried for ten minutes, or for half an hour when there are
+several. Of several, those without an overview in which nothing has happened for a week are left alone. It does that only with
+the setting `briefs: true`, which the page gives when the person presses the button for the first one.
+
+`Traces` are counted and not written by a model: `{ branch?, commits: { hash, subject, at, seq }[], loose, pull?: { number, url },
+worked }`. Several chats work in one folder, so commits and the pull request are read from what the commands of this chat have
+printed. `loose` is how many files that were changed here are in no commit, `worked` for how many seconds somebody was at work,
+without the time in which an agent waited for the person.
 
 **Working copies** are `Tree[]`: `{ path, branch?, main, changed, ahead?, behind?, subject, at?, gone? }` of `git worktree`. A chat can
 work in one: `folder` in `POST /api/chats`, `Chat.folder` afterwards. A new one is made beside the project, in

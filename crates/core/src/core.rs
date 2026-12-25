@@ -1728,6 +1728,7 @@ impl Inner {
             line: self.line_of(id)?,
             held: self.held(id)?,
             stage: row.stage,
+            stands: self.store.stands(id)?,
             folder: row.folder,
             place: row.place,
             members,

@@ -5,6 +5,10 @@ import { setSettings, setting, useSetting } from "@/state/settings";
 export const allBlocks = ["lately", "plan", "next", "remember", "tasks", "trees", "notes"] as const;
 export type BlockId = (typeof allBlocks)[number];
 
+/** Beside a chat the overview speaks of that chat, and one press away of its project. */
+export const faces = ["chat", "project"] as const;
+export type Face = (typeof faces)[number];
+
 export const NARROWEST = 320;
 export const WIDEST = 440;
 const USUAL_WIDTH = 360;
@@ -13,6 +17,7 @@ const USUAL_WIDTH = 360;
 export interface Arrangement {
   /** Beside the chat, where there is room for it. */
   shown: boolean;
+  face: Face;
   width: number;
   /** All of them, also the hidden ones. */
   order: BlockId[];
@@ -25,7 +30,7 @@ const known = (value: unknown): BlockId[] =>
 
 /** Another version of the page may have written it, so nothing in it is taken for granted. */
 export function readArrangement(value: unknown): Arrangement {
-  const { shown, width, order, hidden, folded } = (typeof value === "object" && value !== null ? value : {}) as Record<
+  const { shown, face, width, order, hidden, folded } = (typeof value === "object" && value !== null ? value : {}) as Record<
     string,
     unknown
   >;
@@ -33,6 +38,7 @@ export function readArrangement(value: unknown): Arrangement {
   const own = wanted.filter((id): id is BlockId => allBlocks.includes(id));
   return {
     shown: shown === true,
+    face: face === "project" ? "project" : "chat",
     width: clampWidth(typeof width === "number" ? width : USUAL_WIDTH),
     // One that has come with a newer version stands at the end.
     order: [...own, ...allBlocks.filter((id) => !own.includes(id))],

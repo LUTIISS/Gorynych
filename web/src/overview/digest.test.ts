@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Digest, Item } from "@/api/types";
 import { change, data } from "@/state/data";
-import { edit, make } from "./digest";
+import type { SheetChange } from "@/api/calls";
+import { digests, make } from "./digest";
+
+const edit = (projectId: string, change: SheetChange) => digests.linesOf(projectId).edit(change);
 
 const line = (id: string, text: string, more: Partial<Item> = {}): Item => ({ id, text, done: false, ...more });
 const digest = (more: Partial<Digest> = {}): Digest => ({ at: "2026-12-24T09:00:00Z", lately: [], next: [], remember: [], ...more });

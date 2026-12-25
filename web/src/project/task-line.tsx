@@ -73,6 +73,7 @@ export function useTaskMenu(task: Task): MenuGroups {
 
 /** A task in two lines: what it is about, and what it wants. */
 export function TaskLine({ task }: { task: Task }) {
+  const { say } = usePlace();
   const groups = useTaskMenu(task);
   const name = useId();
   const state = stateOf(task);
@@ -80,7 +81,7 @@ export function TaskLine({ task }: { task: Task }) {
   return (
     <Row
       mark={<TaskIcon task={task} />}
-      tool={<SayButton words={takeWords(task)} about={task.title} />}
+      tool={<SayButton say={say} words={takeWords(task)} about={task.title} />}
       menu={{ label: words.actions(task.number), groups }}
     >
       <p id={name} className="line-clamp-2 wrap-anywhere">

@@ -37,7 +37,7 @@ export function NoteLine({ note, now, roomy }: NoteLineProps) {
   return (
     <Row
       mark={<NotebookText aria-hidden="true" className="text-muted-foreground" />}
-      tool={<SayButton words={path} about={name} />}
+      tool={<SayButton say={say} words={path} about={name} />}
       menu={{ label: words.actions(name), groups }}
       isAlive={opens}
     >

@@ -302,14 +302,16 @@ async fn what_comes_twice_is_taken_once_and_behind_a_gap_nothing_is() {
     assert_eq!((taken.text, taken.done), (text(1..=20), true));
 
     // It may even come after the last one, while that is still being read.
-    std::fs::write(desk.models().join("ear-slow"), "300").unwrap();
+    std::fs::write(desk.models().join("ear-slow"), "500").unwrap();
     desk.says("b", 0, half, false).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
     let late = async {
         tokio::time::sleep(Duration::from_millis(50)).await;
         desk.says("b", 0, half, false).await.unwrap()
     };
     let (taken, late) = tokio::join!(desk.says("b", half.len(), rest, true), late);
-    assert_eq!((taken.unwrap().text, late.have), (text(1..=20), sound.len()));
+    let taken = taken.unwrap();
+    assert_eq!((taken.text, taken.done, late.have), (text(1..=20), true, sound.len()));
 }
 
 #[test(flavor = "multi_thread")]

@@ -1,4 +1,4 @@
-import { MessageSquare, PencilLine, Plus, RotateCw, X } from "lucide-react";
+import { Check, MessageSquare, PencilLine, Plus, RotateCw, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import type { ListName } from "@/api/calls";
@@ -9,11 +9,11 @@ import { Tick } from "@/components/ui/tick";
 import { cn } from "@/lib/cn";
 import { byKeyboard } from "@/lib/opener";
 import { chatAddress, isAlone, openChatWindow } from "@/lib/windows";
-import { ChatMark, useOrigin } from "@/overview/chat-mark";
-import { usePlace } from "@/overview/context";
-import { edit, forgetUnsaved, saveAgain } from "@/overview/digest";
+import { ChatMark, PlaceMark, useOrigin } from "@/overview/chat-mark";
+import { type Say, useSheet } from "@/overview/context";
 import { LineField } from "@/overview/line-field";
 import { asOneLine, linesOf, shownLine } from "@/overview/lines";
+import { Toggle } from "@/overview/plan";
 import { Mark, Row } from "@/overview/row";
 import { titleOf } from "@/state/chat-actions";
 import { takesAlong } from "@/state/luggage";
@@ -24,6 +24,10 @@ interface ItemListProps {
   items: Item[];
   /** Words that were typed and are not on the Mac yet, by line. */
   unsaved: Readonly<Record<string, string>>;
+  /** What stands before a line: something to tick, a sign that it is done, or only a dot. */
+  mark?: "tick" | "done" | "dot";
+  /** So many are seen before the rest is asked for. Without it all are. */
+  most?: number;
 }
 
 /** A line that is being corrected. */
@@ -34,8 +38,9 @@ interface Typing {
 }
 
 /** A list one works with: tick, correct, add, take a line into a chat. */
-export function ItemList({ list, items, unsaved }: ItemListProps) {
-  const { project } = usePlace();
+export function ItemList({ list, items, unsaved, mark = "tick", most = Number.POSITIVE_INFINITY }: ItemListProps) {
+  const { lines } = useSheet();
+  const [showsAll, setShowsAll] = useState(false);
   const view = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState<Typing>();
   /** The same without waiting for the next drawing: a field that goes may still tell that it has lost the focus. */
@@ -46,20 +51,23 @@ export function ItemList({ list, items, unsaved }: ItemListProps) {
   };
   // A new overview may come without the line that is being corrected. It stays under the hands all the same.
   const isGone = typing !== undefined && !items.some(({ id }) => id === typing.item.id);
-  const shown = isGone ? items.toSpliced(typing.place, 0, typing.item) : items;
+  const all = isGone ? items.toSpliced(typing.place, 0, typing.item) : items;
+  // One single line is never hidden: the way to it would take as much room as the line itself.
+  const isLong = all.length > most + 1;
+  const shown = isLong && !showsAll ? all.slice(0, most) : all;
 
   /** After the line at this place has changed or gone, the hand on the keyboard goes on from there. */
   const focusNear = (place: number) => {
     if (!byKeyboard()) return;
     setTimeout(() => {
       if (document.activeElement !== document.body) return;
-      const lines = view.current?.querySelectorAll<HTMLElement>("[data-words]") ?? [];
-      (lines[Math.min(place, lines.length - 1)] ?? view.current?.querySelector("textarea"))?.focus();
+      const near = view.current?.querySelectorAll<HTMLElement>("[data-words]") ?? [];
+      (near[Math.min(place, near.length - 1)] ?? view.current?.querySelector("textarea"))?.focus();
     });
   };
 
   const drop = (id: string, place: number) => {
-    edit(project.id, { do: "drop", id });
+    lines.edit({ do: "drop", id });
     focusNear(place);
   };
   const save = () => {
@@ -68,8 +76,8 @@ export function ItemList({ list, items, unsaved }: ItemListProps) {
     const words = asOneLine(typed);
     type(undefined);
     if (words === "") return drop(item.id, place);
-    if (isGone) edit(project.id, { do: "add", list, text: words });
-    else if (words !== item.text) edit(project.id, { do: "change", id: item.id, text: words });
+    if (isGone) lines.edit({ do: "add", list, text: words });
+    else if (words !== item.text) lines.edit({ do: "change", id: item.id, text: words });
     focusNear(place);
   };
   // Closing the panel is no reason to lose what is being typed in it.
@@ -81,7 +89,7 @@ export function ItemList({ list, items, unsaved }: ItemListProps) {
 
   return (
     <div ref={view}>
-      <ul aria-label={text.overview.blocks[list]} className="empty:hidden">
+      <ul aria-label={text.overview.lists[list]} className="empty:hidden">
         {shown.map((item, place) =>
           unsaved[item.id] !== undefined ? (
             <Unsaved key={item.id} item={item} problem={unsaved[item.id]!} />
@@ -89,6 +97,7 @@ export function ItemList({ list, items, unsaved }: ItemListProps) {
             <Line
               key={item.id}
               item={item}
+              mark={mark}
               onEdit={() => type({ item, place, words: item.text })}
               onDrop={() => drop(item.id, place)}
             >
@@ -110,21 +119,32 @@ export function ItemList({ list, items, unsaved }: ItemListProps) {
           ),
         )}
       </ul>
-      <Add list={list} />
+      {isLong ? (
+        <Toggle isOpen={showsAll} onClick={() => setShowsAll(!showsAll)}>
+          {showsAll ? text.overview.less : text.overview.stepsMore(all.length - most)}
+        </Toggle>
+      ) : null}
+      {list === "done" || list === "decided" ? null : <Add list={list} />}
     </div>
   );
 }
 
 interface LineProps {
   item: Item;
+  mark: NonNullable<ItemListProps["mark"]>;
   onEdit(): void;
   onDrop(): void;
   /** The field, while the line is being corrected. */
   children?: ReactNode;
 }
 
-function Line({ item, onEdit, onDrop, children }: LineProps) {
-  const { project, say } = usePlace();
+const signs = {
+  done: <Check aria-hidden="true" className="text-success" />,
+  dot: <span className="size-1 rounded-full bg-muted-foreground" />,
+};
+
+function Line({ item, mark, onEdit, onDrop, children }: LineProps) {
+  const { lines, say, goTo } = useSheet();
   const [, navigate] = useLocation();
   const origin = useOrigin(item.chat);
   const shown = shownLine(item.text);
@@ -137,6 +157,9 @@ function Line({ item, onEdit, onDrop, children }: LineProps) {
       ...(origin
         ? [{ label: words.openChat(titleOf(origin)), icon: MessageSquare, run: () => goThere(origin.id) }]
         : []),
+      ...(goTo && item.from !== undefined
+        ? [{ label: words.inChat, icon: MessageSquare, run: () => goTo(item.from!) }]
+        : []),
       { label: words.edit, icon: PencilLine, run: onEdit, takesFocus: true },
     ],
     [{ label: words.drop, icon: X, run: onDrop }],
@@ -145,13 +168,13 @@ function Line({ item, onEdit, onDrop, children }: LineProps) {
   return (
     <Row
       mark={
-        <Tick
-          on={item.done}
-          label={shown}
-          onChange={(done) => edit(project.id, { do: "change", id: item.id, done })}
-        />
+        mark === "tick" ? (
+          <Tick on={item.done} label={shown} onChange={(done) => lines.edit({ do: "change", id: item.id, done })} />
+        ) : (
+          signs[mark]
+        )
       }
-      tool={say && !children ? <SayButton words={item.text} /> : undefined}
+      tool={say && !children ? <SayButton say={say} words={item.text} /> : undefined}
       menu={children ? undefined : { label: words.lineActions(shown), groups }}
     >
       {children ?? (
@@ -168,11 +191,12 @@ function Line({ item, onEdit, onDrop, children }: LineProps) {
               event.preventDefault();
               onEdit();
             }}
-            className={cn("cursor-text rounded-sm", item.done && "text-muted-foreground line-through")}
+            className={cn("cursor-text rounded-sm", mark === "tick" && item.done && "text-muted-foreground line-through")}
           >
             {shown}
           </span>
           <ChatMark chatId={item.chat} />
+          <PlaceMark seq={item.from} words={shown} />
         </p>
       )}
     </Row>
@@ -180,14 +204,15 @@ function Line({ item, onEdit, onDrop, children }: LineProps) {
 }
 
 interface SayButtonProps {
+  /** Missing where there is nobody to say anything to. */
+  say: Say | undefined;
   words: string;
   /** What they are about, if they do not say it by themselves. */
   about?: string;
 }
 
 /** Takes words into the chat, or wherever they go from this place. */
-export function SayButton({ words, about = shownLine(words) }: SayButtonProps) {
-  const { say } = usePlace();
+export function SayButton({ say, words, about = shownLine(words) }: SayButtonProps) {
   if (!say) return null;
   return (
     <button
@@ -203,12 +228,12 @@ export function SayButton({ words, about = shownLine(words) }: SayButtonProps) {
 
 /** Words that the Mac has not taken stay where they were typed, until they are sent again or given up. */
 function Unsaved({ item, problem }: { item: Item; problem: string }) {
-  const { project } = usePlace();
+  const { lines } = useSheet();
   const words = text.overview;
   const shown = shownLine(item.text);
   const actions = [
-    { label: text.common.retry, icon: RotateCw, run: () => saveAgain(project.id, item.id) },
-    { label: words.giveUp, icon: X, run: () => forgetUnsaved(project.id, item.id) },
+    { label: text.common.retry, icon: RotateCw, run: () => lines.saveAgain(item.id) },
+    { label: words.giveUp, icon: X, run: () => lines.forgetUnsaved(item.id) },
   ];
   return (
     <Row mark={<span className="size-1.5 rounded-full bg-danger-mark" />} isAlive={false}>
@@ -235,13 +260,14 @@ function Unsaved({ item, problem }: { item: Item; problem: string }) {
   );
 }
 
-/** Words that were begun and not ended, by project and list. A panel that is closed for a moment does not lose them. */
+/** Words that were begun and not ended, by overview and list. A panel that is closed for a moment does not lose them. */
 const begun: Map<string, string> = new Map(takesAlong("lines", () => [...begun]));
 
 /** The field at the end of a list. Every line that is typed or pasted becomes one of the list. */
-function Add({ list }: { list: ListName }) {
-  const { project } = usePlace();
-  const place = `${project.id} ${list}`;
+function Add({ list }: { list: keyof typeof text.overview.add }) {
+  const { lines } = useSheet();
+  const place = `${lines.id} ${list}`;
+  const name = text.overview.add[list];
   const [words, setWords] = useState(() => begun.get(place) ?? "");
   const write = (next: string) => {
     setWords(next);
@@ -249,7 +275,7 @@ function Add({ list }: { list: ListName }) {
     else begun.delete(place);
   };
   const add = () => {
-    for (const line of linesOf(words)) edit(project.id, { do: "add", list, text: line });
+    for (const line of linesOf(words)) lines.edit({ do: "add", list, text: line });
     write("");
   };
   return (
@@ -259,8 +285,8 @@ function Add({ list }: { list: ListName }) {
       </Mark>
       <span className="min-w-0 flex-1 text-foreground">
         <LineField
-          label={text.overview.add[list]}
-          placeholder={text.overview.add[list]}
+          label={name}
+          placeholder={name}
           value={words}
           onChange={write}
           onEnter={add}

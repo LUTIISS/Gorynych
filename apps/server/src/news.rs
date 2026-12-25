@@ -297,6 +297,7 @@ mod tests {
             line: Vec::new(),
             held: None,
             stage: None,
+            stands: None,
             folder: None,
             place: None,
             rev: 0,

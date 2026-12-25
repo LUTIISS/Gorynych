@@ -28,6 +28,12 @@ describe("how the overview is arranged", () => {
     expect(readArrangement({ width: 401.6 }).width).toBe(402);
   });
 
+  it("speaks of the chat until the person wants the project", () => {
+    expect(readArrangement(undefined).face).toBe("chat");
+    expect(readArrangement({ face: "project" }).face).toBe("project");
+    expect(readArrangement({ face: "weather" }).face).toBe("chat");
+  });
+
   it("moves a block one place, and stops at both ends", () => {
     const order = [...allBlocks];
     expect(moved(order, "plan", -1).slice(0, 2)).toEqual(["plan", "lately"]);

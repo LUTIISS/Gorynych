@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Digest, Item } from "@/api/types";
-import { type Edit, edited, holdsWords, lineOf, renamed } from "./edits";
+import type { Brief, Digest, Item } from "@/api/types";
+import { ABOUT, type Edit, edited, holdsWords, lineOf, renamed } from "./edits";
 
 const line = (id: string, text: string, more: Partial<Item> = {}): Item => ({ id, text, done: false, ...more });
 const digest = (more: Partial<Digest> = {}): Digest => ({
@@ -48,6 +48,33 @@ describe("what the person does to the lists", () => {
 
   it("takes a line away", () => {
     expect(edited(digest(), { key: "a", change: { do: "drop", id: "n1" } }).next).toEqual([]);
+  });
+});
+
+describe("the overview of a chat", () => {
+  const brief: Brief = {
+    about: "Вход",
+    stands: "Готов",
+    left: [line("l1", "Проверить")],
+    done: [line("d1", "Ссылка")],
+    decided: [],
+    seq: 7,
+  };
+
+  it("is changed in its own lists, and has no others afterwards", () => {
+    const added = edited(brief, { key: "new", change: { do: "add", list: "decided", text: "Без пароля" } });
+    expect(added.decided).toMatchObject([{ text: "Без пароля", byHand: true }]);
+    const { left, done, ...rest } = edited(brief, { key: "a", change: { do: "drop", id: "d1" } });
+    expect([left.length, done.length]).toEqual([1, 0]);
+    expect(Object.keys(rest).toSorted()).toEqual(["about", "decided", "seq", "stands"]);
+  });
+
+  it("begins with a sentence that the person can say in other words, and give back to the model", () => {
+    const own: Edit = { key: "a", change: { do: "about", text: "Вход без пароля" } };
+    expect(edited(brief, own)).toMatchObject({ about: "Вход без пароля", byHand: true });
+    expect(edited({ ...brief, byHand: true }, { key: "a", change: { do: "about", text: "" } })).toMatchObject({ about: "Вход", byHand: false });
+    expect([holdsWords(own), lineOf(own)]).toEqual([true, ABOUT]);
+    expect(renamed(own, "new", "n2")).toBe(own);
   });
 });
 
