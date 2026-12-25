@@ -19,6 +19,7 @@ use p256::elliptic_curve::sec1::ToEncodedPoint as _;
 use p256::{PublicKey, SecretKey, ecdh};
 use serde_json::{Value, json};
 use sha2::Sha256;
+use tokio::io::AsyncReadExt as _;
 use tokio::test;
 
 const SECRET: [u8; 16] = [5; 16];
@@ -148,6 +149,25 @@ async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     let done = &done["notification"];
     assert_eq!((&headers["urgency"], &done["tag"]), (&"normal".parse().unwrap(), &json!(format!("done:{chat}"))));
     assert_eq!(done["body"], "Claude закончил\nОтвет был: да");
+}
+
+/// Up to 0.12.0 the line to Apple was opened and closed again without a word, because the library had not been told with what to seal
+/// it, and no push has ever come. The service of the other tests has no seal, so nobody noticed.
+#[test(flavor = "multi_thread")]
+async fn the_line_to_a_real_service_is_sealed_and_something_is_said_on_it() {
+    let (desk, listener) = (Desk::new(), tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap());
+    let address = format!("https://{}/phone/1", listener.local_addr().unwrap());
+    desk.give(&Phone { address, ..Phone::new().await });
+    push::follow(&desk.server, Some(Duration::ZERO)).unwrap();
+    desk.ask("привет");
+    let first = async {
+        let (mut line, _) = listener.accept().await.unwrap();
+        let mut first = [0; 6];
+        line.read_exact(&mut first).await.map(|_| first)
+    };
+    let first = tokio::time::timeout(Duration::from_secs(10), first).await.expect("nobody has knocked");
+    let first = first.expect("the line was closed without a word");
+    assert_eq!((first[0], first[5]), (22, 1), "this is how a greeting of TLS begins");
 }
 
 #[test(flavor = "multi_thread")]

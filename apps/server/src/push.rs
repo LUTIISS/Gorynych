@@ -3,7 +3,7 @@
 //! The standards: RFC 8291 (what is sealed), RFC 8292 (who sends it), RFC 8030 (how it is handed over).
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use aes_gcm::aead::Aead as _;
@@ -20,6 +20,9 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::task::AbortHandle;
+use ureq::Agent;
+use ureq::config::IpFamily;
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::Server;
 use crate::face::{decode, encode};
@@ -41,8 +44,8 @@ fn is_a_service(endpoint: &str) -> bool {
     let is_known = |host: &str| SERVICES.iter().any(|known| host == *known || host.ends_with(&format!(".{known}")));
     let is_plain = address.scheme_str() == Some("https") && address.port().is_none();
     // Tests have one of their own.
-    is_plain && address.host().is_some_and(is_known)
-        || std::env::var_os("GORYNYCH_PROGRAMS").is_some() && endpoint.starts_with("http://127.0.0.1:")
+    let is_tried = ["http://127.0.0.1:", "https://127.0.0.1:"].iter().any(|own| endpoint.starts_with(own));
+    is_plain && address.host().is_some_and(is_known) || std::env::var_os("GORYNYCH_PROGRAMS").is_some() && is_tried
 }
 
 pub fn check(to: &PushTo) -> Result<()> {
@@ -173,20 +176,46 @@ async fn send(server: &Arc<Server>, to: &PushTo, news: &News, said: &str) -> Res
         server.place().map_or_else(|| "https://github.com/LUTIISS/Gorynych".into(), |place| place.origin.clone());
     let now = jiff::Timestamp::now().as_second();
     let pass = pass(&own_key(server)?, &to.endpoint, &from, now)?;
-    let request = ureq::post(&to.endpoint)
-        .config()
-        .timeout_global(Some(Duration::from_secs(20)))
-        .http_status_as_error(false)
-        .build()
-        .header("authorization", pass)
-        .header("content-encoding", "aes128gcm")
-        .header("content-type", "application/octet-stream")
-        .header("ttl", LIVES.as_secs().to_string())
-        .header("urgency", if news.can == Can::Reply { "normal" } else { "high" })
+    let words = vec![
+        ("authorization", pass),
+        ("content-encoding", "aes128gcm".into()),
+        ("content-type", "application/octet-stream".into()),
+        ("ttl", LIVES.as_secs().to_string()),
+        ("urgency", if news.can == Can::Reply { "normal" } else { "high" }.into()),
         // What has not arrived yet is replaced by the newer of the same name.
-        .header("topic", encode(&Sha256::digest(&news.name)[..24]));
-    let answer = tokio::task::spawn_blocking(move || request.send(&sealed[..])).await??;
-    Ok(answer.status().as_u16())
+        ("topic", encode(&Sha256::digest(&news.name)[..24])),
+    ];
+    let endpoint = to.endpoint.clone();
+    let (status, _) = tokio::task::spawn_blocking(move || hand_over(&endpoint, &words, &sealed)).await??;
+    Ok(status)
+}
+
+/// The library speaks TLS only when it was told with what. Otherwise it opens the line, finds that it must not say anything on it and
+/// closes it again: up to 0.12.0 no push has ever left a Mac. One is for IPv4 and one for IPv6, which behind some VPNs says yes at once
+/// and leads nowhere.
+static WAYS: LazyLock<[Agent; 2]> = LazyLock::new(|| {
+    [IpFamily::Ipv4Only, IpFamily::Ipv6Only].map(|family| {
+        let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier);
+        let config = Agent::config_builder().tls_config(tls.build()).ip_family(family).http_status_as_error(false);
+        // A line that was used a while ago may be dead, and nobody says so.
+        config.max_idle_connections(0).timeout_global(Some(Duration::from_secs(20))).build().new_agent()
+    })
+});
+
+/// Gives what the service has answered, and why when it does not want it.
+fn hand_over(endpoint: &str, words: &[(&str, String)], sealed: &[u8]) -> Result<(u16, String)> {
+    let mut first = None;
+    for way in WAYS.iter() {
+        let request = words.iter().fold(way.post(endpoint), |request, (name, word)| request.header(*name, word));
+        match request.send(sealed) {
+            Ok(mut answer) => {
+                let why = answer.body_mut().read_to_string().unwrap_or_default();
+                return Ok((answer.status().as_u16(), why));
+            }
+            Err(problem) => _ = first.get_or_insert(problem),
+        }
+    }
+    Err(first.map_or_else(|| anyhow::anyhow!("no way there"), Into::into))
 }
 
 /// Says who sends it. The service lets nobody else write to this phone.
@@ -288,6 +317,28 @@ mod tests {
             claims,
             json!({ "aud": "https://web.push.apple.com", "exp": 44_200, "sub": "https://hq.example.com" })
         );
+    }
+
+    /// By hand: `cargo test -p gorynych --lib -- --ignored --nocapture apple`. Nobody is woken up by it, no phone has this address.
+    #[test]
+    #[ignore = "it asks Apple"]
+    fn apple_reads_what_we_hand_over_and_knows_no_such_phone() {
+        let ours = SigningKey::from_slice(&[7; 32]).unwrap();
+        let phone = SecretKey::from_slice(&[3; 32]).unwrap();
+        let key = phone.public_key().to_encoded_point(false).as_bytes().to_vec();
+        let to =
+            PushTo { endpoint: format!("https://web.push.apple.com/{}", encode(&[1; 96])), key, secret: vec![5; 16] };
+        let sealed = seal(b"{}", &to, &secret_key(), &random()).unwrap();
+        let now = jiff::Timestamp::now().as_second();
+        let words = [
+            ("authorization", pass(&ours, &to.endpoint, "https://github.com/LUTIISS/Gorynych", now).unwrap()),
+            ("content-encoding", "aes128gcm".into()),
+            ("content-type", "application/octet-stream".into()),
+            ("ttl", "60".into()),
+        ];
+        let answer = hand_over(&to.endpoint, &words, &sealed).unwrap();
+        println!("{answer:?}");
+        assert!((400..500).contains(&answer.0) && !answer.1.contains("Jwt"), "{answer:?}");
     }
 
     #[test]
