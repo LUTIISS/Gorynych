@@ -29,3 +29,10 @@ it("hears a question about it, wherever it stands in the answer", () => {
     expect(asksForGrave(told), told).toBe(false);
   }
 });
+
+it("reads an answer to its end, also when a line has a question mark inside of a word", () => {
+  for (const told of ["Готово.\nhttp://localhost:5290/?tab=2", "Changed:\n- `size ??= 1`\n- https://example.com/push?x=1 is new", "\n?x"]) {
+    expect(asksForGrave(told), told).toBe(false);
+  }
+  expect(asksForGrave("Смотри:\nhttp://localhost:5290/?tab=2\nУдалить старые данные?")).toBe(true);
+});

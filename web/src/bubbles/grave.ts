@@ -30,7 +30,7 @@ export function isGrave(words: string): boolean {
 
 /** Whatever is said to "Удалить старые данные?" may be taken for a yes, also "Продолжай". */
 export function asksForGrave(answer: string): boolean {
-  // Between the sentences stand the marks that end them, or nothing where a line ends.
-  const parts = answer.split(/([.!?…]+)(?=[\s*_"»”)]|$)|\n/);
-  return parts.some((part, place) => parts[place + 1]?.includes("?") && isGrave(part));
+  // Every other part is a sentence. Between two of them stand the marks that end it, or nothing at all where a line ends.
+  const parts: (string | undefined)[] = answer.split(/([.!?…]+)(?=[\s*_"»”)]|$)|\n/);
+  return parts.some((part = "", place) => place % 2 === 0 && parts[place + 1]?.includes("?") && isGrave(part));
 }
