@@ -297,8 +297,9 @@ fn read(world: &Value, fields: &Fields, number: &str, with_boards: bool) -> i32 
         Ok(name) => name,
         Err(message) => return say(&data, &[not_there("repository", message)]),
     };
-    let is_it =
-        |task: &Value| task["repository"]["nameWithOwner"] == name.as_str() && task["number"].to_string() == number;
+    let is_it = |task: &Value| {
+        task["repository"]["nameWithOwner"] == name.as_str() && task["number"].as_u64() == number.parse().ok()
+    };
     let Some(mut task) = tasks(world).into_iter().find(is_it) else {
         data["repository"] = json!({ "issueOrPullRequest": null });
         let message = format!("Could not resolve to an issue or pull request with the number of {number}.");
