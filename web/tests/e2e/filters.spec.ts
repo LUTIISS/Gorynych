@@ -5,6 +5,7 @@ import { fromLibrary } from "../mock/from-library.ts";
 import { fromTerminal } from "../mock/from-terminal.ts";
 import { word } from "../mock/language.ts";
 import { cutWords, hindrances, pastTheEdge, tooSmall } from "./checks.ts";
+import { type Finger, slowly, touch } from "./paper-steps.ts";
 import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { boxOf, chip, chips, filter, filterOption, openFilters } from "./steps.ts";
 
@@ -121,6 +122,38 @@ test("on a phone the choices come from below, with the field where the page has 
   await page.goto(`${core.url}/skills`);
   await openFilters(page);
   await expect(page.getByRole("dialog", { name: "Фильтры" }).getByRole("searchbox")).toHaveCount(0);
+});
+
+test("a sheet from below goes away with a finger that moves down, and what is scrolled in it goes back first", async ({ page, core, isMobile }) => {
+  test.skip(!isMobile, "a wide screen has a menu");
+  fill(core);
+  await page.goto(`${core.url}/chats`);
+  const sheet = page.getByRole("dialog", { name: "Фильтры" });
+  const inside = sheet.locator(".scroller");
+  const down = (length: number) => Array.from({ length: 8 }, (_, step): Finger[] => [[180, 20 + (step * length) / 7]]);
+  await openFilters(page);
+  const { y } = await boxOf(sheet);
+  await touch(inside, ...down(50));
+  await expect.poll(async () => Math.round((await boxOf(sheet)).y)).toBe(Math.round(y));
+  await slowly(inside, ...down(200));
+  await expect(sheet).toHaveCount(0);
+  await expect(page).toHaveURL(`${core.url}/chats`);
+
+  await page.goto(`${core.url}/chat/safari`);
+  await page.getByRole("button", { name: "Участники и настройки" }).click();
+  const settings = page.getByRole("dialog", { name: "Участники и настройки" });
+  const rest = settings.locator(".scroller");
+  await rest.evaluate((box) => (box.scrollTop = 80));
+  await slowly(rest, ...down(200));
+  await page.waitForTimeout(300);
+  await expect(settings).toBeVisible();
+  // In a field a finger chooses letters.
+  await rest.evaluate((box) => (box.scrollTop = 0));
+  await slowly(settings.getByLabel("Название чата"), ...down(200));
+  await page.waitForTimeout(300);
+  await expect(settings).toBeVisible();
+  await slowly(settings.getByRole("heading", { name: "Участники и настройки" }), ...down(200));
+  await expect(settings).toHaveCount(0);
 });
 
 test("a choice of one is no choice, and the name of a project is never cut, however long it is", async ({ page, core }) => {

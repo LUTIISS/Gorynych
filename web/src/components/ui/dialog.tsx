@@ -1,8 +1,9 @@
 import { X } from "lucide-react";
 import { AlertDialog, Dialog as Radix } from "radix-ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { problemText } from "@/api/request";
 import { Button } from "@/components/ui/button";
+import { isAtBeginning, usePullDown } from "@/components/ui/pull-down";
 import { cn } from "@/lib/cn";
 import { currentOpener } from "@/lib/opener";
 import { letNoticeBe } from "@/state/notice";
@@ -18,7 +19,7 @@ const veil = cn(
 const panel = cn(
   "flex max-h-full w-full min-w-0 flex-col border-t bg-card text-body shadow-soft outline-none",
   "rounded-t-2xl md:rounded-2xl md:border",
-  "data-[state=open]:animate-sheet-in data-[state=closed]:animate-sheet-out",
+  "data-[state=open]:animate-sheet-in data-[state=closed]:not-data-pulled:animate-sheet-out",
 );
 
 /**
@@ -68,24 +69,28 @@ export function Dialog({ open, onClose, ...content }: DialogProps) {
     <Radix.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <Radix.Portal>
         <Radix.Overlay className={veil}>
-          <DialogContent {...content} />
+          <DialogContent onClose={onClose} {...content} />
         </Radix.Overlay>
       </Radix.Portal>
     </Radix.Root>
   );
 }
 
-function DialogContent({ title, description, children, footer, roomy }: Omit<DialogProps, "open" | "onClose">) {
+function DialogContent({ onClose, title, description, children, footer, roomy }: Omit<DialogProps, "open">) {
   const returnFocus = useFocusReturn();
+  const sheet = useRef<HTMLDivElement>(null);
+  usePullDown(sheet, isAtBeginning, onClose);
   return (
     <Radix.Content
-      className={cn(panel, roomy ? "md:max-w-drawer" : "md:max-w-dialog")}
+      ref={sheet}
+      className={cn(panel, "relative", roomy ? "md:max-w-drawer" : "md:max-w-dialog")}
       onOpenAutoFocus={focusItself}
       onCloseAutoFocus={returnFocus}
       onEscapeKeyDown={leaveLineFirst}
       onInteractOutside={letNoticeBe}
       {...(description ? {} : { "aria-describedby": undefined })}
     >
+      <Handle />
       <div className="flex items-center gap-2 ps-5 pe-2.5 pt-2.5 pb-1">
         <Radix.Title className="min-w-0 flex-1 truncate text-title font-semibold">{title}</Radix.Title>
         <Radix.Close asChild>

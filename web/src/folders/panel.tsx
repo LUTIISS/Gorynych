@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { Dialog as Radix } from "radix-ui";
 import { type ComponentProps, type ReactNode, useId } from "react";
 import { Button } from "@/components/ui/button";
+import { Handle } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
 import { letNoticeBe } from "@/state/notice";
 import { text } from "@/text";
@@ -24,15 +25,16 @@ export function Panel({ hasKeys, children, ...props }: PanelProps) {
       }}
       onInteractOutside={letNoticeBe}
       className={cn(
-        "flex h-full w-full min-w-0 flex-col rounded-t-2xl border-t bg-card pb-safe-bottom text-body shadow-soft outline-none keyboard:pb-0",
+        "relative flex h-full w-full min-w-0 flex-col rounded-t-2xl border-t bg-card pb-safe-bottom text-body shadow-soft outline-none keyboard:pb-0",
         "md:max-h-160 md:max-w-page md:rounded-2xl md:border md:pb-0 md:portrait:max-h-200",
-        "data-[state=closed]:animate-sheet-out data-[state=open]:animate-sheet-in",
+        "data-[state=closed]:not-data-pulled:animate-sheet-out data-[state=open]:animate-sheet-in",
       )}
       {...props}
     >
       <p id={how} hidden>
         {text.folders.how}
       </p>
+      <Handle />
       {children}
     </Radix.Content>
   );

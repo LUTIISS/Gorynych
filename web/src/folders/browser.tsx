@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Failure, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
+import { isAtBeginning, usePullDown } from "@/components/ui/pull-down";
 import { FOR_COPIES } from "@/copies/copies";
 import { SearchField } from "@/components/ui/search-field";
 import { ALL } from "@/context/context";
@@ -75,6 +76,7 @@ export function FolderBrowser({ contextOf, onClose }: FolderBrowserProps) {
   const { isListed, says, choose, chooseInMac, busy, inMac, problem } = useChoose(choice, onClose, isForAll ? ALL : contextOf);
 
   const content = useRef<HTMLDivElement>(null);
+  usePullDown(content, isAtBeginning, onClose);
   const pathField = useRef<HTMLInputElement>(null);
   const scrolls = useRef(new Map<string, number>());
   const [keys] = useState(createKeys);

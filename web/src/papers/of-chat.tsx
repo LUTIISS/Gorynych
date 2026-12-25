@@ -1,13 +1,14 @@
 import { Files, X } from "lucide-react";
 import { Dialog, Popover } from "radix-ui";
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { pageAddress, readPapersOfChat } from "@/api/calls";
 import type { PaperOfChat } from "@/api/types";
 import { Broken } from "@/components/broken";
 import { Failure, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { useFocusReturn } from "@/components/ui/dialog";
+import { Handle, useFocusReturn } from "@/components/ui/dialog";
 import { menuPanel } from "@/components/ui/menu";
+import { isAtBeginning, usePullDown } from "@/components/ui/pull-down";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { useMedia, useNow, WIDE } from "@/lib/hooks";
@@ -45,7 +46,7 @@ export function PapersButton({ chatId }: { chatId: string }) {
         <Dialog.Trigger asChild>{button}</Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-x-0 top-app-top flex h-app flex-col bg-veil pt-sheet-top data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in">
-            <Sheet>
+            <Sheet onClose={close}>
               <PapersOfChat chatId={chatId} />
             </Sheet>
           </Dialog.Overlay>
@@ -78,10 +79,13 @@ export function PapersButton({ chatId }: { chatId: string }) {
   );
 }
 
-function Sheet({ children }: { children: ReactNode }) {
+function Sheet({ onClose, children }: { onClose(): void; children: ReactNode }) {
   const returnFocus = useFocusReturn();
+  const sheet = useRef<HTMLDivElement>(null);
+  usePullDown(sheet, isAtBeginning, onClose);
   return (
     <Dialog.Content
+      ref={sheet}
       data-drawer
       aria-describedby={undefined}
       onOpenAutoFocus={(event) => {
@@ -89,8 +93,9 @@ function Sheet({ children }: { children: ReactNode }) {
         if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus();
       }}
       onCloseAutoFocus={returnFocus}
-      className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-2xl border-t bg-sidebar pb-safe-bottom shadow-soft outline-none data-[state=closed]:animate-sheet-out data-[state=open]:animate-sheet-in"
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-2xl border-t bg-sidebar pb-safe-bottom shadow-soft outline-none data-[state=closed]:not-data-pulled:animate-sheet-out data-[state=open]:animate-sheet-in"
     >
+      <Handle />
       <header className="flex min-h-header shrink-0 items-center border-b ps-4 pe-1.5">
         <Dialog.Title className="min-w-0 flex-1 text-title font-semibold">{text.papers.ofChat.title}</Dialog.Title>
         <Dialog.Close asChild>
