@@ -1,4 +1,4 @@
-import { Eraser, Plus, Search, SquareTerminal, Undo2 } from "lucide-react";
+import { Eraser, FolderTree, Plus, Search, SquareTerminal, Undo2 } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Link } from "wouter";
@@ -75,6 +75,12 @@ export function ChatsScreen() {
       actions={
         wide ? null : (
           <div className="-me-2 flex">
+            {/* In the sidebar they are the other face of the list */}
+            <Button asChild variant="ghost" size="icon">
+              <Link href="/files" aria-label={text.tree.files}>
+                <FolderTree />
+              </Link>
+            </Button>
             <FilterButton groups={groups} field={field} />
             <Button variant="ghost" size="icon" aria-label={text.search.open} onClick={() => overlay.open("search")}>
               <Search />

@@ -206,12 +206,15 @@ fn drawer_of_claude(root: &Path, folder: &str) -> PathBuf {
     root.join("projects").join(name)
 }
 
+/// Each conversation once, the newest first.
 fn files_of_claude(root: &Path) -> Vec<(SystemTime, PathBuf)> {
     let inside = |path: &Path| std::fs::read_dir(path).into_iter().flatten().flatten().map(|entry| entry.path());
     let files = inside(&root.join("projects")).filter(|path| path.is_dir()).flat_map(|drawer| inside(&drawer));
     let files = files.filter(|path| path.extension().is_some_and(|end| end == "jsonl"));
     let mut files: Vec<_> = files.filter_map(|path| Some((path.metadata().ok()?.modified().ok()?, path))).collect();
     files.sort_by_key(|(changed, _)| std::cmp::Reverse(*changed));
+    let mut seen = HashSet::new();
+    files.retain(|(_, path)| seen.insert(path.file_name().map(ToOwned::to_owned)));
     files
 }
 
@@ -799,16 +802,7 @@ impl Core {
     /// Another subscription of Claude Code goes on with it: each has files of its own. How Codex would find a conversation
     /// that is not from its own folder is not known for certain, so there another one is told in words.
     fn hand_over(&self, from: &AccountRef, to: &AccountRef, id: &str, folder: &str) -> Result<()> {
-        let file = file_of_claude(&self.root_of_claude(from), id)?;
-        let drawer = drawer_of_claude(&self.root_of_claude(to), folder);
-        std::fs::create_dir_all(&drawer)?;
-        let there = drawer.join(format!("{id}.jsonl"));
-        // What lies there may be the one that has gone on. Only an older state of the same one is replaced.
-        if !there.exists() || goes_on_from(&file, &there)? {
-            std::fs::copy(&file, &there)
-                .context(word!("Разговор не скопировался", "The conversation could not be copied"))?;
-        }
-        Ok(())
+        put_into_drawer(&file_of_claude(&self.root_of_claude(from), id)?, &self.root_of_claude(to), folder)
     }
 
     #[expect(clippy::too_many_arguments, reason = "all of it belongs to one conversation")]
@@ -1087,8 +1081,31 @@ fn file_of_claude(root: &Path, id: &str) -> Result<PathBuf> {
     Uuid::parse_str(id).ok().context(word!("Такого разговора нет", "There is no such conversation"))?;
     let name = format!("{id}.jsonl");
     let drawers = std::fs::read_dir(root.join("projects")).into_iter().flatten().flatten();
-    let found = drawers.map(|drawer| drawer.path().join(&name)).find(|file| file.exists());
+    let files = drawers.map(|drawer| drawer.path().join(&name));
+    // After a chat has moved there are two of them, and the longer one goes on.
+    let found = files.filter_map(|file| Some((file.metadata().ok()?.len(), file))).max().map(|(_, file)| file);
     found.context(word!("Такого разговора больше нет", "This conversation is gone"))
+}
+
+/// Claude Code looks for a conversation only beside the folder in which it is started.
+fn put_into_drawer(file: &Path, root: &Path, folder: &str) -> Result<()> {
+    let drawer = drawer_of_claude(root, folder);
+    std::fs::create_dir_all(&drawer)?;
+    let there = drawer.join(file.file_name().unwrap_or_default());
+    // What lies there may be the one that has gone on. Only an older state of the same one is replaced.
+    if !there.exists() || goes_on_from(file, &there)? {
+        std::fs::copy(file, &there)
+            .context(word!("Разговор не скопировался", "The conversation could not be copied"))?;
+    }
+    Ok(())
+}
+
+/// The chat goes on in another folder, and this conversation with it. One that is not there any more is told anew.
+pub(crate) fn bring_along(root: &Path, id: &str, folder: &str) -> Result<()> {
+    match file_of_claude(root, id) {
+        Ok(file) if file.parent() != Some(&drawer_of_claude(root, folder)) => put_into_drawer(&file, root, folder),
+        _ => Ok(()),
+    }
 }
 
 pub(crate) fn story_of_claude(root: &Path, id: &str) -> Result<Story> {

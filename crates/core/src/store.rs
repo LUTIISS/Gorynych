@@ -395,16 +395,38 @@ impl Store {
         Ok(self.db.query_row("SELECT path FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
     }
 
+    pub fn project_name(&self, id: &str) -> Result<Option<String>> {
+        Ok(self.db.query_row("SELECT name FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
+    }
+
+    /// `folder`: a working copy, if it is not the folder of the project.
+    pub fn move_chat(&self, chat: &str, project: &str, folder: Option<&str>) -> Result<()> {
+        self.db.execute("UPDATE chat SET project = ?, folder = ? WHERE id = ?", params![project, folder, chat])?;
+        Ok(())
+    }
+
+    /// The folders in which a chat has worked before, the first one first, and with which event it has left each of them. What was
+    /// said there counted from there.
+    pub fn former_folders(&self, chat: &str) -> Result<Vec<(i64, String)>> {
+        let sql =
+            "SELECT seq, json_extract(body, '$.from.folder') FROM event WHERE chat = ? AND kind = 'moved' ORDER BY seq";
+        self.all(sql, [chat], |row| Ok((row.get(0)?, row.get(1)?)))
+    }
+
     /// The folder that a chat works in: a working copy, or the one of the project.
     pub fn folder_of(&self, chat: &str) -> Result<Option<String>> {
         let sql = "SELECT coalesce(c.folder, p.path) FROM project p JOIN chat c ON c.project = p.id WHERE c.id = ?";
         Ok(self.db.query_row(sql, [chat], |row| row.get(0)).optional()?)
     }
 
-    /// Whether somebody is at work in this working copy.
-    pub fn works_in(&self, folder: &str) -> Result<bool> {
-        let sql =
-            "SELECT EXISTS(SELECT 1 FROM chat c JOIN member m ON m.chat = c.id WHERE c.folder = ? AND m.busy = 1)";
+    /// The chats that work in a working copy, wherever they lie.
+    pub fn chats_in(&self, folder: &str) -> Result<Vec<String>> {
+        self.all("SELECT id FROM chat WHERE folder = ?", [folder], |row| row.get(0))
+    }
+
+    /// Whether a folder is a project of its own, in the list at this moment.
+    pub fn is_project(&self, folder: &str) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM project WHERE path = ? AND gone = 0)";
         Ok(self.db.query_row(sql, [folder], |row| row.get(0))?)
     }
 
@@ -1027,18 +1049,19 @@ impl Store {
     pub fn add_event(&self, chat: &str, member: Option<&str>, body: &Body) -> Result<ChatEvent> {
         let value = serde_json::to_value(body)?;
         let (at, kind) = (now(), value["kind"].as_str().unwrap_or_default().to_owned());
-        // All of it or nothing: on a full disk a message that was refused must not be there all the same.
-        let change = self.db.unchecked_transaction()?;
-        self.db.execute(
-            "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
-            params![chat, member, at, kind, value.to_string()],
-        )?;
-        let seq = self.db.last_insert_rowid();
-        if let Some(text) = words_of(body) {
-            self.db.execute(INDEX, params![seq, fold(text), chat])?;
-        }
-        self.db.execute("UPDATE chat SET updated = ? WHERE id = ?", [&at, chat])?;
-        change.commit()?;
+        // On a full disk a message that was refused must not be there all the same.
+        let seq = self.all_or_nothing(|| {
+            self.db.execute(
+                "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?)",
+                params![chat, member, at, kind, value.to_string()],
+            )?;
+            let seq = self.db.last_insert_rowid();
+            if let Some(text) = words_of(body) {
+                self.db.execute(INDEX, params![seq, fold(text), chat])?;
+            }
+            self.db.execute("UPDATE chat SET updated = ? WHERE id = ?", [&at, chat])?;
+            Ok(seq)
+        })?;
         Ok(ChatEvent { seq, chat_id: chat.into(), member_id: member.map(str::to_owned), at, body: body.clone() })
     }
 
@@ -1217,6 +1240,17 @@ impl Store {
         );
         let [first, second, third, fourth] = names.map(|name| format!("\"name\":\"{name}\""));
         self.all(&sql, params![chat, after, first, second, third, fourth], event)
+    }
+
+    /// The same in all chats of a project.
+    pub fn edits_in(&self, project: &str, after: i64, names: &[&str; 4]) -> Result<Vec<ChatEvent>> {
+        let sql = format!(
+            "{EVENT} WHERE chat IN (SELECT id FROM chat WHERE project = ?1) AND seq > ?2 AND kind = 'tool'
+            AND (instr(substr(body, 1, 400), ?3) > 0 OR instr(substr(body, 1, 400), ?4) > 0
+            OR instr(substr(body, 1, 400), ?5) > 0 OR instr(substr(body, 1, 400), ?6) > 0) ORDER BY seq"
+        );
+        let [first, second, third, fourth] = names.map(|name| format!("\"name\":\"{name}\""));
+        self.all(&sql, params![project, after, first, second, third, fourth], event)
     }
 
     /// Messages that a member has not been given yet, oldest first.

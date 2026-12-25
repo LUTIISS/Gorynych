@@ -1,11 +1,12 @@
 import { ArrowDown, MessageCircleQuestionMark } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Chat } from "@/api/types";
+import type { Chat, EventBody } from "@/api/types";
 import { Broken } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { shortPath } from "@/lib/path";
 import { useNow } from "@/lib/hooks";
 import { YoursLine } from "@/overview/yours";
 import { useFreshNames } from "@/papers/named";
@@ -53,6 +54,12 @@ interface ThreadViewProps {
   goal?: Goal;
   /** The chat leaves the page. */
   onGone(): void;
+}
+
+/** Something about the chat as a whole. */
+function remarkOf(body: EventBody): string | null {
+  if (body.kind === "note") return body.text;
+  return body.kind === "moved" ? text.move.remark(body.from.name, body.to.name, shortPath(body.to.folder)) : null;
 }
 
 export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
@@ -181,7 +188,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
               </div>
             ) : (
               <p key={part.key} data-anchor={part.key} className="px-3.5 text-small text-muted-foreground md:px-4">
-                {part.event.body.kind === "note" ? part.event.body.text : null}
+                {remarkOf(part.event.body)}
               </p>
             ),
           )}

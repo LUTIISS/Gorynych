@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContextFolder, Digest, Item, Note, Spent, Tasks, TeamBoard, Tree } from "../../src/api/types.ts";
+import type { ContextFolder, Digest, FreeBranch, Item, Note, Spent, Tasks, TeamBoard, Tree, Worktree, Worktrees } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
@@ -16,6 +16,12 @@ const NO_REMOTE = () => word("У этого проекта нет репозит
  */
 export class Above {
   readonly trees: Record<string, Tree[]> = {};
+  /** What is known of a working copy beside that, by its folder: what of it is nowhere else, and how large it is. */
+  readonly copies: Record<string, Partial<Worktree>> = {};
+  /** Branches that lie in no folder. */
+  readonly branches: Record<string, FreeBranch[]> = {};
+  /** How long it takes until a folder is gone, in milliseconds. */
+  removing = 0;
   readonly tasks: Record<string, Tasks> = {};
   /** What is on the person. Without it that is found among the tasks of the projects, as the real core does it. */
   mine?: Tasks;
@@ -91,8 +97,10 @@ export class Above {
         return this.trees[id] ?? [];
       case "POST projects/:id/trees":
         return this.addTree(id, body.branch);
+      case "GET projects/:id/worktrees":
+        return this.worktreesOf(id);
       case "DELETE projects/:id/trees":
-        return this.dropTree(id, url.searchParams.get("path") ?? "");
+        return this.dropTree(id, url.searchParams.get("path") ?? "", body?.lose ?? []);
       case "GET projects/:id/tasks":
         return this.tasks[id] ?? { at: new Date().toISOString(), problem: NO_REMOTE(), boards: [], tasks: [] };
       case "GET tasks": {
@@ -203,10 +211,19 @@ export class Above {
       at: known[0]!.at,
     };
     this.trees[projectId] = [...known, tree];
+    this.branches[projectId] = (this.branches[projectId] ?? []).filter(({ name }) => name !== branch);
+    this.copies[tree.path] = { touched: new Date().toISOString(), size: 41_000_000, fromMain: [0, 0] };
     return tree;
   }
 
-  private dropTree(projectId: string, path: string) {
+  private worktreesOf(projectId: string): Worktrees {
+    const some = ({ changed }: Tree) => (changed > 0 ? { files: Array.from({ length: Math.min(12, changed) }, (_, at) => `src/part-${at + 1}.ts`) } : {});
+    const copies = (this.trees[projectId] ?? []).map((tree): Worktree => ({ ...some(tree), ...tree, ...this.copies[tree.path] }));
+    const counting = copies.some(({ gone, size }) => !gone && size === undefined);
+    return { main: copies[0]?.branch, server: true, copies, branches: this.branches[projectId] ?? [], ...(counting && { counting }) };
+  }
+
+  private async dropTree(projectId: string, path: string, lose: readonly string[]) {
     const tree = this.trees[projectId]?.find((one) => one.path === path);
     if (!tree || tree.main) throw new Refusal(word("Такой рабочей копии нет", "There is no such working copy"));
     const isBusy = this.core.state.chats.some(
@@ -216,7 +233,20 @@ export class Above {
     if (tree.changed > 0) {
       throw new Refusal(word("В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их", "It has changes that are in no commit. Save or remove them first"));
     }
+    const unseen = (this.copies[path]?.unknown ?? []).filter((way) => !lose.includes(way));
+    if (unseen.length > 0) {
+      throw new Refusal(word(`Вместе с ней пропало бы то, чего больше нигде нет: ${unseen.join(", ")}`, `This would be lost with it and is nowhere else: ${unseen.join(", ")}`));
+    }
+    await new Promise((done) => setTimeout(done, this.removing));
     this.trees[projectId] = this.trees[projectId]!.filter((one) => one !== tree);
+    if (tree.branch) {
+      const free: FreeBranch = { name: tree.branch, at: tree.at ?? new Date().toISOString(), subject: tree.subject };
+      this.branches[projectId] = [free, ...(this.branches[projectId] ?? [])];
+    }
+    for (const chat of this.core.state.chats.filter(({ folder }) => folder === path)) {
+      chat.folder = undefined;
+      this.core.pushChat(chat.id);
+    }
     return {};
   }
 

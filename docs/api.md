@@ -84,6 +84,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/chats/:id/brief` | `Brief`, see "A project from above, and a chat" |
 | `GET /api/chats/:id/traces` | `Traces`, see there |
 | `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
+| `GET /api/projects/:id/worktrees` | `Worktrees`: the same with everything that has to be known before one of them may go, see "Working copies" |
 | `GET /api/projects/:id/tasks?anew=true` | `Tasks`: all that are open in its repository |
 | `GET /api/tasks?anew=true` | `Tasks`: those that are on the person, from every repository |
 | `GET /api/boards/:id?all=true&anew=true` | `TeamBoard`: the cards of the person, with `all` everybody's. With `none` as the id what stands on no board |
@@ -132,6 +133,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | --- | --- | --- |
 | `POST /api/chats` | `{ key, projectId, members: NewMember[], text?, files?, folder?, bounds?, begun? }` | `Chat`; `text` and `files` go to all members |
 | `PATCH /api/chats/:id` | `{ title?, archived?, deleted?, check?, stage? }` | `Chat`; `null` for `check` and `stage` ends them; `deleted: true` puts it into the trash, stops everybody in it and drops what waits; `false` takes it back |
+| `POST /api/chats/:id/move` | `{ projectId, folder? }` | `Chat`; it goes on in another project, or in this working copy of it, see "Moving a chat" |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
 | `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now?, begun? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work |
@@ -163,7 +165,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `PUT /api/chats/:id/bounds` | `Bounds` | `{}`; the same for one chat |
 | `POST /api/projects/:id/notes/open` | `{ path }` | `{}`; opens a note in its program. Only for a window of the app |
 | `POST /api/projects/:id/trees` | `{ branch }` | `Tree`; an old branch is taken as it is |
-| `DELETE /api/projects/:id/trees?path=PATH` | | `{}` |
+| `DELETE /api/projects/:id/trees?path=PATH` | `{ lose? }` | `{}`; `lose` names the files that git leaves out and that go with the copy. A folder with packages takes minutes |
 | `POST /api/projects/:id/digest` | `{ ifOld? }` | `Digest` |
 | `POST /api/briefs` | `{ chats: string[], ifOld? }` | `{}`; begins to write about these chats, see "A project from above, and a chat" |
 | `PATCH /api/chats/:id/brief` | as below for a project, with `list: "check" \| "decide" \| "left" \| "done" \| "decided"`, or `{ do: "about", text }` | `Brief`; without words the model says again what the chat is about |
@@ -584,6 +586,64 @@ through a link that leads out of it, never into keys and never into what program
 `.gemini`, `.mcp.json`), also behind a link. `was` are the lines from before, so the same request undoes it. It becomes a `tool` event without
 `memberId`, and the agents are told of it with their next message, so that nobody puts their own lines back.
 
+## The folder of a project
+
+`POST /api/projects/:id/files` with `{ at?, open, known? }` tells what lies in the folders that somebody has open in the tree, all in
+one question. `at` is the uppermost folder: that of the project, which is meant without it, or a working copy. `open` are the ways to
+the others from there, like `src/shell`; nothing leads out of the uppermost one. It changes nothing. The answer is `Folders`:
+`{ at, version, folders?, changed?, waits? }`.
+
+- `folders` is `{ [way]: { items, more? } }`, the uppermost one under `""`. An item is `{ name, kind, size?, state?, holds?, quiet?,
+  secret?, by? }`, folders first. Up to 1000 are told of one folder, `more` counts the others. One that is not there is only missing.
+- `state` is what git says: `"changed"`, `"new"`, `"gone"` (since the last commit; it is told all the same) or `"moved"`. `holds` is how many
+  such files lie in a folder. `quiet`: git was told to leave it out. `secret`: keys and logins, which are never opened.
+- `by` is `{ chatId, memberId, at }`: the agent that has edited it last, in whatever chat of the project, as far as programs say so.
+- `version` names all of this. With it as `known` the answer has no `folders` when nothing is another one, so asking every few seconds
+  costs little.
+- `changed` is how many files are not as they were in the last commit, missing without git. `waits`: git has not answered within a
+  third of a second, so the colours are from before, or missing. It is worth asking again soon.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/projects/:id/files/changed?at=PATH` | `{ files: { way, kind, state, from?, secret?, by? }[], more? }`: what nobody has committed, the latest work of agents first |
+| `GET /api/projects/:id/files/find?at=PATH&q=WORDS` | the same for files by their names, up to 100, the ones that fit best first. What git leaves out is not found |
+| `/api/projects/:id/papers/...` | `look`, `page`, `text`, `table`, `inside`, `locked`, `file` and `open` as in "Files that a chat speaks of", for whatever lies in the folder of the project, in its working copies or in a folder with context. No chat has to have named it, and everything else is the same |
+
+The files are read by `crates/core/src/folder.rs`, and `crates/core/src/ground.rs` knows which folders belong to a project.
+
+### Working copies
+
+`Tree` is what `git worktree` says of one: `{ path, branch?, main, changed, ahead?, behind?, subject, at?, gone? }`. `Worktrees` is
+`{ main?, server, copies: Worktree[], branches: FreeBranch[], counting? }` (`crates/core/src/worktrees.rs`). `main` is the branch in which
+everything comes together, `server` whether there is another place for commits at all. A `Worktree` is a `Tree` and what would go with it:
+
+- `files`: a few of those that are in no commit, by name; `changed` counts all of them, file by file.
+- `alone` and `commits`: how many commits are neither on a server nor in the main branch, and the first lines of a few. Without a
+  server these are the ones that the main branch does not have. `adrift`: no branch has them either.
+- `unknown`: what git leaves out, no program makes again by itself, and does not lie in the folder of the project just the same. A `.env`
+  of its own, a folder with uploads (it ends with a slash). The bytes are only compared.
+- `fromMain`: `[ahead, behind]`. `merged`: something was committed there, and merging it would change nothing in the main branch, here
+  or on the server; so also when its commits have become a single other one.
+- `size` on the disk, without files that lie elsewhere under another name. It is counted in the background and kept for ten minutes;
+  while `counting` it is worth asking again. `touched`: when somebody has changed or committed something there last.
+
+`FreeBranch` is `{ name, at, subject, merged?, alone? }`, a branch that lies in no folder, up to 200 and the newest first.
+
+Removing a copy never loses work. It is refused while an agent answers there, for a folder that is a project of its own, when files are in
+no commit, when commits are in no branch, and when `lose` does not name everything in `unknown`. The branch stays. Chats that work there go
+on in the folder of their project, as if somebody had moved them.
+
+### Moving a chat
+
+A chat that has begun in the wrong folder goes on in another one, with everything that was said (`crates/core/src/moving.rs`). It is refused
+while somebody answers. An event of the kind `moved`, `{ from: Spot, to: Spot }` with `Spot = { projectId, name, folder }`, stands in the
+chat from then on, and with the next message everybody in it hears once in which folder they work now.
+
+Claude Code keeps a conversation beside the folder in which it has begun, so a copy of its file goes along and the first one stays as
+it was. Codex and Antigravity are told the new folder when they take up theirs. A program that does not find its conversation there
+is told the whole story anew. Going back is the same request, and the longer of the two files goes on. Names of files that were said
+before still mean the folder in which they were said; everything else there is no matter of this chat any more.
+
 ## A project from above, and a chat
 
 **The overview** is `Digest`: `{ at?, lately: { text, chat? }[], plan?: { title, percent, steps: { text, done }[] }, next: Item[],
@@ -623,9 +683,8 @@ worked }`. Several chats work in one folder, so commits and the pull request are
 printed. `loose` is how many files that were changed here are in no commit, `worked` for how many seconds somebody was at work,
 without the time in which an agent waited for the person.
 
-**Working copies** are `Tree[]`: `{ path, branch?, main, changed, ahead?, behind?, subject, at?, gone? }` of `git worktree`. A chat can
-work in one: `folder` in `POST /api/chats`, `Chat.folder` afterwards. A new one is made beside the project, in
-`<project>-trees`. One with changes that are in no commit is not removed.
+**Working copies** are `Tree[]`, what `git worktree` says of them. A chat can work in one: `folder` in `POST /api/chats`, `Chat.folder`
+afterwards. A new one is made beside the project, in `<project>-trees`. What goes with one that is removed: see "The folder of a project".
 
 **Tasks** are `{ at, me?, boards: Board[], tasks: Task[], problem?, lacks?, repair?, quiet? }` from the program `gh` of the Mac, which keeps the
 login (`crates/core/src/github.rs`): open issues and pull requests with `kind: "issue" | "pull"`, `number`, `title`, `url`, `repository`

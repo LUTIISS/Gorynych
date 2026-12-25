@@ -12,6 +12,8 @@ use crate::word;
 pub(crate) struct Ground {
     /// From here an agent counts when it writes `src/app.tsx`: the working copy first, then the project.
     pub folders: Vec<PathBuf>,
+    /// Where the chat has worked before. What was said there counts from there, and nothing else in them belongs to it any more.
+    pub former: Vec<PathBuf>,
     /// Beside the project: calls, plans, notes, its own ones and those for all projects (`context.rs`).
     beside: Vec<PathBuf>,
     pub home: PathBuf,
@@ -27,14 +29,28 @@ impl Core {
         let mut folders = vec![PathBuf::from(folder), PathBuf::from(project)];
         folders.dedup();
         let beside = inner.store.context(&known.project)?.into_iter().map(PathBuf::from).collect();
-        Ok(Ground { folders, beside, home: self.home().to_owned() })
+        // The last one first.
+        let former = inner.store.former_folders(chat)?.into_iter().rev().map(|(_, folder)| folder.into()).collect();
+        Ok(Ground { folders, former, beside, home: self.home().to_owned() })
+    }
+}
+
+impl Core {
+    /// All folders of a project: its own one, every working copy of it, and those with context.
+    pub(crate) async fn ground_of_project(&self, project: &str) -> Result<Ground> {
+        let folder = self.project_folder(project)?;
+        let beside: Vec<PathBuf> = self.lock().store.context(project)?.into_iter().map(PathBuf::from).collect();
+        let copies = self.copies_of(project).await?;
+        let folders =
+            std::iter::once(folder.clone()).chain(copies.into_iter().filter(|copy| *copy != folder)).collect();
+        Ok(Ground { folders, former: Vec::new(), beside, home: self.home().to_owned() })
     }
 }
 
 impl Ground {
     #[cfg(test)]
     pub fn new(folder: &str, beside: &str, home: &str) -> Self {
-        Self { folders: vec![folder.into()], beside: vec![beside.into()], home: home.into() }
+        Self { folders: vec![folder.into()], former: Vec::new(), beside: vec![beside.into()], home: home.into() }
     }
 
     /// Whether a path is or lies in a folder that this project knows, by the letter. The home folder can be a project too: what
@@ -56,7 +72,7 @@ impl Ground {
             folders.iter().filter_map(|folder| folder.canonicalize().ok()).collect()
         };
         let home = self.home.canonicalize().unwrap_or_else(|_| self.home.clone());
-        Self { folders: follow(&self.folders), beside: follow(&self.beside), home }.holds(real)
+        Self { folders: follow(&self.folders), former: Vec::new(), beside: follow(&self.beside), home }.holds(real)
     }
 }
 

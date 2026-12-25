@@ -20,8 +20,10 @@
 //! - `инструмент`: asks to change something in Figma, over a connected server
 //! - `помощники 60`: asks to choose a color, and while that is open its helpers ask for as many harmless commands
 //!
-//! A file `starts` in its folder gets a line every time it is started there. A file `refuse` makes it refuse to open a conversation, a file `slow` makes it think before it says who
-//! is signed in, and save something when it has. A file `refuse-mode` names the mode it refuses, an empty one means all.
+//! A file `starts` in its folder gets a line every time it is started there. A file `refuse` makes it refuse to open a conversation,
+//! a file `slow` makes it think before it says who is signed in, and save something when it has. A file `refuse-mode` names the mode
+//! it refuses, an empty one means all. With a file `drawers`, which says where the conversations of Claude lie, it looks for one only
+//! beside the folder in which it was started.
 //!
 //! What is said in the middle of `медленно` and `работай` it reads there, and says so: "Учёл: ...". How that is told is as it was
 //! recorded with Claude Code 2.1.332, Codex 0.178.0 and agy 1.6.4. With a file `deaf` in the folder where it works it takes nothing in the middle.
@@ -705,12 +707,21 @@ impl Claude {
                 .collect(),
             unread: Vec::new(),
         };
-        if let Some(old) = old.filter(|_| !claude.memory().exists()) {
+        if let Some(old) = old.filter(|old| !claude.memory().exists() || claude.is_elsewhere(old)) {
             let said = format!("No conversation found with session ID: {old}");
             write(json!({"type":"result","subtype":"error_during_execution","is_error":true,"errors":[said]}));
             std::process::exit(1);
         }
         claude
+    }
+
+    /// As the real one keeps them: a drawer for each folder.
+    fn is_elsewhere(&self, session: &str) -> bool {
+        let Ok(drawers) = std::fs::read_to_string(self.home.join("drawers")) else { return false };
+        let here = std::env::current_dir().unwrap().to_string_lossy().into_owned();
+        let drawer: String =
+            here.chars().map(|letter| if letter.is_ascii_alphanumeric() { letter } else { '-' }).collect();
+        !Path::new(&drawers).join(drawer).join(format!("{session}.jsonl")).exists()
     }
 
     fn event(&self, event: Value) {

@@ -84,6 +84,10 @@ fn told(event: &ChatEvent, names: &HashMap<String, String>, link: impl Fn(&Attac
             say!("- {who} спрашивает разрешение, {tool}: `{title}`", "- {who} asks for permission, {tool}: `{title}`")
         }
         Body::Note { text } => format!("_{}_", text.trim()),
+        Body::Moved { from, to } => {
+            let (from, to) = (&from.name, &to.folder);
+            say!("_Чат переехал из {from}, теперь он в {to}_", "_The chat has moved from {from}, now it is in {to}_")
+        }
         Body::Turn { status: TurnStatus::Failed, problem } => {
             let problem = problem.as_deref().unwrap_or_default();
             say!("_{who}: ответ оборвался. {problem}_", "_{who}: the answer broke off. {problem}_")

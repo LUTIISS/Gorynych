@@ -13,6 +13,7 @@ import { onThisMac } from "@/lib/link";
 import { LibraryScreen } from "@/library/library-screen";
 import { OverviewWindow } from "@/overview/window-screen";
 import { PaperWindow } from "@/papers/window-screen";
+import { WorktreesScreen } from "@/worktrees/worktrees-screen";
 import { ProjectScreen } from "@/project/project-screen";
 import { AccountsScreen } from "@/screens/accounts";
 import { ChatScreen } from "@/screens/chat";
@@ -35,6 +36,7 @@ import { beginSession, tryNow, useSession } from "@/state/session";
 import { useStore } from "@/state/store";
 import { welcome } from "@/state/welcome";
 import { text } from "@/text";
+import { FilesScreen } from "@/tree/files-screen";
 
 export function App() {
   const [path] = useLocation();
@@ -89,12 +91,14 @@ function Pages() {
       <Route path="/o/:id">{({ id }) => <OverviewWindow id={id} />}</Route>
       <Route path="/f/:id/:file">{({ id, file }) => <PaperWindow chatId={id} file={file} />}</Route>
       <Route path="/chats" component={ChatsScreen} />
+      <Route path="/files" component={FilesScreen} />
       <Route path="/sessions" component={SessionsScreen} />
       <Route path="/skills/*?" component={LibraryScreen} />
       <Route path="/board" component={BoardScreen} />
       <Route path="/accounts" component={AccountsScreen} />
       <Route path="/projects" component={ProjectsScreen} />
       <Route path="/project/:id">{({ id }) => <ProjectScreen id={id} />}</Route>
+      <Route path="/project/:id/worktrees">{({ id }) => <WorktreesScreen id={id} />}</Route>
       <Route path="/devices" component={DevicesScreen} />
       <Route path="/settings" component={SettingsScreen} />
       {/* The settings have taken its place on the phone */}

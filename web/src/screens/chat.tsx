@@ -16,7 +16,7 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
-import { inApp, openChatWindow, projectAddress } from "@/lib/windows";
+import { inApp, openChatWindow, projectAddress, worktreesAddress } from "@/lib/windows";
 import { arrange } from "@/overview/arrangement";
 import { useStandsOnPhone } from "@/overview/brief";
 import { OverviewButton } from "@/overview/button";
@@ -38,6 +38,7 @@ import { PlainThread } from "@/thread/plain";
 import { openAsks } from "@/thread/rounds";
 import { type Goal, ThreadView, threadWidth } from "@/thread/thread-view";
 import { text } from "@/text";
+import { follow } from "@/tree/state";
 
 interface ChatScreenProps {
   id: string;
@@ -113,6 +114,7 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
     if (missing) void openHistory(chat.id);
   }, [chat.id, missing]);
   useEffect(() => () => leaveHistory(chat.id), [chat.id]);
+  useEffect(() => follow({ projectId: chat.projectId, at: chat.folder }), [chat.projectId, chat.folder]);
 
   // The connection is back: what could not be loaded without it can be now.
   useEffect(() => {
@@ -220,13 +222,17 @@ function InTrash({ chat }: { chat: Chat }) {
 
 /** The working copy, when it is not the folder of the project: it is named after its branch (docs/api.md). */
 const copyOf = ({ folder }: Chat, project: Project | undefined) =>
-  folder && folder !== project?.path ? `, ${text.trees.inCopy(folder.split("/").at(-1)!)}` : null;
+  folder && folder !== project?.path ? text.trees.inCopy(folder.split("/").at(-1)!) : undefined;
+
+/** Leads to another page from the line under the title. For a finger it is higher than what is seen. */
+const quietLink = "rounded-sm hover:text-foreground hover:underline pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.25";
 
 function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: number | undefined }) {
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const overlay = useOverlay();
   const keysOf = useKeysOf();
   const stands = useStandsOnPhone(chat);
+  const copy = copyOf(chat, project);
   return (
     <ScreenHeader
       title={titleOf(chat)}
@@ -242,13 +248,20 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
           ) : (
             <span className="truncate">
               {project && !alone ? (
-                <Link href={projectAddress(project.id)} title={text.projects.pageOf(project.name)} className="rounded-sm hover:text-foreground hover:underline pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.25">
+                <Link href={projectAddress(project.id)} title={text.projects.pageOf(project.name)} className={quietLink}>
                   {project.name}
                 </Link>
               ) : (
                 <span title={chat.place}>{project?.name ?? placeName(chat, []) ?? text.chats.noProject}</span>
               )}
-              {copyOf(chat, project)}
+              {copy ? ", " : null}
+              {copy && project && !alone ? (
+                <Link href={worktreesAddress(project.id)} title={text.tree.allCopies} className={quietLink}>
+                  {copy}
+                </Link>
+              ) : (
+                copy
+              )}
             </span>
           )}
           {project ? <KnownButton project={project} /> : null}

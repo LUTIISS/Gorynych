@@ -27,6 +27,7 @@ import { Coming, NotShown, waitFor } from "./states";
 import { TableView } from "./table";
 import { type Seen, useSight } from "./use-sight";
 import { WebPage } from "./web-page";
+import { projectIn } from "./whose";
 import { Written } from "./written";
 
 interface PaperViewProps {
@@ -59,8 +60,8 @@ interface OnePaperProps extends Omit<PaperViewProps, "desk"> {
 }
 
 function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperProps) {
-  const { path, name } = paper;
-  const seen = useSight(chatId, path);
+  const { path, name, whose = chatId } = paper;
+  const seen = useSight(whose, path);
   const { sight } = seen;
   const by = sight?.by ?? paper.by;
   // The person goes on right behind it.
@@ -73,8 +74,8 @@ function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperPr
             {title(<MiddleName name={name} />)}
             <Facts seen={seen} />
           </div>
-          <SaveButton chatId={chatId} path={path} name={name} disabled={!sight} />
-          <MoreButton label={text.papers.more(name)} groups={actionsFor(chatId, path, sight)} />
+          <SaveButton whose={whose} path={path} name={name} disabled={!sight} />
+          <MoreButton label={text.papers.more(name)} groups={actionsFor(chatId, whose, path, sight)} />
           {onClose ? (
             <Tip label={text.papers.close}>
               <Button variant="ghost" size="icon" aria-label={text.papers.close} onClick={onClose} className="md:[&_svg]:size-4">
@@ -125,14 +126,14 @@ function Facts({ seen: { sight, renewedAt } }: { seen: Seen }) {
   );
 }
 
-function SaveButton({ chatId, path, name, disabled }: { chatId: string; path: string; name: string; disabled: boolean }) {
+function SaveButton({ whose, path, name, disabled }: { whose: string; path: string; name: string; disabled: boolean }) {
   const [shares] = useState(canShare);
-  const { state, share } = useShare(chatId, path, name);
+  const { state, share } = useShare(whose, path, name);
   const words = text.papers;
   if (!shares) {
     return (
       <Tip label={text.common.save}>
-        <Button variant="ghost" size="icon" aria-label={text.common.save} disabled={disabled} onClick={() => savePaper(chatId, path, name)} className="md:[&_svg]:size-4">
+        <Button variant="ghost" size="icon" aria-label={text.common.save} disabled={disabled} onClick={() => savePaper(whose, path, name)} className="md:[&_svg]:size-4">
           <Download />
         </Button>
       </Tip>
@@ -158,15 +159,15 @@ function SaveButton({ chatId, path, name, disabled }: { chatId: string; path: st
 }
 
 /** Beside saving, which has a button of its own. */
-function actionsFor(chatId: string, path: string, sight: Sight | undefined): MenuGroups {
+function actionsFor(chatId: string, whose: string, path: string, sight: Sight | undefined): MenuGroups {
   const words = text.papers;
   const onMac = (show: boolean) => {
-    openPaperOnMac(chatId, path, show).catch((error: unknown) => showNotice(words.failed(problemText(error))));
+    openPaperOnMac(whose, path, show).catch((error: unknown) => showNotice(words.failed(problemText(error))));
   };
   // Only the app can do it, on the screen of the Mac itself. A program that would run the file is not asked.
   const isRead = sight && !["code", "archive", "folder", "other"].includes(sight.kind);
-  // On a touch screen there are no windows. What moves there leaves its place beside the chat.
-  const canMove = !isPaperAlone() && !matchMedia(TOUCH).matches;
+  // On a touch screen there are no windows. What moves there leaves its place beside the chat, and stays the matter of that chat.
+  const canMove = whose === chatId && projectIn(whose) === undefined && !isPaperAlone() && !matchMedia(TOUCH).matches;
   const move = () => {
     openPaperWindow(chatId, path, paperAt(chatId, path)?.place?.chosen);
     putAway(chatId, path);
@@ -185,17 +186,17 @@ function actionsFor(chatId: string, path: string, sight: Sight | undefined): Men
   ];
 }
 
-function Body({ chatId, paper: { path, kind, place, goal }, seen: { sight, why } }: { chatId: string; paper: OpenPaper; seen: Seen }) {
+function Body({ chatId, paper: { path, kind, place, goal, whose = chatId }, seen: { sight, why } }: { chatId: string; paper: OpenPaper; seen: Seen }) {
   if (why) return <NotShown why={why} />;
   if (!sight) return <Coming words={waitFor(kind)} />;
-  const save = <SaveInWords chatId={chatId} sight={sight} />;
+  const save = <SaveInWords whose={whose} sight={sight} />;
   if (sight.but) return <NotShown why={sight.but} action={save} />;
   const onPlace = (place: Place) => keepPlace(chatId, path, place);
   if (sight.sizes) {
     const { name, version, sizes } = sight;
     return (
       <Pages
-        chatId={chatId}
+        chatId={whose}
         path={path}
         name={name}
         version={version}
@@ -206,23 +207,23 @@ function Body({ chatId, paper: { path, kind, place, goal }, seen: { sight, why }
       />
     );
   }
-  if (sight.picture) return <PaperPicture chatId={chatId} sight={sight} picture={sight.picture} note={noteOf(sight)} />;
+  if (sight.picture) return <PaperPicture chatId={whose} sight={sight} picture={sight.picture} note={noteOf(sight)} />;
   const reading = { start: place, onPlace };
   switch (sight.kind) {
     case "markdown":
     case "text":
     case "code":
-      return <Written chatId={chatId} sight={sight} goal={goal} {...reading} />;
+      return <Written chatId={whose} sight={sight} goal={goal} {...reading} />;
     case "page":
-      return <WebPage chatId={chatId} sight={sight} goal={goal} {...reading} />;
+      return <WebPage chatId={whose} sight={sight} goal={goal} {...reading} />;
     case "table":
-      return <TableView chatId={chatId} sight={sight} {...reading} />;
+      return <TableView chatId={whose} sight={sight} {...reading} />;
     case "sound":
     case "film":
-      return <Playing chatId={chatId} sight={sight} save={save} />;
+      return <Playing chatId={whose} sight={sight} save={save} />;
     case "archive":
     case "folder":
-      return <Contents chatId={chatId} sight={sight} {...reading} />;
+      return <Contents chatId={chatId} whose={whose} sight={sight} {...reading} />;
   }
   return <NotShown why="not_drawn" action={save} />;
 }
@@ -233,10 +234,10 @@ function noteOf({ kind, onlyFirst }: Sight): string | undefined {
   return kind === "document" || kind === "slides" ? text.papers.drawnHere[kind] : undefined;
 }
 
-function SaveInWords({ chatId, sight: { path, name } }: { chatId: string; sight: Sight }) {
+function SaveInWords({ whose, sight: { path, name } }: { whose: string; sight: Sight }) {
   if (canShare()) return null;
   return (
-    <Button onClick={() => savePaper(chatId, path, name)}>
+    <Button onClick={() => savePaper(whose, path, name)}>
       <Download />
       {text.common.save}
     </Button>

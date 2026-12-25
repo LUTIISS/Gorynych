@@ -20,6 +20,21 @@ pub struct Voice<'a> {
     pub name: &'a str,
 }
 
+/// The chat works in another folder than it did when this conversation was told something for the last time.
+pub fn moved(missed: &[ChatEvent]) -> Option<String> {
+    let moves = missed.iter().filter_map(|event| match &event.body {
+        Body::Moved { from, to } => Some((from, to)),
+        _ => None,
+    });
+    // It may have moved several times, and only the last one counts.
+    let (from, to) = moves.reduce(|(from, _), (_, to)| (from, to)).filter(|(from, to)| from.folder != to.folder)?;
+    Some(format!(
+        "<moved>\nThe person has moved this chat to another folder. From now on you work in {}. Before that it was {}: what was said \
+         until now is about that one, and so are paths without a beginning. If you need a file from there, ask before you copy it.\n</moved>",
+        to.folder, from.folder
+    ))
+}
+
 /// Where the files of a message lie.
 pub type Paths<'a> = &'a dyn Fn(&[Attachment]) -> Vec<PathBuf>;
 
@@ -43,7 +58,7 @@ pub fn story(me: &str, voices: &[Voice], before: &[ChatEvent], paths: Paths) -> 
 pub fn without_ours(text: &str) -> &str {
     let mut left = text.trim();
     while let Some(tag) =
-        ["shared_chat", "about", "go_on"].into_iter().find(|tag| left.starts_with(&format!("<{tag}>\n")))
+        ["shared_chat", "about", "moved", "go_on"].into_iter().find(|tag| left.starts_with(&format!("<{tag}>\n")))
     {
         // Nobody's words can hold the end of such a block, see `quoted`.
         let Some((_, after)) = left.split_once(&format!("\n</{tag}>")) else { break };

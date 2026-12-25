@@ -482,10 +482,11 @@ async fn on_a_mac_with_another_home_folder_the_projects_lie_where_they_lie_there
     let outside = desk.folder.to_str().unwrap();
     let inside = |mac: &NewMac| mac.folder("Дом/Проекты/сайт");
     let old = NewMac::new(desk.folder_of_copies());
-    let ids = [inside(&old).as_str(), outside].map(|folder| {
-        let project = old.core.add_project(folder).unwrap().id;
-        old.core.create_chat(&project, &[member("claude/own")], None).unwrap().id
-    });
+    let projects = [inside(&old).as_str(), outside].map(|folder| old.core.add_project(folder).unwrap().id);
+    let chat_in = |project: &String| old.core.create_chat(project, &[member("claude/own")], None).unwrap().id;
+    let ids = projects.each_ref().map(chat_in);
+    let moved = chat_in(&projects[0]);
+    old.core.move_chat(&moved, &projects[1], None).await.unwrap();
     old.core.set_shared_sources(&[inside(&old)]).unwrap();
     let copy = ended(&old.core, || old.core.begin_copy()).await.list.remove(0);
 
@@ -501,6 +502,11 @@ async fn on_a_mac_with_another_home_folder_the_projects_lie_where_they_lie_there
     assert_eq!(of(&ids[0]).id, known.id);
     assert_eq!(of(&ids[1]).path, outside, "what lies elsewhere is where it was");
     assert_eq!(state.sources, [inside(&new)]);
+    // One that has moved still knows from where, because what was said before means files over there.
+    assert_eq!(of(&moved).path, outside);
+    let (events, _) = new.core.events(&moved, None, 10).unwrap();
+    let Body::Moved { from, to } = &events[0].body else { panic!("{events:?}") };
+    assert_eq!((&from.project_id, &from.folder, &to.folder), (&known.id, &inside(&new), &outside.to_owned()));
 }
 
 #[test(flavor = "multi_thread")]
@@ -686,6 +692,11 @@ async fn all_chats_can_be_taken_away_as_files_that_anybody_can_read() {
     desk.turns(&[&ids[0]]).await;
     desk.core.say(&chat.id, "ошибка", &ids[1..]).unwrap();
     desk.turns(&[&ids[1]]).await;
+    let other = desk.folder.with_file_name("Другой");
+    std::fs::create_dir(&other).unwrap();
+    let other = desk.core.add_project(other.to_str().unwrap()).unwrap().id;
+    desk.core.move_chat(&chat.id, &other, None).await.unwrap();
+    desk.core.move_chat(&chat.id, &desk.project, None).await.unwrap();
     // Otherwise both would be of the same millisecond.
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     let same = desk.chat(&["claude/own"]);
@@ -724,6 +735,7 @@ async fn all_chats_can_be_taken_away_as_files_that_anybody_can_read() {
         "### Claude, ",
         "Ты сказал: Почини вход: a/b",
         "_Codex: ответ оборвался. You've hit your limit_",
+        "_Чат переехал из Другой, теперь он в ",
     ] {
         assert!(text.contains(part), "{part} is not in {text}");
     }

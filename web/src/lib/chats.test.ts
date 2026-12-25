@@ -207,6 +207,15 @@ describe("a list under the pointer", () => {
     expect(kept.groups[0]!.chats[1]!.members[0]!.state).toBe("waiting");
   });
 
+  it("shows a chat that was moved to another project there at once", () => {
+    const before = arrange([chat("1", "app", 5), chat("2", "app", 4), chat("3", "site", 3)], projects);
+    const now = arrange([chat("1", "app", 5), chat("2", "site", 40), chat("3", "site", 3)], projects);
+    expect(rows(inPlace(before, now))).toEqual([[], ["1"], ["2", "3"]]);
+    // Also when nothing of that project was in the list until now.
+    const alone = arrange([chat("1", "app", 5), chat("2", "app", 4)], [projects[1]!]);
+    expect(rows(inPlace(alone, now))).toEqual([[], ["1"], ["2", "3"]]);
+  });
+
   it("lets go of what has gone", () => {
     const before = arrange([chat("1", "app", 5), chat("2", "app", 4)], projects);
     const now = arrange([chat("1", "app", 5), chat("2", "app", 4, { archived: true })], [projects[1]!]);

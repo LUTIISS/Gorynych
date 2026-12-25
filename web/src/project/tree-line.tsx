@@ -1,5 +1,5 @@
 import { Copy, FolderSearch, GitBranch, MessageSquarePlus } from "lucide-react";
-import type { Tree } from "@/api/types";
+import type { Chat, Project, Tree } from "@/api/types";
 import { StatusSlot } from "@/components/chat-status";
 import type { MenuGroups } from "@/components/ui/menu";
 import { working } from "@/lib/chats";
@@ -30,14 +30,23 @@ export function treeWords({ changed, ahead, behind, gone, main }: Tree): string 
     .join(", ");
 }
 
-/** Chats that work in this very folder. Those that name none work in the folder of the project. */
-export function useChatsIn({ path }: Tree) {
+/**
+ * The folder of the project among its working copies. It may be one of the others and not the main one, and the disk may call it another
+ * way than the project does: /tmp is a link.
+ */
+export const ownOf = <T extends Tree>(trees: readonly T[], { path }: Project): T | undefined =>
+  trees.find((tree) => tree.path === path) ?? trees.find(({ main }) => main);
+
+/** Chats of a project that work in this very folder. Those that name none work in the folder of the project. */
+export const chatsAt = (chats: readonly Chat[], project: Project, path: string | undefined) =>
+  chats.filter((chat) => chat.projectId === project.id && !chat.deletedAt && (chat.folder ?? project.path) === path);
+
+export function useChatsAt(path: string | undefined) {
   const { project } = usePlace();
-  const chats = useData((data) => data.chats);
-  return chats.filter(
-    (chat) => chat.projectId === project.id && !chat.deletedAt && (chat.folder ?? project.path) === path,
-  );
+  return chatsAt(useData((data) => data.chats), project, path);
 }
+
+export const useChatsIn = ({ path }: Tree) => useChatsAt(path);
 
 export function useTreeMenu(tree: Tree): MenuGroups {
   const { project } = usePlace();

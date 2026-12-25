@@ -69,6 +69,11 @@ export class Papers {
     this.made.add(path);
   }
 
+  /** Everything that lies on the pretend Mac. */
+  all(): [path: string, file: OnDisk][] {
+    return [...this.disk];
+  }
+
   drop(path: string) {
     this.disk.delete(path);
   }
@@ -132,9 +137,17 @@ export class Papers {
     return [...found.values()].toReversed();
   }
 
-  /** Bytes, or something to be sent as JSON. */
-  answer(method: string, chatId: string, what: string, asked: URLSearchParams, body: any): object | { bytes: Buffer; headers: Record<string, string> } {
-    this.core.chat(chatId);
+  /** Bytes, or something to be sent as JSON. `chatId`: undefined when somebody goes through the folder of a project. */
+  answer(method: string, chatId: string | undefined, what: string, asked: URLSearchParams, body: any): object | { bytes: Buffer; headers: Record<string, string> } {
+    if (chatId !== undefined) return this.ofOne(method, chatId, what, asked, body);
+    const path = asked.get("path") ?? body?.path ?? "";
+    const isKnown = this.core.state.projects.some((project) => path.startsWith(`${project.path}/`) || path.startsWith(`${project.path}-trees/`));
+    if (!isKnown) throw new Refusal(problems().not_named!, 422, "not_named");
+    return this.ofOne(method, "", what, asked, body);
+  }
+
+  private ofOne(method: string, chatId: string, what: string, asked: URLSearchParams, body: any): object | { bytes: Buffer; headers: Record<string, string> } {
+    if (chatId) this.core.chat(chatId);
     if (`${method} ${what}` === "GET ") return { papers: this.ofChat(chatId) };
     if (`${method} ${what}` === "POST ") {
       const events = this.core.events.filter((event) => event.chatId === chatId && body.seqs.includes(event.seq));

@@ -116,14 +116,16 @@ export function Composer() {
   };
 
   const field = () => document.getElementById(voice.id) as HTMLTextAreaElement | null;
-  // A line of the overview, the address of a task, a page of a file: it goes under what stands here already.
-  const takeUnder = (more: string, whom?: string) => {
+  // A line of the overview, the address of a task, a page of a file: it goes under what stands here already. The name of a file
+  // goes on with the sentence.
+  const takeMore = (more: string, whom?: string, inLine = false) => {
     if (members.length > 1 && members.some(({ id }) => id === whom)) setRecipients({ ...recipients, once: [whom!] });
     const box = field();
     const { length } = words.trimEnd();
-    if (box) typeInto(box, length > 0 ? `\n${more}` : more, { from: length, to: words.length }, write);
+    const between = length === 0 ? "" : inLine ? " " : "\n";
+    if (box) typeInto(box, `${between}${more}`, { from: length, to: words.length }, write);
   };
-  useTakesWords(members.length > 0 ? takeUnder : undefined);
+  useTakesWords(members.length > 0 ? takeMore : undefined);
   const isWaiting = useData(({ outbox }) =>
     outbox.some(({ chatId, status }) => chatId === chat.id && (status === "waiting" || status === "away")),
   );

@@ -99,6 +99,8 @@ interface ConfirmProps {
   action: string;
   /** What is done can be taken back, so the button for it does not warn. */
   isMild?: boolean;
+  /** Until it is known what would happen, nobody can agree to it. */
+  isReady?: boolean;
   /** The dialog closes when it is done and shows the problem when it is not. */
   onConfirm(): Promise<unknown>;
 }
@@ -115,7 +117,7 @@ export function Confirm({ open, onClose, ...content }: ConfirmProps) {
   );
 }
 
-function ConfirmContent({ onClose, title, text: words, action, isMild, onConfirm }: Omit<ConfirmProps, "open">) {
+function ConfirmContent({ onClose, title, text: words, action, isMild, isReady = true, onConfirm }: Omit<ConfirmProps, "open">) {
   const returnFocus = useFocusReturn();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -145,7 +147,7 @@ function ConfirmContent({ onClose, title, text: words, action, isMild, onConfirm
         <AlertDialog.Cancel asChild>
           <Button>{text.common.cancel}</Button>
         </AlertDialog.Cancel>
-        <Button variant={isMild ? "primary" : "danger"} onClick={confirm} disabled={busy}>
+        <Button variant={isMild ? "primary" : "danger"} onClick={confirm} disabled={busy || !isReady}>
           {action}
         </Button>
       </div>

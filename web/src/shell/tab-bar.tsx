@@ -9,7 +9,7 @@ import { NEW } from "@/state/drafts";
 import { text } from "@/text";
 
 const tabs: { href: string; label: string; icon: LucideIcon; paths: string[] }[] = [
-  { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats", "/sessions"] },
+  { href: "/chats", label: text.nav.chats, icon: MessagesSquare, paths: ["/", "/chats", "/files", "/sessions"] },
   { href: "/board", label: text.nav.board, icon: SquareKanban, paths: ["/board"] },
   { href: "/accounts", label: text.nav.accounts, icon: Gauge, paths: ["/accounts"] },
   { href: "/settings", label: text.nav.settings, icon: Settings, paths: ["/settings", "/projects", "/skills", "/devices"] },

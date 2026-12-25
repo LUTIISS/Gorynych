@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createStore, useStore } from "./store";
 
-/** `to`: the member that they are meant for, if it is only one. */
-type Take = (words: string, to?: string) => void;
+/** `to`: the member that they are meant for, if it is only one. `inLine`: they go on with the line and begin none of their own. */
+type Take = (words: string, to?: string, inLine?: boolean) => void;
 
 interface Field {
   take: Take;
@@ -20,7 +20,7 @@ export function useTakesWords(take: Take | undefined) {
   const able = take !== undefined;
   useEffect(() => {
     if (!able) return;
-    const field: Field = { take: (words, to) => latest.current?.(words, to) };
+    const field: Field = { take: (...words) => latest.current?.(...words) };
     fields.set([...fields.get(), field]);
     return () => fields.set(fields.get().filter((other) => other !== field));
   }, [able]);
@@ -28,4 +28,4 @@ export function useTakesWords(take: Take | undefined) {
 
 export const useHasField = () => useStore(fields, (all) => all.length > 0);
 
-export const intoField = (words: string, to?: string) => fields.get().at(-1)?.take(words, to);
+export const intoField: Take = (...words) => fields.get().at(-1)?.take(...words);

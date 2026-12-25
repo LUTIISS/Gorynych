@@ -371,6 +371,61 @@ export interface PaperInside {
   more?: number;
 }
 
+/** What git says of a file that is not as it was in the last commit. */
+export type FileState = "changed" | "new" | "gone" | "moved";
+
+/** Who has changed a file last, as far as programs say so. */
+export interface Hand {
+  chatId: string;
+  memberId: string;
+  at: string;
+}
+
+/** Something that lies in the folder of a project. */
+export interface FolderItem {
+  name: string;
+  kind: PaperKind;
+  size?: number;
+  state?: FileState;
+  /** Of a folder: so many files in it are not as they were. */
+  holds?: number;
+  /** git was told to leave it out. */
+  quiet?: boolean;
+  /** Keys and logins. It is there and never opened. */
+  secret?: boolean;
+  by?: Hand;
+}
+
+/** The folders of a tree that are open. */
+export interface Folders {
+  /** The uppermost folder: that of the project, or a working copy. */
+  at: string;
+  version: string;
+  /** By their way from the uppermost one, which is "". Missing when nothing has changed since the version that was named. */
+  folders?: Record<string, { items: FolderItem[]; more?: number }>;
+  /** Files that are not as they were in the last commit. Missing without git. */
+  changed?: number;
+  /** git has not answered yet. */
+  waits?: boolean;
+}
+
+/** Files below the uppermost folder, wherever they lie. */
+export interface Finds {
+  files: FoundFile[];
+  more?: number;
+}
+
+export interface FoundFile {
+  /** Its way from the uppermost folder. */
+  way: string;
+  kind: PaperKind;
+  state?: FileState;
+  /** How it was called before. */
+  from?: string;
+  secret?: boolean;
+  by?: Hand;
+}
+
 /** What is written in a file. */
 export interface PaperText {
   text: string;
@@ -497,7 +552,17 @@ export type EventBody =
       during?: number;
     }
   | { kind: "turn"; status: TurnStatus; problem?: string }
-  | { kind: "note"; text: string };
+  | { kind: "note"; text: string }
+  /** The person has moved the chat to another project. Since then its agents work in another folder. */
+  | { kind: "moved"; from: Spot; to: Spot };
+
+/** Where a chat works. */
+export interface Spot {
+  projectId: string;
+  /** Of the project, as it was called then. */
+  name: string;
+  folder: string;
+}
 
 export interface ChatEvent {
   seq: number;
@@ -870,6 +935,51 @@ export interface Tree {
   at?: string;
   /** git remembers it, but the folder is gone. */
   gone?: boolean;
+}
+
+/** A working copy, and what would go with it. */
+export interface Worktree extends Tree {
+  /** Files that are in no commit, a few of them by name. `changed` counts all. */
+  files?: string[];
+  /** The first lines of the commits that are only here, the newest first, a few of them. */
+  commits?: string[];
+  /** How many of those there are: neither on a server nor in the main branch. */
+  alone?: number;
+  /** They belong to no branch either, so they would go with the copy. */
+  adrift?: boolean;
+  /** Files and folders that git leaves out and that are nowhere else. A folder ends with a slash. */
+  unknown?: string[];
+  /** Commits that the main branch does not have, and those of the main branch that are missing here. */
+  fromMain?: [ahead: number, behind: number];
+  /** Something was done here, and the main branch has all of it. */
+  merged?: boolean;
+  /** On the disk, in bytes. Missing until it is counted. */
+  size?: number;
+  /** When somebody has done something there last. */
+  touched?: string;
+}
+
+/** A branch that lies in no folder. */
+export interface FreeBranch {
+  name: string;
+  /** Its last commit. */
+  at: string;
+  subject: string;
+  merged?: boolean;
+  /** It has commits that are only on this Mac. */
+  alone?: boolean;
+}
+
+/** All working copies of a project, with everything that has to be known before one of them may go. */
+export interface Worktrees {
+  /** The branch in which everything comes together. */
+  main?: string;
+  /** The project has a server, so what is only here can be told from what is safe. */
+  server: boolean;
+  copies: Worktree[];
+  branches: FreeBranch[];
+  /** The sizes are still being counted. */
+  counting?: boolean;
 }
 
 /** Where a task stands on a board of the team, in the words and the colour of that board. */

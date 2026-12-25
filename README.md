@@ -111,6 +111,23 @@ once.
 The tasks come through `gh`, the program of GitHub, and it keeps the sign-in: `brew install gh`, then “Sign in to GitHub” on the
 board shows a code for the page of GitHub.
 
+## The folder of a project
+
+The sidebar has two faces, the chats and the files. The files follow the chat that is open: if its agents work in a working copy, that is
+the folder that is shown, and one press leads to any other copy or project, with what is going on in each. What was changed, is new or is
+gone since the last commit has its colour, and beside it stands the mark of the agent that has touched it last. One press leaves only
+these files, which is what one wants to see after an evening of three agents. A name is found in the whole folder, a file opens beside the
+chat one after another, and it goes into a message from its menu or by dragging it there. On a phone the same is a screen beside the chats.
+
+**The working copies** have a page of their own, from the sidebar, the head of a chat or the page of the project: every folder in which
+the project lies, its branch, who works there, how far it is from the main branch and how much room it takes. What is finished stands
+under "Can go", and one press removes all of it. What is nowhere else is named, file by file and commit by commit, and one press asks
+the agent who has worked there to save it. A copy never goes with something that nobody has seen by name, and its chats go on in the folder
+of the project.
+
+**A chat in the wrong folder** goes to the right project: drag it there, or choose "Move to a project" in its menu. What was said stays, and
+the agents work in the other folder from the next message on. One press takes it back.
+
 ## Files that agents write about
 
 A path in a chat becomes something to press as soon as the Mac has said that the file is there. Pointing at it shows the first page,

@@ -308,6 +308,53 @@ export function someSpent(accountId: string, five: number, week: number): Spent[
   ];
 }
 
+/** A project in which several agents have worked for a month, and nobody has tidied up. */
+export function manyCopies({ above, state }: MockCore) {
+  const at = (name: string) => `${home}-trees/${name}`;
+  const tree = (branch: string, subject: string, days: number, more: Partial<Tree> = {}): Tree => ({
+    path: at(branch.replaceAll("/", "-")),
+    branch,
+    main: false,
+    changed: 0,
+    subject,
+    at: earlier(days * DAY),
+    ...more,
+  });
+  const main = someTrees()[0]!;
+  above.trees.gorynych = [
+    main,
+    tree("limits-tabs", word("Подложку держит сама вкладка", "The tab itself carries the highlight"), 0.1, { changed: 2 }),
+    tree("ipad-turn", word("Поворот iPad не дёргает страницу", "The page does not jump when the iPad rotates"), 6, { changed: 5 }),
+    tree("feature/voice", word("Запись останавливается сама", "The recording stops by itself"), 19),
+    tree("export-pdf", word("Таблица переходит на следующую страницу", "The table continues on the next page"), 4),
+    tree("fix-login", word("Вход помнит устройство", "The login remembers the device"), 9),
+    tree("try-svelte", "", 30, { gone: true, at: undefined }),
+  ];
+  Object.assign(above.copies, {
+    [main.path]: { size: 1_840_000_000, touched: earlier(MINUTE * 4), alone: 2 },
+    [at("limits-tabs")]: { size: 912_000_000, touched: earlier(20 * MINUTE), fromMain: [4, 1], files: ["web/src/shell/limits-panel.tsx", "web/src/index.css"], alone: 1 },
+    [at("ipad-turn")]: {
+      size: 874_000_000,
+      touched: earlier(6 * DAY),
+      fromMain: [2, 14],
+      files: ["web/src/index.css", "web/src/lib/hooks.ts", "web/src/shell/shell.tsx", "web/src/shell/sidebar.tsx", word("заметки.md", "notes.md")],
+      alone: 2,
+      commits: [word("Поворот iPad не дёргает страницу", "The page does not jump when the iPad rotates"), word("Высота считается один раз", "The height is counted once")],
+      unknown: [".env"],
+    },
+    [at("feature-voice")]: { size: 866_000_000, touched: earlier(19 * DAY), fromMain: [7, 41], alone: 3, commits: [word("Запись останавливается сама", "The recording stops by itself"), word("Волна вместо точки", "A wave in place of the dot"), word("Первый набросок", "First draft")] },
+    [at("export-pdf")]: { size: 1_120_000_000, touched: earlier(4 * DAY), fromMain: [5, 12], merged: true },
+    [at("fix-login")]: { size: 843_000_000, touched: earlier(9 * DAY), fromMain: [3, 20], merged: true },
+  } satisfies typeof above.copies);
+  above.branches.gorynych = [
+    { name: "sidebar-width", at: earlier(12 * DAY), subject: word("Ширина списка запоминается", "The width of the list is remembered"), alone: true },
+    { name: "dark-bars", at: earlier(25 * DAY), subject: word("Полосы видны в темноте", "The bars are visible in the dark"), merged: true },
+    { name: "spike/qr", at: earlier(33 * DAY), subject: word("Код для телефона", "A code for the phone") },
+  ];
+  const chat = (id: string) => state.chats.find((one) => one.id === id);
+  Object.assign(chat("safari") ?? {}, { folder: at("limits-tabs") });
+}
+
 /** The first project as it looks after a week of work: an overview, working copies, tasks and notes. */
 export function fromAbove(core: MockCore) {
   const { above } = core;

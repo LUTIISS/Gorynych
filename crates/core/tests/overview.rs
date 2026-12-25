@@ -75,14 +75,14 @@ async fn agents_work_in_a_copy_of_the_project_and_it_goes_when_it_is_clean() {
     assert!(said.contains(&format!("папка={}", tree.path)), "{said}");
 
     std::fs::write(Path::new(&tree.path).join("new.txt"), "x").unwrap();
-    let problem = desk.core.drop_tree(&desk.project, &tree.path).await.unwrap_err().to_string();
+    let problem = desk.core.drop_tree(&desk.project, &tree.path, &[]).await.unwrap_err().to_string();
     assert!(problem.contains("нет ни в одном коммите"), "{problem}");
     std::fs::remove_file(Path::new(&tree.path).join("new.txt")).unwrap();
     assert!(
-        desk.core.drop_tree(&desk.project, desk.folder.to_str().unwrap()).await.is_err(),
+        desk.core.drop_tree(&desk.project, desk.folder.to_str().unwrap(), &[]).await.is_err(),
         "never the project itself"
     );
-    desk.core.drop_tree(&desk.project, &tree.path).await.unwrap();
+    desk.core.drop_tree(&desk.project, &tree.path, &[]).await.unwrap();
     assert!(!Path::new(&tree.path).exists() && desk.folder.join("a.txt").exists());
 }
 

@@ -11,6 +11,8 @@ import { createStore } from "./store";
 /** A question or a form about a chat or a project. It belongs to no row: a row may leave the list while it is open. */
 export type Asked =
   | { kind: "rename" | "remove" | "erase"; chat: Chat }
+  /** `to`: where it was dropped. */
+  | { kind: "move"; chat: Chat; to?: { projectId: string; at?: string } }
   | { kind: "project"; project: Project }
   | { kind: "empty" };
 

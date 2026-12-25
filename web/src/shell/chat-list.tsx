@@ -186,11 +186,14 @@ function Project({ group, held, now, dense, found }: ProjectProps) {
   const statuses = chats.map((chat) => statusOf(chat, inFront));
   const important = (chat: Chat) => chat.id === open?.id || statusOf(chat, inFront) !== "quiet";
   const wanted = shownOf(chats, important);
-  const before = useRef(wanted);
+  const before = useRef({ chats, wanted });
   useEffect(() => {
-    if (!held) before.current = wanted;
+    if (!held) before.current = { chats, wanted };
   });
-  const short = held ? chats.filter(({ id }) => before.current.some((chat) => chat.id === id)) : wanted;
+  const isIn = (some: Chat[]) => (chat: Chat) => some.some(({ id }) => id === chat.id);
+  const [wasSeen, wasThere] = [isIn(before.current.wanted), isIn(before.current.chats)];
+  // One that was not there at all has just been moved here by the person.
+  const short = held ? chats.filter((chat) => wasSeen(chat) || !wasThere(chat)) : wanted;
   const shown = all || found ? chats : short;
   const Row = dense ? DenseChatRow : ChatRow;
   const name = project?.name ?? text.chats.noProject;

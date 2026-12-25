@@ -1,4 +1,5 @@
 import { request } from "@/api/request";
+import { projectIn } from "@/papers/whose";
 import type {
   Account,
   AppFacts,
@@ -21,7 +22,9 @@ import type {
   Extent,
   Face,
   FaceQuestion,
+  Finds,
   FolderList,
+  Folders,
   Found,
   Hello,
   InsideCopy,
@@ -62,6 +65,7 @@ import type {
   Tree,
   Version,
   Voice,
+  Worktrees,
 } from "@/api/types";
 import { onThisMac } from "@/lib/link";
 import type { Trouble } from "@/state/trouble";
@@ -251,6 +255,7 @@ const about = (projectId: string, what: string) => `/api/projects/${id(projectId
 
 /** Several programs may be asked on the Mac before the answer comes. */
 const LONG = 90_000;
+const MINUTE = 60_000;
 
 export const readDigest = (projectId: string) => request<Digest>("GET", about(projectId, "digest"));
 
@@ -285,6 +290,25 @@ export const changeBrief = (chatId: string, change: SheetChange) =>
 export const readTraces = (chatId: string) =>
   request<Traces>("GET", `/api/chats/${id(chatId)}/traces`, { timeout: LONG });
 
+/** The chat goes on in another project, with everything that was said. `folder`: a working copy of that one. */
+export const moveChat = (chatId: string, projectId: string, folder?: string) =>
+  request<Chat>("POST", `/api/chats/${id(chatId)}/move`, { body: { projectId, folder }, timeout: LONG });
+
+const below = (at: string | undefined, more: Record<string, string> = {}) =>
+  new URLSearchParams({ ...(at !== undefined && { at }), ...more }).toString();
+
+/** What lies in the folders of a project that are open, all in one question. `at`: a working copy. */
+export const readOpenFolders = (projectId: string, asked: { at?: string; open: readonly string[]; known?: string }, signal?: AbortSignal) =>
+  request<Folders>("POST", about(projectId, "files"), { body: asked, signal });
+
+/** What nobody has committed. */
+export const readChangedFiles = (projectId: string, at: string | undefined, signal?: AbortSignal) =>
+  request<Finds>("GET", about(projectId, `files/changed?${below(at)}`), { signal });
+
+/** Files by their names. */
+export const findFiles = (projectId: string, at: string | undefined, words: string, signal?: AbortSignal) =>
+  request<Finds>("GET", about(projectId, `files/find?${below(at, { q: words })}`), { signal });
+
 /** None without git. */
 export const readTrees = (projectId: string) => request<Tree[]>("GET", about(projectId, "trees"), { timeout: LONG });
 
@@ -292,8 +316,12 @@ export const readTrees = (projectId: string) => request<Tree[]>("GET", about(pro
 export const addTree = (projectId: string, branch: string) =>
   request<Tree>("POST", about(projectId, "trees"), { body: { branch }, timeout: LONG });
 
-export const removeTree = (projectId: string, path: string) =>
-  request("DELETE", `${about(projectId, "trees")}?path=${id(path)}`, { timeout: LONG });
+/** `lose`: files that git leaves out and that the person has seen by name. A folder with packages goes for minutes. */
+export const removeTree = (projectId: string, path: string, lose: readonly string[] = []) =>
+  request("DELETE", `${about(projectId, "trees")}?path=${id(path)}`, { body: { lose }, timeout: 20 * MINUTE });
+
+/** With what would go with each of them, and the branches beside them. */
+export const readWorktrees = (projectId: string) => request<Worktrees>("GET", about(projectId, "worktrees"), { timeout: LONG });
 
 /** The Mac keeps them for three minutes. `anew` asks GitHub again. */
 export const readTasks = (projectId: string, anew: boolean) =>
@@ -581,7 +609,11 @@ export const fileAddress = (fileId: string, small = false) => `/api/files/${id(f
 
 // Files that a chat speaks of
 
-const papers = (chatId: string, what = "") => `/api/chats/${id(chatId)}/papers${what}`;
+/** `whose`: a chat, or a project (src/papers/whose.ts). */
+const papers = (whose: string, what = "") => {
+  const projectId = projectIn(whose);
+  return projectId === undefined ? `/api/chats/${id(whose)}/papers${what}` : `/api/projects/${id(projectId)}/papers${what}`;
+};
 
 /** Which files are named in these events. It changes nothing: there are only too many of them for an address. */
 export const readPapers = (chatId: string, seqs: number[]) =>

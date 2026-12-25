@@ -73,6 +73,10 @@ pub fn write(live: &Path, to: &Path) -> Result<i64> {
     Ok(chats)
 }
 
+/// Where paths are inside of an event, by its kind.
+const PATHS_INSIDE: [(&str, &str); 2] = [("moved", "$.from.folder"), ("moved", "$.to.folder")];
+/// Where a project is named inside of an event. The same folder may be another project where it comes back to.
+const PROJECTS_INSIDE: [(&str, &str); 2] = [("moved", "$.from.projectId"), ("moved", "$.to.projectId")];
 /// Where one event speaks of another by its number, which is another one after it came back.
 const NUMBERS: [(&str, &str); 2] = [("read", "$.of"), ("read", "$.during")];
 
@@ -85,6 +89,11 @@ pub fn move_home(copy: &Path, from: &str, to: &str) -> Result<()> {
              WHERE {column} = ?1 OR substr({column}, 1, length(?1) + 1) = ?1 || '/'"
         );
         db.execute(&sql, [from, to])?;
+    }
+    for (kind, field) in PATHS_INSIDE {
+        let sql = "UPDATE event SET body = json_set(body, ?4, ?2 || substr(json_extract(body, ?4), length(?1) + 1))
+             WHERE kind = ?3 AND (json_extract(body, ?4) = ?1 OR substr(json_extract(body, ?4), 1, length(?1) + 1) = ?1 || '/')";
+        db.execute(sql, [from, to, kind, field])?;
     }
     Ok(())
 }
@@ -296,6 +305,14 @@ impl Store {
                 let many: i64 = db.query_row(sql, params![id, seq], |row| row.get(0))?;
                 Ok(Some(first.filter(|_| many > 0).map_or(0, |first| first + many - 1)))
             };
+            for (kind, field) in PROJECTS_INSIDE {
+                const SAME: &str = "SELECT m.id FROM main.project m JOIN copy.project p ON p.path = m.path
+                    WHERE p.id = json_extract(body, ?3)";
+                let sql = format!(
+                    "UPDATE main.event SET body = json_set(body, ?3, ({SAME})) WHERE chat = ?1 AND kind = ?2 AND EXISTS ({SAME})"
+                );
+                db.execute(&sql, [id, kind, field])?;
+            }
             for (kind, field) in NUMBERS {
                 let sql = "SELECT seq, json_extract(body, ?3) FROM main.event
                     WHERE chat = ?1 AND kind = ?2 AND json_extract(body, ?3) IS NOT NULL";
@@ -380,6 +397,9 @@ mod tests {
         let body = &model[model.find("pub enum Body {").unwrap()..];
         let body = &body[..body.find("\n}\n").unwrap()];
         assert_eq!(body.matches("i64").count(), NUMBERS.len(), "which event speaks of another by its number?");
+        // And no place, which is a project and a folder.
+        assert_eq!(body.matches("Spot").count(), PATHS_INSIDE.len(), "which event names a folder?");
+        assert_eq!(PATHS_INSIDE.len(), PROJECTS_INSIDE.len());
         // And no path in it is forgotten when the home folder has another name.
         for table in COPIED {
             let sql = "SELECT name FROM pragma_table_info(?) WHERE name IN ('path', 'folder')";

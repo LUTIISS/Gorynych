@@ -13,18 +13,21 @@ import { useOpenPaper } from "./use-open";
 import { type ReadPlace, useReadPlace } from "./use-read-place";
 
 interface ContentsProps extends ReadPlace {
+  /** Beside which chat its files open. */
   chatId: string;
+  /** Through whom they are asked for, when it is not the chat. */
+  whose?: string;
   sight: Sight;
 }
 
 type Read = { said: PaperInside } | { why: Why | "no_connection" };
 
 /** What lies in a folder or in an archive. A file of a folder opens from here, one in an archive is only named. */
-export function Contents({ chatId, sight: { path, version }, ...reading }: ContentsProps) {
+export function Contents({ chatId, whose = chatId, sight: { path, version }, ...reading }: ContentsProps) {
   const [read, setRead] = useState<Read>();
   useEffect(() => {
     const asked = new AbortController();
-    lookInside(chatId, path, asked.signal).then(
+    lookInside(whose, path, asked.signal).then(
       (said) => setRead({ said }),
       (error) => {
         if (asked.signal.aborted) return;
@@ -33,13 +36,15 @@ export function Contents({ chatId, sight: { path, version }, ...reading }: Conte
       },
     );
     return () => asked.abort();
-  }, [chatId, path, version]);
+  }, [whose, path, version]);
   if (!read) return <Coming />;
   if ("why" in read) return <NotShown why={read.why} />;
-  return <Entries chatId={chatId} inside={read.said} {...reading} />;
+  return <Entries chatId={chatId} whose={whose} inside={read.said} {...reading} />;
 }
 
-function Entries({ chatId, inside: { entries, more }, ...reading }: ReadPlace & { chatId: string; inside: PaperInside }) {
+type EntriesProps = Omit<ContentsProps, "sight"> & { inside: PaperInside };
+
+function Entries({ chatId, whose, inside: { entries, more }, ...reading }: EntriesProps) {
   const box = useRef<HTMLDivElement>(null);
   const open = useOpenPaper(chatId);
   useMayPull(() => (box.current?.scrollTop ?? 0) <= 0);
@@ -68,7 +73,7 @@ function Entries({ chatId, inside: { entries, more }, ...reading }: ReadPlace & 
                 {path === undefined ? (
                   <div className={look}>{line}</div>
                 ) : (
-                  <button type="button" onClick={() => open({ path, name, kind })} className={`${look} hover:bg-hover`}>
+                  <button type="button" onClick={() => open({ path, name, kind, whose })} className={`${look} hover:bg-hover`}>
                     {line}
                   </button>
                 )}

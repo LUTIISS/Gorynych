@@ -162,12 +162,13 @@ test("a copy with unsaved work is not thrown away, and a clean one asks first", 
     await page.getByRole("menuitem", { name: "Убрать" }).click();
     return page.getByRole("alertdialog", { name: `Убрать копию ${name}?` });
   };
-  const kept = await remove("ipad-turn");
-  await expect(kept).toContainText("файлами вроде .env");
-  await kept.getByRole("button", { name: "Убрать" }).click();
-  await expect(kept.getByRole("alert")).toContainText("изменения, которых нет ни в одном коммите");
+  await remove("ipad-turn");
+  const kept = page.getByRole("alertdialog", { name: "Копию ipad-turn убирать рано" });
+  await expect(kept).toContainText("Не в коммитах: src/part-1.ts, src/part-2.ts, src/part-3.ts и ещё 9.");
+  await expect(kept.getByRole("button", { name: "Попросить сохранить" })).toBeVisible();
   await kept.getByRole("button", { name: "Отмена" }).click();
   const gone = await remove("limits-tabs");
+  await expect(gone).toContainText("Ветка limits-tabs и её коммиты останутся в проекте.");
   await gone.getByRole("button", { name: "Убрать" }).click();
   await expect(gone).toHaveCount(0);
   await expect(list).toHaveCount(3);

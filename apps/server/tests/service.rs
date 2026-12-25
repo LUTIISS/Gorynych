@@ -1221,6 +1221,72 @@ async fn a_file_that_an_agent_names_is_shown_and_nothing_of_it_runs() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_device_goes_through_the_folder_of_a_project_and_a_chat_moves_to_another_one() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let folder = desk.dir.path().canonicalize().unwrap().join("Проект");
+    std::fs::create_dir(folder.join("src")).unwrap();
+    std::fs::write(folder.join("src/план.md"), "# План").unwrap();
+    std::fs::write(folder.join(".env"), "TOKEN=1").unwrap();
+    let project = |rest: &str| format!("/api/projects/{}/{rest}", desk.project);
+
+    let tree = desk.post(&cookie, &project("files"), json!({ "open": ["src"] })).await.body;
+    let names = |way: &str| {
+        let items = tree["folders"][way]["items"].as_array().unwrap();
+        items.iter().map(|item| item["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    assert_eq!((names(""), names("src")), (vec!["src".into(), ".env".into()], vec!["план.md".into()]));
+    assert_eq!(tree["folders"][""]["items"][1]["secret"], true);
+    let again = desk.post(&cookie, &project("files"), json!({ "open": ["src"], "known": tree["version"] })).await.body;
+    assert_eq!((&again["version"], again.get("folders")), (&tree["version"], None), "nothing is another one");
+    let found = desk.get(&cookie, &project("files/find?q=%D0%BF%D0%BB%D0%B0%D0%BD")).await.body;
+    assert_eq!(found, json!({ "files": [{ "way": "src/план.md", "kind": "markdown" }] }));
+    assert_eq!(desk.get(&cookie, &project("files/changed")).await.body, json!({ "files": [] }));
+
+    // Whatever lies there opens, and nothing else does.
+    let words = |path: &str| {
+        let path: String = path.bytes().map(|byte| format!("%{byte:02X}")).collect();
+        project(&format!("papers/text?path={path}"))
+    };
+    let plan = folder.join("src/план.md");
+    assert_eq!(desk.get(&cookie, &words(plan.to_str().unwrap())).await.body["text"], "# План");
+    let secret = folder.join(".env");
+    for (path, code) in [("/etc/hosts", "not_named"), (secret.to_str().unwrap(), "secret")] {
+        let said = desk.get(&cookie, &words(path)).await;
+        assert_eq!((said.status, said.body["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(code)), "{path}");
+    }
+
+    // Without git there is one folder and nothing to tidy up.
+    let copies = desk.get(&cookie, &project("worktrees")).await.body;
+    assert_eq!(copies, json!({ "server": false, "copies": [], "branches": [] }));
+    let gone = Request::delete(project("trees?path=/nowhere")).header("host", HOST).header("cookie", &cookie);
+    let gone = gone.header("x-gorynych", "1").header("content-type", "application/json");
+    let said = desk.send(gone.body(Body::from(r#"{"lose":[".env"]}"#)).unwrap()).await;
+    assert_eq!((said.status, said.body["problem"].is_string()), (StatusCode::UNPROCESSABLE_ENTITY, true));
+
+    let other = desk.dir.path().canonicalize().unwrap().join("Другой");
+    std::fs::create_dir(&other).unwrap();
+    let other = desk.core.add_project(other.to_str().unwrap()).unwrap().id;
+    let new = json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "codex/own" }] });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body["id"].as_str().unwrap().to_owned();
+    let to = format!("/api/chats/{chat}/move");
+    let moved = desk.post(&cookie, &to, json!({ "projectId": other })).await;
+    assert_eq!((moved.status, moved.body["projectId"].as_str()), (StatusCode::OK, Some(other.as_str())));
+    let events = desk.get(&cookie, &format!("/api/chats/{chat}/events")).await.body;
+    let body = &events["events"][0]["body"];
+    assert_eq!(
+        (&body["kind"], &body["from"]["name"], &body["to"]["projectId"]),
+        (&json!("moved"), &json!("Проект"), &json!(other))
+    );
+    for (path, body) in [(project("files"), json!({ "open": [] })), (to, json!({ "projectId": desk.project }))] {
+        assert_eq!(desk.post("", &path, body).await.status, StatusCode::UNAUTHORIZED, "a stranger");
+    }
+    for path in [project("files/find?q=a"), project("files/changed"), project("worktrees"), words("/etc/hosts")] {
+        assert_eq!(desk.get("", &path).await.status, StatusCode::UNAUTHORIZED, "a stranger");
+    }
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_page_a_table_a_sound_and_a_folder_are_shown_and_what_is_foreign_in_them_stays_locked_in() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;

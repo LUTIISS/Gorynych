@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use gorynych_core::inside::Inside;
-use gorynych_core::papers::{Paper, Sight, Whole, Words};
+use gorynych_core::papers::{Paper, Sight, Whole, Whose, Words};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::fs::File;
@@ -30,14 +30,37 @@ type Answer<T> = Result<Json<T>, Refused>;
 pub fn routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/chats/{id}/papers", get(of_chat).post(papers))
-        .route("/chats/{id}/papers/look", get(look))
-        .route("/chats/{id}/papers/page", get(page))
-        .route("/chats/{id}/papers/text", get(text))
-        .route("/chats/{id}/papers/table", get(table))
-        .route("/chats/{id}/papers/inside", get(inside))
-        .route("/chats/{id}/papers/locked", get(locked))
-        .route("/chats/{id}/papers/file", get(file))
-        .route("/chats/{id}/papers/open", post(open))
+        .merge(of("/chats/{id}/papers", Side::Chat))
+        .merge(of("/projects/{id}/papers", Side::Project))
+}
+
+/// A file is asked for in the same way, whether a chat speaks of it or it lies in the folder of a project.
+fn of(place: &str, side: Side) -> Router<Arc<Server>> {
+    Router::new()
+        .route(&format!("{place}/look"), get(look))
+        .route(&format!("{place}/page"), get(page))
+        .route(&format!("{place}/text"), get(text))
+        .route(&format!("{place}/table"), get(table))
+        .route(&format!("{place}/inside"), get(inside))
+        .route(&format!("{place}/locked"), get(locked))
+        .route(&format!("{place}/file"), get(file))
+        .route(&format!("{place}/open"), post(open))
+        .layer(Extension(side))
+}
+
+#[derive(Clone, Copy)]
+enum Side {
+    Chat,
+    Project,
+}
+
+impl Side {
+    fn of(self, id: &str) -> Whose<'_> {
+        match self {
+            Self::Chat => Whose::Chat(id),
+            Self::Project => Whose::Project(id),
+        }
+    }
 }
 
 /// Nothing runs, nothing is loaded, nobody is asked. Also when somebody opens the address by itself.
@@ -67,12 +90,22 @@ struct Which {
     path: String,
 }
 
-async fn look(State(server): Shared, Path(chat): Path<String>, Query(which): Query<Which>) -> Answer<Sight> {
-    Ok(Json(server.core.paper(&chat, &which.path).await?))
+async fn look(
+    State(server): Shared,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
+    Query(which): Query<Which>,
+) -> Answer<Sight> {
+    Ok(Json(server.core.paper(side.of(&id), &which.path).await?))
 }
 
-async fn text(State(server): Shared, Path(chat): Path<String>, Query(which): Query<Which>) -> Answer<Words> {
-    Ok(Json(server.core.paper_text(&chat, &which.path).await?))
+async fn text(
+    State(server): Shared,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
+    Query(which): Query<Which>,
+) -> Answer<Words> {
+    Ok(Json(server.core.paper_text(side.of(&id), &which.path).await?))
 }
 
 /// What was made, changed or given in this chat.
@@ -80,8 +113,13 @@ async fn of_chat(State(server): Shared, Path(chat): Path<String>) -> Answer<Valu
     Ok(Json(json!({ "papers": server.core.papers_of_chat(&chat).await? })))
 }
 
-async fn inside(State(server): Shared, Path(chat): Path<String>, Query(which): Query<Which>) -> Answer<Inside> {
-    Ok(Json(server.core.inside_paper(&chat, &which.path).await?))
+async fn inside(
+    State(server): Shared,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
+    Query(which): Query<Which>,
+) -> Answer<Inside> {
+    Ok(Json(server.core.inside_paper(side.of(&id), &which.path).await?))
 }
 
 #[derive(Deserialize)]
@@ -91,17 +129,23 @@ struct Sheet {
     sheet: usize,
 }
 
-async fn table(State(server): Shared, Path(chat): Path<String>, Query(which): Query<Sheet>) -> Answer<Value> {
-    Ok(Json(server.core.paper_table(&chat, &which.path, which.sheet).await?))
+async fn table(
+    State(server): Shared,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
+    Query(which): Query<Sheet>,
+) -> Answer<Value> {
+    Ok(Json(server.core.paper_table(side.of(&id), &which.path, which.sheet).await?))
 }
 
 /// Only for a locked frame (docs/api.md).
 async fn locked(
     State(server): Shared,
-    Path(chat): Path<String>,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
     Query(which): Query<Which>,
 ) -> Result<Response, Refused> {
-    let page = server.core.locked_page(&chat, &which.path).await?;
+    let page = server.core.locked_page(side.of(&id), &which.path).await?;
     let headers = [
         (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
         (header::CONTENT_SECURITY_POLICY, LOCKED_PAGE),
@@ -130,10 +174,11 @@ fn usual() -> u32 {
 
 async fn page(
     State(server): Shared,
-    Path(chat): Path<String>,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
     Query(asked): Query<Drawing>,
 ) -> Result<Response, Refused> {
-    let drawn = server.core.draw_paper(&chat, &asked.path, asked.page, asked.width).await?;
+    let drawn = server.core.draw_paper(side.of(&id), &asked.path, asked.page, asked.width).await?;
     let kind = if drawn.starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" };
     let headers = [
         (header::CONTENT_TYPE, HeaderValue::from_static(kind)),
@@ -154,11 +199,12 @@ struct How {
 /// The file as it is. Only pictures, sounds and films are shown, everything else is handed over to be saved.
 async fn file(
     State(server): Shared,
-    Path(chat): Path<String>,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
     Query(how): Query<How>,
     asked: HeaderMap,
 ) -> Result<Response, Refused> {
-    let Whole { file, name, size, media } = server.core.whole_paper(&chat, &how.path).await?;
+    let Whole { file, name, size, media } = server.core.whole_paper(side.of(&id), &how.path).await?;
     let media = media.filter(|_| !how.save);
     let part = asked.get(header::RANGE).and_then(|range| part_of(range.to_str().ok()?, size));
     let (from, to) = part.unwrap_or((0, size));
@@ -195,11 +241,12 @@ struct Where {
 async fn open(
     State(server): Shared,
     Extension(visitor): Extension<Visitor>,
-    Path(chat): Path<String>,
+    Extension(side): Extension<Side>,
+    Path(id): Path<String>,
     Json(asked): Json<Where>,
 ) -> Answer<Value> {
     let app = app(&server, &visitor)?;
-    let place = server.core.place_of_paper(&chat, &asked.path, !asked.show).await?;
+    let place = server.core.place_of_paper(side.of(&id), &asked.path, !asked.show).await?;
     app(if asked.show { Wish::Reveal(place) } else { Wish::Open(place) });
     Ok(Json(json!({})))
 }

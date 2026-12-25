@@ -69,7 +69,8 @@ function placeFor(name: Element, line: Box, ratio: number): Placed | undefined {
 
 function Card({ pointed: { chatId, paper, name, line, page } }: { pointed: Pointed }) {
   const card = useRef<HTMLDivElement>(null);
-  const { sight, why } = useSight(chatId, paper.path);
+  const { whose = chatId } = paper;
+  const { sight, why } = useSight(whose, paper.path);
   const open = useOpenPaper(chatId);
   const all = sight?.but ? 1 : (sight?.sizes?.length ?? 1);
   const ratio = ratioOf(paper.kind, sight, why !== undefined || sight?.but !== undefined);
@@ -101,7 +102,7 @@ function Card({ pointed: { chatId, paper, name, line, page } }: { pointed: Point
           open({ ...paper, page: page > 1 ? page : undefined });
         }}
       >
-        {why ? <NotShown why={why} /> : !sight ? <Coming words={waitFor(paper.kind)} /> : sight.but ? <NotShown why={sight.but} /> : <Inside chatId={chatId} sight={sight} pointed={paper} page={page} box={place} />}
+        {why ? <NotShown why={why} /> : !sight ? <Coming words={waitFor(paper.kind)} /> : sight.but ? <NotShown why={sight.but} /> : <Inside chatId={whose} sight={sight} pointed={paper} page={page} box={place} />}
       </div>
       <div className="flex items-center gap-1 border-t ps-3 pe-1.5" style={{ height: FOOT }}>
         <p className="line-clamp-2 min-w-0 flex-1 text-small text-muted-foreground wrap-anywhere">{path}</p>

@@ -103,6 +103,8 @@ interface MoreButtonProps {
   groups: MenuGroups;
   /** In a list that the arrows lead through, only one of them is reached with Tab. */
   tabIndex?: number;
+  /** For whoever shows the button only for a while. */
+  onOpenChange?(open: boolean): void;
   className?: string;
 }
 
@@ -115,6 +117,7 @@ export function MoreButton({
   about,
   groups,
   tabIndex,
+  onOpenChange,
   className,
 }: MoreButtonProps) {
   const { choose, leaveFocus } = useChoice();
@@ -133,7 +136,7 @@ export function MoreButton({
     </DropdownMenu.Trigger>
   );
   return (
-    <DropdownMenu.Root>
+    <DropdownMenu.Root onOpenChange={onOpenChange}>
       {tip ? (
         <Tip label={tip} side="top">
           {trigger}

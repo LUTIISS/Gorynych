@@ -1,9 +1,10 @@
 import type { ListName } from "@/api/calls";
-import type { AccountStatus, Finish, Mode, PaperKind, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
+import type { AccountStatus, FileState, Finish, Mode, PaperKind, Provider, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
 import type { Column } from "@/board/columns";
 import type { View } from "@/board/team";
 import type { Line } from "@/bounds/bounds";
 import type { Companion } from "@/companion/mood";
+import type { Standing } from "@/worktrees/standing";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
 import { plural } from "@/lib/plural";
@@ -948,6 +949,52 @@ const text = {
     },
   },
 
+  /** A chat goes to another project. */
+  move: {
+    menu: "Перенести в проект",
+    title: (title: string) => `Куда перенести «${title}»`,
+    about: "Переписка останется целой, а агенты продолжат в другой папке. Файлы прежней папки остаются на месте.",
+    remembers: {
+      claude: "помнит весь разговор",
+      codex: "продолжит разговор, а если не вспомнит, Горыныч перескажет",
+      antigravity: "продолжит разговор, а если не вспомнит, Горыныч перескажет",
+    } satisfies Record<Provider, string>,
+    action: "Перенести",
+    done: (title: string, project: string) => `«${title}» теперь в проекте ${project}`,
+    /** In the chat itself, from then on. */
+    remark: (from: string, to: string, folder: string) => `Чат переехал из ${from} в ${to}. Дальше агенты работают в ${folder}`,
+    drop: (project: string) => `Перенести в ${project}`,
+  },
+
+  /** The folder of a project in the sidebar. */
+  tree: {
+    faces: "Что показать",
+    chats: "Чаты",
+    files: "Файлы",
+    label: (project: string) => `Файлы проекта ${project}`,
+    noProject: "Здесь будут файлы проекта. Сначала добавь проект.",
+    failed: "Папка не открылась",
+    empty: "Здесь пока нет ни одного файла",
+    find: "Найти файл",
+    found: "Найденные файлы",
+    nothing: "Таких файлов нет",
+    /** What nobody has committed. */
+    onlyChanged: (n: number) => `Только изменённые: ${n}`,
+    states: { changed: "Изменён", new: "Новый", gone: "Удалён", moved: "Переименован" } satisfies Record<FileState, string>,
+    holds: (n: number) => `Внутри ${n} ${plural(n, "изменённый файл", "изменённых файла", "изменённых файлов")}`,
+    secret: "Ключи или пароли, не открывается",
+    by: (name: string, chat: string, ago: string) => `Последним менял ${name}, чат «${chat}», ${ago}`,
+    actions: (name: string) => `Действия: ${name}`,
+    toMessage: "Вставить в сообщение",
+    toNewChat: "Новый чат об этом",
+    toChat: (title: string) => `Чат, где его меняли: «${title}»`,
+    /** Over the folder that is shown. */
+    elsewhere: "Показать другую папку",
+    folderOf: "Папка проекта",
+    others: "Другие проекты",
+    allCopies: "Все рабочие копии и что в них",
+  },
+
   /** Issues and pull requests of GitHub. */
   /** The board of a team as it is on GitHub. */
   team: {
@@ -1020,6 +1067,71 @@ const text = {
     actions: (n: number) => `Действия с задачей ${n}`,
   },
 
+  /** The page with all working copies of a project, and what may go of them. */
+  worktrees: {
+    /** In a sentence, how it is built. `main` is the branch in which everything comes together. */
+    lead: (main: string) =>
+      `Один и тот же проект лежит в нескольких папках, и в каждой своя ветка. Агенты работают в разных папках и не мешают ни друг другу, ни тебе. Когда готовое попадает в ${main}, папку можно убрать.`,
+    single:
+      "Сейчас вся работа идёт в одной папке. Можно завести рядом ещё одну, с тем же проектом и своей веткой: агент работает в ней, а твои файлы стоят на месте.",
+    isMain: "папка проекта",
+    weight: (n: number, size: string) => `${n} ${plural(n, "папка", "папки", "папок")}, вместе ${size}`,
+    counting: "Считаю, сколько они занимают",
+    standings: { working: "В работе", unsaved: "Сначала сохрани", free: "Можно убрать" } satisfies Record<Standing, string>,
+    unsavedAbout: "Здесь есть то, чего больше нигде нет.",
+    freeAbout: (size?: string) => (size ? `Освободится до ${size}. Ветки и коммиты останутся.` : "Ветки и коммиты останутся."),
+    showFiles: "Показать файлы",
+    merged: (main: string) => `всё уже в ${main}`,
+    empty: "своих коммитов нет",
+    /** How many commits it has that the main branch does not have, and the other way round. One of them is more than none. */
+    apart: (ahead: number, behind: number, main: string) =>
+      ahead > 0 ? `впереди ${main} на ${ahead}${behind > 0 ? `, позади на ${behind}` : ""}` : `позади ${main} на ${behind}`,
+    onlyHere: (n: number) => `${n} ${plural(n, "коммит", "коммита", "коммитов")} только на этом Mac`,
+    /** Over the lines that say what would be lost. */
+    nowhereElse: "Чего больше нигде нет",
+    andMore: (names: string, n: number) => `${names} и ещё ${n}`,
+    quote: (words: string) => `«${words}»`,
+    uncommitted: (names: string) => `Не в коммитах: ${names}`,
+    unpushed: (names: string) => `Только на этом Mac: ${names}`,
+    unmerged: (main: string, names: string) => (main ? `Ещё не в ${main}: ${names}` : `Только здесь: ${names}`),
+    adrift: (names: string) => `Коммиты без ветки: ${names}`,
+    unknown: (names: string) => `git этого не хранит: ${names}`,
+    askToSave: "Попросить сохранить",
+    /** What is said to an agent. */
+    pleaseSave: (branch: string | undefined, server: boolean) => {
+      const start = "Посмотри, что в этой рабочей копии ещё не сохранено, и разложи по понятным коммитам";
+      if (!branch) return `${start}. Своей ветки здесь нет, сделай её.`;
+      return server ? `${start}. Потом отправь ветку ${branch} на сервер.` : `${start}.`;
+    },
+    /** While the Mac looks at what would go. */
+    looking: "Смотрю, не пропадёт ли что-нибудь.",
+    /** Over the names of what is in no commit yet. */
+    tooEarly: (branch: string) => `Копию ${branch} убирать рано`,
+    goes: (size?: string) => (size ? `Папка удалится с диска, освободится до ${size}.` : "Папка удалится с диска."),
+    branchStays: (branch: string) => `Ветка ${branch} и её коммиты останутся в проекте.`,
+    aloneStays: (n: number) => `Из них ${n} только на этом Mac.`,
+    lost: (names: string) => `Вместе с папкой пропадёт то, чего больше нигде нет: ${names}.`,
+    chatsStay: (n: number) => (n === 1 ? "Чат отсюда продолжит в папке проекта." : "Чаты отсюда продолжат в папке проекта."),
+    remove: "Убрать",
+    removeAll: (n: number) => `Убрать все: ${n}`,
+    removeAllTitle: (n: number) => `Убрать ${n} ${plural(n, "копию", "копии", "копий")}?`,
+    frees: (size: string) => `Освободится до ${size}.`,
+    allStays: "Ветки и коммиты останутся в проекте, а чаты оттуда продолжат в его папке.",
+    allNames: (names: string) => `Уйдут: ${names}.`,
+    isGoing: "Убираю",
+    progress: (at: number, of: number) => `Убираю ${at} из ${of}`,
+    stop: "Хватит",
+    removed: (n: number, size?: string) =>
+      `${plural(n, "Убрана", "Убраны", "Убрано")} ${n} ${plural(n, "копия", "копии", "копий")}${size ? `, освободилось до ${size}` : ""}.`,
+    stayed: (branch: string, problem: string) => `${branch} осталась: ${problem}.`,
+    /** Branches that lie in no folder. */
+    branches: (n: number) => `Ветки без папки: ${n}`,
+    branchMerged: (main: string) => `всё уже в ${main}`,
+    branchAlone: "только на этом Mac",
+    openBranch: "Открыть в своей папке",
+    all: "Сколько они занимают и что можно убрать",
+  },
+
   /** Working copies of a project. */
   trees: {
     title: "Рабочие копии",
@@ -1047,8 +1159,6 @@ const text = {
     created: (branch: string) => `Копия ${branch} готова`,
     remove: "Убрать",
     removeTitle: (branch: string) => `Убрать копию ${branch}?`,
-    removeText:
-      "Папка удалится с диска вместе с тем, что git не учитывает: установленными пакетами, файлами вроде .env. Ветка и её коммиты останутся.",
     removeGoneText: "Папки уже нет, git только забудет о ней. Ветка и её коммиты останутся.",
   },
 
@@ -1874,7 +1984,7 @@ const text = {
         `${shortList(names)}: ${names.length > 1 ? "папки приложить" : "папку приложить"} нельзя. Если ${names.length > 1 ? "они лежат" : "она лежит"} на Mac, напиши путь.`,
       empty: (names: string[]) => `${shortList(names)}: внутри пусто.`,
     },
-    sizes: ["Б", "КБ", "МБ"],
+    sizes: ["Б", "КБ", "МБ", "ГБ"],
     /** For those who listen, before the name of a file in the chat. */
     save: "Сохранить файл",
     viewer: {

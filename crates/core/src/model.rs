@@ -426,6 +426,21 @@ pub enum Body {
     Note {
         text: String,
     },
+    /// The person has moved the chat to another project. Since then its agents work in another folder.
+    Moved {
+        from: Spot,
+        to: Spot,
+    },
+}
+
+/// Where a chat works.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Spot {
+    pub project_id: String,
+    /// Of the project, as it was called then.
+    pub name: String,
+    pub folder: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]

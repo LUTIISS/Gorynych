@@ -6,6 +6,7 @@ import { prepare } from "./use-sight";
 
 /** The name of a file that somebody points at, or has pressed Space on. */
 export interface Pointed {
+  /** Beside this chat it opens. */
   chatId: string;
   paper: Wanted;
   /** The name itself, on the page. */
@@ -65,7 +66,7 @@ export function pointAt(event: PointerEvent<Element>, chatId: string, paper: Wan
   clearTimeout(asks);
   likely = name;
   const wait = now || Date.now() - closedAt < RESTS ? NEXT : RESTS;
-  asks = setTimeout(() => prepare(chatId, paper.path), LIKELY);
+  asks = setTimeout(() => prepare(paper.whose ?? chatId, paper.path), LIKELY);
   opens = setTimeout(() => show({ chatId, paper, name, by: "hand", line: lineOf(name, clientY) }), wait);
 }
 

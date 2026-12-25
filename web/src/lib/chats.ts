@@ -123,7 +123,8 @@ export function arrange(
 
 /**
  * The same places as before, with what is new about each chat. For the time a pointer is over the list: a row must not
- * run from under it. What has gone is gone, and what has come finds its place later.
+ * run from under it. What has gone is gone, and what has come finds its place later. Only a chat that has moved to another project
+ * is there at once: nobody but the person moves it, and there they look for it.
  */
 export function inPlace(before: Arranged, now: Arranged): Arranged {
   const all = [...now.needsMe, ...now.meanwhile, ...now.groups.flatMap(({ chats }) => chats)];
@@ -133,13 +134,19 @@ export function inPlace(before: Arranged, now: Arranged): Arranged {
     [...now.elsewhere, ...now.groups.flatMap(({ terminal }) => terminal)].map((session) => [keyOf(session), session]),
   );
   const freshOpen = (sessions: Session[]) => sessions.flatMap((session) => open.get(keyOf(session)) ?? []);
+  const lay = new Map(before.groups.flatMap(({ projectId, chats }) => chats.map(({ id }) => [id, projectId])));
+  const moved = ({ projectId, chats }: Group) => chats.filter(({ id }) => lay.has(id) && lay.get(id) !== projectId);
+  const kept = before.groups.flatMap((group) => {
+    const same = now.groups.find(({ projectId }) => projectId === group.projectId);
+    if (!same) return [];
+    const stayed = fresh(group.chats).filter(({ projectId }) => projectId === group.projectId);
+    return [{ ...same, chats: [...moved(same), ...stayed], terminal: freshOpen(group.terminal) }];
+  });
+  const come = now.groups.filter((group) => moved(group).length > 0 && !kept.some(({ projectId }) => projectId === group.projectId));
   return {
     needsMe: fresh(before.needsMe),
     meanwhile: fresh(before.meanwhile),
-    groups: before.groups.flatMap((group) => {
-      const same = now.groups.find(({ projectId }) => projectId === group.projectId);
-      return same ? [{ ...same, chats: fresh(group.chats), terminal: freshOpen(group.terminal) }] : [];
-    }),
+    groups: [...kept, ...come],
     elsewhere: freshOpen(before.elsewhere),
   };
 }

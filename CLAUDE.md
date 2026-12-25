@@ -27,5 +27,7 @@ Read `README.md` first: it has the parts, the commands and the decisions.
   for it. Without them macOS ends the command.
 - **A command that is asked about for nothing, or goes through without a question,** is added to
   `crates/core/tests/commands` first and corrected then (`risk.rs` decides, `shell.rs` only reads).
+- **git is asked through `trees.rs`**, never beside it: there it takes no lock away from an agent and starts no program that only the
+  folder itself names. A command that may run a merge or a filter of the repository looks first whether one is named.
 - **A change comes with its test.** Break the code once to see the test fail: one that cannot fail protects nothing.
 - Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`; the folder grows, delete it after big work.

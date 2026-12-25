@@ -1,16 +1,18 @@
 import { GitBranch, GitBranchPlus, MessageSquarePlus, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { addTree, removeTree } from "@/api/calls";
+import { Link } from "wouter";
+import { addTree } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Tree } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { Confirm } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Pill } from "@/components/ui/pill";
+import { RemoveCopy } from "@/worktrees/remove";
 import { useNow } from "@/lib/hooks";
 import { shortPath } from "@/lib/path";
 import { shortAgo } from "@/lib/time";
 import { useSlow } from "@/lib/use-slow";
+import { worktreesAddress } from "@/lib/windows";
 import { Coming } from "@/overview/at-hand";
 import { usePlace } from "@/overview/context";
 import { useBeginChat } from "@/project/begin-chat";
@@ -28,8 +30,6 @@ export function TreesPart() {
   const { value, isLoading, problem, again } = useTrees(project.id);
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Tree>();
-  // The words stay while the question fades away.
-  const [asked, setAsked] = useState<Tree>();
   const isSlow = useSlow(value === undefined && isLoading);
   const now = useNow();
   const words = text.trees;
@@ -47,7 +47,7 @@ export function TreesPart() {
         ) : undefined
       }
     >
-      {adding ? <Add onDone={() => setAdding(false)} /> : null}
+      {adding ? <AddCopy onDone={() => setAdding(false)} /> : null}
       <div className="px-4 py-2">
         {value === undefined && isSlow ? <Coming /> : null}
         {value === undefined && problem !== undefined ? (
@@ -68,27 +68,21 @@ export function TreesPart() {
                 key={tree.path}
                 tree={tree}
                 now={now}
-                onRemove={() => {
-                  setAsked(tree);
-                  setRemoving(tree);
-                }}
+                onRemove={() => setRemoving(tree)}
               />
             ))}
           </ul>
         ) : null}
+        {isRepository && value.length > 1 ? (
+          <Link
+            href={worktreesAddress(project.id)}
+            className="-mx-2 flex min-h-control items-center rounded-lg px-2 text-small text-muted-foreground hover:bg-hover hover:text-foreground"
+          >
+            {text.worktrees.all}
+          </Link>
+        ) : null}
       </div>
-      <Confirm
-        open={removing !== undefined}
-        onClose={() => setRemoving(undefined)}
-        title={asked ? words.removeTitle(branchOf(asked)) : ""}
-        text={asked?.gone ? words.removeGoneText : words.removeText}
-        action={words.remove}
-        onConfirm={async () => {
-          if (!asked) return;
-          await removeTree(project.id, asked.path);
-          trees.change(project.id, (all) => all.filter(({ path }) => path !== asked.path));
-        }}
-      />
+      <RemoveCopy path={removing?.path} branch={removing && branchOf(removing)} onClose={() => setRemoving(undefined)} />
     </Part>
   );
 }
@@ -131,7 +125,8 @@ function TreeRow({ tree, now, onRemove }: { tree: Tree; now: number; onRemove():
   );
 }
 
-function Add({ onDone }: { onDone(): void }) {
+/** Asks for the branch of a new copy. */
+export function AddCopy({ onDone, onMade }: { onDone(): void; onMade?(): void }) {
   const { project } = usePlace();
   const begin = useBeginChat();
   const [branch, setBranch] = useState("");
@@ -152,6 +147,7 @@ function Add({ onDone }: { onDone(): void }) {
         begin({ projectId: project.id, folder: tree.path });
       };
       showNotice(words.created(branchOf(tree)), { label: words.newChat, run: goOn });
+      onMade?.();
       onDone();
     } catch (error) {
       setProblem(problemText(error));

@@ -35,7 +35,8 @@ export function WideRow({ mark, title, beside, time, tool, menu, children }: Wid
             {time.words}
           </time>
         ) : null}
-        <span className="-my-1 -me-1 flex shrink-0 self-start pointer-coarse:-my-2.5">
+        {/* As high as a button is, and yet on one line with the title */}
+        <span className="-my-2 -me-1 flex shrink-0 self-start pointer-coarse:-my-3">
           {tool ? (
             // On a phone the words need the room, and the menu has the same.
             <Tip label={tool.label}>

@@ -19,6 +19,7 @@ use gorynych_core::changes::Outdated;
 use gorynych_core::context::ContextFolder;
 use gorynych_core::core::{Beginning, Said};
 use gorynych_core::digest::{Change, Digest};
+use gorynych_core::folder::{Finds, Folders};
 use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::model::{
@@ -35,6 +36,7 @@ use gorynych_core::tasks::Tasks;
 use gorynych_core::traces::Traces;
 use gorynych_core::trees::Tree;
 use gorynych_core::word;
+use gorynych_core::worktrees::Worktrees;
 use gorynych_core::{LONGEST_VOICE, Piece, Source, Taken, Voice};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -129,7 +131,12 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/context", get(context))
         .route("/projects/{id}/notes", get(notes))
         .route("/projects/{id}/notes/open", post(open_note))
+        .route("/chats/{id}/move", post(move_chat))
+        .route("/projects/{id}/files", post(files_of_project))
+        .route("/projects/{id}/files/changed", get(changed_files))
+        .route("/projects/{id}/files/find", get(find_files))
         .route("/projects/{id}/trees", get(trees).post(add_tree).delete(drop_tree))
+        .route("/projects/{id}/worktrees", get(worktrees))
         .route("/projects/{id}/tasks", get(tasks))
         .route("/projects/{id}/replies", get(first_replies))
         .route("/replies", get(learned).patch(change_learned))
@@ -565,6 +572,52 @@ async fn open_note(
     Ok(done())
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Moving {
+    project_id: String,
+    /// A working copy of that project.
+    folder: Option<String>,
+}
+
+async fn move_chat(State(server): Shared, Path(id): Path<String>, Json(to): Json<Moving>) -> Answer<Chat> {
+    Ok(Json(server.core.move_chat(&id, &to.project_id, to.folder.as_deref()).await?))
+}
+
+/// Folders of a project that somebody has open in the tree, all in one question.
+#[derive(Deserialize)]
+struct OpenFolders {
+    /// A working copy. Without it the folder of the project.
+    at: Option<String>,
+    #[serde(default)]
+    open: Vec<String>,
+    /// The version that the page has.
+    known: Option<String>,
+}
+
+async fn files_of_project(
+    State(server): Shared,
+    Path(id): Path<String>,
+    Json(asked): Json<OpenFolders>,
+) -> Answer<Folders> {
+    Ok(Json(server.core.folders(&id, asked.at.as_deref(), &asked.open, asked.known.as_deref()).await?))
+}
+
+#[derive(Deserialize)]
+struct Below {
+    at: Option<String>,
+    #[serde(default)]
+    q: String,
+}
+
+async fn changed_files(State(server): Shared, Path(id): Path<String>, Query(asked): Query<Below>) -> Answer<Finds> {
+    Ok(Json(server.core.changed_files(&id, asked.at.as_deref()).await?))
+}
+
+async fn find_files(State(server): Shared, Path(id): Path<String>, Query(asked): Query<Below>) -> Answer<Finds> {
+    Ok(Json(server.core.find_files(&id, asked.at.as_deref(), &asked.q).await?))
+}
+
 async fn trees(State(server): Shared, Path(id): Path<String>) -> Answer<Vec<Tree>> {
     Ok(Json(server.core.trees(&id).await?))
 }
@@ -578,9 +631,26 @@ async fn add_tree(State(server): Shared, Path(id): Path<String>, Json(new): Json
     Ok(Json(server.core.add_tree(&id, &new.branch).await?))
 }
 
-async fn drop_tree(State(server): Shared, Path(id): Path<String>, Query(tree): Query<File>) -> Answer<Value> {
-    server.core.drop_tree(&id, &tree.path).await?;
+/// What goes with a copy because git leaves it out, as far as the person has seen it by name.
+#[derive(Deserialize, Default)]
+struct Lost {
+    #[serde(default)]
+    lose: Vec<String>,
+}
+
+async fn drop_tree(
+    State(server): Shared,
+    Path(id): Path<String>,
+    Query(tree): Query<File>,
+    lost: Option<Json<Lost>>,
+) -> Answer<Value> {
+    let Json(Lost { lose }) = lost.unwrap_or_default();
+    server.core.drop_tree(&id, &tree.path, &lose).await?;
     Ok(done())
+}
+
+async fn worktrees(State(server): Shared, Path(id): Path<String>) -> Answer<Worktrees> {
+    Ok(Json(server.core.worktrees(&id).await?))
 }
 
 #[derive(Deserialize)]

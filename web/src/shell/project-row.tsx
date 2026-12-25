@@ -11,7 +11,7 @@ import {
   Plus,
   SquareTerminal,
 } from "lucide-react";
-import { type ReactNode, useMemo } from "react";
+import { type DragEvent, type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import type { Project, Session } from "@/api/types";
 import { StatusSlot } from "@/components/chat-status";
@@ -28,6 +28,7 @@ import { ask } from "@/state/chat-actions";
 import { data } from "@/state/data";
 import { fold, foldOthers, pin } from "@/state/sidebar";
 import { text } from "@/text";
+import { droppedChat, holdsChat } from "@/tree/drag";
 
 const newChatIn = (projectId: string) => `/new?project=${encodeURIComponent(projectId)}`;
 
@@ -80,10 +81,17 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
   const { project, projectId, pinned, chats, terminal } = group;
   const menu = useProjectMenu(project, pinned);
   const name = project?.name ?? text.chats.noProject;
+  const { isOver, ...dropping } = useDrop(project);
   const quiet = "transition-opacity duration-150 group-hover/project:opacity-0 group-has-[:focus-visible]/project:opacity-0";
   return (
     <WithContextMenu groups={menu}>
-      <div className="group/project relative flex min-w-0 items-center rounded-lg transition-colors duration-150 hover:bg-hover has-[button[data-state=open]]:bg-hover">
+      <div
+        {...dropping}
+        className={cn(
+          "group/project relative flex min-w-0 items-center rounded-lg transition-colors duration-150 hover:bg-hover has-[button[data-state=open]]:bg-hover",
+          isOver && "bg-hover outline-2 -outline-offset-2 outline-ring",
+        )}
+      >
         <h2 className="flex min-w-0 flex-1">
           {chats.length + terminal.length > 0 ? (
             <button
@@ -137,6 +145,31 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
       </div>
     </WithContextMenu>
   );
+}
+
+/** A chat that is dropped on the name of a project moves there, after a question. */
+function useDrop(project: Project | undefined) {
+  const [isOver, setOver] = useState(false);
+  if (!project) return { isOver: false };
+  return {
+    isOver,
+    onDragOver(event: DragEvent) {
+      if (!holdsChat(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      setOver(true);
+    },
+    onDragLeave(event: DragEvent) {
+      if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setOver(false);
+    },
+    onDrop(event: DragEvent) {
+      setOver(false);
+      const chat = data.get().chats.find(({ id }) => id === droppedChat(event));
+      if (!chat) return;
+      event.preventDefault();
+      if (chat.projectId !== project.id) ask({ kind: "move", chat, to: { projectId: project.id } });
+    },
+  };
 }
 
 /** What is open in a terminal, while it is folded away. One that is at work speaks for all. */

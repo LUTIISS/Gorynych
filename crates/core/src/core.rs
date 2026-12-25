@@ -21,6 +21,7 @@ use crate::changes;
 use crate::context;
 use crate::copies;
 use crate::ear::Ear;
+use crate::folder;
 use crate::here::Here;
 use crate::language;
 use crate::library::Archive;
@@ -43,6 +44,7 @@ use crate::store::{self, MemberRow, OpenAsk, PushTo, Store, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::voice;
+use crate::worktrees;
 use crate::{say, word};
 
 pub struct Paths {
@@ -162,6 +164,8 @@ pub struct Core {
     desk: papers::Desk,
     /// Who has written what in which chat, as far as the chats were read.
     changes: Mutex<HashMap<String, Arc<changes::Told>>>,
+    folders: folder::Trees,
+    sizes: worktrees::Sizes,
     seen: Arc<Mutex<context::Seen>>,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
@@ -330,6 +334,8 @@ impl Core {
             shelf: Mutex::default(),
             desk,
             changes: Mutex::default(),
+            folders: folder::Trees::default(),
+            sizes: worktrees::Sizes::default(),
             seen: Arc::default(),
             making: Mutex::default(),
             habits: Mutex::default(),
@@ -423,6 +429,15 @@ impl Core {
 
     pub(crate) fn changes(&self) -> MutexGuard<'_, HashMap<String, Arc<changes::Told>>> {
         self.changes.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn sizes(&self) -> &worktrees::Sizes {
+        &self.sizes
+    }
+
+    /// Folders of projects that somebody goes through.
+    pub(crate) fn trees_of_projects(&self) -> &folder::Trees {
+        &self.folders
     }
 
     pub(crate) fn seen(&self) -> &Arc<Mutex<context::Seen>> {
@@ -1243,7 +1258,7 @@ impl Core {
         let news = bounds::before(news, bounds.as_deref(), told_bounds);
         let last = inner.store.time_of(member.seen)?.filter(|_| !anew);
         let part = roles::part(role.as_ref(), folders, told, last.as_deref().and_then(context::moment));
-        let before = [part.words, news].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+        let before = [talk::moved(&missed), part.words, news].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
         let join = |first: &str, second: &str| match (first, second) {
             ("", one) | (one, "") => one.to_owned(),
             (first, second) => format!("{first}\n\n{second}"),

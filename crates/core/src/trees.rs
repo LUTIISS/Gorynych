@@ -1,6 +1,7 @@
 //! Working copies of a project: what `git worktree` knows about them, and how far each has got. Agents can work in one of
 //! them instead of the folder of the project.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::Arc;
@@ -43,16 +44,30 @@ pub struct Tree {
 }
 
 pub(crate) async fn git(folder: &Path, words: &[&str]) -> Result<Output> {
+    git_with(folder, words, &[]).await
+}
+
+pub(crate) async fn git_with(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)]) -> Result<Output> {
+    git_for(folder, words, variables, PATIENCE).await
+}
+
+async fn git_for(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)], patience: Duration) -> Result<Output> {
     let program = program::find("git").context(word!("На этом Mac нет git", "git is not on this Mac"))?;
     let mut run = program::command(&program);
-    // Agents work here at the same moment: looking must not take the lock of the index away from them.
-    run.arg("--no-optional-locks").arg("-C").arg(folder).args(words);
-    program::ask(run, PATIENCE).await
+    // Agents work here at the same moment: looking must not take the lock of the index away from them. And no program is started
+    // that only the folder itself names, because agents write there.
+    run.args(["--no-optional-locks", "-c", "core.fsmonitor=false"]).arg("-C").arg(folder).args(words);
+    run.envs(variables.iter().copied());
+    program::ask(run, patience).await
 }
 
 /// What git says, or why it does not.
 pub(crate) async fn say(folder: &Path, words: &[&str]) -> Result<String> {
-    let said = git(folder, words).await?;
+    say_for(folder, words, PATIENCE).await
+}
+
+pub(crate) async fn say_for(folder: &Path, words: &[&str], patience: Duration) -> Result<String> {
+    let said = git_for(folder, words, &[], patience).await?;
     if !said.status.success() {
         let problem = String::from_utf8_lossy(&said.stderr);
         bail!(
@@ -97,11 +112,16 @@ fn look(said: &str, tree: &mut Tree) {
     }
 }
 
-pub async fn trees_of(folder: &Path) -> Result<Vec<Tree>> {
+/// The working copies that git knows, without a look into any of them. None where there is no git.
+pub(crate) async fn listed_in(folder: &Path) -> Result<Vec<Tree>> {
     if !folder.join(".git").exists() && git(folder, &["rev-parse"]).await.is_ok_and(|said| !said.status.success()) {
         return Ok(Vec::new());
     }
-    let mut trees = listed(&say(folder, &["worktree", "list", "--porcelain"]).await?);
+    Ok(listed(&say(folder, &["worktree", "list", "--porcelain"]).await?))
+}
+
+pub async fn trees_of(folder: &Path) -> Result<Vec<Tree>> {
+    let mut trees = listed_in(folder).await?;
     let few = Arc::new(Semaphore::new(6));
     let mut looking = JoinSet::new();
     for (place, tree) in trees.iter().enumerate().filter(|(_, tree)| !tree.gone) {
@@ -109,7 +129,7 @@ pub async fn trees_of(folder: &Path) -> Result<Vec<Tree>> {
         looking.spawn(async move {
             let _one = few.acquire_owned().await;
             let path = PathBuf::from(&tree.path);
-            if let Ok(said) = say(&path, &["status", "--porcelain=v2", "--branch"]).await {
+            if let Ok(said) = say(&path, &["status", "--porcelain=v2", "--branch", "--untracked-files=all"]).await {
                 look(&said, &mut tree);
             }
             if let Ok(said) = say(&path, &["log", "-1", "--format=%cI%x09%s"]).await
@@ -167,26 +187,6 @@ impl Core {
             .into_iter()
             .find(is_it)
             .context(word!("Рабочая копия не появилась", "The working copy did not appear"))
-    }
-
-    /// Only one without unsaved work: git itself refuses to drop the others, and nobody insists.
-    pub async fn drop_tree(&self, project: &str, path: &str) -> Result<()> {
-        let folder = self.project_folder(project)?;
-        let tree = trees_of(&folder).await?.into_iter().find(|tree| tree.path == path && !tree.main);
-        let tree = tree.context(word!("Такой рабочей копии нет", "There is no such working copy"))?;
-        if self.lock().store.works_in(&tree.path)? {
-            bail!(word!(
-                "В этой рабочей копии сейчас отвечает агент",
-                "An agent is answering in this working copy right now"
-            ));
-        }
-        if tree.changed > 0 {
-            bail!(word!(
-                "В ней есть изменения, которых нет ни в одном коммите. Сначала сохрани или убери их",
-                "It has changes that are in no commit. Save or remove them first"
-            ));
-        }
-        say(&folder, &["worktree", "remove", &tree.path]).await.map(drop)
     }
 }
 

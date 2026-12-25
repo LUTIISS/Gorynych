@@ -305,6 +305,26 @@ impl Desk {
     }
 }
 
+/// Whose files somebody looks at: those that a chat speaks of, or those in the folders of a project, one after another as they lie
+/// there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Whose<'a> {
+    Chat(&'a str),
+    Project(&'a str),
+}
+
+impl<'a> From<&'a str> for Whose<'a> {
+    fn from(chat: &'a str) -> Self {
+        Self::Chat(chat)
+    }
+}
+
+impl<'a> From<&'a String> for Whose<'a> {
+    fn from(chat: &'a String) -> Self {
+        Self::Chat(chat)
+    }
+}
+
 /// What one chat may look at.
 #[derive(Clone, Debug)]
 pub(crate) struct Reach {
@@ -365,14 +385,14 @@ impl Reach {
 
     /// Everything that a path in the words may mean, the likeliest first.
     pub fn whole(&self, path: &str) -> Vec<PathBuf> {
-        let Ground { home, folders, .. } = &self.ground;
+        let Ground { home, folders, former, .. } = &self.ground;
         if let Some(rest) = path.strip_prefix("~/") {
             return vec![plain(&home.join(rest))];
         }
         if path.starts_with('/') {
             return vec![plain(Path::new(path))];
         }
-        let inside = folders.iter().map(|folder| plain(&folder.join(path)));
+        let inside = folders.iter().chain(former).map(|folder| plain(&folder.join(path)));
         inside.chain(self.by_name.get(&composed(path)).cloned()).collect()
     }
 
@@ -724,7 +744,7 @@ pub(crate) fn places(body: &Body) -> Vec<Place> {
             all.extend(detail.as_deref().map(names::in_words).unwrap_or_default());
             all
         }
-        Body::AskDone { .. } | Body::Turn { .. } | Body::Read { .. } => Vec::new(),
+        Body::AskDone { .. } | Body::Turn { .. } | Body::Read { .. } | Body::Moved { .. } => Vec::new(),
     }
 }
 
@@ -946,8 +966,19 @@ impl Core {
     }
 
     /// Opens a file for a page, if this chat may look at it.
-    pub(crate) async fn open_paper(&self, chat: &str, path: &str) -> Result<Open> {
-        self.open_within(&self.reach(chat)?, path).await
+    pub(crate) async fn open_paper(&self, whose: impl Into<Whose<'_>>, path: &str) -> Result<Open> {
+        self.open_within(&self.reach_of(whose.into()).await?, path).await
+    }
+
+    async fn reach_of(&self, whose: Whose<'_>) -> Result<Reach> {
+        match whose {
+            Whose::Chat(chat) => self.reach(chat),
+            // Nobody has named anything here. What lies in the folders of the project is all there is.
+            Whose::Project(project) => {
+                let ground = self.ground_of_project(project).await?;
+                Ok(Reach { chat: String::new(), ground, data: self.data().to_owned(), by_name: HashMap::new() })
+            }
+        }
     }
 
     async fn open_within(&self, reach: &Reach, path: &str) -> Result<Open> {
@@ -971,8 +1002,8 @@ impl Core {
     }
 
     /// What a page has to know before it shows a file.
-    pub async fn paper(&self, chat: &str, path: &str) -> Result<Sight> {
-        let reach = self.reach(chat)?;
+    pub async fn paper(&self, whose: impl Into<Whose<'_>>, path: &str) -> Result<Sight> {
+        let reach = self.reach_of(whose.into()).await?;
         let Open { mut file, about, kind, name, real } = self.open_within(&reach, path).await?;
         let version = version_of(&about);
         let path = plain(Path::new(path));
@@ -1027,8 +1058,8 @@ impl Core {
     }
 
     /// One page of it as a picture, or the whole of a picture, at least so many pixels wide.
-    pub async fn draw_paper(&self, chat: &str, path: &str, page: u32, width: u32) -> Result<Vec<u8>> {
-        let Open { file, about, kind, name, real } = self.open_paper(chat, path).await?;
+    pub async fn draw_paper(&self, whose: impl Into<Whose<'_>>, path: &str, page: u32, width: u32) -> Result<Vec<u8>> {
+        let Open { file, about, kind, name, real } = self.open_paper(whose, path).await?;
         let version = version_of(&about);
         let drawer = &self.desk().drawer;
         // What macOS or the program itself has made of it is drawn, and not the file.
@@ -1052,8 +1083,13 @@ impl Core {
     }
 
     /// One sheet of a table, as JSON (docs/api.md): those of Excel are read by the drawer.
-    pub async fn paper_table(&self, chat: &str, path: &str, sheet: usize) -> Result<serde_json::Value> {
-        let Open { file, about, kind, name, .. } = self.open_paper(chat, path).await?;
+    pub async fn paper_table(
+        &self,
+        whose: impl Into<Whose<'_>>,
+        path: &str,
+        sheet: usize,
+    ) -> Result<serde_json::Value> {
+        let Open { file, about, kind, name, .. } = self.open_paper(whose, path).await?;
         if kind != Kind::Table || office::is_apples(&name) {
             return Err(Why::NotDrawn.into());
         }
@@ -1069,8 +1105,8 @@ impl Core {
     }
 
     /// What lies in a folder or in an archive.
-    pub async fn inside_paper(&self, chat: &str, path: &str) -> Result<Inside> {
-        let Open { file, about, kind, real, .. } = self.open_paper(chat, path).await?;
+    pub async fn inside_paper(&self, whose: impl Into<Whose<'_>>, path: &str) -> Result<Inside> {
+        let Open { file, about, kind, real, .. } = self.open_paper(whose, path).await?;
         match kind {
             Kind::Folder => {
                 let shown = plain(Path::new(path));
@@ -1086,11 +1122,12 @@ impl Core {
     }
 
     /// A page in HTML for a locked frame, with the styles and the pictures that lie beside it and may be looked at.
-    pub async fn locked_page(&self, chat: &str, path: &str) -> Result<String> {
+    pub async fn locked_page(&self, whose: impl Into<Whose<'_>>, path: &str) -> Result<String> {
         /// So many files belong to a page, and so large they are together.
         const MOST: usize = 40;
         const LARGEST: u64 = 12_000_000;
-        let Open { file, about, kind, .. } = self.open_paper(chat, path).await?;
+        let whose = whose.into();
+        let Open { file, about, kind, .. } = self.open_paper(whose, path).await?;
         if kind != Kind::Page {
             return Err(Why::NotDrawn.into());
         }
@@ -1101,7 +1138,7 @@ impl Core {
         for address in webpage::wanted(&html).into_iter().take(MOST) {
             let beside = plain(&folder.join(names::decoded(&address)));
             // Whatever may not be opened is only missing in the page.
-            let Ok(open) = self.open_paper(chat, &beside.to_string_lossy()).await else { continue };
+            let Ok(open) = self.open_paper(whose, &beside.to_string_lossy()).await else { continue };
             let Some(rest) = left.checked_sub(open.about.len()) else { continue };
             if let Ok(Some(read)) = tokio::task::spawn_blocking(move || beside_page(open)).await {
                 left = rest;
@@ -1112,14 +1149,14 @@ impl Core {
     }
 
     /// What is written in it.
-    pub async fn paper_text(&self, chat: &str, path: &str) -> Result<Words> {
-        let Open { file, about, .. } = self.open_paper(chat, path).await?;
+    pub async fn paper_text(&self, whose: impl Into<Whose<'_>>, path: &str) -> Result<Words> {
+        let Open { file, about, .. } = self.open_paper(whose, path).await?;
         tokio::task::spawn_blocking(move || words_of(file, &about)).await?
     }
 
     /// The file as it is: to be saved, or to be drawn by the browser when it can do no harm there.
-    pub async fn whole_paper(&self, chat: &str, path: &str) -> Result<Whole> {
-        let Open { mut file, about, name, kind, .. } = self.open_paper(chat, path).await?;
+    pub async fn whole_paper(&self, whose: impl Into<Whose<'_>>, path: &str) -> Result<Whole> {
+        let Open { mut file, about, name, kind, .. } = self.open_paper(whose, path).await?;
         let first = beginning(&mut file)?;
         let is_drawing = kind == Kind::Picture && is_drawing(&name);
         let media = if is_drawing { Some("image/svg+xml") } else { crate::files::media(&first) };
@@ -1130,8 +1167,8 @@ impl Core {
 
 impl Core {
     /// Where it really lies, for the Finder, or for the program that it belongs to if `to_open`.
-    pub async fn place_of_paper(&self, chat: &str, path: &str, to_open: bool) -> Result<PathBuf> {
-        let Open { real, .. } = self.open_paper(chat, path).await?;
+    pub async fn place_of_paper(&self, whose: impl Into<Whose<'_>>, path: &str, to_open: bool) -> Result<PathBuf> {
+        let Open { real, .. } = self.open_paper(whose, path).await?;
         if to_open && !opens_in_its_program(&real) {
             return Err(Why::NotDrawn.into());
         }

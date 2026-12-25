@@ -43,6 +43,7 @@ import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { action, type Language, speak, spoken, translated, word } from "./language.ts";
+import { Ground } from "./ground.ts";
 import { Line } from "./line.ts";
 import { Papers } from "./papers.ts";
 import { Refusal } from "./refusal.ts";
@@ -160,6 +161,7 @@ export class MockCore {
   readonly papers = new Papers(this);
   /** What has changed in the folders of chats. Nothing until a test changes something. */
   readonly edited = new Edited(this);
+  readonly ground = new Ground(this);
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
   /** What chats are about and where they stand. Empty until a test fills them. */
@@ -646,8 +648,12 @@ export class MockCore {
         return void response.writeHead(200, { ...headers, ...SAFETY }).end(bytes);
       }
       const [, , ofChats, chatId = "", papers, what = ""] = path.split("/");
-      if (ofChats === "chats" && papers === "papers") {
-        const answer = this.papers.answer(method, decodeURIComponent(chatId), what, url.searchParams, body);
+      if (ofChats === "projects" && papers === "files") {
+        return json(response, this.ground.answer(method, decodeURIComponent(chatId), what, url.searchParams, body));
+      }
+      if (papers === "papers") {
+        const whose = ofChats === "chats" ? decodeURIComponent(chatId) : undefined;
+        const answer = this.papers.answer(method, whose, what, url.searchParams, body);
         if (!("bytes" in answer)) return json(response, answer);
         const { bytes, headers } = answer as { bytes: Buffer; headers: Record<string, string> };
         // A film is asked for in pieces, and only then a browser can go to any place in it.
@@ -665,9 +671,9 @@ export class MockCore {
       }
       // As it is at this moment: by the time it is sent, things may have moved on.
       const answer = structuredClone(
-        isFile
+        await (isFile
           ? this.shelf.answer(method, fileId, url.searchParams, sent)
-          : this.answer(method, path, url, body, device, visit.outside),
+          : this.answer(method, path, url, body, device, visit.outside)),
       );
       if (failure?.how === "lose") return void request.socket.destroy();
       // A member may begin before this answer is read. Here it always does, so that the page has to cope with it.
@@ -806,6 +812,23 @@ export class MockCore {
           // Ending takes a moment, and the answer to this request does not wait for it.
           setImmediate(() => busy.forEach((member) => new Actor(this, member.id).finish("stopped")));
         }
+        return chat;
+      }
+      case "POST chats/:id/move": {
+        const chat = this.chat(id);
+        const to = this.state.projects.find((project) => project.id === body.projectId);
+        if (!to) throw new Refusal(word("Такого проекта нет", "There is no such project"));
+        if (chat.members.some(({ state, queued }) => state !== "idle" || queued > 0)) {
+          throw new Refusal(word("Сейчас в чате отвечают. Дождись конца или останови, и чат переедет", "Somebody is answering in this chat. Wait until they are done or stop them, and the chat moves"));
+        }
+        const spot = (projectId: string, folder?: string) => {
+          const { name = "", path = "" } = this.state.projects.find((project) => project.id === projectId) ?? {};
+          return { projectId, name, folder: folder ?? path };
+        };
+        const from = spot(chat.projectId, chat.folder);
+        Object.assign(chat, { projectId: to.id, folder: body.folder });
+        this.store(id, { kind: "moved", from, to: spot(to.id, body.folder) });
+        this.pushChat(id);
         return chat;
       }
       case "DELETE chats/:id":

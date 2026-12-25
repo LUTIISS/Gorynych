@@ -2,6 +2,7 @@ import {
   Archive,
   BookOpen,
   Folder,
+  FolderTree,
   Gauge,
   Inbox,
   List,
@@ -42,7 +43,11 @@ import { UpdateButton, UpdateRow } from "@/shell/update-row";
 import { useData, useWaitingCount } from "@/state/data";
 import { NEW } from "@/state/drafts";
 import { doIt, useKeysOf } from "@/state/shortcuts";
+import { useStore } from "@/state/store";
 import { text } from "@/text";
+import { Faces } from "@/tree/faces";
+import { face } from "@/tree/state";
+import { TreeFace } from "@/tree/tree-face";
 
 const system: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/board", label: text.nav.board, icon: SquareKanban },
@@ -75,6 +80,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
   const keysOf = useKeysOf();
   const now = useNow();
   const archived = chats.filter((chat) => placeOf(chat) === "archive").length;
+  const seen = useStore(face, (value) => value);
   return (
     <aside
       aria-label={text.nav.sidebar}
@@ -94,7 +100,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
           </Button>
         </Tip>
       </div>
-      <div className="flex shrink-0 flex-col gap-1.5 px-2.5 pb-2">
+      <div className="flex shrink-0 flex-col gap-1.5 px-2.5 pb-1.5">
         <Button asChild className="w-full justify-start gap-2 bg-selected px-2">
           <Link href="/new">
             <Plus />
@@ -103,34 +109,41 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
             {inApp() ? <Hint combo={keysOf("new-chat")} /> : null}
           </Link>
         </Button>
-        <div className="flex gap-1">
-          {/* Looks like a field and is a door: the search needs more room than there is here */}
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-keyshortcuts={ariaCombo(keysOf("search"))}
-            onClick={() => overlay.open("search")}
-            className="flex h-control min-w-0 flex-1 items-center gap-2 rounded-lg border px-2 text-start text-small text-muted-foreground transition-colors duration-150 hover:border-input hover:text-foreground"
-          >
-            <Search className="size-4 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">{text.search.open}</span>
-            <Hint combo={keysOf("search")} />
-          </button>
-          <Tip label={text.nav.allChats}>
-            <Button asChild variant="ghost" size="icon" className="[&_svg]:size-4">
-              <Link href="/chats" aria-label={text.nav.allChats}>
-                <List />
-              </Link>
-            </Button>
-          </Tip>
-        </div>
+        <Faces value={seen} onChange={(next) => face.set(next)} />
       </div>
-      {ready ? (
-        <Chats chats={chats} now={now} archived={archived} />
+      {seen === "files" && ready ? (
+        <TreeFace />
       ) : (
-        <div className="min-h-24 flex-1 px-2.5">
-          <SkeletonRows count={6} className="h-row" />
-        </div>
+        <>
+          <div className="flex shrink-0 gap-1 px-2.5 pb-2">
+            {/* Looks like a field and is a door: the search needs more room than there is here */}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-keyshortcuts={ariaCombo(keysOf("search"))}
+              onClick={() => overlay.open("search")}
+              className="flex h-control min-w-0 flex-1 items-center gap-2 rounded-lg border px-2 text-start text-small text-muted-foreground transition-colors duration-150 hover:border-input hover:text-foreground"
+            >
+              <Search className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{text.search.open}</span>
+              <Hint combo={keysOf("search")} />
+            </button>
+            <Tip label={text.nav.allChats}>
+              <Button asChild variant="ghost" size="icon" className="[&_svg]:size-4">
+                <Link href="/chats" aria-label={text.nav.allChats}>
+                  <List />
+                </Link>
+              </Button>
+            </Tip>
+          </div>
+          {ready ? (
+            <Chats chats={chats} now={now} archived={archived} />
+          ) : (
+            <div className="min-h-24 flex-1 px-2.5">
+              <SkeletonRows count={6} className="h-row" />
+            </div>
+          )}
+        </>
       )}
       <BringRow className="mx-2.5 mb-2" />
       <ReturningRow className="mx-2.5 mb-2" />
@@ -269,6 +282,7 @@ export function Rail({ onExpand }: { onExpand(): void }) {
           <Search />
         </RailButton>
         <SystemLink href="/chats" label={text.nav.allChats} icon={List} side="right" />
+        <SystemLink href="/files" label={text.tree.files} icon={FolderTree} side="right" />
         {waiting > 0 ? (
           <RailButton
             label={`${text.nav.needsMe}: ${text.nav.needsMeCount(waiting)}`}

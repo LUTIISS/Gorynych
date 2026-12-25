@@ -4,13 +4,15 @@ import { BESIDE, SPACIOUS, useMedia } from "@/lib/hooks";
 import { setSettings, useSetting } from "@/state/settings";
 import { collapsed } from "@/state/sidebar";
 import { useStore } from "@/state/store";
-import { type Desk, useDesk } from "./desk";
+import { face } from "@/tree/state";
+import { type Desk, useAlone, useDesk } from "./desk";
 
-/** The chat that is open, in a window of its own as well. */
+/** The chat that is open, in a window of its own as well. Where there is none, the folder that somebody goes through. */
 export function useChatHere(): string | undefined {
   const [, inPage] = useRoute("/chat/:id");
   const [, alone] = useRoute("/w/:id");
-  return (inPage ?? alone)?.id;
+  const folder = useAlone();
+  return (inPage ?? alone)?.id ?? folder;
 }
 
 /** What stands beside the chat right now, if there are files and room for them. */
@@ -21,10 +23,14 @@ export function useBeside(): { chatId: string; desk: Desk } | undefined {
   return chatId !== undefined && desk && !desk.folded && hasRoom ? { chatId, desk } : undefined;
 }
 
-/** A file and a chat both want to be read. Until the window is wide enough for three, the list of chats makes room. */
+/**
+ * A file and a chat both want to be read. Until the window is wide enough for three, the list of chats makes room. The files stay:
+ * whoever goes through them opens one after another.
+ */
 export function useIsCrowded(): boolean {
   const isSpacious = useMedia(SPACIOUS);
-  return useBeside() !== undefined && !isSpacious;
+  const hasTree = useStore(face, (value) => value === "files");
+  return useBeside() !== undefined && !isSpacious && !hasTree;
 }
 
 export const LEAST = 360;
@@ -46,14 +52,16 @@ export function usePaperWidth(): { width: number; most: number; keep(width: numb
   const window_ = useSyncExternalStore(subscribe, () => window.innerWidth);
   const isSpacious = useMedia(SPACIOUS);
   const isFolded = useStore(collapsed, (value) => value);
+  const hasTree = useStore(face, (value) => value === "files");
+  const hasSidebar = (isSpacious || hasTree) && !isFolded;
   return useMemo(() => {
     const own = typeof kept === "object" && kept !== null && "width" in kept ? Number(kept.width) : Number.NaN;
-    const beside = window_ - (isSpacious && !isFolded ? SIDEBAR : RAIL);
+    const beside = window_ - (hasSidebar ? SIDEBAR : RAIL);
     const most = Math.max(LEAST, Math.floor(Math.min(window_ * 0.6, beside - CHAT)));
     return {
       width: Number.isFinite(own) ? own : Math.round(beside * 0.5),
       most,
       keep: (width) => void setSettings({ papers: { width } }),
     };
-  }, [kept, window_, isSpacious, isFolded]);
+  }, [kept, window_, hasSidebar]);
 }

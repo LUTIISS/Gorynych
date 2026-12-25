@@ -1,0 +1,101 @@
+//! A chat that has begun in the wrong folder moves to another project. Everything that was said stays, and the agents work in the other
+//! folder from then on. Claude Code keeps a conversation beside the folder in which it has begun, so a copy of it goes along. Codex and
+//! Antigravity hear of the folder when they take up theirs. Whoever does not find its memory there is told the whole story anew, as after
+//! every conversation that a program has lost, so nobody goes on without knowing what was said.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use anyhow::{Context as _, Result, bail};
+
+use crate::core::Core;
+use crate::member::Order;
+use crate::model::{Body, Chat, MemberState, Push, Spot};
+use crate::provider::Provider;
+use crate::sessions::{COPY_OF, bring_along};
+use crate::store::MemberRow;
+use crate::{say, word};
+
+impl Core {
+    /// `folder`: a working copy of that project. Without it the chat moves into the folder of the project itself.
+    pub async fn move_chat(self: &Arc<Self>, id: &str, project: &str, folder: Option<&str>) -> Result<Chat> {
+        let to = self.top_of(project, folder).await?;
+        // Without the lock: a drive that sleeps takes seconds to answer.
+        if !to.is_dir() {
+            bail!(say!("Папки {} нет на месте", "The folder {} is not there", to.display()));
+        }
+        let to = to.to_string_lossy().into_owned();
+        let members = {
+            let inner = self.lock();
+            let chat = inner.chat(id)?;
+            quiet(&chat)?;
+            if chat.project_id == project && inner.store.folder_of(id)?.as_deref() == Some(&to) {
+                return Ok(chat);
+            }
+            inner.store.members(id)?
+        };
+        // Before anything has changed: if a copy fails, the chat is still where it was.
+        for member in &members {
+            self.take_memory(member, &to)?;
+        }
+        let chat = {
+            let inner = self.lock();
+            quiet(&inner.chat(id)?)?;
+            let spot = |project: &str, folder: String| -> Result<Spot> {
+                // A project that is not in the list any more has no name, and its folder has one.
+                let last = || Path::new(&folder).file_name().map(|name| name.to_string_lossy().into_owned());
+                let name = inner.store.project_name(project)?.or_else(last).unwrap_or_default();
+                Ok(Spot { project_id: project.to_owned(), name, folder })
+            };
+            let before = inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?.project;
+            let from = spot(&before, inner.store.folder_of(id)?.unwrap_or_default())?;
+            let own_folder =
+                (Some(to.as_str()) != inner.store.project_path(project)?.as_deref()).then_some(to.as_str());
+            let event = inner.store.all_or_nothing(|| {
+                inner.store.move_chat(id, project, own_folder)?;
+                inner.store.add_event(id, None, &Body::Moved { from, to: spot(project, to.clone())? })
+            })?;
+            self.send(Push::Event { event });
+            let chat = inner.chat(id)?;
+            self.send(Push::Chat { chat: chat.clone() });
+            chat
+        };
+        // What the names of files have meant so far was said about the other folder.
+        self.desk().forget(id);
+        // A program that still runs works in the old one.
+        members.iter().for_each(|member| self.order_if_there(&member.id, Order::Outgrown));
+        Ok(chat)
+    }
+
+    fn take_memory(&self, member: &MemberRow, to: &str) -> Result<()> {
+        let session = member.session.as_deref().filter(|_| member.account.provider == Provider::Claude);
+        let Some(session) = session.map(|session| session.strip_prefix(COPY_OF).unwrap_or(session)) else {
+            return Ok(());
+        };
+        bring_along(&self.root_of_claude(&member.account), session, to)
+    }
+
+    async fn top_of(&self, project: &str, folder: Option<&str>) -> Result<PathBuf> {
+        let own = self.project_folder(project)?;
+        match folder.map(Path::new).filter(|folder| *folder != own) {
+            None => Ok(own),
+            Some(folder) => self.copy_of(project, folder).await,
+        }
+    }
+}
+
+/// Nobody answers there, and nothing waits to be answered.
+pub(crate) fn is_quiet(chat: &Chat) -> bool {
+    chat.members.iter().all(|member| member.state == MemberState::Idle && member.queued == 0)
+}
+
+/// Whoever works would go on in the old folder, with files of the new one in its words.
+fn quiet(chat: &Chat) -> Result<()> {
+    if !is_quiet(chat) {
+        bail!(word!(
+            "Сейчас в чате отвечают. Дождись конца или останови, и чат переедет",
+            "Somebody is answering in this chat. Wait until they are done or stop them, and the chat moves"
+        ));
+    }
+    Ok(())
+}

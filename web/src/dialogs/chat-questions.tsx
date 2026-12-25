@@ -11,6 +11,7 @@ import { type Asked, asked, atWork, erase, eraseAll, removeNow, stopAsking, titl
 import { dropProject, putChat, useData } from "@/state/data";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
+import { MoveChat } from "@/tree/move-chat";
 
 /** Questions about chats and projects, wherever they were asked from: a row, a menu, a header. */
 export function ChatQuestions() {
@@ -31,6 +32,9 @@ export function ChatQuestions() {
     <>
       <Dialog open={isOpen("rename")} onClose={stopAsking} title={words.renameTitle}>
         {chat ? <Rename chat={chat} /> : null}
+      </Dialog>
+      <Dialog open={isOpen("move")} onClose={stopAsking} title={chat ? text.move.title(titleOf(chat)) : ""}>
+        {shown?.kind === "move" ? <MoveChat key={shown.chat.id} chat={shown.chat} to={shown.to} /> : null}
       </Dialog>
       <Confirm
         open={isOpen("remove")}

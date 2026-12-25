@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   Eraser,
+  FolderInput,
   PencilLine,
   SquareTerminal,
   Trash2,
@@ -20,7 +21,7 @@ import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/me
 import { Tip } from "@/components/ui/tooltip";
 import { checking, daysLeft, headsOf, placeOf, waiting, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
-import { useMedia, WIDE } from "@/lib/hooks";
+import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
 import { byKeyboard } from "@/lib/opener";
 import type { Status } from "@/lib/status";
@@ -33,6 +34,7 @@ import { RepeatMark } from "@/clock/repeat-mark";
 import { askToRepeat } from "@/clock/wish";
 import { useData } from "@/state/data";
 import { text } from "@/text";
+import { takeChat } from "@/tree/drag";
 
 /** What can be done with a chat, wherever it is shown. */
 export function useChatMenu(chat: Chat): MenuGroups {
@@ -51,6 +53,7 @@ export function useChatMenu(chat: Chat): MenuGroups {
       [
         ...(windows ? [inWindow] : []),
         { label: words.rename, icon: PencilLine, run: () => ask({ kind: "rename", chat }) },
+        { label: text.move.menu, icon: FolderInput, run: () => ask({ kind: "move", chat }) },
         // From the archive nothing is said by itself.
         ...(chat.archived
           ? []
@@ -152,6 +155,8 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const loud = waits || status === "unread" || status === "failed";
   const news = useNews(chat, stands);
   const begun = useBegun(chat.id);
+  // A long press opens the menu there, and a row that can be dragged would be lifted instead.
+  const isTouch = useMedia(TOUCH);
   // Until it is written the place is kept, and says where the chat is from.
   const second = waits ? peopleOf(chat) : isNews ? (news ?? project) : undefined;
   // Opened with the keys, from the search or by a notice, its row may lie past the edge of the list.
@@ -160,7 +165,7 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   }, [active, kept.ref]);
   return (
     <WithContextMenu groups={menu}>
-      <div {...kept} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
+      <div {...kept} draggable={!isTouch} onDragStart={(event) => takeChat(event, chat.id)} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
         <Tip label={titleOf(chat)} more={begun ?? stands ?? peopleOf(chat)} side="right" inRow>
           <ChatLink
             chatId={chat.id}

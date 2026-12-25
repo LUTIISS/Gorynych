@@ -2,6 +2,7 @@ import type { Paper, PaperKind } from "@/api/types";
 import { BESIDE } from "@/lib/hooks";
 import { takesAlong } from "@/state/luggage";
 import { createStore, useStore } from "@/state/store";
+import { projectIn } from "./whose";
 
 /** What is at the upper edge of where somebody reads: a page, and how far down in it, from 0 to 1. */
 export interface Place {
@@ -21,6 +22,8 @@ export interface OpenPaper {
   /** The line that was meant. A new object is a new wish, even for the same line. */
   goal?: { line: number };
   by?: string;
+  /** Through whom it is asked for (whose.ts), when it is not the chat that it lies beside. */
+  whose?: string;
 }
 
 /** The files that are at hand beside a chat, in the order in which they were opened. */
@@ -52,20 +55,27 @@ export type Wanted = Pick<Paper, "path" | "name" | "kind" | "line"> & {
   page?: number;
   /** The member of the chat that has made it, or has named it where it was pressed. */
   by?: string;
+  whose?: string;
 };
 
+/** The files that lie beside no chat: whoever goes through the folder of a project has not opened one. */
+const alone = createStore<string | undefined>(undefined);
+export const useAlone = () => useStore(alone, (value) => value);
+
 /** In front of the others. One that is open already stays where it was read, unless another place is wanted. */
-export function lay(chatId: string, { path, name, kind, line, page, by }: Wanted) {
+export function lay(chatId: string, { path, name, kind, line, page, by, whose }: Wanted) {
   const { papers } = desks.get()[chatId] ?? { papers: [] };
   const known = papers.find((paper) => paper.path === path);
   const paper: OpenPaper = {
     ...(known ?? { path, name, kind }),
+    whose: whose === chatId ? undefined : whose,
     ...(by !== undefined && { by }),
     ...(page !== undefined && { place: { page, part: 0, chosen: page } }),
     ...(line !== undefined && { goal: { line }, place: undefined }),
   };
   const next = known ? papers.map((one) => (one === known ? paper : one)) : [...papers, paper].slice(-MOST);
   put(chatId, { papers: next, active: path });
+  if (projectIn(chatId) !== undefined) alone.set(chatId);
 }
 
 export function choose(chatId: string, path: string) {
