@@ -89,7 +89,7 @@ export function Needs({ isTight }: { isTight?: boolean }) {
 export function SideList({ open }: { open: SettingsSection }) {
   const chosen = useRef<HTMLAnchorElement>(null);
   // Whoever has come by a link sees where they are, also when it stands further down.
-  useEffect(() => chosen.current?.scrollIntoView({ block: "nearest" }), [open]);
+  useEffect(() => void chosen.current?.scrollIntoView({ block: "nearest" }), [open]);
   return (
     <nav aria-label={text.setup.sections} className="flex flex-col gap-4">
       <Needs isTight />

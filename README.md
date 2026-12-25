@@ -80,6 +80,10 @@ Mac, no model is asked. “Save my profile” puts all that makes the app yours 
 keys, your own words for dictation. Never a sign-in, a key, a chat or a file. On another Mac drop it onto the window: you see first what comes and
 what differs, skills and permissions are shown one by one, and one press takes all of it back.
 
+Every setting has one place, on a page that is named after what one wants to do. On a phone they are a list that says how things are, on a Mac
+the list stands beside the page. The search over it knows both languages and the words people use when something annoys them: "no sound", "too
+small", "the Mac falls asleep". It leads to the very line, and Command K finds the same ones.
+
 ## If you delete the app
 
 The chats stay in the folder above, and a new installation finds them there. A cleaner deletes that folder as well, so there are copies:

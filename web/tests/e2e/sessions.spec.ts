@@ -303,7 +303,7 @@ test("the page is reached from a new chat, the search, a project and from below 
   await page.goto(`${core.url}/chats`);
   await page.keyboard.press(`${await commandKey(page)}+k`);
   await page.getByRole("combobox").fill("терминал");
-  await page.getByRole("option", { name: "Из терминала" }).click();
+  await page.getByRole("option", { name: "Из терминала", exact: true }).click();
   await expect(page).toHaveURL(`${core.url}/sessions`);
 
   // Nothing of it is a chat yet, so the search leads on to where it is.

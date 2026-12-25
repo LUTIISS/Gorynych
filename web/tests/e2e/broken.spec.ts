@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { EventBody } from "../../src/api/types.ts";
-import { expect, test } from "./setup.ts";
+import { expect, isWide, test } from "./setup.ts";
 import { lanes, messageBox, send, thread } from "./steps.ts";
 
 /** What no Mac has ever sent, and what breaks a page is always something of that kind. */
@@ -91,4 +91,16 @@ test("what somebody else has changed in the page is drawn anew by itself", async
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(core.sent("POST /api/trouble"), "it is whole again, and nobody has to repair anything").toEqual([]);
   expected(complaints, /not a child of this node|can not be found here/);
+});
+
+test("a page of the settings that breaks takes neither the list with it nor the other pages", async ({ page, core, complaints, viewport }) => {
+  core.state.roles = [{ id: "odd", name: "Странная", words: { nobody: "has expected this" } as unknown as string }];
+  await page.goto(`${core.url}/settings/roles`);
+  await expect(page.getByRole("alert")).toContainText("Страница сломалась");
+  expect(core.sent("POST /api/trouble").map(({ body }) => (body as { where: string }).where)).toContain("settings-roles");
+  // On a phone the list is a step away, and beside the page it has stayed.
+  if (!isWide(viewport?.width)) await page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name: "Настройки" }).click();
+  await page.getByRole("main").getByRole("link", { name: /^Чаты/ }).click();
+  await expect(page.getByRole("radio", { name: "Решает сам" })).toBeChecked();
+  expected(complaints, /is not a function|is not a string|undefined/);
 });

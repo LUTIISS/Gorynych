@@ -43,7 +43,7 @@ test("the language is chosen in the settings, and every device speaks it at once
   await page.waitForTimeout(500);
   expect(await mark(page)).toBe(before);
   await now.getByRole("radio", { name: "Русский" }).click();
-  await expect(title(page, "Настройки")).toBeVisible();
+  await expect(title(page, "Вид")).toBeVisible();
   await expect(russian(other)).toBeVisible();
 });
 

@@ -11,7 +11,7 @@ export function ThemesShelf() {
   const chosen = useSetting("palette", readPalette);
   const name = useId();
   const tiles = (some: readonly Palette[]) => (
-    <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid w-full grid-cols-2 gap-3 @md:grid-cols-3 @2xl:grid-cols-4">
       {some.map((palette) => (
         <label
           key={palette}

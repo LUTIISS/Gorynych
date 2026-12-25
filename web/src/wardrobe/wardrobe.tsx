@@ -27,7 +27,8 @@ export default function Wardrobe() {
 function Shelf({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   const name = useId();
   return (
-    <section data-setting={id} aria-labelledby={name}>
+    // How much goes beside each other depends on the page: the lists at its left take their part of the window.
+    <section data-setting={id} aria-labelledby={name} className="@container">
       <h2 id={name} className="mb-3 text-title font-semibold">
         {title}
       </h2>

@@ -17,9 +17,9 @@ import { useTrial, WhatWasTried } from "@/outside/try-the-way";
 import { mayGetThrough } from "@/outside/use-outside";
 import { useOverlay } from "@/lib/overlay";
 import { useApp } from "@/settings/app-settings";
+import { Line } from "@/settings/parts";
 import { showNotice } from "@/state/notice";
 import { askOutside } from "@/state/outside";
-import { Line } from "@/settings/parts";
 import { setSettings, unlessNo, useSetting } from "@/state/settings";
 import { text } from "@/text";
 

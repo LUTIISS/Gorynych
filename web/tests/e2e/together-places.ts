@@ -85,12 +85,15 @@ export const togetherPlaces = (): Place[] => [
     act: (page) => askWhy(page, word("Запушь", "Push it")),
   },
   { name: "a new chat with what one often begins with", path: "/new?project=gorynych", act: (page) => expect(nextWords(page)).toBeVisible() },
+  { name: "the settings of parts", path: "/settings/roles" },
   {
-    name: "the settings of parts, skills, phrases and the clock",
+    name: "the settings of skills",
     path: "/settings/skills",
-    act: async (page) => {
-      await expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible();
-      await expect(page.getByRole("button", { name: word("Забыть всё", "Forget everything") })).toBeVisible();
-    },
+    act: (page) => expect(page.getByRole("region", { name: word("Скиллы и команды", "Skills and commands") })).toBeVisible(),
+  },
+  {
+    name: "the settings of phrases that were learned",
+    path: "/settings/replies",
+    act: (page) => expect(page.getByRole("button", { name: word("Забыть всё", "Forget everything") })).toBeVisible(),
   },
 ];

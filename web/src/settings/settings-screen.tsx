@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { Redirect, useLocation } from "wouter";
+import { Broken } from "@/components/broken";
 import { cn } from "@/lib/cn";
 import { useWidth } from "@/lib/use-width";
 import { useArrival } from "@/settings/arrival";
@@ -33,9 +34,9 @@ export function SettingsScreen() {
       {moved ? <Redirect to={settingsAddress(moved) + window.location.search} replace /> : null}
       {width === 0 || moved ? null : hasList ? (
         <div className="flex shrink-0 flex-col border-e" style={{ width: width >= FROM ? USUAL : NARROW }}>
-          <p data-head className="flex h-header shrink-0 items-center px-5 pt-safe-top text-title font-semibold">
-            {text.setup.title}
-          </p>
+          <div data-head className="shrink-0 px-5 pt-safe-top">
+            <p className="flex h-header items-center text-title font-semibold">{text.setup.title}</p>
+          </div>
           <Scroller of={HOME} className="px-2.5 pt-0.5">
             <Finder words={words} onWords={setWords} isTight>
               <SideList open={shown ?? FIRST} />
@@ -52,7 +53,12 @@ export function SettingsScreen() {
           </Scroller>
         </div>
       )}
-      {width > 0 && shown && !moved ? <Page key={shown} section={shown} hasList={hasList} /> : null}
+      {width > 0 && shown && !moved ? (
+        // A page that breaks takes neither the list with it nor the other pages.
+        <Broken key={shown} where={`settings-${shown}`}>
+          <Page section={shown} hasList={hasList} />
+        </Broken>
+      ) : null}
     </div>
   );
 }
@@ -79,7 +85,8 @@ function Scroller({ of, isPage = false, className, children }: { of: string; isP
   const view = useKeptScroll(of);
   useArrival(view, isPage);
   return (
-    <div ref={view} className={cn("scroller quiet-scrollbar min-h-0 flex-1 pb-10", className)}>
+    // On a phone a word about what was done lies over the lower edge, and the last button of a page has to come out from under it.
+    <div ref={view} className={cn("scroller quiet-scrollbar min-h-0 flex-1 pb-28 md:pb-10", className)}>
       {children}
     </div>
   );

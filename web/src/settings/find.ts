@@ -93,7 +93,7 @@ export const idOf = ({ section, line }: Place) => (line ? `${section}/${line}` :
 
 /** They say nothing about what is looked for: "how do I", "does not work", and everything here is a setting. */
 const IDLE = new Set(
-  "а в во для до его и из или к как какая какие какой где ли на не нет ни но о об от по под при про с со то у чтобы что я мне мой моя мои это почему зачем можно нельзя могу надо нужно хочу работает работают включить выключить поменять изменить сделать настройка настройки настройку настроек mac мак маке the a an and at do does for how i in is isn't my no not of off on or the to turn want where why with work working change can can't cannot doesn't don't enable disable setting settings".split(
+  "а в во для до его и из или к как какая какие какой где ли на не нет ни но о об от по под при про с со то у чтобы что я мне мой моя мои это слишком очень опять когда почему зачем можно нельзя могу надо нужно хочу работает работают включить выключить поменять изменить сделать настройка настройки настройку настроек mac мак маке the a an and at do does for how i in is isn't it its my no not of off on or that this to too turn very when want where why with work working change can can't cannot doesn't don't enable disable setting settings".split(
     " ",
   ),
 );

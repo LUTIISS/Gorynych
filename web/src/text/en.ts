@@ -145,7 +145,7 @@ export const en: Words = {
         context: "notes obsidian calls plans documents knowledge memory",
         skills: "commands slash plugins abilities",
         overview: "summary digest plan model writes",
-        "overview/writer": "model haiku cheaper cost limit",
+        "overview/writer": "model haiku cheaper expensive cost limit",
         "overview/lines": "what was done caption line",
         tasks: "issues pull requests board github",
         "tasks/whose": "mine everybody team",
@@ -153,7 +153,7 @@ export const en: Words = {
         accounts: "account login logout sign in out limits claude codex antigravity plan",
         devices: "iphone phone ipad tablet qr connect disconnect remote outside tailscale password passkey face id touch id",
         "devices/outside": "address internet remote cannot open from phone vpn",
-        "devices/awake": "sleep sleeps caffeine",
+        "devices/awake": "sleep sleeps asleep falls wake caffeine",
         "devices/link": "qr code link new phone",
         terminal: "claude code codex cli history old chats console import",
         copies: "backup restore lost gone deleted chats",
@@ -2721,7 +2721,7 @@ export const en: Words = {
     },
 
     devices: {
-      lead: "Gorynych opens on a phone, a tablet and another computer as well.",
+      lead: "Gorynych opens on a phone and on another computer as well. A connected device controls your Mac: it writes to agents and allows their commands.",
       none: "Only the window on this Mac so far. Phones and browsers will show up here.",
       add: "Connect a device",
       current: "This device",

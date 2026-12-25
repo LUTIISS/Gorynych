@@ -94,7 +94,7 @@ test("the Mac knows whether anybody can see the page, and asks less while nobody
 });
 
 test("whoever does not want an answer to go on by itself says so in the settings", async ({ page, core }) => {
-  await page.goto(`${core.url}/settings/app`);
+  await page.goto(`${core.url}/settings/chats`);
   const goesOn = page.getByRole("switch", { name: /^Продолжать оборванные ответы/ });
   await expect(goesOn).toBeChecked();
   await goesOn.click();

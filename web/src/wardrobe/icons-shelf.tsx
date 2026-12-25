@@ -17,7 +17,7 @@ export function IconsShelf() {
         role="radiogroup"
         aria-label={words.title}
         onPointerLeave={() => setPointed(undefined)}
-        className="grid w-full grid-cols-5 gap-3 sm:grid-cols-8 sm:gap-4"
+        className="grid w-full grid-cols-5 gap-3 @xl:grid-cols-8 @xl:gap-4"
       >
         {icons.map((icon) => (
           <label

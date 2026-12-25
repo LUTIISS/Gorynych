@@ -40,7 +40,8 @@ phone comes in over a link. A Rust core does the work, a React page shows it, an
   addressed as "ты" and "you", without emoji and arrows. Neither is a translation word by word.
 - **Code, comments and test names are English.** A comment says why, not what. A test is named by a sentence about what the person gets.
 - **A new setting is named in `profile.rs`**: it belongs to the person and goes along in their profile, or it stays with this Mac. A test asks
-  for it.
+  for it. It has one place among the pages of the settings, and a line in `web/src/settings/find.ts` with the words that people would type
+  who look for it. Another test goes through all of those lines.
 - **A new permission of macOS needs its words** in `packaging/macos/Info.plist`, also when only a command of an agent asks for it. Without them
   macOS ends the command.
 - **A command that is asked about for nothing, or goes through without a question,** is added to `crates/core/tests/commands` first and

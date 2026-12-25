@@ -1,6 +1,6 @@
+import { SHOWN, showTasks } from "@/board/use-board-tasks";
 import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
-import { SHOWN, showTasks } from "@/board/use-board-tasks";
 import { useWhose, type Whose } from "@/project/whose";
 import { Card, Line, Setting } from "@/settings/parts";
 import { setSettings, unlessNo, useSetting, yes } from "@/state/settings";

@@ -48,6 +48,8 @@ describe("the search in the settings", () => {
       "как выйти из аккаунта": "accounts",
       "настройка шрифта": "look/text",
       logout: "accounts",
+      "too small": "look/text",
+      "the Mac falls asleep": "devices/awake",
       "перенести на новый mac": "profile",
       "экспорт настроек": "profile",
     };

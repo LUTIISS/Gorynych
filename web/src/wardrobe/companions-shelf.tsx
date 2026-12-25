@@ -12,7 +12,7 @@ export function CompanionsShelf() {
   return (
     <>
       <p className="mb-3 text-small text-pretty text-muted-foreground">{words.lead}</p>
-      <div role="radiogroup" aria-label={words.title} className="grid w-full grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+      <div role="radiogroup" aria-label={words.title} className="grid w-full grid-cols-3 gap-2 @md:grid-cols-4 @2xl:grid-cols-6">
         {(["none", ...companions] as const).map((who) => (
           <label
             key={who}

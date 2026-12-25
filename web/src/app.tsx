@@ -24,10 +24,10 @@ import { HomeScreenStep } from "@/screens/home-screen";
 import { NewChatScreen } from "@/screens/new-chat";
 import { NewKeyScreen } from "@/screens/new-key";
 import { ProjectsScreen } from "@/screens/projects";
-import { type SettingsSection, settingsAddress } from "@/settings/map";
-import { SettingsScreen } from "@/settings/settings-screen";
 import { StrangerScreen } from "@/screens/stranger";
 import { SessionsScreen } from "@/sessions/sessions-screen";
+import { type SettingsSection, settingsAddress } from "@/settings/map";
+import { SettingsScreen } from "@/settings/settings-screen";
 import { Notices } from "@/shell/notices";
 import { Screen } from "@/shell/screen";
 import { Shell } from "@/shell/shell";
@@ -40,7 +40,7 @@ import { text } from "@/text";
 import { FilesScreen } from "@/tree/files-screen";
 import { WayToTheMac } from "@/way/steps";
 
-/** With all the figures in it, which hardly anybody needs every day. */
+/** With everything that a gingerbread in the hand is made of, and hardly anybody goes there every day. */
 const ChronicleScreen = lazy(() => import("@/chronicle/chronicle-screen"));
 
 export function App() {
