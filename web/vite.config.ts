@@ -32,6 +32,9 @@ const wordsFirst = (): Plugin => ({
   },
 });
 
+/** The running service, or `pnpm mock`. */
+const CORE = process.env.GORYNYCH_CORE ?? "http://127.0.0.1:8800";
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), pressed(), wordsFirst()],
   resolve: {
@@ -40,7 +43,14 @@ export default defineConfig({
   server: {
     port: 5290,
     strictPort: true,
-    proxy: { "/api": process.env.GORYNYCH_CORE ?? "http://127.0.0.1:8800" },
+    proxy: {
+      "/api": {
+        target: CORE,
+        changeOrigin: true,
+        // The service changes nothing for a page that comes from elsewhere, and this one only seems to.
+        configure: (proxy) => void proxy.on("proxyReq", (request) => void request.setHeader("origin", CORE)),
+      },
+    },
   },
   build: {
     outDir: "dist",
