@@ -1795,6 +1795,8 @@ const text = {
     lookingFor: "Ищу это место в чате",
     placeGone: "Этого сообщения в чате нет, показываю конец.",
     inTrash: (when: string) => `Чат в корзине. ${when}.`,
+    inArchive: "В архиве",
+    outOfArchive: "Вернуть",
     gone: "Бывший участник",
     settings: "Участники и настройки",
     table: "Таблица",

@@ -1,4 +1,4 @@
-import { AppWindow, SlidersHorizontal, Undo2 } from "lucide-react";
+import { AppWindow, Archive, SlidersHorizontal, Undo2 } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
@@ -250,7 +250,8 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
       mark={<RepeatButton chatId={chat.id} />}
       below={
         <span className="flex">
-          {stands ? (
+          {chat.archived ? <InArchive chat={chat} /> : null}
+          {stands && !chat.archived ? (
             <WhereItStands line={stands} />
           ) : (
             <span className="truncate">
@@ -301,6 +302,23 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
         </div>
       }
     />
+  );
+}
+
+/** Nothing in it says that it lies there, and it would be looked for among the others. */
+function InArchive({ chat }: { chat: Chat }) {
+  return (
+    <span className="me-3 flex shrink-0 items-center gap-1.5">
+      <Archive aria-hidden="true" className="size-3.5" />
+      {text.chat.inArchive}
+      <button
+        type="button"
+        onClick={() => void archive(chat, false)}
+        className="rounded-sm font-medium text-primary-text hover:underline pointer-coarse:-my-3.25 pointer-coarse:px-1.5 pointer-coarse:py-3.25"
+      >
+        {text.chat.outOfArchive}
+      </button>
+    </span>
   );
 }
 

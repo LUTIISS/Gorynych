@@ -7,7 +7,7 @@ import { Broken } from "@/components/broken";
 import { Side } from "@/components/side";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
-import { useFocusReturn } from "@/components/ui/dialog";
+import { leaveLineFirst, useFocusReturn } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tooltip";
 import { SPACIOUS, TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
@@ -242,10 +242,7 @@ function DrawerContent(subject: Subject) {
       }}
       onCloseAutoFocus={returnFocus}
       onInteractOutside={letNoticeBe}
-      onEscapeKeyDown={(event) => {
-        // The first one only leaves the line that is being written.
-        if (event.target instanceof HTMLElement && event.target.dataset.line !== undefined) event.preventDefault();
-      }}
+      onEscapeKeyDown={leaveLineFirst}
       className="flex h-full w-full flex-col bg-sidebar shadow-soft outline-none data-[state=closed]:animate-aside-out data-[state=open]:animate-aside-in md:w-auto md:border-s"
     >
       <Dialog.Title className="sr-only">{text.overview.title}</Dialog.Title>

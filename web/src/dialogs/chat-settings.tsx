@@ -1,5 +1,5 @@
 import { Archive, ArchiveRestore, Plus, Trash2 } from "lucide-react";
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { addMember, changeChat, changeMember, removeMember } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Account, Chat, Check, Member } from "@/api/types";
@@ -11,11 +11,14 @@ import { Confirm, Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { ContextOfChat } from "@/context/context-of-chat";
 import type { Settings } from "@/lib/chats";
+import { commonMode } from "@/lib/modes";
 import { accountLabel, shortName } from "@/lib/names";
 import { SectionLabel } from "@/shell/chat-list";
-import { archive, remove } from "@/state/chat-actions";
+import { archive, remove, rename } from "@/state/chat-actions";
 import { putChat, useData } from "@/state/data";
 import { chooseMode, useModeOf } from "@/state/modes";
+import { readMode } from "@/state/new-chat";
+import { useSetting } from "@/state/settings";
 import { CheckChoice, ChecksOthers, USUAL_ROUNDS } from "@/together/check-choice";
 import { CHECKER } from "@/together/roles";
 import { providerNames, text } from "@/text";
@@ -59,6 +62,11 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
     }
   };
 
+  // Whoever joins does as the others do, like in a new chat. Where they differ it is the usual one.
+  const modeOf = useModeOf();
+  const usual = useSetting("mode", readMode);
+  const modeToJoin = commonMode(chat.members.map(modeOf)) ?? usual;
+
   const [check, setCheck] = useCheck(chat, attempt);
   const canCheck = chat.members.length > 1;
 
@@ -75,7 +83,7 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
           {problem}
         </p>
       ) : null}
-      <Rename key={chat.title} chat={chat} busy={busy} onRename={(title) => attempt(async () => putChat(await changeChat(chat.id, { title })))} />
+      <Rename chat={chat} />
       <section className="-mx-2.5">
         <SectionLabel>{text.settings.members}</SectionLabel>
         <ul className="flex flex-col gap-2 px-2.5">
@@ -123,7 +131,7 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
               <Button
                 key={account.id}
                 disabled={busy}
-                onClick={() => attempt(() => addMember(chat.id, { accountId: account.id, mode: "program" }))}
+                onClick={() => attempt(() => addMember(chat.id, { accountId: account.id, mode: modeToJoin }))}
               >
                 <Plus />
                 {providerNames[account.provider]} {accountLabel({ provider: account.provider, accountName: account.name })}
@@ -167,29 +175,42 @@ function useCheck(chat: Chat, attempt: (act: () => Promise<unknown>) => Promise<
   return [asked ? asked.check : chat.check, set] as const;
 }
 
-function Rename({ chat, busy, onRename }: { chat: Chat; busy: boolean; onRename(title: string): void }) {
-  const [title, setTitle] = useState(chat.title);
-  const changed = title.trim() !== "" && title.trim() !== chat.title;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (changed) onRename(title.trim());
+/** The name is kept as in the Finder: with Enter, on leaving the field, and when the dialog closes over it. */
+function Rename({ chat }: { chat: Chat }) {
+  /** Nothing until something is typed, so that a name from another device is seen. */
+  const [typed, setTyped] = useState<string>();
+  /** On its way to the Mac. */
+  const going = useRef<string>(undefined);
+  const keep = async () => {
+    const title = typed?.trim();
+    if (!title || title === chat.title) return setTyped(undefined);
+    if (title === going.current) return;
+    going.current = title;
+    const isKept = await rename(chat, title);
+    going.current = undefined;
+    if (isKept) setTyped((now) => (now?.trim() === title ? undefined : now));
   };
+  const latest = useRef(keep);
+  useLayoutEffect(() => {
+    latest.current = keep;
+  });
+  // A field that goes away with the dialog tells nobody that it has lost the focus.
+  useEffect(() => () => void latest.current(), []);
   return (
-    <form onSubmit={submit} className="flex items-end gap-2">
-      <Field
-        label={text.settings.name}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        autoComplete="off"
-        enterKeyHint="done"
-        className="flex-1"
-      />
-      {changed ? (
-        <Button type="submit" variant="primary" disabled={busy}>
-          {text.common.save}
-        </Button>
-      ) : null}
-    </form>
+    <Field
+      label={text.settings.name}
+      value={typed ?? chat.title}
+      onChange={(event) => setTyped(event.target.value)}
+      onBlur={() => void keep()}
+      onKeyDown={({ key, nativeEvent, currentTarget }) => {
+        if (nativeEvent.isComposing) return;
+        if (key === "Enter") currentTarget.blur();
+        if (key === "Escape") setTyped(undefined);
+      }}
+      data-line={typed === undefined ? undefined : ""}
+      autoComplete="off"
+      enterKeyHint="done"
+    />
   );
 }
 

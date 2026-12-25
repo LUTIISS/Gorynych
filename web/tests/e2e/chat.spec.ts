@@ -1,5 +1,5 @@
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, lanes, leftBelow, messageBox, messages, send, sendButton, stop, stopSome } from "./steps.ts";
+import { boxOf, commandKey, lanes, leftBelow, messageBox, messages, send, sendButton, stop, stopSome } from "./steps.ts";
 
 test("a message that was not delivered can be sent again with the same key", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/safari`);
@@ -322,12 +322,12 @@ test("text from an agent stays text: no foreign tags, pictures or links to nowhe
   expect(asked.filter((url) => url.includes("evil.example"))).toEqual([]);
 });
 
-test("a chat can be renamed, its members changed, and the chat put into the archive", async ({ page, core }) => {
+test("a chat can be renamed, its members changed, and the chat put into the archive", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/chat/safari`);
   await page.getByRole("button", { name: "Участники и настройки" }).click();
   const dialog = page.getByRole("dialog", { name: "Участники и настройки" });
   await dialog.getByLabel("Название чата").fill("Вкладки в Safari");
-  await dialog.getByRole("button", { name: "Сохранить" }).click();
+  await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Вкладки в Safari", includeHidden: true })).toBeVisible();
 
   await dialog.getByRole("combobox", { name: "Режим: Codex Основная" }).click();
@@ -343,14 +343,83 @@ test("a chat can be renamed, its members changed, and the chat put into the arch
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("«Вкладки в Safari» в архиве")).toBeVisible();
   expect(core.chat("safari").archived).toBe(true);
+  // Done with it, one goes on: on a phone from the list. And taken back, it is in front again.
+  await expect(page).toHaveURL(isMobile ? `${core.url}/` : `${core.url}/chat/video`);
   await page.getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect.poll(() => core.chat("safari").archived).toBe(false);
+  await expect(page).toHaveURL(`${core.url}/chat/safari`);
 
   // What the one who left has said stays under its name, also for a page that has never seen it in the chat.
   await expect(lanes(page, "Claude").first()).toContainText("Подложка тянется");
   await page.reload();
   await expect(lanes(page, "Claude").first()).toContainText("Подложка тянется");
   await expect(page.getByText("Бывший участник")).toHaveCount(0);
+});
+
+test("a new name of a chat is kept however one leaves the field, and Escape takes it back first", async ({ page, core }) => {
+  const title = page.getByRole("heading", { level: 1, includeHidden: true }).first();
+  const asked = () => core.sent("PATCH /api/chats/safari").length;
+  await page.goto(`${core.url}/chat/safari`);
+  await page.getByRole("button", { name: "Участники и настройки" }).click();
+  const dialog = page.getByRole("dialog", { name: "Участники и настройки" });
+  const field = dialog.getByLabel("Название чата");
+  await field.fill("Вкладки");
+  await page.keyboard.press("Tab");
+  await expect(title).toHaveText("Вкладки");
+
+  await field.fill("Не то");
+  await page.keyboard.press("Escape");
+  await expect(field).toHaveValue("Вкладки");
+  // A chat without a name is nobody's wish.
+  await field.fill("  ");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("Вкладки");
+  expect(asked()).toBe(1);
+
+  // The field goes away with the dialog, and nothing tells it that it has lost the focus.
+  await field.fill("Вкладки в Safari");
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await expect(title).toHaveText("Вкладки в Safari");
+  expect(asked()).toBe(2);
+});
+
+test("whoever is added does as the others do, and as in every new chat where they differ", async ({ page, core }) => {
+  const [claude, codex] = core.chat("safari").members;
+  claude!.mode = codex!.mode = "edits";
+  core.state.settings = { mode: "plan" };
+  await page.goto(`${core.url}/chat/safari`);
+  await page.getByRole("button", { name: "Участники и настройки" }).click();
+  const dialog = page.getByRole("dialog", { name: "Участники и настройки" });
+  const modes = () => core.chat("safari").members.map(({ mode }) => mode);
+  await dialog.getByRole("button", { name: "Antigravity Основная" }).click();
+  await expect.poll(modes).toEqual(["edits", "edits", "edits"]);
+
+  await dialog.getByRole("combobox", { name: "Режим: Codex Основная" }).click();
+  await page.getByRole("option", { name: "Спрашивать обо всём" }).click();
+  await expect.poll(modes).toEqual(["edits", "ask", "edits"]);
+  await dialog.getByRole("button", { name: "Claude Работа" }).click();
+  await expect.poll(modes).toEqual(["edits", "ask", "edits", "plan"]);
+});
+
+test("with the keys chats are put away one after the other, and one in the archive says so and can be taken out", async ({ page, core, isMobile }) => {
+  test.skip(isMobile, "a phone has no keys");
+  const command = await commandKey(page);
+  await page.goto(`${core.url}/chat/video`);
+  await page.keyboard.press(`${command}+e`);
+  await expect(page).toHaveURL(`${core.url}/chat/toast`);
+  await expect(messageBox(page)).toBeFocused();
+  await page.keyboard.press(`${command}+e`);
+  await expect(page).toHaveURL(`${core.url}/chat/cases`);
+  await expect.poll(() => core.state.chats.filter(({ archived }) => archived).map(({ id }) => id)).toEqual(["video", "toast", "old"]);
+
+  await page.goto(`${core.url}/chat/old`);
+  const head = page.locator("[data-head]").filter({ has: page.getByRole("heading", { level: 1 }) });
+  await expect(head).toContainText("В архиве");
+  await head.getByRole("button", { name: "Вернуть" }).click();
+  await expect(head).not.toContainText("В архиве");
+  await expect(page).toHaveURL(`${core.url}/chat/old`);
+  expect(core.chat("old").archived).toBe(false);
 });
 
 test("an address of a chat that is not there leads back to the chats", async ({ page, core }) => {

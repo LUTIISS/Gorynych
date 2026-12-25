@@ -1,12 +1,16 @@
+import { navigate } from "wouter/use-browser-location";
 import { changeChat, emptyTrash, eraseChat, look, stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Chat, Member, Project } from "@/api/types";
 import { placeOf, waiting, working } from "@/lib/chats";
+import { WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
+import { chatAddress } from "@/lib/windows";
 import { text } from "@/text";
 import { data, dropChat, putChat } from "./data";
 import { hideNotice, showNotice } from "./notice";
 import { createStore } from "./store";
+import { neighbour } from "./walk";
 
 /** A question or a form about a chat or a project. It belongs to no row: a row may leave the list while it is open. */
 export type Asked =
@@ -32,16 +36,28 @@ async function attempt(act: () => Promise<Chat>): Promise<boolean> {
   }
 }
 
+const isInFront = ({ id }: Chat) => window.location.pathname === chatAddress(id);
+
+/** Whoever puts away the chat in front of them is done with it, and goes on with the next one, as in a mailbox. */
 export async function archive(chat: Chat, archived: boolean) {
+  // It has its place among the others only until it is gone.
+  const next = archived ? neighbour(chat.id, 1) : undefined;
   const done = await attempt(() => changeChat(chat.id, { archived }));
   if (!done) return;
-  const back = () => {
+  const goesOn = archived && isInFront(chat);
+  // On a phone the next one is chosen in the list.
+  if (goesOn) navigate(next && matchMedia(WIDE).matches ? chatAddress(next.id) : "/");
+  const back = async () => {
     hideNotice();
-    void attempt(() => changeChat(chat.id, { archived: !archived }));
+    const isBack = await attempt(() => changeChat(chat.id, { archived: !archived }));
+    if (isBack && goesOn) navigate(chatAddress(chat.id));
   };
   const words = archived ? text.actions.archived : text.actions.unarchived;
-  showNotice(words(titleOf(chat)), { label: text.actions.undo, run: back });
+  showNotice(words(titleOf(chat)), { label: text.actions.undo, run: () => void back() });
 }
+
+/** From a field that keeps by itself, and may be gone by the time the Mac has answered. */
+export const rename = (chat: Chat, title: string) => attempt(() => changeChat(chat.id, { title }));
 
 /** Into the trash. Asks first only when somebody would be cut off in the middle of work. */
 export async function remove(chat: Chat) {

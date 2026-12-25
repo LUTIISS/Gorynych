@@ -1611,6 +1611,8 @@ export const en: Words = {
       lookingFor: "Looking for this place in the chat",
       placeGone: "This message is not in the chat. Showing the end instead.",
       inTrash: (when) => `The chat is in the trash. ${when}.`,
+      inArchive: "Archived",
+      outOfArchive: "Unarchive",
       gone: "Former member",
       settings: "Members and settings",
       table: "Table",

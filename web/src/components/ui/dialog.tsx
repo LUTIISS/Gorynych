@@ -33,6 +33,19 @@ export function useFocusReturn() {
   };
 }
 
+/** Over a sheet that a finger can pull down (`usePullDown`), as on every phone. */
+export const Handle = () => (
+  <span
+    aria-hidden="true"
+    className="absolute inset-x-0 top-1.5 mx-auto h-1 w-9 rounded-full bg-input md:hidden pointer-fine:hidden"
+  />
+);
+
+/** For a dialog with lines that are kept by themselves: the first Escape only leaves the one that is being written. */
+export function leaveLineFirst(event: KeyboardEvent) {
+  if (event.target instanceof HTMLElement && event.target.dataset.line !== undefined) event.preventDefault();
+}
+
 /** Otherwise the first thing in focus would be the button that closes what has just been opened. */
 function focusItself(event: Event) {
   event.preventDefault();
@@ -69,6 +82,7 @@ function DialogContent({ title, description, children, footer, roomy }: Omit<Dia
       className={cn(panel, roomy ? "md:max-w-drawer" : "md:max-w-dialog")}
       onOpenAutoFocus={focusItself}
       onCloseAutoFocus={returnFocus}
+      onEscapeKeyDown={leaveLineFirst}
       onInteractOutside={letNoticeBe}
       {...(description ? {} : { "aria-describedby": undefined })}
     >
