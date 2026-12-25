@@ -1934,7 +1934,6 @@ pub(crate) fn fits(text: &str) -> Result<()> {
     Ok(())
 }
 
-/// The first line of the first message, up to a whole word.
 /// The words in what somebody has said, when all of them are there.
 fn said_in(event: ChatEvent, words: &[String]) -> Option<Hit> {
     let (text, marks) = search::hit(store::words_of(&event.body)?, words)?;
@@ -1942,6 +1941,7 @@ fn said_in(event: ChatEvent, words: &[String]) -> Option<Hit> {
     Some(Hit { chat_id, seq: Some(seq), member_id, at, text, marks })
 }
 
+/// The first line of the first message, up to a whole word.
 pub(crate) fn title_of(text: &str) -> String {
     const LONGEST: usize = 60;
     let line = text.lines().next().unwrap_or_default().trim();

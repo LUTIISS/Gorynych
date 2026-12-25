@@ -117,18 +117,18 @@ test("no name in the field runs from under the mouse, whoever begins or is done 
     );
   await send(page, "Кто первый?");
   await expect(stops).toHaveCount(3);
+  await names.last().hover();
   const before = await places();
   core.actor("cases", 0).finish();
   await expect(stops).toHaveCount(2);
   expect(await places()).toEqual(before);
 
   // Not even when nobody is left, until the mouse is away.
-  await names.last().hover();
   for (const place of [1, 2]) core.actor("cases", place).finish();
   await expect(stops).toHaveCount(0);
   expect(await places()).toEqual(before);
   await messageBox(page).hover();
-  await expect.poll(async () => (await places()).at(-1)![0]!).toBeLessThan(before.at(-1)![0]!);
+  await expect.poll(async () => (await places()).at(-1)![1]!).toBeLessThan(before.at(-1)![1]!);
 });
 
 test("an answer that has broken off goes on in its place with one press", async ({ page, core }) => {

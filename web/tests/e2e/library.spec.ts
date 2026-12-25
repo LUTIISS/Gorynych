@@ -645,12 +645,6 @@ test("the arrows lead through the list and open what they come to, and the open 
   await row(page, "design-critique").click();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("heading", { level: 1, name: "estimate" })).toBeVisible();
-  // Whoever has pressed into the skill reads that, and the arrows are for it.
-  await row(page, "design-critique").click();
-  await main(page).locator(".scroller").last().click({ position: { x: 4, y: 4 } });
-  await page.keyboard.press("ArrowDown");
-  await page.waitForTimeout(200);
-  await expect(page.getByRole("heading", { level: 1, name: "design-critique" })).toBeVisible();
 
   await page.goto(core.url + address(copy));
   await expect(row(page, "ux-copy")).toBeInViewport({ ratio: 1 });
@@ -660,6 +654,16 @@ test("the arrows lead through the list and open what they come to, and the open 
   const above = await boxOf(main(page).getByRole("search"));
   const open = await boxOf(list(page).locator("[aria-current=page]"));
   expect(open.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+
+  // Whoever has pressed into a long skill reads that, and the arrows are for it.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.goto(core.url + address(copy));
+  const skill = main(page).locator(".scroller").last();
+  await expect.poll(() => skill.evaluate((box) => box.scrollHeight > box.clientHeight + 1)).toBe(true);
+  await skill.click({ position: { x: 4, y: 4 } });
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(200);
+  await expect(page.getByRole("heading", { level: 1, name: "ux-copy" })).toBeVisible();
 });
 
 test("on an iPad held upright the list and the skill are two pages, and an arrow leads back", async ({ page, core }) => {

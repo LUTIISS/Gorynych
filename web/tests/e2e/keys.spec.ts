@@ -35,7 +35,7 @@ test("the keys lead from chat to chat, first to those that wait", async ({ page,
 });
 
 test("whoever waits is answered with the keys, one after the other, and then one writes on", async ({ page, core }) => {
-  // Both wait in one chat, and Claude has asked before.
+  // Both wait in one chat, Codex for longer.
   core.actor("order", 0).ask({ tool: "Команда", title: "pnpm add sharp", detail: "pnpm add sharp" });
   await page.goto(`${core.url}/chat/safari`);
   const command = await commandKey(page);
@@ -90,12 +90,13 @@ test("the keys hide the sidebar, stop the answers and put a chat away", async ({
   expect(core.chat("video").archived).toBe(true);
   expect(core.sent("/stop")).toHaveLength(1);
 
-  // A dialog is open, and what is under it stays as it is.
+  // The next chat is in front. A dialog is open there, and what is under it stays as it is.
+  await expect(heading(page)).toHaveText(/Уведомление после/);
   await page.getByRole("button", { name: "Участники и настройки" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press(`${command}+e`);
   await page.waitForTimeout(200);
-  expect(core.chat("video").archived).toBe(true);
+  expect(core.state.chats.filter(({ archived }) => archived).map(({ id }) => id)).toEqual(["video", "old"]);
 });
 
 test("in a narrow window the keys let the sidebar slide over the chat and away again", async ({ page, core }) => {
