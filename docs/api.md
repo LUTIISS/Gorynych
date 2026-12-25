@@ -108,6 +108,36 @@ What was refused can be allowed after all: `POST /api/refusals/:id`. The agent h
 command stands in quotes, and there is an `ask_done` with the same id. Once: until that message is answered, and each step one time.
 With `always` the boundaries of the chat are moved so far that it fits, which is not possible for `merge` and `unclear`.
 
+### What a folder brings
+
+A project can bring things that a program starts by itself, or that let it do something without a question: hooks, commands that fetch
+a key, servers, variables, rights. In a terminal the programs ask once whether the folder can be trusted, and in the way they are
+started here they ask nobody. So the core looks into the folder before every message (`crates/core/src/trust.rs`), and what nobody has
+allowed stays away: the program begins at once and works without it. `GET /api/chats/:id/trust` says what there is for the programs in
+this chat, `Brought`: `{ state, version, things }`.
+
+- `state` is `open` (there is nothing, or all of it is allowed), `asks` (the programs work without it and the person has not said
+  anything yet) or `without` (the person wants it so).
+- Each of the `things` is `{ of, kind, name, what, file, isNew, isGrave }`: `of` names the program, `file` is where it stands, `what` is
+  the command, the address or the names of the variables, as they are written there. `kind` is one of `hook` (`name` is the moment),
+  `helper` (`name` is the setting), `variables`, `rights`, `server`, `plugin`, `skill` (one that runs something as soon as it is called, or
+  an agent with rights of its own), `settings` (everything else that is not known to be harmless) and `unreadable`. `isNew`: nobody has
+  allowed it. `isGrave`: it takes the conversation somewhere else, or it is a hook that answers for the person. New ones stand first, and
+  of these the grave ones.
+
+`POST /api/chats/:id/trust` with `{ version, allow }` is the answer, and it says how it is now. It is only good for what was seen: with
+another `version` nothing is kept, and the person has to look again. A yes is for these very commands, with the scripts of the project
+that they name, and it is kept for the project: another working copy with the same ones asks nothing, a branch with another one does, and
+less than before never does. A no is for what is new there. Both count from the next message on.
+
+What was there when the first version that asks was started is allowed where somebody had worked before, and also what lies in a folder
+that the person trusts in a terminal, when it is seen for the first time. The home folder brings nothing, its settings are the person's.
+`GET /api/trust` lists the projects about which something was answered: `{ projectId, state, version, things, how?, at?, elsewhere }`,
+with what lies in the folder of the project now, `how` a yes has come (`person`, `earlier` or `terminal`), and how much more is allowed for
+its other branches and working copies. `POST /api/projects/:id/trust` with the same words answers for all three programs, and there a no
+takes back everything that was allowed in this project. After an answer, and when a message finds something else in the folder than
+before, comes `{ type: "trust", projectId }`. None of this goes into a copy of the chats.
+
 ### What the person has not seen
 
 `Chat.unread` is true when an answer has ended or something was asked after the last event the person has looked at.
@@ -170,6 +200,8 @@ overview of the chat loses the lines that came from there, and is written anew f
 | `GET /api/projects/:id/digest` | `Digest`, see "A project from above, and a chat" |
 | `GET /api/chats/:id/brief` | `Brief`, see "A project from above, and a chat" |
 | `GET /api/chats/:id/traces` | `Traces`, see there |
+| `GET /api/chats/:id/trust` | `Brought`, see "What a folder brings". A drive that sleeps takes seconds |
+| `GET /api/trust` | `Trusted[]`, see there |
 | `GET /api/projects/:id/trees` | `Tree[]`, empty without git |
 | `GET /api/sorting` | `Sorting[]`: chats that stand in a folder full of different things and are about one of them, see "Sorting chats into projects" |
 | `GET /api/projects/:id/worktrees` | `Worktrees`: the same with everything that has to be known before one of them may go, see "Working copies" |
@@ -338,6 +370,8 @@ here either. When the core does not answer within four seconds the page comes wi
 | `PUT /api/bounds` | `Bounds` | `{}`; how far agents go in every project, see "How far an agent goes". What is left out is not set any more |
 | `PUT /api/projects/:id/bounds` | `Bounds` | `{}`; the same for one project |
 | `PUT /api/chats/:id/bounds` | `Bounds` | `{}`; the same for one chat |
+| `POST /api/chats/:id/trust` | `{ version, allow }` | `Brought` as it is now, see "What a folder brings" |
+| `POST /api/projects/:id/trust` | the same | `Trusted`, or `null` when there is nothing left to be said about it |
 | `POST /api/projects/:id/notes/open` | `{ path }` | `{}`; opens a note in its program. Only for a window of the app |
 | `POST /api/projects/:id/trees` | `{ branch }` | `Tree`; an old branch is taken as it is |
 | `DELETE /api/projects/:id/trees?path=PATH` | `{ lose? }` | `{}`; `lose` names the files that git leaves out and that go with the copy. A folder with packages takes minutes |

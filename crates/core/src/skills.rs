@@ -246,14 +246,15 @@ fn of_all_programs() -> Skill {
     }
 }
 
-/// How a message with a slash is said to one program. `None`: like any other message.
-pub fn call(text: &str, to: Provider, known: &[Skill]) -> Option<Called> {
+/// How a message with a slash is said to one program. `None`: like any other message. `is_closed`: it was started without what the
+/// project brings, and does not know the skills of it.
+pub fn call(text: &str, to: Provider, known: &[Skill], is_closed: bool) -> Option<Called> {
     let (name, rest) = split(text)?;
     let skill = known.iter().find(|skill| skill.name == name)?;
     if skill.is_bare {
         return Some(Called::Bare);
     }
-    if to == Provider::Claude && skill.is_of_claude {
+    if to == Provider::Claude && skill.is_of_claude && !(is_closed && skill.from == Origin::Project) {
         return Some(Called::AsItIs);
     }
     let path = skill.path.as_ref()?;
@@ -312,6 +313,9 @@ impl Core {
     async fn ask_claude(&self, account: &AccountRef, folder: &Path) -> Result<Vec<Skill>> {
         let mut run = self.command(account)?;
         run.args(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]);
+        // Its hooks and servers would be started without a question, and nobody has said a word in this folder yet. What it has of
+        // its own to be called is read from the disk.
+        run.args(["--setting-sources", "user", "--strict-mcp-config"]);
         run.arg("--no-session-persistence").current_dir(folder);
         let mut program = Program::start(run)?;
         program.send(&json!({
@@ -408,13 +412,16 @@ mod tests {
         write(&home.join(".agents/skills/dance/SKILL.md"), "---\nname: dance\n---\n");
         let mut known = on_disk(&home, &project);
         known.push(of_all_programs());
-        assert_eq!(call("/ux кнопки", Provider::Claude, &known), Some(Called::AsItIs));
-        let Some(Called::Told(words)) = call("/ux кнопки", Provider::Codex, &known) else { panic!() };
+        assert_eq!(call("/ux кнопки", Provider::Claude, &known, false), Some(Called::AsItIs));
+        let Some(Called::Told(words)) = call("/ux кнопки", Provider::Codex, &known, false) else { panic!() };
         assert!(words.contains("home/.claude/skills/ux/SKILL.md") && words.ends_with("\n\nкнопки"), "{words}");
-        assert!(matches!(call("/dance", Provider::Claude, &known), Some(Called::Told(_))), "Claude does not know it");
-        assert_eq!(call("/compact", Provider::Codex, &known), Some(Called::Bare));
-        assert_eq!(call("/nothing", Provider::Claude, &known), None);
-        assert_eq!(call("привет", Provider::Claude, &known), None);
+        assert!(
+            matches!(call("/dance", Provider::Claude, &known, false), Some(Called::Told(_))),
+            "Claude does not know it"
+        );
+        assert_eq!(call("/compact", Provider::Codex, &known, false), Some(Called::Bare));
+        assert_eq!(call("/nothing", Provider::Claude, &known, false), None);
+        assert_eq!(call("привет", Provider::Claude, &known, false), None);
     }
 
     #[test]
@@ -431,6 +438,6 @@ mod tests {
         let names: Vec<&str> = found.iter().map(|skill| skill.name.as_str()).collect();
         assert_eq!(names, ["code-review", "gost-docs:gost-docs"]);
         assert_eq!((found[0].hint.as_deref(), &found[1].hint), (Some("[low|medium]"), &None));
-        assert_eq!(call("/code-review low", Provider::Codex, &found), None, "it has nothing to read");
+        assert_eq!(call("/code-review low", Provider::Codex, &found, false), None, "it has nothing to read");
     }
 }

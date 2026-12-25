@@ -1353,6 +1353,7 @@ dependencies = [
  "similar",
  "tempfile",
  "tokio",
+ "toml",
  "unicode-normalization",
  "uuid",
  "zip",

@@ -21,6 +21,7 @@ sha2 = "0.10"
 similar = "3"
 tempfile.workspace = true
 tokio.workspace = true
+toml = "1.2"
 unicode-normalization = "0.1"
 uuid.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate"] }

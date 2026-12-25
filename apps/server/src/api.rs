@@ -62,6 +62,7 @@ use crate::papers;
 use crate::pauses::Pauses;
 use crate::plain;
 use crate::profile;
+use crate::trust;
 use crate::{App, Facts, News, Outside, Server, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -246,6 +247,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .merge(library::routes())
         .merge(papers::routes())
         .merge(changes::routes())
+        .merge(trust::routes())
 }
 
 type Answer<T> = Result<Json<T>, Refused>;

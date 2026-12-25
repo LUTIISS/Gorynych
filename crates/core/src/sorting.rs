@@ -503,7 +503,7 @@ impl Core {
             inner.store.set_unwanted(to, &inner.store.unwanted(from)?)?;
             self.send(Push::Projects { projects: inner.store.projects()? });
         }
-        Ok(())
+        inner.pass_trust_on(from, to)
     }
 
     /// Looks every now and then whether they can go, for as long as any of them waits.

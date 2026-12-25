@@ -46,6 +46,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use gorynych_stand_in::strange::{OfClaude, of_antigravity, of_codex};
 use serde_json::{Value, json};
 
 fn main() {
@@ -821,6 +822,7 @@ struct Claude {
     suggests: bool,
     /// Its folder, and those it was given beside it.
     folders: Vec<PathBuf>,
+    strange: OfClaude,
     /// The names of messages that it has and has not read.
     unread: Vec<Value>,
     /// It was told to ask about every command, whatever its own settings say.
@@ -859,6 +861,7 @@ impl Claude {
             asked: Value::Null,
             mode: after("--permission-mode"),
             suggests: after("--prompt-suggestions").as_deref() == Some("true"),
+            strange: OfClaude::begin(words),
             folders: words
                 .windows(2)
                 .filter(|pair| pair[0] == "--add-dir")
@@ -959,6 +962,7 @@ impl Wire for Claude {
         };
         Some(match message["type"].as_str() {
             Some("user") => {
+                self.strange.go_on();
                 self.tells_of(&message["uuid"], "queued");
                 self.unread.push(message["uuid"].clone());
                 let can = if is_deaf() { json!([]) } else { json!(["msg_lifecycle_v1"]) };
@@ -1242,6 +1246,9 @@ impl Codex {
     fn call(&mut self, message: &Value) -> Heard {
         let (id, params) = (&message["id"], &message["params"]);
         let reply = |result: Value| write(json!({"jsonrpc":"2.0","id":id,"result":result}));
+        if matches!(message["method"].as_str(), Some("thread/start" | "thread/resume" | "thread/fork")) {
+            of_codex(&self.home, params);
+        }
         match message["method"].as_str() {
             Some("initialize") => reply(json!({"userAgent":"stand-in"})),
             // As the real one says it (0.178.0).
@@ -1612,6 +1619,7 @@ impl Acp {
                 write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"a turn is running"}}));
             }
             Some("session/prompt") => {
+                of_antigravity();
                 // One in the middle answers the one before it at once, and the work goes on under the new one.
                 let before = std::mem::replace(&mut self.turn, id);
                 if !before.is_null() {

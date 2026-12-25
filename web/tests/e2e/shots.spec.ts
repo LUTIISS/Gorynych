@@ -15,6 +15,7 @@ import { profileScenes } from "./shots-profile.ts";
 import { sessionScenes } from "./shots-sessions.ts";
 import { togetherScenes } from "./shots-together.ts";
 import { treeScenes } from "./shots-tree.ts";
+import { trustScenes } from "./trust-places.ts";
 import { waitingScenes } from "./waiting-places.ts";
 
 // Not a test but a camera: `pnpm shots` puts the main screens into web/shots to be looked at, and with SHOTS_LANGUAGE=en
@@ -340,6 +341,7 @@ const scenes: Scene[] = [
   ...waitingScenes,
   ...draftScenes,
   ...treeScenes,
+  ...trustScenes,
   ...aboveScenes,
   ...fileScenes,
   ...paperScenes,

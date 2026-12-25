@@ -16,6 +16,7 @@ import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { settingsPlaces } from "./settings-places.ts";
 import { togetherPlaces } from "./together-places.ts";
+import { trustPlaces } from "./trust-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
 import { pretend, speak, speakIntoNothing } from "./voice-steps.ts";
@@ -119,6 +120,7 @@ const places = (): Place[] => [
   ...abovePlaces(),
   ...contextPlaces(),
   ...boundsPlaces(),
+  ...trustPlaces(),
   ...messagePlaces(),
   ...filePlaces(),
   ...sessionPlaces(),

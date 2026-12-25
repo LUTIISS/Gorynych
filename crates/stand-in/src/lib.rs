@@ -2,6 +2,7 @@
 
 pub mod github;
 pub mod sound;
+pub mod strange;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

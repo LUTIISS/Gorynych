@@ -61,6 +61,7 @@ import { Replies } from "./replies.ts";
 import { Sorter } from "./sorting.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
+import { Trusts } from "./trust.ts";
 import { Ears, type Heard } from "./voice.ts";
 import { Ways } from "./ways.ts";
 
@@ -204,6 +205,7 @@ export class MockCore {
   readonly line = new Line(this);
   readonly unsent = new Unsent(this);
   readonly fences = new Fences(this);
+  readonly trusts = new Trusts(this);
   /** What happens when a member gets its turn. By default nobody answers until the test says so. */
   onTurn: (member: Actor, text: string) => void = () => {};
 
@@ -855,7 +857,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.itself]) {
+    for (const part of [this.trusts, this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.itself]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }

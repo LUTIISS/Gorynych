@@ -16,6 +16,7 @@ use crate::core::Core;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
 use crate::risk::{self, Act, Acts, Need};
 use crate::tools;
+use crate::trust::Trust;
 use crate::word;
 
 pub enum Order {
@@ -75,6 +76,7 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             settings: Settings::default(),
             fence: Fence::default(),
             unguarded: false,
+            trust: Trust::default(),
             before: Mode::default(),
             chosen: Mode::default(),
             folder: PathBuf::new(),
@@ -113,6 +115,8 @@ struct Work {
     fence: Fence,
     /// The chat was told that this program does not tell of everything first.
     unguarded: bool,
+    /// What of the folder it was given at its start.
+    trust: Trust,
     /// The mode before the last change, if the program does not take the new one.
     before: Mode,
     /// The mode the person has chosen. Asks of the program are answered by it, whatever the program was started with.
@@ -202,9 +206,20 @@ impl Work {
         self.take_back();
     }
 
-    /// Into the answer that is being written. When that has come to its end a moment ago the message is said as usual.
+    /// What lies in the folder now and what was answered about it is what the running program was started with. When that cannot be told
+    /// it is not: the next start says why.
+    fn is_trusted_as_before(&self) -> bool {
+        self.core.trust_for(&self.id).is_ok_and(|trust| trust == self.trust)
+    }
+
+    /// Into the answer that is being written. When that has come to its end a moment ago the message is said as usual. It also waits for
+    /// the end when the folder brings something else by now, and the program would start that together with these words.
     fn give(&mut self, name: String) {
-        let words = self.core.words_into(&name).filter(|_| self.busy && !self.stopping && self.agent.is_some());
+        let is_at_it = self.busy && !self.stopping && self.agent.is_some();
+        if is_at_it && self.trust.is_read_again && !self.is_trusted_as_before() {
+            return self.core.not_taken(&self.id, &name, true);
+        }
+        let words = self.core.words_into(&name).filter(|_| is_at_it);
         let Some((text, files)) = words else { return self.core.not_taken(&self.id, &name, false) };
         self.given.push(name.clone());
         self.tell(In::Add(name, Message { text, pictures: self.core.pictures_of(&files) }));
@@ -282,7 +297,8 @@ impl Work {
         let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);
         let is_fenced_otherwise = self.fence != self.core.fence_for(&self.id, settings.mode);
         let is_elsewhere = self.session != session;
-        if self.agent.is_some() && (self.settings != settings || is_outgrown || is_fenced_otherwise || is_elsewhere) {
+        let is_another = self.settings != settings || is_outgrown || is_fenced_otherwise || is_elsewhere;
+        if self.agent.is_some() && (is_another || !self.is_trusted_as_before()) {
             self.close();
         }
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
@@ -305,6 +321,7 @@ impl Work {
                     self.folder.clone_from(&launch.folder);
                     self.settings = Settings { model: launch.model.clone(), mode: launch.mode };
                     self.fence = launch.fence;
+                    self.trust = launch.trust.clone();
                     self.core.works_with(&self.id, Some(&self.settings));
                     self.agent = Some(agent::start(launch));
                 }

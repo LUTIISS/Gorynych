@@ -19,6 +19,7 @@ use crate::notes::Note;
 use crate::provider::Provider;
 use crate::tools::shorten;
 use crate::trees;
+use crate::trust::Trust;
 use crate::word;
 
 const PATIENCE: Duration = Duration::from_secs(150);
@@ -434,6 +435,8 @@ impl Core {
             is_bare: true,
             running: self.running(),
             agents: self.agents.clone(),
+            // A folder of our own, with nothing in it.
+            trust: Trust::default(),
         };
         let mut agent = agent::start(launch);
         let _ = agent.input.send(In::Say(text.to_owned().into()));

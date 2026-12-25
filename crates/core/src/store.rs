@@ -558,6 +558,12 @@ impl Store {
         Ok(self.db.query_row(sql, [chat], |row| row.get(0)).optional()?)
     }
 
+    /// Every folder in which a chat has worked last, with its project.
+    pub fn worked_in(&self) -> Result<Vec<(String, String)>> {
+        let sql = "SELECT DISTINCT p.id, coalesce(c.folder, p.path) FROM chat c JOIN project p ON p.id = c.project ORDER BY p.rowid";
+        self.all(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
+    }
+
     /// The chats that work in a working copy, wherever they lie.
     pub fn chats_in(&self, folder: &str) -> Result<Vec<String>> {
         self.all("SELECT id FROM chat WHERE folder = ?", [folder], |row| row.get(0))

@@ -5,6 +5,7 @@ import { useLocation, useSearchParams } from "wouter";
 export type OverlayName =
   | "settings"
   | "bounds"
+  | "brought"
   | "sign-in"
   | "add-account"
   | "folders"

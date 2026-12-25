@@ -17,6 +17,7 @@ import { profilePlaces } from "./profile-places.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { settingsPlaces } from "./settings-places.ts";
 import { togetherPlaces } from "./together-places.ts";
+import { trustPlaces } from "./trust-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
 import { type Place, walkThrough } from "./walk.ts";
 import { lanes, messageBox, send } from "./steps.ts";
@@ -272,6 +273,7 @@ const places = (): Place[] => [
   ...abovePlaces(),
   ...contextPlaces(),
   ...boundsPlaces(),
+  ...trustPlaces(),
   ...messagePlaces(),
   {
     // From here on in every chat, so also in all the palettes.

@@ -90,6 +90,43 @@ export interface Bounds {
   words?: string;
 }
 
+/** What a folder brings that runs by itself, see "What a folder brings" in docs/api.md. */
+export type BroughtKind = "hook" | "helper" | "variables" | "rights" | "server" | "plugin" | "skill" | "settings" | "unreadable";
+
+export interface BroughtThing {
+  /** The program that would take it. */
+  of: Provider;
+  kind: BroughtKind;
+  /** The moment of a hook, with what it is for behind a colon. The name of a server, a setting, a skill. */
+  name: string;
+  /** The command as it is written there, the address, the names of the variables. */
+  what: string;
+  /** The whole path of the file where it stands. */
+  file: string;
+  /** Nobody has allowed it. These come first. */
+  isNew: boolean;
+  /** It takes the conversation somewhere else, or it is a hook that answers for the person. */
+  isGrave: boolean;
+}
+
+export interface Brought {
+  /** "asks": the programs work without it, and the person has not said anything yet. "without": the person wants it so. */
+  state: "open" | "asks" | "without";
+  /** Names all of it. An answer is only good for what was seen. */
+  version: string;
+  things: BroughtThing[];
+}
+
+/** A project about which something was answered. */
+export interface Trusted extends Brought {
+  projectId: string;
+  /** Missing while nothing was ever allowed. "earlier": somebody had worked there before anybody was asked. */
+  how?: "person" | "earlier" | "terminal";
+  at?: string;
+  /** So much more is allowed for its other branches and working copies. */
+  elsewhere: number;
+}
+
 /** Wherever they are set, by id. */
 export interface BoundsOfAll {
   everywhere: Bounds;
@@ -971,6 +1008,8 @@ export type Push =
   | { type: "sources"; sources: string[] }
   /** All of them, after a change. */
   | { type: "bounds"; bounds: BoundsOfAll }
+  /** What its folders bring is something else now, or was answered. */
+  | { type: "trust"; projectId: string }
   | { type: "login"; login: Login }
   /** Called off by the person, maybe on another device. */
   | { type: "login_gone"; id: string }

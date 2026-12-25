@@ -80,6 +80,7 @@ mod tools;
 pub mod traces;
 mod transcript;
 pub mod trees;
+pub mod trust;
 mod unanswered;
 mod voice;
 mod ways;

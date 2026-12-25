@@ -59,6 +59,7 @@ export const places: readonly Place[] = [
   { section: "chats", line: "goes-on", name: ({ setup }) => setup.goesOn, says: ({ setup }) => setup.goesOnHint },
   page("bounds"),
   { section: "bounds", line: "allowed", name: ({ setup }) => setup.allowed, says: ({ setup }) => setup.allowedText },
+  { section: "bounds", line: "starts", name: ({ trust }) => trust.title, says: ({ trust }) => both(trust.hint, trust.find) },
   page("roles"),
   page("replies"),
   { section: "replies", line: "suggest", name: ({ bubbles }) => bubbles.suggest, says: ({ bubbles }) => bubbles.suggestHint },

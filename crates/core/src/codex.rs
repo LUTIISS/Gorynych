@@ -12,11 +12,14 @@ use crate::gate;
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
+use crate::trust::Trust;
 use crate::{say, word};
 
 pub struct Codex {
     folder: PathBuf,
     open: Value,
+    /// Whether the folders can be trusted, as it is said with every conversation that is opened.
+    trust: Option<Value>,
     resuming: bool,
     /// With a copy of the conversation, not with the one itself.
     copies: bool,
@@ -105,6 +108,14 @@ impl Codex {
             // its own, but not for every account, and it could not be switched off in the middle of an answer.
             open["approvalsReviewer"] = json!("user");
         }
+        let trust = trust(launch);
+        if let Some(folders) = &trust {
+            open["config"]["projects"] = folders.clone();
+        }
+        // This takes the place of what the person has written into its settings, so that is in it as well (`trust.rs`).
+        if let Some(rules) = &launch.trust.rules {
+            open["developerInstructions"] = json!(rules);
+        }
         if let Some(session) = &launch.session {
             open["threadId"] = json!(session);
         }
@@ -114,6 +125,7 @@ impl Codex {
         Self {
             folder: launch.folder.clone(),
             open,
+            trust,
             resuming: launch.session.is_some(),
             copies: launch.copies,
             as_configured: launch.mode == Mode::Program,
@@ -185,7 +197,10 @@ impl Codex {
                 if self.resuming && self.as_configured {
                     // A conversation keeps the rights it had last. To go back to the usual ones, Codex is asked what a
                     // new conversation would get here. Nothing remains of that one.
-                    let params = json!({ "cwd": self.folder, "ephemeral": true });
+                    let mut params = json!({ "cwd": self.folder, "ephemeral": true });
+                    if let Some(folders) = &self.trust {
+                        params["config"] = json!({ "projects": folders });
+                    }
                     self.call("thread/start", params, Request::Usual, io);
                 } else {
                     self.open(io);
@@ -664,6 +679,21 @@ fn hold(open: &mut Value, fence: Fence) {
     }
 }
 
+/// Whether it may take the settings of the project, said for every folder from which it would take some: about one that is left out it
+/// asks the settings of the person. It is said in both cases. Left alone, Codex would write a yes into those settings for good as soon
+/// as it may change files. Only for this conversation: nothing of it is kept.
+///
+/// To Codex that word is more than that: in a trusted folder it may write without a question, and in an unknown one it only reads. In the
+/// other modes we say ourselves what it may. Where it is left to the settings of the program and nobody has said a word about the folder,
+/// it hears none. Tried with 0.178.0 on 2026-12-25.
+fn trust(launch: &Launch) -> Option<Value> {
+    let Trust { is_closed, has_yes, folders, .. } = &launch.trust;
+    let level = if *is_closed { "untrusted" } else { "trusted" };
+    let is_unknown = launch.mode == Mode::Program && !is_closed && !has_yes;
+    let named = |folder: &PathBuf| (folder.to_string_lossy().into_owned(), json!({ "trust_level": level }));
+    (!folders.is_empty() && !is_unknown).then(|| Value::Object(folders.iter().map(named).collect()))
+}
+
 /// The files that a change is about. One that is moved has two places.
 fn places_of(item: &Value) -> Vec<String> {
     let changes = item["changes"].as_array().into_iter().flatten();
@@ -762,6 +792,7 @@ mod tests {
             place: None,
             is_bare: false,
             more: Vec::new(),
+            trust: Default::default(),
         }
     }
 
@@ -1055,6 +1086,40 @@ mod tests {
         let closed = &held["config"]["permissions"]["gorynych"]["filesystem"];
         for place in ["~/.ssh", "~/.aws", "~/.config/gh", "~/Library/Keychains", "~/.claude/.credentials.json"] {
             assert_eq!(closed[place], "deny", "{place}");
+        }
+    }
+
+    /// Tried with Codex 0.178.0 on 2026-12-25: a folder that is left out counts as the settings of the person say, also one above. And
+    /// without a word it writes a yes for good into them as soon as it may change files.
+    #[test]
+    fn whether_the_folder_can_be_trusted_is_said_with_every_conversation() {
+        let folders = vec!["/p/app".into(), "/p".into()];
+        let nothing = Trust { folders, ..Trust::default() };
+        let open = Trust { has_yes: true, ..nothing.clone() };
+        let closed = Trust { is_closed: true, rules: Some("Be kind.".into()), ..nothing.clone() };
+        let with = |trust: &Trust, mode| {
+            let all = Fence { is_there: true, keys: true, web: true };
+            Codex::new(&Launch { trust: trust.clone(), fence: all, ..launch(None, mode) }).open
+        };
+        // In a folder of which nobody has said a word it would write without a question then, and it only reads as it is configured.
+        assert_eq!(with(&nothing, Mode::Program)["config"], Value::Null);
+        assert_eq!(with(&nothing, Mode::Edits)["config"]["projects"]["/p"]["trust_level"], "trusted");
+        for (trust, level, rules) in [(open, "trusted", Value::Null), (closed, "untrusted", json!("Be kind."))] {
+            for mode in [Mode::Program, Mode::Ask, Mode::Edits, Mode::Full, Mode::Plan] {
+                let open = with(&trust, mode);
+                let said = json!({ "/p/app": { "trust_level": level }, "/p": { "trust_level": level } });
+                assert_eq!((&open["config"]["projects"], &open["developerInstructions"]), (&said, &rules));
+                let is_held = open["config"]["web_search"] == "disabled";
+                assert_eq!(is_held, mode == Mode::Full, "beside whatever else is set there");
+            }
+            // It is also asked what a new conversation would get here, and that is one more.
+            let again = Launch { trust, ..launch(Some("old"), Mode::Program) };
+            let (mut codex, mut io) = (Codex::new(&again), Io::default());
+            codex.hello(&again, &mut io);
+            codex.read(&json!({"id":1,"result":{}}), &mut io);
+            let asked = io.write.last().unwrap();
+            assert_eq!((&asked["method"], &asked["params"]["ephemeral"]), (&json!("thread/start"), &json!(true)));
+            assert_eq!(asked["params"]["config"]["projects"]["/p"]["trust_level"], level);
         }
     }
 

@@ -48,6 +48,10 @@ fn no_sentence_has_only_one_language() {
     for folder in ["crates/core/src", "apps/server/src", "apps/mac/src"] {
         for file in sources(&root.join(folder)) {
             let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            // Tests that have a file of their own.
+            if name == "tests.rs" {
+                continue;
+            }
             let source = std::fs::read_to_string(&file).unwrap();
             let source = source.split("\n#[cfg(test)]\n").next().unwrap();
             for (before, text) in strings(source) {

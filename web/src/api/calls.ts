@@ -10,6 +10,7 @@ import type {
   Bounds,
   Brief,
   Bringing,
+  Brought,
   BringWish,
   Changes,
   Chat,
@@ -77,6 +78,7 @@ import type {
   Traces,
   Tree,
   Trial,
+  Trusted,
   Version,
   View,
   Voice,
@@ -425,6 +427,19 @@ export const setSharedSources = (paths: string[]) => request("PUT", "/api/source
 /** `of`: the project or the chat they are set for, "projects/ID" or "chats/ID". Without it they hold everywhere. */
 export const saveBounds = (bounds: Bounds, of?: string) =>
   request("PUT", of === undefined ? "/api/bounds" : `/api/${of.split("/").map(id).join("/")}/bounds`, { body: bounds });
+
+/** What the folder of a chat brings for the programs that answer there. A drive that sleeps takes its time. */
+export const readBrought = (chatId: string) => request<Brought>("GET", `/api/chats/${id(chatId)}/trust`, { timeout: LONG });
+
+/** Says how it is now. With another `version` nothing was kept: it is something else by now, and has to be looked at again. */
+export const answerBrought = (chatId: string, version: string, allow: boolean) =>
+  request<Brought>("POST", `/api/chats/${id(chatId)}/trust`, { body: { version, allow }, timeout: LONG });
+
+export const readTrusted = () => request<Trusted[]>("GET", "/api/trust", { timeout: LONG });
+
+/** The same for the folder of a project, and there a no takes back everything. `null`: nothing is left to be said about it. */
+export const answerForProject = (projectId: string, version: string, allow: boolean) =>
+  request<Trusted | null>("POST", about(projectId, "trust"), { body: { version, allow }, timeout: LONG });
 
 /** How the folders of a project are, or all there are. A drive that sleeps takes its time. */
 export const readContext = (projectId?: string) =>

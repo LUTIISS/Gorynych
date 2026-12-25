@@ -52,6 +52,7 @@ pub use crate::store::Presence;
 use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
+use crate::trust;
 use crate::voice;
 use crate::worktrees;
 use crate::{note, say, word};
@@ -205,6 +206,7 @@ pub struct Core {
     suggests: AtomicBool,
     /// The pages that are open, by a name they have given themselves, and whether each can be seen.
     pages: Mutex<HashMap<String, Page>>,
+    pub(crate) trust_told: trust::Told,
 }
 
 struct Page {
@@ -283,6 +285,13 @@ pub enum Said {
     Seq(i64),
     /// It stands in the line under this name.
     Waits(String),
+}
+
+/// What was looked up on the disk for a message, before it is put together under the lock.
+struct Around {
+    known: Vec<context::Known>,
+    /// Its program works without what the project brings.
+    is_closed: bool,
 }
 
 /// What a chat begins with, beside those who are in it.
@@ -415,7 +424,9 @@ impl Core {
             home: paths.home.clone(),
             suggests: AtomicBool::new(false),
             pages: Mutex::default(),
+            trust_told: Mutex::default(),
         });
+        core.begin_to_ask()?;
         core.recover()?;
         Ok(core)
     }
@@ -1438,11 +1449,11 @@ impl Core {
         };
         is_there(&self.lock())?;
         // Without the lock: a drive that sleeps takes its time, and nobody else should wait for it.
-        let folders = self.look_for(id);
+        let around = self.look_around(id);
         let inner = self.lock();
         let (member, next) = is_there(&inner)?;
         // Without a conversation there is nothing that it could remember.
-        let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none(), &folders).ok()?;
+        let (text, told) = self.words_for(&inner, &member, &next, member.session.is_none(), &around).ok()?;
         let settings = member::Settings { model: member.model, mode: member.mode };
         // A command alone tells nothing, and then it is told with the next message.
         let back = member.back.filter(|_| told.is_some());
@@ -1453,7 +1464,7 @@ impl Core {
     /// the conversation remembers what there was, and hears only that it can go on. `with_the_app`: nobody knows whether its
     /// program has heard the message at all before both were gone.
     pub(crate) fn broken_off(&self, id: &str, with_the_app: bool) -> Option<Next> {
-        let folders = self.look_for(id);
+        let around = self.look_around(id);
         let inner = self.lock();
         let mut member = inner.store.member(id).ok()??;
         let (message, has_begun) = inner.broken_off(&member).ok()??;
@@ -1475,10 +1486,16 @@ impl Core {
             let before = inner.store.given_before(&member, seq).ok()?;
             member = MemberRow { seen: before, told: before, role_told: None, ..member };
         }
-        let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none(), &folders).ok()?;
+        let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none(), &around).ok()?;
         let text = if has_begun { format!("{text}\n\n{}", talk::GO_ON) } else { text };
         let back = back.filter(|_| told.is_some());
         Some(Next { seq, text, files: files_of(message.body), settings, told, session, back })
+    }
+
+    /// Without the lock: a drive that sleeps takes its time, and nobody else should wait for it.
+    fn look_around(&self, member: &str) -> Around {
+        let is_closed = self.trust_for(member).map_or(true, |trust| trust.is_closed);
+        Around { known: self.look_for(member), is_closed }
     }
 
     /// The message with everything that this conversation does not know yet: its part, and what the others have said.
@@ -1488,7 +1505,7 @@ impl Core {
         member: &MemberRow,
         message: &ChatEvent,
         anew: bool,
-        folders: &[context::Known],
+        around: &Around,
     ) -> Result<(String, Option<Option<String>>)> {
         let (text, files, is_of_the_person) = match &message.body {
             Body::User { text, files, .. } => (text, files.as_slice(), true),
@@ -1506,7 +1523,7 @@ impl Core {
         let (told, told_bounds) = bounds::apart(member.role_told.as_deref().filter(|_| !anew));
         let news = bounds::before(news, bounds.as_deref(), told_bounds);
         let last = inner.store.time_of(member.seen)?.filter(|_| !anew);
-        let part = roles::part(role.as_ref(), folders, told, last.as_deref().and_then(context::moment));
+        let part = roles::part(role.as_ref(), &around.known, told, last.as_deref().and_then(context::moment));
         let back = member.back.as_deref().and_then(talk::Back::read);
         let before =
             [talk::moved(&missed), part.words, news, back].into_iter().flatten().collect::<Vec<_>>().join("\n\n");
@@ -1517,7 +1534,7 @@ impl Core {
         let is_call = is_of_the_person && skills::split(text).is_some();
         let called = is_call.then(|| {
             let folder = inner.store.folder_of(&member.chat).ok().flatten().unwrap_or_default();
-            skills::call(text, member.account.provider, &self.skills_now(Path::new(&folder)))
+            skills::call(text, member.account.provider, &self.skills_now(Path::new(&folder)), around.is_closed)
         });
         let words = match called.flatten() {
             Some(Called::Bare) => return Ok((text.clone(), None)),
@@ -1561,11 +1578,11 @@ impl Core {
 
     /// The same message for a new conversation that has to be told everything.
     pub(crate) fn whole_story(&self, id: &str, seq: i64, back: Option<String>) -> Option<(String, Vec<Attachment>)> {
-        let folders = self.look_for(id);
+        let around = self.look_around(id);
         let inner = self.lock();
         let member = MemberRow { back, ..inner.store.member(id).ok()?? };
         let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
-        let mut text = self.words_for(&inner, &member, &said, true, &folders).ok()?.0;
+        let mut text = self.words_for(&inner, &member, &said, true, &around).ok()?.0;
         if inner.store.done_since(&member, seq).ok()?.0 {
             text = format!("{text}\n\n{}", talk::GO_ON);
         }
@@ -1588,8 +1605,17 @@ impl Core {
         if !folder.is_dir() {
             bail!(say!("Папки проекта {} больше нет", "The folder of the project, {}, is gone", folder.display()));
         }
-        let mut run = self.worker(&member.account)?;
+        let trust = self.trust_for(id)?;
+        let is_held = trust.is_closed && member.account.provider == Provider::Antigravity;
+        let worker = |program: &Path| {
+            if is_held { trust::held(program, &trust.folders) } else { Ok(program::worker(program)) }
+        };
+        let mut run = self.prepared(&member.account, worker)?;
         run.env(MARK, &member.id);
+        if trust.is_closed && member.account.provider == Provider::Claude {
+            // The rules of the folder come with it as one that was added, see `claude.rs`.
+            run.env("CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD", "1");
+        }
         let is_open = self.is_open_in_terminal(&member);
         let fence = self.fence_for(id, member.mode);
         let MemberRow { account, model, mode, session, .. } = member;
@@ -1624,6 +1650,7 @@ impl Core {
             is_bare,
             running,
             agents,
+            trust,
         })
     }
 
@@ -1635,18 +1662,14 @@ impl Core {
 
     /// The program of an account, ready to be given its arguments.
     pub(crate) fn command(&self, account: &AccountRef) -> Result<tokio::process::Command> {
-        self.prepared(account, program::command)
+        self.prepared(account, |program| Ok(program::command(program)))
     }
 
-    /// The same for a conversation, in which it may work for hours.
-    fn worker(&self, account: &AccountRef) -> Result<tokio::process::Command> {
-        self.prepared(account, program::worker)
-    }
-
+    /// The same for a conversation, in which it may work for hours, has another `command`.
     fn prepared(
         &self,
         account: &AccountRef,
-        command: fn(&Path) -> tokio::process::Command,
+        command: impl FnOnce(&Path) -> Result<tokio::process::Command>,
     ) -> Result<tokio::process::Command> {
         let provider = account.provider;
         let program = program::find(provider.program());
@@ -1660,7 +1683,7 @@ impl Core {
             "Не удалось взять правила и скиллы основной подписки",
             "The rules and skills of the main subscription could not be taken over"
         ))?;
-        let mut run = command(&program);
+        let mut run = command(&program)?;
         if let Some((name, value)) = self.accounts.environment(account) {
             run.env(name, value);
         }

@@ -709,6 +709,11 @@ pub enum Push {
     Bounds {
         bounds: crate::bounds::BoundsOfAll,
     },
+    /// What its folders bring that runs by itself is something else now, or was answered.
+    #[serde(rename_all = "camelCase")]
+    Trust {
+        project_id: String,
+    },
     Login {
         login: Login,
     },

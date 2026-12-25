@@ -22,6 +22,7 @@ import { SessionQuestion } from "@/sessions/question";
 import { CommandDialog } from "@/sessions/to-terminal";
 import { isCovered, useShortcut } from "@/state/shortcuts";
 import { TaskDrawer } from "@/task/panel";
+import { BroughtDialog } from "@/trust/brought-dialog";
 
 /** All dialogs that have an address. Any page can open them, for example a new chat opens the sign-in. */
 export function Overlays() {
@@ -50,6 +51,7 @@ export function Overlays() {
   const picture = useSubject(name === "picture", overlay.subject);
   const session = useSubject(name === "session", overlay.subject);
   const boundsOf = useSubject(name === "bounds", overlay.subject);
+  const broughtTo = useSubject(name === "brought", overlay.subject);
   const is = (wanted: OverlayName) => name === wanted;
   return (
     <>
@@ -64,6 +66,7 @@ export function Overlays() {
       <DeviceLinkDialog open={is("device-link")} onClose={close} />
       <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
       <BoundsDialog open={is("bounds")} subject={boundsOf} onClose={close} />
+      <BroughtDialog open={is("brought")} chatId={broughtTo} onClose={close} />
       <PictureViewer
         open={is("picture")}
         id={picture}

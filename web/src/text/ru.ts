@@ -568,6 +568,100 @@ const text = {
     heldBack: "Границы не сохранились.",
   },
 
+  /** What a project brings that its programs start by themselves (docs/api.md, "What a folder brings"). */
+  trust: {
+    title: "Что проекты запускают сами",
+    hint: "Хуки, серверы и другие команды из папки проекта. Программы запускают их без вопроса, поэтому первым спрашивает Горыныч.",
+    find: "хуки hooks mcp доверие доверять папка команды проекта .claude .codex .agents",
+    /** Over the field of a chat. */
+    runs: (what: string) => `Этот проект приносит команды, которые запускаются сами: ${what}. Пока работаем без них.`,
+    /** Nothing of it is a command. */
+    sets: (what: string) => `Этот проект меняет правила для агентов: ${what}. Пока работаем без этого.`,
+    changed: (what: string) => `В командах проекта новое: ${what}. Пока работаем без всех.`,
+    grave: "Разговор пойдёт через чужой адрес.",
+    answers: "Хук будет отвечать агентам вместо тебя.",
+    allow: "Разрешить",
+    without: "Работать без них",
+    /** The same on a narrow screen, right under that sentence. */
+    withoutShort: "Без них",
+    show: "Показать",
+    allowed: "Команды проекта разрешены, они заработают со следующего сообщения.",
+    left: "Работаем без команд проекта.",
+    /** Where one's mind can be changed. */
+    change: "Настройки",
+    moved: "Здесь только что стало другое. Посмотри ещё раз.",
+    failed: (problem: string) => `Ответ не дошёл. ${problem}`,
+
+    /** The list. */
+    of: "Что приносит этот проект",
+    asks: "Агенты уже работают, но без этого. Разрешишь, и всё заработает со следующего сообщения.",
+    asksChanged: "Отмечено то, чего ты ещё не видел. Пока оно здесь, агенты работают без всех команд проекта.",
+    isNew: "новое",
+    openFile: (name: string) => `Открыть файл ${name}`,
+    /** What it is called in a list, by itself. */
+    kinds: {
+      hook: (when: string) => `Хук ${when}`,
+      server: (name: string) => `Сервер ${name}`,
+      helper: (name: string) => `Команда ${name}`,
+      variables: (name: string) => (name ? `Переменная ${name}` : "Переменные для всех команд"),
+      rights: (name: string) => `Права ${name}`,
+      plugin: (name: string) => `Плагин ${name}`,
+      skill: (name: string) => `Скилл ${name}, как только его позовут`,
+      settings: (name: string) => `Настройки ${name}`,
+      unreadable: (name: string) => `Файл ${name} не читается, а программа может его понять`,
+    },
+    /** Those that have a better name than their own. */
+    known: {
+      apiKeyHelper: "Команда, которая даёт ключ",
+      statusLine: "Команда для строки состояния",
+      allow: "Можно без вопроса",
+      additionalDirectories: "Можно в других папках",
+      defaultMode: "Режим по умолчанию",
+      rules: "Правила для команд",
+      enabledPlugins: "Плагины",
+      extraKnownMarketplaces: "Каталоги плагинов",
+    } as Record<string, string>,
+    /** When a hook runs. `of`: only for this. Other moments keep their own name. */
+    when: {
+      SessionStart: () => "в начале разговора",
+      SessionEnd: () => "в конце разговора",
+      UserPromptSubmit: () => "перед каждым сообщением",
+      PreToolUse: (of?: string) => (of ? `перед действием ${of}` : "перед каждым действием"),
+      PostToolUse: (of?: string) => (of ? `после действия ${of}` : "после каждого действия"),
+      PermissionRequest: () => "вместо твоего ответа на вопрос агента",
+      Stop: () => "в конце ответа",
+      SubagentStart: () => "когда начинает помощник",
+      SubagentStop: () => "когда заканчивает помощник",
+      PreCompact: () => "перед сжатием разговора",
+      PreInvocation: () => "перед каждым обращением к модели",
+      PostInvocation: () => "после каждого обращения к модели",
+    } as Record<string, (of?: string) => string>,
+    /** How many of each, in one sentence. One alone has its name. */
+    sum: {
+      hook: (n: number) => (n === 1 ? "хук" : `${n} ${plural(n, "хук", "хука", "хуков")}`),
+      server: (n: number, name: string) => (n === 1 ? `сервер ${name}` : `${n} ${plural(n, "сервер", "сервера", "серверов")}`),
+      helper: (n: number, name: string) => (n === 1 ? `команда ${name}` : `${n} ${plural(n, "служебная команда", "служебные команды", "служебных команд")}`),
+      variables: () => "переменные",
+      rights: () => "права без вопроса",
+      plugin: () => "плагины",
+      skill: (n: number, name: string) => (n === 1 ? `скилл ${name}` : `${n} ${plural(n, "скилл", "скилла", "скиллов")}`),
+      settings: () => "настройки",
+      unreadable: (n: number) => (n === 1 ? "файл, который не читается" : `${n} ${plural(n, "файл", "файла", "файлов")}, которые не читаются`),
+    },
+    all: (parts: string[]) => list.format(parts),
+
+    /** In the settings. */
+    switchOf: (project: string) => `Запускать команды проекта ${project}`,
+    how: {
+      person: (date: string) => `разрешено ${date}`,
+      earlier: "разрешено раньше, здесь уже работали",
+      terminal: "этой папке доверяет терминал",
+    },
+    states: { asks: "ещё без ответа", without: "работаем без них" },
+    nothingNow: "Сейчас в папке ничего такого нет",
+    elsewhere: (n: number) => `ещё ${n} в других ветках`,
+  },
+
   /** Parts that members play. */
   roles: {
     title: "Роли",

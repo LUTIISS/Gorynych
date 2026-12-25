@@ -45,6 +45,7 @@ and `web/src/text`.
 | what a member does next, and in which order | `member.rs`, `line.rs`, `core.rs` | `web/src/waiting` | `--test line`, `waiting.spec.ts` |
 | what an agent is told besides the message | `talk.rs`, `roles.rs`, `context.rs`, `bounds.rs`, `words_for` in `core.rs` | | `--test together`, `--test context`, `--test bounds` |
 | what an agent may do without asking, what is refused, and for how long a yes holds | `risk.rs`, `risk/acts.rs`, `shell.rs`, `bounds.rs`, `gate.rs` | `web/src/bounds`, `web/src/lib/modes.ts` | `risk::`, `gate::`, `crates/core/tests/commands`, `--test bounds`, `--test real_bounds` by hand, `bounds.spec.ts` |
+| what a folder brings that runs by itself, and the question about it | `trust.rs`, `trust/brings.rs`, `strange.rs` in `crates/stand-in/src` | `web/src/trust` | `trust::`, `--test trust`, `brought.test.ts`, `trust.spec.ts` |
 | how a chat looks, and that it follows its end | `model.rs` (`Body`) | `web/src/thread`, `web/src/heads` | `rounds.test.ts`, `follow.test.ts`, `odd-chats.test.ts`, `chat.spec.ts`, `scroll.spec.ts` |
 | what an action is called, and what lies under its line | `tools.rs` | `action.ts`, `actions.tsx` in `web/src/thread` | the tests in `tools.rs`, `action.test.ts`, `chat.spec.ts` |
 | the field of the message, files in it, `/` | `files.rs`, `skills.rs` | `composer.tsx`, `web/src/files`, `web/src/slash` | `--test files`, `files.spec.ts`, `slash.spec.ts` |

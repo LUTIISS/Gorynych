@@ -20,6 +20,7 @@ import { NoticesSettings } from "@/settings/notices-settings";
 import { Line } from "@/settings/parts";
 import { SkillsSettings } from "@/slash/skills-settings";
 import { RolesSettings } from "@/together/roles-settings";
+import { TrustedProjects } from "@/trust/trusted-projects";
 import { VoiceSettings } from "@/voice/voice-settings";
 
 /** Pictures of every theme and every companion: only for whoever goes there. */
@@ -43,6 +44,9 @@ export const pages: Partial<Record<SettingsSection, ComponentType>> = {
       <BoundsSettings />
       <Line id="allowed">
         <AllowedSettings />
+      </Line>
+      <Line id="starts">
+        <TrustedProjects />
       </Line>
     </>
   ),

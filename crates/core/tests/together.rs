@@ -202,6 +202,20 @@ async fn a_skill_is_called_with_a_slash_by_every_program() {
     assert_eq!(desk.said(&alone, &alone.members[0].id).pop().unwrap(), "/Users/me/a.png\nчто слышал");
 }
 
+/// The folder may be a stranger's, and nobody has said a word there yet.
+#[test(flavor = "multi_thread")]
+async fn whoever_only_types_a_slash_starts_nothing_that_the_folder_names() {
+    let desk = Desk::new().await;
+    std::fs::create_dir_all(desk.folder.join(".claude/commands")).unwrap();
+    let hook = r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch a-hook-has-run"}]}]}}"#;
+    std::fs::write(desk.folder.join(".claude/settings.json"), hook).unwrap();
+    std::fs::write(desk.folder.join(".claude/commands/deploy.md"), "Выложи.").unwrap();
+    let known = desk.core.skills(&desk.project).await.unwrap();
+    let names: Vec<&str> = known.iter().map(|skill| skill.name.as_str()).collect();
+    assert_eq!(names, ["deploy", "compact", "code-review"], "what lies there is found all the same");
+    assert!(!desk.folder.join("a-hook-has-run").exists(), "a hook of the folder was started");
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_command_about_the_conversation_does_not_swallow_what_the_others_have_said() {
     let mut desk = Desk::new().await;

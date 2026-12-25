@@ -84,6 +84,8 @@ export interface Data {
   devicesAsOf: number;
   /** Grows when a skill has changed. The library is asked for by whoever shows it. */
   libraryAsOf: number;
+  /** By project, grows when its folders bring something else or somebody has answered. Whoever shows it asks again. */
+  trustAsOf: Record<string, number>;
   /** By project: only those that somebody has asked for, or that were written meanwhile. */
   digests: Record<string, Digest>;
   /** The same by chat. */
@@ -120,6 +122,7 @@ export const emptyData: Data = {
   left: [],
   devicesAsOf: 0,
   libraryAsOf: 0,
+  trustAsOf: {},
   digests: {},
   briefs: {},
   digestsAsOf: 0,
@@ -171,6 +174,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, sources: push.sources });
     case "bounds":
       return whole({ ...data, bounds: push.bounds });
+    case "trust":
+      return whole({ ...data, trustAsOf: { ...data.trustAsOf, [push.projectId]: (data.trustAsOf[push.projectId] ?? 0) + 1 } });
     case "login":
       return whole({ ...data, logins: withLogin(data.logins, push.login) });
     case "login_gone":

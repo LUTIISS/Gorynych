@@ -125,7 +125,7 @@ test("a chat says which of many things it is about, and one press puts all of th
   await say(page, "среда");
   await expect(lane(page, "Claude").last()).toContainText("/github/shop");
 
-  await page.getByRole("button", { name: /^Мой проект/ }).first().hover();
+  await page.getByRole("link", { name: /^Мой проект/ }).first().hover();
   await page.getByRole("button", { name: word("Действия с проектом Мой проект", "Actions for the project Мой проект") }).click();
   await page.getByRole("menuitem", { name: word("Разложить по проектам", "Sort into projects") }).click();
   const site = page.getByRole("region", { name: "site" });

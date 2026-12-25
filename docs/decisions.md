@@ -73,6 +73,14 @@ everything first, also of what their own settings allow (`gate.rs`), and every s
 only said to it, and the page says which of both it is. *Not:* calling it a guarantee, writing into the settings of the person, and waiting at
 night for somebody who sleeps.
 
+**What a folder brings runs only after a yes** (`trust.rs`, `trust/brings.rs`). In a terminal the programs ask once whether a folder can be
+trusted, and in the way they are started here they ask nobody: the hooks and servers of a cloned repository ran with the first message. So the
+core looks before every message, and the agent begins at once without whatever nobody has allowed. A yes is for the commands as they are,
+with the scripts that they name, and not for the folder: a pull request in a working copy brings others. What is not known to be harmless is
+named. Who has written it is no matter, so an agent that writes a hook for itself has gained nothing. Where somebody had worked before, and
+what a terminal trusts, counts as allowed once. *Not:* a question before the first word, trust by the path, and writing into the settings of the
+person.
+
 **What an agent hears of the others is quoted line by line**, so nobody's words can pass for those of the person (`talk.rs`).
 
 **What agents leave running is told, and ended only by the person.** Somebody may be looking at that very server. It is known by a mark in

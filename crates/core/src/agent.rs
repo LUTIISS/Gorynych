@@ -20,6 +20,7 @@ use crate::processes::{Agents, MARK};
 use crate::program::{ENDING, Program};
 use crate::provider::Provider;
 use crate::risk::Need;
+use crate::trust::Trust;
 
 /// Waits until every program has ended by itself, but not for ever.
 pub async fn all_closed(running: &AtomicUsize) {
@@ -61,6 +62,8 @@ pub struct Launch {
     pub running: Arc<AtomicUsize>,
     /// Here it is known by its number.
     pub agents: Agents,
+    /// What of the folder it may start by itself.
+    pub trust: Trust,
 }
 
 impl Launch {
@@ -225,7 +228,9 @@ pub trait Protocol: Send {
 
 pub fn protocol(launch: &Launch) -> Box<dyn Protocol> {
     match launch.provider {
-        Provider::Claude => Box::new(crate::claude::Claude::new(&launch.folder)),
+        Provider::Claude => {
+            Box::new(crate::claude::Claude::new(&launch.folder).knowing(launch.trust.skills_below.clone()))
+        }
         Provider::Codex => Box::new(crate::codex::Codex::new(launch)),
         Provider::Antigravity => Box::new(crate::antigravity::Antigravity::new(launch)),
     }

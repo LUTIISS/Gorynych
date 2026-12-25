@@ -464,6 +464,7 @@ mod tests {
             place: None,
             is_bare: false,
             more: Vec::new(),
+            trust: Default::default(),
         }
     }
 

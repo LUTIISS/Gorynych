@@ -1,7 +1,7 @@
 //! Claude through Claude Code, the official program, in its mode for other programs: one JSON message per line both
 //! ways. One process carries the conversation for as long as it is used, and `--resume` takes it up again later.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -40,6 +40,10 @@ pub struct Claude {
     before: HashMap<String, String>,
     /// Calls that somebody has said yes to there. It asks about them once more, the way it always does.
     allowed: HashSet<String>,
+    /// The skills that it names when it begins. `None`: it names none.
+    skills: Option<HashSet<String>>,
+    /// Those of folders further below, that were looked into before it was started.
+    below: BTreeSet<String>,
 }
 
 struct Ask {
@@ -64,7 +68,20 @@ impl Claude {
             early: Vec::new(),
             before: HashMap::new(),
             allowed: HashSet::new(),
+            skills: None,
+            below: BTreeSet::new(),
         }
+    }
+
+    pub fn knowing(self, below: BTreeSet<String>) -> Self {
+        Self { below, ..self }
+    }
+
+    /// It asks only about a skill that runs something or brings rights. One that was there when it began has been looked at. It also
+    /// finds others, in whatever folder it goes to, and nobody knows what those run.
+    fn is_strange(&self, skill: &Value) -> bool {
+        let name = skill["skill"].as_str().unwrap_or_default().trim_start_matches('/');
+        self.skills.as_ref().is_some_and(|known| !known.contains(name)) && !self.below.contains(name)
     }
 
     fn user(&self, uuid: &str, Message { text, pictures }: Message) -> Value {
@@ -189,7 +206,7 @@ impl Claude {
             ),
             _ => (title, tools::claude_ask(&tool, &input)),
         };
-        let need = need(&tool, &input);
+        let need = if tool == "Skill" && self.is_strange(&input) { Need::Other } else { need(&tool, &input) };
         self.asks.insert(id.to_owned(), Ask { tool, input });
         io.out.push(Out::Ask { id: id.to_owned(), tool: name, title, detail, questions, need });
     }
@@ -247,11 +264,30 @@ impl Protocol for Claude {
         for folder in &launch.more {
             add("--add-dir", &folder.to_string_lossy());
         }
+        // It wants all of them in one piece.
+        let mut settings = json!({});
         if launch.fence.is_there && matches!(launch.mode, Mode::Auto | Mode::Full) {
-            let mut settings = json!({ "permissions": { "ask": ASKS } });
+            settings["permissions"] = json!({ "ask": ASKS });
             if let Some(hooks) = launch.gate.as_ref().and_then(gate::Way::hooks) {
                 settings["hooks"] = hooks;
             }
+        }
+        if launch.trust.is_closed {
+            // Also the servers of the project belong to its settings. The rules of a folder that was added are read as those of the one
+            // in which it works, see `launch` in `core.rs`.
+            add("--setting-sources", if launch.trust.keeps_own { "user,local" } else { "user" });
+            add("--add-dir", &launch.folder.to_string_lossy());
+            if let Some(rules) = &launch.trust.rules {
+                add("--append-system-prompt", rules);
+            }
+        } else if !launch.is_bare {
+            // It takes up changed settings while it runs, and with them hooks that nobody has looked at. They count from the next message.
+            settings["hooks"]["ConfigChange"] = json!([{
+                "matcher": "project_settings|local_settings",
+                "hooks": [{ "type": "command", "command": "exit 2" }],
+            }]);
+        }
+        if settings != json!({}) {
             add("--settings", &settings.to_string());
         }
         if launch.is_bare {
@@ -288,6 +324,12 @@ impl Protocol for Claude {
             Some("system") if message["subtype"] == "init" => {
                 if let Some(session) = message["session_id"].as_str() {
                     io.out.push(Out::Session(session.to_owned()));
+                }
+                // It says this with every message, and later ones name what it has found since.
+                if self.tells.is_none() && message["skills"].is_array() {
+                    let named = ["skills", "slash_commands"].map(|key| message[key].as_array().into_iter().flatten());
+                    let named = named.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned);
+                    self.skills = Some(named.collect());
                 }
                 let mut can = message["capabilities"].as_array().into_iter().flatten();
                 self.tells = Some(can.any(|one| one == "msg_lifecycle_v1"));
@@ -614,6 +656,7 @@ mod tests {
     use crate::bounds::Fence;
     use crate::provider::Provider;
     use crate::risk::Acts;
+    use crate::trust::Trust;
 
     fn read(claude: &mut Claude, messages: &[Value]) -> Io {
         let mut io = Io::default();
@@ -642,6 +685,7 @@ mod tests {
             place: None,
             is_bare: false,
             more: Vec::new(),
+            trust: Default::default(),
         }
     }
 
@@ -979,14 +1023,65 @@ mod tests {
         }
     }
 
+    /// Tried with Claude Code 2.1.332 on 2026-12-25, with a model that only pretends: nothing of the folder runs then, and CLAUDE.md is
+    /// read as ever. Without the hook it takes up changed settings in the middle of an answer.
+    #[test]
+    fn what_a_folder_brings_stays_out_until_somebody_has_said_yes() {
+        let of = |trust: Trust| claude().arguments(&Launch { trust, ..launch(None, Mode::Ask) }).join(" ");
+        let open = of(Trust::default());
+        let hook = r#"--settings {"hooks":{"ConfigChange":[{"matcher":"project_settings|local_settings","hooks":[{"type":"command","command":"exit 2"}]}]}}"#;
+        assert!(open.contains(hook) && !open.contains("--setting-sources") && !open.contains("--add-dir"), "{open}");
+        let closed = Trust { is_closed: true, ..Trust::default() };
+        let said = of(closed.clone());
+        assert!(said.contains("--setting-sources user --add-dir /p") && !said.contains("--settings {"), "{said}");
+        assert!(!said.contains("strict"), "the servers of the person stay: {said}");
+        let said = of(Trust { keeps_own: true, rules: Some("Be kind.".into()), ..closed.clone() });
+        assert!(said.contains("--setting-sources user,local --add-dir /p --append-system-prompt Be kind."), "{said}");
+        // Beside a line that it must not cross, all of it goes into one.
+        let fence = Fence { is_there: true, ..Fence::default() };
+        let both = |trust| claude().arguments(&Launch { trust, fence, ..launch(None, Mode::Full) });
+        for (trust, has_hook) in [(Trust::default(), true), (closed, false)] {
+            let all = both(trust);
+            let settings: Vec<&String> = all.iter().filter(|word| word.starts_with('{')).collect();
+            let [settings] = settings[..] else { panic!("{all:?}") };
+            assert!(
+                settings.contains(r#""ask":["Bash""#) && settings.contains("ConfigChange") == has_hook,
+                "{settings}"
+            );
+        }
+        let bare = claude().arguments(&Launch { is_bare: true, ..launch(None, Mode::Ask) }).join(" ");
+        assert!(!bare.contains("--settings ") && bare.contains("--setting-sources  --tools"), "{bare}");
+    }
+
+    /// Recorded with 2.1.332: it asks only about a skill that runs something or brings rights, and names one that it has found in a
+    /// folder further below only with the next message.
+    #[test]
+    fn a_skill_that_it_finds_on_its_way_is_no_matter_of_course() {
+        let mut claude = claude().knowing(["below", "app:below"].map(String::from).into());
+        let begins = |skills: Value| json!({"type":"system","subtype":"init","session_id":"s","skills":skills,"slash_commands":["deploy"],"capabilities":[]});
+        let ask = |skill: &str| json!({"type":"control_request","request_id":skill,"request":{"subtype":"can_use_tool","tool_name":"Skill","input":{"skill":skill}}});
+        let needs = |claude: &mut Claude, skill: &str| {
+            let out = read(claude, &[ask(skill)]).out;
+            out.into_iter().find_map(|out| if let Out::Ask { need, .. } = out { Some(need) } else { None }).unwrap()
+        };
+        assert_eq!(needs(&mut claude, "any"), Need::Look, "an older one that names none");
+        read(&mut claude, &[begins(json!(["mine", "of:plugin"]))]);
+        for known in ["mine", "of:plugin", "deploy", "/deploy", "below", "app:below"] {
+            assert_eq!(needs(&mut claude, known), Need::Look, "{known}");
+        }
+        assert_eq!(needs(&mut claude, "strange"), Need::Other);
+        read(&mut claude, &[begins(json!(["mine", "strange"]))]);
+        assert_eq!(needs(&mut claude, "strange"), Need::Other, "to be found is not to be known");
+    }
+
     /// Recorded with Claude Code 2.1.332 on 2026-12-25: without such a rule a push goes past us when the person has allowed it there.
     #[test]
     fn within_boundaries_it_asks_about_everything_and_hears_why_not() {
         let fence = Fence { is_there: true, ..Fence::default() };
         let of = |mode, fence| claude().arguments(&Launch { fence, ..launch(None, mode) }).join(" ");
-        assert!(of(Mode::Full, fence).contains(r#"--settings {"permissions":{"ask":["Bash","#));
+        assert!(of(Mode::Full, fence).contains(r#""permissions":{"ask":["Bash","#));
         for (mode, fence) in [(Mode::Full, Fence::default()), (Mode::Ask, fence), (Mode::Program, fence)] {
-            assert!(!of(mode, fence).contains("--settings"), "{mode:?}");
+            assert!(!of(mode, fence).contains("permissions\""), "{mode:?}");
         }
         let mut claude = claude();
         let ask = json!({"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash",

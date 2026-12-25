@@ -52,6 +52,8 @@ import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
 import { afterSending, choiceOf, isChosen, type Recipients, recipientsOf, toggle } from "@/together/recipients";
 import { text } from "@/text";
+import { BroughtCard } from "@/trust/brought-card";
+import { useBroughtNow } from "@/trust/use-brought";
 import { useVoice } from "@/voice/use-voice";
 import { VoiceBar } from "@/voice/voice-bar";
 import { VoiceButton } from "@/voice/voice-button";
@@ -214,7 +216,8 @@ export function Composer() {
   };
 
   const onlySome = slash.skill !== undefined && able.length < chosen.length;
-  const isEdgeFree = useEdge(members, later.length > 0 || onlySome || way !== undefined);
+  const isAskedAboutFolder = useBroughtNow(chat.id)?.state === "asks";
+  const isEdgeFree = useEdge(members, later.length > 0 || onlySome || way !== undefined || isAskedAboutFolder);
   const who = useSetting("companion", readCompanion);
   const companion = isEdgeFree && who !== "none" ? who : undefined;
   // Not only while the end of the chat is seen, as he is: a row that comes and goes would move that end itself.
@@ -254,6 +257,7 @@ export function Composer() {
         <RoomLine />
         <LeftRunning chatId={chat.id} />
         <SignedOut members={members} />
+        <BroughtCard chat={chat} onLeave={() => field()?.focus({ preventScroll: true })} />
         {later.length > 0 ? (
           <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
         ) : null}

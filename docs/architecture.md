@@ -121,7 +121,7 @@ conversation in their folders; the events here are what the person sees.
   (`told`). Everything after `seen` that names it is its queue.
 - **Going back never deletes.** Events of a part that was put aside get the name of a `way` in place of that of the chat, so whoever reads a chat
   never meets them (`ways.rs`). `turn` keeps where the conversation of a program stood at each end, so a copy of it can end there.
-- **Small things** of the service lie in `own` under names (`draft:`, `bounds/`, `push`), settings of the page in `setting`.
+- **Small things** of the service lie in `own` under names (`draft:`, `bounds/`, `trust/`, `push`), settings of the page in `setting`.
 - **The skills** have a file of their own, `library.db` (`library.rs`).
 
 ## Accounts and logins
@@ -144,6 +144,7 @@ list of folders. `own` is the login that the program has on this Mac anyway. Ant
 | Language | A line of JSON for each message | JSON-RPC, a line each | Agent Client Protocol, JSON-RPC |
 | It asks | `can_use_tool`, over `--permission-prompt-tool stdio` | `requestApproval` | `session/request_permission` |
 | With boundaries it first tells of everything | A hook in `--settings`, `gate.rs` | A hook in `-c`, vouched for by its hash, `gate.rs` | No |
+| Kept from what the folder brings (`trust.rs`) | `--setting-sources user` | `trust_level` with every conversation | A box of macOS closes these files to it |
 | Goes on later with | `--resume` | `thread/resume` | `session/resume` |
 | With a copy | `--fork-session` | `thread/fork` | `session/fork` |
 | In the middle of an answer | On the open input, told by `command_lifecycle` | `turn/steer` | Another `session/prompt` |
