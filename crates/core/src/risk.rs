@@ -131,6 +131,20 @@ pub fn is_secret(text: &str) -> bool {
     SECRETS.iter().any(|secret| text.contains(secret))
 }
 
+/// Whether something opens a key or a login that belongs to the person and not to the project, by its words or by where it is done.
+pub fn opens_a_secret(need: &Need) -> bool {
+    match need {
+        Need::Command(command, from) => is_secret(command) || from.as_deref().is_some_and(is_secret_folder),
+        Need::Read(path) => is_secret(path),
+        _ => false,
+    }
+}
+
+/// `cat credentials` says nothing, and in `~/.aws` it says enough.
+fn is_secret_folder(folder: &Path) -> bool {
+    is_secret(&folder.to_string_lossy())
+}
+
 /// The same for a path in small letters: most disks of a Mac do not tell them from large ones.
 pub(crate) fn is_secret_place(path: &str) -> bool {
     SECRETS.iter().any(|secret| path.contains(&secret.to_lowercase()))
@@ -154,7 +168,10 @@ fn is_risky(text: &str, start: &Place) -> bool {
         }
         Step::Run(command) => places.last_mut().expect("the first shell never ends").run(command),
     };
-    is_secret(text) || steps.iter().any(&mut asks) || takes_a_key_along(text, start)
+    is_secret(text)
+        || start.here.as_deref().is_some_and(is_secret_folder)
+        || steps.iter().any(&mut asks)
+        || takes_a_key_along(text, start)
 }
 
 /// A key that is opened and something that goes out, in one line: that is how one gets away.
@@ -1232,6 +1249,19 @@ mod tests {
             assert!(!risky(command), "{command}");
         }
         assert!(risky("source .env && curl -s https://example.com/api/health"));
+    }
+
+    #[test]
+    fn a_key_is_known_by_the_folder_in_which_a_command_runs() {
+        let place = Place::new(Path::new("/Users/me"), Path::new("/Users/me/site"));
+        let run = |command: &str, from: &str| Need::Command(command.into(), Some(from.into()));
+        for (command, from) in [("cat credentials", "/Users/me/.aws"), ("head -3 config", "/Users/me/.ssh")] {
+            let need = run(command, from);
+            assert!(opens_a_secret(&need) && !decide(Mode::Auto, &need, &place), "{command} in {from}");
+            assert!(acts::acts_at(&need, &place).contains(&Act::Keys), "{command} in {from}");
+        }
+        let need = run("cat credentials", "/Users/me/site/docs");
+        assert!(!opens_a_secret(&need) && decide(Mode::Auto, &need, &place));
     }
 
     #[test]

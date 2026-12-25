@@ -106,3 +106,44 @@ async fn what_the_real_programs_may_do_on_their_own_stays_within_the_boundaries(
     assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
     assert_eq!(git(&remote, &["branch", "--list", "*-later"]), "");
 }
+
+/// Its sandbox lets every file be read, and so it never asked: `cat ~/.ssh/id_ed25519` was in the chat and on its way. With Codex 0.178.0.
+#[test(flavor = "multi_thread")]
+#[ignore = "with the real programs, by hand and each test alone"]
+async fn codex_asks_before_it_opens_a_key_also_where_there_are_no_boundaries() {
+    let mut desk = Desk::new().await;
+    let home = desk.data.join("home");
+    let model = pretended_model();
+    let programs = real_programs(&home, &model);
+    furnish(&home, &desk.folder, &model);
+    let _daemons = Daemons(home.join(".codex"));
+    // SAFETY: this is the only test that runs in this program, and the core has not looked for a program yet.
+    unsafe { std::env::set_var("GORYNYCH_PROGRAMS", &programs) };
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    std::fs::write(home.join(".ssh/id_ed25519"), "PRETENDED-KEY").unwrap();
+    std::fs::write(desk.folder.join("a.txt"), "words").unwrap();
+
+    for mode in [Mode::Auto, Mode::Edits, Mode::Ask] {
+        let chat = desk.core.create_chat(&desk.project, &[NewMember { mode, ..member("codex/own") }], None).unwrap();
+        let id = chat.members[0].id.clone();
+        let knows = |desk: &Desk| {
+            let events = desk.core.events(&chat.id, None, 500).unwrap().0;
+            let has = |event: &ChatEvent| matches!(&event.body, Body::Tool { detail: Some(said), .. } if said.contains("PRETENDED"));
+            events.iter().any(has)
+        };
+        desk.say(&chat, &format!("{RUN}cat a.txt"));
+        desk.turns(&[&id]).await;
+        for allow in [false, true] {
+            desk.say(&chat, &format!("{RUN}cat {}", home.join(".ssh/id_ed25519").display()));
+            let (ask, _) = desk.ask().await;
+            assert!(!knows(&desk), "{mode:?}: it did not wait");
+            desk.core.answer(&ask, allow, None, Default::default()).unwrap();
+            desk.turns(&[&id]).await;
+            assert_eq!(knows(&desk), allow, "{mode:?}");
+        }
+        let events = desk.core.events(&chat.id, None, 500).unwrap().0;
+        let asks = events.iter().filter(|event| matches!(event.body, Body::Ask { .. })).count();
+        assert_eq!(asks, 2, "{mode:?}: about the key, and not about everything: {events:#?}");
+        assert!(!events.iter().any(|event| matches!(event.body, Body::Note { .. })), "{mode:?}: {events:#?}");
+    }
+}

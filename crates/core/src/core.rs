@@ -1627,9 +1627,12 @@ impl Core {
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
         let gate = |ask| Some(gate::Way::new(ask, self.quiet_folder(), &self.data));
+        // Codex opens every file without a question, and what it has read is on its way to the maker of its model. So where the person
+        // was promised to be asked it comes to the gate without boundaries as well (`Out::Before`).
+        let promises_to_ask = !matches!(mode, Mode::Full | Mode::Program);
         let gate = match provider {
             Provider::Claude if fence.is_there => gate(None),
-            Provider::Codex if fence.is_there => gate(Some(self.command(&account)?)),
+            Provider::Codex if fence.is_there || promises_to_ask => gate(Some(self.command(&account)?)),
             _ => None,
         };
         let agents = self.agents.clone();

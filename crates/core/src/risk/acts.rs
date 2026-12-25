@@ -60,7 +60,7 @@ pub(super) fn acts_at(need: &Need, place: &Place) -> Acts {
             let here = from.clone().or_else(|| place.here.clone());
             Place { here, ..place.clone() }.look_through(command, &mut found);
             // As in `is_risky`: anywhere in it, also within a line of another language.
-            found.extend(is_secret(command).then_some(Act::Keys));
+            found.extend(super::opens_a_secret(need).then_some(Act::Keys));
         }
         Need::Edit(paths) => {
             // A hook that is put into `.git` or into the settings of a program runs by itself later.

@@ -431,10 +431,11 @@ impl Work {
                 core.set_state(&id, MemberState::Waiting);
                 core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always, beyond });
             }
-            // Only the boundaries speak here. What the mode has to say about it comes when the program really asks.
+            // The boundaries speak here, and for a key also the mode: nobody else asks about that one. What the mode has to say about
+            // everything else comes when the program really asks.
             Out::Before { id: ask, tool, title, detail, need } => {
                 let (acts, bounds) = (self.acts(&need), core.bounds_now(&id));
-                if !bounds.beyond(&acts).is_empty() {
+                if !bounds.beyond(&acts).is_empty() || risk::opens_a_secret(&need) && !self.may(&need) {
                     return self.heard(Out::Ask { id: ask, tool, title, detail, questions: None, need });
                 }
                 if bounds.allows_once(&acts) {
@@ -444,7 +445,8 @@ impl Work {
                 self.tell(In::Pass(ask));
             }
             Out::Unguarded => {
-                if !std::mem::replace(&mut self.unguarded, true) {
+                // Where there are no boundaries nothing goes past them.
+                if self.fence.is_there && !std::mem::replace(&mut self.unguarded, true) {
                     let text = word!(
                         "Codex не принял проверку команд. То, что ты разрешил ему навсегда в нём самом, он сделает и за границами, без вопроса",
                         "Codex did not take the check of its commands. What you have allowed for good in Codex itself it does beyond the boundaries too, without asking"

@@ -94,6 +94,8 @@ The core also compares what an agent wants to do with them (`crates/core/src/ris
 `keys`, `web` and `unclear` (a command that could not be read), the furthest at the end. For `auto` and `full` Claude Code and Codex
 are started with a hook that tells of everything they are about to do (`crates/core/src/gate.rs`), whatever their own settings allow.
 It comes with the start and stands in no settings, the hooks of the person go on beside it, and without an answer nothing is done.
+Codex has it in every mode but `full` and `program`, also without boundaries: it opens any file without asking, so there it is asked about
+before it opens a key or a login of the person.
 Beside that:
 
 - Claude Code has rules that ask, for whoever has switched off all hooks. These also reach one that is at work when boundaries are set.
