@@ -81,7 +81,7 @@ async function open(page: Page) {
   await expect(tree.getByRole("treeitem", { name: /^tree-list/ })).toBeVisible();
 }
 
-const offer = (page: Page) => page.getByRole("link", { name: word("Разложить по проектам: 9", "Sort into projects: 9") });
+const offer = (page: Page) => page.getByRole("link", { name: word("Разложить по проектам: 9", "Sort into projects: 9") }).first();
 
 const moving = async (page: Page) => {
   const row = page.locator('[data-chat="safari"]').first();

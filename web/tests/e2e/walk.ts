@@ -24,6 +24,14 @@ const ONLY = process.env.WALK ? new RegExp(process.env.WALK) : undefined;
 /** WebKit gives a page up now and then, while the one before it is still busy with its own requests. */
 const go = (page: Page, address: string) => page.goto(address).catch(() => page.goto(address));
 
+/** What slides in is on its way for a moment. What never ends, like a companion that breathes, is not waited for. */
+const stands = (page: Page) =>
+  page.evaluate(async () => {
+    const ends = document.getAnimations().filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity);
+    const late = new Promise((resolve) => setTimeout(resolve, 1000));
+    await Promise.race([Promise.allSettled(ends.map(({ finished }) => finished)), late]);
+  });
+
 /** Every place there is, one after another with one Mac. `look`: what is wrong there. */
 export async function walkThrough(page: Page, core: MockCore, places: readonly Place[], look: (place: Place) => Promise<void>) {
   page.setDefaultTimeout(PATIENCE);
@@ -45,6 +53,7 @@ export async function walkThrough(page: Page, core: MockCore, places: readonly P
       await go(page, core.url + place.path);
       await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
       await place.act?.(page, core);
+      await stands(page);
       await look(place);
     });
     const took = Date.now() - since;

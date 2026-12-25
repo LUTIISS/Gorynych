@@ -105,12 +105,12 @@ export const tooSmall = (page: Page) =>
   });
 
 /**
- * Russian that is left in an English page: what is seen, what is only heard or shown under the pointer, and the title of
- * the tab. A language that is called as it calls itself says so by `lang`.
+ * Russian that is left in an English page, its quotation marks too: what is seen, what is only heard or shown under the pointer, and the
+ * title of the tab. A language that is called as it calls itself says so by `lang`.
  */
 export const inRussian = (page: Page) =>
   page.evaluate(() => {
-    const isRussian = (words: string | null) => /[\u0400-\u04ff]/.test(words ?? "");
+    const isRussian = (words: string | null) => /[\u0400-\u04ff\u00ab\u00bb]/.test(words ?? "");
     const found = [document.title].filter(isRussian);
     for (const one of document.querySelectorAll<HTMLElement>("body *")) {
       if (one.closest("[lang=ru]") || ["SCRIPT", "STYLE"].includes(one.tagName)) continue;
