@@ -339,6 +339,13 @@ impl Core {
         }
     }
 
+    /// What somebody has just pressed is seen at once, also when something else has to end first.
+    fn comes(&self, doing: Doing) {
+        if self.lock_doing().doing.is_none() {
+            self.goes_on(doing);
+        }
+    }
+
     /// Another folder from now on, or the usual one again. The copies that are there stay there.
     pub async fn set_copies_folder(self: &Arc<Self>, folder: Option<&str>) -> Result<Copies> {
         let folder = match folder {
@@ -369,34 +376,32 @@ impl Core {
         Ok(copies)
     }
 
-    /// One right now, whatever the hour. It answers at once and goes on behind the back.
-    pub fn begin_copy(self: &Arc<Self>) -> Result<()> {
-        let one = self.hold_copies()?;
+    /// One right now, whatever the hour. It answers at once and goes on behind the back, after whatever is being done at this
+    /// moment. Nobody is refused for that: the page cannot know that somebody is just looking whether a copy is due.
+    pub fn begin_copy(self: &Arc<Self>) {
+        // One that has not begun yet is enough for all who ask meanwhile.
+        if std::mem::replace(&mut self.lock_doing().copy_waits, true) {
+            return;
+        }
+        self.comes(Doing::Copying);
         let core = self.clone();
         tokio::spawn(async move {
-            if let Err(problem) = core.write_copy(true).await {
+            let _one = core.copying.lock().await;
+            // The one of the day may have begun since, and then everything is in that one.
+            let still_waits = core.lock_doing().copy_waits;
+            if still_waits && let Err(problem) = core.write_copy(true).await {
                 eprintln!("no copy was made: {problem:#}");
             }
-            core.lets_go(one);
+            core.does(None);
         });
-        Ok(())
-    }
-
-    /// Whoever hears that it is over may begin the next one in the same moment, so nothing is held any more by then.
-    fn lets_go(&self, one: tokio::sync::OwnedMutexGuard<()>) {
-        drop(one);
-        self.does(None);
-    }
-
-    fn hold_copies(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
-        let held = self.copying.clone().try_lock_owned();
-        held.map_err(|_| anyhow::anyhow!(word!("Подожди, копия уже делается", "Wait, a copy is already being made")))
     }
 
     /// `copying` is held by whoever calls it, and that one also says what comes after it. `thins`: those that are not needed any
     /// more go.
     async fn write_copy(self: &Arc<Self>, thins: bool) -> Result<()> {
         let _at_work = self.at_work();
+        // From here on it looks at the chats: what is said later needs another one.
+        self.lock_doing().copy_waits = false;
         self.does(Some(Doing::Copying));
         let core = self.clone();
         let written = tokio::task::spawn_blocking(move || core.write_down_copy(thins)).await?;
@@ -509,7 +514,7 @@ impl Core {
 
     /// Whether there was one to be made.
     pub async fn copy_if_due(self: &Arc<Self>, now: &ZonedDateTime) -> Result<bool> {
-        let Ok(one) = self.copying.clone().try_lock_owned() else { return Ok(false) };
+        let Ok(_one) = self.copying.try_lock() else { return Ok(false) };
         if self.lock_doing().failed.is_some_and(|at| at.elapsed() < AGAIN) {
             return Ok(false);
         }
@@ -535,7 +540,7 @@ impl Core {
             }
         }
         let written = self.write_copy(true).await;
-        self.lets_go(one);
+        self.does(None);
         written.map(|()| true)
     }
 
@@ -572,23 +577,28 @@ impl Core {
     }
 
     /// Everything of a copy that is not here comes back beside what is here. First what is here is copied as well. It answers at
-    /// once and goes on behind the back.
+    /// once and goes on behind the back, after a copy that is being made at this moment.
     pub fn return_from_copy(self: &Arc<Self>, name: &str) -> Result<()> {
         let copy = self.copy_named(name)?;
-        let one = self.hold_copies()?;
+        let returns_already = std::mem::replace(&mut self.lock_doing().is_returning, true);
+        ensure!(!returns_already, word!("Подожди, чаты уже возвращаются", "Wait, chats are already coming back"));
+        self.comes(Doing::Returning { done: 0, total: 0 });
         let core = self.clone();
-        self.does(Some(Doing::Returning { done: 0, total: 0 }));
         tokio::spawn(async move {
+            let _one = core.copying.lock().await;
+            core.does(Some(Doing::Returning { done: 0, total: 0 }));
             let returned = core.bring_back(copy).await;
             let problem = returned.as_ref().err().map(|problem| format!("{problem:#}"));
-            if let Ok(returned) = returned {
-                core.lock_doing().returned = Some(returned);
+            {
+                let mut now = core.lock_doing();
+                now.is_returning = false;
+                now.returned = returned.ok().or(now.returned.take());
             }
             {
                 let inner = core.lock();
                 let _ = Kept::of(&inner.store).and_then(|kept| Kept { problem, ..kept }.keep(&inner.store));
             }
-            core.lets_go(one);
+            core.does(None);
         });
         Ok(())
     }
@@ -694,6 +704,10 @@ pub(crate) struct Now {
     told: Option<Copies>,
     /// When the last copy has failed.
     failed: Option<Instant>,
+    /// Somebody has asked for a copy, and none has begun since.
+    copy_waits: bool,
+    /// From the press until the last chat is there.
+    is_returning: bool,
 }
 
 impl crate::core::Inner {
@@ -708,6 +722,49 @@ impl crate::core::Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::Paths;
+
+    #[tokio::test]
+    async fn whoever_presses_at_a_bad_moment_sees_it_begin_and_is_not_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let copies = dir.path().join("Copies");
+        let core = Core::open(&Paths { copies, ..Paths::new(dir.path().join("data")) }).unwrap();
+        // As a page with the settings open.
+        let mut heard = core.subscribe(None).unwrap().1;
+        assert!(core.copies().unwrap().list.is_empty());
+        let mut next = async |is_over: bool| loop {
+            let push = tokio::time::timeout(Duration::from_secs(20), heard.recv()).await.expect("nothing is told");
+            if let Push::Copies { copies } = push.unwrap().as_ref()
+                && copies.doing.is_none() == is_over
+            {
+                return copies.clone();
+            }
+        };
+
+        // Every ten minutes somebody looks whether one is due. On a slow disk that takes a while, and no page hears of it.
+        let looks = core.copying.lock().await;
+        (0..3).for_each(|_| core.begin_copy());
+        assert_eq!(next(false).await.doing, Some(Doing::Copying), "what was pressed is seen at once");
+        drop(looks);
+        assert_eq!(next(true).await.list.len(), 1, "one that waits is enough for all who ask meanwhile");
+
+        let of_the_day = core.copying.lock().await;
+        core.begin_copy();
+        core.write_copy(true).await.unwrap();
+        drop(of_the_day);
+        let copies = next(true).await;
+        assert_eq!(copies.list.len(), 2, "one that has begun since the press has everything already");
+
+        let looks = core.copying.lock().await;
+        let name = &copies.list[0].name;
+        core.return_from_copy(name).unwrap();
+        core.return_from_copy(name).expect_err("what comes back comes once");
+        assert_eq!(next(false).await.doing, Some(Doing::Returning { done: 0, total: 0 }));
+        drop(looks);
+        assert!(next(true).await.returned.is_some());
+        core.return_from_copy(name).expect("whoever hears that it is over may begin the next one in the same moment");
+        next(true).await;
+    }
 
     #[test]
     fn copies_of_the_last_days_and_weeks_stay() {

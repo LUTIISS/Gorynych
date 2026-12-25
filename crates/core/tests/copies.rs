@@ -64,7 +64,7 @@ async fn ended(core: &Arc<Core>, begin: impl FnOnce()) -> Copies {
 
 impl Desk {
     async fn copy(&self) -> Copies {
-        ended(&self.core, || self.core.begin_copy().unwrap()).await
+        ended(&self.core, || self.core.begin_copy()).await
     }
 
     fn folder_of_copies(&self) -> PathBuf {
@@ -487,7 +487,7 @@ async fn on_a_mac_with_another_home_folder_the_projects_lie_where_they_lie_there
         old.core.create_chat(&project, &[member("claude/own")], None).unwrap().id
     });
     old.core.set_shared_sources(&[inside(&old)]).unwrap();
-    let copy = ended(&old.core, || old.core.begin_copy().unwrap()).await.list.remove(0);
+    let copy = ended(&old.core, || old.core.begin_copy()).await.list.remove(0);
 
     let new = NewMac::new(desk.folder_of_copies());
     // It has been added there already, by hand.

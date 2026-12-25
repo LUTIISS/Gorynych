@@ -415,9 +415,9 @@ has come back since the app was started, from when that copy was, and when that 
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `POST /api/copies` | | `{}`; begins to make one |
+| `POST /api/copies` | | `{}`; begins to make one, after whatever is being done with the copies at this moment. One that waits is enough for all who ask meanwhile |
 | `GET /api/copies/:name` | | `{ at, chats, missing }`: how many chats it has, and how many of them are not here |
-| `POST /api/copies/:name/return` | | `{}`; begins to bring back what is not here. Only on the Mac itself |
+| `POST /api/copies/:name/return` | | `{}`; begins to bring back what is not here, after a copy that is being made at this moment. Refused while chats come back already. Only on the Mac itself |
 | `PUT /api/copies/folder` | `{ path }` | `Copies`; `null` is the usual folder. Any folder but the app's own data; it gets a folder of its own in there. The copies that are somewhere else stay there. Only on the Mac itself |
 | `POST /api/copies/reveal` | `{ name? }` | `{}`; shows one or all of them in the Finder. Only for a window of the app |
 | `GET /api/chats.zip` | | every chat but those in the trash as a Markdown file, in folders by project, with the files beside them |

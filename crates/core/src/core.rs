@@ -151,7 +151,7 @@ pub struct Core {
     pub(crate) asking: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     usual_copies: PathBuf,
     /// Held while a copy is made or something comes back from one.
-    pub(crate) copying: Arc<tokio::sync::Mutex<()>>,
+    pub(crate) copying: tokio::sync::Mutex<()>,
     copied: Mutex<copies::Now>,
     /// The first page after a while without any.
     opened: Arc<tokio::sync::Notify>,
@@ -322,7 +322,7 @@ impl Core {
             enough: AtomicBool::new(false),
             asking: Mutex::default(),
             usual_copies: paths.copies.clone(),
-            copying: Arc::default(),
+            copying: tokio::sync::Mutex::default(),
             copied: Mutex::default(),
             opened: Arc::default(),
             renamed: tokio::sync::Notify::new(),

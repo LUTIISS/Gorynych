@@ -50,7 +50,7 @@ async fn all(State(server): Shared) -> Answer<Copies> {
 
 /// It takes a while, and how it goes comes through the stream.
 async fn make(State(server): Shared) -> Answer<Value> {
-    server.core.begin_copy()?;
+    server.core.begin_copy();
     Ok(Json(json!({})))
 }
 
