@@ -167,7 +167,7 @@ flowchart LR
   tunnel -- "socket, only for this user" --> door["Door::Outside"]
   window["window or browser on this Mac"] -- "127.0.0.1" --> home["Door::Home"]
   door --> guard["guard: cookie and face"]
-  home --> pass["guard: key of the window, or cookie"]
+  home --> whose["whose: only programs of this account"] --> pass["guard: key of the window, or cookie"]
 ```
 
 - **No port is opened.** The helper calls out to the relays and is a node of its own in the network of Tailscale (`helpers/tunnel/main.go`).

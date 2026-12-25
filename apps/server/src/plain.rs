@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
@@ -92,6 +92,23 @@ fn whole(title: &str, body: &str, light: &str, goes_on: bool) -> Response {
         safe(title)
     );
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], page).into_response()
+}
+
+/// For a browser of another account of this Mac (`whose.rs`), and for one that comes to us through a program of somebody else.
+pub fn of_another_account() -> Response {
+    let title = word!("Горыныч открыт в другой учётной записи", "Gorynych is open in another account");
+    let words = word!(
+        "Он впускает только программы той учётной записи этого Mac, в которой открыт.",
+        "It lets in only the programs of the account of this Mac in which it is open."
+    );
+    let otherwise = word!(
+        "Если это она и есть, между браузером и Горынычем стоит ещё одна программа: VPN, антивирус или фильтр рекламы. Выключи её на минуту или открой Горыныча в его окне.",
+        "If this is that account, another program stands between the browser and Gorynych: a VPN, a virus scanner or an ad blocker. Switch it off for a minute, or open Gorynych in its own window."
+    );
+    let body = format!("<h1>{title}</h1><p>{words}</p><p class=\"quiet\">{otherwise}</p>");
+    let mut page = whole(title, &body, LIGHT_OF_THE_MAC, false);
+    *page.status_mut() = StatusCode::FORBIDDEN;
+    page
 }
 
 /// Somebody has held the core for long. It knows as well who may come in, so nobody else is told more than this.

@@ -23,6 +23,7 @@ mod sent;
 mod somebody;
 mod stream;
 mod trust;
+mod whose;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
@@ -39,6 +40,7 @@ use tokio::sync::{broadcast, oneshot};
 
 pub use guard::new_link;
 pub use outside::Outside;
+pub use whose::home_door;
 
 /// Where browsers on this Mac open the page. They send a cookie to every port of a name, so under plain `localhost` any
 /// other server on this Mac would be given the key. This name is ours alone, and it leads to this Mac as well.
@@ -227,7 +229,7 @@ pub struct Service {
 }
 
 impl Service {
-    /// Only this Mac can reach it. Other devices will come through a connection that the Mac opens itself.
+    /// Only programs of this account on this Mac get in. Other devices will come through a connection that the Mac opens itself.
     pub async fn start(paths: &Paths, home: Home) -> Result<Self> {
         gorynych_core::program::allow_more_files();
         let hold = paths.hold()?;
@@ -245,7 +247,7 @@ impl Service {
         server.open_outside_again();
         push::follow(&server, push::Pace::default())?;
         for listener in home.listeners {
-            tokio::spawn(axum::serve(listener, router(server.clone(), Door::Home)).into_future());
+            tokio::spawn(axum::serve(listener, home_door(server.clone(), whose::is_of_this_account)).into_future());
         }
         Ok(Self { server, port, _hold: hold })
     }

@@ -225,6 +225,15 @@ describe("the page itself", () => {
     expect(kept()).toEqual(["/", "/assets/index-1.css", "/assets/index-1.js"]);
   });
 
+  it("gives way to the words of a Mac that does not let this browser in", async () => {
+    const { send, get, files, fetch } = start();
+    files.set("/", "<main>Gorynych</main>");
+    await send("install");
+    fetch.mockResolvedValue(new Response("<h1>Another account</h1>", { status: 403 }));
+    const said = await get("/chat/a", "navigate");
+    expect([said!.status, await said!.text()]).toEqual([403, "<h1>Another account</h1>"]);
+  });
+
   it("opens at any address while the Mac sleeps", async () => {
     const { files, send, get } = start();
     serve(files, 1);

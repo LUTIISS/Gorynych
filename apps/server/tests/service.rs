@@ -3,7 +3,7 @@
 mod phone;
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +14,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use gorynych_core::model::{ChatChange, Mode, NewMember};
 use gorynych_core::{Core, Paths};
-use gorynych_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, new_link, push, router};
+use gorynych_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, home_door, new_link, push, router};
 use http_body_util::BodyExt as _;
 use phone::{Phone, client};
 use serde_json::{Value, json};
@@ -2124,6 +2124,64 @@ async fn a_second_start_on_the_same_data_leaves_the_first_alone() {
     assert!(!first.server.core.somebody_looks());
     drop(first);
     Service::start(&paths, Home::anywhere().await.unwrap()).await.unwrap();
+}
+
+/// One request after another over the same real line.
+async fn over(line: &mut tokio::net::TcpStream, path: &str, more: &str) -> String {
+    let ask = format!("GET {path} HTTP/1.1\r\nHost: {HOST}\r\n{more}\r\n");
+    line.write_all(ask.as_bytes()).await.unwrap();
+    let mut said = Vec::new();
+    loop {
+        let text = String::from_utf8_lossy(&said).into_owned();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let long = head.lines().find_map(|one| one.to_lowercase().strip_prefix("content-length: ")?.parse().ok());
+            if body.len() >= long.unwrap_or(0) {
+                return text;
+            }
+        }
+        assert!(line.read_buf(&mut said).await.unwrap() > 0, "it ended in the middle: {text}");
+    }
+}
+
+/// Another account can listen at any port under our name, and a connected browser hands it this cookie.
+#[test(flavor = "multi_thread")]
+async fn a_program_of_another_account_gets_nothing_here_whatever_cookie_it_has_caught() {
+    use std::net::SocketAddr;
+    let desk = Desk::new().await;
+    let cookie = format!("Cookie: {}\r\n", desk.device("Safari").await);
+    let window = format!("User-Agent: Mozilla/5.0{}\r\n", desk.server.window_key().unwrap());
+    let open = async |is_ours: fn(SocketAddr, SocketAddr) -> bool| {
+        let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let there = door.local_addr().unwrap();
+        tokio::spawn(axum::serve(door, home_door(desk.server.clone(), is_ours)).into_future());
+        async move || tokio::net::TcpStream::connect(there).await.unwrap()
+    };
+
+    let theirs = open(|_, _| false).await;
+    for path in ["/api/hello", "/api/state", "/api/devices", "/api/no-such-thing"] {
+        let said = over(&mut theirs().await, path, &cookie).await;
+        assert!(said.starts_with("HTTP/1.1 403") && said.contains(r#""code":"other_account""#), "{path}: {said}");
+        assert!(said.to_lowercase().contains("connection: close"), "{said}");
+    }
+    let said = over(&mut theirs().await, "/", &cookie).await;
+    assert!(
+        said.starts_with("HTTP/1.1 403") && said.contains("<h1>Горыныч открыт в другой учётной записи</h1>"),
+        "{said}"
+    );
+    // The window of the app stays in by its own key, whatever macOS says about its line.
+    let said = over(&mut theirs().await, "/api/state", &window).await;
+    assert!(said.starts_with("HTTP/1.1 200"), "{said}");
+
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let ours = open(|_, _| ASKED.fetch_add(1, Ordering::Relaxed) < 9).await;
+    let mut line = ours().await;
+    for _ in 0..3 {
+        let said = over(&mut line, "/api/state", &cookie).await;
+        assert!(said.starts_with("HTTP/1.1 200"), "{said}");
+    }
+    assert_eq!(ASKED.load(Ordering::Relaxed), 1, "once for a line, and not for each request");
+    over(&mut ours().await, "/api/hello", "").await;
+    assert_eq!(ASKED.load(Ordering::Relaxed), 2);
 }
 
 #[test(flavor = "multi_thread")]

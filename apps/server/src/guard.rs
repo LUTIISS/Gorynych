@@ -186,7 +186,7 @@ impl Server {
     }
 }
 
-fn is_window(server: &Server, headers: &HeaderMap) -> bool {
+pub fn is_window(server: &Server, headers: &HeaderMap) -> bool {
     let said = headers.get(header::USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or_default();
     said.rsplit_once(WINDOW_SAYS).is_some_and(|(_, key)| server.window.get() == Some(&hash(key)))
 }

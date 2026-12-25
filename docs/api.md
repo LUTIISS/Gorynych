@@ -16,7 +16,9 @@ another: [working together](#working-together), [conversations from a terminal](
 - Browsers on the Mac open `http://gorynych.localhost:<port>`. A cookie goes to every port of a name, so under plain
   `localhost` any other local server would be given the key: there a page is sent on to the right name, and a link is
   refused.
-- The window of the app shows its key in `User-Agent`. It is not a device and is not in the list.
+- At this door only programs of the account are let in under which the service runs, also with a right cookie: `other_account` (403), and
+  a page in plain words (`whose.rs`). It is found out once for each connection, and one that is refused is closed.
+- The window of the app shows its key in `User-Agent`. It is not a device and is not in the list, and nobody asks it whose it is.
 - A request that changes something carries `Content-Type: application/json` and `X-Gorynych: 1`.
 - A refusal is `{ "code": string, "problem": string }`. `problem` is text for the person, in the language of the app. With the
   code `bad_key` it is not: what a browser has sent for a face does not fit, and the page has words of its own for that.

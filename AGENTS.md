@@ -16,7 +16,7 @@ phone comes in over a link. A Rust core does the work, a React page shows it, an
    (`drawer.rs`).
 3. **The page has no way into the app** (`apps/mac`): no messages, no functions, because agents write what is shown there. The few things that
    only the app can do go through the service, which grants them to the windows of the app (`Wish` in `apps/server/src/lib.rs`).
-4. **No port is open to anybody but this Mac.** The service listens at `127.0.0.1` and `::1`. The listener says through which door a
+4. **No port is open to anybody but this Mac.** The service listens at `127.0.0.1` and `::1`, and there only programs of its own account get in (`whose.rs`). The listener says through which door a
    request came (`Door`), never the request itself.
 5. **Whatever is stored is pushed under the same lock** (`crates/core/src/core.rs`), or a page can miss it. Nothing slow happens under that
    lock: no program, no drive that may be asleep, no net.

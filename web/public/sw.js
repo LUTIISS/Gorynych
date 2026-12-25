@@ -41,7 +41,8 @@ self.addEventListener("fetch", (event) => {
 async function page(fresh) {
   const late = new Promise((resolve) => setTimeout(resolve, PATIENCE));
   const answer = await Promise.race([fresh.catch(() => undefined), late]);
-  if (answer?.ok) return answer;
+  // Whoever is not let in (whose.rs) is told why, and the kept page would only say that it cannot reach the Mac.
+  if (answer?.ok || answer?.status === 403) return answer;
   return (await caches.match("/", { cacheName: PAGE })) ?? answer ?? fresh;
 }
 
