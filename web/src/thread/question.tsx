@@ -41,27 +41,27 @@ interface QuestionProps {
  */
 export function Question({ words, files, side, isFound = false, children }: QuestionProps) {
   const isAlone = words === "" && files !== undefined;
-  const aside = side ? (
-    <span className="shrink-0 text-small leading-(--type-body-line) text-muted-foreground tabular-nums">{side}</span>
-  ) : null;
+  const quiet = "text-small leading-(--type-body-line) text-muted-foreground tabular-nums";
   return (
     <article aria-label={text.chat.yourMessage} className={cn(saidGroup, "flex flex-col gap-2.5 rounded-xl bg-raised px-3.5 py-3 md:px-4")}>
       {isAlone ? null : (
-        <div className="flex items-start justify-between gap-4">
-          <Words isFound={isFound}>{words}</Words>
-          {aside}
-        </div>
+        <Words isFound={isFound} side={side ? <span className={cn(quiet, "relative z-1 float-end ms-4")}>{side}</span> : null}>
+          {words}
+        </Words>
       )}
       {files}
       {/* Beside pictures it would take their width on a phone */}
-      {isAlone && aside ? <div className="-mt-1.5 -mb-1 flex justify-end">{aside}</div> : null}
+      {isAlone && side ? <div className={cn(quiet, "-mt-1.5 -mb-1 flex justify-end")}>{side}</div> : null}
       {children}
     </article>
   );
 }
 
-/** A long message is not in the way of the answers: its beginning and its end are seen, and the rest is one press away. */
-function Words({ children: words, isFound }: { children: string; isFound: boolean }) {
+/**
+ * A long message is not in the way of the answers: its beginning and its end are seen, and the rest is one press away. The words go
+ * round `side`: beside it they would be a narrow column on a phone.
+ */
+function Words({ children: words, side, isFound }: { children: string; side: ReactNode; isFound: boolean }) {
   const folded = useMemo(() => foldOf(words), [words]);
   const [isOpen, setOpen] = useState(isFound);
   const [wasFound, setWasFound] = useState(isFound);
@@ -72,16 +72,23 @@ function Words({ children: words, isFound }: { children: string; isFound: boolea
   const style = "max-w-read min-w-0 whitespace-pre-wrap wrap-anywhere";
   if (!folded) {
     return (
-      <p className={style}>
-        <Said words={words} />
-      </p>
+      <div className="isolate flow-root">
+        {side}
+        <p className={style}>
+          <Said words={words} />
+        </p>
+      </div>
     );
   }
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
-      <p className={cn(style, !isOpen && "line-clamp-8 mask-b-from-60%")}>
-        <Said words={isOpen ? words : folded.first} />
-      </p>
+      {/* Cut at a height: what is clamped to a number of lines stays beside the time all the way down */}
+      <div className="isolate flow-root w-full">
+        {side}
+        <p className={cn(style, !isOpen && "max-h-[8lh] overflow-clip mask-b-from-60%")}>
+          <Said words={isOpen ? words : folded.first} />
+        </p>
+      </div>
       {/* The same button in both places. Pressed at the end of a long text, it stays under the hand (use-thread-scroll.ts) */}
       <Button
         variant="ghost"

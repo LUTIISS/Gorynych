@@ -120,6 +120,31 @@ test("a long message of one's own is seen by its beginning and its end, and unfo
   await expect(messages(page).last()).toContainText("строка 70, всё идёт");
 });
 
+test("the words of a message go round its time, so that nobody reads a narrow column on a phone", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  core.actor("video").finish();
+  const words = "Подложка под вкладками тянется на всю страницу, когда я прокручиваю её на iPad. ";
+  // One that is shown as it is, and one that is folded.
+  for (const times of [5, 30]) {
+    await send(page, words.repeat(times).trim());
+    const own = messages(page).last();
+    await expect(own.locator("time")).toBeVisible();
+    const seen = await own.evaluate((article) => {
+      const range = document.createRange();
+      range.selectNodeContents(article.querySelector("p")!);
+      const lines = [...range.getClientRects()].filter(({ width }) => width > 0);
+      const time = article.querySelector("time")!.getBoundingClientRect();
+      const isBeside = ({ top, bottom }: DOMRect) => top < time.bottom && bottom > time.top;
+      return {
+        goesUnder: lines.some((line) => !isBeside(line) && line.right > time.left),
+        runsInto: lines.some((line) => isBeside(line) && line.right > time.left),
+      };
+    });
+    expect(seen).toEqual({ goesUnder: true, runsInto: false });
+    core.actor("video").finish();
+  }
+});
+
 test("what can be done comes with the mouse or the keyboard, and nothing moves for it", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/chat/safari`);
   const [message, lane] = [messages(page).first(), lanes(page, "Claude").first()];
