@@ -62,7 +62,7 @@ function State({ facts: { access, notes, most, changed, read } }: { facts: Conte
       {". "}
       {most === undefined ? null : `${words.most(most)}. `}
       {read ? (
-        <ChatLink chatId={read.chatId} className="rounded-sm underline-offset-2 hover:text-foreground hover:underline">
+        <ChatLink chatId={read.chatId} className="rounded-sm underline-offset-2 hover:text-foreground hover:underline pointer-coarse:py-3.25">
           {words.read(providerNames[read.provider], ago(read.at, now))}
         </ChatLink>
       ) : (

@@ -81,7 +81,7 @@ function Folders() {
                 aria-label={words.uses(nameOf(path))}
                 title={words.shared}
                 onClick={() => void want(project, path, !isOn)}
-                className="relative -my-1 flex h-control shrink-0 items-center gap-2.5 rounded-md text-muted-foreground"
+                className="relative -my-1 flex h-control min-w-control shrink-0 items-center justify-end gap-2.5 rounded-md text-muted-foreground"
               >
                 <span aria-hidden="true" className="max-sm:hidden">
                   {words.shared}

@@ -30,7 +30,12 @@ export const knownButton = (page: Page) =>
 export const contextPlaces = (): Place[] => [
   { name: "no folder with context yet", path: "/settings#context" },
   { name: "folders with context in the settings", path: "/settings#context", before: someContext },
-  { name: "folders with context on the page of a project", path: "/project/gorynych#context" },
+  {
+    name: "folders with context on the page of a project",
+    path: "/project/gorynych#context",
+    // The Mac looks into them first, and who has read is a link.
+    act: (page) => expect(page.getByRole("link", { name: word(/^Codex читал/, /^Codex read here/) })).toBeVisible(),
+  },
   {
     name: "what the agents of a chat know",
     path: "/chat/safari",

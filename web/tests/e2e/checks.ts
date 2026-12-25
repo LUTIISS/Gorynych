@@ -91,7 +91,8 @@ export const tooSmall = (page: Page) =>
     const scope = [...document.querySelectorAll("[role=dialog]")].at(-1) ?? document.body;
     for (const one of scope.querySelectorAll<HTMLElement>("a, button, summary, input, textarea, [role=combobox], [role=tab]")) {
       // Links inside a text are as tall as the text.
-      if (one.closest(".prose")) continue;
+      const isInText = one.tagName === "A" && [...one.parentElement!.childNodes].some((part) => part instanceof Text && part.data.trim() !== "");
+      if (isInText || one.closest(".prose")) continue;
       // A checkbox is pressed together with its whole row, and some reach further than the words they belong to.
       const [{ width, height }, own] = [one.closest("label") ?? one, one].map((part) => part.getBoundingClientRect()) as [DOMRect, DOMRect];
       if (width === 0 || height === 0) continue;
