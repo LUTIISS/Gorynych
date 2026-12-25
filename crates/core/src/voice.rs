@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use tokio::io::AsyncReadExt as _;
 use uuid::Uuid;
@@ -16,9 +16,9 @@ use uuid::Uuid;
 use crate::core::Core;
 use crate::dictation::{Dictation, RATE, WINDOW};
 use crate::ear::{self, Ear, Gone, Heard, Written};
-use crate::model::Push;
+use crate::model::{Body, Push};
 use crate::program;
-use crate::{say, word};
+use crate::{language, say, word};
 
 /// The small one of the best family: almost the same words for a third of the size.
 const MODEL: &str = "ggml-large-v3-turbo-q5_0.bin";
@@ -29,6 +29,21 @@ const OTHERS: [&str; 2] = ["ggml-large-v3-turbo.bin", "ggml-large-v3-turbo-q5_0.
 const OF_ECHO: [&str; 2] = ["Echo/models", "echo-desktop/models"];
 /// Finds where somebody speaks. Without it silence is written down as words that nobody has said.
 const SILENCE: &str = "ggml-silero-v5.1.2.bin";
+
+/// So many times less a language needs to be believed that the app itself speaks, or that was heard a moment ago. Out of a single word any of
+/// a hundred can be heard.
+const KNOWN: u32 = 10;
+/// And so many times less the language of the person. Words that are taken for another one are not written down, they are translated into it:
+/// Russian with an English word in it came out in English. Tried on 2026-12-25 with the largest model, 44 short Russian phrases and 14 English
+/// ones, with and without noise: English was up to 33 times as likely as Russian in a Russian one, and at least 118 times in an English one.
+/// So there are 50 between the two.
+const OWN: u32 = 500;
+/// Out of so many messages one sees in which language somebody writes,
+const LATELY: usize = 60;
+/// and with fewer than this the Mac is asked.
+const FEW: usize = 5;
+/// So many letters that were written down for good say in which language somebody is speaking right now.
+const SURE: usize = 12;
 
 /// Half an hour of speech.
 pub const LONGEST: usize = 60 * 1024 * 1024;
@@ -123,6 +138,31 @@ pub fn check_language(language: &str) -> Result<()> {
     Ok(())
 }
 
+/// More than half of it is Russian, and nothing in it belongs to a neighbour of that language.
+fn is_russian(words: &str) -> bool {
+    let letters: Vec<char> = words.chars().filter(|letter| letter.is_alphabetic()).collect();
+    let cyrillic = letters.iter().filter(|letter| ('\u{400}'..='\u{4ff}').contains(*letter)).count();
+    cyrillic * 2 > letters.len()
+        && !words.to_lowercase().contains(['і', 'ї', 'є', 'ґ', 'ў', 'ђ', 'ј', 'љ', 'њ', 'ћ', 'џ'])
+}
+
+/// Which languages need less to be believed, and how many times. `last` was heard a moment ago, and `before` was written down for good.
+fn likely(writes_russian: bool, last: Option<&str>, before: &str) -> Value {
+    let mut likely = json!({ "ru": KNOWN, "en": KNOWN });
+    if let Some(last) = last {
+        likely[last] = json!(KNOWN);
+    }
+    if writes_russian {
+        likely["ru"] = json!(OWN);
+    }
+    let is_sure = before.chars().filter(|letter| letter.is_alphabetic()).count() >= SURE;
+    let goes_on = if is_russian(before) { Some("ru") } else { last.filter(|last| *last != "ru") };
+    if let Some(language) = goes_on.filter(|_| is_sure) {
+        likely[language] = json!(OWN);
+    }
+    likely
+}
+
 /// Goes with what somebody has said to the program, and comes back with the words.
 pub struct Scribe<'a> {
     core: &'a Core,
@@ -131,6 +171,7 @@ pub struct Scribe<'a> {
     language: &'a str,
     /// In which language the last words were.
     last: Option<String>,
+    writes_russian: bool,
     words: String,
     said: Dictation,
 }
@@ -140,7 +181,9 @@ impl<'a> Scribe<'a> {
         let words: String = words.chars().filter(|letter| !letter.is_control()).take(600).collect();
         // Whisper goes on in the style of what it is told. Behind a list without an end it writes no full stops either.
         let words = if words.trim().is_empty() { String::new() } else { format!("{}. ", words.trim()) };
-        Self { core, name: Uuid::new_v4().to_string(), language, last: None, words, said: Dictation::default() }
+        let writes_russian = language == "auto" && core.writes_russian();
+        let name = Uuid::new_v4().to_string();
+        Self { core, name, language, last: None, writes_russian, words, said: Dictation::default() }
     }
 
     pub async fn hear(&mut self, sound: &[i16]) -> Result<()> {
@@ -159,8 +202,7 @@ impl<'a> Scribe<'a> {
     pub async fn read(&mut self, is_over: bool) -> Result<bool> {
         let Some(passage) = self.said.passage(is_over) else { return Ok(false) };
         let words = format!("{}{}", self.words, passage.after);
-        // Out of a single word many languages can be heard. The app speaks the first two, and the third was spoken before.
-        let likely = ["ru", "en", self.last.as_deref().unwrap_or("ru")];
+        let likely = likely(self.writes_russian, self.last.as_deref(), &passage.after);
         let question = |half| ear::write(&passage.sound, self.language, half, &likely, words.trim());
         let mut written: Written = self.core.ask_ear(question(passage.is_short())).await?;
         if passage.is_short() && !passage.is_right(&mut written.said) {
@@ -198,6 +240,21 @@ impl Core {
         let ready = model(self.data()).is_some() && program::helper(ear::PROGRAM).is_some();
         let borrowed = ready && !ours(self.data()).is_file();
         Voice { ready, borrowed, fetched: *fetched, problem: problem.clone(), size: SIZE }
+    }
+
+    /// Whether the person writes in Russian here, at least now and then: names, commands and logs are Latin with everybody.
+    fn writes_russian(&self) -> bool {
+        let said = self.lock().store.said_since("", LATELY).unwrap_or_default();
+        // What the clock says and what a press has said is not how they talk.
+        let own = |body: &Body| match body {
+            Body::User { text, repeated: false, offered: false, .. } => Some(is_russian(text)),
+            _ => None,
+        };
+        let said: Vec<bool> = said.iter().filter_map(own).collect();
+        if said.len() < FEW {
+            return language::is_russian_among_those_of_the_mac() || said.contains(&true);
+        }
+        said.iter().filter(|is_russian| **is_russian).count() * 5 >= said.len()
     }
 
     /// The program that keeps the model. There is never more than one: what was asked of an older one it still answers, and
@@ -313,5 +370,36 @@ impl Core {
         }
         tokio::fs::rename(&part, folder.join(MODEL)).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn russian_with_english_words_in_it_is_russian_and_that_of_the_neighbours_is_not() {
+        for words in ["Запушь в main", "Окей, крутяк", "Поправь Button.tsx и проверь"] {
+            assert!(is_russian(words), "{words}");
+        }
+        for words in
+            ["git push origin main", "Fix the да button in the sidebar", "Зроби це, будь ласка, і перевір", "", "42"]
+        {
+            assert!(!is_russian(words), "{words}");
+        }
+    }
+
+    #[test]
+    fn the_language_of_the_person_and_of_the_words_before_needs_less_to_be_believed() {
+        assert_eq!(likely(false, None, ""), json!({ "ru": 10, "en": 10 }));
+        assert_eq!(likely(true, None, ""), json!({ "ru": 500, "en": 10 }));
+        // One word tells little, a sentence tells enough.
+        assert_eq!(likely(true, Some("en"), "Okay."), json!({ "ru": 500, "en": 10 }));
+        assert_eq!(likely(true, Some("en"), "Check the page on a phone."), json!({ "ru": 500, "en": 500 }));
+        assert_eq!(likely(false, Some("ru"), "Проверь страницу на телефоне."), json!({ "ru": 500, "en": 10 }));
+        assert_eq!(
+            likely(false, Some("de"), "Prüf die Seite auf dem Telefon."),
+            json!({ "ru": 10, "en": 10, "de": 500 })
+        );
     }
 }

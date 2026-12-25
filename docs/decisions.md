@@ -173,6 +173,11 @@ for every sentence took longer than the sentence. It writes in every pause, each
 in two and little is left to wait for at the end. The sound is never written into a file. *Not:* Parakeet, seven times faster, because it
 breaks the English words in Russian speech.
 
+**What somebody writes tips the scales of what is heard** (`likely` in `voice.rs`). Whisper guesses the language of every passage, and words that
+it takes for another one come back translated into it: short Russian with an English word came out in English for whoever has the app in
+English. So the language of the last messages needs fifty times less to be believed than English, which was measured, and still every
+English phrase was heard as one. *Not:* a language that has to be chosen first. Many people mix two of them within an hour.
+
 **A sentence is believed when it was read twice with the same words.** Whisper puts a full stop where there was only a breath
 (`dictation.rs`).
 

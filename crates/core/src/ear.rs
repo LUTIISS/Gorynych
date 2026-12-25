@@ -111,9 +111,9 @@ pub fn listen(name: &str, sound: &[i16]) -> Value {
     json!({ "listen": name, "sound": in_base64(sound) })
 }
 
-/// What was said. `language` may be `auto`. With `half` a look it takes half the time (`helpers/ear/main.cpp`). The answer is
-/// [`Written`].
-pub fn write(sound: &[i16], language: &str, half: bool, likely: &[&str], words: &str) -> Value {
+/// What was said. `language` may be `auto`, and then those that are `likely` need so many times less to be believed. With `half` a look it
+/// takes half the time (`helpers/ear/main.cpp`). The answer is [`Written`].
+pub fn write(sound: &[i16], language: &str, half: bool, likely: &Value, words: &str) -> Value {
     json!({ "write": language, "half": half, "likely": likely, "words": words, "sound": in_base64(sound) })
 }
 
@@ -250,7 +250,7 @@ mod tests {
         let (model, silence) = (folder.path().join("model"), program.with_file_name("ggml-silero-v5.1.2.bin"));
         let ear = Ear::start(&program, &model, &silence).unwrap();
         let (answer, answered) = oneshot::channel();
-        ear.questions.send((write(&gorynych_stand_in::sound::word(7), "en", true, &[], ""), answer)).unwrap();
+        ear.questions.send((write(&gorynych_stand_in::sound::word(7), "en", true, &json!({}), ""), answer)).unwrap();
         // The model has changed, and the core has let this one go.
         drop(ear);
         let said: Written = serde_json::from_str(&answered.await.unwrap().unwrap()).unwrap();

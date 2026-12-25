@@ -2,7 +2,7 @@
 //! theirs shows the same.
 
 use std::process::Command;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -21,6 +21,8 @@ pub const SYSTEM: &str = "system";
 /// Russian until somebody says otherwise: the tests are written in it.
 static NOW: AtomicU8 = AtomicU8::new(Language::Ru as u8);
 static OF_THE_MAC: AtomicU8 = AtomicU8::new(Language::Ru as u8);
+/// Somebody who reads macOS in English may speak Russian all the same.
+static HAS_RUSSIAN: AtomicBool = AtomicBool::new(false);
 
 fn read(from: &AtomicU8) -> Language {
     if from.load(Ordering::Relaxed) == Language::En as u8 { Language::En } else { Language::Ru }
@@ -81,20 +83,29 @@ pub fn learn_from_the_mac() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let said = std::env::var("GORYNYCH_LANGUAGE").ok().and_then(|name| Language::named(&name));
-        let language = said.unwrap_or_else(|| {
-            let listed = Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"]).output();
-            first_known(&listed.map(|said| String::from_utf8_lossy(&said.stdout).into_owned()).unwrap_or_default())
-        });
+        let listed = Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"]).output();
+        let listed = listed.map(|said| String::from_utf8_lossy(&said.stdout).into_owned()).unwrap_or_default();
+        HAS_RUSSIAN.store(known(&listed).any(|language| language == Language::Ru), Ordering::Relaxed);
+        let language = said.unwrap_or_else(|| first_known(&listed));
         OF_THE_MAC.store(language as u8, Ordering::Relaxed);
         speak(language);
     });
 }
 
-/// The first of the languages of the person that the app has, as macOS itself chooses one. `listed` is what `defaults` prints:
-/// a language to a line, in quotes when it has more than letters in it.
-fn first_known(listed: &str) -> Language {
+pub fn is_russian_among_those_of_the_mac() -> bool {
+    HAS_RUSSIAN.load(Ordering::Relaxed)
+}
+
+/// The languages of the person that the app has. `listed` is what `defaults` prints: a language to a line, in quotes when it has more than
+/// letters in it.
+fn known(listed: &str) -> impl Iterator<Item = Language> {
     let names = listed.lines().map(|line| line.trim().trim_matches([',', '"']));
-    names.filter_map(|name| Language::named(name.split('-').next()?)).next().unwrap_or(Language::En)
+    names.filter_map(|name| Language::named(name.split('-').next()?))
+}
+
+/// The first of them, as macOS itself chooses one.
+fn first_known(listed: &str) -> Language {
+    known(listed).next().unwrap_or(Language::En)
 }
 
 #[cfg(test)]
@@ -111,6 +122,8 @@ mod tests {
         assert_eq!(of(&["de", "ru"]), Language::Ru);
         assert_eq!(of(&["\"de-DE\"", "\"uk-UA\""]), Language::En);
         assert_eq!(first_known(""), Language::En);
+        let has_russian = |listed: &str| known(listed).any(|language| language == Language::Ru);
+        assert!(has_russian("(\n    \"en-US\",\n    \"ru-US\"\n)") && !has_russian("(\n    \"en-US\",\n    de\n)"));
     }
 
     #[test]

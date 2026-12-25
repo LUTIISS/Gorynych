@@ -9,10 +9,11 @@
 //   {"listen":"a","sound":"…"}            {"speech":[0.012,0.981]}
 //       How likely somebody speaks, for every 512 samples. Sound under the same name goes on where the last one ended.
 //   {"forget":"a"}                        {}
-//   {"write":"ru","half":true,"likely":["ru","en"],"words":"Gorynych","sound":"…"}
+//   {"write":"ru","half":true,"likely":{"ru":500,"en":10},"words":"Gorynych","sound":"…"}
 //                                         {"language":"ru","said":[[0.0,2.4," Hello."]]}
 //       What was said, a sentence or a few at a time, with the seconds from which and to which, roughly. With "auto" the
-//       language is found out, and those that are `likely` need less to be believed. `words` are names to expect, and what was
+//       language is found out, and those that are `likely` need so many times less to be believed. It matters: words that were
+//       taken for another language are not written down, they are translated into it. `words` are names to expect, and what was
 //       said before. Whisper looks at half a minute, however short the sound is. With `half` it looks at fifteen seconds, in
 //       half the time, and hears as well as before, only that it sometimes adds a sentence that nobody has said
 //       (`crates/core/src/dictation.rs`). The sound has to be shorter than thirteen seconds then.
@@ -34,7 +35,6 @@
 #include <map>
 #include <mutex>
 #include <queue>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -49,9 +49,6 @@ constexpr int RATE = 16000;
 constexpr int THREADS = 4;
 /// Fifteen seconds, in steps of twenty milliseconds. With ten it adds something to every second sentence.
 constexpr int HALF = 768;
-/// Out of a single word any of a hundred languages can be heard.
-constexpr float LIKELY = 10.0f;
-
 /// What has been asked and is not answered yet.
 class Questions {
   public:
@@ -154,16 +151,16 @@ class Listener {
     std::map<std::string, whisper_vad_context *> ears;
 };
 
-/// Which language the sound is in that the model has just been given.
+/// Which language the sound is in that the model has just been given. Out of a single word any of a hundred can be heard.
 std::string language_of(whisper_context * whisper, const json & likely) {
     std::vector<float> odds(whisper_lang_max_id() + 1);
     if (whisper_lang_auto_detect(whisper, 0, THREADS, odds.data()) < 0) {
         throw std::runtime_error("the language was not found out");
     }
-    for (const std::string & language : std::set<std::string>(likely.begin(), likely.end())) {
+    for (const auto & [language, times] : likely.items()) {
         const int known = whisper_lang_id(language.c_str());
         if (known >= 0) {
-            odds[known] *= LIKELY;
+            odds[known] *= times.get<float>();
         }
     }
     return whisper_lang_str((int) (std::max_element(odds.begin(), odds.end()) - odds.begin()));

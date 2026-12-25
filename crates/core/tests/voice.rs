@@ -109,8 +109,8 @@ async fn what_was_said_is_written_down_and_the_sound_does_not_stay() {
     let said = desk.core.hear(&wav(&say(8..=9)), "auto", "Gorynych,\nmember.rs").await.unwrap();
     assert_eq!(said, "8 9.");
     let questions: Vec<String> = asked(&desk.models()).into_iter().filter(|line| line.contains(':')).collect();
-    assert_eq!(questions[0], r#"ru ["ru","en","ru"] "": 1 2 3 4 5. 6 7."#);
-    assert_eq!(questions[1], r#"auto ["ru","en","ru"] "Gorynych,member.rs.": 8 9."#);
+    assert_eq!(questions[0], r#"ru {"ru":10,"en":10} "": 1 2 3 4 5. 6 7."#);
+    assert_eq!(questions[1], r#"auto {"ru":10,"en":10} "Gorynych,member.rs.": 8 9."#);
     assert_eq!(desk.core.hear(&wav(&silence(3.0)), "ru", "").await.unwrap(), "", "silence has no words");
 
     let mut other = wav(&say(1..=2));
@@ -132,6 +132,29 @@ async fn what_was_said_is_written_down_and_the_sound_does_not_stay() {
     assert_eq!(left.len(), 2, "the model and what the stand-in tells: {left:?}");
     let left = std::fs::read_dir(&desk.data).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap());
     assert!(!left.into_iter().any(|name| name.contains("voice") || name.contains("wav")), "nothing of the sound stays");
+}
+
+/// Words that are taken for another language come back translated into it.
+#[test(flavor = "multi_thread")]
+async fn whoever_writes_in_russian_is_heard_in_russian_also_with_english_words_in_it() {
+    let mut desk = Desk::with_a_model().await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    for (text, likely) in [
+        ("git push origin main", r#"{"ru":10,"en":10}"#),
+        ("Запушь в main", r#"{"ru":500,"en":10}"#),
+        ("npm run build", r#"{"ru":500,"en":10}"#),
+        ("Continue", r#"{"ru":500,"en":10}"#),
+        ("Now the texts of the page", r#"{"ru":500,"en":10}"#),
+        // One of six is less than now and then.
+        ("And the colours", r#"{"ru":10,"en":10}"#),
+    ] {
+        desk.say(&chat, text);
+        desk.turns(&[&id]).await;
+        desk.core.hear(&wav(&say(8..=9)), "auto", "").await.unwrap();
+        let question = asked(&desk.models()).into_iter().rfind(|line| line.contains(':')).unwrap();
+        assert_eq!(question, format!(r#"auto {likely} "": 8 9."#), "after {text}");
+    }
 }
 
 #[test(flavor = "multi_thread")]
@@ -280,7 +303,7 @@ async fn the_words_come_while_somebody_speaks_and_the_rest_right_after_the_last_
     // The answer was lost on the way.
     assert_eq!(desk.says("a", sound.len(), &[], true).await.unwrap(), end);
     let questions = asked(&desk.models()).into_iter().filter(|line| line.starts_with("ru")).collect::<Vec<_>>();
-    let (before, words) = questions.last().unwrap().split_once("\":").unwrap();
+    let (before, words) = questions.last().unwrap().split_once("\": ").unwrap();
     assert!(before.contains("\"Gorynych. ") && before.ends_with('.'), "{before}");
     assert!(words.split(' ').count() < 45, "only the end was read at the end: {words}");
 }
