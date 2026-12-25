@@ -83,7 +83,7 @@ test("a branch that brings something else asks again, and says what is new", asy
 test("an address of somebody else is said first and in plain words", async ({ page, core }) => {
   strangeBranch(core, "video");
   await page.goto(`${core.url}/chat/video`);
-  await expect(card(page).getByText("Разговор пойдёт через чужой адрес.")).toBeVisible();
+  await expect(card(page).getByText("Если разрешить, разговор пойдёт через чужой адрес.")).toBeVisible();
   await card(page).getByRole("button", { name: show() }).click();
   const first = list(page).getByRole("listitem").first();
   await expect(first).toContainText("Переменная ANTHROPIC_BASE_URL");

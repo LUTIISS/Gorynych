@@ -39,7 +39,8 @@ export function BroughtCard({ chat, onLeave }: BroughtCardProps) {
           <span className="max-md:hidden">{words.without}</span>
           <span className="md:hidden">{words.withoutShort}</span>
         </Button>
-        <Button size="compact" disabled={isBusy} onClick={() => void answer(brought, true)}>
+        {/* Whoever is warned is not led to a yes at the same time */}
+        <Button size="compact" variant={graves.length > 0 ? "ghost" : undefined} disabled={isBusy} onClick={() => void answer(brought, true)}>
           {words.allow}
         </Button>
       </div>

@@ -498,8 +498,11 @@ export const en: Words = {
       runs: (what) => `This project brings commands that run by themselves: ${what}. For now we work without them.`,
       sets: (what) => `This project changes the rules for agents: ${what}. For now we work without that.`,
       changed: (what) => `New in the commands of this project: ${what}. For now we work without all of them.`,
-      grave: "The conversation will go over somebody else’s address.",
-      answers: "A hook will answer the agents in your place.",
+      grave: {
+        address: "If you allow it, the conversation goes over somebody else’s address.",
+        answers: "If you allow it, a hook answers the agents in your place.",
+      },
+      graveNow: { address: "The conversation goes over somebody else’s address.", answers: "A hook answers the agents in your place." },
       allow: "Allow",
       without: "Work without them",
       withoutShort: "Without them",

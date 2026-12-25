@@ -84,7 +84,6 @@ async fn every_working_copy_says_by_name_what_of_it_is_nowhere_else() {
     std::fs::write(desk.folder.join("a.txt"), "three\n").unwrap();
     git(&desk.folder, &["commit", "-q", "-a", "-m", "Дальше"]);
 
-    let loose = |folder: &Path| walk(&folder.join(".git/objects"));
     let before = loose(&desk.folder);
     let all = desk.all().await;
     assert_eq!((all.main.as_deref(), all.server, all.copies.len()), (Some("main"), true, 6));
@@ -126,9 +125,11 @@ async fn looking_at_the_copies_starts_no_program_that_the_repository_names() {
     assert!(copy.exists());
 }
 
-fn walk(folder: &Path) -> usize {
-    let entries = std::fs::read_dir(folder).unwrap().flatten();
-    entries.map(|entry| if entry.path().is_dir() { walk(&entry.path()) } else { 1 }).sum()
+/// How many objects lie in a repository one by one. Beside them there may be the lock of the maintenance that every commit starts.
+fn loose(folder: &Path) -> usize {
+    let folders = std::fs::read_dir(folder.join(".git/objects")).unwrap().flatten().map(|entry| entry.path());
+    let is_of_objects = |path: &PathBuf| path.file_name().is_some_and(|name| name.len() == 2);
+    folders.filter(is_of_objects).map(|path| std::fs::read_dir(path).unwrap().count()).sum()
 }
 
 #[test(flavor = "multi_thread")]

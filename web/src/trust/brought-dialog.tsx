@@ -60,6 +60,8 @@ function List({ chat, brought }: { chat: Chat; brought: Brought }) {
 function Answers({ chat, brought }: { chat: Chat; brought: Brought }) {
   const words = text.trust;
   const { answer, isBusy, note } = useAnswer(chat.id, () => {});
+  // Whoever is warned is not led to a yes at the same time.
+  const isGrave = brought.things.some((thing) => thing.isNew && thing.isGrave);
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {note ? (
@@ -70,7 +72,7 @@ function Answers({ chat, brought }: { chat: Chat; brought: Brought }) {
       <Button disabled={isBusy} onClick={() => void answer(brought, false)}>
         {words.without}
       </Button>
-      <Button variant="primary" disabled={isBusy} onClick={() => void answer(brought, true)}>
+      <Button variant={isGrave ? "secondary" : "primary"} disabled={isBusy} onClick={() => void answer(brought, true)}>
         {words.allow}
       </Button>
     </div>

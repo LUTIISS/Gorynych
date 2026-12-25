@@ -44,8 +44,9 @@ test("a hook is called by its moment, and one that nobody knows here keeps its n
 });
 
 test("what is worse than a command says why", () => {
-  expect(graveOf(thing("hook", "PermissionRequest", { isGrave: true }))).toBe("Хук будет отвечать агентам вместо тебя.");
-  expect(graveOf(thing("variables", "ANTHROPIC_BASE_URL", { isGrave: true }))).toBe("Разговор пойдёт через чужой адрес.");
+  expect(graveOf(thing("hook", "PermissionRequest", { isGrave: true }))).toBe("Если разрешить, хук будет отвечать агентам вместо тебя.");
+  expect(graveOf(thing("variables", "ANTHROPIC_BASE_URL", { isGrave: true }))).toBe("Если разрешить, разговор пойдёт через чужой адрес.");
+  expect(graveOf(thing("variables", "ANTHROPIC_BASE_URL", { isGrave: true, isNew: false }))).toBe("Разговор идёт через чужой адрес.");
   expect(graveOf(thing("hook", "Stop"))).toBeUndefined();
 });
 

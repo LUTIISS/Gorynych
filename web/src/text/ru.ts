@@ -581,8 +581,10 @@ const text = {
     /** Nothing of it is a command. */
     sets: (what: string) => `Этот проект меняет правила для агентов: ${what}. Пока работаем без этого.`,
     changed: (what: string) => `В командах проекта новое: ${what}. Пока работаем без всех.`,
-    grave: "Разговор пойдёт через чужой адрес.",
-    answers: "Хук будет отвечать агентам вместо тебя.",
+    /** What is worse than a command, and is not allowed yet. */
+    grave: { address: "Если разрешить, разговор пойдёт через чужой адрес.", answers: "Если разрешить, хук будет отвечать агентам вместо тебя." },
+    /** The same where somebody has said yes. */
+    graveNow: { address: "Разговор идёт через чужой адрес.", answers: "Хук отвечает агентам вместо тебя." },
     allow: "Разрешить",
     without: "Работать без них",
     /** The same on a narrow screen, right under that sentence. */
