@@ -1632,6 +1632,7 @@ export const en: Words = {
 
     outside: {
       title: "Access from anywhere",
+      beta: "Beta",
       offer: "Open Gorynych on your iPhone, wherever you are",
       offerText: "On the road, in a café, on the couch: chats, answers to agents and notifications.",
       facts: [
@@ -1646,6 +1647,8 @@ export const en: Words = {
         "The service that keeps the address is called Tailscale Funnel. It lives inside Gorynych and touches neither your VPN nor your network settings.",
         "Everything that goes through Tailscale is sealed on the phone and opened only on the Mac. Nobody can read it on the way.",
         "The address itself is visible to everybody. That is why the door is guarded by a link that works once, for five minutes, and by your face.",
+        "You do not need the Tailscale app on your phone. If it is there already, it does no harm.",
+        "This is a beta: all of it is new, and things still go wrong at times.",
       ],
       steps: "What is left",
       signIn: "Sign in to Tailscale",

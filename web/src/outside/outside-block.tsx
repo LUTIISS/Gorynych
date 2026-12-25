@@ -88,7 +88,7 @@ function Offer({ name }: { name: string }) {
       <div>
         <h2 id={name} className="text-title font-semibold text-balance">
           <span className="sr-only">{words.title}. </span>
-          {words.offer}
+          {words.offer} <Pill className="align-middle">{words.beta}</Pill>
         </h2>
         <p className="mt-1 text-soft-foreground">{words.offerText}</p>
       </div>
@@ -134,6 +134,7 @@ function Opened({ name, way }: { name: string; way: Outside }) {
         <h2 id={name} className="text-title font-semibold">
           {words.title}
         </h2>
+        <Pill>{words.beta}</Pill>
         {isOpen ? <Pill tone="success">{words.isOpen}</Pill> : null}
         {isSetUp || way.step === "opening" ? (
           <MoreButton

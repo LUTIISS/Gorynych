@@ -27,6 +27,8 @@ test("the way from outside is opened in three steps that are seen from the begin
   await expect(block(page).getByText("Адрес держит Tailscale: один раз понадобится бесплатный аккаунт.")).toBeVisible();
   await block(page).getByText("Как это устроено").click();
   await expect(block(page)).toContainText("Само имя адреса видно всем.");
+  // Whoever signs in to Tailscale is asked there to put its app on the phone too.
+  await expect(block(page)).toContainText("Приложение Tailscale на телефоне не нужно. Если оно там уже есть, оно не помешает.");
   await block(page).getByRole("button", { name: "Включить" }).click();
   await expect(steps(page)).toHaveText([/Войди в Tailscale.*Готовлю страницу входа/, /Разрешение/, /Адрес/]);
   expect(core.sent("POST /api/outside")[0]!.body).toEqual({ on: true });
@@ -50,6 +52,7 @@ test("the way from outside is opened in three steps that are seen from the begin
   await expect(steps(page)).toHaveCount(0);
   await expect(block(page).getByText(ADDRESS)).toBeVisible();
   await expect(told(page)).toHaveText("Доступ снаружи: Открыт");
+  await expect(block(page).getByText("Бета", { exact: true })).toBeVisible();
   await block(page).getByRole("button", { name: "Подключить iPhone" }).click();
   await expect(link(page).getByText(`${ADDRESS}/connect#`)).toBeVisible();
   await expect(link(page).getByRole("img", { name: /QR-код/ })).toBeVisible();
