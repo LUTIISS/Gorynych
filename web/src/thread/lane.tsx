@@ -10,7 +10,7 @@ import { useNamed } from "@/papers/named";
 import { NamedPapers } from "@/papers/paper-name";
 import { useData } from "@/state/data";
 import { Actions, whatOf } from "@/thread/actions";
-import { goesAlong } from "@/thread/along";
+import { watchAnswer } from "@/thread/along";
 import { AskCard } from "@/thread/ask-card";
 import { Markdown } from "@/thread/markdown";
 import { MemberName, usePeople } from "@/thread/people";
@@ -48,7 +48,8 @@ export function LaneView({ lane, round, thread, answers, now, alone }: LaneViewP
   const isLastWord = judged.verdict === "again" && check?.round === chat.check?.rounds && thread.parts.at(-1) === round;
   const answer = (
     <article
-      ref={alone ? undefined : goesAlong}
+      ref={watchAnswer}
+      data-answer
       data-along={alone ? undefined : ""}
       aria-label={text.chat.answerOf(name(memberId))}
       className={cn(saidGroup, "@container flex min-w-0 flex-col", !alone && "sticky overflow-clip rounded-xl border bg-card")}

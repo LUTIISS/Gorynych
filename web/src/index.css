@@ -585,8 +585,9 @@
     outline-offset: 2px;
   }
 
-  /* The place a search has led to is marked in its own way (src/thread/find-words.ts) */
-  [data-anchor]:focus-visible {
+  /* The place a search has led to is marked in its own way (src/thread/find-words.ts), and an answer has a name at its beginning */
+  [data-anchor]:focus-visible,
+  [data-answer]:focus-visible {
     outline: none;
   }
 

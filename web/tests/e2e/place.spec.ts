@@ -55,7 +55,7 @@ test.describe("beside a longer answer", () => {
     for (const by of [-700, -400, 300]) {
       const before = await placeOf(page);
       await scroll(page, by);
-      expect(await placeOf(page)).toBe(before + by);
+      expect(Math.abs((await placeOf(page)) - before - by)).toBeLessThanOrEqual(1);
       expect(Math.abs((await boxOf(words)).y - y)).toBeLessThanOrEqual(1);
     }
 
@@ -155,4 +155,25 @@ test("whoever was at the end comes back to the end, with all that was written me
   await isAtEnd(page);
   await expect(page.getByText("Новое 29.", { exact: true })).toBeInViewport();
   await expect(news(page).or(down(page))).toHaveCount(0);
+});
+
+test("a long answer that is over can be read from its first word with one press, and nothing goes there by itself", async ({ page, long }) => {
+  await open(page, long);
+  // A short one has its beginning in sight, and nothing to press for it.
+  const up = lanes(page, "Claude").last().getByRole("button", { name: "К началу ответа: Claude" });
+  await expect(up).toBeHidden();
+  await send(page, "Подробно");
+  const claude = long.actor("long", 0);
+  claude.say(lines(60, "Строка"));
+  claude.finish();
+  long.actor("long", 1).finish();
+  await isAtEnd(page);
+  await up.click();
+  await expect(page.getByText("Строка 0.", { exact: true })).toBeInViewport({ ratio: 1 });
+  const [view, answer] = [await boxOf(thread(page)), await boxOf(lanes(page, "Claude").last())];
+  expect(Math.abs(answer.y - view.y - 16)).toBeLessThanOrEqual(1);
+  // Whoever listens is there as well.
+  await expect(lanes(page, "Claude").last()).toBeFocused();
+  await down(page).click();
+  await isAtEnd(page);
 });

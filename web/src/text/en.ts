@@ -1156,6 +1156,8 @@ export const en: Words = {
       round: (n) => (n > 1 ? "Copy the question and all answers" : "Copy the question and the answer"),
       actsOfMine: "Actions: your message",
       actsOfAnswer: (name) => `Actions: answer from ${name}`,
+      toBeginning: "To the beginning",
+      toBeginningOf: (name) => `To the beginning of the answer: ${name}`,
     },
 
     member: {

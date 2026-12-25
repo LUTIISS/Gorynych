@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { aheadOf, answersIn, stopAll } from "@/thread/along";
+import { aheadOf, answersIn, measureAll } from "@/thread/along";
 import { markForMoment, placesOf } from "@/thread/find-words";
 import { BY_HAND, createFollower, NEAR, type Sight } from "@/thread/follow";
 
@@ -9,6 +9,8 @@ const FAR = 96;
 const VERY_END = 12;
 /** What changes this soon after a press has been changed by it. */
 const BY_PRESS = 700;
+/** Over an answer that is read from its beginning there is so much of what stands before it. */
+const ABOVE = 16;
 
 interface Options {
   /** The end of the chat is drawn. Without it there is nothing to follow, however far down the person goes. */
@@ -198,7 +200,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
     // Runs after the layout and before the paint, so the correction is never seen.
     const settle = () => {
       const { end, height } = sightOf(box);
-      if (height !== last.height) stopAll(answersIn(body), height);
+      if (height !== last.height) measureAll(answersIn(body), height);
       // At another width everything is as long as it never was before. That is no news.
       const isAnew = box.clientWidth !== lastWidth;
       const shift = shiftOf(isAnew);
@@ -219,8 +221,20 @@ export function useThreadScroll(options: Options): ThreadScroll {
     settleAgain.current = settle;
     lookAgain.current = look;
 
+    /** From the end of a long answer to its first word (`AnswerActs`). */
+    const toBeginning = (answer: HTMLElement) => {
+      box.scrollTop += answer.getBoundingClientRect().top - aheadOf(answer) - box.getBoundingClientRect().top - ABOVE;
+      follower.led(sightOf(box), () => answer.isConnected, performance.now());
+      look();
+      // The button is out of sight now. Whoever listens hears whose answer it is, and the keys that scroll work at once.
+      answer.tabIndex = -1;
+      answer.focus({ preventScroll: true });
+    };
+
     const onClick = ({ target }: MouseEvent) => {
       if (!(target instanceof Element)) return;
+      const long = target.closest("[data-to-beginning]")?.closest<HTMLElement>("[data-answer]");
+      if (long) return toBeginning(long);
       const at = performance.now();
       // Opening the details of something at the end must not push it out of sight. A menu says in the same way that it is open,
       // but nothing in the text does.

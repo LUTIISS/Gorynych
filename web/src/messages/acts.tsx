@@ -1,6 +1,7 @@
-import { Copy, ListEnd, MessagesSquare, RemoveFormatting } from "lucide-react";
+import { ArrowUp, Copy, ListEnd, MessagesSquare, RemoveFormatting } from "lucide-react";
 import type { ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
+import { Button } from "@/components/ui/button";
 import { type MenuAction, MoreButton } from "@/components/ui/menu";
 import { Tip } from "@/components/ui/tooltip";
 import { copyBoth } from "@/lib/clipboard";
@@ -68,6 +69,17 @@ export function AnswerActs({ lane, round, stays }: AnswerActsProps) {
         />
       </Tip>
       <MoreButton label={text.said.actsOfAnswer(who)} groups={[other]} align="start" className={small} />
+      {/* The scroll of the chat listens to it, and marks what is longer than the view (src/thread/along.ts) */}
+      <Button
+        variant="ghost"
+        size="compact"
+        data-to-beginning
+        aria-label={text.said.toBeginningOf(who)}
+        className="hidden h-7 gap-1 px-2 text-muted-foreground group-data-tall/said:inline-flex pointer-coarse:h-control [&_svg]:size-4"
+      >
+        <ArrowUp />
+        {text.said.toBeginning}
+      </Button>
     </div>
   );
 }

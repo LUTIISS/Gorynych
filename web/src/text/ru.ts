@@ -1263,6 +1263,9 @@ const text = {
     round: (n: number) => (n > 1 ? "Скопировать вопрос и все ответы" : "Скопировать вопрос и ответ"),
     actsOfMine: "Действия с сообщением",
     actsOfAnswer: (name: string) => `Действия с ответом: ${name}`,
+    /** At the end of an answer that is longer than the view. */
+    toBeginning: "К началу",
+    toBeginningOf: (name: string) => `К началу ответа: ${name}`,
   },
 
   member: {
