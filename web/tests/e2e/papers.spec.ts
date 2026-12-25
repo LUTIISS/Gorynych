@@ -172,6 +172,24 @@ test("a chat with hundreds of files asks once, and only for what is in sight", a
   expect(new Set(seqs).size).toBe(seqs.length);
 });
 
+test("what comes into sight while the Mac still looks for the first files is asked for alone", async ({ page, core }) => {
+  const claude = core.actor("safari");
+  for (let round = 0; round < 60; round += 1) {
+    core.keep("safari", { kind: "user", text: `Дальше ${round}`, to: [claude.id] });
+    core.keep("safari", { kind: "answer", text: `Правил src/file-${round}.ts.\n\n${"И ещё немного слов. ".repeat(20)}` }, claude.id);
+    core.keep("safari", { kind: "turn", status: "done" }, claude.id);
+  }
+  const letGo = core.hold("POST /api/chats/safari/papers");
+  const questions = () => core.sent("POST /api/chats/safari/papers").map(({ body }) => body.seqs as number[]);
+  await page.goto(`${core.url}/chat/safari`);
+  await expect.poll(() => questions().length).toBe(1);
+  await page.evaluate(() => (document.querySelector(".unanchored")!.scrollTop -= 700));
+  await expect.poll(() => questions().length).toBeGreaterThan(1);
+  letGo();
+  const all = questions().flat();
+  expect(new Set(all).size).toBe(all.length);
+});
+
 test("one leafs with the buttons and with the keys, and only pages near by are drawn", async ({ page, core, isMobile }) => {
   test.skip(isMobile, "a phone has fingers");
   deck(core, DECK, 200);

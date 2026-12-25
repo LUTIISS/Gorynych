@@ -15,6 +15,8 @@ const keyOf = (chatId: string, seq: number) => `${chatId}/${seq}`;
 const near = new Map<string, Set<number>>();
 /** Chats in which something has happened since: a file may be there by now, or may have gone. */
 const old = new Set<string>();
+/** Asked about, and the Mac has not answered yet. What comes into sight meanwhile must not ask for all of them once more. */
+const asked = new Set<string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Everything that comes into sight in one moment is one question. */
@@ -37,8 +39,11 @@ function askSoon(chatId: string, wait: number) {
 
 async function ask(chatId: string) {
   const isOld = old.delete(chatId);
-  const seqs = [...(near.get(chatId) ?? [])].filter((seq) => isOld || !(keyOf(chatId, seq) in named.get()));
+  const isOpen = (key: string) => !(key in named.get()) && !asked.has(key);
+  const seqs = [...(near.get(chatId) ?? [])].filter((seq) => isOld || isOpen(keyOf(chatId, seq)));
   if (seqs.length === 0) return;
+  const keys = seqs.map((seq) => keyOf(chatId, seq));
+  for (const key of keys) asked.add(key);
   try {
     const { papers } = await readPapers(chatId, seqs);
     const before = named.get();
@@ -51,6 +56,8 @@ async function ask(chatId: string) {
   } catch {
     // Until the next time a name is only a word. Nobody has asked for anything, so nobody is told.
     old.add(chatId);
+  } finally {
+    for (const key of keys) asked.delete(key);
   }
 }
 
