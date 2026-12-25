@@ -113,7 +113,8 @@ export const en: Words = {
         update: "Version and update",
       },
       find: {
-        notices: "push notification alert banner ping beep sound sounds mute silent quiet do not disturb not coming missing",
+        notices: "push notification alert banner do not disturb not coming missing",
+        "notices/sounds": "sound sounds volume loud louder quiet quieter mute silent ring bell beep ping chime listen",
         "notices/kinds": "only when asked errors finished",
         look: "appearance display interface screen",
         "look/theme": "dark light night mode black white bright eyes",
@@ -3009,6 +3010,21 @@ export const en: Words = {
       impossible: "This browser cannot get notifications.",
       everywhere: "The same for the Mac and for the phone.",
       failed: (problem) => `That did not work. ${problem}`,
+
+      sounds: {
+        title: "Sounds",
+        once: "When several finish at once, you hear one sound.",
+        names: { asks: "An agent waits for you", ready: "Finished", wrong: "Something went wrong" },
+        hints: { asks: "A question or a permission.", ready: "Everybody in a chat is done.", wrong: "An answer broke off with an error." },
+        listen: (name) => `Listen: ${name}`,
+        onMac: "The volume and Do Not Disturb are those of macOS.",
+        closed: {
+          iphone:
+            "While the page is closed, a notification sounds like any other on an iPhone: it gives pages no sound of their own. What is off here comes silently. In silent mode an open page is silent, too.",
+          ipad: "While the page is closed, a notification sounds like any other on an iPad: it gives pages no sound of their own. What is off here comes silently. In silent mode an open page is silent, too.",
+          other: "While the page is closed, the system decides how a notification sounds. What is off here comes silently.",
+        },
+      },
     },
 
     stranger: {

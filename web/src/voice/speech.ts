@@ -58,6 +58,9 @@ const names = new Map<string, string[]>();
 const dictations = new Map<string, Dictation>();
 holdsBack(() => [...dictations.values()].some((dictation) => dictation.isHolding()));
 
+/** A microphone hears what goes on around this page. */
+export const isListening = () => [...dictations.values()].some(({ phase }) => /^(starting|recording)$/.test(phase.get().name));
+
 /** Every place has its own: while one chat waits for its words, one may speak in another. */
 export function dictationOf(place: string): Dictation {
   const known = dictations.get(place);

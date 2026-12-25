@@ -2,6 +2,7 @@ import { test as base, expect } from "@playwright/test";
 import { MockCore } from "../mock/core.ts";
 import { type Language, speak } from "../mock/language.ts";
 import { pretendOthers } from "../mock/others.ts";
+import { withoutSpeakers } from "../mock/unplugged.ts";
 import { chat, claudeOwn, codexOwn, projects, Scribe, world } from "../mock/world.ts";
 
 interface Options {
@@ -28,6 +29,9 @@ export const PORT = Number(process.env.GORYNYCH_TEST_PORT ?? 5290);
 export const ROUNDS = 150;
 
 export const test = base.extend<Options & Fixtures>({
+  /** Nobody beside this machine ever hears a test. */
+  browser: [({ browser }, use) => use(withoutSpeakers(browser)), { scope: "worker" }],
+
   language: ["ru", { option: true }],
   /** Whoever has the Mac in English has the browser in it as well, with a clock of twelve hours. */
   locale: ({ language }, use) => use(language === "en" ? "en-US" : "ru-RU"),

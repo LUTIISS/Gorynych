@@ -3,6 +3,7 @@ import { onThisMac } from "@/lib/link";
 import { inApp } from "@/lib/windows";
 import { here } from "@/news/here";
 import { NewsHere } from "@/news/news-here";
+import { SoundSettings } from "@/news/sound-settings";
 import { Choice } from "@/settings/choice";
 import { Line } from "@/settings/parts";
 import { type NoticeKind, noticeKinds, readNotices } from "@/settings/notices";
@@ -50,6 +51,7 @@ export function NoticesSettings({ facts }: { facts: AppFacts | undefined }) {
           )}
         </Choice>
       </Line>
+      <SoundSettings />
     </>
   );
 }

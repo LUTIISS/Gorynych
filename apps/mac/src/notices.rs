@@ -1,5 +1,8 @@
 //! News in the corner of the screen, with buttons, and a number on the icon in the Dock.
 
+use std::cell::RefCell;
+use std::time::Instant;
+
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
 use objc2::{AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send};
@@ -15,7 +18,7 @@ use objc2_user_notifications::{
 };
 
 use gorynych_core::word;
-use gorynych_server::news::{ASK, Can, News};
+use gorynych_server::news::{ASK, Bell, Can, News, Sound};
 
 /// What the person has done with the news.
 #[derive(PartialEq, Debug)]
@@ -101,6 +104,7 @@ pub struct Notices {
     center: Retained<UNUserNotificationCenter>,
     /// The center does not hold it.
     _delegate: Retained<Delegate>,
+    bell: RefCell<Bell>,
 }
 
 impl Notices {
@@ -112,7 +116,7 @@ impl Notices {
         // SAFETY: `init` of NSObject.
         let delegate: Retained<Delegate> = unsafe { msg_send![super(delegate), init] };
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        let notices = Self { center, _delegate: delegate };
+        let notices = Self { center, _delegate: delegate, bell: RefCell::default() };
         notices.name_the_buttons();
         Some(notices)
     }
@@ -155,20 +159,12 @@ impl Notices {
     }
 
     pub fn tell(&self, news: &News) {
-        let text = NSString::from_str;
-        let content = UNMutableNotificationContent::new();
-        content.setTitle(&text(&news.title));
-        content.setSubtitle(&text(&news.who));
-        content.setBody(&text(&news.text));
-        content.setThreadIdentifier(&text(&news.chat));
-        content.setCategoryIdentifier(&text(category(news.can)));
-        if news.quiet {
-            // It takes the place of the one that is there, without a banner.
-            content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
-        } else {
-            content.setSound(Some(&UNNotificationSound::defaultSound()));
-        }
-        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&text(&news.name), &content, None);
+        let sound = news.sound.filter(|sound| !news.quiet && self.bell.borrow_mut().rings(*sound, Instant::now()));
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &NSString::from_str(&news.name),
+            &content(news, sound),
+            None,
+        );
         self.center.addNotificationRequest_withCompletionHandler(&request, None);
     }
 
@@ -190,6 +186,24 @@ impl Notices {
     }
 }
 
+fn content(news: &News, sound: Option<Sound>) -> Retained<UNMutableNotificationContent> {
+    let text = NSString::from_str;
+    let content = UNMutableNotificationContent::new();
+    content.setTitle(&text(&news.title));
+    content.setSubtitle(&text(&news.who));
+    content.setBody(&text(&news.text));
+    content.setThreadIdentifier(&text(&news.chat));
+    content.setCategoryIdentifier(&text(category(news.can)));
+    if news.quiet {
+        // It takes the place of the one that is there, without a banner.
+        content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
+    }
+    // macOS finds it in the bundle, where packaging/macos/bundle.sh has put it, and plays it as loud as its own alerts.
+    let sound = sound.map(|sound| UNNotificationSound::soundNamed(&text(sound.file())));
+    content.setSound(sound.as_deref());
+    content
+}
+
 fn category(can: Can) -> &'static str {
     match can {
         Can::Open => "open",
@@ -208,6 +222,29 @@ pub fn count(chats: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notice_has_our_sound_or_none_and_the_words_in_either_case() {
+        let (title, who, text) = ("Сайт".to_owned(), "Claude закончил".to_owned(), "Готово".to_owned());
+        let news = News {
+            name: "done:c".into(),
+            chat: "c".into(),
+            title,
+            who,
+            text,
+            can: Can::Reply,
+            quiet: false,
+            sound: None,
+        };
+        let (silent, loud) = (content(&news, None), content(&news, Some(Sound::Ready)));
+        assert_eq!(silent.sound(), None);
+        assert_eq!(loud.sound(), Some(UNNotificationSound::soundNamed(&NSString::from_str("bell.wav"))));
+        assert_ne!(loud.sound(), Some(UNNotificationSound::soundNamed(&NSString::from_str("pot.wav"))));
+        for content in [silent, loud] {
+            let said = [content.title(), content.subtitle(), content.body()].map(|words| words.to_string());
+            assert_eq!(said, ["Сайт", "Claude закончил", "Готово"]);
+        }
+    }
 
     #[test]
     fn a_button_answers_the_ask_it_stands_under() {

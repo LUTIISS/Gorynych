@@ -7,6 +7,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { test as base, expect } from "@playwright/test";
 import { type Language, speak } from "../mock/language.ts";
+import { withoutSpeakers } from "../mock/unplugged.ts";
 import { BUILT, type Built } from "./build.ts";
 
 /** The real service with programs that only pretend. Here the page and the core meet, and nobody's limits are spent. */
@@ -173,6 +174,7 @@ export class Desk {
 const PORT = Number(process.env.GORYNYCH_TEST_PORT ?? 5296);
 
 export const test = base.extend<{ desk: Desk; language: Language }>({
+  browser: [({ browser }, use) => use(withoutSpeakers(browser)), { scope: "worker" }],
   /** What the Mac speaks, and the steps in ../e2e with it. */
   language: ["ru", { option: true }],
   desk: async ({ language }, use, info) => {

@@ -26,10 +26,12 @@ describe("the search in the settings", () => {
   it("finds by what people call it, and by what they complain about", () => {
     const said = {
       "уведомления не приходят": "notices",
-      "нет звука": "notices",
-      "beep": "notices",
+      "нет звука": "notices/sounds",
+      "beep": "notices/sounds",
+      "громкость": "notices/sounds",
       push: "notices",
-      sound: "notices",
+      sound: "notices/sounds",
+      "mute": "notices/sounds",
       "шрифт": "look/text",
       dark: "look/theme",
       "тёмная тема": "look/theme",
@@ -72,7 +74,7 @@ describe("the search in the settings", () => {
 
   it("takes whatever is typed", () => {
     for (const odd of ["wi-fi", "c++", "(", "a.b[", "\\", "qr-код", "can't", "«звук»"]) expect(() => findSettings(odd, { nearly: true })).not.toThrow();
-    expect(first("«звук»")).toBe("notices");
+    expect(first("«звук»")).toBe("notices/sounds");
   });
 
   it("leaves out what is not on this device", () => {

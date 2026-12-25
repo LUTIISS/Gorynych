@@ -1,3 +1,78 @@
+import type { Browser } from "@playwright/test";
+
+/** What a page without speakers knows of itself. */
+export interface Hushed {
+  /** What it would have sounded, each by the sum of its bytes. */
+  heard: number[];
+  /** So many contexts it has opened. WebKit opens the speakers with every one. */
+  opened: number;
+  /** The one of the browser, for a test that goes its whole way. */
+  RealContext: typeof AudioContext;
+}
+
+/**
+ * No page of this browser ever reaches the speakers of the machine it runs on: somebody may be sitting there. It goes for every
+ * test, so nobody has to think of it.
+ */
+export function withoutSpeakers(browser: Browser): Browser {
+  const open = browser.newContext.bind(browser);
+  browser.newContext = async (options) => {
+    const context = await open(options);
+    await context.addInitScript(hush);
+    return context;
+  };
+  return browser;
+}
+
+/**
+ * A sound context without a machine behind it, which only takes notes. It is as strict as the real ones: in Safari it begins only
+ * in a press, elsewhere only after one. Runs in the page before anything of its own does, so nothing from outside is at hand in here.
+ */
+function hush() {
+  const hushed: Hushed = { heard: [], opened: 0, RealContext: window.AudioContext };
+  const isSafari = navigator.vendor.startsWith("Apple");
+
+  class Source extends EventTarget {
+    buffer = { sum: 0, duration: 0 };
+    connect() {}
+    start() {
+      hushed.heard.push(this.buffer.sum);
+      setTimeout(() => this.dispatchEvent(new Event("ended")), this.buffer.duration * 1000);
+    }
+  }
+
+  window.AudioContext = class {
+    state = "suspended";
+    destination = {};
+    #mayBegin = false;
+
+    constructor() {
+      hushed.opened += 1;
+    }
+
+    async resume() {
+      const { isActive, hasBeenActive } = navigator.userActivation;
+      this.#mayBegin ||= isSafari ? isActive : hasBeenActive;
+      // Nobody is told of a no. It only never begins.
+      if (!this.#mayBegin) await new Promise(() => {});
+      this.state = "running";
+    }
+
+    async suspend() {
+      this.state = "suspended";
+    }
+
+    async decodeAudioData(file: ArrayBuffer) {
+      return { sum: new Uint8Array(file).reduce((sum, byte) => sum + byte, 0), duration: file.byteLength / 96_000 };
+    }
+
+    createBufferSource() {
+      return new Source();
+    }
+  } as unknown as typeof AudioContext;
+  Object.assign(window, { hushed });
+}
+
 /** How the pretend microphones behave. */
 export interface Unplugged {
   /** What they are called. The first is the one of the system. */
@@ -95,8 +170,9 @@ export function unplug({ names = ["MacBook Pro Microphone"], late = 0, volume = 
       super(1, RATE * SECONDS, RATE);
     }
 
-    // It begins with the microphone.
+    // It begins with the microphone, and ends when it is closed.
     override async resume() {}
+    override async suspend() {}
 
     async close() {
       this.#isOpen = false;

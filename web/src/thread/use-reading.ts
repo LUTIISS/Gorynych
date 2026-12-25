@@ -3,7 +3,7 @@ import { look } from "@/api/calls";
 import type { Chat } from "@/api/types";
 import { useMedia, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
-import { reading } from "@/state/reading";
+import { inSight, reading } from "@/state/reading";
 import { useSession } from "@/state/session";
 
 function subscribe(listener: () => void): () => void {
@@ -31,7 +31,14 @@ export function useReading(chat: Chat, last: number | undefined, atEnd: boolean)
   // On a phone the overview takes the whole screen, and nobody sees what comes behind it.
   const isBehind = useOverlay().name === "overview";
   const isCovered = !useMedia(WIDE) && isBehind;
-  const reads = inFront && atEnd && !chat.deletedAt && !isCovered;
+  const sees = inFront && !chat.deletedAt && !isCovered;
+  const reads = sees && atEnd;
+
+  useEffect(() => {
+    if (!sees) return;
+    inSight.set(chat.id);
+    return () => inSight.set(null);
+  }, [sees, chat.id]);
 
   useEffect(() => {
     if (!reads) return;

@@ -964,7 +964,7 @@ the setting, and when there is no such microphone, it is the one of the system.
 
 The app tells the person in the corner of the screen that an agent asks for something or that everybody in a chat has
 finished, unless the main window or the window of that chat is in front. The setting `notices` says about what: `all`
-(also without the setting), `asks`, `none`. `apps/mac/src/news.rs` decides, the page has nothing to do with it.
+(also without the setting), `asks`, `none`. `apps/server/src/news.rs` decides, the page has nothing to do with it.
 
 On a phone a push comes. Its body, once opened, is a Declarative Web Push: `{ web_push: 8030, app_badge, notification: { title,
 body, tag, lang, navigate, data: { chat } } }`. iOS shows it by itself from 18.4 on, an earlier one and other browsers wake up
@@ -973,6 +973,16 @@ earlier, `app_badge` is how many chats have something for the person. It is sent
 seconds, about the same things and under the same setting. When the overview of the finished work is there (`Brief`), the same
 notice says in its place and without a sound what the work leaves to the person. An iPhone knows pushes from iOS 16.4 on and only for a page on
 its Home Screen, and asks for permission only after a touch.
+
+**What is heard.** News have one of three sounds: `asks` when somebody waits for the person, `ready` when everybody in a chat has
+finished, `wrong` when an answer has failed. `soundAsks`, `soundReady` and `soundWrong` are on unless they are `false`. After a sound
+it is quiet for five seconds, however many agents end. Only a question breaks that, unless another one has just been heard.
+
+A notice of the app takes its sound from the bundle, and macOS plays it as loud as its own alerts. An open page is told with
+`{ type: "rings", chatId, sound }` and makes the same sound, once it was touched and unless this chat is in front of the person. In
+the app only the main window does that, and only while it is in front: otherwise there is a notice. A browser on this Mac is not told
+while the app is there. A push cannot bring a sound of its own, so a phone makes that of its system, or none (`silent`) when this one
+is switched off or another was heard a moment ago. `packaging/sounds/make.ts` makes the files.
 
 ## Windows
 

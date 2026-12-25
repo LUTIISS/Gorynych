@@ -13,7 +13,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use gorynych_core::model::{ChatChange, Mode, NewMember};
 use gorynych_core::{Core, Paths};
-use gorynych_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, new_link, router};
+use gorynych_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, new_link, push, router};
 use http_body_util::BodyExt as _;
 use phone::{Phone, client};
 use serde_json::{Value, json};
@@ -376,6 +376,35 @@ async fn a_refusal_is_in_words_for_the_person() {
     let said = desk.send(end.body(Body::empty()).unwrap()).await;
     assert_eq!((said.status, &said.body["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("refused")));
     assert_eq!(said.body["problem"], "Эта программа уже закончилась");
+}
+
+#[test(flavor = "multi_thread")]
+async fn open_pages_hear_that_there_is_news_and_a_browser_beside_the_app_leaves_the_sound_to_the_app() {
+    let desk = Desk::new().await;
+    push::follow(&desk.server, None).unwrap();
+    let browser = desk.device("Mac").await;
+    let mut browser = Stream::open(&desk, &browser, "/api/stream").await;
+    let say = |text: &str| {
+        let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask, role: None };
+        desk.core.create_chat(&desk.project, &[member], Some(text)).unwrap().id
+    };
+    for (text, sound) in [("привет", "ready"), ("ошибка", "wrong"), ("команда", "asks")] {
+        let rings = json!({ "type": "rings", "chatId": say(text), "sound": sound });
+        assert_eq!(browser.until("rings").await.last(), Some(&rings));
+    }
+
+    desk.app();
+    let phone = desk.phone(&Phone::new(1)).await;
+    let mut phone = Stream::through(&desk.outside, OUTSIDE, &phone, "/api/stream").await;
+    let mut window = Stream::window(&desk, "/api/stream").await;
+    let chat = say("привет");
+    for page in [&mut phone, &mut window] {
+        assert_eq!(page.until("rings").await.last().unwrap()["chatId"], json!(chat));
+    }
+    // One goes after the other, so a sound would have come first.
+    desk.server.tell_update(Update { version: "9.0.0".into(), problem: None });
+    let heard = browser.until("update").await;
+    assert!(heard.iter().all(|push| push["type"] != "rings"), "{heard:?}");
 }
 
 #[test(flavor = "multi_thread")]
@@ -1879,10 +1908,31 @@ impl Stream {
     }
 
     async fn through(door: &Router, host: &str, cookie: &str, path: &str) -> Self {
-        let request = Request::get(path).header("host", host).header("cookie", cookie).body(Body::empty()).unwrap();
-        let answer = door.clone().oneshot(request).await.unwrap();
+        Self::begin(door, Request::get(path).header("host", host).header("cookie", cookie)).await
+    }
+
+    /// Of the page in the window of the app.
+    async fn window(desk: &Desk, path: &str) -> Self {
+        let name = format!("Mozilla/5.0{}", desk.server.window_key().unwrap());
+        Self::begin(&desk.home, Request::get(path).header("host", "127.0.0.1:8800").header("user-agent", name)).await
+    }
+
+    async fn begin(door: &Router, request: axum::http::request::Builder) -> Self {
+        let answer = door.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(answer.headers()["content-type"], "text/event-stream");
         Self { body: answer.into_body(), text: String::new() }
+    }
+
+    /// Everything up to the first one of this kind, which is the last.
+    async fn until(&mut self, kind: &str) -> Vec<Value> {
+        let mut said: Vec<Value> = Vec::new();
+        let comes = async {
+            while said.last().is_none_or(|push| push["type"] != kind) {
+                said.push(self.next().await.unwrap());
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), comes).await.unwrap_or_else(|_| panic!("no {kind} comes"));
+        said
     }
 
     /// It may still say what was on its way. A stream that goes on is alive for ever, with a word every 15 seconds.

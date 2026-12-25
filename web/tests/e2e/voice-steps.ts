@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { word } from "../mock/language.ts";
-import { type Desk, type Unplugged, unplug } from "../mock/unplugged.ts";
+import { type Desk, type Hushed, type Unplugged, unplug } from "../mock/unplugged.ts";
 import { expect } from "./setup.ts";
 
 interface Seen {
@@ -17,6 +17,7 @@ interface Seen {
 export async function pretend(page: Page, special?: Unplugged) {
   const isWebKit = page.context().browser()!.browserType().name() === "webkit";
   if (isWebKit || special || !process.env.CI) await page.addInitScript(unplug, special ?? {});
+  else await page.addInitScript(() => (window.AudioContext = (window as unknown as { hushed: Hushed }).hushed.RealContext));
   await page.addInitScript(() => {
     const seen = window as unknown as Seen;
     seen.tracks = [];

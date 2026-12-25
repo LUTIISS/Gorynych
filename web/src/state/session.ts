@@ -7,6 +7,7 @@ import { createConnection, DOUBT, isStranger } from "./connection";
 import { data } from "./data";
 import { outside } from "./outside";
 import { applyPush, emptyData } from "./reduce";
+import { rings } from "./rings";
 import { createStore, useStore } from "./store";
 
 export interface Session {
@@ -73,6 +74,7 @@ const connection = createConnection({
     if (push.type === "outside") outside.set(push.outside);
     if (push.type === "power") macRunsOn(push.battery);
     if (push.type === "snapshot") void tellTheMac();
+    if (push.type === "rings") rings.set(push);
     const applied = applyPush(data.get(), push);
     data.setSoon(applied.data);
     return applied;

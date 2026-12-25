@@ -2,9 +2,11 @@
 //! Only decides and finds the words; showing is `notices.rs`.
 
 use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use gorynych_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus, Yours};
 use gorynych_core::{say, word};
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 /// How a plan is called in an event. An old one may be in the other language.
@@ -21,6 +23,65 @@ pub struct News {
     pub can: Can,
     /// It only says more in the place of one that was told already, so nobody has to hear it.
     pub quiet: bool,
+    /// What it is heard as, unless the person has switched that off.
+    pub sound: Option<Sound>,
+}
+
+/// What news are heard as. packaging/sounds/make.ts makes them.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sound {
+    /// Somebody waits for the person.
+    Asks,
+    /// Everybody in a chat has finished.
+    Ready,
+    /// Something went wrong.
+    Wrong,
+}
+
+impl Sound {
+    pub const ALL: [Self; 3] = [Self::Asks, Self::Ready, Self::Wrong];
+
+    /// Its file, in the bundle of the app and in web/src/news/sounds.
+    pub fn file(self) -> &'static str {
+        match self {
+            Self::Asks => "strum.wav",
+            Self::Ready => "bell.wav",
+            Self::Wrong => "pot.wav",
+        }
+    }
+
+    /// Those that the person has switched off.
+    fn without(settings: &Map<String, Value>) -> Vec<Self> {
+        let name = |sound: &Self| match sound {
+            Self::Asks => "soundAsks",
+            Self::Ready => "soundReady",
+            Self::Wrong => "soundWrong",
+        };
+        Self::ALL.into_iter().filter(|sound| settings.get(name(sound)) == Some(&Value::Bool(false))).collect()
+    }
+}
+
+/// After a sound it is quiet for so long, however many agents end. As REST in web/src/news/ring.ts.
+const REST: Duration = Duration::from_secs(5);
+
+/// Lets news be heard one at a time. Whoever does not hear one still sees it.
+#[derive(Default)]
+pub struct Bell {
+    last: Option<(Sound, Instant)>,
+}
+
+impl Bell {
+    /// Only a question breaks the rest, unless another one has just been heard: that somebody waits must not be missed.
+    pub fn rings(&mut self, sound: Sound, now: Instant) -> bool {
+        let rests = self
+            .last
+            .is_some_and(|(last, at)| now.duration_since(at) < REST && (sound != Sound::Asks || last == Sound::Asks));
+        if !rests {
+            self.last = Some((sound, now));
+        }
+        !rests
+    }
 }
 
 /// What the person can do without opening the chat.
@@ -85,6 +146,8 @@ pub struct Watch {
     /// Of these the person was told that the work has ended, and not yet what it leaves to them.
     told: HashSet<String>,
     wanted: Wanted,
+    /// What the person does not want to hear.
+    mute: Vec<Sound>,
     count: usize,
     now: Now,
 }
@@ -95,9 +158,9 @@ impl Watch {
         match push {
             Push::Snapshot { state, .. } => {
                 self.chats = state.chats.iter().map(|chat| (chat.id.clone(), chat.clone())).collect();
-                self.wanted = Wanted::of(&state.settings);
+                self.obey(&state.settings);
             }
-            Push::Settings { settings, .. } => self.wanted = Wanted::of(settings),
+            Push::Settings { settings, .. } => self.obey(settings),
             Push::Event { event } => self.event(event, &mut words),
             Push::Chat { chat } => {
                 if !chat.unread {
@@ -113,7 +176,7 @@ impl Watch {
                     } else if let Some(yours) = chat.yours
                         && self.told.remove(&chat.id)
                     {
-                        words.push(Word::Tell(left_by(chat, yours)));
+                        words.push(Word::Tell(self.left_by(chat, yours)));
                     }
                 }
             }
@@ -135,6 +198,14 @@ impl Watch {
             words.push(Word::Now(now));
         }
         words
+    }
+
+    fn obey(&mut self, settings: &Map<String, Value>) {
+        (self.wanted, self.mute) = (Wanted::of(settings), Sound::without(settings));
+    }
+
+    fn heard_as(&self, sound: Sound) -> Option<Sound> {
+        (!self.mute.contains(&sound)).then_some(sound)
     }
 
     fn now_in_all(&self) -> Now {
@@ -185,6 +256,7 @@ impl Watch {
                     text,
                     can,
                     quiet: false,
+                    sound: self.heard_as(Sound::Asks),
                 }));
             }
             _ => {}
@@ -223,22 +295,24 @@ impl Watch {
             (None, _) => (word!("Все закончили", "Everybody has finished").into(), names.join(", ")),
         };
         let (name, title) = (done(&chat.id), chat.title.clone());
-        Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: false })
+        let sound = self.heard_as(if failed.is_some() { Sound::Wrong } else { Sound::Ready });
+        Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: false, sound })
     }
-}
 
-/// The overview of the finished work is there. The same notice says now what it leaves to the person.
-fn left_by(chat: &Chat, yours: Yours) -> News {
-    let who = match yours {
-        Yours { check: 0, decide } => say!("Решить {decide}", "{decide} to decide"),
-        Yours { check, decide: 0 } => say!("Проверить {check}", "{check} to check"),
-        Yours { check, decide } => {
-            say!("Проверить {check}, решить {decide}", "{check} to check, {decide} to decide")
-        }
-    };
-    let (name, title) = (done(&chat.id), chat.title.clone());
-    let text = short(chat.stands.as_deref().unwrap_or_default());
-    News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: true }
+    /// The overview of the finished work is there. The same notice says now what it leaves to the person.
+    fn left_by(&self, chat: &Chat, yours: Yours) -> News {
+        let who = match yours {
+            Yours { check: 0, decide } => say!("Решить {decide}", "{decide} to decide"),
+            Yours { check, decide: 0 } => say!("Проверить {check}", "{check} to check"),
+            Yours { check, decide } => {
+                say!("Проверить {check}, решить {decide}", "{check} to check, {decide} to decide")
+            }
+        };
+        let (name, title) = (done(&chat.id), chat.title.clone());
+        let text = short(chat.stands.as_deref().unwrap_or_default());
+        let sound = self.heard_as(Sound::Ready);
+        News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: true, sound }
+    }
 }
 
 fn done(chat: &str) -> String {
@@ -530,6 +604,50 @@ mod tests {
             (asks, ends)
         };
         assert_eq!([quiet("all"), quiet("asks"), quiet("none")], [(1, 1), (1, 0), (0, 0)]);
+    }
+
+    #[test]
+    fn a_question_the_end_and_a_failure_sound_different_and_each_of_them_can_be_switched_off() {
+        let heard = |settings: Value| {
+            let (settings, language) = (settings.as_object().unwrap().clone(), gorynych_core::language::Language::Ru);
+            let mut watch = Watch::default();
+            watch.hear(&Push::Settings { settings, language });
+            let asks = told(&mut watch, &[now(&[Waiting], false), ask("m0", None)]);
+            let ready = told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], true)]);
+            let wrong = told(&mut watch, &[turn("m0", TurnStatus::Failed, None), now(&[Idle], true)]);
+            [asks, ready, wrong].map(|news| news[0].sound)
+        };
+        let [asks, ready, wrong] = Sound::ALL.map(Some);
+        assert_eq!(heard(serde_json::json!({})), [asks, ready, wrong]);
+        assert_eq!(heard(serde_json::json!({ "soundAsks": false })), [None, ready, wrong]);
+        assert_eq!(heard(serde_json::json!({ "soundReady": false })), [asks, None, wrong]);
+        assert_eq!(heard(serde_json::json!({ "soundWrong": false })), [asks, ready, None]);
+        assert_eq!(heard(serde_json::json!({ "soundAsks": null, "soundReady": "no" })), [asks, ready, wrong]);
+    }
+
+    #[test]
+    fn however_many_end_at_once_they_are_heard_once_and_a_question_is_heard_all_the_same() {
+        use Sound::{Asks, Ready, Wrong};
+        let (begin, mut bell) = (Instant::now(), Bell::default());
+        let mut heard = |sound, tenths| bell.rings(sound, begin + Duration::from_millis(100 * tenths));
+        assert_eq!([heard(Ready, 0), heard(Ready, 1), heard(Wrong, 49)], [true, false, false]);
+        assert_eq!([heard(Asks, 49), heard(Asks, 50), heard(Ready, 98)], [true, false, false]);
+        assert_eq!([heard(Wrong, 99), heard(Asks, 100)], [true, true]);
+    }
+
+    #[test]
+    fn every_sound_is_short_ends_in_silence_and_is_of_a_kind_that_macos_plays() {
+        for sound in Sound::ALL {
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/news/sounds/");
+            let file = std::fs::read(format!("{path}{}", sound.file())).unwrap();
+            let number = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+            assert_eq!((&file[..4], &file[8..16], &file[36..40]), (&b"RIFF"[..], &b"WAVEfmt "[..], &b"data"[..]));
+            // Plain numbers of 16 bits, one channel.
+            assert_eq!((&file[20..24], number(32)), (&[1, 0, 1, 0][..], 0x0010_0002), "{sound:?}");
+            let milliseconds = number(40) * 10 / (number(28) / 100);
+            assert!((300..=900).contains(&milliseconds), "{sound:?}: {milliseconds} ms");
+            assert_eq!(file[file.len() - 20..], [0; 20], "{sound:?}");
+        }
     }
 
     #[test]

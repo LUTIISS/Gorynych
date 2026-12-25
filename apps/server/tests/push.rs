@@ -171,6 +171,28 @@ async fn the_line_to_a_real_service_is_sealed_and_something_is_said_on_it() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_phone_makes_no_sound_for_what_is_switched_off_and_one_for_several_that_end_at_once() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    push::follow(&desk.server, Some(Duration::from_millis(30))).unwrap();
+    let is_silent = async |text: &str| {
+        let chat = desk.ask(text);
+        let (_, said) = phone.next().await;
+        assert_eq!(said["notification"]["data"]["chat"], json!(chat));
+        said["notification"]["silent"].as_bool().unwrap()
+    };
+    let set = |ready: Value| {
+        desk.core.set(json!({ "soundReady": ready }).as_object().unwrap()).unwrap();
+    };
+    set(json!(false));
+    assert!(is_silent("привет").await, "it is switched off");
+    set(Value::Null);
+    assert!(!is_silent("привет").await, "the one that nobody has heard has not used up the sound");
+    assert!(is_silent("привет").await && is_silent("ошибка").await, "one after another");
+    assert!(!is_silent("команда").await, "somebody waits");
+}
+
+#[test(flavor = "multi_thread")]
 async fn whoever_sees_it_on_the_mac_is_not_told_again() {
     let (desk, phone) = (Desk::new(), Phone::new().await);
     desk.give(&phone);

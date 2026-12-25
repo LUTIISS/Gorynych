@@ -884,6 +884,9 @@ export interface Room {
   waiting: number;
 }
 
+/** What news are heard as: somebody waits for the person, everybody in a chat has finished, or something went wrong. */
+export type Sound = "asks" | "ready" | "wrong";
+
 export type Push =
   /** `anew`: more was missed than is told one by one, and what the page holds of the chats is old. */
   | { type: "snapshot"; state: State; live: Live[]; lastSeq: number; anew?: boolean }
@@ -929,6 +932,8 @@ export type Push =
   | { type: "library" }
   /** One has come or gone: `GET /api/devices` has the new list. */
   | { type: "devices" }
+  /** Something about this chat is worth telling the person, and an open page makes this sound. */
+  | { type: "rings"; chatId: string; sound: Sound }
   | { type: "update"; update: Update };
 
 export interface NewMember {

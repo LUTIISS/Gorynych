@@ -84,6 +84,12 @@ pub enum News {
     Update {
         update: Update,
     },
+    /// Something is worth telling the person (`news.rs`), and this is what it is heard as. A page that is open makes the sound.
+    #[serde(rename_all = "camelCase")]
+    Rings {
+        chat_id: String,
+        sound: news::Sound,
+    },
 }
 
 /// A newer version of the app, found on this Mac. Without a problem it is ready to take the place of the running one.

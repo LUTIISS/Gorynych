@@ -211,7 +211,7 @@ app switcher and open it again. “Phone and access” tells when a phone could 
 | `web` | The page: React, built into the service |
 | `helpers/tunnel` | The program that keeps a public address for a phone, in Go |
 | `helpers/ear` | The program that turns speech into text and keeps the model for it in memory, in C++ with whisper.cpp |
-| `packaging` | The bundle, the icons, the signature |
+| `packaging` | The bundle, the icons, the sounds, the signature |
 | `docs/api.md` | The contract between the service and the page |
 | `docs/how-it-works.md` | What runs, what lies where, and what happens after a restart, a crash or on a full disk |
 | `site` | The page that tells what the app is. Its windows are drawn from `web` (`pnpm scenes`), its name and links stand in `src/product.ts` |

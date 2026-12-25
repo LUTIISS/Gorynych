@@ -28,7 +28,7 @@ sed "s/VERSION/$version/" packaging/macos/Info.plist > "$app/Contents/Info.plist
 if [ -n "${GORYNYCH_REPLACES:-}" ]; then
     plutil -insert ReplacesBundleIdentifier -string "$GORYNYCH_REPLACES" "$app/Contents/Info.plist"
 fi
-cp packaging/macos/icon.icns LICENSE THIRD-PARTY.md "$app/Contents/Resources/"
+cp packaging/macos/icon.icns LICENSE THIRD-PARTY.md web/src/news/sounds/*.wav "$app/Contents/Resources/"
 cp "$CARGO_TARGET_DIR/release/gorynych-draw" "$CARGO_TARGET_DIR/release/gorynych-lay" "$app/Contents/Helpers/"
 cp "$ear/gorynych-ear" "$app/Contents/Helpers/"
 cp "$ear"/ggml-silero-*.bin "$app/Contents/Resources/"

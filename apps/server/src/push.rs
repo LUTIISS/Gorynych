@@ -3,8 +3,8 @@
 //! The standards: RFC 8291 (what is sealed), RFC 8292 (who sends it), RFC 8030 (how it is handed over).
 
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use aes_gcm::aead::Aead as _;
 use aes_gcm::{Aes128Gcm, KeyInit as _};
@@ -26,7 +26,7 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::Server;
 use crate::face::{decode, encode};
-use crate::news::{Can, News, Watch, Word};
+use crate::news::{Bell, Can, News, Watch, Word};
 
 /// Somebody who sees it on the Mac at once does not need it on the phone as well.
 const PATIENCE: Duration = Duration::from_secs(8);
@@ -81,13 +81,14 @@ pub fn public_key(server: &Server) -> Result<String> {
     Ok(open_part(&own_key(server)?))
 }
 
-/// Tells the phones what happens, until the core is gone.
+/// Tells the open pages at once and the phones after a while what happens, until the core is gone.
 pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
     let (first, mut pushes) = server.core.subscribe(None)?;
     let (server, patience) = (Arc::downgrade(server), patience.unwrap_or(PATIENCE));
     tokio::spawn(async move {
         let mut watch = Watch::default();
         let mut waiting: HashMap<String, AbortHandle> = HashMap::new();
+        let bell = Arc::new(Mutex::new(Bell::default()));
         let mut count = 0;
         for push in first {
             watch.hear(&push);
@@ -108,11 +109,21 @@ pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
                     }
                     Word::Tell(mut news) => {
                         let Some(server) = server.upgrade() else { return };
+                        if let Some(sound) = news.sound.filter(|_| !news.quiet) {
+                            server.tell(crate::News::Rings { chat_id: news.chat.clone(), sound });
+                        }
                         let name = news.name.clone();
                         // When the first of this name has not gone yet, nobody has heard anything.
                         news.quiet &= !waiting.get(&name).is_some_and(|task| !task.is_finished());
+                        let bell = bell.clone();
                         let task = tokio::spawn(async move {
                             tokio::time::sleep(patience).await;
+                            // A phone has only the sound of its own system, and that is asked for as rarely as ours.
+                            let rings = |sound| {
+                                let mut bell = bell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                                bell.rings(sound, Instant::now())
+                            };
+                            news.quiet = news.quiet || !news.sound.is_some_and(rings);
                             tell(&server, &news, count).await;
                         });
                         if let Some(older) = waiting.insert(name, task.abort_handle()) {

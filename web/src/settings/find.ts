@@ -31,6 +31,12 @@ export const places: readonly Place[] = [
     name: ({ setup }) => setup.noticesAbout,
     says: ({ setup }) => both(allOf(setup.noticeKinds), allOf(setup.noticeHints)),
   },
+  {
+    section: "notices",
+    line: "sounds",
+    name: ({ news }) => news.sounds.title,
+    says: ({ news }) => both(allOf(news.sounds.names), allOf(news.sounds.hints)),
+  },
   page("look"),
   { section: "look", line: "theme", name: ({ setup }) => setup.theme, says: ({ setup }) => allOf(setup.themes) },
   { section: "look", line: "text", name: ({ setup }) => setup.textSize, says: ({ setup }) => allOf(setup.textSizes) },

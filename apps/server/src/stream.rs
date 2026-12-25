@@ -42,6 +42,15 @@ struct Flow {
     _looking: Looking,
 }
 
+impl Flow {
+    /// On this Mac the app makes the sounds, together with its notices. A browser beside it would make each of them once more.
+    fn is_for_this_page(&self, news: &News) -> bool {
+        let beside_the_app =
+            self.server.app.get().is_some() && self.visitor.is_on_this_mac() && !self.visitor.is_the_window();
+        !(beside_the_app && matches!(news, News::Rings { .. }))
+    }
+}
+
 fn event(push: &Push) -> Event {
     let event = Event::default().data(serde_json::to_string(push).unwrap_or_default());
     match push {
@@ -94,7 +103,9 @@ pub async fn stream(
                     // The page is too slow or the core is gone. It comes back with its last event and gets the rest.
                     Err(_) => return None,
                 },
-                Ok(news) = flow.news.recv() => flow.waiting.push_back(told(&news)),
+                Ok(news) = flow.news.recv() => if flow.is_for_this_page(&news) {
+                    flow.waiting.push_back(told(&news));
+                },
                 Some(battery) = heard(&mut flow.power) => flow.waiting.push_back(told(&News::Power { battery })),
                 _ = flow.in_use.tick() => {
                     if !flow.visitor.may_stay(&flow.server) {
