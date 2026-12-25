@@ -32,6 +32,13 @@ export interface Shelves<T> {
 
 const EMPTY = { at: 0, isLoading: false };
 
+/** Of several answers that all say the same kind of thing the one that has come last: the others may be from before a change. */
+export function newest<T>(shelves: readonly Shelf<T>[]): T | undefined {
+  let last: Shelf<T> = EMPTY;
+  for (const one of shelves) if (one.value !== undefined && one.at >= last.at) last = one;
+  return last.value;
+}
+
 /**
  * A browser holds six lines to one address, the stream has one of them, and some of these questions take seconds. Only a
  * few are asked at a time, so that a message never has to wait behind them.

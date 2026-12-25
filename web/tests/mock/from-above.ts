@@ -294,6 +294,9 @@ export function inTeam(core: MockCore) {
     id: STUDIO,
     title: studio.title,
     url: studio.url,
+    // Of its own: a test may give the other board more of them.
+    views: [{ id: "PVTV_studio", name: word("Всё", "Everything") }],
+    view: "PVTV_studio",
     columns: [
       { id: "s1", name: word("Не начато", "To do"), color: "gray" },
       { id: "s2", name: doing, color: "orange" },

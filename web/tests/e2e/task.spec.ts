@@ -5,7 +5,7 @@ import { word } from "../mock/language.ts";
 import { hindrances, pastTheEdge, tooSmall } from "./checks.ts";
 import { png } from "./pictures.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf } from "./steps.ts";
+import { boxOf, isApart } from "./steps.ts";
 
 // A task of GitHub that is read right here.
 
@@ -53,7 +53,7 @@ test("what was written and said there is read here as people meant it", async ({
   core.above.pictures["https://github.com/user-attachments/assets/stretched"] = png(120, 40);
   await press(page, TAB);
   const text = task(page).getByRole("region", { name: "Текст задачи" });
-  await expect(text.getByRole("listitem").first()).toHaveText("Открыть Горыныча в Safari 26");
+  await expect(text.getByRole("listitem").filter({ hasText: "Открыть Горыныча в Safari 26" })).toBeVisible();
   await expect(text, "a hint of the template is for whoever writes").not.toContainText("Расскажи, что случилось");
   const picture = text.getByRole("img", { name: "Подложка на всю строку" });
   await picture.scrollIntoViewIfNeeded();
@@ -81,7 +81,8 @@ test("a pull request says what it changes, what was decided about it, and what i
   await expect(talk.locator("li").first()).toContainText(/petya\s*Просит правки/);
   await expect(talk.locator("li").last()).toContainText(/masha\s*Одобрено/);
   await expect(task(page).getByRole("list", { name: "Что с ней связано" }).getByRole("link")).toContainText(TAB);
-  await task(page).getByText("Закрывает").getByRole("link", { name: "#18" }).click();
+  // Whoever has written it says so in the text as well. The one above the text is as large as a finger.
+  await task(page).getByRole("link", { name: "#18" }).first().click();
   await expect(task(page).getByRole("heading", { name: TAB })).toBeVisible();
 });
 
@@ -96,6 +97,25 @@ test("its status is changed where it is read, and the board shows it at once", a
   await expect(task(page).getByRole("button", { name: "Статус: Done, доска «Выпуск 0.3»" })).toBeVisible();
   await expect.poll(() => moves(core)).toEqual(["e5"]);
   await expect(page.locator("[data-column=e5]").locator("[data-card] > p:first-child").filter({ hasText: TAB })).toHaveCount(1);
+});
+
+test("whoever has moved a card can begin the chat at once: the word about it does not lie on that button", async ({ page, core }) => {
+  await open(page, core, { movesCards: true });
+  const said = page.locator("[data-notices] > *");
+  const begin = page.getByRole("button", { name: "Начать ещё один чат" });
+  // On a tablet, and over the page of a project, the task lies at the right, and the notice in the middle reaches into it.
+  const [board, project] = ["board?column=d4&", "project/gorynych?"];
+  const places: [width: number, over: string, to: string][] = wide(page)
+    ? [[834, board, "Done"], [1024, board, "Ready"], [1280, board, "Backlog"], [1280, project, "Done"]]
+    : [[320, board, "Done"], [393, board, "Ready"]];
+  for (const [width, over, to] of places) {
+    await page.setViewportSize({ width, height: 852 });
+    await page.goto(`${core.url}/${over}open=task&for=${encodeURIComponent("github.com/example/gorynych/issues/18")}`);
+    await page.getByRole("button", { name: /^Статус:/ }).click();
+    await page.getByRole("menuitemradio", { name: to }).click();
+    await expect(said).toContainText(`теперь в колонке «${to}»`);
+    await expect.poll(() => isApart(said, begin), `${width}, ${over}`).toBe(true);
+  }
 });
 
 test("a chat begins from what one has read", async ({ page, core }) => {
@@ -162,7 +182,7 @@ test("its card goes along when the work begins, if the person wants that", async
   await start();
   await expect(page).toHaveURL(/\/chat\//);
   await expect.poll(() => moves(core)).toEqual(["c3"]);
-  const said = page.getByRole("status").filter({ hasText: `«${HINTS}» теперь в колонке «In progress»` });
+  const said = page.getByRole("status").filter({ hasText: `${HINTS}: теперь в колонке «In progress»` });
   await said.getByRole("button", { name: "Вернуть" }).click();
   await expect.poll(() => moves(core)).toEqual(["c3", "b2"]);
   // It is remembered, and there is nothing to say where nothing would move.
@@ -210,7 +230,8 @@ test("whoever may only read boards gets the right to move cards with a code", as
   await task(page).getByRole("button", { name: /^Статус: In review/ }).click();
   await page.getByRole("menuitemradio", { name: "Done" }).click();
   await expect(task(page).getByRole("button", { name: /^Статус: In review/ }), "it is back where it was").toBeVisible();
-  await page.getByRole("alert").filter({ hasText: "нет права менять доски" }).getByRole("button", { name: "Разрешить" }).click();
+  // It stands over the task, also where that takes the whole screen.
+  await page.getByRole("status").filter({ hasText: "нет права менять доски" }).getByRole("button", { name: "Разрешить" }).click();
   await expect(page.getByRole("dialog", { name: "Вход в GitHub" })).toContainText("получит право менять доски");
   await expect.poll(() => core.sent("POST /api/tasks/login?moves=true").length).toBe(1);
 });

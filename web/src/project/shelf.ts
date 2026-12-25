@@ -4,7 +4,7 @@ import { working } from "@/lib/chats";
 import type { Project, Task, Tasks, TeamBoard, TeamCard, TeamViewName } from "@/api/types";
 import { useContextOf } from "@/context/shelf";
 import { useData } from "@/state/data";
-import { createShelves, type Shelves } from "@/state/shelves";
+import { createShelves, newest, type Shelves } from "@/state/shelves";
 import type { Whose } from "./whose";
 
 const MINUTE = 60_000;
@@ -41,10 +41,10 @@ export function useTeamBoard(board: string, whose: Whose, wanted: boolean, view 
   return useShelf(teamBoards, key, wanted);
 }
 
-/** The ways of the team to look at a board, from any of them that has come. */
+/** The ways of the team to look at a board. Every answer about it names them all, and the team may have changed them since the first. */
 export function useTeamViews(board: string): TeamViewName[] {
-  const all = teamBoards.useAll();
-  return Object.entries(all).find(([key, { value }]) => key.startsWith(`${board} `) && value)?.[1].value?.views ?? [];
+  const answers = Object.entries(teamBoards.useAll()).filter(([key]) => key.startsWith(`${board} `));
+  return newest(answers.map(([, shelf]) => shelf))?.views ?? [];
 }
 
 /** Is seen at once, before the team has it. A view may make its columns of something else, and knows nothing about this one then. */

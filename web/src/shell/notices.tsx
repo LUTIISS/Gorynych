@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { ROOMY, useMedia } from "@/lib/hooks";
+import { useOverlay } from "@/lib/overlay";
 import { hideNotice, holdNotice, letNoticeGo, notice } from "@/state/notice";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
@@ -16,6 +17,8 @@ export function Notices() {
   const roomy = useMedia(ROOMY);
   const [path] = useLocation();
   const hasComposer = /^\/(chat\/|w\/|new$)/.test(path) || (roomy && path === "/");
+  // Whoever has just moved the card of a task often begins a chat about it next, and that button is at the bottom.
+  const hasTask = useOverlay().name === "task";
   const isAlert = current !== null && !current.action;
   return (
     <div
@@ -38,8 +41,8 @@ export function Notices() {
           onBlur={letNoticeGo}
           className={cn(
             "pointer-events-auto flex max-w-dialog min-w-0 animate-pop-in items-center gap-1 rounded-xl border bg-card py-1 ps-4 pe-1 text-small shadow-soft",
-            // Below the header, and on a phone above the tabs.
-            hasComposer ? "mt-18" : "mb-6 max-md:mb-18",
+            // Below the header, or above what is at the bottom: the tabs of a phone, the button of a task.
+            hasComposer ? "mt-18" : cn("max-md:mb-18", hasTask ? "mb-20" : "mb-6"),
           )}
         >
           <p className="me-1 line-clamp-3 min-w-0 py-1.5 wrap-anywhere">{current.text}</p>

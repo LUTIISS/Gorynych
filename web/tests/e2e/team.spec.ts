@@ -112,9 +112,24 @@ test("a board is looked at in every way that the team has for it, and each board
   await boards(page).nth(1).click();
   await expect(await titles(page, "В работе")).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Вид доски/ })).toHaveCount(0);
-  // The team has taken it away meanwhile.
-  core.above.boards[RELEASE]!.views.pop();
-  await boards(page).first().click();
+});
+
+test("a way to look at a board that the team takes away is gone here too, and its name stands over no other cards", async ({ page, core }) => {
+  inTeam(core);
+  const { views } = core.above.boards[RELEASE]!;
+  views.push({ id: "PVTV_look", name: "Дизайн" });
+  core.above.labels.PVTV_look = "вид";
+  core.state.settings = { boardView: "team" };
+  await page.clock.install();
+  await page.goto(`${core.url}/board`);
+  await page.getByRole("button", { name: "Вид доски: Всё" }).click();
+  await page.getByRole("menuitemradio", { name: "Дизайн" }).click();
+  await expect(await titles(page, "Ready")).toHaveText([HINTS]);
+  await expect(await titles(page, "In review")).toHaveCount(0);
+  // Somebody deletes it on GitHub while it is looked at here. Once a minute the page asks again.
+  views.pop();
+  await page.clock.fastForward(61_000);
+  await expect(page.getByRole("button", { name: /^Вид доски/ })).toHaveCount(0);
   await expect(await titles(page, "In review")).toHaveCount(3);
 });
 

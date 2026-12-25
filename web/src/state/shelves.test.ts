@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createShelves } from "./shelves";
+import { createShelves, newest } from "./shelves";
 
 /** Answers when the test says so. */
 function asked() {
@@ -86,6 +86,14 @@ describe("a shelf", () => {
     waiting[2]!.answer("новое");
     await settled();
     expect(shelves.get("a").value).toBe("новое");
+  });
+
+  it("is believed when it is the newest of several, whichever was asked for first", () => {
+    const [before, now] = [{ value: "до", at: 1, isLoading: false }, { value: "сейчас", at: 2, isLoading: false }];
+    const isComing = { at: 0, isLoading: true };
+    expect(newest([before, now, isComing])).toBe("сейчас");
+    expect(newest([now, before])).toBe("сейчас");
+    expect(newest([isComing])).toBeUndefined();
   });
 
   it("asks again after a failure, although nothing has become old", async () => {
