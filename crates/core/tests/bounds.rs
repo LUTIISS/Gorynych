@@ -284,6 +284,24 @@ async fn what_was_allowed_once_and_not_used_is_forgotten_with_the_end_of_the_ans
 }
 
 #[test(flavor = "multi_thread")]
+async fn what_is_allowed_once_does_not_reach_a_message_that_waits_already() {
+    let mut desk = Desk::new().await;
+    let chat = desk.alone("claude/own", Mode::Full);
+    let id = chat.members[0].id.clone();
+    desk.set(Place::Chat(&chat.id), line(Finish::Draft));
+    desk.say(&chat, "правь: /etc/hosts");
+    desk.turns(&[&id]).await;
+    let refused = desk.refused(&chat).pop().unwrap().0;
+    desk.core.let_through(&refused, false).unwrap();
+    // Behind the words that allow it. What was allowed is not used in the answer to them.
+    desk.say(&chat, "правь: /etc/hosts");
+    for _ in 0..2 {
+        desk.turns(&[&id]).await;
+    }
+    assert_eq!(desk.refused(&chat).len(), 2, "{:?}", desk.said(&chat, &id));
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_task_by_the_clock_is_held_to_the_same_boundaries_while_nobody_is_there() {
     let mut desk = Desk::new().await;
     let chat = desk.alone("claude/own", Mode::Full);

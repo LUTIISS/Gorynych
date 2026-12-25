@@ -14,7 +14,6 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::core::{Core, How, Inner};
-use crate::member::Order;
 use crate::model::{Body, Mode, NewMessage, Push};
 use crate::risk::{Act, Acts};
 use crate::store::MemberRow;
@@ -172,6 +171,8 @@ pub struct InForce {
     own: Vec<(&'static str, String)>,
     /// It only looks at the work of the others.
     checks: bool,
+    /// What the person has allowed all the same, for once.
+    once: Acts,
 }
 
 impl InForce {
@@ -187,6 +188,7 @@ impl InForce {
             never: Never::ALL.into_iter().filter(is_on).collect(),
             own: set.into_iter().filter_map(|(of, bounds)| Some((of, bounds.words?))).collect(),
             checks,
+            once: Acts::new(),
         }
     }
 
@@ -220,13 +222,15 @@ impl InForce {
 
     /// What of it goes too far, the furthest at the end.
     pub(crate) fn beyond(&self, acts: &Acts) -> Vec<Act> {
-        acts.iter().copied().filter(|act| self.forbids(*act)).collect()
+        acts.iter().copied().filter(|act| self.forbids(*act) && !self.once.contains(act)).collect()
     }
 
-    /// The steps up to the line. The person has said yes to them, so nobody is asked about them any more.
+    /// The steps up to the line, and what is allowed for once. The person has said yes to them, so nobody is asked about them any
+    /// more.
     pub(crate) fn granted(&self) -> Acts {
         let steps = [Act::Commit, Act::CommitMain, Act::Push, Act::PushMain, Act::Draft, Act::Ready];
-        steps.into_iter().filter(|act| self.finish.is_some() && !self.forbids(*act)).collect()
+        let steps = steps.into_iter().filter(|act| self.finish.is_some() && !self.forbids(*act));
+        steps.chain(self.once.iter().copied()).collect()
     }
 
     /// What an agent hears instead of a yes. It goes on after it: at night nobody is there to say another word.
@@ -366,7 +370,7 @@ impl Finish {
 impl InForce {
     /// What an agent is told, or nothing when nothing is set.
     fn words(&self) -> Option<String> {
-        let Self { finish, never, own, checks } = self;
+        let Self { finish, never, own, checks, .. } = self;
         let mut said: Vec<String> = Vec::new();
         match finish.and_then(Finish::words) {
             None if own.is_empty() && never.is_empty() => return None,
@@ -497,7 +501,19 @@ impl Inner {
         ] {
             set.push((of, self.bounds_at(place)?));
         }
-        Ok(InForce::new(set, chat.check.is_some_and(|check| check.by == member.id)))
+        let bounds = InForce::new(set, chat.check.is_some_and(|check| check.by == member.id));
+        Ok(InForce { once: self.allowed.get(&member.id).map(|(_, acts)| acts.clone()).unwrap_or_default(), ..bounds })
+    }
+
+    /// With this message the person has allowed it. It holds until the answer to it is over, whatever else is said meanwhile.
+    pub(crate) fn allow_once(&mut self, members: &[String], with: i64, acts: &Acts) {
+        self.allowed.extend(members.iter().map(|id| (id.clone(), (with, acts.clone()))));
+    }
+
+    pub(crate) fn has_answered(&mut self, member: &str, said: Option<i64>) {
+        if self.allowed.get(member).is_some_and(|(with, _)| said.is_some_and(|said| said >= *with)) {
+            self.allowed.remove(member);
+        }
     }
 
     /// What this member is told about them at this moment.
@@ -549,14 +565,18 @@ impl Core {
         };
         // It was sent by a press, so nobody learns these words as something that the person likes to say (`habits.rs`).
         let message = NewMessage { text, to: vec![member.to_owned()], offered: true, ..NewMessage::default() };
-        self.say_as(&chat, &message, How::Beside)?;
+        let how = if always { How::Beside } else { How::Allowed(beyond.into_iter().collect()) };
+        self.say_as(&chat, &message, how)?;
         let done = Body::AskDone { id: refusal.into(), allowed: true, answers: None, withdrawn: false, auto: false };
         self.emit(member, done);
-        // After the message: what is allowed once is forgotten as soon as there is nothing left to answer.
-        if !always {
-            self.order(member, Order::Once(beyond.into_iter().collect()));
-        }
         Ok(())
+    }
+
+    /// Once is not twice.
+    pub(crate) fn has_done(&self, member: &str, done: &Acts) {
+        if let Some((_, acts)) = self.lock().allowed.get_mut(member) {
+            acts.retain(|act| !done.contains(act));
+        }
     }
 
     /// What holds for a member that wants to do something right now. When it cannot be read, nothing is known to be set.

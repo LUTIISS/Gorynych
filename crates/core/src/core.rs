@@ -39,6 +39,7 @@ use crate::profile;
 use crate::program;
 use crate::provider::Provider;
 use crate::replies;
+use crate::risk::Acts;
 use crate::roles;
 use crate::search;
 use crate::sessions;
@@ -225,6 +226,8 @@ pub(crate) struct Inner {
     pub given: HashMap<String, Given>,
     /// Those of a line that could not be said into it.
     pub refused: HashSet<String>,
+    /// What a member may do for once, and the message that this is meant for.
+    pub allowed: HashMap<String, (i64, Acts)>,
     pub bringing: Option<Bringing>,
     /// Whether the person is here.
     pub here: Here,
@@ -259,13 +262,14 @@ impl Drop for AtWork {
 }
 
 /// Where a message of the person comes from.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum How<'a> {
     Typed,
     /// With the repeat it comes from.
     ByTheClock(&'a str),
     /// Words to an answer that the person has given to an ask. They belong to the work that goes on, and wait in no line.
     Beside,
+    /// The same, and this is allowed until they are answered.
+    Allowed(Acts),
 }
 
 /// Where a message has gone.
@@ -348,6 +352,7 @@ impl Core {
             editing: HashMap::new(),
             given: HashMap::new(),
             refused: HashSet::new(),
+            allowed: HashMap::new(),
             bringing,
             here: Here::default(),
             left: Vec::new(),
@@ -1138,7 +1143,7 @@ impl Core {
         // What was said in a terminal meanwhile stands before the message, and not behind it.
         self.catch_up(chat);
         let said = {
-            let inner = self.lock();
+            let mut inner = self.lock();
             let known = inner.chat(chat)?;
             if known.deleted_at.is_some() {
                 bail!(word!(
@@ -1155,7 +1160,8 @@ impl Core {
                 inner.store.change_chat(chat, Some(&title_of(about)), None)?;
             }
             let repeat = if let How::ByTheClock(repeat) = how { Some(repeat) } else { None };
-            let has_to_wait = how != How::Beside && inner.has_to_wait(chat, &to, repeat.is_some())?;
+            let is_beside = matches!(how, How::Beside | How::Allowed(_));
+            let has_to_wait = !is_beside && inner.has_to_wait(chat, &to, repeat.is_some())?;
             let body = Body::User { text: text.to_owned(), to, files, repeated: repeat.is_some(), offered };
             // By the clock nobody has read anything. Whoever writes has.
             let has_read = repeat.is_none();
@@ -1170,6 +1176,9 @@ impl Core {
                 let seq = event.seq;
                 if has_read {
                     inner.store.look(chat, seq)?;
+                }
+                if let How::Allowed(acts) = how {
+                    inner.allow_once(&message.to, seq, &acts);
                 }
                 self.send(Push::Event { event });
                 Said::Seq(seq)
@@ -1750,6 +1759,7 @@ impl Core {
         let mut inner = self.lock();
         let over = inner.emit(self, id, &Body::Turn { status, problem });
         inner.store.rest(id);
+        inner.has_answered(id, said);
         if let (Some(over), Ok(Some(member))) = (over, inner.store.member(id)) {
             // Without a place the person can go back all the same, and the program is told in words what was said.
             let _ = inner.store.keep_place(&member, over, place.as_deref());
