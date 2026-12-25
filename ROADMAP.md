@@ -4,21 +4,19 @@ In the order in which it is likely to come. What is done stands in the [releases
 
 ## Being built
 
-- [ ] Files and working copies in the sidebar, and moving a chat to another project
-- [ ] The board of your team from GitHub, with its own columns
-- [ ] A page that says what runs, what it costs and where everything lies
-- [ ] After an update the agents go on by themselves
+- [ ] A companion on the desktop that says what goes on and takes a task
+- [ ] Files that go back together with a message: how the project was before each one, and names before anything returns
+- [ ] The chats of another Mac or another account in the same list
+- [ ] A page that needs less of the machine, also with hundreds of chats
 
 ## Being drawn
 
-- [ ] A first meeting that shows what this is in a minute
-- [ ] A chronicle of what you have done with it, that opens new themes and heroes
+- [ ] A password for coming in from outside beside the face, and a way back in for whoever has lost both
 - [ ] A mode for whoever wants to see the code
-- [ ] Conversations that run somewhere else, in the same list: the Gorynych of another account or another Mac, sessions in the cloud
 
 ## Later
 
-- [ ] Files that go back together with a message: how the project was before each one, and names before anything returns
+- [ ] Gorynych on a server of your own, for agents that go on while the Mac sleeps
 - [ ] **Windows.** The core, the service and the page are not tied to the Mac. To be built anew: the window with its menu and notices
   (WebView2), updates and their signature, the closed room in which foreign files are drawn, and the rules that decide which command of an
   agent has to be asked about, for PowerShell.

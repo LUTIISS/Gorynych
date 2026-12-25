@@ -15,6 +15,10 @@ this app is about.
   same question to another agent. "2 of 2" leads back to every version, with everything that was said after it.
 - **It decides by itself, and asks when it matters.** Everyday commands and edits go on. A question comes before what cannot be
   undone or leaves your Mac: a push, a publish, a deletion outside of the project, anything that reads a key.
+- **You draw the line.** Changed files, a commit, a branch, a draft, a pull request for review: beyond it an agent is stopped before
+  anything happens, and you are shown what it wanted. Merging stays with you.
+- **A foreign project starts nothing by itself.** The hooks, servers and helper commands that a folder brings along run after you have seen
+  them and said yes. Until then the agents work without them.
 - **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
   everything that was said.
 - **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.
@@ -27,6 +31,7 @@ this app is about.
 - **A library of skills.** Every skill of all three programs in one place, with every version it has had.
 - **The limits of all subscriptions** in sight, and how they were used over time.
 - **Speaking instead of typing.** Whisper writes it down on your Mac.
+- **A chronicle of what you have done together**, as gingerbreads that you can take into your hand and turn.
 
 The interface speaks English and Russian, and follows the language of your Mac.
 
@@ -55,6 +60,24 @@ whether there is a net at all, so that it can say where the way ends. That reque
 It never reads, copies or keeps a login. Signing in is done by the programs, and limits are asked from them.
 
 The chats are in `~/Library/Application Support/Gorynych`, together with a folder for every further subscription that you add.
+
+## What an agent may do without you
+
+Every chat has a mode. In “Decides on its own” everyday edits and commands go on, and a question comes before a push, before publishing, before
+deleting what is not its own, and before a key or a sign-in is opened. “Never asks” goes as far as your boundaries.
+
+**Boundaries** say where an agent stops when it works on its own, and what it leaves alone: the main branch, what cannot be undone, keys, words in
+your name, publishing, dependencies, the internet. They are set for everything, for a project or for one chat. In these two modes the app itself
+holds to them: Claude Code and Codex ask it before every command, whatever their own settings allow, and without an answer nothing is done. What was
+stopped stands in the chat, and can be allowed once or for this chat. What you have allowed for good in Antigravity itself, it does beyond the
+boundaries too. Your own words, and that nothing should cost money, an agent is only asked for.
+
+**What a project brings along.** A folder can hold hooks, servers, helper commands, variables and rights that the programs would start or follow
+without a question. Gorynych lets them work without all of that and shows you what is there. A yes counts for these very commands together with
+the scripts that they name. When a branch or an update brings something else, it asks again and marks what is new.
+
+All of this helps against mistakes and against strangers. It is no wall: an agent works with your rights, and what a program does inside of itself
+nobody can see.
 
 ## Conversations from a terminal
 
