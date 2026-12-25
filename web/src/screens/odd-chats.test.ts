@@ -194,6 +194,16 @@ describe("a chat opens", () => {
     expect(page.split("Ссылка приходит на почту").length).toBeGreaterThan(10);
   });
 
+  it("and says of a message without an answer that it has none", () => {
+    const over = eventsOf([
+      { body: { kind: "user", text: "/model", to: [CLAUDE] } },
+      { by: CLAUDE, body: { kind: "turn", status: "done" } },
+    ]);
+    const alone = chatOf({ members: [member(CLAUDE)] });
+    expect(draw(alone, over)).toContain("Без ответа");
+    expect(draw(alone, everyKind("Слова"))).not.toContain("Без ответа");
+  });
+
   it.each(Object.entries(words))("with %s in every place where words can stand", (_name, said) => {
     expect(() => draw(everywhere(said), everyKind(said))).not.toThrow();
     // At the end of the chat, and while it is still being written.

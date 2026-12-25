@@ -316,7 +316,9 @@ fn texts(content: &Content) -> impl Iterator<Item = &str> {
         .chain(parts.iter().filter_map(|part| if let Part::Text { text } = part { Some(text.as_str()) } else { None }))
 }
 
-/// Every answer gets an end, as it has in a chat.
+/// Every message gets an end, as it has in a chat, also one that nobody has answered: a command like `/model`, one that was stopped before
+/// the first word, the first of two in a row. The page counts on it, and would put every later answer under the message before its own
+/// (`web/src/thread/rounds.ts`).
 fn in_rounds(way: Vec<Step>, failed: &HashMap<String, bool>) -> Vec<Said> {
     let mut all: Vec<Said> = Vec::new();
     let mut is_open = false;
@@ -332,6 +334,7 @@ fn in_rounds(way: Vec<Step>, failed: &HashMap<String, bool>) -> Vec<Said> {
                         let before = all.last().map_or(at.clone(), |(at, _)| at.clone());
                         all.push((before, end(TurnStatus::Done)));
                     }
+                    is_open = true;
                     all.push((at.clone(), body));
                 }
                 Body::Tool { id, name, title, detail, .. } => {
@@ -460,7 +463,7 @@ mod tests {
             )
             .person("9", Some("8"), "Три")
             .line("user", "10", Some("9"), json!({"isSidechain":true,"message":{"content":"помощнику"}}));
-        assert_eq!(talk.read(), ["я: Раз", "он: Раз", "Done", "я: Два", "он: Два", "Done", "я: Три"]);
+        assert_eq!(talk.read(), ["я: Раз", "он: Раз", "Done", "я: Два", "он: Два", "Done", "я: Три", "Done"]);
     }
 
     #[test]
@@ -476,7 +479,16 @@ mod tests {
             .line("attachment", "6", Some("5"), meanwhile("human", json!([{"type":"text","text":"<div> мигает"}])));
         assert_eq!(
             talk.read(),
-            ["я: Почини вход", "он: Смотрю", "Done", "я: И тесты тоже", "он: И тесты", "Done", "я: <div> мигает"]
+            [
+                "я: Почини вход",
+                "он: Смотрю",
+                "Done",
+                "я: И тесты тоже",
+                "он: И тесты",
+                "Done",
+                "я: <div> мигает",
+                "Done"
+            ]
         );
         assert!(has_news(talk.keep().path(), "2026-12-24T09:00:04Z").unwrap());
     }
@@ -490,7 +502,80 @@ mod tests {
             .line("user", "3", Some("2"), json!({"message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}))
             .line("user", "4", Some("3"), json!({"origin":{"kind":"human"},"message":{"content":[{"type":"image","source":{}},{"type":"text","text":"вот"}]}}))
             .line("user", "5", Some("4"), json!({"message":{"content":"<local-command-stdout>ok</local-command-stdout>"}}));
-        assert_eq!(talk.read(), ["я: /review high", "он: Смотрю", "Stopped", "я: [картинка]\nвот"]);
+        assert_eq!(talk.read(), ["я: /review high", "он: Смотрю", "Stopped", "я: [картинка]\nвот", "Done"]);
+    }
+
+    #[test]
+    fn every_message_has_an_end_of_its_own_whatever_came_of_it() {
+        let mut talk = Talk(Vec::new());
+        let stop = json!({"message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}});
+        let command = "<command-name>/model</command-name>\n<command-args></command-args>";
+        talk.line("user", "1", None, json!({"message":{"content":command}}))
+            .line(
+                "user",
+                "2",
+                Some("1"),
+                json!({"message":{"content":"<local-command-stdout>ok</local-command-stdout>"}}),
+            )
+            // Two in a row, and only the second is answered.
+            .person("3", Some("2"), "Раз")
+            .person("4", Some("3"), "Нет, два")
+            .claude("5", "4", text("Два"))
+            // Stopped before the first word.
+            .person("6", Some("5"), "Три")
+            .line("user", "7", Some("6"), stop.clone())
+            // Stopped in the middle, and it goes on by itself: somebody else has written to it.
+            .person("8", Some("7"), "Четыре")
+            .claude("9", "8", text("Нач"))
+            .line("user", "10", Some("9"), stop)
+            .line(
+                "user",
+                "11",
+                Some("10"),
+                json!({"message":{"content":"<agent-message>готово</agent-message>"},"origin":{"kind":"peer"}}),
+            )
+            .claude("12", "11", text("ато"))
+            // A helper beside it, and a conversation that was made shorter.
+            .line("assistant", "13", Some("12"), json!({"isSidechain":true,"message":{"content":[text("помощник")]}}))
+            .line("system", "14", None, json!({"subtype":"compact_boundary","logicalParentUuid":"12"}))
+            .line(
+                "user",
+                "15",
+                Some("14"),
+                json!({"isCompactSummary":true,"message":{"content":"This session is being continued"}}),
+            )
+            .person("16", Some("15"), "Пять")
+            .line(
+                "attachment",
+                "17",
+                Some("16"),
+                json!({"attachment":{"type":"queued_command","prompt":"Шесть","origin":{"kind":"human"}}}),
+            )
+            .claude("18", "17", text("Пять и шесть"));
+        assert_eq!(
+            talk.read(),
+            [
+                "я: /model",
+                "Done",
+                "я: Раз",
+                "Done",
+                "я: Нет, два",
+                "он: Два",
+                "Done",
+                "я: Три",
+                "Stopped",
+                "я: Четыре",
+                "он: Нач",
+                "Stopped",
+                "он: ато",
+                "Done",
+                "я: Пять",
+                "Done",
+                "я: Шесть",
+                "он: Пять и шесть",
+                "Done"
+            ]
+        );
     }
 
     #[test]

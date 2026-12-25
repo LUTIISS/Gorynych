@@ -3,10 +3,12 @@ import type { ChatEvent, EventBody } from "@/api/types";
 import { answersToAsks, brokenOff, buildThread, laneItems, openAsks, type Round, type Thread } from "./rounds";
 
 let seq = 0;
+/** In minutes. It stands still unless a test says otherwise. */
+let clock = 0;
 
 function add(body: EventBody, memberId?: string): ChatEvent {
   seq += 1;
-  return { seq, chatId: "c1", memberId, at: "2026-12-23T10:00:00Z", body };
+  return { seq, chatId: "c1", memberId, at: new Date(Date.UTC(2026, 11, 23, 10, clock)).toISOString(), body };
 }
 
 const say = (text: string, ...to: string[]) => add({ kind: "user", text, to });
@@ -31,6 +33,80 @@ const words = ({ memberId, events }: Round["lanes"][number]) => [
   memberId,
   events.flatMap(({ body }) => (body.kind === "answer" ? [body.text] : body.kind === "turn" ? [body.status] : [])),
 ];
+
+/** Every message with what was said to it, whoever said it. */
+const pairs = (events: ChatEvent[]) =>
+  buildThread(events).parts.flatMap((part) =>
+    part.type === "round" ? [[textOf(part), part.lanes.flatMap(({ events }) => events.flatMap(({ body }) => (body.kind === "answer" ? [body.text] : [])))]] : [],
+  );
+
+describe("a chat that comes from a terminal", () => {
+  const asked = (text: string) => [say(text, "a"), answer("a", `ответ: ${text}`), end("a")];
+
+  it("has every answer under its own message, although a command had none", () => {
+    const events = [say("/model", "a"), say("/effort", "a"), ...asked("Раз"), ...asked("Два"), say("Стой", "a"), ...asked("Три")];
+    const told = [["/model", []], ["/effort", []], ["Раз", ["ответ: Раз"]], ["Два", ["ответ: Два"]], ["Стой", []], ["Три", ["ответ: Три"]]];
+    expect(pairs(events)).toEqual(told);
+    // Also while only its end is loaded, and while somebody is at work again.
+    expect(pairs(events.slice(2))).toEqual(told.slice(2));
+    const more = [say("Четыре", "a"), answer("a", "ответ: Четыре")];
+    expect(pairs([...events, ...more])).toEqual([...told, ["Четыре", ["ответ: Четыре"]]]);
+  });
+
+  it("goes on under the same message after a stop", () => {
+    const events = [say("/model", "a"), say("Раз", "a"), answer("a", "нач"), end("a", "stopped"), answer("a", "ато"), end("a"), ...asked("Два")];
+    expect(pairs(events)).toEqual([["/model", []], ["Раз", ["нач", "ато"]], ["Два", ["ответ: Два"]]]);
+  });
+
+  it("begins with the message that was just written here, and not with the last one of the terminal", () => {
+    const events = [...asked("Раз"), say("/exit", "a"), say("Два", "a")];
+    expect(textOf(buildThread(events).at.a!)).toBe("Два");
+    expect(pairs([...events, answer("a", "ответ: Два")])).toEqual([["Раз", ["ответ: Раз"]], ["/exit", []], ["Два", ["ответ: Два"]]]);
+  });
+
+  it("does not move the answers of a chat of ours, in which messages have waited", () => {
+    const events = [say("Раз", "a"), say("Два", "a"), answer("a", "а1"), end("a"), answer("a", "а2"), end("a")];
+    expect(pairs(events)).toEqual([["Раз", ["а1"]], ["Два", ["а2"]]]);
+    // Two of them had one answer, because the second was read into it.
+    const joined = [say("Ноль", "a"), answer("a", "а"), add({ kind: "user", text: "И ещё", to: ["a"] })];
+    joined.push(add({ kind: "read", of: seq, during: joined[0]!.seq }, "a"), answer("a", "б"), end("a"));
+    expect(pairs([...joined, ...events]).slice(2)).toEqual([["Раз", ["а1"]], ["Два", ["а2"]]]);
+    // Days later the same chat went on in a terminal.
+    clock = 3 * 24 * 60;
+    const there = [say("/model", "a"), ...asked("Три"), ...asked("Четыре")];
+    // And days later here again, where one is stopped, and what has waited goes on.
+    clock *= 2;
+    const here = [say("Пять", "a"), say("Шесть", "a"), answer("a", "а5"), say("Семь", "a"), end("a", "stopped")];
+    here.push(answer("a", "а6"), end("a"), answer("a", "а7"), end("a"));
+    clock = 0;
+    expect(pairs([...events, ...there, ...here]).slice(2)).toEqual([
+      ["/model", []],
+      ["Три", ["ответ: Три"]],
+      ["Четыре", ["ответ: Четыре"]],
+      ["Пять", ["а5"]],
+      ["Шесть", ["а6"]],
+      ["Семь", ["а7"]],
+    ]);
+  });
+
+  it("still knows it when somebody says something by themselves much later", () => {
+    const events = [say("/model", "a"), ...asked("Раз")];
+    clock = 24 * 60;
+    const more = [answer("a", "сборка готова"), end("a")];
+    clock = 0;
+    expect(pairs([...events, ...more])).toEqual([["/model", []], ["Раз", ["ответ: Раз", "сборка готова"]]]);
+  });
+
+  it("waits for whoever is still at an earlier message", () => {
+    const events = [say("Раз", "a", "b"), answer("b", "б1"), answer("a", "а1"), end("a"), say("Два", "a", "b"), answer("a", "а2"), end("a"), end("b")];
+    expect(textOf(buildThread(events).at.b!)).toBe("Два");
+    // It runs something for hours before it says a word, and meanwhile the others go on.
+    clock = 5 * 60;
+    const more = [say("Три", "a", "b"), answer("b", "б2"), end("b"), answer("b", "б3"), end("b")];
+    clock = 0;
+    expect(pairs([...events, ...more])).toEqual([["Раз", ["а1", "б1"]], ["Два", ["а2", "б2"]], ["Три", ["б3"]]]);
+  });
+});
 
 describe("putting answers under their messages", () => {
   it("separates members who answer at the same time", () => {
@@ -76,8 +152,8 @@ describe("putting answers under their messages", () => {
   });
 
   it("does not move an answer that has only begun when another message is sent", () => {
-    // Nothing of the second answer is stored yet, there is only the text being written.
-    const events = [say("Первый", "a"), answer("a", "а1"), end("a"), say("Второй", "a"), say("Третий", "a")];
+    // Nothing of the second answer is stored yet, there is only the text being written. Somebody else was free for the third one.
+    const events = [say("Первый", "a"), answer("a", "а1"), end("a"), say("Второй", "a", "b"), say("Третий", "a", "b")];
     const thread = buildThread(events);
     expect(textOf(thread.at.a!)).toBe("Второй");
     expect(thread.queue.a!.map(textOf)).toEqual(["Третий"]);

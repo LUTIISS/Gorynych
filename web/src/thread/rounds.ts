@@ -1,4 +1,5 @@
 import type { ChatEvent, EventBody } from "@/api/types";
+import { unanswered } from "./unanswered";
 
 /**
  * What was said to somebody and what each of them did about it. It was said by the person, by the clock, or by the core,
@@ -50,13 +51,15 @@ interface Track {
  *
  * The core gives a member one message per turn, in the order they were sent, and every turn ends with an event of its
  * own. A turn without a message happens too, when something left running in the background comes to an end. What was said
- * into an answer has a mark at the place where it was read, and from there on the answer belongs to that message.
+ * into an answer has a mark at the place where it was read, and from there on the answer belongs to that message. What comes from a
+ * terminal may have messages without a turn (`unanswered.ts`).
  */
 export function buildThread(events: ChatEvent[]): Thread {
   const parts: Thread["parts"] = [];
   const rounds = new Map<number, Round>();
   const tracks = new Map<string, Track>();
   let head: Round | undefined;
+  const never = unanswered(events);
 
   const track = (memberId: string): Track => {
     let found = tracks.get(memberId);
@@ -88,7 +91,7 @@ export function buildThread(events: ChatEvent[]): Thread {
       };
       parts.push(round);
       rounds.set(event.seq, round);
-      for (const id of body.to) track(id).waiting.push(round);
+      for (const id of body.to) if (!never.get(id)?.has(event.seq)) track(id).waiting.push(round);
       continue;
     }
 
