@@ -342,11 +342,15 @@ export function useThreadScroll(options: Options): ThreadScroll {
       noteSeen(body, sight, follower.goes());
       // In a short answer that goes along the name stays in sight by itself.
       const isHeld = name && (aheadOf(name) === 0 || name.closest("[data-goes]"));
-      pressed = isHeld ? { name, at, top: name.getBoundingClientRect().top - sight.top } : undefined;
+      // Pressed again before everything stands: the hand is where it was.
+      const before = pressed && pressed.name === name && at - pressed.at < BY_PRESS ? pressed.top : undefined;
+      pressed = isHeld ? { name, at, top: before ?? name.getBoundingClientRect().top - sight.top } : undefined;
     };
 
     let stillness: ReturnType<typeof setTimeout> | undefined;
     const pull = (way: "up" | "down") => {
+      // Whoever scrolls goes on from there.
+      pressed = undefined;
       follower.pull(way, performance.now());
       // The last words may have come while the hand was moving, and nothing after them.
       clearTimeout(stillness);
