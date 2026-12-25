@@ -84,6 +84,8 @@ async fn every_working_copy_says_by_name_what_of_it_is_nowhere_else() {
     std::fs::write(desk.folder.join("a.txt"), "three\n").unwrap();
     git(&desk.folder, &["commit", "-q", "-a", "-m", "Дальше"]);
 
+    let loose = |folder: &Path| walk(&folder.join(".git/objects"));
+    let before = loose(&desk.folder);
     let all = desk.all().await;
     assert_eq!((all.main.as_deref(), all.server, all.copies.len()), (Some("main"), true, 6));
     let main = &all.copies[0];
@@ -100,11 +102,7 @@ async fn every_working_copy_says_by_name_what_of_it_is_nowhere_else() {
     let fresh = of(&all, "fresh");
     assert_eq!((fresh.merged, fresh.alone, fresh.from_main), (false, 0, Some((0, 2))), "nothing was done here yet");
 
-    // Looking leaves nothing behind in the repository.
-    let loose = |folder: &Path| walk(&folder.join(".git/objects"));
-    let before = loose(&desk.folder);
-    desk.all().await;
-    assert_eq!(loose(&desk.folder), before);
+    assert_eq!(loose(&desk.folder), before, "looking leaves nothing behind in the repository");
     // What the main branch has on the server is safe as well, also when the folder of the project is behind it.
     git(&desk.folder, &["push", "-q"]);
     git(&desk.folder, &["reset", "-q", "--hard", "HEAD~2"]);

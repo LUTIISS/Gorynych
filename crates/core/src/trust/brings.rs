@@ -17,6 +17,7 @@ use sha2::{Digest as _, Sha256};
 use super::{Kind, Thing, hex, trusts};
 use crate::papers::is_secret;
 use crate::provider::Provider;
+use crate::say;
 use crate::skills;
 use crate::tools::seen;
 
@@ -143,7 +144,8 @@ const WORDS_OF_ANTIGRAVITY: [&str; 6] = ["AGENTS.md", "GEMINI.md", "rules", "rul
 /// In bytes.
 const LARGEST: u64 = 4_000_000;
 /// Of a command, as it is shown.
-const LONGEST: usize = 600;
+const LONGEST: usize = 2_000;
+const LONGEST_GAP: usize = 12;
 const LONGEST_RULES: usize = 32_000;
 /// Things in one folder, and files in one that is searched through. Whoever has more has something to hide.
 const MOST: usize = 400;
@@ -601,8 +603,8 @@ impl Look<'_> {
         self.things.push(Thing {
             of,
             kind,
-            name: seen(&short(name)),
-            what: seen(&short(what)),
+            name: shown(name),
+            what: shown(what),
             file: file.to_string_lossy().into_owned(),
             is_new: true,
             is_grave: false,
@@ -878,7 +880,7 @@ fn without_comments(text: &str) -> String {
                 is_inside = !is_inside;
                 out.push(letter);
             }
-            ('/', Some('/')) if !is_inside => while letters.next_if(|letter| *letter != '\n').is_some() {},
+            ('/', Some('/')) if !is_inside => while letters.next_if(|letter| !"\r\n".contains(*letter)).is_some() {},
             ('/', Some('*')) if !is_inside => {
                 letters.next();
                 let mut last = ' ';
@@ -904,11 +906,35 @@ fn plain(value: &Value) -> String {
     value.as_str().map_or_else(|| value.to_string(), str::to_owned)
 }
 
-fn short(words: &str) -> String {
-    if words.chars().count() <= LONGEST {
-        return words.to_owned();
+/// What the person says yes to is all of it, so nothing of it may be out of sight: a long gap would push away what comes behind it, and
+/// what is cut off is told.
+fn shown(words: &str) -> String {
+    let mut out = String::new();
+    let mut gap = String::new();
+    for letter in words.trim().chars().map(Some).chain([None]) {
+        if let Some(letter) = letter.filter(|letter| letter.is_whitespace()) {
+            gap.push(letter);
+            continue;
+        }
+        match gap.chars().count() {
+            long if long > LONGEST_GAP => out += &say!(" [пробелов: {}] ", " [{} spaces] ", long),
+            _ => out += &gap,
+        }
+        gap.clear();
+        out.extend(letter);
     }
-    words.chars().take(LONGEST).chain(['…']).collect()
+    let out = seen(&out);
+    let long = out.chars().count();
+    if long <= LONGEST {
+        return out;
+    }
+    let first: String = out.chars().take(LONGEST).collect();
+    let rest = say!(
+        "[дальше ещё знаков: {}, целиком это стоит в файле]",
+        "[{} more characters, all of it is in the file]",
+        long - LONGEST
+    );
+    format!("{first}…\n{rest}")
 }
 
 fn stem(path: &Path) -> String {
