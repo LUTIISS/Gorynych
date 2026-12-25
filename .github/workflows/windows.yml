@@ -1,0 +1,59 @@
+# What of Gorynych is understood on Windows already, and which tests pass there: the core, the service, the program that plays the
+# agents, and the way from outside. Only by hand, or for a pull request with the label "windows": as long as a part of it is red
+# nobody has to wait for it. When all of it is green it goes into tests.yml, beside the same on Ubuntu. A fork runs nothing by itself.
+name: Windows
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    if: >-
+      github.repository == 'LUTIISS/Gorynych' && (github.event_name == 'workflow_dispatch' ||
+      github.event.label.name == 'windows' ||
+      github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'windows'))
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      # Git for Windows writes other line ends into every file that it lays there, and the tests compare files letter by letter.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      # First everything that does not even compile, in all crates at once and not only in the first one.
+      - run: cargo check --workspace --all-targets --keep-going --message-format short
+      - run: cargo test --workspace --no-fail-fast
+
+  tunnel:
+    if: >-
+      github.repository == 'LUTIISS/Gorynych' && (github.event_name == 'workflow_dispatch' ||
+      github.event.label.name == 'windows' ||
+      github.event.action == 'synchronize' && contains(github.event.pull_request.labels.*.name, 'windows'))
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: helpers/tunnel
+    steps:
+      - run: git config --global core.autocrlf false
+        working-directory: .
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: helpers/tunnel/go.mod
+          cache-dependency-path: helpers/tunnel/go.sum
+      - run: go vet ./...
+      # Also when the look at the code has found something: a test that runs says more.
+      - run: go test ./...
+        if: always()
