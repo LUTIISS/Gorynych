@@ -215,7 +215,7 @@ test("a window that was covered shows the newest at once, before the browser mea
   });
   await goesOn(page, long);
   await goesOn(page, long);
-  expect(await leftBelow(page)).toBeGreaterThan(500);
+  await expect.poll(() => leftBelow(page), "both pieces are drawn, and nobody has followed them").toBeGreaterThan(500);
   const left = await thread(page).evaluate((view) => {
     (window as unknown as { cover: Cover }).cover.isCovered = false;
     document.dispatchEvent(new Event("visibilitychange"));
