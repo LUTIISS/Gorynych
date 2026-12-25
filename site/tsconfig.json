@@ -15,7 +15,8 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": { "@/*": ["../web/src/*"] }
   },
   "include": ["*.ts", "build", "src", "scenes", "tests", "types"]
 }
