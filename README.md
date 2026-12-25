@@ -89,8 +89,9 @@ chat has and goes on from there.
 Whoever works in ten chats comes back to each of them after hours. The panel beside a chat says first where that chat stands: what
 waits for you, what it is about, what is left, done and decided. Every line leads to the message it comes from, and every line can
 be corrected. Commits, a pull request, files that are in no commit and the time of the agents are counted and not written. One line of
-it stands under the title in the list of all chats, and on a phone in the head of the chat. The lightest model writes it, when you
-come back and something is new.
+it stands wherever there are many chats: in the list, on the board, in the search, beside the sidebar, and on a phone in the head of
+the chat. Whoever comes back after a night finds on top what has ended meanwhile. All of it can be copied as Markdown, or taken into a
+new chat for the next agent. The lightest model writes it, when you come back and something is new.
 
 The other face of the panel, and a window of its own, speaks of the project: what has happened, how far the plan is, what comes next
 and what must not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`,

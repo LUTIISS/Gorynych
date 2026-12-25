@@ -5,7 +5,7 @@ import { copyText } from "@/lib/clipboard";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
 
-interface CopyButtonProps extends Omit<ComponentProps<typeof Button>, "value" | "variant" | "size"> {
+interface CopyButtonProps extends Omit<ComponentProps<typeof Button>, "value"> {
   /** What is copied, or how. That says whether it has worked. */
   value: string | (() => Promise<boolean>);
   label: string;

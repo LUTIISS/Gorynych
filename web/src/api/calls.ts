@@ -4,6 +4,7 @@ import type {
   AppFacts,
   AppSetup,
   Attachment,
+  Away,
   Begun,
   Brief,
   Bringing,
@@ -129,6 +130,9 @@ export const changeChat = (chatId: string, change: ChatChange) =>
   request<Chat>("PATCH", `/api/chats/${id(chatId)}`, { body: change });
 
 /** The person has seen everything up to this event. */
+/** Somebody does something on this page. The answer says when nobody was here, if the person has just come back from hours. */
+export const here = () => request<Partial<Away>>("POST", "/api/here", { body: {} });
+
 export const look = (chatId: string, seq: number) =>
   request("POST", `/api/chats/${id(chatId)}/look`, { body: { seq } });
 

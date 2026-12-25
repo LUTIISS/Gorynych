@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::BTreeMap;
 use std::process::Command;
 
 use common::Desk;
@@ -113,6 +114,7 @@ async fn a_list_of_chats_is_one_question_and_only_about_what_is_new() {
     );
     desk.works(&first, "Раз").await;
     desk.works(&second, "Два").await;
+    desk.works(&busy, "Три").await;
     desk.say(&busy, "глухо");
     desk.until("somebody at work", |push| matches!(push, Push::Live { .. }).then_some(())).await;
     let ids: Vec<String> = [&first, &second, &busy, &empty].map(|chat| chat.id.clone()).into();
@@ -156,6 +158,38 @@ async fn a_list_of_chats_is_one_question_and_only_about_what_is_new() {
     desk.core.write_briefs(&ids[1..2], false).unwrap();
     let brief = desk.written(&second).await;
     assert_eq!(brief.stands, "Прочитано сообщений: 1, строк из прошлой сводки: 5");
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_plan_that_an_agent_has_asked_about_is_read_with_all_its_steps() {
+    let mut desk = Desk::with_a_writer().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.core.change_member(&chat.members[0].id, None, Some(Mode::Plan)).unwrap();
+    desk.say(&chat, "план");
+    let (ask, _) = desk.ask().await;
+    desk.core.answer(&ask, true, None, BTreeMap::new()).unwrap();
+    desk.turns(&[&chat.members[0].id]).await;
+    desk.core.write_briefs(std::slice::from_ref(&chat.id), false).unwrap();
+    assert_eq!(desk.written(&chat).await.decided[1].text, "Сначала тест, потом код.");
+}
+
+#[test(flavor = "multi_thread")]
+async fn whoever_has_written_a_moment_ago_has_not_been_away() {
+    let desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let says = |at: &str, repeated: bool| {
+        let body = Body::User { text: "Привет".into(), to: vec![], files: vec![], repeated, offered: false };
+        desk.happened(&chat, at, None, body);
+    };
+    says("2026-01-01T10:00:00.000Z", false);
+    // What the clock has said is no sign of anybody.
+    says("2026-01-02T10:00:00.000Z", true);
+    assert_eq!(desk.core.here().unwrap().unwrap().since, "2026-01-01T10:00:00Z");
+    assert!(desk.core.here().unwrap().is_some(), "also on the next device");
+    let other = Desk::new().await;
+    let chat = other.chat(&["claude/own"]);
+    other.say(&chat, "привет");
+    assert_eq!(other.core.here().unwrap(), None);
 }
 
 #[test(flavor = "multi_thread")]

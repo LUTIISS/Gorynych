@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { withBriefs } from "../mock/briefs.ts";
+import { someBrief, withBriefs } from "../mock/briefs.ts";
 import { fromAbove, inTeam, someDigest } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
@@ -47,7 +47,20 @@ export const abovePlaces = (): Place[] => [
     },
     act: (page) => seeOverview(page, "Чат"),
   },
-  { name: "all chats, each with its line", path: "/chats" },
+  {
+    name: "all chats, each with its line, and what has ended meanwhile on top",
+    path: "/chats",
+    before(core) {
+      withBriefs(core);
+      core.away = { since: new Date(Date.now() - 9 * 3_600_000).toISOString(), until: new Date().toISOString() };
+      core.chat("safari").unread = true;
+      core.briefs.put("safari", { ...someBrief(), stands: awkward() });
+    },
+    act: async (page) => {
+      await page.mouse.move(300, 300, { steps: 3 });
+      await expect(page.getByRole("button", { name: word("Отметить всё прочитанным", "Mark all as read") }).first()).toBeVisible();
+    },
+  },
   {
     name: "an overview beside a chat",
     path: "/chat/safari",

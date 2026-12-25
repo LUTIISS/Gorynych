@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { withBriefs } from "../mock/briefs.ts";
+import { someBrief, someTraces, withBriefs } from "../mock/briefs.ts";
 import { fromAbove } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
+import { breakOff, queue } from "../mock/waiting.ts";
 import { busy, crew } from "../mock/world.ts";
 import { linesOf, overview, seeOverview, wordsOf } from "./overview-steps.ts";
 import { expect } from "./setup.ts";
@@ -67,6 +68,74 @@ export const aboveScenes: Scene[] = [
   },
   { name: "brief-line", path: "/chat/safari", only: "phone", before: withBriefs },
   { name: "brief-chats", path: "/chats", before: withBriefs },
+  {
+    name: "coming-back",
+    path: "/chats",
+    before(core) {
+      withBriefs(core);
+      core.away = { since: new Date(Date.now() - 9 * 3_600_000).toISOString(), until: new Date().toISOString() };
+      for (const id of ["safari", "cases"]) Object.assign(core.chat(id), { unread: true, outcome: "done", updatedAt: core.chat("toast").updatedAt });
+    },
+    act: async (page) => {
+      await page.mouse.move(500, 500, { steps: 3 });
+      await expect(page.getByRole("button", { name: word("Отметить всё прочитанным", "Mark all as read") }).first()).toBeVisible();
+    },
+  },
+  {
+    name: "coming-back-first",
+    path: "/chats",
+    before(core) {
+      core.away = { since: new Date(Date.now() - 9 * 3_600_000).toISOString(), until: new Date().toISOString() };
+      core.chat("safari").unread = true;
+    },
+    act: async (page) => {
+      await page.mouse.move(500, 500, { steps: 3 });
+      await expect(page.getByRole("button", { name: word("Написать", "Write them"), exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "brief-hint",
+    path: "/new",
+    only: "desktop",
+    before: withBriefs,
+    act: async (page) => {
+      await page.getByRole("link", { name: word("Тексты для трёх", "Texts for three") }).hover();
+      await expect(page.getByRole("tooltip")).toBeAttached();
+    },
+  },
+  {
+    name: "brief-search",
+    path: "/chats?open=search",
+    before: withBriefs,
+    act: async (page) => {
+      await page.getByRole("combobox").fill(word("сервер", "server"));
+      await expect(page.getByRole("option").first()).toBeVisible();
+    },
+  },
+  {
+    name: "brief-board",
+    path: "/board",
+    before(core) {
+      full(core);
+      withBriefs(core);
+    },
+  },
+  {
+    name: "brief-stuck",
+    path: "/chat/queue",
+    before(core) {
+      core.state.settings = { ...beside };
+      withBriefs(core);
+      queue(core);
+      setImmediate(() => breakOff(core));
+      core.briefs.put("queue", someBrief());
+      core.briefs.traces.queue = someTraces();
+    },
+    act: async (page) => {
+      await seeChat(page);
+      await overview(page).getByRole("button", { name: word("Продолжить в новом чате", "Go on in a new chat") }).scrollIntoViewIfNeeded();
+    },
+  },
   { name: "overview", path: "/chat/order", before: shown, act: see },
   {
     name: "overview-first",

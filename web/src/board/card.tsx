@@ -10,6 +10,7 @@ import { headsOf, isAtWork } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
+import { useStands } from "@/overview/brief";
 import { useBeginChat } from "@/project/begin-chat";
 import { StandSigns, WhoseSign } from "@/project/stands";
 import { PullSign, takeWords, TaskIcon } from "@/project/task-line";
@@ -122,18 +123,19 @@ export const ChatCard = memo(function ChatCard(props: ChatCardProps) {
   );
 });
 
-/** Under the title: who waits, what goes on, or why a chat at rest is not over. */
+/** Under the title: who waits, what goes on, why a chat at rest is not over, or where it stands. */
 function Doing({ chat, status, column }: { chat: Chat; status: Status; column: Column }) {
   const line = useData((data) => (status === "works" ? lineOf(chat, data.live) : undefined));
+  const stands = useStands(chat, status);
   if (status === "waits") return <p className="truncate text-warning">{peopleOf(chat)}</p>;
   if (status === "works") return <p className="truncate text-muted-foreground">{line ?? peopleOf(chat)}</p>;
-  const isUnfinished = column === "queue" && !stageOf(chat);
-  if (!isUnfinished || !chat.outcome || chat.outcome === "done") return null;
-  return (
-    <p className="truncate text-muted-foreground">
-      {chat.outcome === "failed" ? text.member.failed : text.member.stopped}
-    </p>
-  );
+  const isUnfinished = column === "queue" && !stageOf(chat) && chat.outcome !== undefined && chat.outcome !== "done";
+  if (isUnfinished) {
+    return (
+      <p className="truncate text-muted-foreground">{chat.outcome === "failed" ? text.member.failed : text.member.stopped}</p>
+    );
+  }
+  return stands ? <p className="line-clamp-2 text-soft-foreground wrap-anywhere">{stands}</p> : null;
 }
 
 interface TaskCardProps extends CardProps {

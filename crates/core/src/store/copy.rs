@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use super::{INDEX, Store, fold, words_of};
+use crate::brief::Brief;
+use crate::digest::Lists as _;
 use crate::model::{Begun, Body, Repeat};
 use crate::{begun, word};
 
@@ -309,6 +311,16 @@ impl Store {
                 [id],
             )?;
             self.take_begun(Some(id))?;
+            // What the person has written in its overview is as much theirs as the chat, and every line of it leads to a message.
+            let sql = "SELECT body FROM copy.digest WHERE project = ?";
+            let brief: Option<String> = db.query_row(sql, [id], |row| row.get(0)).optional()?;
+            if let Some(mut brief) = brief.and_then(|body| serde_json::from_str::<Brief>(&body).ok()) {
+                brief.seq = now(Some(brief.seq))?.unwrap_or(0);
+                for item in brief.lists().into_iter().flatten() {
+                    item.from = now(item.from)?;
+                }
+                self.keep_brief(id, &brief)?;
+            }
             // Nothing begins to speak by itself on a Mac that has just been set up.
             let sql = "SELECT body FROM copy.repeat WHERE chat = ?";
             for body in self.all(sql, [id], |row| row.get::<_, String>(0))? {

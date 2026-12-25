@@ -95,3 +95,11 @@ export function countdown(ms: number): string {
 export function isSameDay(at: string | number, now: number): boolean {
   return new Date(at).toDateString() === new Date(now).toDateString();
 }
+
+/** Whoever was not here at three in the morning has slept, unless it was longer than a night. */
+export function isOvernight(since: string, until: number): boolean {
+  const left = Date.parse(since);
+  const three = new Date(left);
+  three.setHours(three.getHours() < 3 ? 3 : 27, 0, 0, 0);
+  return three.getTime() <= until && until - left < 20 * HOUR;
+}

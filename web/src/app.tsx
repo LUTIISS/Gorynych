@@ -29,6 +29,7 @@ import { SessionsScreen } from "@/sessions/sessions-screen";
 import { Notices } from "@/shell/notices";
 import { Screen } from "@/shell/screen";
 import { Shell } from "@/shell/shell";
+import { useSignsOfThePerson } from "@/state/away";
 import { useData } from "@/state/data";
 import { beginSession, tryNow, useSession } from "@/state/session";
 import { useStore } from "@/state/store";
@@ -47,6 +48,7 @@ function Connected({ path }: { path: string }) {
   const ready = useData((data) => data.ready);
   const isNew = useStore(welcome, (value) => value);
   useEffect(beginSession, []);
+  useSignsOfThePerson();
 
   if (phase === "stranger" || phase === "link_or_face") return <StrangerScreen />;
   if (phase === "make_key") return <NewKeyScreen />;

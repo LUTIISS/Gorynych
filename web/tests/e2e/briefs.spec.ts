@@ -15,8 +15,8 @@ test("whoever comes back to a chat reads what waits for them, what it is about, 
   core.briefs.traces.order = someTraces();
   await page.goto(`${core.url}/chat/order`);
   await openOverview(page, "Чат");
-  await expect(overview(page).getByRole("region", { name: "Ждёт ответа" })).toContainText("Codex ждёт ответа");
-  await expect(overview(page).getByRole("region", { name: "Ждёт ответа" })).toContainText("pnpm dev --port 5290");
+  await expect(overview(page).getByRole("region", { name: "Ждёт тебя" })).toContainText("Codex ждёт ответа");
+  await expect(overview(page).getByRole("region", { name: "Ждёт тебя" })).toContainText("pnpm dev --port 5290");
   await expect(overview(page)).toContainText("Самый заполненный аккаунт должен всегда стоять первым");
   await expect(overview(page).getByText(line)).toBeVisible();
   await expect(linesOf(page, "Осталось")).toHaveCount(2);

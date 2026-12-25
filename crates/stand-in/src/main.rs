@@ -451,13 +451,14 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                 let words = last.split_once("] ").map_or("", |(_, words)| words);
                 let first = said.first().and_then(|line| line.split_once("] ")).map_or("", |(_, words)| words);
                 let known = chat.lines().filter(|line| line.starts_with("- ")).count();
+                let plan = chat.split_once("План готов. Выполнять?) ").and_then(|(_, plan)| plan.lines().next());
                 json!({
                     "id": id,
                     "about": "Починить вход",
                     "stands": format!("Прочитано сообщений: {}, строк из прошлой сводки: {known}", said.len()),
                     "left": [{ "text": "Проверить на iPhone", "from": number }],
                     "done": [{ "text": format!("Сделано: {words}"), "from": number }],
-                    "decided": [{ "text": format!("Начало: {first}"), "from": 1_000_000 }],
+                    "decided": [{ "text": format!("Начало: {first}"), "from": 1_000_000 }, { "text": plan }],
                 })
             });
             say(wire, &json!({ "chats": chats.collect::<Vec<_>>() }).to_string());

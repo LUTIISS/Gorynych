@@ -25,6 +25,8 @@ const MOST: usize = 60_000;
 const OF_ONE: usize = 14_000;
 /// More of a chat is not even looked at.
 const AT_MOST_EVENTS: usize = 600;
+/// What a plan is called that an agent asks about, in both languages.
+const PLANS: [&str; 2] = ["План", "Plan"];
 /// A list is seen again and again while other things are done. The chat that is open is written about sooner (`digest::OLD`).
 const OLD_IN_A_LIST: Duration = Duration::from_secs(30 * 60);
 const FORGOTTEN: Duration = Duration::from_secs(7 * 24 * 3600);
@@ -312,7 +314,11 @@ impl Core {
                 Body::User { text, .. } => shorten(text, 1_200),
                 Body::Relay { text, .. } => shorten(text, 300),
                 Body::Answer { text } => shorten(text, 1_500),
-                Body::Ask { title, .. } => format!("(asks the person: {})", shorten(title, 200)),
+                Body::Ask { tool, title, detail, .. } => {
+                    let asks = format!("(asks the person: {})", shorten(title, 200));
+                    // Of a plan the title only says that there is one.
+                    if PLANS.contains(&tool.as_str()) { format!("{asks} {}", shorten(detail, 1_500)) } else { asks }
+                }
                 Body::Turn { status: TurnStatus::Failed, problem } => {
                     format!("(failed: {})", problem.as_deref().unwrap_or_default())
                 }

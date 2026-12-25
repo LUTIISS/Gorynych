@@ -6,7 +6,7 @@ import { codeOfLink, onThisMac } from "./link";
 import { initialsOf, shortName, signOf, toolName } from "./names";
 import { shortPath } from "./path";
 import { plural } from "./plural";
-import { ago, countdown, dayName, shortAgo } from "./time";
+import { ago, countdown, dayName, isOvernight, shortAgo } from "./time";
 import { chatAddress } from "./windows";
 
 describe("Enter in the composer", () => {
@@ -190,6 +190,16 @@ describe("words about time", () => {
     expect(on(2026, 11, 23, 23)).toBe("Вчера");
     expect(on(2026, 11, 22, 23)).toBe("Вторник, 22 декабря");
     expect(on(2025, 11, 24, 12)).toBe("24 декабря 2025 г.");
+  });
+
+  it("speak of a night only when somebody was away in the middle of it, and not for days", () => {
+    const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute);
+    const slept = (left: Date, back: Date) => isOvernight(left.toISOString(), back.getTime());
+    expect(slept(at(23, 23, 40), at(24, 7, 50))).toBe(true);
+    expect(slept(at(24, 1, 30), at(24, 9))).toBe(true);
+    expect(slept(at(24, 10), at(24, 15)), "a long lunch").toBe(false);
+    expect(slept(at(24, 4), at(24, 9)), "after a night at work").toBe(false);
+    expect(slept(at(21, 22), at(24, 9)), "a weekend").toBe(false);
   });
 
   it("count down in minutes and seconds", () => {

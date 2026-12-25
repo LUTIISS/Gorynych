@@ -17,10 +17,19 @@ interface FirstTimeProps {
   onMake(): void;
 }
 
-/** Before the first one: who will write it and from what. It costs a little, so it begins with a press. */
-export function FirstTime({ sheet, making, none, willWrite, onMake }: FirstTimeProps) {
+/** Who would write one, by name. Undefined when there is nobody who could. */
+export function useWriterName(): string | undefined {
   const accounts = useData((data) => data.accounts);
   const chosen = useSetting("digest", asItIs);
+  const writer = writerOf(accounts, readChosen(chosen));
+  if (writer) return writerName(writer);
+  // Right after the start of the Mac nobody is known to be signed in, and most likely somebody is.
+  return accounts.some(({ status }) => status === "checking") ? text.overview.somebody : undefined;
+}
+
+/** Before the first one: who will write it and from what. It costs a little, so it begins with a press. */
+export function FirstTime({ sheet, making, none, willWrite, onMake }: FirstTimeProps) {
+  const name = useWriterName();
   const overlay = useOverlay();
   const words = text.overview;
   if (!sheet || sheet.at) return null;
@@ -37,10 +46,6 @@ export function FirstTime({ sheet, making, none, willWrite, onMake }: FirstTimeP
       </div>
     );
   }
-  const writer = writerOf(accounts, readChosen(chosen));
-  // Right after the start of the Mac nobody is known to be signed in, and most likely somebody is.
-  const isKnown = !accounts.some(({ status }) => status === "checking");
-  const name = writer ? writerName(writer) : isKnown ? undefined : words.somebody;
   return (
     <div className="flex flex-col items-start gap-3 px-4 py-4 text-small">
       <div>

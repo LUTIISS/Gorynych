@@ -7,6 +7,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import type {
   Account,
   AppSetup,
+  Away,
   Chat,
   ChatEvent,
   Device,
@@ -129,6 +130,8 @@ export class MockCore {
   outside: Outside = { step: "open", address: "https://hq.example.com" };
   /** When nobody could have come in. The Mac has looked for a while and found nothing. */
   pauses: Pauses = { since: new Date(Date.now() - 3 * 86_400_000).toISOString(), pauses: [] };
+  /** When nobody was here, if the person has just come back. */
+  away?: Away;
   /** Whom news are sent to, by device. */
   readonly news = new Map<string, PushSubscriptionJSON>();
   readonly guard = new Guard(() => this.devices);
@@ -811,6 +814,8 @@ export class MockCore {
         return this.edited.changes(id, url.searchParams.get("path") ?? undefined);
       case "PATCH chats/:id/changes":
         return this.edited.mend(id, body);
+      case "POST here":
+        return this.away ?? {};
       case "PATCH settings":
         this.putSettings(body);
         return {};

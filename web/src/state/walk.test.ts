@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Chat, Member } from "@/api/types";
 import { data } from "./data";
+import { away } from "./away";
 import { emptyData } from "./reduce";
 import { unfolded } from "./sidebar";
 import { neighbour, nextNeeding } from "./walk";
@@ -25,7 +26,10 @@ function show(chats: Chat[], settings: Record<string, unknown> = {}) {
   data.set({ ...emptyData, ready: true, projects, chats, settings });
 }
 
-beforeEach(() => unfolded.set(new Set()));
+beforeEach(() => {
+  unfolded.set(new Set());
+  away.set(undefined);
+});
 
 describe("going through the chats with the keys", () => {
   it("goes in the order of the sidebar and round", () => {
@@ -35,6 +39,14 @@ describe("going through the chats with the keys", () => {
     expect(walk("w", -1)).toBe("c");
     // From another page, or from a chat that is not in the list.
     expect([walk(undefined, 1), walk("gone", -1)]).toEqual(["w", "c"]);
+  });
+
+  it("goes through what has ended while the person was away where it stands: over the projects", () => {
+    show([chat("a", "app", 9), chat("n", "site", 5, "idle", { unread: true }), chat("w", "site", 1, "waiting")]);
+    expect(["w", "a"].map((id) => neighbour(id, 1)?.id)).toEqual(["a", "n"]);
+    away.set({ since: "2026-12-24T01:00:00Z", until: "2026-12-24T10:30:00Z" });
+    expect(["w", "n", "a"].map((id) => neighbour(id, 1)?.id)).toEqual(["n", "a", "w"]);
+    expect(nextNeeding("w")?.id).toBe("n");
   });
 
   it("passes by what is folded away or not shown", () => {

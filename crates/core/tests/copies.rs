@@ -287,6 +287,39 @@ async fn a_new_mac_gets_everything_back_and_goes_on_from_there() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn the_overview_of_a_chat_comes_back_with_it_and_its_lines_still_lead_to_their_messages() {
+    let mut desk = Desk::new().await;
+    // Every event has another number here than it gets on a new Mac.
+    let (other, chat) = (desk.chat(&["claude/own"]), desk.chat(&["claude/own"]));
+    for (chat, words) in [(&other, "Другое"), (&chat, "Вход без пароля")] {
+        desk.say(chat, words);
+        desk.turns(&[&chat.members[0].id]).await;
+    }
+    let numbers = |core: &Core| {
+        let (events, _) = core.events(&chat.id, None, 100).unwrap();
+        let asked = events.iter().find(|event| matches!(event.body, Body::User { .. })).unwrap().seq;
+        (asked, events.last().unwrap().seq)
+    };
+    let (asked, last) = numbers(&desk.core);
+    let brief = json!({ "at": "2026-12-24T10:00:00.000Z", "about": "Вход", "stands": "Осталось проверить", "seq": last,
+        "left": [{ "id": "a", "text": "Проверить на iPhone", "done": false, "byHand": true, "from": asked }] });
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute("INSERT INTO digest(project, body) VALUES(?, ?)", [&chat.id, &brief.to_string()]).unwrap();
+    drop(db);
+    let copies = desk.copy().await;
+
+    let mac = NewMac::new(desk.folder_of_copies());
+    mac.takes_back(&copies.list[0].name).await;
+    let back = mac.core.brief(&chat.id).unwrap();
+    let (now, end) = numbers(&mac.core);
+    assert_ne!((now, end), (asked, last), "the test needs other numbers");
+    assert_eq!((back.left[0].from, back.seq), (Some(now), end));
+    assert_eq!((back.left[0].text.as_str(), back.left[0].by_hand), ("Проверить на iPhone", true));
+    assert_eq!(by_title(&mac.core)["Вход без пароля"].stands.as_deref(), Some("Осталось проверить"));
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_is_here_stays_as_it_is_when_something_comes_back() {
     let mut desk = Desk::new().await;
     let chats = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];

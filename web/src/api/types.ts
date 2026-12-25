@@ -770,6 +770,12 @@ export interface Item {
   from?: number;
 }
 
+/** When nobody was here, for whoever has come back a short while ago. */
+export interface Away {
+  since: string;
+  until: string;
+}
+
 /** What a chat is about and where it stands: for whoever comes back to one of many. */
 export interface Brief {
   /** When it was written. Missing until the first time. */

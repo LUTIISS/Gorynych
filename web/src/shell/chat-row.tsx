@@ -17,6 +17,7 @@ import { ChatLink } from "@/components/chat-link";
 import { StatusSlot, statusWords, useStatus } from "@/components/chat-status";
 import { ProviderMark } from "@/components/provider-mark";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
+import { Tip } from "@/components/ui/tooltip";
 import { checking, daysLeft, headsOf, placeOf, waiting, working } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useMedia, WIDE } from "@/lib/hooks";
@@ -25,12 +26,12 @@ import { byKeyboard } from "@/lib/opener";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
 import { openChatWindow } from "@/lib/windows";
-import { useAgreed } from "@/overview/brief";
-import { shownLine } from "@/overview/lines";
+import { useStands } from "@/overview/brief";
 import { goBackToTerminal } from "@/sessions/to-terminal";
 import { archive, ask, remove, restore, titleOf } from "@/state/chat-actions";
 import { RepeatMark } from "@/clock/repeat-mark";
 import { askToRepeat } from "@/clock/wish";
+import { useData } from "@/state/data";
 import { text } from "@/text";
 
 /** What can be done with a chat, wherever it is shown. */
@@ -127,16 +128,31 @@ interface ChatRowProps {
   chat: Chat;
   now: number;
   project?: string;
+  /** It is news, so it says in any case where it stands. */
+  isNews?: boolean;
 }
 
-/** One line in the sidebar. A chat that waits for the person gets a second one. */
-export function DenseChatRow({ chat, now, project }: ChatRowProps) {
+/** What is said of a chat that is news. Something has ended since the last line, so while another is written that one is not said. */
+function useNews(chat: Chat, stands: string | undefined): string | undefined {
+  const making = useData((data) => data.briefs[chat.id]?.making);
+  return making ? text.overview.chat.reading : stands;
+}
+
+/**
+ * One line in the sidebar. A chat that waits for the person gets a second one, and one that has ended while the person was away.
+ * Of the others the second line comes with a pointer at rest.
+ */
+export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const [active] = useRoute(`/chat/${chat.id}`);
   const menu = useChatMenu(chat);
   const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
+  const stands = useStands(chat, status);
   const waits = status === "waits";
   const loud = waits || status === "unread" || status === "failed";
+  const news = useNews(chat, stands);
+  // Until it is written the place is kept, and says where the chat is from.
+  const second = waits ? peopleOf(chat) : isNews ? (news ?? project) : undefined;
   // Opened with the keys, from the search or by a notice, its row may lie past the edge of the list.
   useEffect(() => {
     if (active) kept.ref.current?.scrollIntoView({ block: "nearest" });
@@ -144,34 +160,34 @@ export function DenseChatRow({ chat, now, project }: ChatRowProps) {
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
-        <ChatLink
-          chatId={chat.id}
-          aria-current={active ? "page" : undefined}
-          className={cn(
-            "flex min-w-0 flex-1 gap-2 rounded-lg px-2 text-small pointer-coarse:pe-12",
-            waits ? "items-start py-1.5" : "min-h-row items-center",
-          )}
-        >
-          <StatusSlot status={status} {...headsOf(chat)} className={cn(waits && "mt-0.5")} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span title={titleOf(chat)} className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>
-                {titleOf(chat)}
-              </span>
-              <RepeatMark chatId={chat.id} />
-              <BegunMark place={chat.id} />
-            </span>
-            {waits ? <span className="truncate text-warning">{peopleOf(chat)}</span> : null}
-            <Unseen chat={chat} status={status} />
-            {project ? <span className="sr-only">{project}</span> : null}
-          </span>
-          <time
-            dateTime={chat.updatedAt}
-            className={cn("shrink-0 text-label text-muted-foreground tabular-nums", yields)}
+        <Tip label={titleOf(chat)} more={stands ?? peopleOf(chat)} side="right" inRow>
+          <ChatLink
+            chatId={chat.id}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "flex min-w-0 flex-1 gap-2 rounded-lg px-2 text-small pointer-coarse:pe-12",
+              second ? "items-start py-1.5" : "min-h-row items-center",
+            )}
           >
-            {shortAgo(chat.updatedAt, now)}
-          </time>
-        </ChatLink>
+            <StatusSlot status={status} {...headsOf(chat)} className={cn(second && "mt-0.5")} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>{titleOf(chat)}</span>
+                <RepeatMark chatId={chat.id} />
+                <BegunMark place={chat.id} />
+              </span>
+              {second ? <span className={cn("truncate", waits ? "text-warning" : "text-muted-foreground")}>{second}</span> : null}
+              <Unseen chat={chat} status={status} />
+              {project && second !== project ? <span className="sr-only">{project}</span> : null}
+            </span>
+            <time
+              dateTime={chat.updatedAt}
+              className={cn("shrink-0 text-label text-muted-foreground tabular-nums", yields)}
+            >
+              {shortAgo(chat.updatedAt, now)}
+            </time>
+          </ChatLink>
+        </Tip>
         <MoreButton
           label={text.actions.label(titleOf(chat))}
           groups={menu}
@@ -189,15 +205,16 @@ function Unseen({ chat, status }: { chat: Chat; status: Status }) {
 }
 
 /** On a page of its own: where the chat stands or who is in it, and when something last happened there. */
-export function ChatRow({ chat, now, project }: ChatRowProps) {
+export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const menu = useChatMenu(chat);
   const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
-  const agreed = useAgreed();
+  const stands = useStands(chat, status);
+  const news = useNews(chat, stands);
   const waits = status === "waits";
   // Who waits comes first. Then what was begun and not sent: nothing else here tells of it, and who works is seen at the left.
   const begun = useBegun(chat.id);
-  const line = begun ?? (agreed && status !== "works" && chat.stands ? shownLine(chat.stands) : undefined);
+  const line = begun ?? stands;
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} className={chatRow}>
@@ -208,13 +225,23 @@ export function ChatRow({ chat, now, project }: ChatRowProps) {
               <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
               <RepeatMark chatId={chat.id} />
             </span>
-            <span className="flex min-w-0 gap-2 text-small text-muted-foreground">
-              {/* Who waits must be read. Otherwise the marks at the right say who, and the place comes first. */}
-              <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>
-                {waits ? peopleOf(chat) : (line ?? peopleOf(chat))}
+            {isNews ? (
+              // On a phone there is room for two lines from the beginning, so nothing moves when the words come.
+              <span className="line-clamp-2 text-small text-soft-foreground wrap-anywhere max-sm:min-h-[2lh]">
+                {project ? <span className="me-2 text-muted-foreground">{project}</span> : null}
+                {news ?? peopleOf(chat)}
               </span>
-              {project ? <span className={cn("truncate", !waits && "max-w-2/3 shrink-0")}>{project}</span> : null}
-            </span>
+            ) : (
+              <span className="flex min-w-0 gap-2 text-small text-muted-foreground">
+                {/* Who waits must be read. Otherwise the marks at the right say who, and the place comes first. */}
+                <span className={cn("truncate", waits && "max-w-full shrink-0 text-warning")}>
+                  {waits ? peopleOf(chat) : (line ?? peopleOf(chat))}
+                </span>
+                {project ? (
+                  <span className={cn("truncate", !waits && "shrink-0", line ? "max-w-1/3" : !waits && "max-w-2/3")}>{project}</span>
+                ) : null}
+              </span>
+            )}
             {status === "works" ? null : <Unseen chat={chat} status={status} />}
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1.5">

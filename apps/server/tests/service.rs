@@ -1006,6 +1006,8 @@ async fn the_overview_of_a_chat_goes_through() {
     assert_eq!(desk.get(&cookie, &path).await.body.get("making"), None);
     let traces = desk.get(&cookie, &format!("/api/chats/{chat}/traces")).await.body;
     assert_eq!((&traces["commits"], &traces["loose"]), (&json!([]), &json!(0)));
+    // Whoever has written a moment ago has not been away.
+    assert_eq!(desk.post(&cookie, "/api/here", json!({})).await.body, json!({}));
 }
 
 #[test(flavor = "multi_thread")]

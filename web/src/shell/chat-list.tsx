@@ -1,14 +1,23 @@
+import { CheckCheck } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
-import type { Chat, Session } from "@/api/types";
+import type { Away, Chat, Session } from "@/api/types";
+import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
+import { Tip } from "@/components/ui/tooltip";
 import { arrange, type Group, inPlace, placeName, shownOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { ROOMY, useMedia } from "@/lib/hooks";
 import { statusOf, strongest } from "@/lib/status";
+import { isOvernight } from "@/lib/time";
 import { useStill } from "@/lib/use-still";
+import { agree, useIsOpen, useLinesOf, writeOf } from "@/overview/brief";
+import { useWriterName } from "@/overview/states";
 import { LiveRows } from "@/sessions/live-rows";
 import { ChatRow, DenseChatRow } from "@/shell/chat-row";
 import { ProjectRow } from "@/shell/project-row";
+import { forgetAway, openNews, useNewsTime } from "@/state/away";
+import { lookAtAll } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { reading } from "@/state/reading";
 import { showAll, unfolded, useFolded, usePinned } from "@/state/sidebar";
@@ -28,13 +37,18 @@ interface ChatListProps {
 
 const NONE: Session[] = [];
 
-/** First those that wait for the person, then the rest by project, the freshest at the top. */
+/**
+ * First those that wait for the person, then what has ended while they were away, and the rest by project, the freshest at the
+ * top.
+ */
 export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatListProps) {
   const projects = useData((data) => data.projects);
   const pinned = usePinned();
-  const fresh = useMemo(() => arrange(chats, projects, pinned, terminal), [chats, projects, pinned, terminal]);
+  const lastNews = useNewsTime();
+  const news = found ? undefined : lastNews;
+  const fresh = useMemo(() => arrange(chats, projects, pinned, terminal, news), [chats, projects, pinned, terminal, news]);
   const { still, held, hands } = useStill(fresh, inPlace);
-  const { needsMe, groups, elsewhere } = still;
+  const { needsMe, meanwhile, groups, elsewhere } = still;
   const Row = dense ? DenseChatRow : ChatRow;
 
   return (
@@ -56,6 +70,7 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
           </ul>
         </section>
       ) : null}
+      {news && meanwhile.length > 0 ? <Meanwhile chats={meanwhile} time={news} now={now} dense={dense} /> : null}
       {groups
         // A project where nothing goes on is a line of the sidebar, but nothing that was looked for.
         .filter(({ chats, terminal }) => chats.length + terminal.length > 0 || (dense && !found))
@@ -77,6 +92,80 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
           </ul>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+interface MeanwhileProps extends Pick<ChatListProps, "chats" | "now" | "dense"> {
+  time: Away;
+}
+
+/** What has ended while the person was away, each with a line about where it stands. It goes when it was looked at. */
+function Meanwhile({ chats, time: { since, until }, now, dense }: MeanwhileProps) {
+  const projects = useData((data) => data.projects);
+  const heading = useId();
+  const roomy = useMedia(ROOMY);
+  const [, open] = useRoute("/chat/:id");
+  const isAmongThem = chats.some(({ id }) => id === open?.id);
+  useEffect(() => openNews(isAmongThem ? open?.id : undefined), [isAmongThem, open?.id]);
+  useEffect(() => () => openNews(undefined), []);
+  useLinesOf(chats);
+  const Row = dense ? DenseChatRow : ChatRow;
+  return (
+    <section>
+      <div className={cn("flex items-center justify-between gap-2 ps-7.5", dense ? "min-h-row pe-0.5" : "min-h-control")}>
+        <h2 id={heading} className="min-w-0 truncate text-small font-medium">
+          {isOvernight(since, Date.parse(until)) ? text.nav.overnight : text.nav.meanwhile}
+        </h2>
+        <Tip label={text.nav.readAll}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={text.nav.readAll}
+            onClick={() => {
+              // It goes at once, also from under the pointer. Whatever could not be told to the Mac comes back.
+              forgetAway();
+              void lookAtAll(chats);
+            }}
+            className={cn("[&_svg]:size-4", dense && "size-7 pointer-coarse:size-control")}
+          >
+            <CheckCheck />
+          </Button>
+        </Tip>
+      </div>
+      {/* Beside a sidebar it is asked there, and once is enough */}
+      {dense || !roomy ? <OfferLines chats={chats} /> : null}
+      <ul aria-labelledby={heading}>
+        {chats.map((chat) => (
+          <li key={chat.id}>
+            <Row chat={chat} now={now} project={placeName(chat, projects)} isNews />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * Asked once: whether the lightest model may write a line about each. It costs a little, and here is where it is wanted. Whoever says
+ * no is not asked again.
+ */
+function OfferLines({ chats }: Pick<ChatListProps, "chats">) {
+  const isOpen = useIsOpen();
+  const name = useWriterName();
+  if (!isOpen || !name) return null;
+  const words = text.overview.chat;
+  return (
+    <div className="flex flex-col items-start gap-1.5 ps-7.5 pe-2 pb-2 text-small">
+      <p className="text-soft-foreground">{words.offer(name)}</p>
+      <div className="flex gap-1">
+        <Button size="compact" onClick={() => void writeOf(chats)}>
+          {words.write}
+        </Button>
+        <Button variant="ghost" size="compact" onClick={() => agree(false)}>
+          {words.no}
+        </Button>
+      </div>
     </div>
   );
 }

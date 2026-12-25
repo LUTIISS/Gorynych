@@ -1,4 +1,4 @@
-import { changeChat, emptyTrash, eraseChat, stopMember } from "@/api/calls";
+import { changeChat, emptyTrash, eraseChat, look, stopMember } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Chat, Project } from "@/api/types";
 import { placeOf, waiting, working } from "@/lib/chats";
@@ -67,6 +67,17 @@ export async function eraseAll() {
   const thrown = data.get().chats.filter((chat) => placeOf(chat) === "trash");
   await emptyTrash();
   for (const { id } of thrown) dropChat(id);
+}
+
+/** Everything there is until now counts as read, without opening it. What comes later is new again. */
+export async function lookAtAll(chats: Chat[]) {
+  const last = data.get().cursor;
+  if (last === null) return;
+  try {
+    await Promise.all(chats.map(({ id }) => look(id, last)));
+  } catch (error) {
+    showNotice(text.actions.failed(problemText(error)));
+  }
 }
 
 /** Everybody who is at it in this chat. Whoever does not stop is named. */

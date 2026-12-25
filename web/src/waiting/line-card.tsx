@@ -298,7 +298,8 @@ const SOON = 20 * 3_600_000;
 const goOnWhen = (until: string, now: number) =>
   Date.parse(until) - now < SOON ? text.line.goOnAt(clock(until)) : text.line.goOnThen(moment(until, now));
 
-function headOf(reason: Reason, how: "one" | "inTurn" | "asOne", names: (ids: string[]) => string[], now: number): string {
+/** What the line waits for, in a sentence. */
+export function headOf(reason: Reason, how: "one" | "inTurn" | "asOne", names: (ids: string[]) => string[], now: number): string {
   const { line } = text;
   switch (reason.why) {
     case "work":

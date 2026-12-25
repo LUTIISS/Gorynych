@@ -1,10 +1,23 @@
-import { Files, GitBranch, GitCommitHorizontal, GitPullRequest, Hourglass, Timer } from "lucide-react";
+import {
+  Files,
+  GitBranch,
+  GitCommitHorizontal,
+  GitPullRequest,
+  Hourglass,
+  ListEnd,
+  MessageSquarePlus,
+  Timer,
+} from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import type { Chat, Traces } from "@/api/types";
+import type { Brief, Chat, Traces } from "@/api/types";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { waiting, waitingIds } from "@/lib/chats";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
+import { useNow } from "@/lib/hooks";
+import { shortName } from "@/lib/names";
 import { useOverlay } from "@/lib/overlay";
 import { span } from "@/lib/time";
 import { useSlow } from "@/lib/use-slow";
@@ -16,12 +29,17 @@ import { ABOUT } from "@/overview/edits";
 import { ItemList } from "@/overview/items";
 import { LineField } from "@/overview/line-field";
 import { asOneLine, shownLine } from "@/overview/lines";
+import { asMarkdown } from "@/overview/markdown";
 import { cover, Row } from "@/overview/row";
 import { FirstTime, NotLoaded, NotWritten } from "@/overview/states";
+import { useBeginChat } from "@/project/begin-chat";
 import { peopleOf } from "@/shell/chat-row";
+import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { openAsks } from "@/thread/rounds";
 import { text } from "@/text";
+import { headOf } from "@/waiting/line-card";
+import { reasonOf } from "@/waiting/waiting";
 
 interface ChatFaceProps {
   chat: Chat;
@@ -55,6 +73,7 @@ export function ChatFace({ chat, say, leave }: ChatFaceProps) {
     };
     return { lines: briefs.linesOf(chat.id), say, goTo };
   }, [chat.id, say, navigate]);
+  const traces = useTraces(chat);
   const words = text.overview;
   const isThere = brief?.at !== undefined;
 
@@ -100,8 +119,34 @@ export function ChatFace({ chat, say, leave }: ChatFaceProps) {
           <ItemList list="decided" items={brief.decided} unsaved={unsaved} mark="dot" most={DECIDED} />
         </Theme>
       ) : null}
-      <Behind chat={chat} />
+      <Behind chat={chat} traces={traces} />
+      {isThere ? <HandOver chat={chat} brief={brief} traces={traces} leave={leave} /> : null}
     </SheetContext>
+  );
+}
+
+interface HandOverProps extends Pick<ChatFaceProps, "chat" | "leave"> {
+  brief: Brief;
+  traces: Traces | undefined;
+}
+
+/** Whoever has read it may pass it on: to a colleague, or to an agent who begins anew and knows nothing yet. */
+function HandOver({ chat, brief, traces, leave }: HandOverProps) {
+  const begin = useBeginChat();
+  const words = text.overview.chat;
+  const all = () => asMarkdown({ title: titleOf(chat), brief, traces });
+  const goOn = () => begin({ projectId: chat.projectId, folder: chat.folder, words: `${words.goOnWords}\n\n${all()}` });
+  return (
+    <div className="flex flex-wrap gap-x-2 border-t px-1.5 py-2">
+      <CopyButton worded value={() => copyText(all())} label={words.copy} variant="ghost" size="compact" />
+      {/* A window of one chat leads nowhere else */}
+      {isAlone() ? null : (
+        <Button variant="ghost" size="compact" onClick={() => (leave ? leave(goOn) : goOn())}>
+          <MessageSquarePlus />
+          {words.goOn}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -118,18 +163,38 @@ function Theme({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-/** What an agent has asked and nobody has answered. It comes before everything else, and a press leads there. */
+/** Why messages that were already said do not go on by themselves. For a limit that comes back nobody has to do anything. */
+function stuck(chat: Chat, now: number): string | undefined {
+  const [first] = chat.line ?? [];
+  if (!first || !chat.held || chat.held.goesOn) return undefined;
+  const names = (ids: string[]) =>
+    chat.members.filter(({ id }) => ids.includes(id)).map((member) => shortName(member, chat.members));
+  return headOf(reasonOf(chat, first), "one", names, now);
+}
+
+/**
+ * What does not go on without the person: something that an agent has asked, which a press leads to, and a line of messages that
+ * stands still. It comes before everything else.
+ */
 function Waits({ chat }: { chat: Chat }) {
   const { goTo } = useSheet();
+  const now = useNow();
   const events = useData((data) => data.history[chat.id]?.events);
   const ids = waitingIds(chat);
-  if (ids.size === 0) return null;
+  const why = stuck(chat, now);
+  if (ids.size === 0 && !why) return null;
   const asks = openAsks(events ?? [], ids);
   const words = text.overview.chat;
   return (
-    <section aria-label={words.waits} className="border-b bg-warning-tint px-4 py-2">
+    <section aria-label={words.needsYou} className="border-b bg-warning-tint px-4 py-2">
       <ul>
-        {asks.length === 0 ? (
+        {why ? (
+          <Row mark={<ListEnd aria-hidden="true" className="text-warning" />} isAlive={false}>
+            <p className="font-medium text-warning">{why}</p>
+            <p>{text.line.count(chat.line?.length ?? 0)}</p>
+          </Row>
+        ) : null}
+        {ids.size > 0 && asks.length === 0 ? (
           <Row mark={<Hourglass aria-hidden="true" className="text-warning" />} isAlive={false}>
             {peopleOf(chat)}
           </Row>
@@ -227,8 +292,7 @@ function About({ about, problem }: { about: string; problem: string | undefined 
 const sign = "text-muted-foreground";
 
 /** What the Mac has counted: files, commits, a pull request, time. No model has a word in it. */
-function Behind({ chat }: { chat: Chat }) {
-  const traces = useTraces(chat);
+function Behind({ chat, traces }: { chat: Chat; traces: Traces | undefined }) {
   const { goTo } = useSheet();
   const overlay = useOverlay();
   const [showsAll, setShowsAll] = useState(false);

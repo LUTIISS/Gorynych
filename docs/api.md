@@ -137,6 +137,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `POST /api/members/:id/again` | | `{}`; takes up its last answer, when that has broken off or was stopped. No new message appears: what comes goes on in the same place |
 | `POST /api/asks/:id` | `{ allow, note?, answers?, always? }` | `{}`; `answers` maps a question's id to the chosen labels or own words. `always` only where the `ask` has it |
 | `POST /api/chats/:id/look` | `{ seq }` | `{}`; the person has seen everything up to it |
+| `POST /api/here` | `{}` | `{ since?, until? }`; the person is here, see "A project from above, and a chat" |
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
 | `POST /api/projects/:id/notes/open` | `{ path }` | `{}`; opens a note in its program. Only for a window of the app |
@@ -578,6 +579,11 @@ which chats are in sight. Then the Mac picks up to eight of them, for one questi
 ended since the last time, where nobody is at work, and where nobody has tried for ten minutes, or for half an hour when there are
 several. Of several, those without an overview in which nothing has happened for a week are left alone. It does that only with
 the setting `briefs: true`, which the page gives when the person presses the button for the first one.
+
+**Coming back.** A page says with `POST /api/here`, at most every five minutes, that somebody does something on it: moves a pointer,
+presses a key, takes the phone in the hand. A page that is only open says nothing. When nobody had been here for four hours or more,
+the answer says from when until when, for the next four hours and on every device: one looks at the phone first and sits down at the
+Mac then. Unread chats that have ended in that time stand on top of the lists until they were looked at.
 
 `Traces` are counted and not written by a model: `{ branch?, commits: { hash, subject, at, seq }[], loose, pull?: { number, url },
 worked }`. Several chats work in one folder, so commits and the pull request are read from what the commands of this chat have

@@ -13,6 +13,7 @@ import { lately } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { SPACIOUS, useMedia, useNow, WIDE } from "@/lib/hooks";
 import { projectAddress } from "@/lib/windows";
+import { useLinesOf } from "@/overview/brief";
 import { useBeginChat } from "@/project/begin-chat";
 import { takeWords } from "@/project/task-line";
 import { ScreenHeader } from "@/shell/screen";
@@ -157,6 +158,7 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
   const chats = useData((data) => data.chats);
   const projects = useData((data) => data.projects);
   const cards = useMemo(() => cardsOf(chats, tasks.cards, filters), [chats, tasks.cards, filters]);
+  useLinesOf(columns.flatMap((column) => cards.chats[column]));
   const now = useNow();
   const begin = useBeginChat();
   const view = useRef<HTMLDivElement>(null);

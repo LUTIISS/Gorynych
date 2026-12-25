@@ -534,6 +534,13 @@ impl Store {
         Ok(self.db.query_row(&sql, [chat], event).optional()?)
     }
 
+    /// When the person has last said something in any chat. By the clock nobody has said anything.
+    pub fn last_words(&self) -> Result<Option<String>> {
+        let sql = "SELECT at FROM event WHERE kind = 'user' AND NOT coalesce(json_extract(body, '$.repeated'), 0)
+            ORDER BY seq DESC LIMIT 1";
+        Ok(self.db.query_row(sql, [], |row| row.get(0)).optional()?)
+    }
+
     /// When somebody was asked to do something in a chat, when that ended, and when the person was waited for.
     pub fn marks(&self, chat: &str) -> Result<Vec<ChatEvent>> {
         let sql =

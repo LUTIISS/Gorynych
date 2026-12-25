@@ -170,6 +170,6 @@ export function withBriefs(core: MockCore) {
     cases: word("Два текста готовы, для третьего нужны фото", "Two texts are ready, the third one needs photos"),
   };
   for (const [id, stands] of Object.entries(lines)) {
-    if (core.state.chats.some((chat) => chat.id === id)) core.briefs.put(id, someBrief({ stands }));
+    if (core.state.chats.some((chat) => chat.id === id)) core.briefs.put(id, someBrief({ stands, seq: core.lastSeq }));
   }
 }

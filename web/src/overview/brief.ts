@@ -2,6 +2,7 @@ import { changeBrief, readBrief, readTraces, writeBriefs } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Brief, Chat } from "@/api/types";
 import { useMedia, useWhileSeen, WIDE } from "@/lib/hooks";
+import type { Status } from "@/lib/status";
 import { shownLine } from "@/overview/lines";
 import { change, data, useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
@@ -87,13 +88,30 @@ export function useTraces({ id, updatedAt, members }: Chat) {
   return traces.useOne(id).value;
 }
 
+/** Where a chat stands, in places with many of them. While somebody is at work or waits for the person, that says more. */
+export function useStands({ stands }: Chat, status: Status): string | undefined {
+  const agreed = useAgreed();
+  return agreed && stands && status !== "waits" && status !== "works" ? shownLine(stands) : undefined;
+}
+
+/** Nobody has said yes or no to it yet. */
+export const useIsOpen = () => useSetting(AGREED, (value) => value === undefined);
+
+/** The person wants to know where these chats stand, and from now on of all others as well. */
+export async function writeOf(chats: Chat[]) {
+  if (await setSettings({ [AGREED]: true })) await writeBriefs(idsOf(chats), true).catch(() => {});
+}
+
 /** More chats than this are not shown at once, and the Mac takes a few of them at a time. */
 const IN_SIGHT = 30;
+
+const idsOf = (chats: Chat[]) =>
+  chats.filter(({ archived, deletedAt }) => !archived && !deletedAt).slice(0, IN_SIGHT).map(({ id }) => id);
 
 /** Where many chats stand together: those that are seen get their line, if there is something new to say about them. */
 export function useLinesOf(chats: Chat[]) {
   const agreed = useAgreed();
-  const ids = chats.filter(({ archived, deletedAt }) => !archived && !deletedAt).slice(0, IN_SIGHT).map(({ id }) => id);
+  const ids = idsOf(chats);
   const wanted = agreed && ids.length > 0;
   useWhileSeen(() => wanted && void writeBriefs(ids, true).catch(() => {}), AGAIN, `${wanted}`);
 }

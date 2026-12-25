@@ -23,6 +23,7 @@ import { marksOf, matches, withoutSigns } from "@/lib/words";
 import { findKept } from "@/library/find";
 import { useKnownSkills } from "@/library/shelf";
 import { skillAddress } from "@/library/where";
+import { useAgreed, useStands } from "@/overview/brief";
 import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
 import { titleOf } from "@/state/chat-actions";
@@ -101,13 +102,17 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
   const empty = words.trim() === "";
   const alone = isAlone();
 
-  const byTitle = useMemo<Item[]>(() => {
+  const agreed = useAgreed();
+  const byTitle = useMemo(() => {
     const live = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
+    const named = live.filter((chat) => matches(chat.title, words));
+    // Also by the line that says where it stands: "waits for the key" is what one remembers of it.
+    const standing = live.filter((chat) => agreed && matches(chat.stands ?? "", words) && !named.includes(chat));
     const shown = empty
       ? live.filter((chat) => !chat.archived).slice(0, RECENT)
-      : live.filter((chat) => matches(chat.title, words)).slice(0, BY_TITLE);
-    return shown.map((chat) => ({ kind: "chat", chat }));
-  }, [chats, words, empty]);
+      : [...named, ...standing].slice(0, BY_TITLE);
+    return shown.map((chat) => ({ kind: "chat" as const, chat }));
+  }, [chats, words, empty, agreed]);
   const byProject = useMemo<Item[]>(() => {
     // A project leads to the list of its chats, and a window of one chat has no such list.
     if (empty || alone) return [];
@@ -131,7 +136,7 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
     [found, chats],
   );
   const commands = useCommands(words, alone).map((command): Item => ({ kind: "command", command }));
-  const items = [...byTitle, ...byProject, ...bySkill, ...commands, ...inside];
+  const items: Item[] = [...byTitle, ...byProject, ...bySkill, ...commands, ...inside];
 
   const take = useCallback(
     (item: Item | undefined, inWindow: boolean) => {
@@ -216,7 +221,7 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
       <div className="scroller quiet-scrollbar min-h-0 flex-1 p-2 pb-safe-bottom md:pb-2">
         <ul {...choice.list} aria-label={text.search.title}>
           <Group label={empty ? text.search.recent : text.search.chats} shown={byTitle.length > 0}>
-            {byTitle.map((item, place) => option(item, place, <ChatFound item={item} words={words} now={now} />))}
+            {byTitle.map((item, place) => option(item, place, <ChatFound chat={item.chat} words={words} now={now} />))}
           </Group>
           <Group label={text.search.projects} shown={byProject.length > 0}>
             {byProject.map((item, place) =>
@@ -297,11 +302,10 @@ function Group({ label, shown, className, children }: { label: string; shown: bo
   );
 }
 
-function ChatFound({ item, words, now }: { item: Item; words: string; now: number }) {
-  const projects = useData((data) => data.projects);
-  if (item.kind !== "chat") return null;
-  const { chat } = item;
-  const project = placeName(chat, projects);
+function ChatFound({ chat, words, now }: { chat: Chat; words: string; now: number }) {
+  const project = useData((data) => placeName(chat, data.projects));
+  // The words it was found by are seen, also while somebody is at work there.
+  const stands = useStands(chat, "quiet");
   return (
     <>
       <ChatMark chat={chat} />
@@ -309,9 +313,14 @@ function ChatFound({ item, words, now }: { item: Item; words: string; now: numbe
         <span className="truncate">
           <Marked text={titleOf(chat)} marks={marksOf(titleOf(chat), words)} />
         </span>
-        <span className="flex gap-2 truncate text-small text-muted-foreground">
-          {project ? <span>{project}</span> : null}
-          {chat.archived ? <span>{text.search.archived}</span> : null}
+        <span className="flex gap-2 text-small text-muted-foreground">
+          {project ? <span className={cn("truncate", stands && "max-w-1/3 shrink-0")}>{project}</span> : null}
+          {chat.archived ? <span className="shrink-0">{text.search.archived}</span> : null}
+          {stands ? (
+            <span className="min-w-0 truncate">
+              <Marked text={stands} marks={marksOf(stands, words)} />
+            </span>
+          ) : null}
         </span>
       </span>
       <span className="flex shrink-0 items-center gap-1">

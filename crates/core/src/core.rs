@@ -19,6 +19,7 @@ use crate::changes;
 use crate::context;
 use crate::copies;
 use crate::ear::Ear;
+use crate::here::Here;
 use crate::language;
 use crate::library::Archive;
 use crate::line::Given;
@@ -188,6 +189,8 @@ pub(crate) struct Inner {
     /// Those of a line that could not be said into it.
     pub refused: HashSet<String>,
     pub bringing: Option<Bringing>,
+    /// Whether the person is here.
+    pub here: Here,
     rev: AtomicU64,
 }
 
@@ -281,6 +284,7 @@ impl Core {
             given: HashMap::new(),
             refused: HashSet::new(),
             bringing,
+            here: Here::default(),
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),
         };

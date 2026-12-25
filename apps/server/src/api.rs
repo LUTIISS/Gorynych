@@ -152,6 +152,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/chats/{id}/brief", get(brief).patch(change_brief))
         .route("/chats/{id}/traces", get(traces))
         .route("/briefs", post(write_briefs))
+        .route("/here", post(here))
         .route("/chats/{id}/members", post(add_member))
         .route("/members/{id}", patch(change_member).delete(remove_member))
         .route("/members/{id}/stop", post(stop))
@@ -631,6 +632,11 @@ struct Seen {
 async fn write_briefs(State(server): Shared, Json(seen): Json<Seen>) -> Answer<Value> {
     server.core.write_briefs(&seen.chats, seen.if_old)?;
     Ok(done())
+}
+
+/// Somebody does something on a page.
+async fn here(State(server): Shared) -> Answer<Value> {
+    Ok(Json(server.core.here()?.map_or(json!({}), |away| json!(away))))
 }
 
 async fn traces(State(server): Shared, Path(id): Path<String>) -> Answer<Traces> {

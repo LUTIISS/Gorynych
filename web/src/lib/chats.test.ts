@@ -118,6 +118,38 @@ describe("the list of chats", () => {
     expect(order(["empty", "old"])).toEqual(["empty", "old", "new", "a", "b"]);
   });
 
+  it("shows what has ended while the person was away once, over the projects, until it was looked at", () => {
+    const away = { since: "2026-12-23T10:20:00Z", until: "2026-12-23T10:52:00Z" };
+    const atWork = { unread: true, members: [member("a", { state: "working" })] };
+    const all = [
+      chat("before", "app", 10, { unread: true }),
+      chat("ended", "app", 30, { unread: true }),
+      chat("later", "site", 40, { unread: true, outcome: "failed" }),
+      chat("seen", "app", 45),
+      chat("works", "app", 50, atWork),
+      chat("asks", "app", 55, { unread: true, members: [member("a", { state: "waiting" })] }),
+      chat("archived", "app", 41, { unread: true, archived: true }),
+      chat("now", "app", 58, { unread: true }),
+    ];
+    const { needsMe, meanwhile, groups } = arrange(all, projects, [], [], away);
+    expect([ids(needsMe), ids(meanwhile)]).toEqual([["asks"], ["later", "ended"]]);
+    expect(groups.map(({ projectId, chats }) => [projectId, ids(chats)])).toEqual([
+      ["app", ["now", "works", "seen", "before"]],
+      ["site", []],
+    ]);
+    // Whoever was here all the time has seen everything come.
+    expect(arrange(all, projects).meanwhile).toEqual([]);
+    // It was opened a moment ago, and the row stays under the pointer until that goes.
+    const now = arrange(all.map((one) => (one.id === "later" ? { ...one, unread: false } : one)), projects, [], [], away);
+    expect(ids(now.meanwhile)).toEqual(["ended"]);
+    const still = inPlace(arrange(all, projects, [], [], away), now);
+    expect(still.meanwhile.map(({ id, unread }) => [id, unread])).toEqual([["later", false], ["ended", true]]);
+    // The one that is being read keeps its place until another is opened.
+    const reading = arrange(all.map((one) => (one.id === "later" ? { ...one, unread: false } : one)), projects, [], [], { ...away, opened: "later" });
+    expect(ids(reading.meanwhile)).toEqual(["later", "ended"]);
+    expect(reading.groups.map(({ chats }) => ids(chats))).toEqual([["now", "works", "seen", "before"], []]);
+  });
+
   it("counts a chat that waits as the last change of its project", () => {
     const asking = chat("1", "site", 50, { members: [member("a", { state: "waiting" })] });
     const { groups } = arrange([asking, chat("2", "site", 1), chat("3", "app", 9)], projects);
