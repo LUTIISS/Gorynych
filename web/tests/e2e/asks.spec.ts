@@ -1,4 +1,6 @@
+import type { Page } from "@playwright/test";
 import type { Question } from "../../src/api/types.ts";
+import type { Actor, MockCore } from "../mock/core.ts";
 import { expect, test } from "./setup.ts";
 import { boxOf, lanes, thread } from "./steps.ts";
 
@@ -173,17 +175,45 @@ test("an ask out of sight is a press away", async ({ page, core }) => {
   expect((await boxOf(card)).y).toBeGreaterThan(view.y);
 });
 
-test("an ask that is further up than the loaded part of the chat is found by itself", async ({ page, core }) => {
-  // Claude has asked, and then Codex, whose place is beside it or below, has written more than a page of history.
+/** Claude has asked, and then Codex, whose place is beside it or below, has written more than a page of history. */
+async function openAfter(page: Page, core: MockCore, ask: Parameters<Actor["ask"]>[0]) {
   const codex = core.actor("order", 1);
   codex.finish("stopped");
-  core.actor("order", 0).ask({ tool: "Команда", title: "pnpm add sharp", detail: "pnpm add sharp" });
+  core.actor("order", 0).ask(ask);
   for (let line = 0; line < 230; line += 1) codex.say(`Строка ${line}.`);
   await page.goto(`${core.url}/chat/order`);
   await expect(page.getByText("Строка 229.")).toBeInViewport();
-  await page.getByRole("button", { name: "Claude ждёт ответа" }).click();
-  await page.getByRole("button", { name: "Разрешить" }).click();
+}
+
+test("an ask that is further up than the loaded part of the chat is found by itself", async ({ page, core, isMobile }) => {
+  await page.addInitScript(() => {
+    const watched = window as unknown as { hasShown: boolean };
+    const isWay = ({ textContent }: Element) => textContent === "Claude ждёт ответа";
+    const look = () => (watched.hasShown ||= [...document.querySelectorAll("main button")].some(isWay));
+    new MutationObserver(look).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await openAfter(page, core, { tool: "Команда", title: "pnpm add sharp", detail: "pnpm add sharp" });
+  const card = page.getByRole("region", { name: "Claude просит разрешения Команда" });
+  const way = page.getByRole("button", { name: "Claude ждёт ответа" });
+  // On a phone it lies above, and a button leads there. Beside a long answer it goes along, and nobody has to look for it.
+  if (isMobile) await way.click();
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await expect(way).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { hasShown: boolean }).hasShown)).toBe(isMobile);
+  // It stays there also when it grows.
+  await card.getByRole("button", { name: "Добавить пояснение" }).click();
+  await page.keyboard.type("Yes");
+  await expect(card.getByRole("button", { name: "Разрешить" })).toBeInViewport({ ratio: 1 });
+  await card.getByRole("button", { name: "Разрешить" }).click();
   await expect(lanes(page, "Claude")).toContainText("Разрешено");
+});
+
+test("questions that do not fit into the view are read from the first one, and a button leads there", async ({ page, core }) => {
+  const questions = [1, 2, 3, 4].map((id) => ({ ...color, id: String(id), question: `Какой цвет у подложки ${id}?` }));
+  await openAfter(page, core, { tool: "Вопрос", title: "Вопрос", questions });
+  await page.getByRole("button", { name: "Claude ждёт ответа" }).click();
+  await expect(page.getByText("Какой цвет у подложки 1?")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Claude ждёт ответа" })).toHaveCount(0);
 });
 
 test("a chat that waits stands first in the list until it is answered", async ({ page, core }) => {

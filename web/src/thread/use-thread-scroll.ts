@@ -197,10 +197,11 @@ export function useThreadScroll(options: Options): ThreadScroll {
       return true;
     };
 
-    // Runs after the layout and before the paint, so the correction is never seen.
-    const settle = () => {
+    // Runs after the layout and before the paint, so the correction is never seen. `isAsked`: somebody asks, or does not any more.
+    // Whether that is in sight can only be told once it stands where it will be seen.
+    const settle = (isAsked = false) => {
       const { end, height } = sightOf(box);
-      if (height !== last.height) measureAll(answersIn(body), height);
+      if (isAsked || height !== last.height) measureAll(answersIn(body), height);
       // At another width everything is as long as it never was before. That is no news.
       const isAnew = box.clientWidth !== lastWidth;
       const shift = shiftOf(isAnew);
@@ -218,7 +219,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       if (written > 1) setGrown(true);
       look();
     };
-    settleAgain.current = settle;
+    settleAgain.current = () => settle(true);
     lookAgain.current = look;
 
     /** From the end of a long answer to its first word (`AnswerActs`). */
@@ -291,7 +292,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
       else settle();
     };
 
-    const observer = new ResizeObserver(settle);
+    const observer = new ResizeObserver(() => settle());
     observer.observe(box);
     observer.observe(body);
     const listening = new AbortController();

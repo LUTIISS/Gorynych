@@ -15,15 +15,29 @@ const ROOM = 64;
 export const stopsAt = (answer: number, view: number) => Math.min(UNDER, view - answer - AIR);
 
 /**
+ * An ask is read from its first line. When it does not fit into the view, all of its answer stays where it lies, and a button leads
+ * there. This is decided once for each: a note that is added to an ask later must not send it away from under the hand.
+ */
+function hasRoomForAsk(answer: HTMLElement, view: number) {
+  const ask = answer.querySelector<HTMLElement>("[data-open-ask]");
+  if (!ask) return true;
+  ask.dataset.fits ??= String(answer.getBoundingClientRect().bottom - ask.getBoundingClientRect().top <= view - ROOM);
+  return ask.dataset.fits === "true";
+}
+
+/**
  * Tells the answers of a chat where to stop, and marks those whose beginning is out of sight at their end. Their own height and
  * that of the view decide it, so both have to be watched.
  */
 export function measureAll(answers: Iterable<HTMLElement>, view: number) {
   // First everything is measured and then everything is changed: the other way round each of them would be laid out anew.
-  const heights = [...answers].map((answer) => [answer, answer.offsetHeight] as const);
-  for (const [answer, height] of heights) {
-    answer.toggleAttribute("data-tall", height > view - ROOM);
-    if (answer.matches("[data-along]")) answer.style.top = `${stopsAt(height, view)}px`;
+  const measured = [...answers].map((answer) => {
+    const height = answer.offsetHeight;
+    return { answer, isTall: height > view - ROOM, top: hasRoomForAsk(answer, view) ? `${stopsAt(height, view)}px` : "auto" };
+  });
+  for (const { answer, isTall, top } of measured) {
+    answer.toggleAttribute("data-tall", isTall);
+    if (answer.matches("[data-along]")) answer.style.top = top;
   }
 }
 
