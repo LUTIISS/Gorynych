@@ -1068,7 +1068,7 @@ export const en: Words = {
         heads: ["Three heads", "One of them is always on duty."],
         asleep: ["Lights out", "All done. Keep your voice down."],
         cough: ["Ahem", "Out of its limit. It happens."],
-        fire: ["On fire", "It worked at the first try."],
+        fire: ["On fire", "It worked on the first try."],
         stove: ["On the stove", "He lay there for thirty-three years. Now others work."],
         hut: ["The hut", "Its back to the forest, its door to you."],
         dark: ["In the dark", "The light is out, and they are at work."],
