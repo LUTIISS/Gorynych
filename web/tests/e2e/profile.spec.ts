@@ -154,7 +154,7 @@ test("on a new Mac the first chat begins with whom the person usually takes", as
   await expect(main(page).getByRole("checkbox", { name: "Antigravity Основная" })).not.toBeChecked();
 });
 
-test("what was said by the clock elsewhere fills the form with a press, and folders are only named", async ({ page, core }) => {
+test("what was said by the clock elsewhere fills the form with a press, and folders are only named", async ({ page, core, viewport }) => {
   core.state.settings = { clockIdeas: [{ text: "Что нового за ночь?", rule: { kind: "every", minutes: 30 } }], folderHints: ["Созвоны", "Заметки"] };
   await page.goto(`${core.url}/settings/context`);
   const hint = main(page).getByText("Раньше были подключены: Созвоны, Заметки.");
@@ -162,8 +162,9 @@ test("what was said by the clock elsewhere fills the form with a press, and fold
   await main(page).getByRole("button", { name: "Понятно" }).click();
   await expect(hint).toHaveCount(0);
 
-  await page.goto(`${core.url}/chat/video`);
-  await page.getByRole("button", { name: /^Действия/ }).first().click();
+  // On a phone the menu of a chat is in the list.
+  await page.goto(isWide(viewport?.width) ? `${core.url}/chat/video` : `${core.url}/chats`);
+  await page.getByRole("button", { name: /^Действия: Загрузка видео/ }).last().click();
   await page.getByRole("menuitem", { name: /^Повторять/ }).click();
   const form = page.getByRole("dialog", { name: "Расписание" });
   await form.getByRole("button", { name: /^Что нового за ночь\?/ }).click();
