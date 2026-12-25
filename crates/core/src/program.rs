@@ -241,10 +241,11 @@ impl Program {
     }
 
     /// The end of its error output, to explain a sudden end. The output and the errors come by two ways, so the errors
-    /// may still be on theirs when the output has ended.
+    /// may still be on theirs when the output has ended, for a while when the machine is busy. Something it has left running
+    /// may hold them open for ever, so nobody waits for the very end.
     pub async fn last_words(&mut self) -> String {
         if let Some(read) = self.errors_read.take() {
-            let _ = tokio::time::timeout(Duration::from_millis(500), read).await;
+            let _ = tokio::time::timeout(Duration::from_secs(3), read).await;
         }
         self.errors.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n").trim().to_owned()
     }
