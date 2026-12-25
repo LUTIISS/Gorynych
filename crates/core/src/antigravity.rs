@@ -288,7 +288,8 @@ impl Antigravity {
         if update["title"].is_string() && self.tools.insert(id.clone()) {
             self.end_text(io);
             let (name, title) = self.describe(update);
-            io.out.push(Out::ToolStart { id: id.clone(), name, title });
+            let whole = whole_command(update, &title);
+            io.out.push(Out::ToolStart { id: id.clone(), name, title, about: None, whole });
         }
         let failed = update["status"] == "failed";
         if (failed || update["status"] == "completed") && self.tools.remove(&id) {
@@ -339,6 +340,12 @@ pub(crate) fn describe(call: &Value, folder: &std::path::Path) -> (String, Strin
     let path = call["locations"][0]["path"].as_str().map(|path| tools::short_path(path, folder));
     let title = path.unwrap_or_else(|| call["title"].as_str().unwrap_or_default().to_owned());
     (name.to_owned(), tools::title(&title))
+}
+
+/// All of a command, when its title is only the beginning.
+pub(crate) fn whole_command(call: &Value, title: &str) -> Option<String> {
+    let said = call["title"].as_str().filter(|_| call["kind"] == "execute");
+    tools::whole(call["rawInput"]["CommandLine"].as_str().or(said)?, title)
 }
 
 fn need(call: &Value) -> Need {
@@ -520,7 +527,11 @@ mod tests {
                 Out::Text("час".into()),
                 Out::TextEnd,
                 Out::ToolStart {
-                    id: "c".into(), name: "Команда".into(), title: "echo привет > b.txt".into()
+                    id: "c".into(),
+                    name: "Команда".into(),
+                    title: "echo привет > b.txt".into(),
+                    about: None,
+                    whole: None
                 },
                 Out::ToolEnd { id: "c".into(), detail: Some("Command exited with code 0.".into()), failed: false },
                 Out::Text("готово".into()),

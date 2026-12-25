@@ -64,7 +64,15 @@ impl Chat {
 
     fn edit(&self, name: &str, title: &str) -> i64 {
         let (id, detail) = ("t".into(), None);
-        self.event(Body::Tool { id, name: name.into(), title: title.into(), detail, failed: false })
+        self.event(Body::Tool {
+            id,
+            name: name.into(),
+            title: title.into(),
+            about: None,
+            whole: None,
+            detail,
+            failed: false,
+        })
     }
 
     async fn named(&self, seq: i64) -> Vec<Paper> {
@@ -139,6 +147,8 @@ async fn a_file_opens_when_it_was_named_in_this_chat_and_the_one_beside_it_does_
         id: "x".into(),
         name: "Команда".into(),
         title: "make".into(),
+        about: None,
+        whole: None,
         detail: Some(format!("ok\nsaved \"{made}\"\n")),
         failed: false,
     });
@@ -424,7 +434,15 @@ async fn a_file_that_was_named_once_with_its_folder_is_found_by_its_name_alone()
     (0..150).for_each(|_| _ = here.answer("Дальше"));
     let sum = here.put(&here.desktop, "Итоги.xlsx", "PK");
     let (id, name, title) = ("t".into(), "Команда".into(), "python3 sum.py".into());
-    here.event(Body::Tool { id, name, title, detail: Some(format!("Saved to {sum}")), failed: false });
+    here.event(Body::Tool {
+        id,
+        name,
+        title,
+        about: None,
+        whole: None,
+        detail: Some(format!("Saved to {sum}")),
+        failed: false,
+    });
     let named = here.named(here.answer("Готово: Итоги.xlsx, правил tabs.tsx и index.ts")).await;
     let seen: Vec<_> = named.iter().map(|paper| paper.path.as_str()).collect();
     assert_eq!(seen, [sum.as_str(), here.desk.folder.join("src/deep/tabs.tsx").to_str().unwrap()]);
@@ -519,6 +537,8 @@ async fn everything_that_was_made_in_a_chat_is_in_one_list_the_newest_first() {
         id: "t".into(),
         name: "Правка".into(),
         title: title.into(),
+        about: None,
+        whole: None,
         detail: None,
         failed: false,
     };

@@ -21,6 +21,9 @@ const ACTIONS: Record<string, string> = {
   "Новый файл": "New file",
   Поиск: "Search",
   Инструмент: "Tool",
+  Помощник: "Helper",
+  Сообщение: "Message",
+  "Файл для тебя": "File for you",
   План: "Plan",
   Вопрос: "Question",
 };

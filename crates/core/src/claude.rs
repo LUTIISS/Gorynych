@@ -14,7 +14,7 @@ use crate::risk::Need;
 use crate::tools;
 use crate::{say, word};
 
-const QUESTION: &str = "AskUserQuestion";
+pub(crate) const QUESTION: &str = "AskUserQuestion";
 const PLAN: &str = "ExitPlanMode";
 
 pub struct Claude {
@@ -141,8 +141,9 @@ impl Claude {
                     }
                     let id = block["id"].as_str().unwrap_or_default().to_owned();
                     let (name, title) = tools::claude(tool, &block["input"], &self.folder);
+                    let (about, whole) = tools::claude_words(tool, &block["input"], &title);
                     self.tools.insert(id.clone(), tools::claude_change(tool, &block["input"]));
-                    io.out.push(Out::ToolStart { id, name, title });
+                    io.out.push(Out::ToolStart { id, name, title, about, whole });
                 }
                 _ => {}
             }
@@ -554,7 +555,7 @@ fn session_is_gone(result: &Value) -> bool {
     result["is_error"] == true && said.any(is_about_it)
 }
 
-fn questions(input: &Value) -> Vec<Question> {
+pub(crate) fn questions(input: &Value) -> Vec<Question> {
     let list = input["questions"].as_array().into_iter().flatten().enumerate();
     list.map(|(place, question)| Question {
         id: place.to_string(),
@@ -811,10 +812,35 @@ mod tests {
         assert_eq!(
             io.out,
             [
-                Out::ToolStart { id: "t".into(), name: "Правка".into(), title: "a.rs".into() },
+                Out::ToolStart {
+                    id: "t".into(),
+                    name: "Правка".into(),
+                    title: "a.rs".into(),
+                    about: None,
+                    whole: None
+                },
                 Out::ToolEnd { id: "t".into(), detail: Some("нет такого файла".into()), failed: true },
             ]
         );
+    }
+
+    #[test]
+    fn a_command_comes_with_the_words_of_its_agent_and_with_all_of_its_lines() {
+        let input = json!({"command":"cd web &&\n  pnpm test","description":"Run the tests of the page"});
+        let used = json!({"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"t","name":"Bash","input":input}]},"parent_tool_use_id":null});
+        let start = Out::ToolStart {
+            id: "t".into(),
+            name: "Команда".into(),
+            title: "cd web && pnpm test".into(),
+            about: Some("Run the tests of the page".into()),
+            whole: Some("cd web &&\n  pnpm test".into()),
+        };
+        assert_eq!(read(&mut claude(), &[used]).out, [start]);
+        // Whoever has to say yes sees the command and not what is said about it.
+        let asked = json!({"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"Bash","input":input}});
+        let io = read(&mut claude(), &[asked]);
+        let [Out::Ask { title, detail, .. }] = &io.out[..] else { panic!("{:?}", io.out) };
+        assert_eq!((title.as_str(), detail.as_str()), ("cd web && pnpm test", "cd web &&\n  pnpm test"));
     }
 
     #[test]

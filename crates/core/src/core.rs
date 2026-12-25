@@ -650,8 +650,8 @@ impl Core {
             if !text.trim().is_empty() {
                 keep(Body::Answer { text });
             }
-            if let Some(LiveTool { id, name, title }) = tool {
-                keep(Body::Tool { id, name, title, detail: None, failed: true });
+            if let Some(LiveTool { id, name, title, about, whole }) = tool {
+                keep(Body::Tool { id, name, title, about, whole, detail: None, failed: true });
             }
             let _ = inner.store.drop_draft(&member.id);
             for OpenAsk { id, .. } in inner.store.open_asks(&member.id)? {

@@ -1,8 +1,10 @@
 import { Check, ChevronRight, X } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import type { ChatEvent, EventBody } from "@/api/types";
+import { CopyButton } from "@/components/copy-button";
 import { cn } from "@/lib/cn";
-import { Output } from "@/thread/code-block";
+import { seenOf } from "@/thread/action";
+import { Code, Output } from "@/thread/code-block";
 import type { LaneItem } from "@/thread/rounds";
 import { text } from "@/text";
 
@@ -44,6 +46,7 @@ export function Actions({ tools, allowed }: Extract<LaneItem, { type: "actions" 
 }
 
 function Action({ event: { body } }: { event: ToolEvent }) {
+  const { words, under, isRepeated } = seenOf(body);
   const icon = body.failed ? (
     <X className="text-danger" aria-label={text.tools.failed} />
   ) : (
@@ -51,16 +54,29 @@ function Action({ event: { body } }: { event: ToolEvent }) {
   );
   const line = (
     <>
-      <span className={body.failed ? "text-danger" : "text-soft-foreground"}>{body.name}</span> {body.title}
+      <span className={body.failed ? "text-danger" : "text-soft-foreground"}>{body.name}</span> {words}
     </>
   );
-  if (!body.detail) return <Line icon={icon}>{line}</Line>;
+  if (!body.detail && !under) return <Line icon={icon}>{line}</Line>;
   return (
-    <Disclosure line={line} icon={icon}>
-      <div className="pb-2 ps-6">
-        <Output label={whatOf({ tool: body.name, title: body.title })}>{body.detail}</Output>
+    // What an agent says of it is read to its end also on a phone.
+    <Disclosure line={line} icon={icon} cut={body.about ? "line-clamp-2 wrap-anywhere" : undefined} isRepeated={isRepeated}>
+      <div className="flex flex-col gap-2 pb-2 ps-6">
+        {under ? <Whole label={body.name}>{under}</Whole> : null}
+        {body.detail ? <Output label={whatOf({ tool: body.name, title: words })}>{body.detail}</Output> : null}
       </div>
     </Disclosure>
+  );
+}
+
+function Whole({ label, children }: { label: string; children: string }) {
+  return (
+    <div className="relative">
+      <Code label={label} className="max-h-detail rounded-md border p-3 pe-control whitespace-pre-wrap wrap-anywhere">
+        {children}
+      </Code>
+      <CopyButton value={children} label={text.tools.copy} className="absolute end-0 top-0" />
+    </div>
   );
 }
 
@@ -80,7 +96,17 @@ function Line({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
-function Disclosure({ line, icon, children }: { line: ReactNode; icon?: ReactNode; children: ReactNode }) {
+interface DisclosureProps {
+  line: ReactNode;
+  icon?: ReactNode;
+  /** How the line is cut while it is closed. */
+  cut?: string;
+  /** All of the line stands below, so it does not grow when it is opened. */
+  isRepeated?: boolean;
+  children: ReactNode;
+}
+
+function Disclosure({ line, icon, cut = "truncate", isRepeated = false, children }: DisclosureProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const arrow = <ChevronRight className={cn("transition-transform duration-150", open && "rotate-90")} />;
@@ -100,7 +126,7 @@ function Disclosure({ line, icon, children }: { line: ReactNode; icon?: ReactNod
           )}
         >
           {icon ?? arrow}
-          <span className={cn("min-w-0 flex-1", open ? "wrap-anywhere" : "truncate")}>{line}</span>
+          <span className={cn("min-w-0 flex-1", open && !isRepeated ? "wrap-anywhere" : cut)}>{line}</span>
           {icon ? arrow : null}
         </button>
       </div>

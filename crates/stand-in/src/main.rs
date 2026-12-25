@@ -1051,7 +1051,8 @@ impl Wire for Claude {
     }
 
     fn tool(&mut self, command: &str) {
-        let used = json!({"type":"tool_use","id":"tool","name":"Bash","input":{"command":command}});
+        let input = json!({"command":command,"description":"Carry out the order"});
+        let used = json!({"type":"tool_use","id":"tool","name":"Bash","input":input});
         write(
             json!({"type":"assistant","uuid":self.entry(),"message":{"id":"t","content":[used]},"parent_tool_use_id":null}),
         );

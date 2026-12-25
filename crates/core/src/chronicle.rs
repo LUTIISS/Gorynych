@@ -521,7 +521,8 @@ mod tests {
 
         fn tool(self, at: &str, member: &str, name: &str, title: &str, printed: Option<&str>) -> Self {
             let (name, title, detail) = (name.into(), title.into(), printed.map(str::to_owned));
-            self.add(at, Some(member), Body::Tool { id: String::new(), name, title, detail, failed: false })
+            let id = String::new();
+            self.add(at, Some(member), Body::Tool { id, name, title, about: None, whole: None, detail, failed: false })
         }
 
         fn edits(self, at: &str, member: &str) -> Self {

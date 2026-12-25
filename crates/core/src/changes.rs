@@ -742,7 +742,8 @@ impl Core {
         let title = name.to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();
         let name = word!("Правка", "Edit").to_owned();
-        self.keep_deed(chat, &Body::Tool { id, name, title, detail: tools::detail(&detail), failed: false })?;
+        let detail = tools::detail(&detail);
+        self.keep_deed(chat, &Body::Tool { id, name, title, about: None, whole: None, detail, failed: false })?;
         Ok(Mended { version, was })
     }
 }
@@ -829,7 +830,15 @@ mod tests {
         event(
             seq,
             Some(member),
-            Body::Tool { id, name, title: title.into(), detail: Some(detail.into()), failed: false },
+            Body::Tool {
+                id,
+                name,
+                title: title.into(),
+                about: None,
+                whole: None,
+                detail: Some(detail.into()),
+                failed: false,
+            },
         )
     }
 

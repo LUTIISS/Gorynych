@@ -14,6 +14,7 @@ import { AnswerActs, saidGroup } from "@/messages/acts";
 import { useNamed } from "@/papers/named";
 import { NamedPapers } from "@/papers/paper-name";
 import { useData } from "@/state/data";
+import { seenOf } from "@/thread/action";
 import { Actions, whatOf } from "@/thread/actions";
 import { watchAnswer } from "@/thread/along";
 import { AskCard } from "@/thread/ask-card";
@@ -284,7 +285,7 @@ function Now({ member }: { member: Member }) {
   if (member.state === "waiting") return null;
   const idle = member.state === "starting" ? text.member.starting : text.member.thinking;
   const doing = live?.tool
-    ? whatOf({ tool: live.tool.name, title: live.tool.title })
+    ? whatOf({ tool: live.tool.name, title: seenOf(live.tool).words })
     : live?.text
       ? text.member.writing
       : idle;

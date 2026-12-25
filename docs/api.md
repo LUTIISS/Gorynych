@@ -185,6 +185,23 @@ overview of the chat loses the lines that came from there, and is written anew f
 | `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
 | `GET /api/search?q=WORDS&chat=ID` | `Found`: every message of this chat with these words, the newest first, up to 500, and no title |
 
+### What an agent has done
+
+A `tool` event is `{ id, name, title, about?, whole?, detail?, failed }`, and what is going on right now (`Live.tool`) has the first
+five of them:
+
+- `name` is what the action is called, in the language in which it was written down. `title` is the fact about it in one line: the
+  command, the file, the address, up to 300 letters.
+- `whole` is all of it where the title says less: a command that is longer or has several lines, what a helper was told, the text of
+  a message. Only of more than 60,000 letters the middle is left out.
+- `about` is what the agent says that it is for. Claude Code has such a sentence for nearly every command, and the person reads it
+  in place of the command, which lies under it. It is only the word of an agent. So the boundaries, the modes and everything else
+  that decides look at the command, and an `ask` and a `refused` have no such sentence.
+- `detail` is what came of it: what a command has printed, or what was changed in a file.
+
+Up to 0.13 neither `about` nor `whole` was kept, and of a picture from a terminal only the word that there was one. Such a chat gets
+all of that from the file of its conversation when it is opened for the first time, as long as Claude Code still has that file.
+
 ## Live
 
 `GET /api/stream?after=SEQ` is Server-Sent Events. Each `data:` is one `Push`. The first is always `snapshot`: the
@@ -507,7 +524,8 @@ open. What Gorynych itself has begun is in neither list.
 `POST /api/sessions/open` with `{ provider, accountId, id, members?: NewMember[], mode?, key? }` is the `Chat`. Everything that was
 said is in it with its old times, a very long one from its last two thousand events on. Each message has a `turn` of its own, as in
 every chat, also one that nobody has answered, like `/model`. An older Gorynych has brought chats in which some have none, and
-the page finds out which (`web/src/thread/unanswered.ts`). The folder of the conversation becomes a project if it belongs to none. Without `members` the same subscription goes on, in this `mode`, and a conversation that has a
+the page finds out which (`web/src/thread/unanswered.ts`). From Claude Code the pictures of a message come as its `files`, and a
+question with buttons as an `ask` with its `ask_done`. The folder of the conversation becomes a project if it belongs to none. Without `members` the same subscription goes on, in this `mode`, and a conversation that has a
 `chatId` is not opened a second time: the answer is that chat. With `members` there is always a new chat, one for each `key`.
 Those that are named go on like this:
 

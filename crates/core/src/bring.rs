@@ -379,8 +379,8 @@ impl Core {
         is_batch: bool,
     ) -> Result<Came> {
         let story = if account.provider == Provider::Claude {
-            let (root, id) = (self.root_of_claude(account), session.id.clone());
-            tokio::task::spawn_blocking(move || sessions::story_of_claude(&root, &id)).await??
+            let (core, account, id) = (self.clone(), account.clone(), session.id.clone());
+            tokio::task::spawn_blocking(move || core.story_of_claude(&account, &id)).await??
         } else {
             if talk.is_none() {
                 *talk = Some(Dialogue::open(self, account).await?);

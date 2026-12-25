@@ -37,7 +37,7 @@ use crate::names::{self, Place, Reading};
 use crate::office;
 use crate::risk;
 use crate::tables::{self, Table};
-pub(crate) use crate::tools::WRITES;
+pub(crate) use crate::tools::{SENT, WRITES};
 use crate::webpage;
 use crate::word;
 
@@ -735,7 +735,7 @@ pub(crate) fn places(body: &Body) -> Vec<Place> {
         Body::Ask { title, detail, .. } => [names::in_words(title), names::in_words(detail)].concat(),
         Body::Tool { name, title, detail, .. } => {
             let mut all = names::in_words(title);
-            if WRITES.contains(&name.as_str()) || ["Чтение", "Read"].contains(&name.as_str()) {
+            if [&WRITES[..], &SENT, &["Чтение", "Read"]].concat().contains(&name.as_str()) {
                 all.extend(names::whole(title));
                 all.extend(title.split(", ").filter_map(names::whole));
             }

@@ -431,7 +431,14 @@ pub enum Body {
     Tool {
         id: String,
         name: String,
+        /// The fact: the command, the file, the address. Whatever decides something looks at this.
         title: String,
+        /// What it is for, in the words of the agent. Only the person reads it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        about: Option<String>,
+        /// All of it, when the title is only its beginning.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        whole: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         detail: Option<String>,
         failed: bool,
@@ -521,6 +528,10 @@ pub struct LiveTool {
     pub id: String,
     pub name: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]

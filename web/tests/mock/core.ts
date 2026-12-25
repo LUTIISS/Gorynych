@@ -7,6 +7,7 @@ import { setTimeout as pause } from "node:timers/promises";
 import type {
   Act,
   Account,
+  ActionName,
   AppSetup,
   Away,
   Chat,
@@ -1302,8 +1303,8 @@ export class Actor {
     this.endBlock();
   }
 
-  startTool({ id, name, title }: { id: string; name: string; title: string }) {
-    const tool = { id, name: action(name), title };
+  startTool({ name, ...rest }: ActionName) {
+    const tool = { ...rest, name: action(name) };
     this.now.tool = tool;
     this.core.push({ type: "live_tool", chatId: this.chatId, memberId: this.id, tool });
   }
@@ -1316,8 +1317,8 @@ export class Actor {
     this.core.push({ type: "live_tool", chatId: this.chatId, memberId: this.id, tool: null });
   }
 
-  tool(name: string, title: string, result: { detail?: string; failed?: boolean } = {}) {
-    this.startTool({ id: randomUUID(), name, title });
+  tool(name: string, title: string, { about, whole, ...result }: { about?: string; whole?: string; detail?: string; failed?: boolean } = {}) {
+    this.startTool({ id: randomUUID(), name, title, about, whole });
     this.endTool(result);
   }
 

@@ -25,7 +25,7 @@ export function plainWords({ body }: ChatEvent): string {
     case "tool":
     case "ask":
     case "refused":
-      return [said.name ?? said.tool, said.title].map(wordsOf).filter(Boolean).join(" ");
+      return [said.name ?? said.tool, said.about, said.title].map(wordsOf).filter(Boolean).join(" ");
     case "turn":
       return wordsOf(said.problem);
     case "ask_done":

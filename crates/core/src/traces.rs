@@ -55,8 +55,10 @@ pub struct Pull {
 /// The command of an action and what it has printed.
 fn command(event: &ChatEvent) -> Option<(&str, &str)> {
     match &event.body {
-        Body::Tool { name, title, detail: Some(detail), failed: false, .. } if COMMANDS.contains(&name.as_str()) => {
-            Some((title, detail))
+        Body::Tool { name, title, whole, detail: Some(detail), failed: false, .. }
+            if COMMANDS.contains(&name.as_str()) =>
+        {
+            Some((whole.as_deref().unwrap_or(title), detail))
         }
         _ => None,
     }
@@ -179,6 +181,8 @@ mod tests {
             id: seq.to_string(),
             name: "Command".into(),
             title: command.into(),
+            about: None,
+            whole: None,
             detail: Some(printed.into()),
             failed: false,
         };

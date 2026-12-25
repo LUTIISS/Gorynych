@@ -276,6 +276,8 @@ mod tests {
             id: "t".into(),
             name: "Edit".into(),
             title: "tokens.css".into(),
+            about: None,
+            whole: None,
             detail: Some(detail.into()),
             failed: false,
         };

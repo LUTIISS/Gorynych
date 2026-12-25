@@ -133,6 +133,15 @@ async fn a_command_waits_for_the_person_with_every_program() {
             assert_eq!(desk.turns(&[id]).await[0].0, TurnStatus::Done, "{account}");
             let said = desk.said(&chat, id).pop().unwrap();
             assert_eq!(said == "Ответ был: да", allow, "{account}: {said}");
+            if allow {
+                let (events, _) = desk.core.events(&chat.id, None, 100).unwrap();
+                let about = events.into_iter().find_map(|event| match event.body {
+                    Body::Tool { title, about, .. } if title == "rm -rf dist" => Some(about),
+                    _ => None,
+                });
+                let words = account.starts_with("claude").then(|| "Carry out the order".to_owned());
+                assert_eq!(about, Some(words), "{account}: what an agent says of its command stands beside it");
+            }
             assert!(desk.core.answer(&ask, true, None, BTreeMap::new()).is_err(), "the same button worked twice");
         }
     }

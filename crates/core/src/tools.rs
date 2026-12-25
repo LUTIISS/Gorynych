@@ -9,9 +9,13 @@ use crate::{say, word};
 /// The actions that change a file and say which, in both languages: an old chat keeps the words it was written with.
 pub const WRITES: [&str; 4] = ["Правка", "Новый файл", "Edit", "New file"];
 pub const COMMANDS: [&str; 2] = ["Команда", "Command"];
+/// Files that an agent has sent to the person.
+pub const SENT: [&str; 2] = ["Файл для тебя", "File for you"];
 
 const LONGEST_TITLE: usize = 300;
 const LONGEST_DETAIL: usize = 6000;
+/// A command may be a whole script, and one with a gap in it cannot be run again. The longest of 17,600 real ones had 54,000.
+const LONGEST_WHOLE: usize = 60_000;
 
 /// Keeps the beginning and the end: an error is usually at the end.
 pub fn shorten(text: &str, most: usize) -> String {
@@ -34,6 +38,12 @@ pub fn title(text: &str) -> String {
     }
 }
 
+/// All of it, when its title does not say all: it was too long for a line, or it has several.
+pub fn whole(text: &str, title: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty() && text != title).then(|| shorten(text, LONGEST_WHOLE))
+}
+
 pub fn detail(text: &str) -> Option<String> {
     let text = text.trim_end();
     (!text.trim().is_empty()).then(|| shorten(text, LONGEST_DETAIL))
@@ -45,12 +55,17 @@ pub fn short_path(path: &str, folder: &Path) -> String {
     inside.map_or_else(|| path.to_owned(), |rest| rest.to_string_lossy().into_owned())
 }
 
-/// Claude Code's own tools.
+/// Claude Code's own tools: what each of them is called here, and the fact about it. What the agent says of it itself is not
+/// here but in `claude_words`.
 pub fn claude(tool: &str, input: &Value, folder: &Path) -> (String, String) {
     let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
     let path = |key: &str| short_path(&text(key), folder);
+    // The first of them that says something.
+    let one_of =
+        |keys: &[&str]| keys.iter().map(|key| text(key)).find(|text| !text.trim().is_empty()).unwrap_or_default();
     let (name, about) = match tool {
-        "Bash" => (word!("Команда", "Command"), text("command")),
+        // The second one goes on beside the answer and tells when something happens. It is a command all the same.
+        "Bash" | "Monitor" => (word!("Команда", "Command"), text("command")),
         "Read" => (word!("Чтение", "Read"), path("file_path")),
         "Edit" | "MultiEdit" => (word!("Правка", "Edit"), path("file_path")),
         "Write" => (word!("Новый файл", "New file"), path("file_path")),
@@ -64,15 +79,68 @@ pub fn claude(tool: &str, input: &Value, folder: &Path) -> (String, String) {
         "WebFetch" => (word!("Страница", "Page"), text("url")),
         "WebSearch" => (word!("Поиск в сети", "Web search"), text("query")),
         "Task" | "Agent" => (word!("Помощник", "Helper"), text("description")),
+        "SendMessage" => (word!("Сообщение", "Message"), one_of(&["summary", "message", "content"])),
+        "ListAgents" | "ListPeers" => {
+            (word!("Помощники", "Helpers"), word!("кто работает", "who is at work").to_owned())
+        }
+        "TaskOutput" | "BashOutput" | "AgentOutputTool" => {
+            (word!("Фоновая задача", "Background task"), word!("вывод", "output").to_owned())
+        }
+        "TaskStop" | "KillShell" | "KillBash" => {
+            (word!("Фоновая задача", "Background task"), word!("остановка", "stop").to_owned())
+        }
         "Skill" => (word!("Навык", "Skill"), text("skill")),
-        "TodoWrite" | "TaskCreate" | "TaskUpdate" => (word!("Список дел", "To-do list"), text("subject")),
-        "ExitPlanMode" => (word!("План", "Plan"), String::new()),
-        _ => match tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")) {
+        "ToolSearch" => (word!("Поиск инструмента", "Tool search"), text("query").replace("select:", "")),
+        "TodoWrite" | "TaskCreate" | "TaskUpdate" | "TaskList" | "TaskGet" => {
+            (word!("Список дел", "To-do list"), text("subject"))
+        }
+        "EnterPlanMode" | "ExitPlanMode" => (word!("План", "Plan"), String::new()),
+        // It is shown as a card.
+        "AskUserQuestion" => (word!("Вопрос", "Question"), String::new()),
+        "EnterWorktree" | "ExitWorktree" => (word!("Рабочая копия", "Working copy"), one_of(&["name", "path"])),
+        "SendUserFile" => {
+            let files = input["files"].as_array().into_iter().flatten().filter_map(Value::as_str);
+            let files: Vec<String> = files.map(|file| short_path(file, folder)).collect();
+            (word!(SENT[0], SENT[1]), files.join(", "))
+        }
+        "PushNotification" => (word!("Уведомление", "Notification"), text("message")),
+        "ReadNotifications" => (word!("Уведомления", "Notifications"), String::new()),
+        "CronCreate" | "CronList" | "ScheduleWakeup" => {
+            (word!("Расписание", "Schedule"), one_of(&["prompt", "reason"]))
+        }
+        "CronDelete" => (word!("Расписание", "Schedule"), word!("удаление", "removal").to_owned()),
+        // Whether it is put there, read or deleted has to be seen when it is asked about.
+        "Artifact" | "ArtifactComments" | "ArtifactData" => {
+            let file = path("file_path");
+            let what = if file.is_empty() { one_of(&["url", "title"]) } else { file };
+            (word!("Артефакт", "Artifact"), format!("{} {what}", text("action")).trim().to_owned())
+        }
+        // An app of Claude writes the first letter large when it brings a conversation over.
+        _ => match tool.strip_prefix("mcp__").or(tool.strip_prefix("Mcp__")).and_then(|rest| rest.split_once("__")) {
+            Some((_, "update_plan")) => (word!("Список дел", "To-do list"), text("scope")),
             Some((server, tool)) => return (word!("Инструмент", "Tool").into(), title(&format!("{server}: {tool}"))),
             None => return (tool.to_owned(), title(&short_input(input))),
         },
     };
     (name.to_owned(), title(&about))
+}
+
+/// What the agent says of an action in a few words, and all of what its title only begins. The words are for the person and prove
+/// nothing: whatever decides something looks at the command.
+pub fn claude_words(tool: &str, input: &Value, shown: &str) -> (Option<String>, Option<String>) {
+    let text = |key: &str| input[key].as_str().unwrap_or_default();
+    let (about, all) = match tool {
+        "Bash" | "Monitor" => (text("description"), text("command")),
+        "Task" | "Agent" => ("", text("prompt")),
+        "SendMessage" => ("", text("message")),
+        "SendUserFile" => (text("caption"), ""),
+        "Artifact" => (text(if input["label"].is_string() { "label" } else { "description" }), ""),
+        "CronCreate" => ("", text("prompt")),
+        "PushNotification" => ("", text("message")),
+        "ExitPlanMode" => ("", text("plan")),
+        _ => return (None, None),
+    };
+    (Some(title(about)).filter(|about| !about.is_empty()), whole(all, shown))
 }
 
 fn short_input(input: &Value) -> String {
@@ -89,7 +157,7 @@ fn short_input(input: &Value) -> String {
 pub fn claude_ask(tool: &str, input: &Value) -> String {
     let text = |key: &str| input[key].as_str().unwrap_or_default();
     match tool {
-        "Bash" => text("command").to_owned(),
+        "Bash" | "Monitor" => text("command").to_owned(),
         "Edit" => format!("{}\n\n{}", text("file_path"), change(text("old_string"), text("new_string"))),
         "Write" => format!("{}\n\n{}", text("file_path"), text("content")),
         "ExitPlanMode" => text("plan").to_owned(),
@@ -177,6 +245,64 @@ mod tests {
             claude("NewThing", &json!({"a": "b", "n": 3, "x": {}}), folder),
             ("NewThing".into(), "a: b, n: 3".into())
         );
+    }
+
+    #[test]
+    fn a_command_is_told_in_the_words_of_its_agent_and_nothing_of_it_is_lost() {
+        let command = format!("cd web &&\n  pnpm test {}", "a.spec.ts ".repeat(60));
+        let input = json!({ "command": command, "description": " Run the tests\nof the page " });
+        for tool in ["Bash", "Monitor"] {
+            let (name, title) = claude(tool, &input, Path::new("/p"));
+            assert_eq!(name, "Команда");
+            assert!(title.starts_with("cd web && pnpm test a.spec.ts") && title.ends_with('…'), "the fact stays one");
+            let (about, whole) = claude_words(tool, &input, &title);
+            assert_eq!(about.as_deref(), Some("Run the tests of the page"));
+            assert_eq!(whole.as_deref(), Some(command.trim()), "with its lines, so that it can be run again");
+            assert_eq!(claude_ask(tool, &input), command, "a yes is given to the command and not to the words");
+        }
+        let of = |input: Value| claude_words("Bash", &input, &claude("Bash", &input, Path::new("/p")).1);
+        assert_eq!(of(json!({"command": "ls -la"})), (None, None), "the title says all of it");
+        assert_eq!(of(json!({"command": "ls", "description": "  "})), (None, None));
+        assert_eq!(of(json!({"description": 3})), (None, None));
+        let long = of(json!({"command": "я".repeat(70_000)})).1.unwrap();
+        assert!(long.chars().count() < LONGEST_WHOLE + 60 && long.contains("пропущено знаков: 10000"));
+    }
+
+    #[test]
+    fn what_is_said_and_sent_beside_the_answer_has_names_that_a_person_knows() {
+        let told = |tool: &str, input: Value| {
+            let (name, title) = claude(tool, &input, Path::new("/p"));
+            let (about, whole) = claude_words(tool, &input, &title);
+            [name, title, about.unwrap_or_default(), whole.unwrap_or_default()].join("|")
+        };
+        let letter = json!({"to": "main", "summary": "Тесты прошли", "message": "Все 40.\nДальше экран."});
+        assert_eq!(told("SendMessage", letter), "Сообщение|Тесты прошли||Все 40.\nДальше экран.");
+        assert_eq!(told("SendMessage", json!({"to": "main", "message": "Готово"})), "Сообщение|Готово||");
+        let helper = json!({"description": "Найти ошибку", "prompt": "Посмотри вход", "subagent_type": "Explore"});
+        assert_eq!(told("Agent", helper), "Помощник|Найти ошибку||Посмотри вход");
+        let files = json!({"files": ["/p/look/a.png", "/Users/me/b.pdf"], "caption": "Вот экран", "status": "normal"});
+        assert_eq!(told("SendUserFile", files), "Файл для тебя|look/a.png, /Users/me/b.pdf|Вот экран|");
+        let page = json!({"action": "publish", "file_path": "/p/case.html", "label": "Второй черновик", "description": "Кейс"});
+        assert_eq!(told("Artifact", page), "Артефакт|publish case.html|Второй черновик|");
+        assert_eq!(told("Artifact", json!({"action": "list", "limit": 3})), "Артефакт|list||");
+        assert_eq!(told("TaskStop", json!({"task_id": "b79v2eadm"})), "Фоновая задача|остановка||");
+        assert_eq!(
+            told("ToolSearch", json!({"query": "select:Monitor", "max_results": 3})),
+            "Поиск инструмента|Monitor||"
+        );
+        assert_eq!(told("ListAgents", json!({})), "Помощники|кто работает||");
+        assert_eq!(told("PushNotification", json!({"message": "Готово"})), "Уведомление|Готово||");
+        assert_eq!(told("CronList", json!({})), "Расписание|||");
+        assert_eq!(told("ExitPlanMode", json!({"plan": "1. Вход\n2. Оплата"})), "План|||1. Вход\n2. Оплата");
+        let gone = json!({"action": "delete", "url": "https://claude.ai/artifact/x"});
+        assert_eq!(
+            told("Artifact", gone),
+            "Артефакт|delete https://claude.ai/artifact/x||",
+            "what is asked about is said"
+        );
+        let plan = json!({"scope": "Кейс", "items": [{"content": "a", "status": "pending"}]});
+        assert_eq!(told("mcp__ccd_turn__update_plan", plan), "Список дел|Кейс||");
+        assert_eq!(told("Mcp__ccd_turn__update_plan", json!({"advance": true})), "Список дел|||");
     }
 
     #[test]

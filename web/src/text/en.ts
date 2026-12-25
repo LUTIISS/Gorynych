@@ -2198,6 +2198,7 @@ export const en: Words = {
       failed: "Error",
       ok: "Done",
       allowed: (title) => `Allowed: ${title}`,
+      copy: "Copy all of it",
       byHand: (name) => `You changed ${name}`,
       byHandChange: (name) => `What has changed in ${name}`,
     },

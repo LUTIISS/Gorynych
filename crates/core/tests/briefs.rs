@@ -385,8 +385,15 @@ async fn what_a_chat_has_left_behind_is_counted_without_a_model() {
     let (chat, other) = (desk.chat(&["claude/own"]), desk.chat(&["claude/own"]));
     let member = chat.members[0].id.clone();
     let acts = |chat: &Chat, name: &str, title: &str, printed: Option<String>| {
-        let body =
-            Body::Tool { id: "t".into(), name: name.into(), title: title.into(), detail: printed, failed: false };
+        let body = Body::Tool {
+            id: "t".into(),
+            name: name.into(),
+            title: title.into(),
+            about: None,
+            whole: None,
+            detail: printed,
+            failed: false,
+        };
         desk.happened(chat, "2026-12-24T10:05:00.000Z", Some(&chat.members[0].id), body)
     };
     let nothing = desk.core.traces(&chat.id).await.unwrap();

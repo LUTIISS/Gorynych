@@ -1026,7 +1026,7 @@ impl Store {
     pub fn story(&self, chat: &str) -> Result<Vec<ChatEvent>> {
         let light = "CASE
             WHEN kind IN ('user', 'relay', 'turn', 'ask_done') THEN body
-            WHEN kind = 'tool' AND body ->> 'title' LIKE '%commit%' THEN body
+            WHEN kind = 'tool' AND coalesce(body ->> 'whole', body ->> 'title') LIKE '%commit%' THEN body
             WHEN kind = 'tool' THEN json_object('kind', kind, 'id', '', 'name', body ->> 'name', 'title', '',
                 'failed', json(iif(body ->> 'failed', 'true', 'false')))
             ELSE '{\"kind\":\"note\",\"text\":\"\"}' END";
@@ -1392,6 +1392,24 @@ impl Store {
             self.db.execute(sql, params![is_first, last, chat])?;
         }
         Ok(events)
+    }
+
+    /// The messages of a chat and the actions of one of its members, with their numbers and moments.
+    pub fn told(&self, chat: &str, member: &str) -> Result<Vec<(i64, String, Body)>> {
+        let sql = "SELECT seq, at, body FROM event WHERE chat = ? AND (kind = 'user' OR kind = 'tool' AND member = ?) ORDER BY seq";
+        let stored: Vec<(i64, String, String)> =
+            self.all(sql, [chat, member], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+        let read = |(seq, at, body): (i64, String, String)| Some((seq, at, serde_json::from_str::<Body>(&body).ok()?));
+        Ok(stored.into_iter().filter_map(read).collect())
+    }
+
+    /// Something more is known now about what was written down with these numbers.
+    pub fn retell(&self, better: &[(i64, Body)]) -> Result<()> {
+        for (seq, body) in better {
+            let body = serde_json::to_string(body)?;
+            self.db.prepare_cached("UPDATE event SET body = ? WHERE seq = ?")?.execute(params![body, seq])?;
+        }
+        Ok(())
     }
 
     /// Everything that is written in it is there afterwards, or nothing. One may be inside of another.
@@ -2260,7 +2278,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
         let tool = |name: &str, title: &str, failed| {
-            let body = Body::Tool { id: "t".into(), name: name.into(), title: title.into(), detail: None, failed };
+            let body = Body::Tool {
+                id: "t".into(),
+                name: name.into(),
+                title: title.into(),
+                about: None,
+                whole: None,
+                detail: None,
+                failed,
+            };
             store.add_event("w", Some("m"), &body).unwrap();
         };
         tool("Чтение", "read.ts", false);

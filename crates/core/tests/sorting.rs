@@ -40,6 +40,8 @@ fn deed(data: &Path, chat: &Chat, name: &str, about: &str) {
         id: "t".into(),
         name: name.into(),
         title: about.into(),
+        about: None,
+        whole: None,
         detail: Some("вывод".into()),
         failed,
     };

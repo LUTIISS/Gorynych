@@ -11,7 +11,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::core::Core;
-use crate::model::{Attachment, Body, ChatEvent, MemberState, TurnStatus};
+use crate::model::{Answers, Attachment, Body, ChatEvent, MemberState, Question, TurnStatus};
 use crate::store::ChatRow;
 use crate::{say, word};
 
@@ -76,6 +76,20 @@ fn unlike_others(name: String, taken: &mut HashSet<String>) -> String {
     own
 }
 
+/// What an agent has done, with its own words about it before the fact.
+fn done(title: &str, about: Option<&String>) -> String {
+    about.map(|about| format!("{about}, ")).unwrap_or_default() + title
+}
+
+/// What was asked with buttons, in one line, and what was chosen.
+fn asked(questions: &[Question]) -> String {
+    questions.iter().map(|one| one.question.as_str()).collect::<Vec<_>>().join(" / ")
+}
+
+fn chosen(answers: &Answers) -> String {
+    answers.values().map(|labels| labels.join(", ")).collect::<Vec<_>>().join(" / ")
+}
+
 fn in_words(event: &ChatEvent, name: impl Fn(&String) -> String, open: &HashSet<String>) -> Option<Said> {
     let mut ask = None;
     let (words, is_small) = match &event.body {
@@ -91,9 +105,16 @@ fn in_words(event: &ChatEvent, name: impl Fn(&String) -> String, open: &HashSet<
             )
         }
         Body::Answer { text } => (text.clone(), false),
-        Body::Tool { name, title, failed, .. } => {
+        Body::Tool { name, title, about, failed, .. } => {
             let how = if *failed { word!(", не вышло", ", failed") } else { "" };
-            (format!("{name}: {title}{how}"), true)
+            (format!("{name}: {}{how}", done(title, about.as_ref())), true)
+        }
+        Body::Ask { id, tool, questions: Some(questions), .. } => {
+            (format!("{tool}: {}", asked(questions)), !open.contains(id))
+        }
+        Body::AskDone { answers: Some(answers), .. } if !answers.is_empty() => {
+            let chosen = chosen(answers);
+            (say!("Ответ: {chosen}", "Answer: {chosen}"), true)
         }
         Body::Ask { id, tool, title, detail, questions, .. } => {
             ask = Some(id.clone()).filter(|id| questions.is_none() && open.contains(id));
@@ -139,9 +160,18 @@ fn told(event: &ChatEvent, names: &HashMap<String, String>, link: impl Fn(&Attac
             )
         }
         Body::Answer { text } => format!("{}{}", head(&who), text.trim()),
-        Body::Tool { name, title, failed, .. } => {
+        Body::Tool { name, title, about, failed, .. } => {
             let end = if *failed { word!(" (не вышло)", " (failed)") } else { "" };
-            format!("- {name}: `{}`{end}", title.replace('`', "'"))
+            let fact = format!("`{}`", title.replace('`', "'"));
+            format!("- {name}: {}{end}", done(&fact, about.as_ref()))
+        }
+        Body::Ask { questions: Some(questions), .. } => {
+            let asked = asked(questions);
+            say!("- {who} спрашивает: {asked}", "- {who} asks: {asked}")
+        }
+        Body::AskDone { answers: Some(answers), .. } if !answers.is_empty() => {
+            let chosen = chosen(answers);
+            say!("- Ответ: {chosen}", "- Answer: {chosen}")
         }
         Body::Ask { tool, title, .. } => {
             let title = title.replace('`', "'");
@@ -306,6 +336,53 @@ mod tests {
         let mut taken = HashSet::new();
         let names = ["Чат", "чат", "Чат"].map(|name| unlike_others(name.into(), &mut taken));
         assert_eq!(names, ["Чат", "чат 2", "Чат 3"]);
+    }
+
+    #[test]
+    fn what_an_agent_says_of_its_command_and_what_was_chosen_is_not_lost() {
+        let all = |body: Body| {
+            let member_id = Some("c".to_owned());
+            let event = ChatEvent { seq: 1, chat_id: "c".into(), member_id, at: "2026-12-25T10:00:00Z".into(), body };
+            let plain = in_words(&event, |_| "Claude".into(), &HashSet::new()).map(|said| said.words);
+            (told(&event, &HashMap::from([("c".into(), "Claude".into())]), |_| String::new()), plain)
+        };
+        let run = |about: Option<&str>| Body::Tool {
+            id: "t".into(),
+            name: "Команда".into(),
+            title: "pnpm test".into(),
+            about: about.map(str::to_owned),
+            whole: None,
+            detail: None,
+            failed: true,
+        };
+        let both = |markdown: &str, plain: &str| (Some(markdown.to_owned()), Some(plain.to_owned()));
+        assert_eq!(
+            all(run(Some("Run the tests"))),
+            both("- Команда: Run the tests, `pnpm test` (не вышло)", "Команда: Run the tests, pnpm test, не вышло")
+        );
+        assert_eq!(all(run(None)), both("- Команда: `pnpm test` (не вышло)", "Команда: pnpm test, не вышло"));
+
+        let one = |id: &str, question: &str| {
+            let (id, question) = (id.to_owned(), question.to_owned());
+            Question { id, question, header: None, many: false, options: Vec::new() }
+        };
+        let ask = Body::Ask {
+            id: "q".into(),
+            tool: "Вопрос".into(),
+            title: "Вопрос".into(),
+            detail: String::new(),
+            questions: Some(vec![one("0", "Какой цвет?"), one("1", "Что ещё?")]),
+            always: None,
+            beyond: Vec::new(),
+        };
+        assert_eq!(all(ask), both("- Claude спрашивает: Какой цвет? / Что ещё?", "Вопрос: Какой цвет? / Что ещё?"));
+        let end = |answers: Option<Answers>| {
+            all(Body::AskDone { id: "q".into(), allowed: true, answers, withdrawn: false, auto: false })
+        };
+        let answers = Answers::from([("0".into(), vec!["Синий".into()]), ("1".into(), vec!["А".into(), "Б".into()])]);
+        assert_eq!(end(Some(answers)), both("- Ответ: Синий / А, Б", "Ответ: Синий / А, Б"));
+        // Of a permission nothing is told but the action itself.
+        assert_eq!((end(None), end(Some(Answers::new()))), ((None, None), (None, None)));
     }
 
     #[test]

@@ -18,11 +18,11 @@ use crate::bring::{self, Offer};
 use crate::core::Core;
 use crate::elsewhere::is_held_by_another;
 use crate::member::Order;
-use crate::model::{Body, Chat, Mode, NewMember, Project, Push, TurnStatus};
+use crate::model::{Attachment, Body, Chat, Mode, NewMember, Project, Push, TurnStatus};
 use crate::program::Program;
 use crate::provider::Provider;
 use crate::store::{Imported, MemberRow, Store};
-use crate::transcript::{self, Head, Said};
+use crate::transcript::{self, Head, Keep, Known, Said};
 use crate::{antigravity, codex, risk, talk, tools};
 use crate::{note, say, word};
 
@@ -485,6 +485,8 @@ pub(crate) fn turn_of_codex(turn: &Value, folder: &Path, begun: i64) -> Vec<Said
                     id: item["id"].as_str().unwrap_or_default().to_owned(),
                     name: name.to_owned(),
                     title: tools::title(&title),
+                    about: None,
+                    whole: tools::whole(&title, &tools::title(&title)),
                     detail: None,
                     failed: item["status"] == "failed" || item["status"] == "declined",
                 },
@@ -538,7 +540,9 @@ fn story_of_antigravity(told: &[Value], folder: &Path, at: &str) -> Vec<Said> {
             Some("tool_call") => {
                 let (name, title) = antigravity::describe(update, folder);
                 let id = update["toolCallId"].as_str().unwrap_or_default().to_owned();
-                said.push(Body::Tool { id, name, title, detail: None, failed: update["status"] == "failed" });
+                let whole = antigravity::whole_command(update, &title);
+                let failed = update["status"] == "failed";
+                said.push(Body::Tool { id, name, title, about: None, whole, detail: None, failed });
             }
             _ => {}
         }
@@ -710,9 +714,8 @@ impl Core {
 
     async fn story(self: &Arc<Self>, account: &AccountRef, id: &str) -> Result<Story> {
         if account.provider == Provider::Claude {
-            let root = self.root_of_claude(account);
-            let id = id.to_owned();
-            return tokio::task::spawn_blocking(move || story_of_claude(&root, &id)).await?;
+            let (core, account, id) = (self.clone(), account.clone(), id.to_owned());
+            return tokio::task::spawn_blocking(move || core.story_of_claude(&account, &id)).await?;
         }
         let _at_work = self.at_work();
         let mut talk = Dialogue::open(self, account).await?;
@@ -868,6 +871,7 @@ impl Core {
                     gone
                 }
             };
+            self.share_files(said.iter().flat_map(files_of), &id)?;
             let told =
                 inner.store.import(&Imported { chat: &id, member: &speaker, at: &at, said: &said, is_first: true })?;
             let last = told.last().map_or(0, |event| event.seq);
@@ -928,9 +932,51 @@ impl Core {
             }
             let mark = Mark::of(&self.lock().store, &member.id)?;
             if transcript::has_news(&file, &mark.at)? {
-                let said = transcript::read_after(&file, Path::new(&folder), &mark.at)?;
+                let keep = |bytes: &[u8]| self.keep_picture(bytes);
+                let said = transcript::read_after(&file, Path::new(&folder), &mark.at, &keep)?;
                 self.take_in(member, said, &mark, mark.clone())?;
             }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn story_of_claude(&self, account: &AccountRef, id: &str) -> Result<Story> {
+        story_of_claude(&self.root_of_claude(account), id, &|bytes| self.keep_picture(bytes))
+    }
+
+    /// Up to 0.13 a chat had only the beginning of a command and nothing of what the agent had said about it, and from a terminal it
+    /// had no pictures. All of that still stands in the file of the conversation. It comes into the chat when it is opened, once for
+    /// each member.
+    pub fn retell(&self, chat: &str) -> Result<()> {
+        let (members, folder) = {
+            let inner = self.lock();
+            (inner.store.members(chat)?, inner.store.folder_of(chat)?.unwrap_or_default())
+        };
+        for member in members.iter().filter(|member| member.account.provider == Provider::Claude) {
+            let Some(session) = &member.session else { continue };
+            let mark = format!("retold {}", member.id);
+            if self.lock().store.own(&mark)?.is_some() {
+                continue;
+            }
+            let session = copied(session).map_or(session.as_str(), |(session, _)| session);
+            // Claude Code throws a conversation out after a month. Then the chat stays as it is.
+            let known = match file_of_claude(&self.root_of_claude(&member.account), session) {
+                Ok(file) => Known::read(&file, Path::new(&folder))?,
+                Err(_) => Known::default(),
+            };
+            let keep = |bytes: &[u8]| {
+                let file = self.keep_picture(bytes)?;
+                self.share_files(std::iter::once(&file), chat).is_ok().then_some(file)
+            };
+            // What is written down stays as it is until then, so only the reading and the writing need the lock, and not the pictures.
+            let told = self.lock().store.told(chat, &member.id)?;
+            let complete = |(seq, at, stored): (i64, String, Body)| Some((seq, known.complete(&at, stored, &keep)?));
+            let better: Vec<(i64, Body)> = told.into_iter().filter_map(complete).collect();
+            let inner = self.lock();
+            inner.store.all_or_nothing(|| {
+                inner.store.retell(&better)?;
+                inner.store.keep_own(&mark, b"")
+            })?;
         }
         Ok(())
     }
@@ -970,6 +1016,7 @@ impl Core {
             );
         }
         let events = inner.store.all_or_nothing(|| {
+            self.share_files(said.iter().flat_map(files_of), chat)?;
             let events = inner.store.import(&Imported { chat, member: id, at: &at, said: &said, is_first: false })?;
             let seq = events.last().map_or(0, |event| event.seq);
             Mark { at: at.clone(), seq, ..now }.keep(&inner.store, id)?;
@@ -1127,10 +1174,15 @@ pub(crate) fn bring_along(root: &Path, id: &str, folder: &str) -> Result<()> {
     }
 }
 
-pub(crate) fn story_of_claude(root: &Path, id: &str) -> Result<Story> {
+/// What has gone along with a message.
+fn files_of((_, body): &Said) -> &[Attachment] {
+    if let Body::User { files, .. } = body { files } else { &[] }
+}
+
+fn story_of_claude(root: &Path, id: &str, keep: Keep) -> Result<Story> {
     let file = file_of_claude(root, id)?;
     let head = transcript::head(&file)?;
-    let said = transcript::read(&file, Path::new(&head.folder))?;
+    let said = transcript::read(&file, Path::new(&head.folder), keep)?;
     let at = said.last().map(|(at, _)| at.clone()).unwrap_or_default();
     Ok(Story { title: head.title, folder: head.folder, at, said })
 }

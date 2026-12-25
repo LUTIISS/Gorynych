@@ -140,6 +140,8 @@ pub enum Out {
         id: String,
         name: String,
         title: String,
+        about: Option<String>,
+        whole: Option<String>,
     },
     ToolEnd {
         id: String,

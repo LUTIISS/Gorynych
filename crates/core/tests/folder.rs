@@ -61,7 +61,7 @@ impl Desk {
     fn write_down(&self, chat: &Chat, member: Option<&str>, way: &str, failed: bool) {
         let db = rusqlite::Connection::open(self.data.join("gorynych.db")).unwrap();
         let (id, name) = ("t".into(), "Правка".into());
-        let body = Body::Tool { id, name, title: way.into(), detail: None, failed };
+        let body = Body::Tool { id, name, title: way.into(), about: None, whole: None, detail: None, failed };
         let body = serde_json::to_string(&body).unwrap();
         db.execute(
             "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, '2026-12-24T10:00:00Z', 'tool', ?)",

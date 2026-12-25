@@ -2455,6 +2455,7 @@ const text = {
     failed: "Ошибка",
     ok: "Выполнено",
     allowed: (title: string) => `Разрешено: ${title}`,
+    copy: "Скопировать целиком",
     /** What the person has changed by hand in a file. */
     byHand: (name: string) => `Ты изменил ${name}`,
     byHandChange: (name: string) => `Что изменилось в ${name}`,

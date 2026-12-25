@@ -69,6 +69,50 @@ pub(crate) fn media(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// How large a picture is, as it says of itself. The page keeps the room for it before it has come.
+fn extent(bytes: &[u8]) -> Option<Extent> {
+    let big = |at: usize| -> Option<u32> { Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?).into()) };
+    let little =
+        |at: usize| -> Option<u32> { Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?).into()) };
+    let (width, height) = match media(bytes)? {
+        "image/png" => {
+            let long = |at: usize| -> Option<u32> { Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?)) };
+            (long(16)?, long(20)?)
+        }
+        "image/gif" => (little(6)?, little(8)?),
+        "image/jpeg" => {
+            // Pieces follow each other, each with its length, and one of them has the size.
+            let mut at = 2;
+            loop {
+                match (bytes.get(at)?, bytes.get(at + 1)?) {
+                    (0xff, 0xff) => at += 1,
+                    // Here the picture itself begins.
+                    (0xff, 0xda) => return None,
+                    (0xff, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) => {
+                        break (big(at + 7)?, big(at + 5)?);
+                    }
+                    (0xff, _) => at += 2 + big(at + 2)? as usize,
+                    _ => return None,
+                }
+            }
+        }
+        _ => match bytes.get(12..16)? {
+            b"VP8 " => (little(26)? & 0x3fff, little(28)? & 0x3fff),
+            b"VP8L" => {
+                let both = little(21)? | (little(23)? << 16);
+                ((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1)
+            }
+            b"VP8X" => {
+                let long =
+                    |at: usize| -> Option<u32> { Some((little(at)? | (u32::from(*bytes.get(at + 2)?) << 16)) + 1) };
+                (long(24)?, long(27)?)
+            }
+            _ => return None,
+        },
+    };
+    Some(Extent { width, height }).filter(Extent::is_real)
+}
+
 /// Whether this file in the data of the app was sent in this chat.
 pub(crate) fn is_of(chat: &str, data: &Path, file: &Path) -> bool {
     let shelf = Shelf(data.join("files"));
@@ -175,6 +219,12 @@ impl Core {
         Ok(about.file)
     }
 
+    /// A picture out of a conversation that was led somewhere else. `None`: no browser would show it.
+    pub(crate) fn keep_picture(&self, bytes: &[u8]) -> Option<Attachment> {
+        let (_, end) = KINDS.into_iter().find(|(name, _)| Some(*name) == media(bytes))?;
+        self.keep_file(&say!("картинка.{end}", "picture.{end}"), bytes, Some(extent(bytes)?)).ok()
+    }
+
     /// A smaller copy of a picture, made by a browser, for the page and for the programs.
     pub fn keep_copy(&self, id: &str, bytes: &[u8], extent: Extent) -> Result<Attachment> {
         let end = media(bytes).and_then(|media| KINDS.into_iter().find(|(name, _)| *name == media)).map(|(_, end)| end);
@@ -248,14 +298,18 @@ impl Core {
         ids.iter().map(give).collect()
     }
 
-    /// A chat that branches off has the files of the messages it begins with.
+    /// A chat that branches off, or that has come from somewhere else, has the files of the messages it begins with.
     pub(crate) fn share_files<'a>(&self, shared: impl Iterator<Item = &'a Attachment>, chat: &str) -> Result<()> {
         let files = self.files();
         for file in shared {
             // One that is gone is gone in both.
             let Ok(mut about) = files.about(&file.id) else { continue };
             if !about.chats().any(|known| known == chat) {
-                about.branches.push(chat.to_owned());
+                if about.chat.is_some() {
+                    about.branches.push(chat.to_owned());
+                } else {
+                    about.chat = Some(chat.to_owned());
+                }
                 files.write(&about)?;
             }
         }
@@ -326,6 +380,18 @@ mod tests {
         assert_eq!(media(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
         assert_eq!(media(b"\xff\xd8\xff\xe0...."), Some("image/jpeg"));
         assert_eq!(media(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        // Each of them says in its own way how large it is.
+        let of = |bytes: &[u8]| extent(bytes).map(|Extent { width, height }| (width, height));
+        assert_eq!(of(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x03\x20\0\0\x02\x58"), Some((800, 600)));
+        assert_eq!(of(b"GIF89a\x20\x03\x58\x02"), Some((800, 600)));
+        let jpeg = b"\xff\xd8\xff\xe0\0\x04\0\0\xff\xc4\0\x03\0\xff\xff\xc2\0\x0b\x08\x02\x58\x03\x20\x03";
+        assert_eq!(of(jpeg), Some((800, 600)));
+        assert_eq!(of(&jpeg[..20]), None, "cut off before it was told");
+        let webp = |kind: &[u8], rest: &[u8]| of(&[&b"RIFF\0\0\0\0WEBP"[..], kind, b"\0\0\0\0", rest].concat());
+        assert_eq!(webp(b"VP8 ", b"\0\0\0\x9d\x01\x2a\x20\x03\x58\x02"), Some((800, 600)));
+        assert_eq!(webp(b"VP8L", b"\x2f\x1f\xc3\x95\0"), Some((800, 600)));
+        assert_eq!(webp(b"VP8X", b"\0\0\0\0\x1f\x03\0\x57\x02\0"), Some((800, 600)));
+        assert_eq!(webp(b"WHAT", b"\0\0\0\0\x1f\x03\0\x57\x02\0"), None);
         for other in [&b"<svg onload=alert(1)>"[..], b"<html>", b"RIFF\0\0\0\0WAVEfmt ", b"%PDF-1.7", b""] {
             assert_eq!(media(other), None);
         }

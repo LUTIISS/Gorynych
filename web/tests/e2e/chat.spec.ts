@@ -1,4 +1,5 @@
 import { expect, isWide, test } from "./setup.ts";
+import { catchCopies } from "./message-steps.ts";
 import { boxOf, commandKey, lanes, leftBelow, messageBox, messages, send, sendButton, stop, stopSome } from "./steps.ts";
 
 test("a message that was not delivered can be sent again with the same key", async ({ page, core }) => {
@@ -209,6 +210,32 @@ test("a member shows what it is doing now, and finished actions fold into one li
   await expect(lane.getByText("Чтение src/app.tsx")).toBeVisible();
   await lane.getByRole("button", { name: "Команда pnpm build" }).click();
   await expect(lane.getByText("error: нет такого файла")).toBeVisible();
+});
+
+test("a command is told in the words of its agent, and all of it lies under them to be taken along", async ({ page, core }) => {
+  const copied = await catchCopies(page);
+  await page.goto(`${core.url}/chat/safari`);
+  await send(page, "Проверь тесты");
+  const claude = core.actor("safari", 0);
+  const lane = lanes(page, "Claude").last();
+  const whole = "cd web &&\n  pnpm test tabs --project=webkit";
+  const about = "Run the tests of the tabs in the browser that has shown the mistake";
+  claude.startTool({ id: "1", name: "Команда", title: "cd web && pnpm test tabs --project=webkit", about, whole });
+  await expect(lane).toContainText(`Команда ${about}`);
+  await expect(lane).not.toContainText("pnpm");
+  claude.endTool({ detail: "3 passed" });
+  const line = lane.getByRole("button", { name: `Команда ${about}` });
+  await line.click();
+  await expect(lane.getByRole("region", { name: "Команда", exact: true })).toHaveText(whole, { useInnerText: true });
+  await expect(lane.getByText("3 passed")).toBeVisible();
+  await lane.getByRole("button", { name: "Скопировать целиком" }).click();
+  expect((await copied())["text/plain"]).toBe(whole);
+  await line.click();
+  await expect(lane).not.toContainText("pnpm");
+
+  // What is asked about is the command. The words of an agent prove nothing.
+  claude.ask({ tool: "Команда", title: "rm -rf dist", detail: "rm -rf dist" });
+  await expect(page.getByRole("region", { name: "Claude просит разрешения Команда" })).toContainText("rm -rf dist");
 });
 
 test("a busy member finishes the earlier answer in its place, and then comes to the next message", async ({ page, core }) => {

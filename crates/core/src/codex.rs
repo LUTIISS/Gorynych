@@ -320,7 +320,9 @@ impl Codex {
             let failed = failed || item["exitCode"].as_i64().is_some_and(|code| code != 0);
             io.out.push(Out::ToolEnd { id, detail: detail.as_deref().and_then(tools::detail), failed });
         } else {
-            io.out.push(Out::ToolStart { id, name: name.into(), title: tools::title(&title) });
+            let (name, line) = (name.to_owned(), tools::title(&title));
+            let whole = tools::whole(&title, &line);
+            io.out.push(Out::ToolStart { id, name, title: line, about: None, whole });
         }
     }
 

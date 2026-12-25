@@ -487,7 +487,11 @@ test.describe("on a Mac in English", () => {
     await expect(page.getByText("Claude asks for permission", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Allow", exact: true }).click();
     await expect(lane(page, "Claude")).toContainText("Ответ был: да");
-    await expect(lane(page, "Claude").getByText(/^Command rm -rf dist/)).toBeVisible();
+    // In the words of the agent, and the command itself lies under them.
+    const done = lane(page, "Claude").getByRole("button", { name: "Command Carry out the order" });
+    await done.click();
+    await expect(lane(page, "Claude").getByRole("region", { name: "Command", exact: true })).toHaveText("rm -rf dist");
+    await done.click();
     const chat = page.url();
     // What cannot be done is said by the core.
     const refused = await page.request.get(`${desk.url}/api/projects/nowhere/skills`);
@@ -514,8 +518,8 @@ test.describe("on a Mac in English", () => {
     const answers = other.getByRole("article", { name: "Ответ: Claude", exact: true });
     await expect(answers.last()).toContainText("Ответ был: да");
     // What was written down keeps the language of its day.
-    await expect(answers.first().getByText(/^Command rm -rf dist/)).toBeVisible();
-    await expect(answers.last().getByText(/^Команда rm -rf dist/)).toBeVisible();
+    await expect(answers.first().getByText(/^Command Carry out the order/)).toBeVisible();
+    await expect(answers.last().getByText(/^Команда Carry out the order/)).toBeVisible();
   });
 });
 

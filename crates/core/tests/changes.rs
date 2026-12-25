@@ -73,7 +73,7 @@ impl Chat {
 
     fn edits(&self, by: usize, title: &str, detail: &str) -> i64 {
         let (id, name, detail) = ("t".into(), "Правка".into(), Some(detail.into()));
-        self.event(by, Body::Tool { id, name, title: title.into(), detail, failed: false })
+        self.event(by, Body::Tool { id, name, title: title.into(), about: None, whole: None, detail, failed: false })
     }
 
     async fn changes(&self) -> Changes {

@@ -988,6 +988,8 @@ mod tests {
             id: "t".into(),
             name: name.into(),
             title: title.into(),
+            about: None,
+            whole: None,
             detail: None,
             failed,
         };

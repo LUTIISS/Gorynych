@@ -5,6 +5,8 @@ mod common;
 #[path = "common/terminal.rs"]
 mod terminal;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use common::{Desk, member};
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
@@ -14,6 +16,8 @@ use terminal::{copy_of, open, stand_in_home};
 use tokio::test;
 
 const FIRST: &str = "11111111-1111-4111-8111-111111111111";
+/// The beginning of one, 800 by 600.
+const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x03\x20\0\0\x02\x58";
 
 #[test(flavor = "multi_thread")]
 async fn a_conversation_from_a_terminal_is_a_chat_and_goes_on_with_its_memory() {
@@ -159,6 +163,86 @@ async fn a_chat_shows_what_is_said_in_the_terminal_until_it_goes_its_own_way() {
     desk.talk_on(id, 14, &[("user", "Три"), ("assistant", "Три")]);
     desk.core.follow(&chat.id).unwrap();
     assert!(!desk.shown(&chat).iter().any(|line| line.contains("Три")));
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_chat_from_a_terminal_has_the_pictures_and_the_words_about_its_commands_also_an_older_one() {
+    let desk = Desk::new().await;
+    let id = "abababab-abab-4bab-8bab-abababababab";
+    let command = format!("cd web &&\n  pnpm test {}", "a.spec.ts ".repeat(60));
+    let used = |own: &str, parent: &str, number: &str, tool: &str, input: serde_json::Value| {
+        json!({"type":"assistant","uuid":own,"parentUuid":parent,"timestamp":"2026-12-20T10:00:05Z","entrypoint":"cli",
+            "message":{"role":"assistant","content":[{"type":"tool_use","id":number,"name":tool,"input":input}]}})
+    };
+    let more = [
+        used("a", &format!("{id}-0"), "toolu_1", "Bash", json!({"command":command,"description":"Run the tests"})),
+        used(
+            "b",
+            "a",
+            "toolu_2",
+            "SendMessage",
+            json!({"to":"main","summary":"Готово","message":"Все 40.\nДальше экран."}),
+        ),
+        used("c", "b", "toolu_3", "Read", json!({"file_path":"/etc/hosts"})),
+        json!({"type":"user","uuid":"d","parentUuid":"c","timestamp":"2026-12-20T10:00:06Z","entrypoint":"cli","origin":{"kind":"human"},
+            "message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":BASE64.encode(PICTURE)}},
+                {"type":"text","text":"Вот так"}]}}),
+    ];
+    desk.talk(id, &desk.folder.clone(), &[("user", "Проверь")], &more);
+    let session = desk.listed().await.remove(0);
+    let chat = desk.core.open_session(&open(&session, vec![])).await.unwrap();
+    let actions = || {
+        let (events, _) = desk.core.events(&chat.id, None, 100).unwrap();
+        let tools = events.into_iter().filter(|event| matches!(event.body, Body::Tool { .. }));
+        tools.map(|event| (event.seq, event.body)).collect::<Vec<_>>()
+    };
+    // The picture lies among the files of this chat, as large as it says.
+    let picture = || {
+        let (events, _) = desk.core.events(&chat.id, None, 100).unwrap();
+        let shown = events.into_iter().find_map(|event| match event.body {
+            Body::User { text, files, .. } if text == "Вот так" => files.into_iter().next(),
+            _ => None,
+        });
+        let file = shown.expect("the message has its picture");
+        assert_eq!(file.picture, Some(Extent { width: 800, height: 600 }));
+        assert_eq!(std::fs::read(desk.core.kept_file(&file.id, true).unwrap().path).unwrap(), PICTURE);
+        let about = std::fs::read_to_string(desk.data.join(format!("files/{}.json", file.id))).unwrap();
+        assert!(about.contains(&chat.id), "a file of no chat is thrown out after a day: {about}");
+    };
+    picture();
+    let now = actions();
+    let [(_, Body::Tool { about, whole, .. }), (_, letter), (_, read)] = now.as_slice() else { panic!("{now:?}") };
+    assert_eq!((about.as_deref(), whole.as_deref()), (Some("Run the tests"), Some(command.trim())));
+    assert!(matches!(letter, Body::Tool { name, title, .. } if name == "Сообщение" && title == "Готово"));
+
+    // As 0.13 has kept them. Somebody has refused the second one since.
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    db.execute("UPDATE event SET body = json_remove(body, '$.about', '$.whole') WHERE kind = 'tool'", []).unwrap();
+    let old = "UPDATE event SET body = json_set(body, '$.name', 'SendMessage', '$.title', 'to: main', '$.detail', 'Ушло', '$.failed', json('true')) WHERE seq = ?";
+    db.execute(old, [now[1].0]).unwrap();
+    let old = "UPDATE event SET body = json_set(json_remove(body, '$.files'), '$.text', '[картинка]' || char(10) || 'Вот так') WHERE body LIKE '%Вот так%'";
+    assert_eq!(db.execute(old, []).unwrap(), 1);
+    assert_ne!(actions(), now);
+    desk.core.retell(&chat.id).unwrap();
+    picture();
+    let told = actions();
+    assert_eq!(
+        (&told[0], &told[2].1),
+        (&now[0], read),
+        "nothing is there twice, and what said everything stays as it was"
+    );
+    let Body::Tool { name, title, whole, detail, failed, .. } = &told[1].1 else { panic!("{told:?}") };
+    assert_eq!(
+        (name.as_str(), title.as_str(), whole.as_deref()),
+        ("Сообщение", "Готово", Some("Все 40.\nДальше экран."))
+    );
+    assert_eq!((detail.as_deref(), failed), (Some("Ушло"), &true), "what came of it is only known here");
+
+    // Once is enough: the file is not read again and again.
+    std::fs::write(desk.claude().join(format!("projects/-some-folder/{id}.jsonl")), "").unwrap();
+    db.execute("UPDATE event SET body = json_remove(body, '$.about', '$.whole') WHERE kind = 'tool'", []).unwrap();
+    desk.core.retell(&chat.id).unwrap();
+    assert!(matches!(&actions()[0].1, Body::Tool { about: None, .. }));
 }
 
 #[test(flavor = "multi_thread")]

@@ -500,8 +500,9 @@ impl Core {
                     let words = match &event.body {
                         Body::User { text, .. } => shorten(text, 1_200),
                         Body::Answer { text } => shorten(text, 1_500),
-                        Body::Tool { name, title, failed, .. } => {
-                            format!("({name}: {}{})", shorten(title, 120), if *failed { ", failed" } else { "" })
+                        Body::Tool { name, title, about, failed, .. } => {
+                            let what = about.iter().chain([title]).cloned().collect::<Vec<_>>().join(": ");
+                            format!("({name}: {}{})", shorten(&what, 120), if *failed { ", failed" } else { "" })
                         }
                         Body::Turn { status: TurnStatus::Failed, problem } => {
                             format!("(failed: {})", problem.as_deref().unwrap_or(""))

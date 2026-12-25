@@ -378,14 +378,14 @@ impl Work {
             }
             Out::Text(text) => core.write(&id, &text),
             Out::TextEnd => core.end_block(&id),
-            Out::ToolStart { id: tool, name, title } => {
-                let shown = LiveTool { id: tool.clone(), name, title };
+            Out::ToolStart { id: tool, name, title, about, whole } => {
+                let shown = LiveTool { id: tool.clone(), name, title, about, whole };
                 core.show_tool(&id, Some(shown.clone()));
                 self.tools.insert(tool, shown);
             }
             Out::ToolEnd { id: tool, detail, failed } => {
-                if let Some(LiveTool { name, title, .. }) = self.tools.remove(&tool) {
-                    core.emit(&id, Body::Tool { id: tool, name, title, detail, failed });
+                if let Some(LiveTool { name, title, about, whole, .. }) = self.tools.remove(&tool) {
+                    core.emit(&id, Body::Tool { id: tool, name, title, about, whole, detail, failed });
                 }
                 core.show_tool(&id, self.tools.values().next().cloned());
             }
@@ -512,8 +512,8 @@ impl Work {
             return;
         }
         self.core.end_block(&self.id);
-        for (id, LiveTool { name, title, .. }) in std::mem::take(&mut self.tools) {
-            self.core.emit(&self.id, Body::Tool { id, name, title, detail: None, failed: true });
+        for (id, LiveTool { name, title, about, whole, .. }) in std::mem::take(&mut self.tools) {
+            self.core.emit(&self.id, Body::Tool { id, name, title, about, whole, detail: None, failed: true });
         }
         for ask in std::mem::take(&mut self.asks) {
             self.withdraw(ask);

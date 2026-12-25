@@ -592,13 +592,25 @@ export interface Mended {
   was: string[];
 }
 
+/** What an agent does. */
+export interface ActionName {
+  id: string;
+  name: string;
+  /** The fact in one line: the command, the file, the address. */
+  title: string;
+  /** What the agent says that it is for. Only its word: whatever decides something looks at the title. */
+  about?: string;
+  /** All of it, where the title says less: a long command, or one of several lines. */
+  whole?: string;
+}
+
 export type EventBody =
   /** `repeated`: said by the clock, not by the person. `offered`: a quick reply, sent as it stood there. */
   | { kind: "user"; text: string; to: string[]; files?: Attachment[]; repeated?: boolean; offered?: boolean }
   | Relay
   | { kind: "answer"; text: string }
   /** Without a member it is what the person has changed by hand. */
-  | { kind: "tool"; id: string; name: string; title: string; detail?: string; failed: boolean }
+  | ({ kind: "tool"; detail?: string; failed: boolean } & ActionName)
   | {
       kind: "ask";
       id: string;
@@ -660,7 +672,7 @@ export interface Live {
   block: number;
   text: string;
   /** What it is doing right now, e.g. a command. */
-  tool?: { id: string; name: string; title: string };
+  tool?: ActionName;
 }
 
 export interface Device {
