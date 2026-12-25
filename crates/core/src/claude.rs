@@ -21,7 +21,7 @@ pub struct Claude {
     /// Messages whose text has come piece by piece. The whole message that follows repeats it.
     streamed: HashSet<String>,
     writing: bool,
-    tools: HashSet<String>,
+    tools: HashMap<String, Option<String>>,
     asks: HashMap<String, Ask>,
     stopping: bool,
     requests: u32,
@@ -46,7 +46,7 @@ impl Claude {
             folder: folder.to_owned(),
             streamed: HashSet::new(),
             writing: false,
-            tools: HashSet::new(),
+            tools: HashMap::new(),
             asks: HashMap::new(),
             stopping: false,
             requests: 0,
@@ -129,7 +129,7 @@ impl Claude {
                     }
                     let id = block["id"].as_str().unwrap_or_default().to_owned();
                     let (name, title) = tools::claude(tool, &block["input"], &self.folder);
-                    self.tools.insert(id.clone());
+                    self.tools.insert(id.clone(), tools::claude_change(tool, &block["input"]));
                     io.out.push(Out::ToolStart { id, name, title });
                 }
                 _ => {}
@@ -140,9 +140,13 @@ impl Claude {
     fn results(&mut self, message: &Value, io: &mut Io) {
         for block in message["content"].as_array().into_iter().flatten() {
             let id = block["tool_use_id"].as_str().unwrap_or_default();
-            if block["type"] == "tool_result" && self.tools.remove(id) {
-                let detail = tools::detail(&tools::result_text(&block["content"]));
-                io.out.push(Out::ToolEnd { id: id.to_owned(), detail, failed: block["is_error"] == true });
+            if block["type"] != "tool_result" {
+                continue;
+            }
+            if let Some(change) = self.tools.remove(id) {
+                let failed = block["is_error"] == true;
+                let said = change.filter(|_| !failed).unwrap_or_else(|| tools::result_text(&block["content"]));
+                io.out.push(Out::ToolEnd { id: id.to_owned(), detail: tools::detail(&said), failed });
             }
         }
     }
@@ -651,6 +655,18 @@ mod tests {
         let sent = &io.write[0]["response"]["response"]["updatedInput"];
         assert_eq!(sent["answers"], json!({"Какой цвет?":"тёплый серый","Что ещё?":"А, Б"}));
         assert_eq!(sent["questions"], input["questions"]);
+    }
+
+    #[test]
+    fn an_edit_that_is_done_tells_what_has_changed() {
+        let input = json!({"file_path":"/p/a.rs","old_string":"let a = 1;","new_string":"let a = 2;"});
+        let used = json!({"type":"assistant","message":{"id":"m","content":[{"type":"tool_use","id":"t","name":"Edit","input":input}]},"parent_tool_use_id":null});
+        let result = json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"The file /p/a.rs has been updated successfully."}]},"parent_tool_use_id":null});
+        let io = read(&mut claude(), &[used, result]);
+        let Some(Out::ToolEnd { detail: Some(detail), failed: false, .. }) = io.out.last() else {
+            panic!("{:?}", io.out)
+        };
+        assert_eq!(detail, "/p/a.rs\n\n- let a = 1;\n+ let a = 2;");
     }
 
     #[test]

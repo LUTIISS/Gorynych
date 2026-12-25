@@ -6,6 +6,7 @@ import type {
   Attachment,
   Bringing,
   BringWish,
+  Changes,
   Chat,
   ChatEvent,
   Check,
@@ -24,6 +25,8 @@ import type {
   Library,
   Login,
   Member,
+  Mended,
+  Mending,
   Mode,
   NewKey,
   NewMember,
@@ -566,3 +569,12 @@ export const createDeviceLink = (here = false) =>
   request<DeviceLink>("POST", here ? "/api/devices/link?here=true" : "/api/devices/link");
 
 export const removeDevice = (deviceId: string) => request("DELETE", `/api/devices/${id(deviceId)}`);
+
+const changes = (chatId: string) => `/api/chats/${id(chatId)}/changes`;
+
+/** What has changed in the folder of the chat since it began. With a path only this file, and then all of it. */
+export const readChanges = (chatId: string, path?: string, signal?: AbortSignal) =>
+  request<Changes>("GET", path === undefined ? changes(chatId) : `${changes(chatId)}?path=${id(path)}`, { signal });
+
+/** Refused with `changed` when the file is another one by now. */
+export const mendLines = (chatId: string, mending: Mending) => request<Mended>("PATCH", changes(chatId), { body: mending });

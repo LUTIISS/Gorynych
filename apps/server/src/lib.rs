@@ -1,6 +1,7 @@
 //! The service: the page, its requests, and the guard before them.
 
 mod api;
+mod changes;
 mod copies;
 mod face;
 mod files;

@@ -34,6 +34,7 @@ import type {
 import { Above } from "./above.ts";
 import { Books } from "./books.ts";
 import { CopyShelf } from "./copies.ts";
+import { Edited } from "./edited.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
@@ -151,6 +152,8 @@ export class MockCore {
   readonly shelf = new Shelf();
   /** Files on this Mac that chats speak of. None until a test puts some there. */
   readonly papers = new Papers(this);
+  /** What has changed in the folders of chats. Nothing until a test changes something. */
+  readonly edited = new Edited(this);
   /** Projects from above: overviews, working copies, tasks, notes. Empty until a test fills them. */
   readonly above = new Above(this);
   /** Conversations that were begun without Gorynych. None until a test has some. */
@@ -787,6 +790,10 @@ export class MockCore {
         }
         return {};
       }
+      case "GET chats/:id/changes":
+        return this.edited.changes(id, url.searchParams.get("path") ?? undefined);
+      case "PATCH chats/:id/changes":
+        return this.edited.mend(id, body);
       case "PATCH settings":
         this.putSettings(body);
         return {};

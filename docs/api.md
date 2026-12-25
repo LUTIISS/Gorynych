@@ -75,6 +75,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/app` | `{ version, window?: { atLogin, notices? }, update?: Update }`; `window` only in a window of the app. `notices` is whether macOS shows them, missing while the person has not been asked |
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
 | `GET /api/chats/:id/papers` | see "Files that a chat speaks of", as all that follow with `papers` |
+| `GET /api/chats/:id/changes?path=PATH` | `Changes`, see "What has changed" |
 | `GET /api/sessions?project=ID` | see "Conversations from a terminal" |
 | `GET /api/copies` | see "Copies" |
 | `GET /api/library` | see "The library of skills" |
@@ -120,6 +121,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `POST /api/line/:id/first` | | `Chat`; the work is stopped, and this is what follows |
 | `POST /api/chats/:id/papers` | `{ seqs: number[] }` | which files are named in these events; changes nothing |
 | `POST /api/chats/:id/papers/open` | `{ path, show? }` | `{}`; opens the file in its program, with `show` it is selected in the Finder. Only for a window of the app |
+| `PATCH /api/chats/:id/changes` | `{ path, version, from, to, lines }` | `{ version, was }`; other lines in the place of some, by the hand of the person, see "What has changed" |
 | `POST /api/files?name=NAME&width=W&height=H` | bytes, up to 30 MB | `Attachment`, see "Pictures and files" |
 | `POST /api/files/:id/copy?width=W&height=H` | bytes of a picture, up to 3 MB | `Attachment` |
 | `DELETE /api/files/:id` | | `{}`; only before it was sent |
@@ -498,6 +500,35 @@ A file that cannot be shown is refused with one of these codes. Where `Sight` ha
 with something foreign in it has a `Content-Security-Policy` that allows nothing. Files of Word and PowerPoint become a PDF first
 (`crates/core/src/office.rs`): Quick Look of macOS makes a page of the web of them, and a second program of ours lays it out in a
 WebKit without a window, without scripts and without a net. What a table or an archive has in it is read in the same box.
+
+## What has changed
+
+`GET /api/chats/:id/changes` is what stands in the folder of the chat (its working copy, if it has one) beside what stood there
+when the chat began: the last commit from before it. So a commit in the middle takes nothing out of sight. `crates/core/src/changes.rs`
+puts it together anew for every request, nothing of it is stored.
+
+`Changes` is `{ noGit?, files: Change[], more? }`. `noGit`: without git nobody knows how the files were. A `Change` is `{ path, name,
+kind, state?, from?, added, removed, version?, steps, places, said, but? }`. Those that agents of this chat have written come first, in
+the order in which they did it. All others follow: a command has changed them, a helper of an agent, another chat, somebody by hand.
+
+- `places` are the lines, `{ old, now, lines: [sign, text, by][] }`, with up to three around what has changed. `sign` is `" "`, `"+"` or
+  `"-"`, `by` the place in `steps` of whoever has brought the line or taken it away.
+- `steps` are `{ seq, memberId?, at, why? }`: the events of the chat in which it was done. `why` is `{ seq, text }`, the last words of the
+  agent before that, in the same answer, or its first ones after it. Without `memberId` it was the person.
+- **Whose a line is** goes by what the programs say of their edits (`detail` of a `tool` event): the last edit that has brought such a
+  line. What cannot be found there, like lines that a formatter has broken anew, belongs to the neighbours, and at last to the last edit.
+- `said` are remarks about a line, `{ seq, memberId?, at, line, to?, text }`: whoever writes `src/app.tsx:42` or `src/app.tsx:42-50` in this
+  chat says something about it. The numbers are those that the lines had then.
+- `but`: `secret` (keys and logins are never shown, see "Files that a chat speaks of"), `binary`, `large`: six thousand lines are
+  told at once, and one file with more comes when it is asked for with `path`. Three hundred files at most, `more` says that there are others.
+
+No program that a repository names (`diff.external`, `textconv`, `core.fsmonitor`) is started for this: agents can write there.
+
+`PATCH` puts `lines` in the place of the lines `from` to `to`, which are counted from 1 and as they are now. Everything else stays byte by
+byte. It is written only while the file has this `version`, otherwise the answer is `409 {"code":"changed"}`; only into the folder of the chat, never
+through a link that leads out of it, never into keys and never into what programs take for orders (`.git`, `.husky`, `.claude`, `.codex`,
+`.gemini`, `.mcp.json`), also behind a link. `was` are the lines from before, so the same request undoes it. It becomes a `tool` event without
+`memberId`, and the agents are told of it with their next message, so that nobody puts their own lines back.
 
 ## A project from above
 

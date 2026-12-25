@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use gorynych_core::bring::{self, Bringing, TakenBack};
+use gorynych_core::changes::Outdated;
 use gorynych_core::context::ContextFolder;
 use gorynych_core::core::Said;
 use gorynych_core::digest::{Change, Digest};
@@ -34,6 +35,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::changes;
 use crate::copies;
 use crate::face::BadKey;
 use crate::files;
@@ -58,7 +60,7 @@ impl<E: Into<anyhow::Error>> From<E> for Refused {
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
         let problem = format!("{:#}", self.0);
-        if self.0.is::<Changed>() {
+        if self.0.is::<Changed>() || self.0.is::<Outdated>() {
             return refuse(StatusCode::CONFLICT, "changed", &problem);
         }
         if self.0.is::<BadKey>() {
@@ -165,6 +167,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .merge(files::routes())
         .merge(library::routes())
         .merge(papers::routes())
+        .merge(changes::routes())
 }
 
 type Answer<T> = Result<Json<T>, Refused>;

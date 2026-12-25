@@ -15,6 +15,7 @@ use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
 use crate::bring::{self, Bringing};
+use crate::changes;
 use crate::context;
 use crate::copies;
 use crate::ear::Ear;
@@ -156,6 +157,8 @@ pub struct Core {
     pub(crate) shelves: Mutex<Option<Archive>>,
     shelf: Mutex<notes::Shelf>,
     desk: papers::Desk,
+    /// Who has written what in which chat, as far as the chats were read.
+    changes: Mutex<HashMap<String, Arc<changes::Told>>>,
     seen: Arc<Mutex<context::Seen>>,
     /// Projects whose overview is being written.
     making: Mutex<HashSet<String>>,
@@ -308,6 +311,7 @@ impl Core {
             shelves: Mutex::default(),
             shelf: Mutex::default(),
             desk,
+            changes: Mutex::default(),
             seen: Arc::default(),
             making: Mutex::default(),
             habits: Mutex::default(),
@@ -397,6 +401,10 @@ impl Core {
     /// The files that chats speak of.
     pub(crate) fn desk(&self) -> &papers::Desk {
         &self.desk
+    }
+
+    pub(crate) fn changes(&self) -> MutexGuard<'_, HashMap<String, Arc<changes::Told>>> {
+        self.changes.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn seen(&self) -> &Arc<Mutex<context::Seen>> {
@@ -1337,6 +1345,15 @@ impl Core {
         inner.emit(self, member, &body);
     }
 
+    /// Something that the person has done with their own hand. It stands in the chat like what an agent does, without a member.
+    pub(crate) fn keep_deed(&self, chat: &str, body: &Body) -> Result<()> {
+        let inner = self.lock();
+        let event = inner.store.add_event(chat, None, body)?;
+        self.send(Push::Event { event });
+        self.send(Push::Chat { chat: inner.chat(chat)? });
+        Ok(())
+    }
+
     pub(crate) fn begin(
         self: &Arc<Self>,
         id: &str,
@@ -1740,6 +1757,7 @@ impl Inner {
         }
         self.store.erase_chat(id)?;
         core.desk.forget(id);
+        core.changes().remove(id);
         core.send(Push::ChatGone { id: id.to_owned() });
         Ok(())
     }

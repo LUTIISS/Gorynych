@@ -9,6 +9,7 @@ pub mod agent;
 mod antigravity;
 mod awake;
 pub mod bring;
+pub mod changes;
 mod checks;
 mod claude;
 mod codex;

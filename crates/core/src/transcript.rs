@@ -279,8 +279,9 @@ fn way(path: &Path, folder: &Path) -> Result<(Vec<Step>, HashMap<String, bool>)>
                         said.push(Body::Answer { text });
                     }
                     Part::ToolUse { id, name, input } => {
+                        let detail = tools::claude_change(&name, &input).as_deref().and_then(tools::detail);
                         let (name, title) = tools::claude(&name, &input, folder);
-                        said.push(Body::Tool { id, name, title, detail: None, failed: false });
+                        said.push(Body::Tool { id, name, title, detail, failed: false });
                     }
                     Part::ToolResult { tool_use_id, is_error } => {
                         failed.insert(tool_use_id, is_error);

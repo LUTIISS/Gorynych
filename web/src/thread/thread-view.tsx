@@ -13,6 +13,7 @@ import { answered, atEnd } from "@/state/reading";
 import type { History } from "@/state/reduce";
 import { AgainAll } from "@/thread/again";
 import { Announcer } from "@/thread/announcer";
+import { DeedLine } from "@/thread/deed";
 import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
 import { usePeople } from "@/thread/people";
@@ -159,6 +160,10 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
           {drawn.map((part) =>
             part.type === "round" ? (
               <RoundView key={part.key} round={part} thread={thread} answers={answers} now={now} alone={alone} />
+            ) : part.event.body.kind === "tool" ? (
+              <div key={part.key} data-anchor={part.key}>
+                <DeedLine event={{ ...part.event, body: part.event.body }} />
+              </div>
             ) : (
               <p key={part.key} data-anchor={part.key} className="px-3.5 text-small text-muted-foreground md:px-4">
                 {part.event.body.kind === "note" ? part.event.body.text : null}

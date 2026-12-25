@@ -92,6 +92,11 @@ fn block<'a>(
                 let who = event.member_id.as_deref().unwrap_or_default();
                 lines.push(format!("[{}]\n{}", if who == me { "You, earlier" } else { name(who) }, quoted(text)));
             }
+            // By hand, in a file of the project. Without a word about it an agent would put its own lines back.
+            Body::Tool { title, detail, .. } if event.member_id.is_none() => {
+                let change = detail.as_deref().unwrap_or(title);
+                lines.push(format!("[The person, by hand in a file: let it stay so]\n{}", quoted(change)));
+            }
             _ => {}
         }
     }
@@ -201,6 +206,27 @@ mod tests {
         let told = compose("а ты?", "c", &VOICES, &[asked, answer("x", "мой ответ"), answer("c", "моё же")]);
         assert!(told.contains("[The person, to Codex]\n> только Codex\n\n[Codex]\n> мой ответ"), "{told}");
         assert!(!told.contains("моё же"));
+    }
+
+    #[test]
+    fn everybody_hears_what_the_person_has_changed_by_hand() {
+        let tool = |detail: &str| Body::Tool {
+            id: "t".into(),
+            name: "Edit".into(),
+            title: "tokens.css".into(),
+            detail: Some(detail.into()),
+            failed: false,
+        };
+        let deed = event(None, tool("/p/tokens.css\n\n- --radius: 8px;\n+ --radius: 6px;"));
+        let of_codex = event(Some("x"), tool("/p/header.tsx\n\n+ <Cart />"));
+        let told = compose("дальше", "c", &VOICES, &[deed, of_codex]);
+        assert!(
+            told.contains(
+                "by hand in a file: let it stay so]\n> /p/tokens.css\n> \n> - --radius: 8px;\n> + --radius: 6px;"
+            ),
+            "{told}"
+        );
+        assert!(!told.contains("header.tsx"), "what an agent does, it says by itself: {told}");
     }
 
     #[test]

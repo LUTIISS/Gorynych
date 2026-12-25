@@ -1209,6 +1209,8 @@ export const en: Words = {
       failed: "Error",
       ok: "Done",
       allowed: (title) => `Allowed: ${title}`,
+      byHand: (name) => `You changed ${name}`,
+      byHandChange: (name) => `What has changed in ${name}`,
     },
 
     ask: {

@@ -208,6 +208,13 @@ pub(crate) struct Open {
     pub real: PathBuf,
 }
 
+impl Open {
+    /// What is written in it.
+    pub fn text(&self) -> Result<Words> {
+        words_of(self.file.try_clone()?, &self.about)
+    }
+}
+
 /// How long somebody who is far away waits for a question that stands on the Mac, before that is said.
 const PATIENCE: Duration = Duration::from_millis(1500);
 const LONGEST_TEXT: u64 = 1_500_000;
@@ -346,6 +353,16 @@ fn plain(path: &Path) -> PathBuf {
 }
 
 impl Reach {
+    /// Where the agents of the chat work.
+    pub fn folder(&self) -> &Path {
+        &self.ground.folders[0]
+    }
+
+    /// A file of the project itself, for whoever knows where it lies.
+    pub fn open_own(&self, path: &Path) -> Result<Open, Why> {
+        self.open(path, &Way::Ground)
+    }
+
     /// Everything that a path in the words may mean, the likeliest first.
     pub fn whole(&self, path: &str) -> Vec<PathBuf> {
         let Ground { home, folders, .. } = &self.ground;
@@ -554,7 +571,7 @@ fn beginning(file: &mut File) -> std::io::Result<Vec<u8>> {
     Ok(first)
 }
 
-fn version_of(real: &Metadata) -> String {
+pub(crate) fn version_of(real: &Metadata) -> String {
     let said = format!("{} {} {} {} {}", real.dev(), real.ino(), real.len(), real.mtime(), real.mtime_nsec());
     Sha256::digest(said.as_bytes()).iter().take(12).map(|byte| format!("{byte:02x}")).collect()
 }

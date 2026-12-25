@@ -93,6 +93,23 @@ pub fn claude_ask(tool: &str, input: &Value) -> String {
     }
 }
 
+/// What an edit has changed, in the same words in which the other programs tell it. The program itself only says that it is done.
+pub fn claude_change(tool: &str, input: &Value) -> Option<String> {
+    let text = |of: &Value, key: &str| of[key].as_str().unwrap_or_default().to_owned();
+    let path = text(input, if tool == "NotebookEdit" { "notebook_path" } else { "file_path" });
+    let changes = match tool {
+        "Edit" => vec![change(&text(input, "old_string"), &text(input, "new_string"))],
+        "MultiEdit" => {
+            let edits = input["edits"].as_array()?.iter();
+            edits.map(|edit| change(&text(edit, "old_string"), &text(edit, "new_string"))).collect()
+        }
+        "Write" => vec![change("", &text(input, "content"))],
+        "NotebookEdit" => vec![change("", &text(input, "new_source"))],
+        _ => return None,
+    };
+    Some(format!("{path}\n\n{}", changes.join("\n\n")))
+}
+
 pub fn change(old: &str, new: &str) -> String {
     let old = old.lines().map(|line| format!("- {line}"));
     let new = new.lines().map(|line| format!("+ {line}"));
@@ -156,6 +173,19 @@ mod tests {
             claude("NewThing", &json!({"a": "b", "n": 3, "x": {}}), folder),
             ("NewThing".into(), "a: b, n: 3".into())
         );
+    }
+
+    #[test]
+    fn an_edit_tells_what_it_has_changed_and_other_tools_what_they_have_said() {
+        let edit = json!({"file_path": "/p/a.css", "old_string": "a: 1;", "new_string": "a: 2;\nb: 3;"});
+        assert_eq!(claude_change("Edit", &edit).as_deref(), Some("/p/a.css\n\n- a: 1;\n+ a: 2;\n+ b: 3;"));
+        let write = json!({"file_path": "/p/b.css", "content": "a: 1;\n"});
+        assert_eq!(claude_change("Write", &write).as_deref(), Some("/p/b.css\n\n+ a: 1;"));
+        let several = json!({"file_path": "/p/a.css", "edits": [
+            {"old_string": "a", "new_string": "b"}, {"old_string": "", "new_string": "c"}
+        ]});
+        assert_eq!(claude_change("MultiEdit", &several).as_deref(), Some("/p/a.css\n\n- a\n+ b\n\n+ c"));
+        assert_eq!(claude_change("Bash", &json!({"command": "ls"})), None);
     }
 
     #[test]

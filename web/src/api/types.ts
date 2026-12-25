@@ -317,11 +317,97 @@ export interface PaperText {
   cut?: boolean;
 }
 
+// What has changed in the folder of a chat, see docs/api.md
+
+export interface Changes {
+  /** Without git nobody knows how the files were before. */
+  noGit?: boolean;
+  /** Those that agents of this chat have written first, in the order in which they did it, then all others. */
+  files: Change[];
+  /** There are more than anybody would read. */
+  more?: boolean;
+}
+
+/** A file that is not as it was when the chat began. */
+export interface Change {
+  /** The whole of it. Every request for the file takes this. */
+  path: string;
+  /** Inside of the folder of the chat. */
+  name: string;
+  kind: PaperKind;
+  state?: "new" | "gone" | "moved";
+  /** How it was called before. */
+  from?: string;
+  /** In lines. */
+  added: number;
+  removed: number;
+  /** Another one as soon as the file is another one. Missing when the file is gone. */
+  version?: string;
+  /** What was done to it in this chat, the oldest first. Empty when nobody here has said that they did it. */
+  steps: ChangeStep[];
+  places: ChangePlace[];
+  /** What was said about a line of it, here in the chat. */
+  said: LineRemark[];
+  /** Why its lines are not here. Of a `large` one they come when it is asked for alone. */
+  but?: "secret" | "binary" | "large";
+}
+
+/** One action of somebody who has written into the file. */
+export interface ChangeStep {
+  seq: number;
+  /** Missing for the person. */
+  memberId?: string;
+  at: string;
+  /** What was said right before it, or, when it was done in silence, after it. */
+  why?: { seq: number; text: string };
+}
+
+/** Lines that have changed, with up to three around them. */
+export interface ChangePlace {
+  /** The number of its first line before and now. */
+  old: number;
+  now: number;
+  lines: ChangeLine[];
+}
+
+/** `by`: which of the steps has brought it or taken it away. */
+export type ChangeLine = [sign: " " | "+" | "-", text: string, by: number | null];
+
+export interface LineRemark {
+  seq: number;
+  /** Missing for the person. */
+  memberId?: string;
+  at: string;
+  /** The number that the line had then. */
+  line: number;
+  /** The last one, when several were meant. */
+  to?: number;
+  text: string;
+}
+
+/** Other lines in the place of some, by the hand of the person. */
+export interface Mending {
+  path: string;
+  /** The file that the person has seen. */
+  version: string;
+  /** The first line and the last, counted from 1. With `to` right before `from` nothing is taken away. */
+  from: number;
+  to: number;
+  lines: string[];
+}
+
+export interface Mended {
+  version: string;
+  /** What stood there before. With it this can be undone. */
+  was: string[];
+}
+
 export type EventBody =
   /** `repeated`: said by the clock, not by the person. `offered`: a quick reply, sent as it stood there. */
   | { kind: "user"; text: string; to: string[]; files?: Attachment[]; repeated?: boolean; offered?: boolean }
   | Relay
   | { kind: "answer"; text: string }
+  /** Without a member it is what the person has changed by hand. */
   | { kind: "tool"; id: string; name: string; title: string; detail?: string; failed: boolean }
   | {
       kind: "ask";
