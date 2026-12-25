@@ -107,7 +107,9 @@ function lowerNow(answer: HTMLElement): number {
 export function layAnew(chat: Element, { top: edge }: DOMRect) {
   const places = goingIn(chat).map((answer) => {
     const was = seen.get(answer);
-    if (!was || was.is !== "read") return { answer, lower: was && was.top < 0 ? roomOf(answer) : 0 };
+    // One under another they go nowhere.
+    if (!was || rowOf(answer).length < 2) return { answer, lower: 0 };
+    if (was.is !== "read") return { answer, lower: was.top < 0 ? roomOf(answer) : 0 };
     const now = answer.getBoundingClientRect();
     const top = was.line?.element.isConnected
       ? was.line.top - (was.line.element.getBoundingClientRect().top - now.top)
