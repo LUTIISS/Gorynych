@@ -104,7 +104,7 @@ test("an overview goes to a colleague as Markdown, and to the next agent as the 
   await expect(overview(page).getByRole("button", { name: "Скопировано" })).toBeVisible();
   const words = (await copied())["text/plain"]!;
   expect(words).toMatch(/^# Порядок лимитов в боковой панели\n\nСамый заполненный аккаунт/);
-  expect(words).toContain("## Осталось\n\n- [ ] ");
+  expect(words).toContain("## Дальше\n\n- [ ] ");
   expect(words).toContain("- [Пул-реквест #41](https://github.com/studio/site/pull/41)");
 
   await overview(page).getByRole("button", { name: "Продолжить в новом чате" }).click();

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { someBrief, someTraces, withBriefs } from "../mock/briefs.ts";
+import { finished, someBrief, someTraces, withBriefs } from "../mock/briefs.ts";
 import { fromAbove } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { breakOff, queue } from "../mock/waiting.ts";
@@ -67,6 +67,34 @@ export const aboveScenes: Scene[] = [
     },
   },
   { name: "brief-line", path: "/chat/safari", only: "phone", before: withBriefs },
+  { name: "take-over-line", path: "/chat/safari", before: finished },
+  {
+    name: "take-over",
+    path: "/chat/safari",
+    before(core) {
+      core.state.settings = { ...beside };
+      finished(core);
+      core.briefs.traces.safari = someTraces();
+    },
+    act: seeChat,
+  },
+  {
+    name: "take-over-remarks",
+    path: "/chat/safari",
+    before(core) {
+      core.state.settings = { ...beside };
+      finished(core);
+    },
+    act: async (page) => {
+      await seeChat(page);
+      await overview(page).getByRole("checkbox").first().click();
+      await overview(page).getByRole("button", { name: word(/^Не так/, /^Not right/) }).last().click();
+      await page.keyboard.type(word("Один тест красный: вкладка «Месяц» прыгает на 2 px", "One test is red: the tab “Month” jumps by 2 px"));
+      await overview(page).getByRole("button", { name: word("К замечаниям", "Add to notes") }).click();
+      await overview(page).getByRole("button", { name: word(/^Ответить/, /^Answer/) }).click();
+      await page.keyboard.type(word("Оставляем, но в два раза быстрее", "We keep it, but twice as fast"));
+    },
+  },
   { name: "brief-chats", path: "/chats", before: withBriefs },
   {
     name: "coming-back",

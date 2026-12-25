@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
-import { someBrief, withBriefs } from "../mock/briefs.ts";
+import { finished, someBrief, withBriefs } from "../mock/briefs.ts";
 import { fromAbove, inTeam, someDigest } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
@@ -35,9 +35,24 @@ export const abovePlaces = (): Place[] => [
     before: withBriefs,
     act: async (page) => {
       await seeOverview(page, "Чат");
-      await wordsOf(linesOf(page, "Осталось").first()).click();
+      await wordsOf(linesOf(page, "Дальше").first()).click();
     },
   },
+  {
+    name: "finished work, with a remark that waits and another that is being written",
+    path: "/chat/safari",
+    before: finished,
+    act: async (page) => {
+      await seeOverview(page, "Чат");
+      const notRight = overview(page).getByRole("button", { name: word(/^Не так/, /^Not right/) });
+      await notRight.last().click();
+      await page.keyboard.type(awkward());
+      await overview(page).getByRole("button", { name: word("К замечаниям", "Add to notes") }).click();
+      await notRight.first().click();
+      await page.keyboard.type("...");
+    },
+  },
+  { name: "the line of finished work in a chat", path: "/chat/safari", before: finished },
   {
     name: "the overview of a chat in trouble",
     path: "/chat/order",

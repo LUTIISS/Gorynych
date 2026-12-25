@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
+import { YoursLine } from "@/overview/yours";
 import { useFreshNames } from "@/papers/named";
 import { loadOlder } from "@/state/history";
 import { keepPlace, type Place, placeIn } from "@/state/places";
@@ -182,6 +183,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
               </p>
             ),
           )}
+          {complete && outgoing.length === 0 ? <YoursLine chat={chat} /> : null}
           {complete ? outgoing.map((message) => <OutgoingQuestion key={message.key} message={message} />) : null}
         </div>
         <div ref={bottom} />

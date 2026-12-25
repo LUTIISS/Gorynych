@@ -774,6 +774,7 @@ mod tests {
             held: None,
             stage: None,
             stands: None,
+            yours: None,
             folder: None,
             place: None,
             rev: 0,

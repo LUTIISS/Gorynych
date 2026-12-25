@@ -8,9 +8,10 @@ use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification, UNNotificationAction,
     UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
-    UNNotificationDefaultActionIdentifier, UNNotificationPresentationOptions, UNNotificationRequest,
-    UNNotificationResponse, UNNotificationSettings, UNNotificationSound, UNTextInputNotificationAction,
-    UNTextInputNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNNotificationDefaultActionIdentifier, UNNotificationInterruptionLevel, UNNotificationPresentationOptions,
+    UNNotificationRequest, UNNotificationResponse, UNNotificationSettings, UNNotificationSound,
+    UNTextInputNotificationAction, UNTextInputNotificationResponse, UNUserNotificationCenter,
+    UNUserNotificationCenterDelegate,
 };
 
 use gorynych_core::word;
@@ -161,7 +162,12 @@ impl Notices {
         content.setBody(&text(&news.text));
         content.setThreadIdentifier(&text(&news.chat));
         content.setCategoryIdentifier(&text(category(news.can)));
-        content.setSound(Some(&UNNotificationSound::defaultSound()));
+        if news.quiet {
+            // It takes the place of the one that is there, without a banner.
+            content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
+        } else {
+            content.setSound(Some(&UNNotificationSound::defaultSound()));
+        }
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(&text(&news.name), &content, None);
         self.center.addNotificationRequest_withCompletionHandler(&request, None);
     }

@@ -103,9 +103,11 @@ pub fn follow(server: &Arc<Server>, patience: Option<Duration>) -> Result<()> {
                             task.abort();
                         }
                     }
-                    Word::Tell(news) => {
+                    Word::Tell(mut news) => {
                         let Some(server) = server.upgrade() else { return };
                         let name = news.name.clone();
+                        // When the first of this name has not gone yet, nobody has heard anything.
+                        news.quiet &= !waiting.get(&name).is_some_and(|task| !task.is_finished());
                         let task = tokio::spawn(async move {
                             tokio::time::sleep(patience).await;
                             tell(&server, &news, count).await;
@@ -150,7 +152,7 @@ fn in_words(news: &News, count: usize, origin: Option<&str>) -> Value {
             "body": format!("{}\n{}", news.who, news.text).trim(),
             "tag": news.name,
             "lang": language::now(),
-            "silent": false,
+            "silent": news.quiet,
             "data": { "chat": news.chat },
             // Where iOS 18 looks for the number.
             "app_badge": count.to_string(),

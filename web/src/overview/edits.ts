@@ -10,7 +10,7 @@ export interface Sheet extends Partial<Record<ListName, Item[]>> {
   problem?: string;
 }
 
-const lists: ListName[] = ["next", "remember", "left", "done", "decided"];
+const lists: ListName[] = ["next", "remember", "check", "decide", "left", "done", "decided"];
 
 /** Something the person has done to the lists, on its way to the Mac. It is seen at once. */
 export interface Edit {

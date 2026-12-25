@@ -103,14 +103,15 @@ async function spoken() {
 }
 
 /** Whatever has come, something is shown: iOS takes the permission away from a page that is woken up and says nothing. */
-async function show({ title, body, tag, data, lang }) {
+async function show({ title, body, tag, data, lang, silent = false }) {
   const own = lang ?? (await spoken());
   const words = WORDS[own] ?? WORDS.en;
   return self.registration.showNotification(title ?? words.title, {
     body: body ?? words.body,
     tag,
-    // The next one about the same is news again. Without a name it is an error to ask for that.
-    renotify: Boolean(tag),
+    // The next one about the same is news again, unless it only says more. Without a name it is an error to ask for that.
+    renotify: Boolean(tag) && !silent,
+    silent,
     icon: "/icons/icon-192.png",
     lang: own,
     data,

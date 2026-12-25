@@ -853,7 +853,9 @@ const text = {
     lists: {
       next: "Что дальше",
       remember: "Не забыть",
-      left: "Осталось",
+      check: "Проверить",
+      decide: "Решить",
+      left: "Дальше",
       done: "Сделано",
       decided: "Решили",
     } satisfies Record<ListName, string>,
@@ -887,12 +889,38 @@ const text = {
     toWindow: "Показать окно",
     /** The message that a line has come from. */
     inChat: "Показать в чате",
+    /** What finished work leaves to the person: under the last answer, in the head of the chat on a phone, in a notice. */
+    yours: {
+      open: (check: number, decide: number) =>
+        check > 0 ? `Проверить ${check}${decide > 0 ? `, решить ${decide}` : ""}` : `Решить ${decide}`,
+      reading: "Смотрю, что проверить",
+    },
+    /** What the person says to a line that has to be checked or decided. The words are those of the notes at lines of code. */
+    answers: {
+      begin: { check: "Не так", decide: "Ответить" },
+      placeholder: { check: "Что не так", decide: "Как решаешь" },
+      collect: { check: "К замечаниям", decide: "К ответам" },
+      collectHint: "Копятся и уходят вместе, чтобы агент не взялся за дело, пока ты читаешь.",
+      send: "Отправить",
+      sendRemarks: (n: number) => `Отправить ${n} ${plural(n, "замечание", "замечания", "замечаний")}`,
+      sendAll: (n: number) => `Отправить ${n} ${plural(n, "ответ", "ответа", "ответов")}`,
+      waits: "Ещё не отправлено",
+      drop: "Убрать",
+      whom: (names: string[]) => `Кому: ${list.format(names)}`,
+      openPage: "Открыть страницу",
+      openPull: "Открыть пул-реквест",
+      copyCommand: "Скопировать команду",
+      onTheMac: "Открывается на Mac",
+    },
     chat: {
       none: "Сводки этого чата пока нет",
       willWrite: (name: string) =>
-        `${name} прочитает чат и напишет, о чём он, что сделано и что осталось. Дальше сводки будут появляться сами, когда ты возвращаешься к чатам.`,
+        `${name} прочитает чат и напишет, что вышло, что проверить и что решить. Дальше сводки будут появляться сами: в конце долгой работы и когда ты возвращаешься к чату.`,
       making: "Читаю чат, обычно это меньше минуты",
       about: "О чём этот чат",
+      /** Over that sentence. */
+      aboutShort: "О чём",
+      steps: (done: number, all: number) => `${done} из ${all}`,
       /** Over what has ended while the person was away, once. */
       offer: (name: string) => `${name} может написать о каждом чате по строке: что вышло и чего он ждёт.`,
       write: "Написать",
@@ -916,7 +944,7 @@ const text = {
       /** With these words the new chat begins, and the overview comes after them. */
       goOnWords: "Продолжаем начатое в другом чате. Вот что известно:",
       byItself: "Обновлять сводки чатов",
-      byItselfHint: "Когда ты возвращаешься к чату, а в нём есть новое",
+      byItselfHint: "В конце долгой работы и когда ты возвращаешься к чату, а в нём есть новое",
     },
   },
 

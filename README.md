@@ -86,12 +86,16 @@ chat has and goes on from there.
 
 ## A chat and its project from above
 
-Whoever works in ten chats comes back to each of them after hours. The panel beside a chat says first where that chat stands: what
-waits for you, what it is about, what is left, done and decided. Every line leads to the message it comes from, and every line can
-be corrected. Commits, a pull request, files that are in no commit and the time of the agents are counted and not written. One line of
-it stands wherever there are many chats: in the list, on the board, in the search, beside the sidebar, and on a phone in the head of
-the chat. Whoever comes back after a night finds on top what has ended meanwhile. All of it can be copied as Markdown, or taken into a
-new chat for the next agent. The lightest model writes it, when you come back and something is new.
+Whoever works in ten chats comes back to each of them after hours. The panel beside a chat is where finished work is taken over: what
+has come of it, what you have to check, what you have to decide, and what comes next. Every line leads to the message it comes from, and
+to check something is one press: it opens the page or the file, or copies the command. What is fine gets a tick. Everything else you
+write under its line, and it goes back to the agents in one message. Commits, a pull request, files that are in no commit and the time of
+the agents are counted and not written.
+
+Where a chat stands is said in one line wherever there are many: in the list, on the board, in the search, beside the sidebar, and on a
+phone in the head of the chat. Whoever comes back after a night finds on top what has ended meanwhile. All of it can be copied as
+Markdown, or taken into a new chat for the next agent. The lightest model writes it, at the end of a longer piece of work and when you
+come back and something is new.
 
 The other face of the panel, and a window of its own, speaks of the project: what has happened, how far the plan is, what comes next
 and what must not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`,

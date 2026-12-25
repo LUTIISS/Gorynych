@@ -211,6 +211,9 @@ pub struct Chat {
     /// Where it stands, in one line of its overview (`brief.rs`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stands: Option<String>,
+    /// What the last piece of work has left to the person, by the same overview. Missing as soon as an agent has said more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yours: Option<Yours>,
     /// The working copy it works in, if that is not the folder of the project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
@@ -219,6 +222,15 @@ pub struct Chat {
     pub place: Option<String>,
     /// Grows with every change, so that a page can tell which of two is newer.
     pub rev: u64,
+}
+
+/// How many lines of an overview are open.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub struct Yours {
+    /// To look at,
+    pub check: usize,
+    /// and to decide.
+    pub decide: usize,
 }
 
 /// A message that waits until somebody it is for is free. Until then it can be changed.

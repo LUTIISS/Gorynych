@@ -13,7 +13,7 @@ use axum::{Json, Router};
 use gorynych_core::begun::{Late, NewBegun};
 use gorynych_core::boards::TeamBoard;
 use gorynych_core::bounds::{Bounds, Place};
-use gorynych_core::brief::Brief;
+use gorynych_core::brief::{Brief, Cause};
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::changes::Outdated;
 use gorynych_core::context::ContextFolder;
@@ -656,7 +656,7 @@ struct Seen {
 }
 
 async fn write_briefs(State(server): Shared, Json(seen): Json<Seen>) -> Answer<Value> {
-    server.core.write_briefs(&seen.chats, seen.if_old)?;
+    server.core.write_briefs(&seen.chats, if seen.if_old { Cause::Seen } else { Cause::Asked })?;
     Ok(done())
 }
 

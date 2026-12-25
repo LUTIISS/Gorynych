@@ -23,8 +23,10 @@ import { Head, Made, Renew } from "@/overview/head";
 import { Overview } from "@/overview/overview";
 import { bringBack, useIsOut } from "@/overview/own-window";
 import { useSayInChat } from "@/overview/say";
+import { AnswersFoot } from "@/overview/take-over";
 import { useData } from "@/state/data";
 import { letNoticeBe } from "@/state/notice";
+import { PeopleOfChat } from "@/thread/people";
 import { text } from "@/text";
 
 /** Of what the overview speaks here: the chat that is open, in a window of its own as well, and its project if it has one. */
@@ -138,15 +140,23 @@ interface BodyProps extends Subject {
   leave?(then: () => void): void;
 }
 
+const scroller = "scroller quiet-scrollbar min-h-0 flex-1 pb-safe-bottom";
+
 function Body({ chat, project, face, say, leave }: BodyProps) {
-  return (
-    <div className="scroller quiet-scrollbar min-h-0 flex-1 pb-safe-bottom">
-      {face === "chat" || !project ? (
-        <ChatFace chat={chat} say={say} leave={leave} />
-      ) : (
+  if (face === "project" && project) {
+    return (
+      <div className={scroller}>
         <OfThatProject project={project} say={say} />
-      )}
-    </div>
+      </div>
+    );
+  }
+  return (
+    <PeopleOfChat chat={chat}>
+      <div className={scroller}>
+        <ChatFace chat={chat} say={say} leave={leave} />
+      </div>
+      <AnswersFoot chat={chat} />
+    </PeopleOfChat>
   );
 }
 

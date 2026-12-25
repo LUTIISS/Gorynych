@@ -19,7 +19,7 @@ test("whoever comes back to a chat reads what waits for them, what it is about, 
   await expect(overview(page).getByRole("region", { name: "Ждёт тебя" })).toContainText("pnpm dev --port 5290");
   await expect(overview(page)).toContainText("Самый заполненный аккаунт должен всегда стоять первым");
   await expect(overview(page).getByText(line)).toBeVisible();
-  await expect(linesOf(page, "Осталось")).toHaveCount(2);
+  await expect(linesOf(page, "Дальше")).toHaveCount(2);
   await expect(linesOf(page, "Сделано").first()).toHaveText(/Порядок считает byFullness/);
   await expect(linesOf(page, "Решили")).toHaveCount(1);
   const behind = block(page, "Что изменилось");
@@ -38,13 +38,13 @@ test("whoever comes back to a chat reads what waits for them, what it is about, 
 test("the first overview of a chat begins with a press, and from then on they come by themselves", async ({ page, core, isMobile }) => {
   await page.goto(`${core.url}/chat/safari`);
   await openOverview(page, "Чат");
-  await expect(overview(page).getByText(/^Claude Haiku \S+ прочитает чат и напишет, о чём он/)).toBeVisible();
+  await expect(overview(page).getByText(/^Claude Haiku \S+ прочитает чат и напишет, что вышло/)).toBeVisible();
   expect(core.sent("POST /api/briefs")).toHaveLength(0);
   await overview(page).getByRole("button", { name: "Собрать" }).click();
   await expect(overview(page).getByText("Читаю чат, обычно это меньше минуты")).toBeVisible();
   await expect.poll(() => core.state.settings.briefs).toBe(true);
   core.briefs.written("safari", someBrief());
-  await expect(linesOf(page, "Осталось")).toHaveCount(2);
+  await expect(linesOf(page, "Дальше")).toHaveCount(2);
 
   // Another chat with something new in it asks by itself, and the old words stay until there are others.
   const old = new Date(Date.now() - 3 * 3_600_000).toISOString();
@@ -54,10 +54,10 @@ test("the first overview of a chat begins with a press, and from then on they co
   await page.reload();
   if (isMobile) await openOverview(page, "Чат");
   await expect(overview(page).getByText("Собираю новую")).toBeVisible();
-  await expect(linesOf(page, "Осталось")).toHaveCount(2);
+  await expect(linesOf(page, "Дальше")).toHaveCount(2);
   core.briefs.notWritten("old", "Модель думала слишком долго");
   await expect(overview(page).getByRole("alert")).toContainText("Модель думала слишком долго");
-  await expect(linesOf(page, "Осталось")).toHaveCount(2);
+  await expect(linesOf(page, "Дальше")).toHaveCount(2);
 });
 
 test("the person corrects the overview of a chat, and it is kept on the Mac", async ({ page, core }) => {
@@ -65,9 +65,9 @@ test("the person corrects the overview of a chat, and it is kept on the Mac", as
   core.briefs.put("safari", someBrief());
   await page.goto(`${core.url}/chat/safari`);
   await openOverview(page, "Чат");
-  await linesOf(page, "Осталось").first().getByRole("checkbox").click();
+  await linesOf(page, "Дальше").first().getByRole("checkbox").click();
   await expect.poll(() => core.briefs.brief("safari").left[0]!.done).toBe(true);
-  const add = block(page, "Осталось").getByRole("textbox", { name: "Что ещё сделать" });
+  const add = block(page, "Дальше").getByRole("textbox", { name: "Что ещё сделать" });
   await add.fill("Спросить Аню");
   await add.press("Enter");
   await expect.poll(() => core.briefs.brief("safari").left.map(({ text }) => text)).toContain("Спросить Аню");
@@ -144,7 +144,7 @@ test("on a phone the head of the chat says where it stands, and a press shows th
   await expect.poll(() => core.sent("POST /api/briefs").map(({ body }) => body)).toEqual([{ chats: ["safari"], ifOld: true }]);
   await head.getByRole("button", { name: `Сводка: ${line}` }).tap();
   await expect(face(page, "Чат")).toBeChecked();
-  await expect(linesOf(page, "Осталось")).toHaveCount(2);
+  await expect(linesOf(page, "Дальше")).toHaveCount(2);
   await expect(messageBox(page)).not.toBeInViewport();
 });
 
@@ -157,7 +157,7 @@ test.describe("in English", () => {
     await page.goto(`${core.url}/chat/safari`);
     await openOverview(page, "Чат");
     await expect(overview(page).getByText("The order is ready, not checked with live data yet")).toBeVisible();
-    await expect(overview(page).getByRole("region", { name: "Left to do" }).getByRole("listitem")).toHaveCount(2);
+    await expect(overview(page).getByRole("region", { name: "Next" }).getByRole("listitem")).toHaveCount(2);
     await expect(face(page, "Чат")).toBeChecked();
   });
 });

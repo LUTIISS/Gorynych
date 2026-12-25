@@ -440,24 +440,32 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         }
         // Where several chats stand: says of each what it was shown.
         "</chats>" => {
+            // Long thinking costs several times as much as the words, so whoever wants it gets nothing.
+            assert_eq!(std::env::var("CLAUDE_CODE_EFFORT_LEVEL").as_deref(), Ok("low"));
             // A model may forget one of many.
             let chats = text.split("\n## Chat \"").skip(1).filter(|chat| !chat.contains("Забудь"));
             let chats = chats.map(|chat| {
                 let id = chat.split_once("\", id ").map_or("", |(_, rest)| rest.lines().next().unwrap_or_default());
                 let said: Vec<&str> = chat.lines().filter(|line| line.contains(" The person] ")).collect();
                 let last = said.last().copied().unwrap_or_default();
-                let number: i64 =
-                    last.trim_start_matches('[').split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
                 let words = last.split_once("] ").map_or("", |(_, words)| words);
                 let first = said.first().and_then(|line| line.split_once("] ")).map_or("", |(_, words)| words);
                 let known = chat.lines().filter(|line| line.starts_with("- ")).count();
                 let plan = chat.split_once("План готов. Выполнять?) ").and_then(|(_, plan)| plan.lines().next());
+                let number_of = |line: &str| -> i64 {
+                    line.trim_start_matches('[').split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0)
+                };
+                let answer = chat.lines().rfind(|line| line.contains("] Ты сказал: ")).unwrap_or_default();
+                let address = answer.split_whitespace().find(|word| word.starts_with("http")).unwrap_or_default();
                 json!({
                     "id": id,
                     "about": "Починить вход",
                     "stands": format!("Прочитано сообщений: {}, строк из прошлой сводки: {known}", said.len()),
-                    "left": [{ "text": "Проверить на iPhone", "from": number }],
-                    "done": [{ "text": format!("Сделано: {words}"), "from": number }],
+                    "outcome": format!("Вышло: {words}"),
+                    "check": [{ "text": "Посмотреть страницу", "open": address, "from": number_of(answer) }],
+                    "decide": [{ "text": "Выкладывать?", "from": number_of(answer) }],
+                    "left": [{ "text": "Проверить на iPhone", "from": number_of(last) }],
+                    "done": [{ "text": format!("Сделано: {words}"), "from": number_of(last) }],
                     "decided": [{ "text": format!("Начало: {first}"), "from": 1_000_000 }, { "text": plan }],
                 })
             });

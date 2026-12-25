@@ -15,6 +15,7 @@ use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
 use crate::bounds::{self, Bounds, Place};
+use crate::brief::{Cause, LONG};
 use crate::bring::{self, Bringing};
 use crate::changes;
 use crate::context;
@@ -1468,6 +1469,11 @@ impl Core {
         }
         let member = inner.store.member(id).ok().flatten();
         let chat = member.as_ref().map(|member| member.chat.clone());
+        // What the person has stopped or what has broken off is not over yet.
+        let is_done = |member: &&MemberRow| {
+            status == TurnStatus::Done && inner.store.was_work(member, LONG, &papers::WRITES).unwrap_or_default()
+        };
+        let over = member.as_ref().filter(is_done).map(|member| member.chat.clone());
         let follows = member.zip(said).and_then(|(member, said)| inner.what_follows(&member, said));
         let mut woken = Vec::new();
         if let Some(relay) = follows {
@@ -1483,6 +1489,11 @@ impl Core {
         }
         drop(inner);
         self.set_state(id, MemberState::Idle);
+        if let Some(chat) = over.filter(|_| woken.is_empty())
+            && let Err(problem) = self.write_briefs(&[chat], Cause::Ended)
+        {
+            eprintln!("nobody says what has come of the work: {problem:#}");
+        }
         woken.iter().for_each(|id| self.order(id, Order::Wake));
     }
 
@@ -1742,6 +1753,7 @@ impl Inner {
     pub(crate) fn chat(&self, id: &str) -> Result<Chat> {
         let row = self.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?;
         let members: Vec<Member> = self.store.members(id)?.iter().map(|row| self.member(row)).collect::<Result<_>>()?;
+        let (stands, yours) = self.store.in_short(id)?;
         let everybody = self.store.everybody(id)?.into_iter();
         let former = everybody.filter(|row| !members.iter().any(|member| member.id == row.id)).map(|row| Former {
             provider: row.account.provider,
@@ -1764,7 +1776,8 @@ impl Inner {
             line: self.line_of(id)?,
             held: self.held(id)?,
             stage: row.stage,
-            stands: self.store.stands(id)?,
+            stands,
+            yours,
             folder: row.folder,
             place: row.place,
             members,

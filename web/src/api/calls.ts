@@ -258,7 +258,7 @@ export const makeDigest = (projectId: string, ifOld = false) =>
   request<Digest>("POST", about(projectId, "digest"), { body: { ifOld } });
 
 /** Of a project the first two, of a chat the others. */
-export type ListName = "next" | "remember" | "left" | "done" | "decided";
+export type ListName = "next" | "remember" | "check" | "decide" | "left" | "done" | "decided";
 /** What the person does to an overview. `about` is only there in the one of a chat, and without words the model says it again. */
 export type SheetChange =
   | { do: "add"; list: ListName; text: string }

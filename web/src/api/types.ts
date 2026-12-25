@@ -225,6 +225,8 @@ export interface Chat {
   stage?: string;
   /** Where it stands, in one line of its overview (`Brief`). Missing until that was written, and when the last try has failed. */
   stands?: string;
+  /** What the last piece of work has left to the person: so many lines of the overview are open. Missing when none is. */
+  yours?: Yours;
   /** The working copy it works in. Missing when that is the folder of the project. */
   folder?: string;
   /** The folder of its project, only when that is not in the list. */
@@ -790,14 +792,23 @@ export interface Item {
   byHand?: boolean;
   /** The chat it has come from. */
   chat?: string;
-  /** In the overview of a chat: the `seq` of the message it has come from. */
+  /** In the overview of a chat: the `seq` of the message it has come from, and which member has said it. */
   from?: number;
+  by?: string;
+  /** With what it can be checked: an address, a path or a command that stands in that message letter by letter. */
+  open?: string;
 }
 
 /** When nobody was here, for whoever has come back a short while ago. */
 export interface Away {
   since: string;
   until: string;
+}
+
+/** How many lines of an overview wait for the person: to look at, and to decide. */
+export interface Yours {
+  check: number;
+  decide: number;
 }
 
 /** What a chat is about and where it stands: for whoever comes back to one of many. */
@@ -809,6 +820,13 @@ export interface Brief {
   byHand?: boolean;
   /** Where it is now, in one line for a list of many chats. The same as `Chat.stands`. */
   stands: string;
+  /** What the last piece of work has brought, in a sentence or two. */
+  outcome?: string;
+  /** What the person has to look at before they rely on it. Done: it is fine. */
+  check?: Item[];
+  /** Questions that the agents have left open for the person. */
+  decide?: Item[];
+  /** The work that is ahead of the agents. With a plan these are its steps, also the ones that are done. */
   left: Item[];
   done: Item[];
   decided: Item[];

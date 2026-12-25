@@ -99,9 +99,15 @@ describe("a push", () => {
     const { push, shown, self } = start();
     await push(JSON.stringify(news));
     expect(shown()).toEqual([
-      ["Порядок лимитов", expect.objectContaining({ body: notice.body, tag: "ask:7", renotify: true, icon: "/icons/icon-192.png", data: { chat: "c1" } })],
+      ["Порядок лимитов", expect.objectContaining({ body: notice.body, tag: "ask:7", renotify: true, silent: false, icon: "/icons/icon-192.png", data: { chat: "c1" } })],
     ]);
     expect(self.navigator.setAppBadge).toHaveBeenCalledWith(3);
+  });
+
+  it("says more in the place of the one before without a sound", async () => {
+    const { push, shown } = start();
+    await push(JSON.stringify({ ...news, notification: { ...news.notification, silent: true } }));
+    expect(shown()).toEqual([["Порядок лимитов", expect.objectContaining({ tag: "ask:7", renotify: false, silent: true })]]);
   });
 
   it("is never swallowed, or iOS would take the permission away: also one that cannot be read is shown", async () => {

@@ -29,7 +29,10 @@ export async function seeOverview(page: Page, name: "Чат" | "Проект" = 
 
 /** The tests call them by their Russian names. */
 const blocks: Record<string, string> = {
-  Осталось: "Left to do",
+  Проверить: "To check",
+  Решить: "To decide",
+  Дальше: "Next",
+  "О чём": "About",
   Сделано: "Done",
   Решили: "Decided",
   "Что изменилось": "What has changed",

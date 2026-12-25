@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, SyntheticEvent } from "react";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
 
@@ -12,6 +12,8 @@ interface RowProps {
   menu?: { label: string; groups: MenuGroups };
   /** Something in it can be pressed, so it answers the pointer. */
   isAlive?: boolean;
+  /** Under all of it, as wide as the line. */
+  foot?: ReactNode;
 }
 
 const shy = cn(
@@ -19,14 +21,16 @@ const shy = cn(
   "has-[[data-state=open]]:opacity-100",
 );
 
+const stop = (event: SyntheticEvent) => event.stopPropagation();
+
 /** One line of the overview: words with a mark at the left, and what can be done with it. */
-export function Row({ mark, children, tool, menu, isAlive = true }: RowProps) {
+export function Row({ mark, children, tool, menu, isAlive = true, foot }: RowProps) {
   const groups = menu?.groups ?? [];
   return (
     <WithContextMenu groups={groups}>
       <li
         className={cn(
-          "group/line relative -mx-2 flex min-w-0 gap-2 rounded-md px-2 py-1 text-small",
+          "group/line relative -mx-2 flex min-w-0 flex-wrap gap-x-2 rounded-md px-2 py-1 text-small",
           isAlive && "transition-colors duration-150 hover:bg-hover has-[[data-state=open]]:bg-hover data-[state=open]:bg-hover",
           (isAlive || menu) && "pointer-coarse:py-3.25",
         )}
@@ -41,6 +45,12 @@ export function Row({ mark, children, tool, menu, isAlive = true }: RowProps) {
         ) : null}
         {/* Over the words, which may be one large thing to press */}
         {menu ? <MoreButton {...menu} className="relative -my-3.25 -me-2 self-start pointer-fine:hidden" /> : null}
+        {foot ? (
+          // A field and a link in it have menus of their own, and a long press on a phone is how one puts words into a field.
+          <div className="relative min-w-0 basis-full ps-6" onContextMenu={stop} onPointerDown={stop}>
+            {foot}
+          </div>
+        ) : null}
       </li>
     </WithContextMenu>
   );

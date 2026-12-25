@@ -80,9 +80,15 @@ pub struct Item {
     /// Which chat it is from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chat: Option<String>,
-    /// In the overview of a chat: which event it is from.
+    /// In the overview of a chat: which event it is from,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<i64>,
+    /// whose words these are, if they are not of the person,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// and with what it can be checked: an address, a path or a command that stands in that very event.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -106,6 +112,8 @@ pub enum List {
     Next,
     Remember,
     /// Of a chat.
+    Check,
+    Decide,
     Left,
     Done,
     Decided,
@@ -200,8 +208,15 @@ pub(crate) fn words_in(value: &Value) -> String {
     one_line(value.as_str().unwrap_or_default())
 }
 
-/// The new lines of a list, with everything that belongs to the person kept. `comes_from` fills in where a new one is from.
-pub(crate) fn renewed(old: &[Item], new: &Value, most: usize, comes_from: impl Fn(&Value, &mut Item)) -> Vec<Item> {
+/// The new lines of a list, with everything that belongs to the person kept. What is done is seen once more and goes then, unless
+/// these are the steps of a plan. `comes_from` fills in where a new one is from.
+pub(crate) fn renewed(
+    old: &[Item],
+    new: &Value,
+    most: usize,
+    is_plan: bool,
+    comes_from: impl Fn(&Value, &mut Item),
+) -> Vec<Item> {
     let mut items: Vec<Item> = old.iter().filter(|item| item.by_hand && !item.done).cloned().collect();
     for one in lines_in(new).iter().take(most) {
         let known = old.iter().find(|item| one["id"] == item.id.as_str());
@@ -212,7 +227,7 @@ pub(crate) fn renewed(old: &[Item], new: &Value, most: usize, comes_from: impl F
                     kept.done = done;
                 }
             }
-            _ if words_in(&one["text"]).is_empty() || known.is_some_and(|item| item.done) => {}
+            _ if words_in(&one["text"]).is_empty() || !is_plan && known.is_some_and(|item| item.done) => {}
             known => {
                 let id = known.map_or_else(|| Uuid::new_v4().to_string(), |item| item.id.clone());
                 let mut item = Item { id, text: words_in(&one["text"]), done, ..Item::default() };
@@ -294,8 +309,8 @@ impl Digest {
                 .filter(|line| !line.text.is_empty())
                 .collect(),
             plan,
-            next: renewed(&self.next, &said["next"], 7, comes_from),
-            remember: renewed(&self.remember, &said["remember"], 6, comes_from),
+            next: renewed(&self.next, &said["next"], 7, false, comes_from),
+            remember: renewed(&self.remember, &said["remember"], 6, false, comes_from),
             making: false,
             problem: None,
             seq,
@@ -399,9 +414,13 @@ impl Core {
         text: &str,
     ) -> Result<String> {
         let _at_work = self.at_work();
+        let mut run = self.command(account)?;
+        // Writing down what is there takes no long thinking, and that costs several times as much as the words. A version of
+        // Claude Code that does not know the name only thinks longer.
+        run.env("CLAUDE_CODE_EFFORT_LEVEL", "low");
         let launch = Launch {
             provider: account.provider,
-            run: self.command(account)?,
+            run,
             folder: self.quiet_folder().to_owned(),
             more: Vec::new(),
             model,

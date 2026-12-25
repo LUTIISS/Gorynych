@@ -1,4 +1,4 @@
-import { Check, MessageSquare, PencilLine, Plus, RotateCw, X } from "lucide-react";
+import { Check, CircleQuestionMark, MessageSquare, PencilLine, Plus, RotateCw, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import type { ListName } from "@/api/calls";
@@ -25,10 +25,16 @@ interface ItemListProps {
   /** Words that were typed and are not on the Mac yet, by line. */
   unsaved: Readonly<Record<string, string>>;
   /** What stands before a line: something to tick, a sign that it is done, or only a dot. */
-  mark?: "tick" | "done" | "dot";
+  mark?: "tick" | "done" | "dot" | "question";
   /** So many are seen before the rest is asked for. Without it all are. */
   most?: number;
+  /** Under the words of a line: what else can be done about it. */
+  foot?(item: Item): ReactNode;
+  /** These were done when the overview was written, and lie folded over the others. What is ticked since stays where it is. */
+  behind?: ReadonlySet<string>;
 }
+
+const NOTHING: ReadonlySet<string> = new Set();
 
 /** A line that is being corrected. */
 interface Typing {
@@ -38,9 +44,10 @@ interface Typing {
 }
 
 /** A list one works with: tick, correct, add, take a line into a chat. */
-export function ItemList({ list, items, unsaved, mark = "tick", most = Number.POSITIVE_INFINITY }: ItemListProps) {
+export function ItemList({ list, items, unsaved, mark = "tick", most = Number.POSITIVE_INFINITY, foot, behind = NOTHING }: ItemListProps) {
   const { lines } = useSheet();
   const [showsAll, setShowsAll] = useState(false);
+  const [showsDone, setShowsDone] = useState(false);
   const view = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState<Typing>();
   /** The same without waiting for the next drawing: a field that goes may still tell that it has lost the focus. */
@@ -51,7 +58,10 @@ export function ItemList({ list, items, unsaved, mark = "tick", most = Number.PO
   };
   // A new overview may come without the line that is being corrected. It stays under the hands all the same.
   const isGone = typing !== undefined && !items.some(({ id }) => id === typing.item.id);
-  const all = isGone ? items.toSpliced(typing.place, 0, typing.item) : items;
+  const known = isGone ? items.toSpliced(typing.place, 0, typing.item) : items;
+  const isPast = ({ id, done }: Item) => done && behind.has(id);
+  const past = known.filter(isPast);
+  const all = showsDone ? known : known.filter((item) => !isPast(item));
   // One single line is never hidden: the way to it would take as much room as the line itself.
   const isLong = all.length > most + 1;
   const shown = isLong && !showsAll ? all.slice(0, most) : all;
@@ -89,6 +99,11 @@ export function ItemList({ list, items, unsaved, mark = "tick", most = Number.PO
 
   return (
     <div ref={view}>
+      {past.length > 0 ? (
+        <Toggle isOpen={showsDone} onClick={() => setShowsDone(!showsDone)}>
+          {text.overview.stepsDone(past.length)}
+        </Toggle>
+      ) : null}
       <ul aria-label={text.overview.lists[list]} className="empty:hidden">
         {shown.map((item, place) =>
           unsaved[item.id] !== undefined ? (
@@ -98,6 +113,7 @@ export function ItemList({ list, items, unsaved, mark = "tick", most = Number.PO
               key={item.id}
               item={item}
               mark={mark}
+              foot={foot?.(item)}
               onEdit={() => type({ item, place, words: item.text })}
               onDrop={() => drop(item.id, place)}
             >
@@ -124,7 +140,7 @@ export function ItemList({ list, items, unsaved, mark = "tick", most = Number.PO
           {showsAll ? text.overview.less : text.overview.stepsMore(all.length - most)}
         </Toggle>
       ) : null}
-      {list === "done" || list === "decided" ? null : <Add list={list} />}
+      {list in text.overview.add ? <Add list={list as keyof typeof text.overview.add} /> : null}
     </div>
   );
 }
@@ -136,14 +152,16 @@ interface LineProps {
   onDrop(): void;
   /** The field, while the line is being corrected. */
   children?: ReactNode;
+  foot?: ReactNode;
 }
 
 const signs = {
   done: <Check aria-hidden="true" className="text-success" />,
   dot: <span className="size-1 rounded-full bg-muted-foreground" />,
+  question: <CircleQuestionMark aria-hidden="true" className="text-warning" />,
 };
 
-function Line({ item, mark, onEdit, onDrop, children }: LineProps) {
+function Line({ item, mark, onEdit, onDrop, children, foot }: LineProps) {
   const { lines, say, goTo } = useSheet();
   const [, navigate] = useLocation();
   const origin = useOrigin(item.chat);
@@ -174,8 +192,10 @@ function Line({ item, mark, onEdit, onDrop, children }: LineProps) {
           signs[mark]
         )
       }
-      tool={say && !children ? <SayButton say={say} words={item.text} /> : undefined}
+      // What has a field of its own is answered there, and the words of a question are not to be covered.
+      tool={say && !children && !foot ? <SayButton say={say} words={item.text} /> : undefined}
       menu={children ? undefined : { label: words.lineActions(shown), groups }}
+      foot={foot}
     >
       {children ?? (
         <p className="wrap-anywhere">

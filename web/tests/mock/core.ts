@@ -429,6 +429,7 @@ export class MockCore {
   pushChat(id: string) {
     const chat = this.chat(id);
     chat.rev = this.next();
+    this.briefs.inShort(chat);
     this.push({ type: "chat", chat });
   }
 

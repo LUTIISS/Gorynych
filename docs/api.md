@@ -166,7 +166,7 @@ it is ready, and `POST /api/app/update` changes to it. It comes when it is found
 | `DELETE /api/projects/:id/trees?path=PATH` | | `{}` |
 | `POST /api/projects/:id/digest` | `{ ifOld? }` | `Digest` |
 | `POST /api/briefs` | `{ chats: string[], ifOld? }` | `{}`; begins to write about these chats, see "A project from above, and a chat" |
-| `PATCH /api/chats/:id/brief` | as below for a project, with `list: "left" \| "done" \| "decided"`, or `{ do: "about", text }` | `Brief`; without words the model says again what the chat is about |
+| `PATCH /api/chats/:id/brief` | as below for a project, with `list: "check" \| "decide" \| "left" \| "done" \| "decided"`, or `{ do: "about", text }` | `Brief`; without words the model says again what the chat is about |
 | `PATCH /api/boards/:id/cards/:card` | `{ column }` | `{}`; puts a card into another column on GitHub, `null` into none. The whole team sees it |
 | `POST /api/tasks/login` | | `Login` with the `accountId` `tasks`: signs `gh` in, or gets it the right to read boards |
 | `PATCH /api/projects/:id/digest` | `{ do: "add", list: "next" \| "remember", text }`, `{ do: "change", id, text?, done? }` or `{ do: "drop", id }` | `Digest` |
@@ -593,17 +593,24 @@ so only when something has happened since and the last one is older than ten min
 comes into view and every five minutes while it is seen. What the person has written or ticked stays. The setting `digest`
 `{ account, model }` chooses who writes; without it Claude Haiku, a small Gemini or a small GPT.
 
-**A chat from above** is `Brief`: `{ at?, about, byHand?, stands, left: Item[], done: Item[], decided: Item[], making?, problem?, seq }`, for
-whoever comes back to one of many chats after hours. `about` is what the person wants there in one sentence, `stands` where it
-is now, in one line. The same words are in `Chat.stands`, so every list of chats has them at hand, unless the last try has failed. `Item.from` is the `seq` of the message
-that a line has come from. The model that writes the overviews of projects reads the last one and what was said since, without
-the words between the steps of an answer. What the person has written or ticked stays, here too.
+**A chat from above** is `Brief`: `{ at?, about, byHand?, stands, outcome?, check?: Item[], decide?: Item[], left: Item[], done: Item[],
+decided: Item[], making?, problem?, seq }`. Here a finished piece of work is taken over, also hours later. `about` is what the person
+wants there in one sentence, `stands` where it is now in one line, and `outcome` what the last piece of work has brought. `check` is what
+the person has to look at before they rely on it (done: it is fine), `decide` what the agents have left open for them, `left` the work
+ahead of the agents: with a plan its steps, also the ones that are done.
+
+`Item.from` is the `seq` of the message that a line has come from, `Item.by` the member who has said it, and `Item.open` with what it can
+be checked: an address, a path or a command that stands in that very message letter by letter. The model that writes the overviews of
+projects reads the last one and what was said since, without the words between the steps of an answer. What the person has written or
+ticked stays, here too. The same line is in `Chat.stands`, so every list of chats has it at hand, unless the last try has failed.
+`Chat.yours` is `{ check, decide }`, how many of these lines are open, until an agent says more.
 
 `POST /api/briefs` begins to write, and every change comes as `{ type: "brief", chatId, brief }`. With `ifOld: true` a page only says
 which chats are in sight. Then the Mac picks up to eight of them, for one question about all: those in which an answer has
 ended since the last time, where nobody is at work, and where nobody has tried for ten minutes, or for half an hour when there are
-several. Of several, those without an overview in which nothing has happened for a week are left alone. It does that only with
-the setting `briefs: true`, which the page gives when the person presses the button for the first one.
+several. Of several, those without an overview in which nothing has happened for a week are left alone. At the end of a piece of work
+that has taken two minutes or has changed files the Mac begins by itself. It does both only with the setting `briefs: true`, which the
+page gives when the person presses the button for the first one.
 
 **Coming back.** A page says with `POST /api/here`, at most every five minutes, that somebody does something on it: moves a pointer,
 presses a key, takes the phone in the hand. A page that is only open says nothing. When nobody had been here for four hours or more,
@@ -718,7 +725,8 @@ On a phone a push comes. Its body, once opened, is a Declarative Web Push: `{ we
 body, tag, lang, navigate, data: { chat } } }`. iOS shows it by itself from 18.4 on, an earlier one and other browsers wake up
 the worker of the page (`web/public/sw.js`), which shows the same. A later one with the same `tag` takes the place of the
 earlier, `app_badge` is how many chats have something for the person. It is sent when nobody has looked at the chat for 8
-seconds, about the same things and under the same setting. An iPhone knows pushes from iOS 16.4 on and only for a page on
+seconds, about the same things and under the same setting. When the overview of the finished work is there (`Brief`), the same
+notice says in its place and without a sound what the work leaves to the person. An iPhone knows pushes from iOS 16.4 on and only for a page on
 its Home Screen, and asks for permission only after a touch.
 
 ## Windows

@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, OptionalExtension as _, Row, params};
@@ -11,7 +12,7 @@ use crate::accounts::AccountRef;
 use crate::brief::Brief;
 use crate::digest::Digest;
 use crate::language;
-use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role, TurnStatus};
+use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role, TurnStatus, Yours};
 use crate::{say, word};
 
 pub mod copy;
@@ -502,19 +503,35 @@ impl Store {
         Ok(())
     }
 
-    /// Where a chat stands, in one line. After a try that has failed the old one may not be true any more, and in a list nobody
-    /// would see that.
-    pub fn stands(&self, chat: &str) -> Result<Option<String>> {
-        let sql = "SELECT json_extract(body, '$.stands') FROM digest
-            WHERE project = ? AND json_extract(body, '$.problem') IS NULL";
-        let words: Option<Option<String>> = self.db.query_row(sql, [chat], |row| row.get(0)).optional()?;
-        Ok(words.flatten().filter(|words| !words.is_empty()))
+    /// What a list of chats says of an overview: where the chat stands, and what is on the person. After a try that has failed
+    /// both may not be true any more, and in a list nobody would see that. What is on the person is about the last piece of
+    /// work, so it is over with the next word of an agent.
+    pub fn in_short(&self, chat: &str) -> Result<(Option<String>, Option<Yours>)> {
+        let brief = self.brief(chat)?;
+        if brief.at.is_none() || brief.problem.is_some() {
+            return Ok((None, None));
+        }
+        let yours = brief.yours();
+        let is_open = yours.check + yours.decide > 0 && brief.seq >= self.last_answer(chat)?;
+        Ok((Some(brief.stands).filter(|stands| !stands.is_empty()), is_open.then_some(yours)))
     }
 
     /// The last time that somebody has answered in a chat, or an answer has ended.
     pub fn last_answer(&self, chat: &str) -> Result<i64> {
         let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ? AND kind IN ('answer', 'turn')";
         Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
+    }
+
+    /// Whether a member has worked on its last message, and not only answered it: for this long, or with one of these tools.
+    pub fn was_work(&self, member: &MemberRow, long: Duration, tools: &[&str]) -> Result<bool> {
+        let Some(asked) = self.last_given(member)? else { return Ok(false) };
+        let sql = "SELECT EXISTS(SELECT 1 FROM event WHERE chat = ? AND seq > ? AND kind = 'tool'
+            AND json_extract(body, '$.name') IN (SELECT value FROM json_each(?)))";
+        let tools = serde_json::to_string(tools)?;
+        let has_changed: bool = self.db.query_row(sql, params![member.chat, asked.seq, tools], |row| row.get(0))?;
+        let since = asked.at.parse::<jiff::Timestamp>().ok();
+        let took = since.map(|since| since.duration_until(jiff::Timestamp::now()).unsigned_abs());
+        Ok(has_changed || took.is_some_and(|took| took >= long))
     }
 
     /// What was said in a chat after an event, without what the tools have done: the last of it, the oldest first.

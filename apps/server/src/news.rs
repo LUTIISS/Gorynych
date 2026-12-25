@@ -1,9 +1,9 @@
 //! What is worth telling somebody who is not looking: an agent needs an answer, or everybody in a chat has finished.
 //! Only decides and finds the words; showing is `notices.rs`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use gorynych_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus};
+use gorynych_core::model::{Body, Chat, ChatEvent, Member, MemberState, Push, TurnStatus, Yours};
 use gorynych_core::{say, word};
 use serde_json::{Map, Value};
 
@@ -19,6 +19,8 @@ pub struct News {
     pub who: String,
     pub text: String,
     pub can: Can,
+    /// It only says more in the place of one that was told already, so nobody has to hear it.
+    pub quiet: bool,
 }
 
 /// What the person can do without opening the chat.
@@ -80,6 +82,8 @@ pub struct Watch {
     said: HashMap<String, String>,
     /// Who has ended since the chat was quiet, and what went wrong.
     ended: HashMap<String, Vec<(String, TurnStatus, Option<String>)>>,
+    /// Of these the person was told that the work has ended, and not yet what it leaves to them.
+    told: HashSet<String>,
     wanted: Wanted,
     count: usize,
     now: Now,
@@ -97,15 +101,24 @@ impl Watch {
             Push::Event { event } => self.event(event, &mut words),
             Push::Chat { chat } => {
                 if !chat.unread {
+                    self.told.remove(&chat.id);
                     words.push(Word::Take(done(&chat.id)));
                 }
                 self.chats.insert(chat.id.clone(), chat.clone());
                 if chat.members.iter().all(is_free) {
                     let ended = self.ended.remove(&chat.id).unwrap_or_default();
-                    words.extend(self.finished(chat, &ended).map(Word::Tell));
+                    if let Some(news) = self.finished(chat, &ended) {
+                        self.told.insert(chat.id.clone());
+                        words.push(Word::Tell(news));
+                    } else if let Some(yours) = chat.yours
+                        && self.told.remove(&chat.id)
+                    {
+                        words.push(Word::Tell(left_by(chat, yours)));
+                    }
                 }
             }
             Push::ChatGone { id } => {
+                self.told.remove(id);
                 self.chats.remove(id);
                 words.push(Word::Take(done(id)));
             }
@@ -171,6 +184,7 @@ impl Watch {
                     who,
                     text,
                     can,
+                    quiet: false,
                 }));
             }
             _ => {}
@@ -209,8 +223,22 @@ impl Watch {
             (None, _) => (word!("Все закончили", "Everybody has finished").into(), names.join(", ")),
         };
         let (name, title) = (done(&chat.id), chat.title.clone());
-        Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply })
+        Some(News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: false })
     }
+}
+
+/// The overview of the finished work is there. The same notice says now what it leaves to the person.
+fn left_by(chat: &Chat, yours: Yours) -> News {
+    let who = match yours {
+        Yours { check: 0, decide } => say!("Решить {decide}", "{decide} to decide"),
+        Yours { check, decide: 0 } => say!("Проверить {check}", "{check} to check"),
+        Yours { check, decide } => {
+            say!("Проверить {check}, решить {decide}", "{check} to check, {decide} to decide")
+        }
+    };
+    let (name, title) = (done(&chat.id), chat.title.clone());
+    let text = short(chat.stands.as_deref().unwrap_or_default());
+    News { name, chat: chat.id.clone(), title, who, text, can: Can::Reply, quiet: true }
 }
 
 fn done(chat: &str) -> String {
@@ -298,6 +326,7 @@ mod tests {
             held: None,
             stage: None,
             stands: None,
+            yours: None,
             folder: None,
             place: None,
             rev: 0,
@@ -332,6 +361,28 @@ mod tests {
     }
 
     use MemberState::{Idle, Waiting, Working};
+
+    #[test]
+    fn the_same_notice_says_without_a_sound_what_finished_work_leaves_to_the_person() {
+        let mut watch = Watch::default();
+        let left = |check, decide, unread| {
+            let stands = Some("Вход готов".to_owned());
+            Push::Chat { chat: Chat { yours: Some(Yours { check, decide }), stands, ..chat(&[Idle], unread) } }
+        };
+        assert_eq!(told(&mut watch, &[left(3, 2, true)]), [], "nothing was told that it could say more about");
+        let ended = told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], true)]);
+        let more = told(&mut watch, &[left(3, 2, true)]);
+        let ([before], [after]) = (&ended[..], &more[..]) else { panic!("{ended:?} {more:?}") };
+        assert_eq!((&before.name, before.quiet), (&after.name, false));
+        assert_eq!(
+            (after.who.as_str(), after.text.as_str(), after.quiet),
+            ("Проверить 3, решить 2", "Вход готов", true)
+        );
+        assert_eq!(told(&mut watch, &[left(2, 2, true)]), [], "a tick of the person is no news");
+        // Somebody has seen the chat before it was known.
+        told(&mut watch, &[turn("m0", DONE, None), now(&[Idle], true), now(&[Idle], false)]);
+        assert_eq!(told(&mut watch, &[left(1, 0, true)]), []);
+    }
 
     #[test]
     fn an_answer_is_told_when_the_whole_chat_is_quiet() {

@@ -32,6 +32,7 @@ import { asOneLine, shownLine } from "@/overview/lines";
 import { asMarkdown } from "@/overview/markdown";
 import { cover, Row } from "@/overview/row";
 import { FirstTime, NotLoaded, NotWritten } from "@/overview/states";
+import { useAnswering } from "@/overview/take-over";
 import { useBeginChat } from "@/project/begin-chat";
 import { peopleOf } from "@/shell/chat-row";
 import { titleOf } from "@/state/chat-actions";
@@ -53,8 +54,8 @@ const DONE = 4;
 const DECIDED = 3;
 
 /**
- * What a chat is about and where it stands, in the order in which somebody asks who comes back after hours: does it want
- * something from me, what was it about, where are we, what is left. Then how it came to that.
+ * Here a finished piece of work is taken over, in the order in which somebody asks who comes back to it: does it want something from
+ * me, what has come of it, what do I have to look at and to decide, what comes next. Then how it came to that.
  */
 export function ChatFace({ chat, say, leave }: ChatFaceProps) {
   useFreshBrief(chat);
@@ -74,8 +75,13 @@ export function ChatFace({ chat, say, leave }: ChatFaceProps) {
     return { lines: briefs.linesOf(chat.id), say, goTo };
   }, [chat.id, say, navigate]);
   const traces = useTraces(chat);
+  const check = useAnswering(chat, "check", brief?.check);
+  const decide = useAnswering(chat, "decide", brief?.decide);
+  // As it was when the overview came. What is ticked after that stays under the hand.
+  const behind = useMemo(() => new Set(brief?.left.filter(({ done }) => done).map(({ id }) => id)), [chat.id, brief?.at]);
   const words = text.overview;
   const isThere = brief?.at !== undefined;
+  const steps = brief?.left ?? [];
 
   return (
     <SheetContext value={sheet}>
@@ -98,15 +104,25 @@ export function ChatFace({ chat, say, leave }: ChatFaceProps) {
           onMake={() => void write(chat.id)}
         />
       )}
-      {isThere ? (
+      {isThere && (brief.stands || brief.outcome) ? (
         <div className="flex flex-col gap-1 px-4 py-3">
-          <About about={brief.about} problem={unsaved[ABOUT]} />
           {brief.stands ? <p className="font-medium text-pretty wrap-anywhere">{shownLine(brief.stands)}</p> : null}
+          {brief.outcome ? <p className="text-small text-soft-foreground text-pretty wrap-anywhere">{shownLine(brief.outcome)}</p> : null}
         </div>
       ) : null}
-      {isThere || brief?.left.length ? (
-        <Theme name={words.lists.left}>
-          <ItemList list="left" items={brief.left} unsaved={unsaved} />
+      {check.items.length > 0 ? (
+        <Theme name={words.lists.check}>
+          <ItemList list="check" {...check} unsaved={unsaved} />
+        </Theme>
+      ) : null}
+      {decide.items.length > 0 ? (
+        <Theme name={words.lists.decide}>
+          <ItemList list="decide" {...decide} unsaved={unsaved} mark="question" />
+        </Theme>
+      ) : null}
+      {isThere || steps.length ? (
+        <Theme name={words.lists.left} aside={behind.size > 0 ? words.chat.steps(steps.filter(({ done }) => done).length, steps.length) : undefined}>
+          <ItemList list="left" items={steps} unsaved={unsaved} behind={behind} />
         </Theme>
       ) : null}
       {brief?.done.length ? (
@@ -117,6 +133,11 @@ export function ChatFace({ chat, say, leave }: ChatFaceProps) {
       {brief?.decided.length ? (
         <Theme name={words.lists.decided}>
           <ItemList list="decided" items={brief.decided} unsaved={unsaved} mark="dot" most={DECIDED} />
+        </Theme>
+      ) : null}
+      {isThere ? (
+        <Theme name={words.chat.aboutShort}>
+          <About about={brief.about} problem={unsaved[ABOUT]} />
         </Theme>
       ) : null}
       <Behind chat={chat} traces={traces} />
@@ -150,14 +171,17 @@ function HandOver({ chat, brief, traces, leave }: HandOverProps) {
   );
 }
 
-/** One theme with its name over it. */
-function Theme({ name, children }: { name: string; children: ReactNode }) {
+/** One theme with its name over it, and beside the name how far it is. */
+function Theme({ name, aside, children }: { name: string; aside?: string; children: ReactNode }) {
   const heading = useId();
   return (
     <section aria-labelledby={heading} className="border-t px-4 py-2">
-      <h3 id={heading} className="pt-1.5 pb-1 ps-6 text-small font-medium text-muted-foreground">
-        {name}
-      </h3>
+      <div className="flex items-baseline justify-between gap-2 pt-1.5 pb-1 ps-6 text-small text-muted-foreground">
+        <h3 id={heading} className="font-medium">
+          {name}
+        </h3>
+        {aside ? <span className="tabular-nums">{aside}</span> : null}
+      </div>
       <div className="pb-1.5">{children}</div>
     </section>
   );
@@ -255,7 +279,7 @@ function About({ about, problem }: { about: string; problem: string | undefined 
   if (about === "") return null;
   return (
     <>
-      <p className="text-small text-soft-foreground text-pretty wrap-anywhere">
+      <p className="ps-6 text-small text-soft-foreground text-pretty wrap-anywhere">
         <span
           role="button"
           tabIndex={0}

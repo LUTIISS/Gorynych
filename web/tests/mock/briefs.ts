@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import type { Brief, Item, Traces } from "../../src/api/types.ts";
+import type { Brief, Chat, Item, Traces } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
 
 const OLD = 10 * 60_000;
-type List = "left" | "done" | "decided";
+type List = "check" | "decide" | "left" | "done" | "decided";
 
 const nothing = (): Brief => ({ about: "", stands: "", left: [], done: [], decided: [], seq: 0 });
 
@@ -37,7 +37,7 @@ export class Briefs {
   /** The model has answered. The lines the person has written and not ticked stay as they are. */
   written(chatId: string, brief: Partial<Brief>) {
     const known = this.brief(chatId);
-    const own = (list: List) => known[list].filter(({ byHand, done }) => byHand && !done);
+    const own = (list: "left" | "done" | "decided") => known[list].filter(({ byHand, done }) => byHand && !done);
     this.making.delete(chatId);
     this.put(chatId, {
       at: new Date().toISOString(),
@@ -57,14 +57,23 @@ export class Briefs {
   }
 
   private tell(chatId: string) {
-    const brief = this.brief(chatId);
-    this.core.push({ type: "brief", chatId, brief });
-    const chat = this.core.state.chats.find(({ id }) => id === chatId);
-    const stands = brief.problem ? undefined : brief.stands || undefined;
-    if (!chat || chat.stands === stands) return;
-    chat.stands = stands;
-    this.core.pushChat(chatId);
+    this.core.push({ type: "brief", chatId, brief: this.brief(chatId) });
+    if (this.core.state.chats.some(({ id }) => id === chatId)) this.core.pushChat(chatId);
   }
+
+  /** What the chat says of it in every list. What is on the person is over with the next word of an agent. */
+  inShort(chat: Chat) {
+    const { at, problem, stands, check = [], decide = [], seq } = this.brief(chat.id);
+    const isOld = at === undefined || problem !== undefined;
+    chat.stands = isOld ? undefined : stands || undefined;
+    const open = (items: Item[]) => items.filter(({ done }) => !done).length;
+    const yours = { check: open(check), decide: open(decide) };
+    const isOver = seq >= (this.lastAnswer(chat.id) ?? 0);
+    chat.yours = !isOld && isOver && yours.check + yours.decide > 0 ? yours : undefined;
+  }
+
+  private lastAnswer = (chatId: string) =>
+    this.core.events.findLast(({ chatId: id, body }) => id === chatId && ["answer", "turn"].includes(body.kind))?.seq;
 
   /** Undefined when the request is about something else. */
   answer(request: string, id: string, _url: URL, body: any): unknown {
@@ -87,9 +96,8 @@ export class Briefs {
     if (ifOld && this.core.state.settings.briefs !== true) return;
     const wanted = chats.filter((id) => {
       const { at, seq } = this.brief(id);
-      const last = this.core.events.findLast(({ chatId, body }) => chatId === id && ["answer", "turn"].includes(body.kind));
       const isQuiet = this.core.chat(id).members.every(({ state }) => state === "idle");
-      const isWorth = (last?.seq ?? 0) > seq && Date.now() - Date.parse(at ?? "1970-01-01") > OLD;
+      const isWorth = (this.lastAnswer(id) ?? 0) > seq && Date.now() - Date.parse(at ?? "1970-01-01") > OLD;
       return !this.making.has(id) && (!ifOld || (isQuiet && isWorth));
     });
     const few = wanted.slice(0, 8);
@@ -102,7 +110,7 @@ export class Briefs {
 
   private change(chatId: string, change: any): Brief {
     const brief = structuredClone({ ...nothing(), ...this.briefs[chatId] });
-    const lists: Item[][] = [brief.left, brief.done, brief.decided];
+    const lists: Item[][] = [brief.check ?? [], brief.decide ?? [], brief.left, brief.done, brief.decided];
     const known = lists.flat().find(({ id }) => id === change.id);
     if (change.do === "about") {
       brief.byHand = change.text !== "" || undefined;
@@ -110,7 +118,7 @@ export class Briefs {
     }
     if (change.do === "add") {
       if (!change.text.trim()) throw new Refusal(word("Напиши, о чём не забыть", "Write what not to forget"));
-      brief[change.list as List].push({ id: randomUUID(), text: change.text.trim(), done: false, byHand: true });
+      (brief[change.list as List] ??= []).push({ id: randomUUID(), text: change.text.trim(), done: false, byHand: true });
     }
     if (change.do === "change") {
       if (!known) throw new Refusal(word("Этой строки больше нет", "This line is gone"));
@@ -172,4 +180,40 @@ export function withBriefs(core: MockCore) {
   for (const [id, stands] of Object.entries(lines)) {
     if (core.state.chats.some((chat) => chat.id === id)) core.briefs.put(id, someBrief({ stands, seq: core.lastSeq }));
   }
+}
+
+/** The work in the first chat has ended a moment ago, and this is what it leaves to the person. The page, the command and the file. */
+export function finished(core: MockCore) {
+  const [claude, codex] = core.chat("safari").members;
+  const said = (by: string) => core.events.findLast(({ chatId, memberId, body }) => chatId === "safari" && memberId === by && body.kind === "answer")!.seq;
+  const [a, b] = [{ by: claude!.id, from: said(claude!.id) }, { by: codex!.id, from: said(codex!.id) }];
+  // The person has named it, with the very first words.
+  const picture = "docs/old-orchestrator.webp";
+  const { seq: from } = core.events.find(({ chatId, body }) => chatId === "safari" && body.kind === "user")!;
+  core.papers.put(`/Users/me/Projects/gorynych/${picture}`, { kind: "picture", picture: { width: 1290, height: 800, plain: true } });
+  core.state.settings = { ...core.state.settings, briefs: true };
+  core.briefs.put("safari", {
+    ...someBrief(),
+    seq: core.lastSeq,
+    at: new Date(Date.now() - 60_000).toISOString(),
+    about: word("Подложка выбранной вкладки не должна тянуться на всю страницу в Safari.", "The highlight of the selected tab must not stretch over the whole page in Safari."),
+    stands: word("Подложка готова, на iPad ещё не смотрели", "The highlight is ready, not looked at on an iPad"),
+    outcome: word(
+      "Подложку держит сама вкладка, поэтому в Safari она больше не тянется. В обеих темах её видно, тесты в WebKit прошли.",
+      "The tab holds the highlight itself, so it does not stretch in Safari any more. It is visible in both themes, and the tests in WebKit have passed.",
+    ),
+    check: [
+      item("check-1", word("Открой лимиты и пролистай: подложка стоит на месте", "Open the limits and scroll: the highlight stays where it is"), { ...b, open: `${core.url}/accounts` }),
+      item("check-2", word("Посмотри на снимок, где она тянулась", "Look at the picture in which it stretched"), { from, open: picture }),
+      item("check-3", word("Прогони тесты вкладок в WebKit", "Run the tests of the tabs in WebKit"), { ...b, open: "pnpm exec playwright test tabs --project=webkit" }),
+    ],
+    decide: [item("decide-1", word("Анимацию вкладок оставляем или убираем совсем?", "Do we keep the animation of the tabs or drop it?"), a)],
+    left: [
+      item("step-1", word("Подложка без измерений", "A highlight without measuring"), { done: true }),
+      item("step-2", word("Цвет в тёмной теме", "The colour in the dark theme"), { done: true }),
+      item("step-3", word("Тесты в WebKit", "Tests in WebKit"), { done: true }),
+      item("step-4", word("Влить ветку в main", "Merge the branch into main")),
+      item("step-5", word("Показать в заметке к выпуску", "Mention it in the release notes")),
+    ],
+  });
 }

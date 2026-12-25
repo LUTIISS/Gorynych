@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::process::Command;
 
 use common::Desk;
-use gorynych_core::brief::Brief;
+use gorynych_core::brief::{Brief, Cause};
 use gorynych_core::digest::{Change, List};
 use gorynych_core::model::*;
 use serde_json::json;
@@ -57,8 +57,12 @@ impl Desk {
         db.last_insert_rowid()
     }
 
+    fn now(&self, chat: &Chat) -> Chat {
+        self.core.state().unwrap().chats.into_iter().find(|one| one.id == chat.id).unwrap()
+    }
+
     fn stands(&self, chat: &Chat) -> Option<String> {
-        self.core.state().unwrap().chats.into_iter().find(|one| one.id == chat.id).unwrap().stands
+        self.now(chat).stands
     }
 }
 
@@ -73,10 +77,10 @@ async fn whoever_comes_back_reads_what_was_said_since_and_not_all_of_it_again() 
     desk.works(&chat, "Почини вход").await;
     assert_eq!(desk.core.brief(&chat.id).unwrap(), Brief::default());
     let ids = [chat.id.clone()];
-    desk.core.write_briefs(&ids, true).unwrap();
+    desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     assert!(!desk.core.brief(&chat.id).unwrap().making, "nobody has agreed to it");
     // The person presses the button.
-    desk.core.write_briefs(&ids, false).unwrap();
+    desk.core.write_briefs(&ids, Cause::Asked).unwrap();
     assert!(desk.core.brief(&chat.id).unwrap().making);
     let brief = desk.written(&chat).await;
     assert_eq!((brief.about.as_str(), brief.problem), ("Починить вход", None));
@@ -92,10 +96,10 @@ async fn whoever_comes_back_reads_what_was_said_since_and_not_all_of_it_again() 
     desk.core.change_brief(&chat.id, own).unwrap();
     desk.core.change_brief(&chat.id, Change::About { text: "Вход без пароля".into() }).unwrap();
     desk.works(&chat, "И на телефоне").await;
-    desk.core.write_briefs(&ids, false).unwrap();
+    desk.core.write_briefs(&ids, Cause::Asked).unwrap();
     let brief = desk.written(&chat).await;
     assert_eq!(brief.about, "Вход без пароля");
-    assert_eq!(brief.stands, "Прочитано сообщений: 1, строк из прошлой сводки: 6");
+    assert_eq!(brief.stands, "Прочитано сообщений: 1, строк из прошлой сводки: 8");
     assert_eq!(brief.left[0].text, "Спросить Аню");
     desk.restart();
     assert_eq!(desk.core.brief(&chat.id).unwrap().about, "Вход без пароля");
@@ -118,14 +122,14 @@ async fn a_list_of_chats_is_one_question_and_only_about_what_is_new() {
     desk.say(&busy, "глухо");
     desk.until("somebody at work", |push| matches!(push, Push::Live { .. }).then_some(())).await;
     let ids: Vec<String> = [&first, &second, &busy, &empty].map(|chat| chat.id.clone()).into();
-    desk.core.write_briefs(&ids, true).unwrap();
+    desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     let making = |desk: &Desk| ids.iter().map(|id| desk.core.brief(id).unwrap().making).collect::<Vec<_>>();
     assert_eq!(
         making(&desk),
         [true, true, false, false],
         "nobody is disturbed at work, and of nothing nothing is written"
     );
-    desk.core.write_briefs(&ids, true).unwrap();
+    desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     let mut begun = 0;
     let brief = desk
         .until("the overview of the first one", |push| match push {
@@ -142,22 +146,84 @@ async fn a_list_of_chats_is_one_question_and_only_about_what_is_new() {
         "two pages have asked, and one question went out"
     );
     assert_eq!(desk.written(&second).await.done[0].text, "Сделано: Два");
-    desk.core.write_briefs(&ids, true).unwrap();
+    desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     assert_eq!(making(&desk), [false; 4], "nothing new");
     desk.works(&first, "Ещё").await;
-    desk.core.write_briefs(&ids, true).unwrap();
+    desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     assert_eq!(making(&desk), [false; 4], "it was written a moment ago");
     // Whoever presses the button gets one, also in the middle of the work.
-    desk.core.write_briefs(&ids[2..3], false).unwrap();
+    desk.core.write_briefs(&ids[2..3], Cause::Asked).unwrap();
     assert_eq!(making(&desk), [false, false, true, false]);
     assert_eq!(desk.written(&busy).await.done[0].text, "Сделано: глухо");
-    assert!(desk.core.write_briefs(&["no such chat".into()], false).is_err());
-    assert!(desk.core.write_briefs(&["erased a moment ago".into(), ids[1].clone()], true).is_ok());
+    assert!(desk.core.write_briefs(&["no such chat".into()], Cause::Asked).is_err());
+    assert!(desk.core.write_briefs(&["erased a moment ago".into(), ids[1].clone()], Cause::Seen).is_ok());
 
     // Whoever asks for another one although nothing is new gets it from the beginning of the chat.
-    desk.core.write_briefs(&ids[1..2], false).unwrap();
+    desk.core.write_briefs(&ids[1..2], Cause::Asked).unwrap();
     let brief = desk.written(&second).await;
-    assert_eq!(brief.stands, "Прочитано сообщений: 1, строк из прошлой сводки: 5");
+    assert_eq!(brief.stands, "Прочитано сообщений: 1, строк из прошлой сводки: 7");
+}
+
+#[test(flavor = "multi_thread")]
+async fn finished_work_says_what_is_on_the_person_until_it_is_answered_or_goes_on() {
+    let mut desk = Desk::with_a_writer().await;
+    let chat = desk.chat(&["claude/own"]);
+    let address = "http://localhost:5290/login";
+    desk.works(&chat, &format!("Вход готов: {address}")).await;
+    assert_eq!(desk.now(&chat).yours, None);
+    let ids = [chat.id.clone()];
+    desk.core.write_briefs(&ids, Cause::Asked).unwrap();
+    let brief = desk.written(&chat).await;
+    assert_eq!(brief.outcome, format!("Вышло: Вход готов: {address}"));
+    let line = &brief.check[0];
+    assert_eq!((line.open.as_deref(), line.by.as_ref()), (Some(address), Some(&chat.members[0].id)));
+    assert_eq!(desk.now(&chat).yours, Some(Yours { check: 1, decide: 1 }));
+
+    // It is fine, and the question stays.
+    let fine = Change::Change { id: line.id.clone(), text: None, done: Some(true) };
+    desk.core.change_brief(&chat.id, fine).unwrap();
+    assert_eq!(desk.now(&chat).yours, Some(Yours { check: 0, decide: 1 }));
+    // The work goes on, and what was said about the last piece of it is not on the person any more.
+    desk.works(&chat, "Дальше").await;
+    assert_eq!(desk.now(&chat).yours, None);
+    assert!(desk.stands(&chat).is_some());
+}
+
+#[test(flavor = "multi_thread")]
+async fn at_the_end_of_real_work_it_is_written_by_itself_and_after_a_word_or_two_it_is_not() {
+    let mut desk = Desk::with_a_writer().await;
+    desk.agrees(true);
+    let chat = desk.chat(&["claude/own"]);
+    desk.works(&chat, "Привет").await;
+    // The message lies back for a while when the answer to it ends.
+    desk.say(&chat, "медленно 40");
+    desk.until("the first words", |push| match push {
+        Push::Brief { .. } => panic!("nobody has worked, and the person is still there"),
+        Push::Live { text, .. } if text.contains("кусок") => Some(()),
+        _ => None,
+    })
+    .await;
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute("UPDATE event SET at = '2026-01-01T10:00:00.000Z' WHERE kind = 'user' AND chat = ?", [&chat.id])
+        .unwrap();
+    let brief = desk.written(&chat).await;
+    assert_eq!((brief.problem, desk.now(&chat).yours), (None, Some(Yours { check: 1, decide: 1 })));
+
+    // Whoever stops an agent is at it themselves.
+    desk.say(&chat, "медленно 200");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    db.execute("UPDATE event SET at = '2026-01-01T10:00:00.000Z' WHERE kind = 'user' AND chat = ?", [&chat.id])
+        .unwrap();
+    desk.core.stop(&chat.members[0].id).unwrap();
+    desk.turns(&[&chat.members[0].id]).await;
+    desk.say(&chat, "Привет");
+    desk.until("the next answer", |push| match push {
+        Push::Brief { .. } => panic!("nothing is over yet"),
+        Push::Event { event } if matches!(event.body, Body::Turn { .. }) => Some(()),
+        _ => None,
+    })
+    .await;
 }
 
 #[test(flavor = "multi_thread")]
@@ -169,7 +235,7 @@ async fn a_plan_that_an_agent_has_asked_about_is_read_with_all_its_steps() {
     let (ask, _) = desk.ask().await;
     desk.core.answer(&ask, true, None, BTreeMap::new()).unwrap();
     desk.turns(&[&chat.members[0].id]).await;
-    desk.core.write_briefs(std::slice::from_ref(&chat.id), false).unwrap();
+    desk.core.write_briefs(std::slice::from_ref(&chat.id), Cause::Asked).unwrap();
     assert_eq!(desk.written(&chat).await.decided[1].text, "Сначала тест, потом код.");
 }
 
@@ -202,10 +268,10 @@ async fn a_list_does_not_dig_out_what_nobody_has_touched_for_a_week() {
     }
     let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.execute("UPDATE chat SET updated = '2026-01-01T10:00:00.000Z' WHERE id = ?", [&old.id]).unwrap();
-    desk.core.write_briefs(&[old.id.clone(), new.id.clone()], true).unwrap();
+    desk.core.write_briefs(&[old.id.clone(), new.id.clone()], Cause::Seen).unwrap();
     let making = |chat: &Chat| desk.core.brief(&chat.id).unwrap().making;
     assert_eq!((making(&old), making(&new)), (false, true));
-    desk.core.write_briefs(std::slice::from_ref(&old.id), true).unwrap();
+    desk.core.write_briefs(std::slice::from_ref(&old.id), Cause::Seen).unwrap();
     assert!(making(&old), "whoever opens it comes back to it");
 }
 
@@ -215,7 +281,7 @@ async fn a_chat_that_the_model_has_forgotten_does_not_spoil_the_others() {
     let (kept, forgotten) = (desk.chat(&["claude/own"]), desk.chat(&["claude/own"]));
     desk.works(&kept, "Раз").await;
     desk.works(&forgotten, "Забудь об этом").await;
-    desk.core.write_briefs(&[kept.id.clone(), forgotten.id.clone()], false).unwrap();
+    desk.core.write_briefs(&[kept.id.clone(), forgotten.id.clone()], Cause::Asked).unwrap();
     let brief = desk.written(&kept).await;
     assert_eq!((brief.done.len(), brief.problem), (1, None));
     let brief = desk.written(&forgotten).await;
@@ -225,7 +291,7 @@ async fn a_chat_that_the_model_has_forgotten_does_not_spoil_the_others() {
     // What was there before stays to be read. In a list nobody would see that it is old, so there it is not said.
     assert!(desk.stands(&kept).is_some());
     desk.works(&kept, "Забудь об этом").await;
-    desk.core.write_briefs(std::slice::from_ref(&kept.id), false).unwrap();
+    desk.core.write_briefs(std::slice::from_ref(&kept.id), Cause::Asked).unwrap();
     let brief = desk.written(&kept).await;
     assert!(!brief.stands.is_empty() && brief.problem.is_some());
     assert_eq!(desk.stands(&kept), None);
@@ -244,7 +310,7 @@ async fn of_a_long_chat_the_beginning_and_the_end_are_read() {
         desk.happened(&chat, "2026-12-24T10:01:00.000Z", Some(&member), Body::Answer { text: "Готово".into() });
     }
     desk.works(&chat, "И на телефоне").await;
-    desk.core.write_briefs(std::slice::from_ref(&chat.id), false).unwrap();
+    desk.core.write_briefs(std::slice::from_ref(&chat.id), Cause::Asked).unwrap();
     let brief = desk.written(&chat).await;
     let read: usize = brief.stands.split([':', ',']).nth(1).unwrap().trim().parse().unwrap();
     assert!((5..25).contains(&read), "not all of it: {}", brief.stands);
@@ -260,11 +326,11 @@ async fn what_did_not_work_is_told_and_not_tried_again_and_again() {
     desk.works(&chat, "Почини вход").await;
     // Nobody is signed in as far as the core knows.
     let ids = [chat.id.clone()];
-    desk.core.write_briefs(&ids, true).unwrap();
+    desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     assert!(desk.written(&chat).await.problem.unwrap().contains("Некому написать"));
-    desk.core.write_briefs(&ids, true).unwrap();
+    desk.core.write_briefs(&ids, Cause::Seen).unwrap();
     assert!(!desk.core.brief(&chat.id).unwrap().making);
-    desk.core.write_briefs(&ids, false).unwrap();
+    desk.core.write_briefs(&ids, Cause::Asked).unwrap();
     assert!(desk.core.brief(&chat.id).unwrap().making, "the person may try as often as they like");
     desk.written(&chat).await;
 }
@@ -276,9 +342,9 @@ async fn an_overview_goes_with_its_chat_also_when_it_is_just_being_written() {
     for chat in [&old, &new] {
         desk.works(chat, "Почини вход").await;
     }
-    desk.core.write_briefs(std::slice::from_ref(&old.id), false).unwrap();
+    desk.core.write_briefs(std::slice::from_ref(&old.id), Cause::Asked).unwrap();
     assert!(desk.written(&old).await.at.is_some());
-    desk.core.write_briefs(std::slice::from_ref(&new.id), false).unwrap();
+    desk.core.write_briefs(std::slice::from_ref(&new.id), Cause::Asked).unwrap();
     for chat in [&old, &new] {
         let trash = ChatChange { deleted: Some(true), ..ChatChange::default() };
         desk.core.change_chat(&chat.id, &trash).unwrap();

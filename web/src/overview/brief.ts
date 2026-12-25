@@ -1,6 +1,6 @@
 import { changeBrief, readBrief, readTraces, writeBriefs } from "@/api/calls";
 import { problemText } from "@/api/request";
-import type { Brief, Chat } from "@/api/types";
+import type { Brief, Chat, Yours } from "@/api/types";
 import { useMedia, useWhileSeen, WIDE } from "@/lib/hooks";
 import type { Status } from "@/lib/status";
 import { shownLine } from "@/overview/lines";
@@ -51,15 +51,20 @@ export function useFreshBrief({ id, updatedAt, members }: Chat) {
   useWhileSeen(() => void look(id), AGAIN, `${id} ${asOf} ${isQuiet ? updatedAt : ""}`);
 }
 
+/** "Проверить 3, решить 2" */
+export function yoursWords(yours: Yours | undefined): string | undefined {
+  return yours && yours.check + yours.decide > 0 ? text.overview.yours.open(yours.check, yours.decide) : undefined;
+}
+
 /**
- * On a phone the head of a chat says in one line where it stands. Whoever comes back to the chat gets a fresh one, and in the
+ * On a phone the head of a chat says in one line what finished work leaves to the person, or where the chat stands. Whoever comes back to the chat gets a fresh one, and in the
  * middle of a conversation nobody needs it. Undefined where there is no such line.
  */
-export function useStandsOnPhone({ id, stands }: Chat): string | undefined {
+export function useStandsOnPhone({ id, stands, yours }: Chat): string | undefined {
   const isPhone = !useMedia(WIDE);
   const isWanted = useAgreed() && isPhone;
   useWhileSeen(() => isWanted && void writeBriefs([id], true).catch(() => {}), HOUR, `${id} ${isWanted}`);
-  return isWanted && stands ? shownLine(stands) : undefined;
+  return isWanted ? (yoursWords(yours) ?? (stands ? shownLine(stands) : undefined)) : undefined;
 }
 
 export function useBrief(chatId: string) {
