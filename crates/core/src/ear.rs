@@ -165,6 +165,11 @@ async fn pass_on(
             }
         }
     };
+    // Whoever hears of it asks another one at once, and must not find this one still open.
+    asked.close();
+    while let Ok((_, answer)) = asked.try_recv() {
+        waiting.push_back(answer);
+    }
     for answer in waiting {
         let _ = answer.send(Err(why.lines().last().unwrap_or_default().to_owned()));
     }
@@ -212,6 +217,26 @@ mod tests {
         assert!(ear.ask::<Heard>(listen("a", &[0; 512])).await.is_err());
         let heard = std::fs::read_to_string(folder.path().join("ear-heard")).unwrap();
         assert_eq!(heard, "begins\nends\n", "it was asked to go, and not killed");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn whoever_asks_while_it_is_dying_hears_why_as_well_and_is_not_sent_to_it_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let dies = folder.path().join("model");
+        let script =
+            "echo '{\"ready\":true}'\nread question\nexec >&-\nsleep 0.5\necho 'the graphics card is gone' >&2\n";
+        std::fs::write(&dies, script).unwrap();
+        let ear = Ear::start(Path::new("/bin/sh"), &dies, &dies).unwrap();
+        let early = ear.ask::<Heard>(listen("a", &[0; 512]));
+        let late = async {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            ear.ask::<Heard>(listen("a", &[0; 512])).await
+        };
+        let (early, late) = tokio::join!(early, late);
+        for answer in [early, late] {
+            assert_eq!(answer.err().unwrap().0, "the graphics card is gone");
+        }
+        assert!(!ear.is_there());
     }
 
     #[tokio::test(flavor = "multi_thread")]
