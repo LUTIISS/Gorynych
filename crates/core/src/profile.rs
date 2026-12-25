@@ -76,7 +76,7 @@ pub enum Part {
 /// for it.
 const OF_THE_PERSON: &[(Part, &[&str])] = &[
     (Part::Phrases, &["bubbles", "suggest"]),
-    (Part::Look, &["theme", "palette", "icon", "companion", "text", "language"]),
+    (Part::Look, &["theme", "palette", "icon", "companion", "chronicle", "text", "language"]),
     (Part::Keys, &["keys", "enter"]),
     (Part::Chats, &["mode", "line", "goOn", "papers", "folderView", "skillsOrder", "usual"]),
     (Part::Overview, &["overview", "tasksOf", "boardTasks", "boardView"]),
