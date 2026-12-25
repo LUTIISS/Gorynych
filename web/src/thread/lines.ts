@@ -4,8 +4,8 @@ export interface Line {
   top: number;
 }
 
-/** Whatever begins a line of its own in the words of an agent. */
-const BEGINS = "p, li, pre, tr, h1, h2, h3, h4, h5, h6";
+/** Whatever begins a line of its own in the words of an agent. The head with its name stays at the edge of the view, so it is no place. */
+const BEGINS = ["p", "li", "pre", "tr", "h1", "h2", "h3", "h4", "h5", "h6"].map((name) => `${name}:not(header *)`).join();
 
 /**
  * By this one knows a place in the chat again when all lines are broken anew: the first thing of a piece that begins in sight. That
