@@ -312,6 +312,18 @@ test("the search of the app finds settings too", async ({ page, core, isMobile }
   await expect(page.locator('[data-setting="text"]')).toBeInViewport();
 });
 
+test("a line that comes only with an answer of the Mac is reached when it is there", async ({ page, core }) => {
+  const letGo = core.hold("GET /api/health");
+  await page.goto(`${core.url}/settings/state#programs`);
+  await expect(page.getByRole("status", { name: "Загружаю" })).toBeVisible();
+  // Longer than a line stays marked.
+  await page.waitForTimeout(2500);
+  letGo();
+  const line = page.locator('[data-setting="programs"]');
+  await expect(line).toHaveAttribute("data-arrived", "");
+  await expect(line).toBeInViewport();
+});
+
 test("a line that a link leads to stays in sight while what stands above it is still coming", async ({ page, core }) => {
   const { width } = page.viewportSize()!;
   const letGo = core.hold("GET /api/copies");

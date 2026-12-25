@@ -13,8 +13,8 @@ export interface Arrived {
 }
 
 /**
- * The line that the address names: /settings/look#theme. The page goes there and marks it for a moment. What stands above it may still
- * be coming, so it is held in its place until the person scrolls.
+ * The line that the address names: /settings/look#theme. The page goes there and marks it for a moment, as soon as the line is there: some
+ * come only with an answer of the Mac. What stands above it may still be coming too, so it is held in its place until the person scrolls.
  */
 export function useArrival(view: RefObject<HTMLElement | null>, isOn: boolean) {
   const at = useHistoryState<Arrived | null>()?.at;
@@ -31,6 +31,7 @@ export function useArrival(view: RefObject<HTMLElement | null>, isOn: boolean) {
       if (!line) return;
       line.scrollIntoView({ block: "center" });
       if (marked === line) return;
+      pieces.disconnect();
       unmark();
       clearTimeout(timer);
       marked = line;
@@ -41,7 +42,13 @@ export function useArrival(view: RefObject<HTMLElement | null>, isOn: boolean) {
     };
     const size = new ResizeObserver(go);
     size.observe(inside);
-    const letGo = () => size.disconnect();
+    // It may come in the place of a skeleton of the same height, and then nothing has another size.
+    const pieces = new MutationObserver(go);
+    pieces.observe(inside, { childList: true, subtree: true });
+    const letGo = () => {
+      size.disconnect();
+      pieces.disconnect();
+    };
     for (const kind of hands) box.addEventListener(kind, letGo, { passive: true });
     return () => {
       letGo();
