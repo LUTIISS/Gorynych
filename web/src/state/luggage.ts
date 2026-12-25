@@ -52,7 +52,8 @@ const isNothing = (thing: unknown) => thing === undefined || (typeof thing === "
 function pack(language?: string) {
   const all = [...packers].map(([name, pack]) => [name, pack()] as const);
   const things = Object.fromEntries(all.filter(([, thing]) => !isNothing(thing)));
-  if (language === undefined && isNothing(things)) return;
+  // Something of an earlier farewell may still lie there: a link to a letter, and the page has stayed.
+  if (language === undefined && isNothing(things)) return void unpack();
   const luggage: Luggage = { by: SELF, language, things };
   window.history.replaceState({ ...window.history.state, luggage }, "");
 }

@@ -136,4 +136,17 @@ describe("unsent words", () => {
     expect((await import("./drafts")).readDraft("c1")).toBe("В метро");
     expect(tab.state).toEqual({ fromList: true });
   });
+
+  it("that were sent since do not come back, when the page has only seemed to go", async () => {
+    const { keeper } = await import("./drafts");
+    keeper.write("c1", { words: "Уже отправлено" });
+    // A link to a letter: the browser says that the page goes, and then it stays, and nothing else is said.
+    tab.hears.beforeunload!();
+    expect(JSON.stringify(tab.state)).toContain("Уже отправлено");
+    keeper.take("c1");
+    tab.hears.beforeunload!();
+    expect(tab.state).toEqual({});
+    load();
+    expect((await import("./drafts")).readDraft("c1")).toBe("");
+  });
 });

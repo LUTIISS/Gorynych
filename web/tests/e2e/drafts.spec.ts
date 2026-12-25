@@ -135,10 +135,15 @@ test("the form of a new chat comes back with everything that was chosen in it", 
 
 test("the list says quietly where something was begun, and not of the chat one is in", async ({ page, core, viewport }) => {
   core.unsent.write({ chatId: "toast", words: "Покажи дольше" });
+  core.unsent.write({ chatId: "order", words: "Так и сделай" });
   core.unsent.write({ words: "Новая задача" });
   await page.goto(`${core.url}/chats`);
   const row = page.getByRole("main").getByRole("link", { name: /Уведомление после копирования/ });
   await expect(row).toContainText("Черновик: Покажи дольше");
+  // Who waits comes first, and then there is a pencil beside the name.
+  const waiting = page.getByRole("main").getByRole("link", { name: /Порядок лимитов/ });
+  await expect(waiting).toContainText("Codex ждёт ответа");
+  await expect(waiting.locator("[data-begun]")).toHaveAttribute("title", "Черновик: Так и сделай");
   await expect(page.getByRole("link", { name: /^Новый чат.*Есть черновик$/ })).toBeVisible();
   if (!isWide(viewport?.width)) return;
   const inSidebar = page.getByRole("complementary").getByRole("link", { name: /Уведомление после копирования/ });

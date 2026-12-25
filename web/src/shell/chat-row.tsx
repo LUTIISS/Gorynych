@@ -224,6 +224,8 @@ export function ChatRow({ chat, now, project, isNews }: ChatRowProps) {
             <span className="flex min-w-0 items-center gap-1.5">
               <span className={cn("truncate", status === "quiet" ? "text-foreground" : "font-medium")}>{titleOf(chat)}</span>
               <RepeatMark chatId={chat.id} />
+              {/* The line below is taken by something that comes first */}
+              {waits || isNews ? <BegunMark place={chat.id} /> : null}
             </span>
             {isNews ? (
               // On a phone there is room for two lines from the beginning, so nothing moves when the words come.
