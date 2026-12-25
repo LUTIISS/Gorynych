@@ -3,6 +3,7 @@ import type {
   Bringing,
   Chat,
   ChatEvent,
+  Copies,
   Digest,
   Live,
   Login,
@@ -50,6 +51,8 @@ export interface Data {
   terminal: Session[];
   /** Everything from the terminal is being added, or was. */
   bringing?: Bringing;
+  /** Since somebody has asked for them, or something was done with them. */
+  copies?: Copies;
   /** Told right after every snapshot, if there is one. */
   update?: Update;
   /** Grows when a device has come or gone. The list itself is asked for by whoever shows it. */
@@ -145,6 +148,8 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, digests: { ...data.digests, [push.projectId]: push.digest } });
     case "terminal":
       return whole({ ...data, terminal: push.sessions });
+    case "copies":
+      return whole({ ...data, copies: push.copies });
     case "bringing":
       return whole({ ...data, bringing: push.bringing });
     case "library":

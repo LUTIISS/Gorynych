@@ -29,12 +29,15 @@ function brings(core: MockCore, now: Pick<Bringing, "stage" | "added" | "archive
 }
 
 /** What somebody sees who has no chat yet. Only for a moment: the places after this one have their chats again. */
-async function onTheFirstDay(page: Page, core: MockCore, heading: string) {
+async function onTheFirstDay(page: Page, core: MockCore, heading: string, copies: MockCore["copies"]["list"] = []) {
   const { chats, bringing } = core.state;
+  const { list } = core.copies;
   Object.assign(core.state, { chats: [], bringing: undefined });
+  core.copies.list = copies;
   await page.reload();
   await expect(page.getByRole("heading", { name: heading })).toBeVisible();
   Object.assign(core.state, { chats, bringing });
+  core.copies.list = list;
 }
 
 /**
@@ -48,6 +51,11 @@ export const sessionPlaces = (): Place[] => [
     path: "/new",
     before: fromTerminal,
     act: (page, core) => onTheFirstDay(page, core, word("В терминале уже есть", "There are already")),
+  },
+  {
+    name: "somebody whose chats lie in a copy",
+    path: "/new",
+    act: (page, core) => onTheFirstDay(page, core, word("Нашлась копия твоих чатов", "Found a copy of your chats"), core.copies.list),
   },
   {
     name: "chats and open terminals",
@@ -112,6 +120,12 @@ export const sessionPlaces = (): Place[] => [
       await lines(page).filter({ hasText: word("Разобрать отзывы", "Go through this week’s") }).getByRole("button").first().click();
       await page.getByRole("checkbox", { name: word("Codex Основная", "Codex Main") }).check();
     },
+  },
+  { name: "where the chats are and their copies", path: "/settings#copies" },
+  {
+    name: "what comes back from a copy",
+    path: "/settings?open=return",
+    act: (page) => expect(page.getByRole("dialog").getByRole("button", { name: word("Вернуть 12 чатов", "Restore 12 chats") })).toBeEnabled(),
   },
   {
     name: "a command that the clipboard has not taken",

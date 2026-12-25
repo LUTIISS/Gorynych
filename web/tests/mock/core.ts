@@ -33,6 +33,7 @@ import type {
 } from "../../src/api/types.ts";
 import { Above } from "./above.ts";
 import { Books } from "./books.ts";
+import { CopyShelf } from "./copies.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
@@ -154,6 +155,7 @@ export class MockCore {
   readonly above = new Above(this);
   /** Conversations that were begun without Gorynych. None until a test has some. */
   readonly terminals = new Terminals(this);
+  readonly copies = new CopyShelf(this);
   /** The library of skills. Empty until a test fills it. */
   readonly books = new Books(this);
   /** What the person often says. Nothing until a test tells it. */
@@ -636,8 +638,9 @@ export class MockCore {
         const range = { "content-range": `bytes ${from}-${to - 1}/${bytes.length}`, "accept-ranges": "bytes" };
         return void response.writeHead(206, { ...SAFETY, ...headers, ...range }).end(bytes.subarray(from, to));
       }
-      if (path === "/api/library/backup") {
-        const name = `attachment; filename*=UTF-8''${encodeURIComponent(word("Скиллы 2026-12-24.zip", "Skills 2026-12-24.zip"))}`;
+      if (path === "/api/library/backup" || path === "/api/chats.zip") {
+        const what = path === "/api/chats.zip" ? word("Чаты", "Chats") : word("Скиллы", "Skills");
+        const name = `attachment; filename*=UTF-8''${encodeURIComponent(`${what} 2026-12-24.zip`)}`;
         const headers = { "content-type": "application/zip", "content-disposition": name, ...SAFETY };
         return void response.writeHead(200, headers).end(EMPTY_ZIP);
       }
@@ -722,7 +725,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.above, this.terminals, this.books]) {
+    for (const part of [this.above, this.terminals, this.copies, this.books]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }

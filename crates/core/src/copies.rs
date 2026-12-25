@@ -1,0 +1,756 @@
+//! Copies of all that only Gorynych has: the chats with their projects, parts and settings, the history of the skills, and the
+//! files that were sent. They lie apart from the data, because a program that cleans up behind a deleted app takes the data along.
+//! One is made every day while nobody works, if something has changed. No sign-in, no key and no connected device is in it.
+//!
+//! A copy is a zip with `chats.db`, `library.db` and `about.json`. Files from chats are large and never change, so they lie once
+//! beside all copies.
+
+use std::collections::{BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail, ensure};
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::accounts::AccountRef;
+use crate::core::{Core, store_in};
+use crate::model::{MemberState, Push};
+use crate::store::{self, Store};
+use crate::{library, replies, say, word};
+
+/// In the home folder, where everybody finds it. Whatever lies in the Library under the name of an app is what cleaners look
+/// for, and for the documents macOS would ask a question out of nowhere.
+pub const FOLDER: &str = "Gorynych Backups";
+/// Those from chats, once for all copies.
+const FILES: &str = "Files";
+/// The first time soon after the start: somebody may only look in for a moment every day.
+const FIRST_LOOK: Duration = Duration::from_secs(2 * 60);
+const LOOK_EVERY: Duration = Duration::from_secs(10 * 60);
+/// A disk that is full or away is not asked every few minutes.
+const AGAIN: Duration = Duration::from_secs(3600);
+/// So long nobody has said anything.
+const QUIET: SignedDuration = SignedDuration::from_mins(5);
+/// Somebody is always at work here, and still there has to be a copy.
+const NOT_LONGER_THAN: SignedDuration = SignedDuration::from_hours(3 * 24);
+const TOLD_EVERY: Duration = Duration::from_millis(200);
+const BREATH: Duration = Duration::from_millis(3);
+/// The last copy of so many days, and of so many weeks.
+const DAYS: usize = 7;
+const WEEKS: usize = 4;
+/// Of itself in the store: which life of the data this is, where the copies go, and how it went the last time.
+const OWN: &str = "copies";
+
+/// Where the chats and their copies are.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Copies {
+    /// Where the chats themselves are.
+    pub data: String,
+    pub folder: String,
+    /// The person has not chosen another one.
+    pub is_usual: bool,
+    /// The newest first.
+    pub list: Vec<OneCopy>,
+    /// What the files from chats take beside them, in bytes.
+    pub files: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<Doing>,
+    /// Why the last one was not made.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// What came back since the core has started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returned: Option<Returned>,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct OneCopy {
+    /// Of its file.
+    pub name: String,
+    pub at: String,
+    pub size: u64,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Doing {
+    /// A copy is being made.
+    Copying,
+    /// Chats come back from one.
+    Returning { done: usize, total: usize },
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize)]
+pub struct Returned {
+    /// When the copy was made.
+    pub at: String,
+    pub chats: usize,
+    /// When they were back. A page that has not looked for a moment sees by it that it was another time.
+    pub ended: String,
+}
+
+/// What a copy has, before anything comes back from it.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Inside {
+    pub at: String,
+    pub chats: i64,
+    /// Those that are not here.
+    pub missing: usize,
+}
+
+/// Lies in every copy.
+#[derive(Serialize, Deserialize)]
+struct About {
+    version: String,
+    at: String,
+    /// The same for all copies of the same data. Those of another Mac, or from before a new beginning, are nobody's to throw away.
+    life: String,
+    /// The home folder there.
+    home: String,
+    chats: i64,
+    /// Which of the files beside it belong to it.
+    files: BTreeSet<String>,
+}
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept {
+    life: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<PathBuf>,
+    /// Of what is in the last copy.
+    stamp: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problem: Option<String>,
+}
+
+impl Kept {
+    fn of(store: &Store) -> Result<Self> {
+        let kept = store.own(OWN)?.and_then(|kept| serde_json::from_slice::<Self>(&kept).ok()).unwrap_or_default();
+        Ok(if kept.life.is_empty() { Self { life: Uuid::new_v4().to_string(), ..kept } } else { kept })
+    }
+
+    fn keep(&self, store: &Store) -> Result<()> {
+        store.keep_own(OWN, &serde_json::to_vec(self)?)
+    }
+}
+
+fn now() -> ZonedDateTime {
+    Timestamp::now().to_zoned_datetime(TimeZone::system())
+}
+
+/// When a copy was made, to the minute, and which one of that minute it is.
+type Moment = (DateTime, u32);
+
+/// "2026-12-24 21.30.zip", in the time of this Mac: that is what the person reads in the Finder. The next one of the same minute
+/// is "2026-12-24 21.30 2.zip".
+fn name_of((at, number): Moment) -> String {
+    let more = if number > 1 { format!(" {number}") } else { String::new() };
+    format!("{}{more}.zip", at.strftime("%Y-%m-%d %H.%M"))
+}
+
+/// Anything else in the folder is not ours.
+fn moment_of(name: &str) -> Option<Moment> {
+    let time = name.strip_suffix(".zip")?;
+    let (time, number) = time.split_at_checked(16)?;
+    let at = DateTime::strptime("%Y-%m-%d %H.%M", time).ok()?;
+    let moment = (at, if number.is_empty() { 1 } else { number.trim().parse().ok()? });
+    (name_of(moment) == name).then_some(moment)
+}
+
+/// A name that no copy has yet.
+fn free_name(folder: &Path, at: DateTime) -> PathBuf {
+    let at = at.with().second(0).subsec_nanosecond(0).build().unwrap_or(at);
+    let mut number = 1;
+    while folder.join(name_of((at, number))).exists() {
+        number += 1;
+    }
+    folder.join(name_of((at, number)))
+}
+
+/// The newest first.
+fn list(folder: &Path) -> Vec<OneCopy> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut found: Vec<(Moment, OneCopy)> = entries
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let moment = moment_of(&name)?;
+            let at = moment.0.to_zoned_datetime(TimeZone::system()).ok()?.timestamp().to_string();
+            Some((moment, OneCopy { name, at, size: entry.metadata().ok()?.len() }))
+        })
+        .collect();
+    found.sort_by_key(|(moment, _)| std::cmp::Reverse(*moment));
+    found.into_iter().map(|(_, copy)| copy).collect()
+}
+
+/// Which copies are not needed any more. Everything of today and yesterday stays, of the days before the last one of each, and of
+/// the weeks before those too. Counted are days with a copy: whoever was away for months finds everything as it was.
+fn too_many(moments: &[Moment], today: Date) -> Vec<Moment> {
+    let mut sorted = moments.to_vec();
+    sorted.sort_by_key(|moment| std::cmp::Reverse(*moment));
+    let yesterday = today.yesterday().unwrap_or(today);
+    let (mut days, mut weeks) = (BTreeSet::new(), BTreeSet::new());
+    sorted.retain(|(time, _)| {
+        let date = time.date();
+        let is_last_of_day = days.insert(date) && days.len() <= DAYS;
+        let week = date.iso_week_date();
+        let is_last_of_week = weeks.insert((week.year(), week.week())) && weeks.len() <= WEEKS;
+        !(date >= yesterday || is_last_of_day || is_last_of_week)
+    });
+    sorted
+}
+
+fn run(command: &mut Command) -> Result<Vec<u8>> {
+    let said = command.output()?;
+    // They explain at length what one line has said already.
+    ensure!(said.status.success(), "{}", String::from_utf8_lossy(&said.stderr).lines().next().unwrap_or_default());
+    Ok(said.stdout)
+}
+
+/// Quietly behind everything else.
+fn quietly(program: &str) -> Command {
+    let mut run = Command::new("/usr/bin/nice");
+    run.args(["-n", "15", program]);
+    run
+}
+
+fn about(copy: &Path) -> Result<About> {
+    let said = run(Command::new("unzip").arg("-p").arg(copy).arg("about.json"))?;
+    Ok(serde_json::from_slice(&said)?)
+}
+
+fn unpack(copy: &Path, to: &Path) -> Result<About> {
+    // Only what is ours, whatever else somebody has put in.
+    let take = |names: &[&str]| run(Command::new("unzip").args(["-qq", "-o"]).arg(copy).args(names).arg("-d").arg(to));
+    let unpacked = take(&["about.json", "chats.db"]);
+    // Whoever has no skills has no history of them.
+    let _ = take(&["library.db"]);
+    let read = unpacked.and_then(|_| Ok(serde_json::from_slice(&std::fs::read(to.join("about.json"))?)?));
+    let about: About = read.map_err(|why: anyhow::Error| {
+        eprintln!("{} cannot be read: {why:#}", copy.display());
+        anyhow::anyhow!(word!("Эта копия не читается", "This copy cannot be read"))
+    })?;
+    // One from an older version gets the tables of this one, and one from a newer version is refused in words.
+    drop(Store::open(&to.join("chats.db"))?);
+    Ok(about)
+}
+
+fn private(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    // Other people of this Mac must not read the chats. A disk of another kind knows no such thing.
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+}
+
+/// The files of the chats by the first part of their names: a folder and what is known about it.
+fn files_in(folder: &Path) -> BTreeSet<String> {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+    names.filter_map(|name| Some(Uuid::parse_str(name.split('.').next()?).ok()?.to_string())).collect()
+}
+
+/// With everything that belongs to one of these, and only what is not there yet.
+fn copy_files(from: &Path, to: &Path, wanted: &BTreeSet<String>) -> Result<()> {
+    for entry in std::fs::read_dir(from).into_iter().flatten() {
+        let entry = entry?;
+        let name = entry.file_name();
+        let there = to.join(&name);
+        let is_wanted = name.to_str().and_then(|name| name.split('.').next()).is_some_and(|id| wanted.contains(id));
+        if !is_wanted || there.exists() {
+            continue;
+        }
+        std::fs::create_dir_all(to)?;
+        if entry.file_type()?.is_dir() {
+            // Under another name until all of it is there.
+            let half = to.join(format!(".{}", name.to_string_lossy()));
+            std::fs::create_dir_all(&half)?;
+            for file in std::fs::read_dir(entry.path())? {
+                let file = file?;
+                std::fs::copy(file.path(), half.join(file.file_name()))?;
+            }
+            std::fs::rename(half, there)?;
+        } else {
+            std::fs::copy(entry.path(), there)?;
+        }
+    }
+    Ok(())
+}
+
+fn size_of(folder: &Path) -> u64 {
+    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| {
+            if entry.path().is_dir() { size_of(&entry.path()) } else { entry.metadata().map_or(0, |about| about.len()) }
+        })
+        .sum()
+}
+
+impl Core {
+    fn copies_folder(&self, kept: &Kept) -> PathBuf {
+        kept.folder.clone().unwrap_or_else(|| self.usual_copies().to_owned())
+    }
+
+    /// As it stands at the beginning of the paths of projects.
+    fn whole_home(&self) -> String {
+        let home = std::fs::canonicalize(self.home()).unwrap_or_else(|_| self.home().to_owned());
+        home.to_string_lossy().into_owned()
+    }
+
+    pub fn copies(&self) -> Result<Copies> {
+        let kept = Kept::of(&self.lock().store)?;
+        let folder = self.copies_folder(&kept);
+        let (list, files) = (list(&folder), size_of(&folder.join(FILES)));
+        let mut now = self.lock_doing();
+        let copies = Copies {
+            data: self.data().to_string_lossy().into_owned(),
+            is_usual: kept.folder.is_none(),
+            list,
+            files,
+            folder: folder.to_string_lossy().into_owned(),
+            doing: now.doing.clone(),
+            problem: kept.problem,
+            returned: now.returned.clone(),
+        };
+        now.told = Some(copies.clone());
+        Ok(copies)
+    }
+
+    /// Something has begun or has ended, and every page hears how things are now.
+    fn does(&self, doing: Option<Doing>) {
+        self.lock_doing().doing = doing;
+        match self.copies() {
+            Ok(copies) => self.send(Push::Copies { copies }),
+            Err(problem) => eprintln!("nobody was told about the copies: {problem:#}"),
+        }
+    }
+
+    /// One step further. For that nobody looks through the folder again.
+    fn goes_on(&self, doing: Doing) {
+        let mut now = self.lock_doing();
+        now.doing = Some(doing.clone());
+        if let Some(copies) = &mut now.told {
+            copies.doing = Some(doing);
+            self.send(Push::Copies { copies: copies.clone() });
+        }
+    }
+
+    /// Another folder from now on, or the usual one again. The copies that are there stay there.
+    pub async fn set_copies_folder(self: &Arc<Self>, folder: Option<&str>) -> Result<Copies> {
+        let folder = match folder {
+            None => None,
+            Some(folder) => {
+                let folder =
+                    std::fs::canonicalize(folder).context(word!("Такой папки нет", "There is no such folder"))?;
+                ensure!(folder.is_dir(), word!("Это не папка", "That is not a folder"));
+                if folder.starts_with(self.data()) {
+                    bail!(word!(
+                        "Эта папка пропадёт вместе с приложением. Выбери другую",
+                        "This folder would go together with the app. Choose another one"
+                    ));
+                }
+                // Between other things of the person ours need a place of their own.
+                let is_ours = folder.file_name().is_some_and(|name| name == FOLDER);
+                Some(if is_ours { folder } else { folder.join(FOLDER) })
+            }
+        };
+        {
+            let inner = self.lock();
+            let kept = Kept::of(&inner.store)?;
+            // There nothing is yet, so the next copy is not left out because nothing has changed.
+            Kept { folder, stamp: String::new(), ..kept }.keep(&inner.store)?;
+        }
+        let copies = self.copies()?;
+        self.send(Push::Copies { copies: copies.clone() });
+        Ok(copies)
+    }
+
+    /// One right now, whatever the hour. It answers at once and goes on behind the back.
+    pub fn begin_copy(self: &Arc<Self>) -> Result<()> {
+        let one = self.hold_copies()?;
+        let core = self.clone();
+        tokio::spawn(async move {
+            let _one = one;
+            if let Err(problem) = core.write_copy(true, None).await {
+                eprintln!("no copy was made: {problem:#}");
+            }
+        });
+        Ok(())
+    }
+
+    fn hold_copies(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let held = self.copying.clone().try_lock_owned();
+        held.map_err(|_| anyhow::anyhow!(word!("Подожди, копия уже делается", "Wait, a copy is already being made")))
+    }
+
+    /// `copying` is held by whoever calls it. `thins`: those that are not needed any more go. `then`: what comes after it.
+    async fn write_copy(self: &Arc<Self>, thins: bool, then: Option<Doing>) -> Result<()> {
+        let _at_work = self.at_work();
+        self.does(Some(Doing::Copying));
+        let core = self.clone();
+        let written = tokio::task::spawn_blocking(move || core.write_down_copy(thins)).await?;
+        let problem = written.as_ref().err().map(|problem| format!("{problem:#}"));
+        self.lock_doing().failed = problem.is_some().then(Instant::now);
+        {
+            let inner = self.lock();
+            let kept = Kept::of(&inner.store)?;
+            let stamp = written.as_ref().ok().cloned().unwrap_or(kept.stamp.clone());
+            Kept { stamp, problem, ..kept }.keep(&inner.store)?;
+        }
+        self.does(then);
+        written.map(drop)
+    }
+
+    /// Answers with the stamp of what is in it.
+    fn write_down_copy(&self, thins: bool) -> Result<String> {
+        let (kept, stamp, library) = {
+            let inner = self.lock();
+            let kept = Kept::of(&inner.store)?;
+            // From now on this data has a name.
+            kept.keep(&inner.store)?;
+            (kept, inner.store.stamp()?, self.data().join("library.db"))
+        };
+        let folder = self.copies_folder(&kept);
+        std::fs::create_dir_all(&folder)
+            .with_context(|| say!("Не удалось создать {}", "{} could not be made", folder.display()))?;
+        private(&folder, 0o700);
+        let work = tempfile::tempdir()?;
+        let chats = store::copy::write(&store_in(self.data()), &work.path().join("chats.db"))?;
+        let mut parts = vec!["about.json", "chats.db"];
+        if library.exists() {
+            let db = rusqlite::Connection::open(&library)?;
+            db.busy_timeout(Duration::from_secs(5))?;
+            let there = work.path().join("library.db");
+            db.execute("VACUUM INTO ?", [there.to_string_lossy()])?;
+            library::move_home(&there, self.home(), Path::new("~"))?;
+            parts.push("library.db");
+        }
+        let files = files_in(&self.data().join("files"));
+        copy_files(&self.data().join("files"), &folder.join(FILES), &files)?;
+        let now = now();
+        let version = env!("CARGO_PKG_VERSION").to_owned();
+        let home = self.whole_home();
+        let about = About { version, at: now.timestamp().to_string(), life: kept.life.clone(), home, chats, files };
+        std::fs::write(work.path().join("about.json"), serde_json::to_vec_pretty(&about)?)?;
+        // Under another name until it is whole, and looked at before it takes the place of others.
+        let half = folder.join(format!(".{}.half", Uuid::new_v4()));
+        let packed = run(quietly("zip").args(["-q", "-X"]).arg(&half).args(&parts).current_dir(work.path()))
+            .and_then(|_| run(quietly("unzip").arg("-tqq").arg(&half)));
+        if let Err(problem) = packed {
+            let _ = std::fs::remove_file(&half);
+            bail!(say!("Копия не собралась: {problem:#}", "The copy could not be made: {problem:#}"));
+        }
+        private(&half, 0o600);
+        std::fs::rename(&half, free_name(&folder, now.datetime()))?;
+        if thins {
+            self.thin_out(&folder, &kept.life, now.date());
+        }
+        Ok(stamp)
+    }
+
+    /// Copies of this data that are not needed any more, and the files that nobody mentions after that.
+    fn thin_out(&self, folder: &Path, life: &str, today: Date) {
+        let known: Vec<(Moment, PathBuf, Option<About>)> = list(folder)
+            .into_iter()
+            .filter_map(|copy| {
+                let path = folder.join(&copy.name);
+                Some((moment_of(&copy.name)?, path.clone(), about(&path).ok()))
+            })
+            .collect();
+        let is_ours = |about: &Option<About>| about.as_ref().is_some_and(|about| about.life == life);
+        let ours: Vec<Moment> = known.iter().filter(|(.., about)| is_ours(about)).map(|(moment, ..)| *moment).collect();
+        let gone = too_many(&ours, today);
+        let (gone, left): (Vec<_>, Vec<_>) =
+            known.into_iter().partition(|(moment, _, about)| is_ours(about) && gone.contains(moment));
+        for (_, path, _) in &gone {
+            let _ = std::fs::remove_file(path);
+        }
+        // One that cannot be read may need any of them.
+        if left.iter().any(|(.., about)| about.is_none()) {
+            return;
+        }
+        let wanted: HashSet<&String> =
+            left.iter().filter_map(|(.., about)| about.as_ref()).flat_map(|about| &about.files).collect();
+        for entry in std::fs::read_dir(folder.join(FILES)).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let id = name.to_str().and_then(|name| name.trim_start_matches('.').split('.').next()).map(str::to_owned);
+            if id.is_some_and(|id| Uuid::parse_str(&id).is_ok() && !wanted.contains(&id)) {
+                let path = entry.path();
+                let _ = if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+            }
+        }
+    }
+
+    /// One a day while nobody works, if something has changed.
+    pub fn keep_copies(self: &Arc<Self>) {
+        let core = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let mut pause = FIRST_LOOK;
+            loop {
+                tokio::time::sleep(pause).await;
+                pause = LOOK_EVERY;
+                let Some(core) = core.upgrade() else { return };
+                if let Err(problem) = core.copy_if_due(&now()).await {
+                    eprintln!("there is no copy of today: {problem:#}");
+                }
+            }
+        });
+    }
+
+    /// Whether there was one to be made.
+    pub async fn copy_if_due(self: &Arc<Self>, now: &ZonedDateTime) -> Result<bool> {
+        let Ok(_one) = self.copying.try_lock() else { return Ok(false) };
+        if self.lock_doing().failed.is_some_and(|at| at.elapsed() < AGAIN) {
+            return Ok(false);
+        }
+        let kept = Kept::of(&self.lock().store)?;
+        let folder = self.copies_folder(&kept);
+        let last = tokio::task::spawn_blocking(move || list(&folder)).await?.into_iter().next();
+        let last = last.and_then(|copy| Some(moment_of(&copy.name)?.0));
+        if last.is_some_and(|last| last.date() >= now.date()) {
+            return Ok(false);
+        }
+        let is_late = last.is_none_or(|last| {
+            last.to_zoned_datetime(TimeZone::system()).is_ok_and(|last| now.duration_since(&last) > NOT_LONGER_THAN)
+        });
+        {
+            let inner = self.lock();
+            let is_quiet = inner.is_quiet(now.timestamp() - QUIET)?;
+            if inner.store.chats()?.is_empty() || !(is_quiet || is_late) {
+                return Ok(false);
+            }
+            // Somebody may have thrown the folder away.
+            if last.is_some() && inner.store.stamp()? == kept.stamp {
+                return Ok(false);
+            }
+        }
+        self.write_copy(true, None).await?;
+        Ok(true)
+    }
+
+    fn copy_named(&self, name: &str) -> Result<PathBuf> {
+        // It comes from a page and becomes a part of a path.
+        moment_of(name).context(word!("Такой копии нет", "There is no such copy"))?;
+        let path = self.copies_folder(&Kept::of(&self.lock().store)?).join(name);
+        ensure!(path.is_file(), word!("Такой копии больше нет", "This copy is gone"));
+        Ok(path)
+    }
+
+    /// Its file, or the folder of all of them, to be shown in the Finder.
+    pub fn place_of_copy(&self, name: Option<&str>) -> Result<PathBuf> {
+        match name {
+            Some(name) => self.copy_named(name),
+            None => {
+                let folder = self.copies_folder(&Kept::of(&self.lock().store)?);
+                ensure!(folder.is_dir(), word!("Копий ещё нет", "There are no copies yet"));
+                Ok(folder)
+            }
+        }
+    }
+
+    /// What would come back from it.
+    pub fn look_into_copy(&self, name: &str) -> Result<Inside> {
+        let copy = self.copy_named(name)?;
+        let work = tempfile::tempdir()?;
+        let about = unpack(&copy, work.path())?;
+        let there = Store::open(&work.path().join("chats.db"))?;
+        let here: HashSet<String> = self.lock().store.chats()?.into_iter().map(|chat| chat.id).collect();
+        let missing =
+            there.chats()?.into_iter().filter(|chat| chat.deleted.is_none() && !here.contains(&chat.id)).count();
+        Ok(Inside { at: about.at, chats: about.chats, missing })
+    }
+
+    /// Everything of a copy that is not here comes back beside what is here. First what is here is copied as well. It answers at
+    /// once and goes on behind the back.
+    pub fn return_from_copy(self: &Arc<Self>, name: &str) -> Result<()> {
+        let copy = self.copy_named(name)?;
+        let one = self.hold_copies()?;
+        let core = self.clone();
+        self.does(Some(Doing::Returning { done: 0, total: 0 }));
+        tokio::spawn(async move {
+            let _one = one;
+            let returned = core.bring_back(copy).await;
+            let problem = returned.as_ref().err().map(|problem| format!("{problem:#}"));
+            if let Ok(returned) = returned {
+                core.lock_doing().returned = Some(returned);
+            }
+            {
+                let inner = core.lock();
+                let _ = Kept::of(&inner.store).and_then(|kept| Kept { problem, ..kept }.keep(&inner.store));
+            }
+            core.does(None);
+        });
+        Ok(())
+    }
+
+    async fn bring_back(self: &Arc<Self>, copy: PathBuf) -> Result<Returned> {
+        let _at_work = self.at_work();
+        let work = tempfile::tempdir()?;
+        let (to, folder) = (work.path().to_owned(), copy.parent().map(Path::to_owned).unwrap_or_default());
+        let about = tokio::task::spawn_blocking(move || unpack(&copy, &to)).await??;
+        let home = self.whole_home();
+        if about.home != home {
+            store::copy::move_home(&work.path().join("chats.db"), &about.home, &home)?;
+        }
+        // What is here is kept first, and no other copy goes for it.
+        let is_empty = self.lock().store.chats()?.is_empty();
+        if !is_empty {
+            self.write_copy(false, Some(Doing::Returning { done: 0, total: 0 })).await?;
+        }
+        // Before the chats that speak of them: nobody should find a picture missing.
+        let files = self.data().join("files");
+        let wanted = about.files.clone();
+        tokio::task::spawn_blocking(move || copy_files(&folder.join(FILES), &files, &wanted)).await??;
+
+        let missing = {
+            let mut heard = self.memory();
+            let inner = self.lock();
+            inner.store.attach(&work.path().join("chats.db"))?;
+            inner.store.take_surroundings(is_empty)?;
+            if is_empty {
+                // It goes on where that one has ended, and its copies are ours again.
+                let kept = Kept::of(&inner.store)?;
+                Kept { life: about.life.clone(), ..kept }.keep(&inner.store)?;
+                *heard = replies::Memory::default();
+            }
+            inner.tell_surroundings(self)?;
+            inner.store.missing_from_copy()?
+        };
+        let total = missing.len();
+        let (mut told, mut done, mut came) = (Instant::now(), 0, Ok(()));
+        for id in &missing {
+            if self.is_closing() {
+                break;
+            }
+            came = self.take_chat_back(id);
+            if came.is_err() {
+                break;
+            }
+            done += 1;
+            if told.elapsed() >= TOLD_EVERY {
+                told = Instant::now();
+                self.goes_on(Doing::Returning { done, total });
+            }
+            tokio::time::sleep(BREATH).await;
+        }
+        {
+            let inner = self.lock();
+            inner.store.renumber_overviews()?;
+            inner.store.detach()?;
+            inner.store.settle()?;
+        }
+        came?;
+        let library = work.path().join("library.db");
+        if library.exists() {
+            library::move_home(&library, Path::new("~"), self.home())?;
+            let core = self.clone();
+            tokio::task::spawn_blocking(move || core.take_library_back(&library)).await??;
+            drop(work);
+        }
+        Ok(Returned { at: about.at, chats: done, ended: store::now() })
+    }
+
+    fn take_chat_back(self: &Arc<Self>, id: &str) -> Result<()> {
+        let mut inner = self.lock();
+        inner.store.take_chat(id)?;
+        let chat = inner.chat(id)?;
+        // Of a subscription that is not on this Mac only the name is known. It waits for the person to sign in.
+        for member in &chat.members {
+            let account = AccountRef::parse(&member.account_id)?;
+            if self.accounts().exists(&account) || account.provider.folder_variable().is_none() {
+                continue;
+            }
+            match self.accounts().create(account.provider, &account.name) {
+                Ok(account) => _ = inner.know(self, account),
+                // The chat is worth more than its subscription.
+                Err(problem) => eprintln!("{} did not come along: {problem:#}", account.id()),
+            }
+        }
+        self.send(Push::Projects { projects: inner.store.projects()? });
+        self.send(Push::Chat { chat });
+        self.send(Push::Repeats { repeats: inner.store.repeats()? });
+        Ok(())
+    }
+}
+
+/// How far something is, for whoever asks.
+#[derive(Default)]
+pub(crate) struct Now {
+    doing: Option<Doing>,
+    returned: Option<Returned>,
+    /// What the pages have heard last.
+    told: Option<Copies>,
+    /// When the last copy has failed.
+    failed: Option<Instant>,
+}
+
+impl crate::core::Inner {
+    /// Nobody answers, and nothing was said since.
+    fn is_quiet(&self, since: Timestamp) -> Result<bool> {
+        let is_free = self.states().all(|state| state == MemberState::Idle);
+        let last = self.store.chats()?.into_iter().map(|chat| chat.updated).max();
+        Ok(is_free && last.is_none_or(|last| last.parse::<Timestamp>().map_or(true, |last| last < since)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_of_the_last_days_and_weeks_stay() {
+        let at = |text: &str| (text.parse::<DateTime>().unwrap(), 1);
+        // One every day at 13:00 since the first of October, and three of today.
+        let first = at("2026-10-01T13:00").0;
+        let mut all: Vec<Moment> = (0..85).map(|days| (first + jiff::Span::new().days(days), 1)).collect();
+        all.extend([at("2026-12-24T09:00"), at("2026-12-24T21:30")]);
+        let gone = too_many(&all, at("2026-12-24T22:00").0.date());
+        let left: Vec<String> =
+            all.iter().filter(|one| !gone.contains(one)).map(|(time, _)| time.to_string()).collect();
+        assert_eq!(
+            left,
+            [
+                "2026-12-06T13:00:00",
+                "2026-12-13T13:00:00",
+                "2026-12-18T13:00:00",
+                "2026-12-19T13:00:00",
+                "2026-12-20T13:00:00",
+                "2026-12-21T13:00:00",
+                "2026-12-22T13:00:00",
+                "2026-12-23T13:00:00",
+                "2026-12-24T13:00:00",
+                "2026-12-24T09:00:00",
+                "2026-12-24T21:30:00",
+            ]
+        );
+        // Whoever was away for a year finds them as they were.
+        let old: Vec<Moment> = all.iter().copied().filter(|one| !gone.contains(one)).collect();
+        let later = too_many(&old, at("2027-12-24T10:00").0.date());
+        assert_eq!(later, [at("2026-12-24T13:00"), at("2026-12-24T09:00")], "only the earlier ones of the same day");
+    }
+
+    #[test]
+    fn only_what_is_named_like_a_copy_is_one() {
+        for name in ["2026-12-24 21.30.zip", "2026-12-24 21.30 2.zip", "2026-12-24 21.30 12.zip"] {
+            assert_eq!(moment_of(name).map(name_of).as_deref(), Some(name));
+        }
+        let others = [
+            "2026-12-24.zip",
+            "2026-12-24 21.30 1.zip",
+            "2026-12-24 21.30 .zip",
+            "../2026-12-24 21.30.zip",
+            "2026-12-24 21.30/x.zip",
+            "2026-2-4 1.30.zip",
+            "Фото.zip",
+            "Фотографии с моря.zip",
+            ".zip",
+        ];
+        for other in others {
+            assert_eq!(moment_of(other), None, "{other}");
+        }
+    }
+}

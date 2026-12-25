@@ -88,6 +88,7 @@ export const sessionScenes: Scene[] = [
       fromTerminal(core);
       core.terminals.put(...manyTalks(302));
       core.state.chats = [];
+      core.copies.list = [];
     },
     act: (page) => expect(page.getByRole("heading", { name: word("В терминале уже есть", "There are already") })).toBeVisible(),
   },
@@ -135,6 +136,24 @@ export const sessionScenes: Scene[] = [
       await page.getByRole("checkbox", { name: word("Codex Основная", "Codex Main") }).check();
       await page.getByRole("checkbox", { name: word("Claude Работа", "Claude Work") }).check();
     },
+  },
+  {
+    name: "copies",
+    path: "/settings#copies",
+    act: (page) => expect(page.getByRole("button", { name: word("Сделать копию", "Make a copy now") })).toBeVisible(),
+  },
+  {
+    name: "copies-back",
+    path: "/settings?open=return#copies",
+    act: (page) => expect(page.getByRole("dialog").getByRole("button", { name: word("Вернуть 12 чатов", "Restore 12 chats") })).toBeEnabled(),
+  },
+  {
+    name: "copies-found",
+    path: "/new",
+    before(core) {
+      core.state.chats = [];
+    },
+    act: (page) => expect(page.getByRole("heading", { name: word("Нашлась копия", "Found a copy") })).toBeVisible(),
   },
   {
     name: "session-command",

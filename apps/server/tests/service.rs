@@ -11,6 +11,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
+use gorynych_core::model::{ChatChange, Mode, NewMember};
 use gorynych_core::{Core, Paths};
 use gorynych_server::{Door, Facts, Home, Outside, Server, Service, Update, Wish, new_link, router};
 use http_body_util::BodyExt as _;
@@ -406,6 +407,69 @@ async fn a_folder_is_reached_by_a_path_or_a_name_or_the_window_of_macos() {
     );
     let window = desk.window();
     assert_eq!(window("POST", "/api/folders/choose", json!({})).await.body, json!({ "path": "/Users/me/site" }));
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_phone_can_ask_for_a_copy_but_only_the_mac_brings_something_back_or_chooses_the_folder() {
+    let desk = Desk::new().await;
+    let mac = desk.device("Mac").await;
+    let phone = desk.phone(&Phone::new(7)).await;
+    let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Program, role: None };
+    let chat = desk.core.create_chat(&desk.project, &[member], None).unwrap();
+    desk.core.change_chat(&chat.id, &ChatChange { title: Some("Вход".into()), ..ChatChange::default() }).unwrap();
+
+    assert_eq!(desk.outside(&phone, "/api/copies", json!({})).await.status, StatusCode::OK);
+    let copies = loop {
+        let copies = desk.look(&phone, "/api/copies").await.body;
+        if copies["list"].as_array().is_some_and(|list| !list.is_empty()) && copies["doing"].is_null() {
+            break copies;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!((&copies["isUsual"], &copies["problem"]), (&json!(true), &Value::Null));
+    let name = copies["list"][0]["name"].as_str().unwrap().replace(' ', "%20");
+    let inside = desk.look(&phone, &format!("/api/copies/{name}")).await.body;
+    assert_eq!((&inside["chats"], &inside["missing"]), (&json!(1), &json!(0)));
+
+    let back = format!("/api/copies/{name}/return");
+    let refused = desk.outside(&phone, &back, json!({})).await;
+    assert_eq!(refused.body["problem"], "Это можно сделать только на самом Mac");
+    assert_eq!(desk.post(&mac, &back, json!({})).await.status, StatusCode::OK);
+    let choose = |host: &str, cookie: &str| {
+        let request =
+            Request::put("/api/copies/folder").header("host", host).header("origin", format!("https://{host}"));
+        let request =
+            request.header("cookie", cookie).header("x-gorynych", "1").header("content-type", "application/json");
+        request.body(Body::from(json!({ "path": null }).to_string())).unwrap()
+    };
+    let refused = desk.through(&desk.outside, choose(OUTSIDE, &phone)).await;
+    assert_eq!(refused.body["problem"], "Это можно сделать только на самом Mac");
+
+    // The Finder stands before whoever has the window of the app.
+    let shown = desk.app();
+    assert_eq!(
+        desk.post(&mac, "/api/copies/reveal", json!({})).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "a browser"
+    );
+    let window = desk.window();
+    let which = json!({ "name": copies["list"][0]["name"] });
+    assert_eq!(window("POST", "/api/copies/reveal", which).await.status, StatusCode::OK);
+    assert_eq!(
+        window("POST", "/api/copies/reveal", json!({ "name": "../gorynych.db" })).await.body["problem"],
+        "Такой копии нет"
+    );
+    assert!(shown.lock().unwrap()[0].ends_with(copies["list"][0]["name"].as_str().unwrap()));
+
+    // All chats as files, for whoever wants to take them away.
+    let packed = desk.look(&phone, "/api/chats.zip").await;
+    assert_eq!(
+        (packed.status, &packed.headers[header::CONTENT_TYPE]),
+        (StatusCode::OK, &"application/zip".parse().unwrap())
+    );
+    assert!(packed.headers[header::CONTENT_DISPOSITION].to_str().unwrap().ends_with(".zip"));
+    assert!(packed.body.as_str().unwrap().starts_with("PK"));
+    assert_eq!(desk.look("", "/api/chats.zip").await.status, StatusCode::UNAUTHORIZED, "a stranger");
 }
 
 #[test(flavor = "multi_thread")]

@@ -3,12 +3,12 @@ import { FolderBrowser } from "@/folders/browser";
 
 interface FoldersDialogProps {
   open: boolean;
-  /** The project that gets a folder with context, or `ALL` of them. */
+  /** The project that gets a folder with context, `ALL` of them, or the copies. */
   contextOf?: string;
   onClose(): void;
 }
 
-/** Walks through the folders of the Mac and adds one of them as a project, or to the context of one. */
+/** Walks through the folders of the Mac and adds one of them as a project or to the context of one, or copies go there. */
 export function FoldersDialog({ open, contextOf, onClose }: FoldersDialogProps) {
   return (
     <Radix.Root open={open} onOpenChange={(next) => !next && onClose()}>

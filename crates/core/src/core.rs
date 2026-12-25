@@ -16,6 +16,7 @@ use crate::agent::Launch;
 use crate::awake::Awake;
 use crate::bring::{self, Bringing};
 use crate::context;
+use crate::copies;
 use crate::ear::Ear;
 use crate::language;
 use crate::library::Archive;
@@ -44,6 +45,8 @@ pub struct Paths {
     pub data: PathBuf,
     /// Where the programs keep the settings of the person.
     pub home: PathBuf,
+    /// Where copies of the chats go until the person chooses another folder.
+    pub copies: PathBuf,
 }
 
 /// The folder of data is taken as long as this lives.
@@ -59,8 +62,8 @@ impl Drop for Hold {
 impl Paths {
     /// Away from everything that belongs to the person.
     pub fn new(data: PathBuf) -> Self {
-        let home = data.join("home");
-        Self { data, home }
+        let (home, copies) = (data.join("home"), data.join(copies::FOLDER));
+        Self { data, home, copies }
     }
 
     /// Only one core may work with a folder: a second one would take the work of the first for broken off.
@@ -89,9 +92,11 @@ impl Paths {
     pub fn usual() -> Result<Self> {
         language::learn_from_the_mac();
         let home = std::env::home_dir().context("no home folder")?;
-        let data = given_data(|name| std::env::var_os(name))
-            .unwrap_or_else(|| folder_in(&home.join("Library/Application Support")));
-        Ok(Self { data, home })
+        let given = given_data(|name| std::env::var_os(name));
+        // A try with other data must not throw away the copies of the person.
+        let copies = given.as_ref().unwrap_or(&home).join(copies::FOLDER);
+        let data = given.unwrap_or_else(|| folder_in(&home.join("Library/Application Support")));
+        Ok(Self { data, home, copies })
     }
 }
 
@@ -112,7 +117,7 @@ fn folder_in(all: &Path) -> PathBuf {
 }
 
 /// The chats, also those from before.
-fn store_in(data: &Path) -> PathBuf {
+pub(crate) fn store_in(data: &Path) -> PathBuf {
     let before = data.join("shtab.db");
     if before.exists() { before } else { data.join("gorynych.db") }
 }
@@ -140,6 +145,10 @@ pub struct Core {
     pub(crate) enough: AtomicBool,
     /// Chats of which a program is being asked what was said elsewhere.
     pub(crate) asking: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    usual_copies: PathBuf,
+    /// Held while a copy is made or something comes back from one.
+    pub(crate) copying: Arc<tokio::sync::Mutex<()>>,
+    copied: Mutex<copies::Now>,
     /// The first page after a while without any.
     opened: Arc<tokio::sync::Notify>,
     renamed: tokio::sync::Notify,
@@ -291,6 +300,9 @@ impl Core {
             opening: tokio::sync::Mutex::default(),
             enough: AtomicBool::new(false),
             asking: Mutex::default(),
+            usual_copies: paths.copies.clone(),
+            copying: Arc::default(),
+            copied: Mutex::default(),
             opened: Arc::default(),
             renamed: tokio::sync::Notify::new(),
             shelves: Mutex::default(),
@@ -310,6 +322,14 @@ impl Core {
     pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
         // A panic elsewhere must not silence every chat.
         self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn usual_copies(&self) -> &Path {
+        &self.usual_copies
+    }
+
+    pub(crate) fn lock_doing(&self) -> MutexGuard<'_, copies::Now> {
+        self.copied.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn send(&self, push: Push) {
@@ -571,11 +591,7 @@ impl Core {
 
     pub fn create_account(self: &Arc<Self>, provider: Provider, name: &str) -> Result<Account> {
         let account = self.accounts.create(provider, name)?;
-        let mut inner = self.lock();
-        let shown = Account { status: AccountStatus::SignedOut, rev: inner.next_rev(), ..unknown(&account) };
-        inner.known.insert(account, shown.clone());
-        self.send(Push::Account { account: shown.clone() });
-        Ok(shown)
+        Ok(self.lock().know(self, account))
     }
 
     pub fn remove_account(self: &Arc<Self>, id: &str) -> Result<()> {
@@ -1592,6 +1608,29 @@ impl Inner {
     /// may come last.
     pub(crate) fn next_rev(&self) -> u64 {
         self.rev.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// A new subscription, that nobody has signed in to yet.
+    pub fn know(&mut self, core: &Core, account: AccountRef) -> Account {
+        let shown = Account { status: AccountStatus::SignedOut, rev: self.next_rev(), ..unknown(&account) };
+        self.known.insert(account, shown.clone());
+        core.send(Push::Account { account: shown.clone() });
+        shown
+    }
+
+    /// What everybody does who does something.
+    pub fn states(&self) -> impl Iterator<Item = MemberState> {
+        self.live.values().map(|now| now.state)
+    }
+
+    /// Projects, parts and settings have come from elsewhere.
+    pub fn tell_surroundings(&self, core: &Core) -> Result<()> {
+        core.send(Push::Projects { projects: self.store.projects()? });
+        core.send(Push::Roles { roles: self.store.roles()? });
+        let settings = self.store.settings()?;
+        language::speak(language::chosen(settings.get(language::SETTING)));
+        core.send(Push::Settings { settings, language: language::now() });
+        Ok(())
     }
 
     fn state(&self, voice: voice::Voice) -> Result<State> {

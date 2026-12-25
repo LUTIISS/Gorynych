@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { Failure, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
+import { FOR_COPIES } from "@/copies/copies";
 import { SearchField } from "@/components/ui/search-field";
 import { ALL } from "@/context/context";
 import { dropped } from "@/context/dropped";
@@ -32,7 +33,7 @@ import { useWalk } from "./use-walk";
 import { type View, ViewSwitch, views } from "./view-switch";
 
 interface FolderBrowserProps {
-  /** The project that gets a folder with context, or `ALL` of them. Without it the folder becomes a project. */
+  /** The project that gets a folder with context, `ALL` of them, or the copies. Without it the folder becomes a project. */
   contextOf?: string;
   onClose(): void;
 }
@@ -70,6 +71,7 @@ export function FolderBrowser({ contextOf, onClose }: FolderBrowserProps) {
   /** The one that the button below names and that Enter takes. */
   const choice = search.isOn ? search.hit?.path : view === "list" ? (pointed ?? here) : here;
   const [isForAll, setForAll] = useState(false);
+  const isOfOne = contextOf !== undefined && contextOf !== ALL && contextOf !== FOR_COPIES;
   const { isListed, says, choose, chooseInMac, busy, inMac, problem } = useChoose(choice, onClose, isForAll ? ALL : contextOf);
 
   const content = useRef<HTMLDivElement>(null);
@@ -322,9 +324,9 @@ export function FolderBrowser({ contextOf, onClose }: FolderBrowserProps) {
       {finding && !wide ? null : (
         <Footer
           says={chosen === undefined ? undefined : says(chosen, isListed(choice!))}
-          usual={contextOf === undefined ? text.folders.add : text.folders.connectAny}
+          usual={contextOf === FOR_COPIES ? text.copies.keep : contextOf === undefined ? text.folders.add : text.folders.connectAny}
           hint={choice === home && contextOf === undefined && !isListed(home) ? text.folders.wholeHome : undefined}
-          option={contextOf === undefined || contextOf === ALL ? undefined : { label: text.context.alsoForAll, isOn: isForAll, set: setForAll }}
+          option={isOfOne ? { label: text.context.alsoForAll, isOn: isForAll, set: setForAll } : undefined}
           busy={busy}
           problem={problem}
           onChoose={() => choice !== undefined && add(choice)}

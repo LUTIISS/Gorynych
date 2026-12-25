@@ -533,6 +533,7 @@ export type Push =
   | { type: "terminal"; sessions: Session[] }
   /** Without it: it was taken back. */
   | { type: "bringing"; bringing?: Bringing }
+  | { type: "copies"; copies: Copies }
   /** Some skill has changed: `GET /api/library` knows which. */
   | { type: "library" }
   /** One has come or gone: `GET /api/devices` has the new list. */
@@ -802,6 +803,40 @@ export interface Bringing {
   at: string;
   /** The person has read how it has ended. */
   seen: boolean;
+}
+
+// Copies of the chats
+
+export interface Copies {
+  /** Where the chats themselves are. */
+  data: string;
+  /** Where the copies go. */
+  folder: string;
+  /** The person has not chosen another folder. */
+  isUsual: boolean;
+  /** The newest first. */
+  list: OneCopy[];
+  /** Files from chats lie once beside all copies: how many bytes that is. */
+  files: number;
+  doing?: { kind: "copying" } | { kind: "returning"; done: number; total: number };
+  /** Why the last one was not made, or nothing came back. */
+  problem?: string;
+  /** What has come back since the app was started, and when that copy was made. */
+  returned?: { at: string; chats: number; ended: string };
+}
+
+export interface OneCopy {
+  /** Of its file. */
+  name: string;
+  at: string;
+  size: number;
+}
+
+export interface InsideCopy {
+  at: string;
+  chats: number;
+  /** Those that are not here, and would come back. */
+  missing: number;
 }
 
 // The library of skills

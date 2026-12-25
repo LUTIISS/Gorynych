@@ -436,9 +436,9 @@ impl Core {
             },
         };
         let member = NewMember { account_id: account.id(), model: None, mode, role: None };
-        // What a terminal is using is left to it, and what goes on in another chat to that one.
-        let is_copy = is_used || session.live.is_some();
-        let memory = if is_copy { format!("{COPY_OF}{}", session.id) } else { session.id.clone() };
+        // What goes on in another chat is left to that one. Whether a terminal is using it is looked at with the first message:
+        // by then it may be closed, and it is the same conversation in both places.
+        let memory = if is_used { format!("{COPY_OF}{}", session.id) } else { session.id.clone() };
         // Whoever adds everything wants all of it, however long.
         let how = Arrival { archived, is_batch, most: usize::MAX };
         self.import(story, &project, account, &[member], vec![Some(memory)], &origin, &how)?;

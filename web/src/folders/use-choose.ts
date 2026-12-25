@@ -4,6 +4,7 @@ import { addProject, chooseFolder } from "@/api/calls";
 import { problemText } from "@/api/request";
 import { connect } from "@/context/connect";
 import { ALL } from "@/context/context";
+import { FOR_COPIES, keepIn } from "@/copies/copies";
 import { ROOMY, useMedia } from "@/lib/hooks";
 import { putProject, useData } from "@/state/data";
 import { editNewChat, inProject } from "@/state/new-chat";
@@ -25,8 +26,8 @@ interface Choosing {
 
 /**
  * What happens to a folder that is taken: it becomes a project, and one that is a project already gets a new chat. With
- * `contextOf` it becomes one of the folders with context of that project, or of all. `choice` is the one that is chosen at
- * the moment.
+ * `contextOf` it becomes one of the folders with context of that project, or of all, and with `FOR_COPIES` the one where the
+ * copies go. `choice` is the one that is chosen at the moment.
  */
 export function useChoose(choice: string | undefined, onDone: () => void, contextOf?: string): Choosing {
   const projects = useData((data) => data.projects);
@@ -41,20 +42,26 @@ export function useChoose(choice: string | undefined, onDone: () => void, contex
   /** The form of a new chat is right behind the dialog, with everything that was filled in. */
   const isFormHere = path === "/new" || (path === "/" && roomy);
 
+  const copies = useData((data) => data.copies);
+  const isForCopies = contextOf === FOR_COPIES;
   const projectAt = (folder: string) => projects.find((project) => project.path === folder);
   const reader = projects.find(({ id }) => id === contextOf);
   const known = contextOf === ALL ? shared : (reader?.sources ?? []);
-  const isListed = (folder: string) => (contextOf === undefined ? projectAt(folder) !== undefined : known.includes(folder));
+  const isListed = (folder: string) => {
+    if (isForCopies) return copies?.folder === folder;
+    return contextOf === undefined ? projectAt(folder) !== undefined : known.includes(folder);
+  };
   const says = (name: string, listed: boolean) => {
+    if (isForCopies) return listed ? undefined : text.copies.keepIn(name);
     if (contextOf !== undefined) return listed ? undefined : text.folders.connect(name);
     return listed ? text.folders.newChatIn(name) : text.folders.addThis(name);
   };
 
   const take = async (folder: string) => {
-    if (!reader && contextOf !== ALL) return setProblem(text.chats.noProject);
+    if (!reader && contextOf !== ALL && !isForCopies) return setProblem(text.chats.noProject);
     setBusy(true);
     try {
-      await connect(reader, folder);
+      await (isForCopies ? keepIn(folder) : connect(reader, folder));
       onDone();
     } catch (error) {
       setProblem(problemText(error));

@@ -148,6 +148,7 @@ test("a Mac that says no is heard, and the choice stays", async ({ page, core })
 
 test("somebody who has just come is offered it once", async ({ page, core }) => {
   core.state.chats = [];
+  core.copies.list = [];
   await page.goto(`${core.url}/new`);
   const offer = page.getByRole("heading", { name: "В терминале уже есть 10 разговоров" });
   await expect(offer).toBeVisible();
@@ -166,6 +167,7 @@ test("somebody who has just come is offered it once", async ({ page, core }) => 
 
 test("the first press of somebody who has just come can bring everything", async ({ page, core }) => {
   core.state.chats = [];
+  core.copies.list = [];
   await page.goto(`${core.url}/chats`);
   await expect(page.getByRole("heading", { name: "В терминале уже есть 10 разговоров" })).toBeVisible();
   await add(page).click();
@@ -176,6 +178,7 @@ test("the first press of somebody who has just come can bring everything", async
 
 test("whoever has never worked in a terminal is not asked about it", async ({ page, core }) => {
   core.state.chats = [];
+  core.copies.list = [];
   core.terminals.talks.length = 0;
   await page.goto(`${core.url}/new`);
   await expect.poll(() => core.sent("GET /api/sessions").length).toBeGreaterThan(0);

@@ -1,11 +1,12 @@
 /* What macOS calls the app, and what it says when the app or a command of an agent asks for something. */
 "CFBundleDisplayName" = "Gorynych";
 "CFBundleName" = "Gorynych";
-"NSDesktopFolderUsageDescription" = "A project, a context folder, or a file that agents write about in a chat is on the Desktop.";
-"NSDocumentsFolderUsageDescription" = "A project, a context folder, or a file that agents write about in a chat is in Documents.";
+"NSDesktopFolderUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are on the Desktop.";
+"NSDocumentsFolderUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are in Documents.";
 "NSDownloadsFolderUsageDescription" = "Files from chats are saved here. An agent may need a file from here, or you open one right in a chat.";
-"NSRemovableVolumesUsageDescription" = "A project, a context folder, or a file that agents write about in a chat is on an external drive.";
-"NSNetworkVolumesUsageDescription" = "A project, a context folder, or a file that agents write about in a chat is on a network drive.";
+"NSRemovableVolumesUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are on an external drive.";
+"NSNetworkVolumesUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are on a network drive.";
+"NSFileProviderDomainUsageDescription" = "A project, a context folder, copies of your chats or a file that agents write about in a chat are in a cloud folder.";
 "NSLocalNetworkUsageDescription" = "A command of an agent talks to a device in your network.";
 "NSAppleEventsUsageDescription" = "A command of an agent controls another program.";
 "NSMicrophoneUsageDescription" = "To speak instead of typing. Speech becomes text on this Mac and does not leave it.";

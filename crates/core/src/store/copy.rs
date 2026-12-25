@@ -1,0 +1,332 @@
+//! What of the store goes into a copy, and how it comes back from one.
+
+use std::path::Path;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension as _, params};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+
+use super::{INDEX, Store, fold, words_of};
+use crate::model::{Body, Repeat};
+use crate::word;
+
+/// All that a copy has. A table that is not named here stays out, and so does every new one until somebody has thought about
+/// it: the connected devices with their keys never leave this Mac.
+const COPIED: [&str; 12] = [
+    "project",
+    "chat",
+    "member",
+    "event",
+    "setting",
+    "role",
+    "repeat",
+    "source",
+    "shared_source",
+    "unwanted_source",
+    "digest",
+    "spent",
+];
+/// Where paths are. They begin with the home folder of the Mac that the copy is from.
+const PATHS: [(&str, &str); 5] = [
+    ("project", "path"),
+    ("chat", "folder"),
+    ("source", "path"),
+    ("shared_source", "path"),
+    ("unwanted_source", "path"),
+];
+/// What the core notes for itself, by the beginning of the name: only where conversations of the terminal go on, and which
+/// quick replies nobody wants to see again.
+const NOTED: [&str; 3] = ["session ", "terminal ", REPLIES];
+const REPLIES: &str = "replies";
+
+/// Writes a store of its own with everything that belongs into a copy, and says how many chats that are. `live` may be in use.
+pub fn write(live: &Path, to: &Path) -> Result<i64> {
+    // The empty tables, as this version has them.
+    drop(Store::open(to)?);
+    let db = Connection::open(to)?;
+    // One file and nothing beside it. Nobody misses it when the Mac loses its power.
+    db.pragma_update(None, "journal_mode", "DELETE")?;
+    db.pragma_update(None, "synchronous", "OFF")?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.execute("ATTACH ? AS live", [live.to_string_lossy()])?;
+    let change = db.unchecked_transaction()?;
+    for table in COPIED {
+        let sql = "SELECT group_concat(name) FROM pragma_table_info(?)";
+        let columns: String = change.query_row(sql, [table], |row| row.get(0))?;
+        change.execute_batch(&format!(
+            "DELETE FROM main.{table}; INSERT INTO main.{table}({columns}) SELECT {columns} FROM live.{table};"
+        ))?;
+    }
+    for beginning in NOTED {
+        let sql = "INSERT INTO main.own SELECT name, value FROM live.own WHERE substr(name, 1, length(?1)) = ?1";
+        change.execute(sql, [beginning])?;
+    }
+    let chats = change.query_row("SELECT count(*) FROM main.chat WHERE deleted IS NULL", [], |row| row.get(0))?;
+    change.commit()?;
+    db.execute_batch("DETACH live; VACUUM;")?;
+    Ok(chats)
+}
+
+/// Where one event speaks of another by its number, which is another one after it came back.
+const NUMBERS: [(&str, &str); 2] = [("read", "$.of"), ("read", "$.during")];
+
+/// On another Mac the home folder may have another name, and everything in it lies elsewhere.
+pub fn move_home(copy: &Path, from: &str, to: &str) -> Result<()> {
+    let db = Connection::open(copy)?;
+    for (table, column) in PATHS {
+        let sql = format!(
+            "UPDATE OR IGNORE {table} SET {column} = ?2 || substr({column}, length(?1) + 1)
+             WHERE {column} = ?1 OR substr({column}, 1, length(?1) + 1) = ?1 || '/'"
+        );
+        db.execute(&sql, [from, to])?;
+    }
+    Ok(())
+}
+
+impl Store {
+    /// Is another one whenever a copy would be another one. How the limits were spent does not count: that never stands still.
+    pub fn stamp(&self) -> Result<String> {
+        let mut sum = Sha256::new();
+        for table in COPIED.into_iter().filter(|table| !["event", "spent"].contains(table)) {
+            let many = self.db.prepare(&format!("SELECT * FROM {table}"))?.column_count();
+            let order = if many > 1 { "1, 2" } else { "1" };
+            let mut query = self.db.prepare(&format!("SELECT * FROM {table} ORDER BY {order}"))?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                for place in 0..many {
+                    match row.get_ref(place)? {
+                        ValueRef::Null => sum.update([0]),
+                        ValueRef::Integer(number) => sum.update(number.to_le_bytes()),
+                        ValueRef::Real(number) => sum.update(number.to_le_bytes()),
+                        ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
+                            sum.update((bytes.len() as u64).to_le_bytes());
+                            sum.update(bytes);
+                        }
+                    }
+                }
+            }
+        }
+        let sql = "SELECT coalesce(max(seq), 0), count(*) FROM event";
+        let (last, many): (i64, i64) = self.db.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        sum.update(last.to_le_bytes());
+        sum.update(many.to_le_bytes());
+        Ok(sum.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+    }
+
+    /// Beside this store lies what `write` has made, opened once by itself, so that it has the tables of this version.
+    pub fn attach(&self, copy: &Path) -> Result<()> {
+        self.db.execute("ATTACH ? AS copy", [copy.to_string_lossy()])?;
+        Ok(())
+    }
+
+    pub fn detach(&self) -> Result<()> {
+        self.db.execute_batch("DETACH copy")?;
+        Ok(())
+    }
+
+    /// Its chats that are not here, neither among the others nor in the trash, the latest first. What lay in the trash then is
+    /// not wanted back.
+    pub fn missing_from_copy(&self) -> Result<Vec<String>> {
+        let sql = "SELECT id FROM copy.chat WHERE deleted IS NULL AND id NOT IN (SELECT id FROM main.chat)
+            ORDER BY updated DESC";
+        self.all(sql, [], |row| row.get(0))
+    }
+
+    /// Everything around the chats. Somebody who has nothing yet gets all of it. Otherwise what is here stays as it is, and only
+    /// what the chats that come back need comes with them.
+    pub fn take_surroundings(&self, is_empty: bool) -> Result<()> {
+        const NEW: &str = "SELECT id FROM copy.chat WHERE deleted IS NULL AND id NOT IN (SELECT id FROM main.chat)";
+        self.all_or_nothing(|| {
+            self.db.execute_batch(
+                "DROP TABLE IF EXISTS temp.overview;
+                 CREATE TEMP TABLE comes AS SELECT id FROM copy.project c
+                    WHERE NOT EXISTS (SELECT 1 FROM main.project m WHERE m.path = c.path OR m.id = c.id);
+                 INSERT INTO main.project(id, name, path, gone) SELECT id, name, path, gone FROM copy.project
+                    WHERE id IN (SELECT id FROM comes);",
+            )?;
+            // The same folder may be another project here.
+            for table in ["source", "unwanted_source"] {
+                let sql = format!(
+                    "INSERT OR IGNORE INTO main.{table}(project, path) SELECT m.id, c.path FROM copy.{table} c
+                        JOIN copy.project p ON p.id = c.project JOIN main.project m ON m.path = p.path
+                        WHERE ? OR p.id IN (SELECT id FROM comes)"
+                );
+                self.db.execute(&sql, [is_empty])?;
+            }
+            self.db.execute(
+                "CREATE TEMP TABLE overview AS SELECT m.id AS project, p.id AS was, d.body AS body FROM copy.digest d
+                    JOIN copy.project p ON p.id = d.project JOIN main.project m ON m.path = p.path
+                    WHERE (? OR p.id IN (SELECT id FROM comes)) AND m.id NOT IN (SELECT project FROM main.digest)",
+                [is_empty],
+            )?;
+            self.db.execute_batch("INSERT INTO main.digest(project, body) SELECT project, body FROM temp.overview")?;
+            let or = if is_empty { "REPLACE" } else { "IGNORE" };
+            let sql = format!(
+                "INSERT OR {or} INTO main.role(id, name, words, mode) SELECT id, name, words, mode FROM copy.role
+                    WHERE ? OR id IN (SELECT role FROM copy.member WHERE chat IN ({NEW})) ORDER BY place"
+            );
+            self.db.execute(&sql, [is_empty])?;
+            if is_empty {
+                self.db.execute_batch(
+                    "INSERT OR REPLACE INTO main.setting(name, value) SELECT name, value FROM copy.setting;
+                     INSERT OR IGNORE INTO main.shared_source(path) SELECT path FROM copy.shared_source ORDER BY rowid;
+                     INSERT INTO main.spent SELECT account, key, used, resets, at FROM copy.spent
+                        WHERE NOT EXISTS (SELECT 1 FROM main.spent);",
+                )?;
+            }
+            self.db.execute_batch("DROP TABLE comes")?;
+            if is_empty && let Some(kept) = self.noted_in_copy(REPLIES)? {
+                // The rest is counted anew: it speaks of messages by numbers that they do not have here.
+                self.keep_own(REPLIES, json!({ "never": kept["never"] }).to_string().as_bytes())?;
+            }
+            Ok(())
+        })
+    }
+
+    /// An overview says up to which event it knows its project, and here the events have other numbers. To be called when all
+    /// chats are back.
+    pub fn renumber_overviews(&self) -> Result<()> {
+        let came: Vec<(String, String, String)> =
+            self.all("SELECT project, was, body FROM temp.overview", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+        for (project, was, body) in came {
+            let Ok(mut overview) = serde_json::from_str::<Value>(&body) else { continue };
+            let sql = "SELECT count(*) FROM copy.chat c JOIN copy.event e ON e.chat = c.id
+                WHERE c.project = ? AND c.deleted IS NULL AND e.kind IN ('user', 'answer', 'turn') AND e.seq > ?";
+            let news: i64 = self.db.query_row(sql, params![was, overview["seq"].as_i64()], |row| row.get(0))?;
+            overview["seq"] = if news == 0 { self.last_word(&project)? } else { 0 }.into();
+            let sql = "UPDATE main.digest SET body = ? WHERE project = ? AND body = ?";
+            self.db.execute(sql, params![overview.to_string(), project, body])?;
+        }
+        self.db.execute_batch("DROP TABLE temp.overview")?;
+        Ok(())
+    }
+
+    fn noted_in_copy(&self, name: &str) -> Result<Option<Value>> {
+        let sql = "SELECT value FROM copy.own WHERE name = ?";
+        let noted: Option<Vec<u8>> = self.db.query_row(sql, [name], |row| row.get(0)).optional()?;
+        Ok(noted.and_then(|noted| serde_json::from_slice(&noted).ok()))
+    }
+
+    /// One chat of the copy, with everything that was said in it. Its events get new numbers behind all others: the old ones
+    /// may belong to something else by now.
+    pub fn take_chat(&self, id: &str) -> Result<()> {
+        self.all_or_nothing(|| {
+            let db = &self.db;
+            // The same folder may be another project here.
+            db.execute(
+                "INSERT INTO main.chat(id, project, title, created, updated, archived, checked_by, rounds, stage, folder)
+                 SELECT c.id, (SELECT m.id FROM main.project m JOIN copy.project p ON p.path = m.path WHERE p.id = c.project),
+                    c.title, c.created, c.updated, c.archived, c.checked_by, c.rounds, c.stage, c.folder
+                 FROM copy.chat c WHERE c.id = ?",
+                [id],
+            )?;
+            // A chat that goes on is no use without its project.
+            db.execute(
+                "UPDATE main.project SET gone = 0 WHERE id = (SELECT project FROM main.chat WHERE id = ? AND archived = 0)",
+                [id],
+            )?;
+            db.execute(
+                "INSERT INTO main.member(id, chat, account, model, mode, session, gone, after_plan, role, role_told)
+                 SELECT id, chat, account, model, mode, session, gone, after_plan, role, role_told
+                 FROM copy.member WHERE chat = ? ORDER BY place",
+                [id],
+            )?;
+            db.execute(
+                "INSERT INTO main.event(chat, member, at, kind, body)
+                 SELECT chat, member, at, kind, body FROM copy.event WHERE chat = ? ORDER BY seq",
+                [id],
+            )?;
+            let first: Option<i64> =
+                db.query_row("SELECT min(seq) FROM main.event WHERE chat = ?", [id], |row| row.get(0))?;
+            let now = |seq: Option<i64>| -> Result<Option<i64>> {
+                let Some(seq) = seq else { return Ok(None) };
+                let sql = "SELECT count(*) FROM copy.event WHERE chat = ? AND seq <= ?";
+                let many: i64 = db.query_row(sql, params![id, seq], |row| row.get(0))?;
+                Ok(Some(first.filter(|_| many > 0).map_or(0, |first| first + many - 1)))
+            };
+            for (kind, field) in NUMBERS {
+                let sql = "SELECT seq, json_extract(body, ?3) FROM main.event
+                    WHERE chat = ?1 AND kind = ?2 AND json_extract(body, ?3) IS NOT NULL";
+                let there: Vec<(i64, i64)> =
+                    self.all(sql, [id, kind, field], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                for (seq, number) in there {
+                    let sql = "UPDATE main.event SET body = json_set(body, ?, ?) WHERE seq = ?";
+                    db.execute(sql, params![field, now(Some(number))?, seq])?;
+                }
+            }
+            let looked = db.query_row("SELECT looked FROM copy.chat WHERE id = ?", [id], |row| row.get(0))?;
+            db.execute("UPDATE main.chat SET looked = ? WHERE id = ?", params![now(looked)?.unwrap_or(0), id])?;
+            let sql = "SELECT id, seen, told FROM copy.member WHERE chat = ?";
+            let members: Vec<(String, Option<i64>, Option<i64>)> =
+                self.all(sql, [id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+            for (member, seen, told) in members {
+                db.execute(
+                    "UPDATE main.member SET seen = ?, told = ? WHERE id = ?",
+                    params![now(seen)?.unwrap_or(0), now(told)?, member],
+                )?;
+                let name = format!("terminal {member}");
+                if let Some(mut mark) = self.noted_in_copy(&name)? {
+                    mark["seq"] = now(mark["seq"].as_i64())?.into();
+                    self.keep_own(&name, mark.to_string().as_bytes())?;
+                }
+            }
+            db.execute(
+                "INSERT OR REPLACE INTO main.own SELECT name, value FROM copy.own
+                 WHERE substr(name, 1, 8) = 'session ' AND value = CAST(? AS BLOB)",
+                [id],
+            )?;
+            // Nothing begins to speak by itself on a Mac that has just been set up.
+            let sql = "SELECT body FROM copy.repeat WHERE chat = ?";
+            for body in self.all(sql, [id], |row| row.get::<_, String>(0))? {
+                if let Ok(repeat) = serde_json::from_str::<Repeat>(&body) {
+                    self.keep_repeat(&Repeat { on: false, next: None, ..repeat })?;
+                }
+            }
+            let sql = "SELECT seq, body FROM main.event WHERE chat = ? AND kind IN ('user', 'answer')";
+            for (seq, body) in self.all(sql, [id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))? {
+                if let Ok(body) = serde_json::from_str::<Body>(&body)
+                    && let Some(text) = words_of(&body)
+                {
+                    db.prepare_cached(INDEX)?.execute(params![seq, fold(text), id])?;
+                }
+            }
+            Ok(())
+        })
+        .context(word!("Чат из копии не вернулся", "A chat could not be brought back from the copy"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_table_is_thought_about_before_it_goes_into_a_copy() {
+        // What still waits in the line of a chat would be said by itself on a Mac that has just been set up.
+        const LEFT_OUT: [&str; 9] = ["device", "passkey", "link", "push", "own", "done", "words", "reading", "line"];
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("x.db")).unwrap();
+        let sql = "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'words_%'";
+        for table in store.all(sql, [], |row| row.get::<_, String>(0)).unwrap() {
+            let is_known = COPIED.contains(&table.as_str()) || LEFT_OUT.contains(&table.as_str());
+            assert!(is_known, "does {table} belong into a copy, or has it something that must stay on this Mac?");
+        }
+        // No number inside of an event is forgotten: what stands there as `i64` is one.
+        let model = include_str!("../model.rs");
+        let body = &model[model.find("pub enum Body {").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        assert_eq!(body.matches("i64").count(), NUMBERS.len(), "which event speaks of another by its number?");
+        // And no path in it is forgotten when the home folder has another name.
+        for table in COPIED {
+            let sql = "SELECT name FROM pragma_table_info(?) WHERE name IN ('path', 'folder')";
+            for column in store.all(sql, [table], |row| row.get::<_, String>(0)).unwrap() {
+                assert!(PATHS.contains(&(table, column.as_str())), "{table}.{column}");
+            }
+        }
+    }
+}

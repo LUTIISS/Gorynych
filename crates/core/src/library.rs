@@ -688,7 +688,11 @@ const VERSIONS: &str = "SELECT id, place, at, by, note, added, removed FROM vers
 
 impl Archive {
     fn open(data: &Path) -> Result<Self> {
-        let db = Connection::open(data.join("library.db"))
+        Self::open_at(&data.join("library.db"))
+    }
+
+    fn open_at(file: &Path) -> Result<Self> {
+        let db = Connection::open(file)
             .context(word!("Не открылась история скиллов", "The history of skills could not be opened"))?;
         db.pragma_update(None, "journal_mode", "WAL")?;
         let known: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -709,6 +713,30 @@ impl Archive {
             change.commit()?;
         }
         Ok(Self { db })
+    }
+
+    /// Versions that are only in the other one come before all that are here: whoever begins anew has seen everything later.
+    fn join_with(&self, other: &Path) -> Result<()> {
+        self.db.execute("ATTACH ? AS other", [other.to_string_lossy()])?;
+        let joined = self.db.unchecked_transaction().and_then(|change| {
+            change.execute_batch(
+                "CREATE TEMP TABLE come AS SELECT id FROM other.version o WHERE NOT EXISTS (
+                    SELECT 1 FROM main.version m WHERE m.skill = o.skill AND m.place IS o.place AND m.at = o.at);
+                 INSERT OR IGNORE INTO main.skill(id, folder, project, spots, gone) SELECT id, folder, project, spots, 1 FROM other.skill;
+                 INSERT OR IGNORE INTO main.piece(sum, bytes) SELECT sum, bytes FROM other.piece;
+                 CREATE TEMP TABLE step AS SELECT (SELECT coalesce(max(id), 0) FROM other.version) + 1
+                    - (SELECT min(0, coalesce(min(id), 0)) FROM main.version) AS back;
+                 INSERT INTO main.version(id, skill, place, at, kept, by, note, added, removed)
+                    SELECT id - (SELECT back FROM step), skill, place, at, kept, by, note, added, removed FROM other.version
+                    WHERE id IN (SELECT id FROM come);
+                 INSERT INTO main.file(version, path, sum, runs) SELECT version - (SELECT back FROM step), path, sum, runs FROM other.file
+                    WHERE version IN (SELECT id FROM come);
+                 DROP TABLE come; DROP TABLE step;",
+            )?;
+            change.commit()
+        });
+        self.db.execute_batch("DETACH other")?;
+        Ok(joined?)
     }
 
     fn cards(&self) -> Result<Vec<Card>> {
@@ -1307,6 +1335,16 @@ impl Core {
         })
     }
 
+    /// The history from a copy joins the one that is here. The skills themselves lie where they lie: whatever is not there any
+    /// more is among the deleted ones, and a press brings it back.
+    pub(crate) fn take_library_back(&self, copy: &Path) -> Result<()> {
+        // With the tables of this version.
+        drop(Archive::open_at(copy)?);
+        self.at_the_shelves(|archive| archive.join_with(copy))?;
+        self.send(Push::Library {});
+        Ok(())
+    }
+
     /// Everything as it is now and every version there was, as folders that can be read without the app.
     pub fn library_backup(&self) -> Result<Vec<u8>> {
         let dir = tempfile::tempdir()?;
@@ -1372,6 +1410,25 @@ impl Core {
         );
         Ok(std::fs::read(packed)?)
     }
+}
+
+/// On another Mac the home folder may have another name, and the places of the skills are in it. In a copy it is called "~".
+pub(crate) fn move_home(library: &Path, from: &Path, to: &Path) -> Result<()> {
+    let archive = Archive::open_at(library)?;
+    let moved = |path: &Path| path.strip_prefix(from).map_or_else(|_| path.to_owned(), |inside| to.join(inside));
+    for Card { id, spots, .. } in archive.cards()? {
+        let spots = spots.iter().map(|Remembered { path, to, links }| Remembered {
+            path: moved(path),
+            to: to.as_deref().map(moved),
+            links: links.iter().map(|link| moved(link)).collect(),
+        });
+        let spots = serde_json::to_string(&spots.collect::<Vec<_>>())?;
+        archive.db.execute("UPDATE skill SET spots = ? WHERE id = ?", params![spots, id])?;
+    }
+    let sql = "UPDATE version SET place = ?2 || substr(place, length(?1) + 1)
+        WHERE substr(place, 1, length(?1) + 1) = ?1 || '/'";
+    archive.db.execute(sql, [from.to_string_lossy(), to.to_string_lossy()])?;
+    Ok(())
 }
 
 fn the<'a>(found: &'a [Found], id: &str) -> Result<&'a Found> {

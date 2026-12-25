@@ -116,9 +116,14 @@ async fn codex_there_and_back_and_there_and_back_again() {
         ["я: Раз", "я: среда", "я: Два, из терминала", "я: среда", "я: Три, из терминала", "я: который раз"]
     );
 
-    // Nothing new was said, so nobody is asked.
+    // Nothing new was said, so nobody is asked. Somebody who has only opened it there makes us look once, and not each time.
+    let before = codex.starts();
+    desk.core.follow_elsewhere(&chat.id).await.unwrap();
+    assert_eq!(codex.starts(), before);
+    change_at(&codex.home.join(format!("turns-{THREAD}.json")), codex.clock + 600);
     desk.core.follow_elsewhere(&chat.id).await.unwrap();
     let starts = codex.starts();
+    assert_eq!(starts, before + 1);
     desk.core.follow_elsewhere(&chat.id).await.unwrap();
     assert_eq!((codex.starts(), desk.shown(&chat).len()), (starts, 20), "{:?}", desk.shown(&chat));
 }

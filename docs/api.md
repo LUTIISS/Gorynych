@@ -76,6 +76,7 @@ person. Whoever writes has read. `Chat.outcome` is how the last answer has ended
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
 | `GET /api/chats/:id/papers` | see "Files that a chat speaks of", as all that follow with `papers` |
 | `GET /api/sessions?project=ID` | see "Conversations from a terminal" |
+| `GET /api/copies` | see "Copies" |
 | `GET /api/library` | see "The library of skills" |
 | `GET /api/search?q=WORDS` | `Found`: titles and messages, without the trash. Letters may be large or small, "ё" is "е" |
 
@@ -347,6 +348,33 @@ taken back.
 
 With the setting `bringNew`, the moment since when, new conversations come by themselves once nobody has said anything in them for ten
 minutes: those of Claude Code within ten minutes more, the others within the hour. What was said in a terminal in one that is a chat already comes with them.
+
+## Copies
+
+What only Gorynych has is copied once a day by itself, while nobody works and only when something has changed: the chats with their
+projects, parts and settings, the history of the skills, and the files from the chats. No sign-in, no key and no connected device is in a
+copy. Copies lie apart from the data, in `~/Gorynych Backups` until the person chooses another folder: a program that cleans up behind
+a deleted app takes the data along. The last one of seven days and of four weeks stays, and everything of today and yesterday.
+
+`GET /api/copies` is `Copies`: `{ data, folder, isUsual, list: { name, at, size }[], files, doing?, problem?, returned? }`, the newest first.
+`data` is where the chats themselves are, `files` how many bytes the files from chats take beside the copies, where each lies once. `doing` is
+`{ kind: "copying" }` or `{ kind: "returning", done, total }`, `problem` why the last one was not made, `returned` is `{ at, chats, ended }`: what
+has come back since the app was started, from when that copy was, and when that was over. Every change comes as `{ type: "copies", copies }`.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /api/copies` | | `{}`; begins to make one |
+| `GET /api/copies/:name` | | `{ at, chats, missing }`: how many chats it has, and how many of them are not here |
+| `POST /api/copies/:name/return` | | `{}`; begins to bring back what is not here. Only on the Mac itself |
+| `PUT /api/copies/folder` | `{ path }` | `Copies`; `null` is the usual folder. Any folder but the app's own data; it gets a folder of its own in there. The copies that are somewhere else stay there. Only on the Mac itself |
+| `POST /api/copies/reveal` | `{ name? }` | `{}`; shows one or all of them in the Finder. Only for a window of the app |
+| `GET /api/chats.zip` | | every chat but those in the trash as a Markdown file, in folders by project, with the files beside them |
+
+What comes back joins what is here, and nothing that is here changes: chats that are missing, with all their events and files, and
+with the projects and parts that they need. Before that, what is here is copied as well. Where there is no chat yet, as on a new Mac,
+everything comes: the settings, all parts and folders with context, and what is not to be offered again. Paths into the home folder follow it
+when it has another name here. A repeat comes back switched off, and a subscription that is not on this Mac appears signed out. The
+conversations of the programs are not in a copy: an agent whose program has lost its own is told in words what was said.
 
 ## The library of skills
 

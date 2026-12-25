@@ -6,6 +6,7 @@ import { BubblesSettings } from "@/bubbles/bubbles-settings";
 import { RepeatsSettings } from "@/clock/repeats-settings";
 import { ModeWords } from "@/components/mode-button";
 import { ContextSettings } from "@/context/context-settings";
+import { CopiesSettings } from "@/copies/copies-settings";
 import { cn } from "@/lib/cn";
 import { onThisMac } from "@/lib/link";
 import { allModes } from "@/lib/modes";
@@ -38,6 +39,7 @@ const sections = [
   { id: "voice", title: text.setup.voice },
   { id: "notices", title: text.setup.notices },
   { id: "keys", title: text.setup.keys },
+  { id: "copies", title: text.copies.title },
   { id: "app", title: text.setup.app },
 ] as const;
 
@@ -124,6 +126,9 @@ export function SettingsScreen() {
           {/* A phone has no keys to press */}
           <Section id="keys" title={title("keys")} className="max-md:pointer-coarse:hidden">
             <KeySettings />
+          </Section>
+          <Section id="copies" title={title("copies")}>
+            <CopiesSettings />
           </Section>
           <Section id="app" title={title("app")}>
             <AppSettings {...app} />

@@ -4,7 +4,6 @@ import { cn } from "@/lib/cn";
 import { useOverlay } from "@/lib/overlay";
 import { bring } from "@/sessions/bring/bringing";
 import { useSessions } from "@/sessions/shelf";
-import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { setSettings, useSetting, yes } from "@/state/settings";
 import { text } from "@/text";
@@ -12,11 +11,10 @@ import { text } from "@/text";
 /** The person has said yes or no to it. It is asked once. */
 const ANSWERED = "bringOffered";
 
-/** For somebody who has just come and has worked in a terminal before: that need not be left behind. */
+/** For somebody who has just come and has worked in a terminal before. */
 export function BringWelcome({ className }: { className?: string }) {
-  const isEmpty = useData(({ chats, bringing }) => chats.length === 0 && bringing === undefined);
   const isAnswered = useSetting(ANSWERED, yes);
-  return isEmpty && !isAnswered ? <Offer className={className} /> : null;
+  return isAnswered ? null : <Offer className={className} />;
 }
 
 function Offer({ className }: { className?: string }) {

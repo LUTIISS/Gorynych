@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -156,6 +156,12 @@ export class Desk {
     const { all, titles } = store.prepare("SELECT count(*) AS 'all', count(DISTINCT title) AS titles FROM chat").get()!;
     store.close();
     return { all: Number(all), titles: Number(titles) };
+  }
+
+  /** What a program does that cleans up behind a deleted app. The copies are what it does not find. */
+  cleanAway() {
+    const data = join(this.#dir, "data");
+    for (const name of readdirSync(data)) if (name !== "Gorynych Backups") rmSync(join(data, name), { recursive: true });
   }
 
   clear() {

@@ -462,7 +462,7 @@ async fn a_folder_that_holds_a_whole_life_is_named_and_stays_closed() {
     let mut here = Chat::new().await;
     let home = here.desk.folder.with_file_name("home");
     let secret = here.put(&home, "Desktop/Дневник.txt", "Никому");
-    let paths = Paths { data: here.desk.data.clone(), home: home.clone() };
+    let paths = Paths { home: home.clone(), ..Paths::new(here.desk.data.clone()) };
     here.desk.core = Core::open(&paths).unwrap();
     for folder in [home.as_path(), &home.join("Desktop"), Path::new("/usr")] {
         here.answer(&format!("Лежит в `{}/`", folder.display()));

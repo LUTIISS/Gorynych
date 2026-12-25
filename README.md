@@ -66,9 +66,22 @@ month. Here they stay, and one that is gone there goes on here from what the cha
 
 **Nothing is lost on the way.** The programs keep their conversations as they were. While nobody has one open in a terminal, it is the same
 conversation in both places, so going back to the terminal finds everything that was said here, and what is said there comes into the chat.
-Two never write into one conversation: whoever comes second goes on with a copy. Deleting the app leaves the chats in the folder above, and a new installation finds them;
-only a cleaner that deletes this folder as well takes them along, together with the sign-ins of further subscriptions. More questions are
-answered at the end of [gorynych.dev](https://gorynych.dev/en/).
+Two never write into one conversation: whoever comes second goes on with a copy. More questions are answered at the end of
+[gorynych.dev](https://gorynych.dev/en/).
+
+## If you delete the app
+
+The chats stay in the folder above, and a new installation finds them there. A cleaner deletes that folder as well, so there are copies:
+once a day, while nobody works and only when something has changed, Gorynych writes a zip into `~/Gorynych Backups`, or into a folder
+that you choose, for example in iCloud Drive. The last ones of seven days and of four weeks stay, and files from chats lie beside them
+once. “Settings”, “Where my chats are” says when the last copy was made, makes one at once and brings chats back: those that are
+missing return, and nothing that is there changes. A new installation that finds copies offers them at its first start.
+
+Sign-ins, keys and connected devices are never in a copy. On a new Mac you sign in to your subscriptions and connect your phone once
+more. The conversations that the programs keep for themselves are not in it either: an agent that has lost its own reads what the
+chat has and goes on from there.
+
+“Chats as files” in the same place is a zip with every chat as Markdown, one file each, in folders by project. It can be read without us.
 
 ## A project from above
 

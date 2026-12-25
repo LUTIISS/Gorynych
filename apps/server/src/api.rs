@@ -34,6 +34,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::copies;
 use crate::face::BadKey;
 use crate::files;
 use crate::folders::{self, FolderList};
@@ -160,6 +161,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/push", get(push).post(take_push).delete(drop_push))
         .route("/outside", get(outside).post(open_outside).delete(forget_outside))
         .route("/outside/pauses", get(pauses))
+        .merge(copies::routes())
         .merge(files::routes())
         .merge(library::routes())
         .merge(papers::routes())

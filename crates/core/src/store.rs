@@ -13,6 +13,8 @@ use crate::language;
 use crate::model::{Body, ChatEvent, Check, Mode, Project, Repeat, Role, TurnStatus};
 use crate::{say, word};
 
+pub mod copy;
+
 pub struct Store {
     db: Connection,
 }

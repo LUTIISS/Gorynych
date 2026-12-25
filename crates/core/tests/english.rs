@@ -41,7 +41,7 @@ fn no_sentence_has_only_one_language() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let (mut seen, mut alone) = (0, Vec::new());
     for folder in ["crates/core/src", "apps/server/src", "apps/mac/src"] {
-        for file in std::fs::read_dir(root.join(folder)).unwrap().flatten().map(|file| file.path()) {
+        for file in sources(&root.join(folder)) {
             let name = file.file_name().unwrap().to_string_lossy().into_owned();
             let source = std::fs::read_to_string(&file).unwrap();
             let source = source.split("\n#[cfg(test)]\n").next().unwrap();
@@ -61,6 +61,12 @@ fn no_sentence_has_only_one_language() {
     }
     assert!(seen > 300, "only {seen} were found, so this test does not see them any more");
     assert!(alone.is_empty(), "{alone:#?}");
+}
+
+/// All files in a folder, and in those inside of it.
+fn sources(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let entries = std::fs::read_dir(folder).unwrap().flatten().map(|entry| entry.path());
+    entries.flat_map(|path| if path.is_dir() { sources(&path) } else { vec![path] }).collect()
 }
 
 /// The strings of a source file with everything that stands before each.

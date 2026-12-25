@@ -226,6 +226,15 @@ async fn what_is_open_in_a_terminal_is_left_to_it_and_a_copy_goes_on_here() {
     desk.say(&chat, "среда");
     let member = chat.members[0].id.clone();
     assert!(desk.hears(&member, "папка=").await.contains(&format!("--resume {} --fork-session", id(31))));
+    // Another one was open when all of them came, and is closed by the time that somebody writes here.
+    desk.talk_ago(0, &id(32), &desk.folder.clone(), &[("user", "Два"), YES]);
+    desk.open_there(&id(32), Some("idle"));
+    desk.bring(Wish::default()).await;
+    desk.open_there(&id(32), None);
+    let chat = desk.chats().remove("Два").unwrap();
+    desk.say(&chat, "среда");
+    let heard = desk.hears(&chat.members[0].id, "папка=").await;
+    assert!(heard.contains(&format!("--resume {}", id(32))) && !heard.contains("--fork-session"), "{heard}");
 }
 
 /// Claude Code does that by itself after a month.

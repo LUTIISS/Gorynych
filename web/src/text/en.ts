@@ -477,6 +477,50 @@ export const en: Words = {
       laterText: "You can always do this on the “From the terminal” page",
     },
 
+    copies: {
+      title: "Where my chats are",
+      where: "Your chats are only on this Mac, in",
+      afterwards:
+        "If you delete the app, they stay, and a new installation finds them right there. But cleaner apps erase that folder too, so Gorynych makes a copy once a day.",
+      last: (when) => `Last copy: ${when}`,
+      sizeWithFiles: (size, files) => `${size}, plus ${files} of files from your chats`,
+      none: "No copies yet",
+      noneText: "The first one is made by itself, once everybody has finished working.",
+      now: "Make a copy now",
+      copying: "Making a copy",
+      failed: (problem) => `The copy failed. ${problem}`,
+      kept: "One is kept for each of the last seven days and four weeks, in the folder",
+      reveal: "Show in Finder",
+      another: "Another folder",
+      usual: "Usual folder",
+      keepIn: (name) => `Keep in “${name}”`,
+      keep: "Keep here",
+      without:
+        "There are no sign-ins, keys or passwords in a copy. On a new Mac, sign in to your subscriptions again and connect your phone once more. A chat that you have erased stays in earlier copies as long as they exist.",
+      onlyOnTheMac: "To bring chats back or choose another folder, go to the Mac itself.",
+
+      back: "Restore from a copy",
+      backText: "Chats that are missing here come back. What you have now stays as it is, and is copied first, just in case.",
+      which: "Which copy",
+      looking: "Looking at what it has",
+      inside: (chats, missing) => `It has ${count(chats, "chat")}, ${missing === chats ? "and none of them is here" : `${missing} of them ${missing === 1 ? "is" : "are"} missing here`}.`,
+      allHere: (chats) => (chats === 1 ? "The chat from this copy is here already." : `All ${chats} from this copy are here already.`),
+      bringBack: (n) => `Restore ${count(n, "chat")}`,
+      returning: (done, total) => (total === 0 ? "Restoring your chats" : `Restoring your chats: ${done} of ${total}`),
+      returned: (n) => (n === 0 ? "Everything from this copy was here already" : `${count(n, "chat")} restored`),
+      problem: (problem) => `That did not work. ${problem}`,
+
+      found: "Found a copy of your chats",
+      foundText: (when) =>
+        `The latest one: ${when}. Your chats, settings and the history of your skills go back to where they were. You will have to sign in to your subscriptions again.`,
+      chooseAnother: "Choose another one",
+      laterText: "You can restore your chats later: Settings, “Where my chats are”",
+
+      asFiles: "Chats as files",
+      asFilesText: "Markdown, one file per chat, in folders by project. You can read them without Gorynych.",
+      download: "Download",
+    },
+
     library: {
       title: "Skills",
       one: "Skill",

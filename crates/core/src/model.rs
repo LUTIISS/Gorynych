@@ -564,6 +564,10 @@ pub enum Push {
     Terminal {
         sessions: Vec<crate::sessions::Session>,
     },
+    /// Another copy, another folder for them, or something that comes back from one.
+    Copies {
+        copies: crate::copies::Copies,
+    },
     /// Missing when it was taken back or put away.
     Bringing {
         #[serde(skip_serializing_if = "Option::is_none")]

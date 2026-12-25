@@ -23,6 +23,7 @@ import { SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { Tip } from "@/components/ui/tooltip";
+import { ReturningRow } from "@/copies/returning-row";
 import { placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
@@ -128,6 +129,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
         </div>
       )}
       <BringRow className="mx-2.5 mb-2" />
+      <ReturningRow className="mx-2.5 mb-2" />
       <UpdateRow />
       <LimitsPanel now={now} />
       <nav aria-label={text.nav.system} className="shrink-0 border-t p-1.5">

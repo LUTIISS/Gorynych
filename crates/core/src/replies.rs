@@ -418,7 +418,8 @@ impl Core {
         self.setting("suggest").is_none_or(|yes| yes != false)
     }
 
-    fn memory(&self) -> MutexGuard<'_, Memory> {
+    /// Always before the lock of the store, never behind it.
+    pub(crate) fn memory(&self) -> MutexGuard<'_, Memory> {
         self.habits().lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 

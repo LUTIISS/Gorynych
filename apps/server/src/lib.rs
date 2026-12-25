@@ -1,6 +1,7 @@
 //! The service: the page, its requests, and the guard before them.
 
 mod api;
+mod copies;
 mod face;
 mod files;
 mod folders;
@@ -198,6 +199,7 @@ impl Service {
         core.bring_new_ones();
         core.watch_skills();
         core.keep_tidy();
+        core.keep_copies();
         core.follow_the_clock();
         core.learn_by_the_clock();
         let server = Server::new(core, port, None);

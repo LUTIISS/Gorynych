@@ -6,6 +6,7 @@ import type { Chat, Session } from "@/api/types";
 import { FilterBar, FilterButton, FilterChips, type FilterGroup, pick, pickAccount, pickProject } from "@/components/filters";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { ReturningRow } from "@/copies/returning-row";
 import { useAddress, useWords } from "@/lib/address";
 import {
   type Activity,
@@ -23,13 +24,13 @@ import { ROOMY, useMedia, useNow, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { NewsOffer } from "@/news/news-offer";
 import { BringRow } from "@/sessions/bring/bring-row";
-import { BringWelcome } from "@/sessions/bring/bring-welcome";
 import { filterOpen } from "@/sessions/sessions";
 import { useInTerminal } from "@/sessions/shelf";
 import { ChatList } from "@/shell/chat-list";
 import { ChatRow, TrashRow } from "@/shell/chat-row";
 import { Door } from "@/shell/door";
 import { Screen } from "@/shell/screen";
+import { Welcome } from "@/shell/welcome";
 import { ask, restore } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { text } from "@/text";
@@ -84,7 +85,8 @@ export function ChatsScreen() {
       {ready ? <NewsOffer /> : null}
       {/* Where there is a sidebar it stands there */}
       {ready && !roomy ? <BringRow className="mb-3" /> : null}
-      {ready ? <BringWelcome className="mb-6" /> : null}
+      {ready && !roomy ? <ReturningRow className="mb-3" /> : null}
+      {ready ? <Welcome className="mb-6" /> : null}
       {!ready ? (
         <SkeletonRows count={7} />
       ) : chats.length + terminal.length === 0 ? (

@@ -10,6 +10,7 @@ import type {
   ChatEvent,
   Check,
   ContextFolder,
+  Copies,
   Device,
   Digest,
   Extent,
@@ -18,6 +19,7 @@ import type {
   FolderList,
   Found,
   Hello,
+  InsideCopy,
   KeyQuestion,
   Library,
   Login,
@@ -309,6 +311,27 @@ export const stopBringing = () => request("DELETE", "/api/sessions/bring");
 export const takeBack = () => request<{ gone: number; kept: number }>("POST", "/api/sessions/bring/undo", { timeout: LONG });
 
 export const sawBringing = () => request("POST", "/api/sessions/bring/seen");
+
+// Copies
+
+export const readCopies = () => request<Copies>("GET", "/api/copies", { timeout: LONG });
+
+/** Begins, and how it goes is told by the stream. */
+export const makeCopy = () => request("POST", "/api/copies");
+
+/** The Mac has to unpack it for that. */
+export const lookIntoCopy = (name: string) => request<InsideCopy>("GET", `/api/copies/${id(name)}`, { timeout: LONG });
+
+export const returnFromCopy = (name: string) => request("POST", `/api/copies/${id(name)}/return`);
+
+export const setCopiesFolder = (path: string | null) =>
+  request<Copies>("PUT", "/api/copies/folder", { body: { path }, timeout: LONG });
+
+/** One of them, or their folder. Only in a window of the app. */
+export const revealCopies = (name?: string) => request("POST", "/api/copies/reveal", { body: { name } });
+
+/** Every chat as a file that can be read without us, in a zip. */
+export const exportAddress = "/api/chats.zip";
 
 /** How to go on in a terminal with what a member remembers. Nothing while it has not said a word. */
 export const readCommand = (memberId: string) =>

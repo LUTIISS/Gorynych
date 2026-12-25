@@ -21,7 +21,8 @@ Read `README.md` first: it has the parts, the commands and the decisions.
 - **The page has no way into the app** (`apps/mac`): no messages, no functions. Agents write what is shown there. The few
   things only the app can do go through the service, which grants them to the app's own windows (`Wish` in `apps/server`).
 - **The tables of the store change with a new version** (`store.rs`): a step from the one before, a copy of the old data, a
-  fixture of the released schema, a test. A released step is never edited.
+  fixture of the released schema, a test. A released step is never edited. `store/copy.rs` says which tables go into the
+  copies of the person: nothing that opens a door.
 - **A new permission of macOS needs its words in `packaging/macos/Info.plist`**, also when only a command of an agent asks
   for it. Without them macOS ends the command.
 - **A command that is asked about for nothing, or goes through without a question,** is added to
