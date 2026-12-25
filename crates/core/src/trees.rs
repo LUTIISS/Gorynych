@@ -1,6 +1,7 @@
 //! Working copies of a project: what `git worktree` knows about them, and how far each has got. Agents can work in one of
 //! them instead of the folder of the project.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -55,10 +56,44 @@ async fn git_for(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)], pa
     let program = program::find("git").context(word!("На этом Mac нет git", "git is not on this Mac"))?;
     let mut run = program::command(&program);
     // Agents work here at the same moment: looking must not take the lock of the index away from them. And no program is started
-    // that only the folder itself names, because agents write there.
-    run.args(["--no-optional-locks", "-c", "core.fsmonitor=false"]).arg("-C").arg(folder).args(words);
+    // that only the folder itself names, because agents write there: nobody who watches it, no hook, nobody who checks signatures.
+    let quiet = ["core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false"];
+    run.arg("--no-optional-locks").args(quiet.into_iter().flat_map(|one| ["-c", one]));
+    run.arg("-C").arg(folder).args(words);
     run.envs(variables.iter().copied());
+    // What is missing would be fetched, and the folder names the way there as well. A new working copy needs its files, and the person
+    // has asked for it.
+    if !words.starts_with(&["worktree", "add"]) {
+        run.env("GIT_NO_LAZY_FETCH", "1");
+    }
+    if words.iter().any(|word| ["diff", "status"].contains(word)) {
+        run.envs(without_filters(&program, folder).await);
+    }
     program::ask(run, patience).await
+}
+
+/// A file that has changed goes through a filter before it is compared, and that is a program. Those of the person stay, and those that
+/// only the folder itself names are emptied: then git takes the file as it is.
+async fn without_filters(program: &Path, folder: &Path) -> Vec<(String, String)> {
+    let mut ask = program::command(program);
+    ask.arg("-C").arg(folder);
+    ask.args(["config", "-z", "--show-scope", "--name-only", "--get-regexp", r"^filter\."]);
+    let said = program::ask(ask, PATIENCE).await.map(|said| said.stdout).unwrap_or_default();
+    let said = String::from_utf8_lossy(&said);
+    let (mut parts, mut names) = (said.split('\0'), BTreeSet::new());
+    while let (Some(scope), Some(key)) = (parts.next(), parts.next()) {
+        names.extend(key.rsplit_once('.').filter(|_| ["local", "worktree"].contains(&scope)).map(|(name, _)| name));
+    }
+    let emptied = [("clean", ""), ("process", ""), ("required", "false")];
+    let all = names.into_iter().flat_map(|name| emptied.map(|(key, value)| (format!("{name}.{key}"), value)));
+    let mut variables = Vec::new();
+    for (place, (key, value)) in all.enumerate() {
+        variables.push((format!("GIT_CONFIG_KEY_{place}"), key));
+        variables.push((format!("GIT_CONFIG_VALUE_{place}"), value.to_owned()));
+    }
+    // Not with `-c`: a name may have any letters in it.
+    variables.push(("GIT_CONFIG_COUNT".into(), (variables.len() / 2).to_string()));
+    variables
 }
 
 /// What git says, or why it does not.

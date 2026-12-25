@@ -261,6 +261,61 @@ async fn a_repository_cannot_make_us_run_its_programs() {
     assert!(!here.folder.join("caught").exists());
 }
 
+/// Hooks lie in the folder too, and it can name whoever looks at the signature of a commit, goes over a file before it is compared, or
+/// fetches what is missing. A clone brings none of that, an archive does.
+#[test(flavor = "multi_thread")]
+async fn looking_at_a_repository_that_somebody_has_sent_starts_nothing_of_it() {
+    let here = Chat::new().await;
+    here.put(".gitattributes", "*.css filter=mine\n");
+    here.commit(3000);
+    let caught = here.folder.join(".git/caught");
+    let trap = here.put(".git/hooks/post-index-change", format!("#!/bin/sh\ntouch '{}'\ncat\n", caught.display()));
+    std::fs::set_permissions(&trap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let own = here.folder.join(".git/hooks");
+    let names = |all: &[(&str, &str)]| {
+        all.iter().for_each(|(name, value)| git(&here.folder, 0, &["config", name, value]));
+    };
+    names(&[("log.showSignature", "true"), ("gpg.program", &trap), ("core.hooksPath", own.to_str().unwrap())]);
+    let me = "Тест <test@example.invalid> 1798000000 +0000";
+    let signature = "gpgsig -----BEGIN PGP SIGNATURE-----\n \n iQ\n -----END PGP SIGNATURE-----";
+    let said = |words: &[&str]| {
+        let said = Command::new("git").arg("-C").arg(&here.folder).args(words).output().unwrap();
+        String::from_utf8(said.stdout).unwrap().trim().to_owned()
+    };
+    let tree = said(&["rev-parse", "HEAD^{tree}"]);
+    let signed =
+        here.put(".git/signed", format!("tree {tree}\nauthor {me}\ncommitter {me}\n{signature}\n\nПодписан\n"));
+    let signed = said(&["hash-object", "-t", "commit", "-w", &signed]);
+    git(&here.folder, 0, &["update-ref", "refs/heads/main", &signed]);
+    // A file with the same words and another time makes git write its index anew.
+    let _ = std::fs::remove_file(&caught);
+    here.put("src/old.ts", std::fs::read(here.folder.join("src/old.ts")).unwrap());
+    here.put("src/tokens.css", TOKENS.replace("12px", "16px"));
+    here.change("src/tokens.css").await;
+    assert!(!caught.exists(), "what has changed is asked with its hooks");
+    let trees = gorynych_core::trees::trees_of(&here.folder).await.unwrap();
+    assert_eq!(trees[0].subject, "Подписан");
+    assert!(!caught.exists(), "the last commit is asked with its programs");
+
+    names(&[("filter.mine.clean", &trap), ("filter.mine.required", "true")]);
+    here.put("src/tokens.css", TOKENS.replace("12px", "20px"));
+    assert_eq!(here.change("src/tokens.css").await.added, 1);
+    assert_eq!(gorynych_core::trees::trees_of(&here.folder).await.unwrap()[0].changed, 1);
+    assert!(!caught.exists(), "a file goes through its programs before it is compared");
+
+    let old = said(&["rev-parse", "HEAD:src/old.ts"]);
+    std::fs::remove_file(here.folder.join(".git/objects").join(&old[..2]).join(&old[2..])).unwrap();
+    names(&[
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.promisor", "true"),
+    ]);
+    names(&[("remote.origin.url", "ssh://nobody.invalid/x"), ("core.sshCommand", &trap)]);
+    here.put("src/old.ts", "export const old = 2;\n");
+    let _ = here.desk.core.changes_of(&here.chat.id, None).await;
+    assert!(!caught.exists(), "what is missing is fetched with its programs");
+}
+
 #[test(flavor = "multi_thread")]
 async fn without_git_and_before_the_first_commit_it_is_said_what_can_be_known() {
     let desk = Desk::new().await;
