@@ -374,12 +374,18 @@ impl Core {
         let one = self.hold_copies()?;
         let core = self.clone();
         tokio::spawn(async move {
-            let _one = one;
-            if let Err(problem) = core.write_copy(true, None).await {
+            if let Err(problem) = core.write_copy(true).await {
                 eprintln!("no copy was made: {problem:#}");
             }
+            core.lets_go(one);
         });
         Ok(())
+    }
+
+    /// Whoever hears that it is over may begin the next one in the same moment, so nothing is held any more by then.
+    fn lets_go(&self, one: tokio::sync::OwnedMutexGuard<()>) {
+        drop(one);
+        self.does(None);
     }
 
     fn hold_copies(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
@@ -387,8 +393,9 @@ impl Core {
         held.map_err(|_| anyhow::anyhow!(word!("Подожди, копия уже делается", "Wait, a copy is already being made")))
     }
 
-    /// `copying` is held by whoever calls it. `thins`: those that are not needed any more go. `then`: what comes after it.
-    async fn write_copy(self: &Arc<Self>, thins: bool, then: Option<Doing>) -> Result<()> {
+    /// `copying` is held by whoever calls it, and that one also says what comes after it. `thins`: those that are not needed any
+    /// more go.
+    async fn write_copy(self: &Arc<Self>, thins: bool) -> Result<()> {
         let _at_work = self.at_work();
         self.does(Some(Doing::Copying));
         let core = self.clone();
@@ -401,7 +408,6 @@ impl Core {
             let stamp = written.as_ref().ok().cloned().unwrap_or(kept.stamp.clone());
             Kept { stamp, problem, ..kept }.keep(&inner.store)?;
         }
-        self.does(then);
         written.map(drop)
     }
 
@@ -503,7 +509,7 @@ impl Core {
 
     /// Whether there was one to be made.
     pub async fn copy_if_due(self: &Arc<Self>, now: &ZonedDateTime) -> Result<bool> {
-        let Ok(_one) = self.copying.try_lock() else { return Ok(false) };
+        let Ok(one) = self.copying.clone().try_lock_owned() else { return Ok(false) };
         if self.lock_doing().failed.is_some_and(|at| at.elapsed() < AGAIN) {
             return Ok(false);
         }
@@ -528,8 +534,9 @@ impl Core {
                 return Ok(false);
             }
         }
-        self.write_copy(true, None).await?;
-        Ok(true)
+        let written = self.write_copy(true).await;
+        self.lets_go(one);
+        written.map(|()| true)
     }
 
     fn copy_named(&self, name: &str) -> Result<PathBuf> {
@@ -572,7 +579,6 @@ impl Core {
         let core = self.clone();
         self.does(Some(Doing::Returning { done: 0, total: 0 }));
         tokio::spawn(async move {
-            let _one = one;
             let returned = core.bring_back(copy).await;
             let problem = returned.as_ref().err().map(|problem| format!("{problem:#}"));
             if let Ok(returned) = returned {
@@ -582,7 +588,7 @@ impl Core {
                 let inner = core.lock();
                 let _ = Kept::of(&inner.store).and_then(|kept| Kept { problem, ..kept }.keep(&inner.store));
             }
-            core.does(None);
+            core.lets_go(one);
         });
         Ok(())
     }
@@ -599,7 +605,8 @@ impl Core {
         // What is here is kept first, and no other copy goes for it.
         let is_empty = self.lock().store.chats()?.is_empty();
         if !is_empty {
-            self.write_copy(false, Some(Doing::Returning { done: 0, total: 0 })).await?;
+            self.write_copy(false).await?;
+            self.does(Some(Doing::Returning { done: 0, total: 0 }));
         }
         // Before the chats that speak of them: nobody should find a picture missing.
         let files = self.data().join("files");
