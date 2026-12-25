@@ -19,7 +19,7 @@ function subscribe(listener: () => void): () => void {
 
 /** The person is looking at this very window. One that lies behind another is visible to the browser, and to nobody else. */
 const useInFront = () =>
-  useSyncExternalStore(subscribe, () => document.visibilityState === "visible" && document.hasFocus());
+  useSyncExternalStore(subscribe, () => document.visibilityState === "visible" && document.hasFocus(), () => false);
 
 /**
  * Tells the Mac how far the person has read. Only what is really in front of them counts: the window has the focus and the

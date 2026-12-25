@@ -47,5 +47,7 @@ function nextFrame(callback: () => void) {
 
 /** `select` has to return the same reference while nothing has changed. */
 export function useStore<T, S>(store: Pick<Store<T>, "get" | "subscribe">, select: (value: T) => S): S {
-  return useSyncExternalStore(store.subscribe, () => select(store.get()));
+  const read = () => select(store.get());
+  // The third one is for a page that is drawn without a browser, as in `screens/odd-chats.test.ts`.
+  return useSyncExternalStore(store.subscribe, read, read);
 }
