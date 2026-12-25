@@ -123,4 +123,30 @@ export const abovePlaces = (): Place[] => [
       };
     },
   },
+  {
+    name: "the board of the team",
+    path: "/board",
+    before(core) {
+      inTeam(core);
+      core.state.settings = { ...core.state.settings, tasksOf: "all", boardView: "team" };
+    },
+  },
+  {
+    name: "a card that moves on GitHub for the first time",
+    path: "/board",
+    act: async (page) => {
+      await page.locator("[data-card]").first().getByRole("button", { name: word(/^Действия:/, /^Actions:/) }).click();
+      await page.getByRole("menuitem", { name: word(/^Перенести/, /^Move to/) }).last().click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+    },
+  },
+  {
+    name: "a code for the sign-in to GitHub",
+    path: "/board?open=sign-in&for=tasks",
+    act: async (page, core) => {
+      await expect.poll(() => core.logins.length).toBe(1);
+      core.setLogin(core.logins[0]!.id, { step: "show_code", url: "https://github.com/login/device", userCode: "ABCD-1234" });
+      await expect(page.getByText("ABCD-1234")).toBeVisible();
+    },
+  },
 ];

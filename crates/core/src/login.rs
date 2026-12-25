@@ -1,6 +1,7 @@
 //! Signing in to a subscription from any device. The program itself does it and keeps the login; what passes through
 //! here is a link and a short code.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,10 +13,15 @@ use uuid::Uuid;
 use crate::accounts::AccountRef;
 use crate::codex;
 use crate::core::Core;
+use crate::github;
 use crate::model::{AccountStatus, Login, LoginStep, Push};
 use crate::program::{self, Program};
 use crate::provider::Provider;
+use crate::tasks::Lacks;
 use crate::{say, word};
+
+/// The id of a sign-in for `gh`, the program that the tasks come through. It belongs to no subscription.
+pub const TASKS: &str = "tasks";
 
 /// Codes of these services live for about a quarter of an hour.
 const PATIENCE: Duration = Duration::from_secs(15 * 60);
@@ -87,6 +93,109 @@ impl Core {
             });
         });
         Ok(login)
+    }
+
+    /// Signs `gh` in, or gets it the right to read boards when it is signed in without that.
+    pub fn start_task_login(self: &Arc<Self>) -> Result<Login> {
+        if program::find("gh").is_none() {
+            bail!(word!(
+                "На этом Mac нет программы gh. Её ставят командой brew install gh",
+                "The program gh is not on this Mac. Install it with brew install gh"
+            ));
+        }
+        let mut login = Login {
+            id: Uuid::new_v4().to_string(),
+            account_id: TASKS.into(),
+            step: LoginStep::Starting,
+            url: None,
+            user_code: None,
+            wants_code: false,
+            problem: None,
+            rev: 0,
+        };
+        let (code, called_off) = mpsc::unbounded_channel();
+        {
+            let mut inner = self.lock();
+            login.rev = inner.next_rev();
+            inner.logins.retain(|_, task| task.login.account_id != TASKS);
+            inner.logins.insert(login.id.clone(), LoginTask { login: login.clone(), code: Some(code) });
+        }
+        self.send(Push::Login { login: login.clone() });
+        let (core, id) = (self.clone(), login.id.clone());
+        tokio::spawn(async move {
+            let at_work = core.at_work();
+            let problem = match tokio::time::timeout(PATIENCE, core.sign_in_for_tasks(&id, called_off)).await {
+                Ok(Ok(())) => None,
+                Ok(Err(error)) => Some(format!("{error:#}")),
+                Err(_) => {
+                    Some(word!("Время на вход вышло. Начни ещё раз", "The time to sign in is up. Start again").into())
+                }
+            };
+            drop(at_work);
+            core.change_login(&id, |login| {
+                login.step = if problem.is_none() { LoginStep::Done } else { LoginStep::Failed };
+                login.problem = problem;
+            });
+        });
+        Ok(login)
+    }
+
+    /// `gh` shows a code, and the person types it on the page of GitHub, on whatever device they are.
+    async fn sign_in_for_tasks(
+        self: &Arc<Self>,
+        id: &str,
+        mut called_off: mpsc::UnboundedReceiver<String>,
+    ) -> Result<()> {
+        let gh = program::find("gh").context("gh is gone")?;
+        let is_signed_in = self.my_tasks_lack() == Some(Lacks::Boards);
+        let mut last = String::new();
+        // It puts the code into the clipboard of the Mac by itself, where the person may have something else. Older ones do not
+        // know the word against it, and do not do it either.
+        for hands_off in [Some("--clipboard=false"), None] {
+            let mut run = program::command(Path::new("/bin/sh"));
+            // What it says to the person comes as an error.
+            run.args(["-c", "exec \"$@\" 2>&1", "sh"]).arg(&gh).arg("auth");
+            run.args(if is_signed_in { &["refresh"][..] } else { &["login", "--web"] });
+            run.args(["--hostname", github::HOST, "--scopes", "read:project"]).args(hands_off);
+            run.envs(github::QUIET);
+            let mut run = without_browser(run);
+            run.current_dir(self.quiet_folder());
+            let mut program = Program::start(run)?;
+            last.clear();
+            loop {
+                let line = tokio::select! {
+                    line = program.line() => line,
+                    _ = called_off.recv() => {
+                        program.close(CALLED_OFF).await;
+                        bail!(word!("Вход отменён", "The sign-in was canceled"));
+                    }
+                };
+                let Some(line) = line else { break };
+                let words = || line.split_whitespace();
+                let (code, url) = (words().find_map(one_time_code), words().find(|word| word.starts_with("https://")));
+                self.change_login(id, |login| {
+                    login.user_code = code.or(login.user_code.take());
+                    login.url = url.map(str::to_owned).or(login.url.take());
+                    if login.user_code.is_some() && login.url.is_some() {
+                        login.step = LoginStep::ShowCode;
+                    }
+                });
+                last = line;
+            }
+            if !last.contains("unknown flag") {
+                break;
+            }
+        }
+        // It says so itself, but only GitHub knows.
+        self.heard_tasks().forget_all();
+        let lacks = self.my_tasks(true).await?.lacks;
+        if lacks.is_none() || lacks == Some(Lacks::Boards) && !is_signed_in {
+            return Ok(());
+        }
+        if last.is_empty() {
+            bail!(word!("Программа вход не приняла", "The program did not accept the sign-in"));
+        }
+        bail!(last)
     }
 
     pub fn give_code(&self, id: &str, code: &str) -> Result<Login> {
@@ -255,10 +364,17 @@ impl Core {
     }
 }
 
-/// The person may be far from this Mac, so nothing should pop up on it. Claude Code opens a browser by itself and has
-/// no switch against it.
+/// `ABCD-1234`
+fn one_time_code(word: &str) -> Option<String> {
+    let is_part = |part: &str| part.len() == 4 && part.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    word.split_once('-').is_some_and(|(a, b)| is_part(a) && is_part(b)).then(|| word.to_owned())
+}
+
+/// The person may be far from this Mac, so nothing should pop up on it, and nothing should come into its clipboard. Claude Code
+/// opens a browser by itself and has no switch against it.
 fn without_browser(run: tokio::process::Command) -> tokio::process::Command {
-    const RULE: &str = r#"(version 1)(allow default)(deny process-exec (literal "/usr/bin/open"))"#;
+    const RULE: &str =
+        r#"(version 1)(allow default)(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/pbcopy"))"#;
     if std::env::var_os(program::STAND_INS).is_some() {
         return run;
     }

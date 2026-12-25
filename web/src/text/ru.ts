@@ -1,6 +1,7 @@
 import type { ListName } from "@/api/calls";
 import type { AccountStatus, Mode, PaperKind, Rule, Session, Sign, Skill, Task, Why } from "@/api/types";
 import type { Column } from "@/board/columns";
+import type { View } from "@/board/team";
 import type { Companion } from "@/companion/mood";
 import type { ShortcutId, Taken } from "@/lib/keys";
 import type { LanguageChoice } from "@/lib/language";
@@ -809,6 +810,29 @@ const text = {
   },
 
   /** Issues and pull requests of GitHub. */
+  /** The board of a team as it is on GitHub. */
+  team: {
+    boards: "Доски",
+    none: "Без доски",
+    /** For those who listen, beside the name of a board. */
+    onYou: (n: number) => `${n} ${plural(n, "твоя задача", "твои задачи", "твоих задач")}`,
+    find: "Задача",
+    noColumn: "Без статуса",
+    note: "Заметка на доске",
+    open: "Открыть доску на GitHub",
+    noneOfMine: "На этой доске на тебе ничего нет.",
+    empty: "На этой доске пока ничего нет.",
+    more: (shown: number, more: number) => `Здесь первые ${shown}, на GitHub ещё ${more}.`,
+    failed: "Доска не пришла",
+    old: (problem: string, ago: string) => `${problem}. Доска здесь такая, какой была ${ago}.`,
+    moveTo: (column: string) => `Перенести в «${column}»`,
+    ask: "Перенести карточку на GitHub?",
+    askText: (title: string, column: string, board: string) =>
+      `«${title}» встанет в колонку «${column}» на доске «${board}». Это увидит вся команда. Дальше карточки переносятся сразу, без вопроса.`,
+    move: "Перенести",
+    staysPut: "Эта карточка стоит там, где её задача на GitHub. Переносить можно на доске команды.",
+  },
+
   tasks: {
     title: "Задачи",
     number: (n: number) => `#${n}`,
@@ -840,6 +864,10 @@ const text = {
     none: "Открытых задач нет.",
     noneOfMine: "На тебе задач нет.",
     showAll: "Показать все",
+    signIn: "Войти в GitHub",
+    allowBoards: "Разрешить читать доски",
+    /** Before the command that does the same as the button above it. */
+    orType: "Или в Терминале:",
     /** Under the word that boards may not be read. */
     forgetIt: "Не напоминать",
     /** Among the tasks of everybody. */
@@ -980,6 +1008,9 @@ const text = {
     allTasks: "Задачи всех",
     noTasks: "Без задач GitHub",
     asking: "Спрашиваю GitHub о задачах",
+    /** The two ways to look at the board. */
+    view: "Что на доске",
+    views: { chats: "Чаты", team: "GitHub" } satisfies Record<View, string>,
     find: "Чат или задача",
     more: (n: number) => `Ещё ${n}`,
     /** For those who listen, while a card is carried with the keyboard. */
@@ -1559,6 +1590,10 @@ const text = {
 
   signIn: {
     title: (provider: string, account: string) => `Вход: ${provider} ${account}`,
+    /** Of the program that the tasks come through. */
+    tasks: "Вход в GitHub",
+    tasksText: "Войдёт программа gh на этом Mac, через неё приходят задачи и доски команды. Вход хранит она сама.",
+    tasksDone: "Задачи уже идут.",
     whose:
       "Подключится тот аккаунт, в который ты вошёл на странице по ссылке. Если нужен другой, скопируй ссылку и открой её в приватном окне.",
     starting: "Готовлю вход на Mac",

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ContextFolder, Digest, Item, Note, Spent, Tasks, Tree } from "../../src/api/types.ts";
+import type { ContextFolder, Digest, Item, Note, Spent, Tasks, TeamBoard, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { Refusal } from "./refusal.ts";
@@ -19,6 +19,8 @@ export class Above {
   readonly tasks: Record<string, Tasks> = {};
   /** What is on the person. Without it that is found among the tasks of the projects, as the real core does it. */
   mine?: Tasks;
+  /** The boards of the team by their ids, with everybody's cards. */
+  readonly boards: Record<string, TeamBoard> = {};
   readonly notes: Record<string, Note[]> = {};
   /** How the folders with context are, by path. One that is not mentioned is there and has a few notes. */
   readonly folders: Record<string, Partial<ContextFolder>> = {};
@@ -97,6 +99,18 @@ export class Above {
         const all = Object.values(this.tasks);
         const tasks = all.flatMap((one) => one.tasks).filter(({ mine, asked }) => mine || asked);
         return this.mine ?? { at: new Date().toISOString(), me: "me", boards: all.flatMap(({ boards }) => boards), tasks };
+      }
+      case "GET boards/:id": {
+        const board = this.boards[id];
+        if (!board) throw new Refusal(word("Этой доски больше нет, или она тебе не видна", "This board is gone, or you cannot see it"));
+        if (url.searchParams.get("all") === "true") return board;
+        return { ...board, cards: board.cards.filter(({ task }) => task?.mine || task?.asked) };
+      }
+      case "PATCH boards/:id/cards": {
+        const card = this.boards[id]?.cards.find((one) => one.id === decodeURIComponent(url.pathname.split("/").at(-1)!));
+        if (!card) throw new Refusal(word("Этой доски больше нет, или она тебе не видна", "This board is gone, or you cannot see it"));
+        card.column = body.column ?? undefined;
+        return {};
       }
       case "GET projects/:id/notes":
         return this.find(id, url.searchParams.get("q") ?? "");

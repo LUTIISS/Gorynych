@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use gorynych_core::begun::{Late, NewBegun};
+use gorynych_core::boards::TeamBoard;
 use gorynych_core::brief::Brief;
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::changes::Outdated;
@@ -128,6 +129,9 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/replies", get(first_replies))
         .route("/replies", get(learned).patch(change_learned))
         .route("/tasks", get(my_tasks))
+        .route("/tasks/login", post(login_for_tasks))
+        .route("/boards/{id}", get(team_board))
+        .route("/boards/{id}/cards/{card}", patch(move_card))
         .route("/projects/{id}/digest", get(digest).post(make_digest).patch(change_digest))
         .route("/limits", get(spent))
         .route("/roles", post(add_role))
@@ -556,6 +560,36 @@ async fn tasks(State(server): Shared, Path(id): Path<String>, Query(how): Query<
 
 async fn my_tasks(State(server): Shared, Query(how): Query<Anew>) -> Answer<Tasks> {
     Ok(Json(server.core.my_tasks(how.anew).await?))
+}
+
+async fn login_for_tasks(State(server): Shared) -> Answer<Login> {
+    Ok(Json(server.core.start_task_login()?))
+}
+
+#[derive(Deserialize)]
+struct Drawing {
+    #[serde(default)]
+    all: bool,
+    #[serde(default)]
+    anew: bool,
+}
+
+async fn team_board(State(server): Shared, Path(id): Path<String>, Query(how): Query<Drawing>) -> Answer<TeamBoard> {
+    Ok(Json(server.core.team_board(&id, how.all, how.anew).await?))
+}
+
+#[derive(Deserialize)]
+struct Moving {
+    column: Option<String>,
+}
+
+async fn move_card(
+    State(server): Shared,
+    Path((board, card)): Path<(String, String)>,
+    Json(to): Json<Moving>,
+) -> Answer<Value> {
+    server.core.move_card(&board, &card, to.column.as_deref()).await?;
+    Ok(done())
 }
 
 async fn digest(State(server): Shared, Path(id): Path<String>) -> Answer<Digest> {

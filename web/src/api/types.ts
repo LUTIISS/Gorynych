@@ -825,8 +825,9 @@ export interface Tree {
 
 /** Where a task stands on a board of the team, in the words and the colour of that board. */
 export interface Stand {
-  /** Its id. */
+  /** Its id, and the one of the card that stands there for the task. */
   board: string;
+  card: string;
   /** Missing when it was put there and nowhere in particular. */
   column?: string;
   color?: string;
@@ -855,6 +856,8 @@ export interface Task {
   /** Their review is asked for. */
   asked?: boolean;
   updatedAt: string;
+  /** Missing while it is open. */
+  over?: "merged" | "closed";
   draft?: boolean;
   /** In the words of GitHub. */
   review?: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED";
@@ -880,11 +883,41 @@ export interface Tasks {
   lacks?: "program" | "login" | "boards";
   /** The command that helps, for a terminal. */
   repair?: string;
+  /** No project here is from there, so nobody has to hear about the problem who has not asked for the tasks themselves. */
+  quiet?: boolean;
   /** Who the person is there. */
   me?: string;
   /** Those that the tasks stand on. */
   boards: Board[];
   tasks: Task[];
+}
+
+/** A board of the team, with its columns and its cards in the order that the team has given them. */
+export interface TeamBoard {
+  at: string;
+  id: string;
+  title: string;
+  url?: string;
+  columns: TeamColumn[];
+  cards: TeamCard[];
+  /** So many more there are than have come. */
+  more: number;
+}
+
+export interface TeamColumn {
+  id: string;
+  name: string;
+  color?: string;
+}
+
+export interface TeamCard {
+  /** Of the card, which is not the one of the task. */
+  id: string;
+  /** The id of its column. Missing for one that was put into none. */
+  column?: string;
+  /** Missing for words that somebody has put there without making a task of them: those are the `note`. */
+  task?: Task;
+  note?: string;
 }
 
 export interface Note {

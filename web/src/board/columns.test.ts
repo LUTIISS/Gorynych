@@ -141,7 +141,7 @@ describe("the cards of the board", () => {
       issue(1),
       issue(2, { chats: ["c"] }),
       issue(3, { with: [9] }),
-      issue(4, { labels: ["ошибка"], updatedAt: later, stands: [{ board: "b", column: "In review", color: "purple" }] }),
+      issue(4, { labels: ["ошибка"], updatedAt: later, stands: [{ board: "b", card: "k", column: "In review", color: "purple" }] }),
       { ...issue(5), kind: "pull" },
     ]);
     const numbers = (filters = {}) => numbersOf(cardsOf([], tasks, filters).tasks);
@@ -175,10 +175,14 @@ describe("the cards of the board", () => {
 
   it("know the tasks they are about", () => {
     const about = aboutOf([issue(12, { chats: ["c", "d"] }), issue(31, { chats: ["c"] })]);
-    expect(numbersOf(about.get("c"))).toEqual([12, 31]);
-    expect(numbersOf(about.get("d"))).toEqual([12]);
+    const seen = (all = about.get("c")) => all?.map(({ task, pull }) => [task.number, pull?.number]);
+    expect(seen()).toEqual([[12, undefined], [31, undefined]]);
+    expect(seen(about.get("d"))).toEqual([[12, undefined]]);
     expect(about.get("e")).toBeUndefined();
     const pull: Task = { ...issue(41, { chats: ["c"], with: [12] }), kind: "pull" };
-    expect(numbersOf(aboutOf([pull, issue(12, { chats: ["c"] })]).get("c")), "one work").toEqual([12]);
+    expect(seen(aboutOf([pull, issue(12, { chats: ["c"] })]).get("c")), "one work, and the pull request says how far it is").toEqual([[12, 41]]);
+    expect(seen(aboutOf([pull]).get("c")), "without an issue").toEqual([[41, 41]]);
+    const foreign: Task = { ...pull, repository: "studio/other", chats: [] };
+    expect(seen(aboutOf([foreign, issue(12, { chats: ["c"] })]).get("c")), "the same number somewhere else").toEqual([[12, undefined]]);
   });
 });

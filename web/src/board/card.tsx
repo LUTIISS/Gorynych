@@ -12,19 +12,18 @@ import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
 import { useBeginChat } from "@/project/begin-chat";
 import { StandSigns, WhoseSign } from "@/project/stands";
-import { takeWords, TaskIcon, taskColors } from "@/project/task-line";
-import { stateOf } from "@/project/tasks";
+import { PullSign, takeWords, TaskIcon } from "@/project/task-line";
 import { peopleOf, useChatMenu } from "@/shell/chat-row";
 import { titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { text } from "@/text";
-import { type Column, stageOf } from "./columns";
+import { type About, type Column, stageOf } from "./columns";
 import { lineOf } from "./line";
 
 /** What a card needs from the board. The same for all of them, so that one that has not changed is not drawn again. */
-export interface CardProps {
+export interface CardProps<C extends string = Column> {
   now: number;
-  column: Column;
+  column: C;
   /** Its name, where cards of several projects stand together. */
   project?: string;
   /** Tab comes to this one, and the arrows lead on from it. */
@@ -34,19 +33,19 @@ export interface CardProps {
   onPress(event: PointerEvent<HTMLElement>, id: string): void;
 }
 
-const card = cn(
+export const card = cn(
   "group/card relative flex flex-col gap-1.5 rounded-xl border p-3 text-small transition-[border-color,opacity] duration-150",
   "has-[[data-go]:focus-visible]:outline-2 has-[[data-go]:focus-visible]:outline-offset-2 has-[[data-go]:focus-visible]:outline-ring",
 );
 
 /** In front of the first word, so that all lines of a card begin at one edge. */
-const sign = "me-1.5 inline-flex align-[-0.1em]";
+export const sign = "me-1.5 inline-flex align-[-0.1em]";
 
 /** What else there is to know, in a few words beside each other. */
-const line = "flex min-w-0 gap-x-2 text-muted-foreground tabular-nums";
+export const line = "flex min-w-0 gap-x-2 text-muted-foreground tabular-nums";
 
 /** The whole card is one thing to press, named by its title. What else can be pressed lies over it. */
-const go = "absolute inset-0 rounded-xl outline-none";
+export const go = "absolute inset-0 rounded-xl outline-none";
 
 /** Stands where the time is, and comes with the mouse and with the focus. A finger always sees it. */
 const dots = cn(
@@ -58,8 +57,8 @@ const dots = cn(
 
 interface ChatCardProps extends CardProps {
   chat: Chat;
-  /** The tasks it is about. */
-  about?: Task[];
+  /** The tasks it is about, with what has come of them. */
+  about?: About[];
   /** Puts it somewhere else, from its menu. */
   moves(chat: Chat, column: Column): MenuGroups[number];
 }
@@ -100,10 +99,11 @@ export const ChatCard = memo(function ChatCard(props: ChatCardProps) {
                 {fact}
               </span>
             ))}
-            {about.map((task) => (
-              <span key={task.url} className={line}>
+            {about.map(({ task, pull }) => (
+              <span key={task.url} className={cn(line, "flex-wrap")}>
                 {text.tasks.number(task.number)}
                 <StandSigns task={task} />
+                {pull ? <PullSign task={pull} /> : null}
               </span>
             ))}
           </p>
@@ -153,7 +153,6 @@ export const TaskCard = memo(function TaskCard(props: TaskCardProps) {
   const name = useId();
   const id = taskId(task);
   const words = text.tasks;
-  const state = stateOf(task);
   return (
     <li
       data-card={id}
@@ -178,7 +177,7 @@ export const TaskCard = memo(function TaskCard(props: TaskCardProps) {
       <div className="flex items-end gap-2">
         <p className={cn(line, "flex-1 flex-wrap")}>
           <StandSigns task={task} />
-          {task.kind === "pull" ? <span className={taskColors[state]}>{words.states[state]}</span> : null}
+          {task.kind === "pull" ? <PullSign task={task} /> : null}
           {/* Without a project here only its repository tells where it is from */}
           {[words.number(task.number), task.projectId ? project : task.repository, ...task.labels].filter(Boolean).map((fact) => (
             <span key={fact} className="min-w-0 truncate">

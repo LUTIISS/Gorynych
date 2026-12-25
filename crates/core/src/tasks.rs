@@ -11,6 +11,7 @@ use serde::Serialize;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
+use crate::boards;
 use crate::core::Core;
 use crate::github::{self, Refused, Reply, Repository};
 use crate::notes::{self, Note};
@@ -52,12 +53,21 @@ pub struct Found {
 /// Where a task stands on a board of the team, in the words and the colour of that board.
 #[derive(Clone, PartialEq, Debug, Serialize)]
 pub struct Stand {
-    /// Its id.
+    /// Its id, and the one of the card that stands there for the task.
     pub board: String,
+    pub card: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub column: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+}
+
+/// How a task has ended.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Over {
+    Merged,
+    Closed,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -88,6 +98,9 @@ pub struct Task {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub asked: bool,
     pub updated_at: String,
+    /// Missing while it is open.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub over: Option<Over>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub draft: bool,
     /// In the words of GitHub: `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`.
@@ -131,6 +144,9 @@ pub struct Tasks {
     /// The command that helps, for a terminal.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repair: Option<String>,
+    /// No project here is from there, so nobody has to hear about the problem who has not asked for the tasks themselves.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub quiet: bool,
     /// Who the person is there.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub me: Option<String>,
@@ -243,6 +259,22 @@ pub struct Heard {
     /// By project, and under an empty name what is on the person.
     kept: HashMap<String, Arc<tokio::sync::Mutex<Option<Kept>>>>,
     places: HashMap<String, (Instant, Option<Repository>)>,
+    /// Which project a repository belongs to, by the name that it has now.
+    pub(crate) projects: HashMap<String, String>,
+    pub(crate) boards: boards::Heard,
+}
+
+impl Heard {
+    /// After a card was moved: the board, and every answer that says where the tasks stand.
+    pub(crate) fn forget(&mut self, board: &str) {
+        self.boards.forget(board);
+        self.kept.clear();
+    }
+
+    /// After a sign-in: somebody else may be there now.
+    pub(crate) fn forget_all(&mut self) {
+        *self = Self::default();
+    }
 }
 
 struct Kept {
@@ -263,35 +295,41 @@ impl Core {
                     hosts.push(host);
                 }
             }
-            // Whoever has nothing from GitHub here is not told that something is missing.
-            let is_wanted = !hosts.is_empty();
-            if !is_wanted {
+            let quiet = hosts.is_empty();
+            if quiet {
                 hosts.push(github::HOST);
             }
-            let (mut all, mut left, mut is_limit) = (Tasks::default(), None, false);
+            let (mut all, mut left, mut is_limit) = (Tasks { quiet, ..Tasks::default() }, None, false);
             for host in hosts {
                 let here: Vec<_> = places.iter().filter(|(_, repository)| repository.host == host).collect();
                 let names: Vec<&str> = here.iter().map(|(_, repository)| repository.name.as_str()).collect();
                 match github::mine(host, &self.quiet_folder(), &names).await {
                     Ok(mut reply) => {
-                        for task in &mut reply.tasks {
-                            let is_there = |name: &Option<String>| name.as_ref() == Some(&task.repository);
-                            task.project_id = reply.names.iter().position(is_there).map(|place| here[place].0.clone());
-                        }
+                        let known = reply.names.iter().zip(&here).rev();
+                        let known = known.filter_map(|(name, (project, _))| Some((name.clone()?, project.clone())));
+                        // Several projects can be copies of one repository. The lately used one is written over the others.
+                        self.heard_tasks().projects.extend(known);
+                        self.give_projects(&mut reply.tasks);
                         left = left.min(reply.left).or(reply.left);
                         all.add(host, reply);
                     }
-                    Err(refused) if is_wanted => {
+                    Err(refused) => {
                         is_limit |= refused.is_limit;
                         all.refuse(refused);
                     }
-                    Err(_) => {}
                 }
             }
             (all, left, is_limit)
         };
         let tasks = self.heard_or("", anew, MINE_FRESH, ask).await;
         self.with_belongings(tasks).await
+    }
+
+    /// What the last answer about the person has lacked, without asking again.
+    pub(crate) fn my_tasks_lack(&self) -> Option<Lacks> {
+        let kept = self.heard_tasks().kept.get("").cloned()?;
+        let kept = kept.try_lock().ok()?;
+        kept.as_ref()?.tasks.lacks
     }
 
     /// All that is open in the repository of a project.
@@ -361,8 +399,15 @@ impl Core {
         tasks
     }
 
+    pub(crate) fn give_projects<'a>(&self, tasks: impl IntoIterator<Item = &'a mut Task>) {
+        let heard = self.heard_tasks();
+        for task in tasks {
+            task.project_id = heard.projects.get(&task.repository).cloned();
+        }
+    }
+
     /// Those of these projects, ids with folders, that are copies of a repository, in the same order.
-    async fn places(&self, projects: Vec<(String, String)>, anew: bool) -> Vec<(String, Repository)> {
+    pub(crate) async fn places(&self, projects: Vec<(String, String)>, anew: bool) -> Vec<(String, Repository)> {
         let few = Arc::new(Semaphore::new(6));
         let mut looking = JoinSet::new();
         let mut found: Vec<(usize, String, Option<Repository>)> = Vec::new();
@@ -390,7 +435,12 @@ impl Core {
 
     /// What lies on the Mac about them changes all the time, so it is looked at every time.
     async fn with_belongings(self: &Arc<Self>, mut tasks: Tasks) -> Result<Tasks> {
-        let projects: BTreeSet<String> = tasks.tasks.iter().filter_map(|task| task.project_id.clone()).collect();
+        self.look_at_belongings(tasks.tasks.iter_mut().collect()).await?;
+        Ok(tasks)
+    }
+
+    pub(crate) async fn look_at_belongings(self: &Arc<Self>, mut tasks: Vec<&mut Task>) -> Result<()> {
+        let projects: BTreeSet<String> = tasks.iter().filter_map(|task| task.project_id.clone()).collect();
         let mut looking = JoinSet::new();
         for project in projects {
             // It may have been taken off the list a moment ago.
@@ -404,16 +454,25 @@ impl Core {
         }
         while let Some(looked) = looking.join_next().await {
             let Ok((project, trees, notes)) = looked else { continue };
-            for task in tasks.tasks.iter_mut().filter(|task| task.project_id.as_ref() == Some(&project)) {
+            for task in tasks.iter_mut().filter(|task| task.project_id.as_ref() == Some(&project)) {
                 belong(task, &trees, &notes);
             }
         }
-        let said = self.lock().store.words_about_tasks()?;
+        let (said, copies) = {
+            let inner = self.lock();
+            (inner.store.words_about_tasks()?, inner.store.chats_in_copies()?)
+        };
         let named = Named::new(&said);
-        for task in &mut tasks.tasks {
+        for task in tasks {
             task.chats = named.about(task);
+            // Whoever works on its branch, also when nobody has named the task: an agent opens pull requests by itself.
+            for (chat, folder) in &copies {
+                if task.trees.contains(folder) && !task.chats.contains(chat) {
+                    task.chats.push(chat.clone());
+                }
+            }
         }
-        Ok(tasks)
+        Ok(())
     }
 }
 
@@ -444,6 +503,7 @@ mod tests {
             mine: false,
             asked: false,
             updated_at: String::new(),
+            over: None,
             draft: false,
             review: None,
             checks: None,

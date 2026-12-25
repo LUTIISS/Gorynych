@@ -713,6 +713,40 @@ async fn what_the_person_often_says_goes_through() {
 }
 
 /// Asks through the door that the tunnel uses, as a phone on the other side of the world.
+#[test]
+async fn the_board_of_a_team_and_a_card_on_it_go_through() {
+    let desk = Desk::new().await;
+    let world = json!({
+        "login": "me",
+        "repositories": { "studio/site": { "issues": [{
+            "number": 7, "title": "Подвал", "url": "https://github.com/studio/site/issues/7", "updatedAt": "2026-12-24T10:00:00Z",
+            "labels": { "nodes": [] }, "assignees": { "nodes": [{ "login": "me" }] },
+        }] } },
+        "boards": { "PVT_1": {
+            "title": "Сайт", "options": [["a", "Ready", "BLUE"], ["b", "Done", "GREEN"]],
+            "items": [{ "id": "card/+=7", "option": "a", "url": "https://github.com/studio/site/issues/7" }],
+        } },
+    });
+    let place = desk.core.data().join("quiet/.gh");
+    std::fs::create_dir_all(&place).unwrap();
+    std::fs::write(place.join("world.json"), world.to_string()).unwrap();
+    let mac = desk.device("Mac").await;
+    assert_eq!(desk.get("", "/api/tasks").await.status, StatusCode::UNAUTHORIZED, "tasks are nothing for a stranger");
+    let mine = desk.get(&mac, "/api/tasks").await.body;
+    assert_eq!((&mine["me"], &mine["tasks"][0]["stands"][0]["column"]), (&json!("me"), &json!("Ready")));
+    let board = desk.get(&mac, "/api/boards/PVT_1?all=false").await.body;
+    assert_eq!((&board["columns"][1]["name"], &board["cards"][0]["column"]), (&json!("Done"), &json!("a")));
+    let move_to = |column: Value| {
+        let request = Request::patch("/api/boards/PVT_1/cards/card%2F%2B%3D7").header(header::HOST, HOST);
+        let request = request.header(header::COOKIE, &mac).header(header::CONTENT_TYPE, "application/json");
+        request.header("x-gorynych", "1").body(Body::from(json!({ "column": column }).to_string())).unwrap()
+    };
+    assert_eq!(desk.send(move_to(json!("b"))).await.status, StatusCode::OK);
+    assert_eq!(desk.get(&mac, "/api/boards/PVT_1?all=true").await.body["cards"][0]["column"], "b");
+    let refused = desk.send(move_to(json!("zz"))).await;
+    assert!(!refused.status.is_success() && refused.body["problem"].is_string(), "{}", refused.body);
+}
+
 async fn knock(desk: &Desk, host: &str) -> String {
     let mut door = tokio::net::UnixStream::connect(desk.dir.path().join("data/outside/door")).await.unwrap();
     let asked = format!("GET /api/hello HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\n\r\n");

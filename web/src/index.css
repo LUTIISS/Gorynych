@@ -78,11 +78,12 @@
   --ink-dusk: light-dark(#35312f, #57524f);
   --ink-water: light-dark(#6fa79c, #4f8078);
 
-  /* The colours that a team has given to the columns of its own board: only as a dot, always next to the name */
+  /* The colours that a team has given to the columns of its own board: only as a dot, always next to the name. Their yellow is
+     apricot here too: it stands beside the blue */
   --stand-gray: light-dark(#6a737d, #9198a1);
   --stand-blue: light-dark(#0969da, #4493f8);
   --stand-green: light-dark(#1a7f37, #3fb950);
-  --stand-yellow: light-dark(#9a6700, #d29922);
+  --stand-yellow: light-dark(#b0701f, #e6a75f);
   --stand-orange: light-dark(#bc4c00, #db6d28);
   --stand-red: light-dark(#d1242f, #f85149);
   --stand-pink: light-dark(#bf3989, #db61a2);

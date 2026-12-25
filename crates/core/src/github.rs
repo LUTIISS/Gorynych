@@ -1,6 +1,6 @@
-//! GitHub, as the program `gh` of this Mac sees it: which repository a folder is a copy of, and many tasks with one question.
-//! `gh` keeps the login, and nothing is changed there. What leaves this file could have come from another place as well: a
-//! task, a board, a column.
+//! GitHub, as the program `gh` of this Mac sees it: which repository a folder is a copy of, many tasks with one question, and
+//! the boards of a team. `gh` keeps the login. Nothing is changed there but the column of a card, when the person puts it into
+//! another one. What leaves this file could have come from another place as well: a task, a board, a column.
 
 use std::path::Path;
 use std::process::Output;
@@ -8,12 +8,15 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::tasks::{Board, Checks, Kind, Lacks, Stand, Task};
+use crate::boards::{Card, Column};
+use crate::tasks::{Board, Checks, Kind, Lacks, Over, Stand, Task};
 use crate::{program, say, trees, word};
 
 /// GitHub itself gives up a question after ten seconds.
 const PATIENCE: Duration = Duration::from_secs(30);
 pub const HOST: &str = "github.com";
+/// Nobody sits before it: no questions, no colours, and nothing about a newer version.
+pub const QUIET: [(&str, &str); 3] = [("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1"), ("NO_COLOR", "1")];
 
 /// A repository, by the host it lies on and `owner/name`.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -219,6 +222,188 @@ pub async fn open_in(repository: &Repository, folder: &Path) -> Result<Reply, Re
     Ok(reply)
 }
 
+/// Tasks that are over since a day (`2026-12-24`). `whose` are words of a search: the person, or some repositories.
+pub async fn over_since(host: &str, folder: &Path, day: &str, whose: &Whose) -> Result<Reply, Refused> {
+    let (issues, pulls) = match whose {
+        Whose::Mine => ("assignee:@me".to_owned(), "author:@me".to_owned()),
+        Whose::In(names) => {
+            let within: String = names.iter().map(|name| format!(" repo:{name}")).collect();
+            (within.clone(), within)
+        }
+    };
+    let list = |name: &str| {
+        format!("{name}: search(query: ${name}, type: ISSUE, first: 50) {{ nodes {{ ...issue ...pull }} }}\n")
+    };
+    let lists = ["issues", "pulls"].map(list).concat();
+    let variables = [
+        ("issues".to_owned(), format!("is:issue is:closed archived:false closed:>={day} sort:updated-desc {issues}")),
+        ("pulls".to_owned(), format!("is:pr is:closed archived:false closed:>={day} sort:updated-desc {pulls}")),
+    ];
+    let (answer, is_blind) = ask_about_boards(host, folder, &lists, &variables).await?;
+    let mut reply = read(&answer, is_blind);
+    for list in ["issues", "pulls"].map(|name| &answer["data"][name]) {
+        reply.tasks.extend(nodes(list).filter_map(|node| task(node, &reply.me)));
+    }
+    Ok(reply)
+}
+
+pub enum Whose {
+    Mine,
+    /// `owner/name` of repositories.
+    In(Vec<String>),
+}
+
+/// How a board looks there: the field that makes its columns, and what its first view lets through.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    pub title: String,
+    pub url: String,
+    field: String,
+    field_name: String,
+    pub columns: Vec<Column>,
+    filter: String,
+}
+
+/// Ids and places in a list, as GitHub gives them, become a part of the question.
+fn is_id(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|letter| letter.is_ascii_alphanumeric() || "_-=+/".contains(letter))
+}
+
+fn unknown_board() -> Refused {
+    Refused::plain(word!("Этой доски больше нет, или она тебе не видна", "This board is gone, or you cannot see it"))
+}
+
+pub async fn frame(host: &str, folder: &Path, board: &str) -> Result<Frame, Refused> {
+    if !is_id(board) {
+        return Err(unknown_board());
+    }
+    let lists = format!(
+        "node(id: \"{board}\") {{ ... on ProjectV2 {{ title url field(name: \"Status\") {{ ...column }}
+            views(first: 20) {{ nodes {{ layout filter verticalGroupByFields(first: 1) {{ nodes {{ ...column }} }} }} }} }} }}"
+    );
+    const COLUMN: &str = "fragment column on ProjectV2FieldConfiguration { \
+        ... on ProjectV2SingleSelectField { id name options { id name color } } }";
+    let answer = ask(host, folder, &lists, COLUMN, &[]).await?;
+    let board = &answer["data"]["node"];
+    if board.is_null() {
+        return Err(unknown_board());
+    }
+    let is_board = |view: &&Value| view["layout"] == "BOARD_LAYOUT" && !by(view)["options"].is_null();
+    let view = nodes(&board["views"]).find(is_board);
+    let field = view.map_or(&board["field"], by);
+    let columns = field["options"].as_array().into_iter().flatten().map(|option| Column {
+        id: text(&option["id"]),
+        name: text(&option["name"]),
+        color: option["color"].as_str().map(str::to_lowercase),
+    });
+    Ok(Frame {
+        title: text(&board["title"]),
+        url: text(&board["url"]),
+        field: text(&field["id"]),
+        field_name: text(&field["name"]),
+        columns: columns.collect(),
+        filter: view.map(|view| text(&view["filter"])).unwrap_or_default(),
+    })
+}
+
+/// The field by which a view makes its columns.
+fn by(view: &Value) -> &Value {
+    &view["verticalGroupByFields"]["nodes"][0]
+}
+
+/// Some cards of a board, in the order that the team has given them.
+pub struct Sheet {
+    pub cards: Vec<Card>,
+    /// How many there are in all.
+    pub all: usize,
+    /// Where the next ones begin.
+    pub next: Option<String>,
+}
+
+pub async fn cards(
+    host: &str,
+    folder: &Path,
+    board: &str,
+    frame: &Frame,
+    everybody: bool,
+    after: Option<&str>,
+) -> Result<Sheet, Refused> {
+    if !is_id(board) || after.is_some_and(|after| !is_id(after)) {
+        return Err(unknown_board());
+    }
+    let after = after.map(|after| format!("after: \"{after}\", ")).unwrap_or_default();
+    let lists = format!(
+        "node(id: \"{board}\") {{ ... on ProjectV2 {{
+            items(first: 100, {after}query: $filter, orderBy: {{ field: POSITION, direction: ASC }}) {{
+                totalCount pageInfo {{ hasNextPage endCursor }}
+                nodes {{ id isArchived
+                    fieldValueByName(name: $field) {{ ... on ProjectV2ItemFieldSingleSelectValue {{ optionId }} }}
+                    content {{ ...issue ...pull ... on DraftIssue {{ __typename title }} }} }} }} }} }}"
+    );
+    let mine = if everybody { "" } else { " assignee:@me" };
+    let variables = [
+        ("filter".to_owned(), format!("{}{mine}", frame.filter)),
+        ("field".to_owned(), if frame.field_name.is_empty() { "Status".to_owned() } else { frame.field_name.clone() }),
+    ];
+    let answer = ask(host, folder, &lists, &pieces(false), &variables).await?;
+    let items = &answer["data"]["node"]["items"];
+    if items.is_null() {
+        return Err(unknown_board());
+    }
+    let me = text(&answer["data"]["viewer"]["login"]);
+    let read = nodes(items).filter(|item| item["isArchived"] != true).filter_map(|item| {
+        let content = &item["content"];
+        let note = (content["__typename"] == "DraftIssue").then(|| text(&content["title"]));
+        let task = task(content, &me);
+        // What the person may not see stands there without anything in it.
+        (note.is_some() || task.is_some()).then(|| Card {
+            id: text(&item["id"]),
+            column: item["fieldValueByName"]["optionId"].as_str().map(str::to_owned),
+            task,
+            note,
+        })
+    });
+    let pages = &items["pageInfo"];
+    Ok(Sheet {
+        cards: read.collect(),
+        all: items["totalCount"].as_u64().and_then(|all| usize::try_from(all).ok()).unwrap_or_default(),
+        next: pages["endCursor"].as_str().filter(|_| pages["hasNextPage"] == true).map(str::to_owned),
+    })
+}
+
+/// Puts a card into another column, or into none. The whole team sees it.
+pub async fn move_card(
+    host: &str,
+    folder: &Path,
+    board: &str,
+    frame: &Frame,
+    card: &str,
+    column: Option<&str>,
+) -> Result<(), Refused> {
+    let is_known = column.is_none_or(|column| frame.columns.iter().any(|one| one.id == column));
+    if ![board, card, &frame.field].into_iter().all(is_id) || !is_known {
+        return Err(unknown_board());
+    }
+    let place = format!("projectId: \"{board}\", itemId: \"{card}\", fieldId: \"{}\"", frame.field);
+    let change = match column {
+        Some(column) => {
+            format!(
+                "updateProjectV2ItemFieldValue(input: {{ {place}, value: {{ singleSelectOptionId: \"{column}\" }} }})"
+            )
+        }
+        None => format!("clearProjectV2ItemFieldValue(input: {{ {place} }})"),
+    };
+    match run(host, folder, &format!("mutation {{ {change} {{ projectV2Item {{ id }} }} }}"), &[]).await {
+        Ok(_) => Ok(()),
+        Err(Refused { lacks: Some((Lacks::Boards, _)), .. }) => Err(Refused::plain(say!(
+            "У программы gh нет права менять доски. Набери в Терминале: gh auth refresh{} --scopes project",
+            "The program gh may not change boards. Type in Terminal: gh auth refresh{} --scopes project",
+            on(host)
+        ))),
+        Err(refused) => Err(refused),
+    }
+}
+
 fn read(answer: &Value, is_blind: bool) -> Reply {
     let data = &answer["data"];
     let left = data["rateLimit"]["remaining"].as_u64();
@@ -233,21 +418,29 @@ async fn ask_about_boards(
     lists: &str,
     variables: &[(String, String)],
 ) -> Result<(Value, bool), Refused> {
-    match ask(host, folder, lists, variables, true).await {
+    match ask(host, folder, lists, &pieces(true), variables).await {
         Err(Refused { lacks: Some((Lacks::Boards, _)), .. }) => {
-            Ok((ask(host, folder, lists, variables, false).await?, true))
+            Ok((ask(host, folder, lists, &pieces(false), variables).await?, true))
         }
         said => Ok((said?, false)),
     }
 }
 
+/// `pieces` are the fragments that `lists` speak of.
 async fn ask(
     host: &str,
     folder: &Path,
     lists: &str,
+    pieces: &str,
     variables: &[(String, String)],
-    with_boards: bool,
 ) -> Result<Value, Refused> {
+    let types: String = variables.iter().map(|(name, _)| format!("${name}: String! ")).collect();
+    let types = if types.is_empty() { types } else { format!("({types})") };
+    let question = format!("query{types} {{ viewer {{ login }} rateLimit {{ remaining }}\n{lists} }}\n{pieces}");
+    run(host, folder, &question, variables).await
+}
+
+async fn run(host: &str, folder: &Path, question: &str, variables: &[(String, String)]) -> Result<Value, Refused> {
     let program = program::find("gh").ok_or_else(|| {
         let words = word!(
             "На этом Mac нет программы gh, а задачи приходят через неё",
@@ -255,25 +448,22 @@ async fn ask(
         );
         Refused::lacks(Lacks::Program, words, "brew install gh".into())
     })?;
-    let types: String = variables.iter().map(|(name, _)| format!("${name}: String! ")).collect();
-    let pieces = pieces(with_boards);
-    let question = format!("query({types}) {{ viewer {{ login }} rateLimit {{ remaining }}\n{lists} }}\n{pieces}");
     let mut run = program::command(&program);
     run.args(["api", "graphql", "--hostname", host, "-f", &format!("query={question}")]).current_dir(folder);
     for (name, value) in variables {
         run.args(["-f", &format!("{name}={value}")]);
     }
-    run.envs([("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1"), ("NO_COLOR", "1")]);
+    run.envs(QUIET);
     let said = program::ask(run, PATIENCE).await.map_err(|_| Refused::plain(too_slow()))?;
     heard(host, &said)
 }
 
 /// What is asked about a task.
 fn pieces(with_boards: bool) -> String {
-    const BOTH: &str = "__typename number title url updatedAt repository { nameWithOwner } \
+    const BOTH: &str = "__typename number title url state updatedAt repository { nameWithOwner } \
         labels(first: 8) { nodes { name } } assignees(first: 6) { nodes { login } }";
     let stands = if with_boards {
-        "projectItems(first: 5) { nodes { isArchived project { id title url closed } \
+        "projectItems(first: 5) { nodes { id isArchived project { id title url closed } \
         fieldValueByName(name: \"Status\") { ... on ProjectV2ItemFieldSingleSelectValue { name color } } } }"
     } else {
         ""
@@ -381,6 +571,11 @@ fn task(of: &Value, me: &str) -> Option<Task> {
         asked: false,
         assignees,
         updated_at: text(&of["updatedAt"]),
+        over: match of["state"].as_str() {
+            Some("MERGED") => Some(Over::Merged),
+            Some("CLOSED") => Some(Over::Closed),
+            _ => None,
+        },
         draft: of["isDraft"] == true,
         review: of["reviewDecision"].as_str().map(str::to_owned),
         checks: match of["statusCheckRollup"]["state"].as_str() {
@@ -394,6 +589,7 @@ fn task(of: &Value, me: &str) -> Option<Task> {
         stands: on_boards(of)
             .map(|item| Stand {
                 board: text(&item["project"]["id"]),
+                card: text(&item["id"]),
                 column: item["fieldValueByName"]["name"].as_str().map(str::to_owned),
                 color: item["fieldValueByName"]["color"].as_str().map(str::to_lowercase),
             })
@@ -540,9 +736,9 @@ mod tests {
             "labels": { "nodes": [{ "name": "ui" }] }, "assignees": { "nodes": [] },
             "closingIssuesReferences": { "nodes": [{ "number": 12 }] },
             "projectItems": { "nodes": [
-                { "isArchived": false, "project": { "id": "PVT_1", "title": "Site", "url": "https://github.com/orgs/studio/projects/1", "closed": false },
+                { "id": "PVTI_1", "isArchived": false, "project": { "id": "PVT_1", "title": "Site", "url": "https://github.com/orgs/studio/projects/1", "closed": false },
                   "fieldValueByName": { "name": "In review", "color": "PURPLE" } },
-                { "isArchived": false, "project": { "id": "PVT_2", "title": "Alpha", "url": "https://github.com/orgs/studio/projects/2", "closed": false },
+                { "id": "PVTI_2", "isArchived": false, "project": { "id": "PVT_2", "title": "Alpha", "url": "https://github.com/orgs/studio/projects/2", "closed": false },
                   "fieldValueByName": null },
                 { "isArchived": true, "project": { "id": "PVT_3", "title": "Old", "url": "", "closed": false }, "fieldValueByName": null },
                 { "isArchived": false, "project": { "id": "PVT_4", "title": "Closed", "url": "", "closed": true }, "fieldValueByName": null },
@@ -588,8 +784,11 @@ mod tests {
     #[test]
     fn a_task_stands_on_the_boards_that_are_still_in_use() {
         let stands = task(&pull(), "me").unwrap().stands;
-        let review = Stand { board: "PVT_1".into(), column: Some("In review".into()), color: Some("purple".into()) };
-        assert_eq!(stands, [review, Stand { board: "PVT_2".into(), column: None, color: None }]);
+        let stand = |board: &str, card: &str, column: Option<(&str, &str)>| {
+            let (column, color) = column.map(|(column, color)| (column.to_owned(), color.to_owned())).unzip();
+            Stand { board: board.into(), card: card.into(), column, color }
+        };
+        assert_eq!(stands, [stand("PVT_1", "PVTI_1", Some(("In review", "purple"))), stand("PVT_2", "PVTI_2", None)]);
         let (one, two) = (pull(), pull());
         let mut found: Vec<Board> = boards([&one, &two].into_iter()).collect();
         tidy(&mut found);

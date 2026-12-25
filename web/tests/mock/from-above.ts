@@ -1,4 +1,4 @@
-import type { Board, Digest, Item, Note, Spent, Stand, Task, Tree } from "../../src/api/types.ts";
+import type { Board, Digest, Item, Note, Spent, Stand, Task, TeamBoard, TeamCard, Tree } from "../../src/api/types.ts";
 import type { MockCore } from "./core.ts";
 import { word } from "./language.ts";
 import { earlier } from "./world.ts";
@@ -148,7 +148,8 @@ const boards = (): Board[] => [
   { id: RELEASE, title: word("Выпуск 0.3", "Release 0.3"), url: "https://github.com/orgs/example/projects/3" },
   { id: STUDIO, title: word("Сайт студии", "Studio site"), url: "https://github.com/orgs/studio/projects/1" },
 ];
-const at = (column: string, color: string, board = RELEASE): Stand[] => [{ board, column, color }];
+let cards = 0;
+const at = (column: string, color: string, board = RELEASE): Stand[] => [{ board, card: `card-${(cards += 1)}`, column, color }];
 
 /** The same work in a team: whose each task is, and where it stands on the board of the team. The person is `me` there. */
 export function teamTasks(): Task[] {
@@ -186,13 +187,59 @@ const elsewhere = (): Task => ({
   projectId: undefined,
 });
 
-/** A team that keeps its tasks on a board of GitHub, seen by one of them. */
+/** What is over already, and stands on the board of the team all the same. */
+const finished = (): Task => ({
+  ...task("pull", 26, word("Вход по лицу на телефоне", "Sign in with Face ID on the phone"), {
+    mine: true,
+    over: "merged",
+    updatedAt: earlier(3 * DAY),
+  }),
+});
+
+const columns: [id: string, name: string, color: string][] = [
+  ["a1", "Backlog", "gray"],
+  ["b2", "Ready", "blue"],
+  ["c3", "In progress", "yellow"],
+  ["d4", "In review", "purple"],
+  ["e5", "Done", "green"],
+];
+
+/** The board of the team as it is on GitHub, in the order of the team and not in the one of the tasks. */
+function releaseBoard(tasks: Task[]): TeamBoard {
+  const [{ id, title, url }] = boards() as [Board];
+  const columnOf = ({ stands }: Task) => columns.find(([, name]) => name === stands[0]?.column)?.[0];
+  const cards = [24, 27, 18, 31, 33, 22, 12].map((number): TeamCard => {
+    const one = tasks.find((task) => task.number === number)!;
+    return { id: one.stands[0]!.card, column: columnOf(one), task: one };
+  });
+  const note: TeamCard = { id: "note-1", column: "a1", note: word("Спросить студию про шрифт", "Ask the studio about the typeface") };
+  const over: TeamCard = { id: "card-over", column: "e5", task: finished() };
+  return { at: earlier(MINUTE), id, title, url, columns: columns.map(([id, name, color]) => ({ id, name, color })), cards: [note, ...cards, over], more: 0 };
+}
+
+/** A team that keeps its tasks on two boards of GitHub, seen by one of them. */
 export function inTeam(core: MockCore) {
   fromAbove(core);
-  const [release] = boards();
-  core.above.tasks.gorynych = { at: earlier(MINUTE), me: "me", boards: [release!], tasks: teamTasks() };
-  const mine = teamTasks().filter((one) => one.mine || one.asked);
-  core.above.mine = { at: earlier(MINUTE), me: "me", boards: boards(), tasks: [...mine, elsewhere()] };
+  const { above } = core;
+  const [release, studio] = boards() as [Board, Board];
+  const tasks = teamTasks();
+  above.tasks.gorynych = { at: earlier(MINUTE), me: "me", boards: [release], tasks };
+  const headline = elsewhere();
+  above.mine = { at: earlier(MINUTE), me: "me", boards: boards(), tasks: [...tasks.filter((one) => one.mine || one.asked), headline] };
+  above.boards[RELEASE] = releaseBoard(tasks);
+  const doing = word("В работе", "Doing");
+  above.boards[STUDIO] = {
+    ...above.boards[RELEASE]!,
+    id: STUDIO,
+    title: studio.title,
+    url: studio.url,
+    columns: [
+      { id: "s1", name: word("Не начато", "To do"), color: "gray" },
+      { id: "s2", name: doing, color: "orange" },
+      { id: "s3", name: word("Готово", "Ready"), color: "green" },
+    ],
+    cards: [{ id: headline.stands[0]!.card, column: "s2", task: headline }],
+  };
 }
 
 export const someNotes = (): Note[] => [

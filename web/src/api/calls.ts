@@ -55,6 +55,7 @@ import type {
   SkillPage,
   Spent,
   Tasks,
+  TeamBoard,
   Traces,
   Tree,
   Version,
@@ -291,6 +292,13 @@ export const readTasks = (projectId: string, anew: boolean) =>
   request<Tasks>("GET", `${about(projectId, "tasks")}${anew ? "?anew=true" : ""}`, { timeout: LONG });
 
 /** Everything that is on the person, wherever it lies. The Mac keeps it for a minute. */
+export const readTeamBoard = (board: string, all: boolean, anew: boolean) =>
+  request<TeamBoard>("GET", `/api/boards/${id(board)}?all=${all}${anew ? "&anew=true" : ""}`, { timeout: LONG });
+
+/** Into another column, or into none. The whole team sees it. */
+export const moveTeamCard = (board: string, card: string, column: string | null) =>
+  request("PATCH", `/api/boards/${id(board)}/cards/${id(card)}`, { body: { column }, timeout: LONG });
+
 export const readMyTasks = (anew: boolean) => request<Tasks>("GET", `/api/tasks${anew ? "?anew=true" : ""}`, { timeout: LONG });
 
 export const readNotes = (projectId: string, words = "", signal?: AbortSignal) =>
@@ -476,6 +484,9 @@ export const removeAccount = (accountId: string) => request("DELETE", `/api/acco
 export const refreshAccount = (accountId: string) => request("POST", `/api/accounts/${id(accountId)}/refresh`);
 
 export const startLogin = (accountId: string) => request<Login>("POST", `/api/accounts/${id(accountId)}/login`);
+
+/** Of `gh`, the program that the tasks come through. Signed in already, it gets the right to read boards. */
+export const startTaskLogin = () => request<Login>("POST", "/api/tasks/login");
 
 export const sendLoginCode = (loginId: string, code: string) =>
   request<Login>("POST", `/api/logins/${id(loginId)}/code`, { body: { code } });

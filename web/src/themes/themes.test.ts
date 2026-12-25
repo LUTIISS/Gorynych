@@ -111,6 +111,14 @@ describe("a palette", () => {
     }
   });
 
+  it("tells the columns of a team apart by the colours that they have there", () => {
+    for (const [at, one] of stands.entries()) {
+      for (const other of stands.slice(at + 1)) {
+        for (const theme of [0, 1]) expect(distance(meaning.get(one)![theme]!, meaning.get(other)![theme]!), `${one} and ${other}`).toBeGreaterThan(0.075);
+      }
+    }
+  });
+
   it("leaves the colours of the programs alone", () => {
     for (const palette of palettes) {
       const own = tokensAfter(`[data-palette="${palette}"] {`);

@@ -564,6 +564,12 @@ impl Store {
         self.all(sql, [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
     }
 
+    /// Chats that work in a copy, with its folder.
+    pub fn chats_in_copies(&self) -> Result<Vec<(String, String)>> {
+        let sql = "SELECT id, folder FROM chat WHERE folder IS NOT NULL AND deleted IS NULL ORDER BY updated DESC";
+        self.all(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
+    }
+
     /// Ids and folders, the lately used first.
     pub fn projects_by_use(&self) -> Result<Vec<(String, String)>> {
         let sql = "SELECT p.id, p.path FROM project p LEFT JOIN chat c ON c.project = p.id AND c.deleted IS NULL

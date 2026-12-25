@@ -71,7 +71,8 @@ export function cardsOf(chats: Chat[], tasks: Task[], { words = "", projectId, a
   return { chats: found, tasks: byWorth(open) };
 }
 
-const wordsOf = ({ number, title, labels, stands, repository }: Task) =>
+/** What a task is found by. */
+export const wordsOf = ({ number, title, labels, stands, repository }: Task) =>
   [`#${number}`, title, ...labels, ...stands.map(({ column }) => column), repository].join(" ");
 
 export const sizeOf = ({ chats, tasks }: Cards, column: Column) =>
@@ -91,19 +92,28 @@ export const untaken = (tasks: Task[]) =>
  */
 export const withoutChat = (tasks: Task[]) => withoutTwins(tasks).filter(({ chats }) => chats.length === 0);
 
-function withoutTwins(tasks: Task[]): Task[] {
+export function withoutTwins(tasks: Task[]): Task[] {
   const issues = new Set(tasks.filter(({ kind }) => kind === "issue").map(({ repository, number }) => `${repository} ${number}`));
   const isTwin = ({ kind, asked, repository, with: others }: Task) =>
     kind === "pull" && !asked && others.some((number) => issues.has(`${repository} ${number}`));
   return tasks.filter((task) => !isTwin(task));
 }
 
-/** The tasks that a chat is about, by chat. Of an issue and the pull request that closes it the issue is enough. */
-export function aboutOf(tasks: Task[]): Map<string, Task[]> {
+/** What a chat is about on GitHub. */
+export interface About {
+  task: Task;
+  /** What has come of it: the task itself, or the one that closes the issue. */
+  pull?: Task;
+}
+
+/** By chat. Of an issue and the pull request that closes it the issue is named, and the pull request says how far it is. */
+export function aboutOf(tasks: Task[]): Map<string, About[]> {
   const about = new Map<string, Task[]>();
   for (const task of tasks) {
     for (const id of task.chats) about.set(id, [...(about.get(id) ?? []), task]);
   }
-  for (const [id, all] of about) about.set(id, withoutTwins(all));
-  return about;
+  const closes = (issue: Task) => ({ kind, repository, with: others }: Task) =>
+    kind === "pull" && repository === issue.repository && others.includes(issue.number);
+  const pullOf = (task: Task) => (task.kind === "pull" ? task : byWorth(tasks.filter(closes(task)))[0]);
+  return new Map([...about].map(([id, all]) => [id, withoutTwins(all).map((task) => ({ task, pull: pullOf(task) }))]));
 }

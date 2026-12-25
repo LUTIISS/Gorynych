@@ -3,7 +3,7 @@ import type { RefObject } from "react";
 import type { Chat } from "@/api/types";
 import type { MenuGroups } from "@/components/ui/menu";
 import { text } from "@/text";
-import { canMove, type Column, columns } from "./columns";
+import { canMove, type Column } from "./columns";
 import { moveWithWord } from "./move";
 import type { Held } from "./use-hold";
 
@@ -16,10 +16,17 @@ export function actionsFor(chat: Chat, column: Column): MenuGroups[number] {
   ];
 }
 
-type Step = { kind: "over"; column: Column } | { kind: "put" } | { kind: "back" };
+type Step<C> = { kind: "over"; column: C } | { kind: "put" } | { kind: "back" };
 
-/** What a key means while a card is in the hand of the keyboard. Undefined when it means nothing here. */
-export function byKeys(key: string, { from, targets, over }: Held): Step | undefined {
+/**
+ * What a key means while a card is in the hand of the keyboard, among these columns from left to right. Undefined when it means
+ * nothing here.
+ */
+export function byKeys<C extends string>(
+  key: string,
+  { from, targets, over }: Held<C>,
+  columns: readonly C[],
+): Step<C> | undefined {
   if (key === "Escape") return { kind: "back" };
   if (key === "Enter" || key === " ") return { kind: "put" };
   if (key !== "ArrowLeft" && key !== "ArrowRight") return undefined;

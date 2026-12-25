@@ -741,6 +741,27 @@ export const en: Words = {
       },
     },
 
+    team: {
+      boards: "Boards",
+      none: "On no board",
+      onYou: (n) => `${count(n, "task")} assigned to you`,
+      find: "Task",
+      noColumn: "No status",
+      note: "A note on the board",
+      open: "Open the board on GitHub",
+      noneOfMine: "Nothing on this board is assigned to you.",
+      empty: "There is nothing on this board yet.",
+      more: (shown, more) => `These are the first ${shown}, GitHub has ${more} more.`,
+      failed: "The board did not load",
+      old: (problem, ago) => `${problem}. This is the board as it was ${ago}.`,
+      moveTo: (column) => `Move to “${column}”`,
+      ask: "Move the card on GitHub?",
+      askText: (title, column, board) =>
+        `“${title}” goes into the column “${column}” on the board “${board}”. The whole team will see it. From now on cards move right away, without a question.`,
+      move: "Move",
+      staysPut: "This card stands where its task is on GitHub. Cards can be moved on the board of a team.",
+    },
+
     tasks: {
       title: "Tasks",
       number: (n) => `#${n}`,
@@ -770,6 +791,9 @@ export const en: Words = {
       none: "There are no open tasks.",
       noneOfMine: "Nothing is assigned to you.",
       showAll: "Show everyone’s",
+      signIn: "Sign in to GitHub",
+      allowBoards: "Allow reading boards",
+      orType: "Or in Terminal:",
       forgetIt: "Do not remind me",
       you: "you",
       isOn: "Assigned to:",
@@ -894,6 +918,8 @@ export const en: Words = {
       allTasks: "Everyone’s tasks",
       noTasks: "No GitHub tasks",
       asking: "Asking GitHub for tasks",
+      view: "What the board shows",
+      views: { chats: "Chats", team: "GitHub" },
       find: "Chat or task",
       more: (n) => `${n} more`,
       taken: (title) => `Picked up: ${title}. The arrow keys choose a column, Space puts it down, Escape puts it back.`,
@@ -1433,6 +1459,9 @@ export const en: Words = {
 
     signIn: {
       title: (provider, account) => `Sign in: ${provider} ${account}`,
+      tasks: "Sign in to GitHub",
+      tasksText: "The program gh on this Mac signs in, and tasks and the boards of the team come through it. It keeps the sign-in itself.",
+      tasksDone: "The tasks are on their way.",
       whose:
         "The account you sign in to on that page is the one that gets connected. If you need another one, copy the link and open it in a private window.",
       starting: "Getting the sign-in ready on the Mac",

@@ -2,10 +2,12 @@
 
 mod common;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
 use common::{Desk, member};
+use gorynych_core::model::{Login, LoginStep, Push};
 use gorynych_core::tasks::{Checks, Lacks, Task, Tasks};
 use serde_json::{Value, json};
 use tokio::test;
@@ -150,6 +152,10 @@ async fn a_task_brings_its_branch_its_chat_and_its_calls() {
     let by_name = desk.core.add_tree(&desk.project, "contacts").await.unwrap();
     let chat = desk.core.create_chat(&desk.project, &[member("claude/own")], Some("Возьми #12 и сделай")).unwrap();
     desk.core.create_chat(&desk.project, &[member("claude/own")], Some("Возьми #123")).unwrap();
+    let on_branch = |tree: &str, words: &str| {
+        desk.core.create_chat_in(&desk.project, Some(tree), &[member("claude/own")], Some(words), &[]).unwrap().id
+    };
+    let [silent, twice] = [on_branch(&by_name.path, "Сделай красиво"), on_branch(&by_branch.path, "Доделай #12")];
     // Asked a moment ago and without a repository then; now it is asked anew.
     let known = desk.core.tasks(&desk.project, true).await.unwrap();
     assert_eq!((known.problem.as_ref(), known.tasks.len()), (None, 3));
@@ -158,7 +164,9 @@ async fn a_task_brings_its_branch_its_chat_and_its_calls() {
         (&contacts.trees, &contacts.with, &contacts.labels),
         (&vec![by_branch.path], &vec![41], &vec!["ui".to_owned()])
     );
-    assert_eq!(contacts.chats, [chat.id]);
+    let of = |chats: &[String]| chats.iter().cloned().collect::<BTreeSet<_>>();
+    assert_eq!((contacts.chats.len(), of(&contacts.chats)), (2, of(&[twice, chat.id])), "each of them once");
+    assert_eq!(pull.chats, [silent], "it works on the branch, and nobody has named the number");
     assert_eq!(contacts.notes.iter().map(|note| note.name.as_str()).collect::<Vec<_>>(), ["2026-12-22 Команда"]);
     assert_eq!(logo.notes.iter().map(|note| note.name.as_str()).collect::<Vec<_>>(), ["Идеи"], "by its number");
     assert_eq!((pull.trees.as_slice(), pull.review.as_deref()), (&[by_name.path][..], Some("APPROVED")));
@@ -194,9 +202,10 @@ async fn what_is_missing_is_told_only_to_whoever_has_something_from_github() {
     let desk = Desk::new().await;
     // Nobody is signed in, and no project here comes from there.
     let nothing = desk.core.my_tasks(false).await.unwrap();
-    assert_eq!((nothing.problem, nothing.lacks, nothing.tasks.len()), (None, None, 0));
+    assert_eq!((nothing.quiet, nothing.lacks, nothing.tasks.len()), (true, Some(Lacks::Login), 0));
     desk.copy_of("studio/site");
     for lacking in [desk.core.my_tasks(true).await.unwrap(), desk.core.tasks(&desk.project, true).await.unwrap()] {
+        assert!(!lacking.quiet);
         assert_eq!(lacking.problem.unwrap(), "Программа gh не вошла в GitHub");
         assert_eq!(
             (lacking.lacks, lacking.repair.as_deref()),
@@ -271,4 +280,78 @@ async fn a_repository_that_has_moved_is_known_by_its_old_name() {
         (mine.tasks[0].repository.as_str(), mine.tasks[0].project_id.as_ref()),
         ("club/site", Some(&desk.project))
     );
+}
+
+impl Desk {
+    /// The next step of the sign-in for the tasks.
+    async fn sign_in_is(&mut self, step: LoginStep) -> Login {
+        self.until("a step of the sign-in", |push| match push {
+            Push::Login { login } if login.account_id == "tasks" && login.step == step => Some(login.clone()),
+            _ => None,
+        })
+        .await
+    }
+
+    fn say_to_gh(&self, word: &str) {
+        std::fs::write(self.data.join("quiet/.gh").join(word), "").unwrap();
+    }
+
+    fn signing(&self) -> String {
+        std::fs::read_to_string(self.data.join("quiet/.gh/signing")).unwrap()
+    }
+}
+
+#[test(flavor = "multi_thread")]
+async fn gh_is_signed_in_with_a_code_from_any_device_and_the_clipboard_is_left_alone() {
+    let mut desk = Desk::new().await;
+    desk.copy_of("studio/site");
+    let issue = written("studio/site", "issues", 12, json!({ "assignees": to_me() }));
+    assert_eq!(desk.core.my_tasks(false).await.unwrap().lacks, Some(Lacks::Login));
+    desk.core.start_task_login().unwrap();
+    let shown = desk.sign_in_is(LoginStep::ShowCode).await;
+    assert_eq!(
+        (shown.user_code.as_deref(), shown.url.as_deref()),
+        (Some("ABCD-1234"), Some("https://github.com/login/device"))
+    );
+    assert_eq!(desk.signing(), "auth login --web --hostname github.com --scopes read:project --clipboard=false");
+    let world = json!({ "login": "me", "repositories": { "studio/site": { "issues": [issue] } } });
+    std::fs::write(desk.data.join("quiet/.gh/next.json"), world.to_string()).unwrap();
+    desk.say_to_gh("typed");
+    desk.sign_in_is(LoginStep::Done).await;
+    let mine = desk.core.my_tasks(false).await.unwrap();
+    assert_eq!((mine.lacks, mine.tasks.len()), (None, 1), "and the tasks are there at once");
+}
+
+#[test(flavor = "multi_thread")]
+async fn whoever_is_signed_in_only_adds_the_right_to_read_boards() {
+    let mut desk = Desk::new().await;
+    desk.copy_of("studio/site");
+    let issue =
+        written("studio/site", "issues", 12, json!({ "assignees": to_me(), "projectItems": on_board("Ready") }));
+    desk.github(&json!({ "login": "me", "blind": true, "repositories": { "studio/site": { "issues": [issue] } } }));
+    desk.core.my_tasks(false).await.unwrap();
+    // An older `gh` does not know every word.
+    desk.say_to_gh("old");
+    desk.core.start_task_login().unwrap();
+    desk.sign_in_is(LoginStep::ShowCode).await;
+    assert_eq!(desk.signing(), "auth refresh --hostname github.com --scopes read:project");
+    desk.say_to_gh("refused");
+    let failed = desk.sign_in_is(LoginStep::Failed).await;
+    assert!(failed.problem.as_ref().unwrap().contains("access_denied"), "{failed:?}");
+
+    desk.core.start_task_login().unwrap();
+    desk.sign_in_is(LoginStep::ShowCode).await;
+    desk.say_to_gh("typed");
+    desk.sign_in_is(LoginStep::Done).await;
+    let mine = desk.core.my_tasks(false).await.unwrap();
+    assert_eq!((mine.lacks, mine.tasks[0].stands.len()), (None, 1));
+
+    let login = desk.core.start_task_login().unwrap();
+    desk.sign_in_is(LoginStep::ShowCode).await;
+    desk.core.cancel_login(&login.id);
+    let id = login.id;
+    desk.until("the end of the sign-in", |push| {
+        matches!(push, Push::LoginGone { id: gone } if *gone == id).then_some(())
+    })
+    .await;
 }

@@ -15,12 +15,16 @@ const dots: Record<string, string> = {
   purple: "bg-stand-purple",
 };
 
+export const StandDot = ({ color, className }: { color?: string; className?: string }) => (
+  <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dots[color ?? ""] ?? dots.gray, className)} />
+);
+
 /** The column in which a task stands on the board of its team, with the name and the colour that it has there. */
 export function StandSign({ stand: { column, color }, className }: { stand: Stand; className?: string }) {
   if (!column) return null;
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5 text-soft-foreground", className)}>
-      <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", dots[color ?? ""] ?? dots.gray)} />
+      <StandDot color={color} />
       <span className="sr-only">{text.tasks.stand}</span>
       <span className="min-w-0 truncate">{column}</span>
     </span>

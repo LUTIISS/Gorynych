@@ -31,6 +31,22 @@ export function pickTasks({ whose, isChosen }: BoardTasks): FilterGroup {
   };
 }
 
+/** The same for the board of a team, which is about nothing but tasks. */
+export function pickWhose(whose: Whose, isChosen: boolean): FilterGroup {
+  const press = (id: Whose) => chooseWhose(id === "all" && whose === "all" ? "mine" : id);
+  return {
+    label: text.board.tasks,
+    isOne: true,
+    options: (["mine", "all"] as const).map((id) => ({
+      id,
+      label: text.board.whose[id],
+      on: whose === id,
+      press: () => press(id),
+      chip: whose === id && id === "all" && isChosen ? text.board.allTasks : undefined,
+    })),
+  };
+}
+
 const REMINDED = "boardsReminder";
 
 /** After the tasks: that they are on their way, that something is missing, or that there are none. */
@@ -46,7 +62,7 @@ export function AboutTasks({ tasks: { whose, cards, said, isLoading } }: { tasks
   }
   // Not everybody keeps their tasks on a board, and nobody can know that without looking.
   const isBlind = said?.lacks === "boards";
-  if (said?.problem && (isBlind ? isReminded : said.lacks || whose === "mine")) {
+  if (said?.problem && !said.quiet && (isBlind ? isReminded : said.lacks || whose === "mine")) {
     return (
       <Trouble said={said} className="px-1.5 py-2">
         {isBlind ? (

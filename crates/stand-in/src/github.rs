@@ -2,24 +2,62 @@
 //! `.gh/world.json` of the folder it is started in. What it says, also when it refuses, is what the real one (2.101.0) has said on
 //! 24 December 2026. Every question is written into `.gh/asked`.
 //!
-//! The world is `{ login, blind?, trouble?, repositories: { "owner/name": { now?, issues, pulls } } }`. The tasks in it are written
-//! as GitHub writes them, and a pull request may have `reviewers` beside that. `blind`: without the right to read boards.
-//! `trouble`: `forgotten`, `offline`, `slow` or `limit`. Without a world nobody is signed in.
+//! The world is `{ login, left?, blind?, mayMove?, trouble?, repositories: { "owner/name": { now?, issues, pulls } }, boards? }`.
+//!
+//! - The tasks are written as GitHub writes them, open where nothing else is said, and a pull request may have `reviewers`.
+//! - `boards` are `{ id: { title, options: [[id, name, color]], filter?, items: [{ id, option?, url?, note?, archived? }] } }`, with
+//!   the address of a task or a note in every item. Without them a task may have `projectItems` of its own.
+//! - `blind`: without the right to read boards, `mayMove: false`: without the one to change them. `trouble`: `forgotten`,
+//!   `offline`, `slow` or `limit`. Without a world nobody is signed in.
 
 use std::collections::HashMap;
 use std::io::Write as _;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+
+type Fields<'a> = HashMap<&'a str, &'a str>;
+
+/// Shows a code and waits until somebody has typed it somewhere, which is a file in a test: `.gh/typed`, or `.gh/refused`. Then
+/// `.gh/next.json` is the world, or the one that is there may read boards.
+fn sign_in(words: &[&str]) -> i32 {
+    let _ = std::fs::create_dir_all(".gh");
+    std::fs::write(".gh/signing", words.join(" ")).unwrap();
+    if std::path::Path::new(".gh/old").exists() && words.contains(&"--clipboard=false") {
+        eprintln!("unknown flag: --clipboard");
+        return 1;
+    }
+    eprintln!("\n! First copy your one-time code: ABCD-1234");
+    eprintln!("Open this URL to continue in your web browser: https://github.com/login/device");
+    for _ in 0..400 {
+        if std::fs::remove_file(".gh/typed").is_ok() {
+            if words[1] == "login" {
+                std::fs::rename(".gh/next.json", ".gh/world.json").unwrap();
+            } else {
+                let mut world: Value =
+                    serde_json::from_str(&std::fs::read_to_string(".gh/world.json").unwrap()).unwrap();
+                world["blind"] = false.into();
+                std::fs::write(".gh/world.json", world.to_string()).unwrap();
+            }
+            eprintln!("\u{2713} Authentication complete.");
+            return 0;
+        }
+        if std::fs::remove_file(".gh/refused").is_ok() {
+            eprintln!("failed to authenticate via web browser: access_denied");
+            return 1;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    1
+}
 
 /// Gives the number that the program ends with.
 pub fn gh(words: &[&str]) -> i32 {
-    let Some(["api", "graphql", "--hostname", _]) = words.get(..4) else { panic!("nobody taught me gh {words:?}") };
-    let fields: HashMap<&str, &str> = words[4..].chunks(2).filter_map(|pair| pair.get(1)?.split_once('=')).collect();
-    let asked: Vec<&str> = fields.iter().filter(|(name, _)| **name != "query").map(|(_, value)| *value).collect();
-    let mut file = std::fs::File::options().create(true).append(true).open(asked_in());
-    if let Ok(file) = &mut file {
-        writeln!(file, "{}", asked.join(" ")).unwrap();
+    if words.first() == Some(&"auth") {
+        return sign_in(words);
     }
+    let Some(["api", "graphql", "--hostname", _]) = words.get(..4) else { panic!("nobody taught me gh {words:?}") };
+    let fields: Fields = words[4..].chunks(2).filter_map(|pair| pair.get(1)?.split_once('=')).collect();
+    write_down(&fields);
     let Ok(world) = std::fs::read_to_string(".gh/world.json") else {
         eprintln!(
             "To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token."
@@ -49,18 +87,37 @@ pub fn gh(words: &[&str]) -> i32 {
         _ => {}
     }
     let question = fields["query"];
-    if world["blind"] == true && question.contains("projectItems") {
-        return refuse(json!({
-            "type": "INSUFFICIENT_SCOPES", "locations": [{ "line": 1, "column": 24 }],
-            "message": "Your token has not been granted the required scopes to execute this query. The 'projectItems' field requires one of the following scopes: ['read:project'], but your token has only been granted the: ['gist', 'read:org', 'repo'] scopes. Please modify your token's scopes at: https://github.com/settings/tokens.",
-        }));
+    if question.starts_with("mutation") {
+        return change(world, question);
     }
-    answer(&world, &fields, question.contains("projectItems"))
+    let speaks_of_boards = question.contains("projectItems") || question.contains("ProjectV2");
+    if world["blind"] == true && speaks_of_boards {
+        return refuse(without_right("projectItems", "read:project"));
+    }
+    match between(question, "node(id: \"", "\"") {
+        Some(board) => draw(&world, &fields, question, board),
+        None => list(&world, &fields, question.contains("projectItems")),
+    }
 }
 
-fn asked_in() -> &'static str {
+fn write_down(fields: &Fields) {
     let _ = std::fs::create_dir_all(".gh");
-    ".gh/asked"
+    let asked: Vec<&str> = fields.iter().filter(|(name, _)| **name != "query").map(|(_, value)| *value).collect();
+    if let Ok(mut file) = std::fs::File::options().create(true).append(true).open(".gh/asked") {
+        writeln!(file, "{}", asked.join(" ")).unwrap();
+    }
+}
+
+/// What stands behind some words, up to an end.
+fn between<'a>(text: &'a str, begin: &str, end: &str) -> Option<&'a str> {
+    text.split_once(begin)?.1.split_once(end).map(|(found, _)| found)
+}
+
+fn without_right(field: &str, right: &str) -> Value {
+    let message = format!(
+        "Your token has not been granted the required scopes to execute this query. The '{field}' field requires one of the following scopes: ['{right}'], but your token has only been granted the: ['gist', 'read:org', 'repo'] scopes. Please modify your token's scopes at: https://github.com/settings/tokens."
+    );
+    json!({ "type": "INSUFFICIENT_SCOPES", "locations": [{ "line": 1, "column": 24 }], "message": message })
 }
 
 fn refuse(error: Value) -> i32 {
@@ -69,78 +126,204 @@ fn refuse(error: Value) -> i32 {
     1
 }
 
-fn answer(world: &Value, fields: &HashMap<&str, &str>, with_boards: bool) -> i32 {
-    let login = &world["login"];
-    let none = Map::new();
-    let repositories = world["repositories"].as_object().unwrap_or(&none);
-    let is_me =
-        |people: &Value| people.as_array().is_some_and(|people| people.iter().any(|one| one["login"] == *login));
-    // As they come: with their kind and the name that the repository has now.
-    let tasks = |name: &str, kind: &str| -> Vec<Value> {
-        let Some(repository) = repositories.get(name) else { return Vec::new() };
-        let (list, typename) = if kind == "issue" { ("issues", "Issue") } else { ("pulls", "PullRequest") };
-        let mut tasks = repository[list].as_array().cloned().unwrap_or_default();
-        for task in &mut tasks {
-            task["__typename"] = typename.into();
-            task["repository"] = json!({ "nameWithOwner": repository["now"].as_str().unwrap_or(name) });
-            if !with_boards {
-                task.as_object_mut().unwrap().remove("projectItems");
-            }
-        }
-        tasks
-    };
-    let everywhere = |kind: &str| -> Vec<Value> { repositories.keys().flat_map(|name| tasks(name, kind)).collect() };
-    let mut data =
-        json!({ "viewer": { "login": login }, "rateLimit": { "remaining": world["left"].as_u64().unwrap_or(4_900) } });
-    let mut errors: Vec<Value> = Vec::new();
-    for (name, search) in fields.iter().filter(|(name, _)| ["open", "own", "asked"].contains(name)) {
-        let found: Vec<Value> = match *name {
-            "open" => {
-                let all = everywhere("issue").into_iter().chain(everywhere("pull"));
-                all.filter(|task| is_me(&task["assignees"]["nodes"])).collect()
-            }
-            "own" => everywhere("pull").into_iter().filter(|task| task["author"]["login"] == *login).collect(),
-            _ => {
-                let within = search.split_whitespace().find_map(|word| word.strip_prefix("repo:"));
-                let pulls = within.map_or_else(|| everywhere("pull"), |name| tasks(name, "pull"));
-                let wanted = |task: &Value| task["reviewers"].as_array().is_some_and(|all| all.contains(login));
-                pulls.into_iter().filter(wanted).collect()
-            }
-        };
-        data[*name] = json!({ "nodes": found });
-    }
-    let mut look = |at: String, owner: &str, name: &str| -> Option<String> {
-        let whole = format!("{owner}/{name}");
-        // Letters may be large or small.
-        let known = repositories.keys().find(|key| key.eq_ignore_ascii_case(&whole)).cloned();
-        if known.is_none() {
-            let message = format!("Could not resolve to a Repository with the name '{whole}'.");
-            errors.push(json!({ "type": "NOT_FOUND", "path": [at], "locations": [{ "line": 3, "column": 3 }], "message": message }));
-        }
-        known
-    };
-    for place in 0.. {
-        let (Some(owner), Some(name)) = (fields.get(&*format!("o{place}")), fields.get(&*format!("n{place}"))) else {
-            break;
-        };
-        let known = look(format!("p{place}"), owner, name);
-        data[format!("p{place}")] = known.map_or(
-            Value::Null,
-            |name| json!({ "nameWithOwner": repositories[&name]["now"].as_str().unwrap_or(&name) }),
-        );
-    }
-    if let (Some(owner), Some(name)) = (fields.get("owner"), fields.get("name")) {
-        data["repository"] = look("repository".into(), owner, name).map_or(Value::Null, |name| {
-            json!({ "issues": { "nodes": tasks(&name, "issue") }, "pullRequests": { "nodes": tasks(&name, "pull") } })
-        });
-    }
+/// What has come, together with what has not.
+fn say(data: &Value, errors: &[Value]) -> i32 {
     if errors.is_empty() {
         println!("{}", json!({ "data": data }));
         return 0;
     }
-    for error in &errors {
+    for error in errors {
         eprintln!("gh: {}", error["message"].as_str().unwrap());
     }
     println!("{}", json!({ "data": data, "errors": errors }));
     1
+}
+
+fn not_there(place: &str, message: String) -> Value {
+    json!({ "type": "NOT_FOUND", "path": [place], "locations": [{ "line": 1, "column": 12 }], "message": message })
+}
+
+fn list_of(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn entries(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    value.as_object().into_iter().flatten()
+}
+
+fn is_among(people: &Value, login: &Value) -> bool {
+    list_of(&people["nodes"]).any(|one| one["login"] == *login)
+}
+
+/// Every task of the world as it comes: with its kind, with the name that its repository has now, and with where it stands.
+fn tasks(world: &Value) -> Vec<Value> {
+    let mut all: Vec<Value> = Vec::new();
+    for (name, repository) in entries(&world["repositories"]) {
+        let now = repository["now"].as_str().unwrap_or(name);
+        for (list, typename) in [("issues", "Issue"), ("pulls", "PullRequest")] {
+            for task in list_of(&repository[list]) {
+                let mut task = task.clone();
+                task["__typename"] = typename.into();
+                task["repository"] = json!({ "nameWithOwner": now });
+                if task["state"].is_null() {
+                    task["state"] = "OPEN".into();
+                }
+                if world["boards"].is_object() {
+                    task["projectItems"] = json!({ "nodes": stands(world, &task["url"]) });
+                }
+                all.push(task);
+            }
+        }
+    }
+    all
+}
+
+fn address_of(board: &str) -> String {
+    format!("https://github.com/orgs/studio/projects/{board}")
+}
+
+/// Where a task stands on the boards of the world, as GitHub tells it beside the task.
+fn stands(world: &Value, url: &Value) -> Vec<Value> {
+    let of = |(id, board): (&String, &Value)| {
+        let item = list_of(&board["items"]).find(|item| item["url"] == *url)?;
+        let option = list_of(&board["options"]).find(|option| option[0] == item["option"]);
+        let value = option.map_or(Value::Null, |option| json!({ "name": option[1], "color": option[2] }));
+        let project = json!({ "id": id, "title": board["title"], "url": address_of(id), "closed": false });
+        Some(
+            json!({ "id": item["id"], "isArchived": item["archived"] == true, "project": project, "fieldValueByName": value }),
+        )
+    };
+    entries(&world["boards"]).filter_map(of).collect()
+}
+
+/// A question about tasks: those of the person, those of a repository, those that are over.
+fn list(world: &Value, fields: &Fields, with_boards: bool) -> i32 {
+    let login = &world["login"];
+    let mut all = tasks(world);
+    if !with_boards {
+        for task in &mut all {
+            task.as_object_mut().unwrap().remove("projectItems");
+        }
+    }
+    let is_pull = |task: &Value| task["__typename"] == "PullRequest";
+    let is_open = |task: &Value| task["state"] == "OPEN";
+    let is_mine = |task: &Value| is_among(&task["assignees"], login);
+    let has_opened = |task: &Value| is_pull(task) && task["author"]["login"] == *login;
+    let left = world["left"].as_u64().unwrap_or(4_900);
+    let mut data = json!({ "viewer": { "login": login }, "rateLimit": { "remaining": left } });
+    for (name, search) in fields.iter().filter(|(name, _)| ["open", "own", "asked", "issues", "pulls"].contains(name)) {
+        let within: Vec<&str> = search.split_whitespace().filter_map(|word| word.strip_prefix("repo:")).collect();
+        let is_within = |task: &Value| {
+            within.is_empty()
+                || within.iter().any(|name| task["repository"]["nameWithOwner"] == now(world, name).as_str())
+        };
+        let is_wanted = |task: &Value| match *name {
+            "open" => is_open(task) && is_mine(task),
+            "own" => is_open(task) && has_opened(task),
+            "asked" => is_open(task) && list_of(&task["reviewers"]).any(|one| one == login),
+            // Those that are over: of the repositories that are named, or of the person.
+            "issues" => !is_open(task) && !is_pull(task) && (!within.is_empty() || is_mine(task)),
+            _ => !is_open(task) && is_pull(task) && (!within.is_empty() || has_opened(task)),
+        };
+        let found: Vec<&Value> = all.iter().filter(|task| is_within(task) && is_wanted(task)).collect();
+        data[*name] = json!({ "nodes": found });
+    }
+    let mut errors: Vec<Value> = Vec::new();
+    let mut look = |place: &str, owner: &str, name: &str| -> Option<String> {
+        let whole = format!("{owner}/{name}");
+        // Letters may be large or small.
+        let known =
+            entries(&world["repositories"]).map(|(name, _)| name).find(|name| name.eq_ignore_ascii_case(&whole));
+        if known.is_none() {
+            errors.push(not_there(place, format!("Could not resolve to a Repository with the name '{whole}'.")));
+        }
+        known.map(|name| now(world, name))
+    };
+    for number in 0.. {
+        let of = |letter: char| fields.get(&*format!("{letter}{number}"));
+        let (Some(owner), Some(name)) = (of('o'), of('n')) else { break };
+        let place = format!("p{number}");
+        data[&place] = look(&place, owner, name).map_or(Value::Null, |name| json!({ "nameWithOwner": name }));
+    }
+    if let (Some(owner), Some(name)) = (fields.get("owner"), fields.get("name")) {
+        data["repository"] = look("repository", owner, name).map_or(Value::Null, |name| {
+            let of = |pulls: bool| -> Vec<&Value> {
+                let is_here = |task: &&Value| task["repository"]["nameWithOwner"] == name.as_str() && is_open(task);
+                all.iter().filter(is_here).filter(|task| is_pull(task) == pulls).collect()
+            };
+            json!({ "issues": { "nodes": of(false) }, "pullRequests": { "nodes": of(true) } })
+        });
+    }
+    say(&data, &errors)
+}
+
+/// The name that a repository has now. It may be asked for by an old one.
+fn now(world: &Value, name: &str) -> String {
+    world["repositories"][name]["now"].as_str().unwrap_or(name).to_owned()
+}
+
+/// A question about a board: how it looks, or which cards are on it.
+fn draw(world: &Value, fields: &Fields, question: &str, id: &str) -> i32 {
+    let mut data = json!({ "viewer": { "login": world["login"] }, "rateLimit": { "remaining": 4_900 }, "node": null });
+    let board = &world["boards"][id];
+    if board.is_null() {
+        let message = format!("Could not resolve to a node with the global id of '{id}'");
+        return say(&data, &[not_there("node", message)]);
+    }
+    if question.contains("views(") {
+        let option = |one: &Value| json!({ "id": one[0], "name": one[1], "color": one[2] });
+        let options: Vec<Value> = list_of(&board["options"]).map(option).collect();
+        let status = json!({ "id": "PVTSSF_1", "name": "Status", "options": options });
+        // The first view is a table, as on many boards, and its filter is no concern of the columns.
+        let table =
+            json!({ "layout": "TABLE_LAYOUT", "filter": "no:assignee", "verticalGroupByFields": { "nodes": [] } });
+        let filter = board["filter"].as_str().unwrap_or_default();
+        let view =
+            json!({ "layout": "BOARD_LAYOUT", "filter": filter, "verticalGroupByFields": { "nodes": [status] } });
+        let views = json!({ "nodes": [table, view] });
+        data["node"] = json!({ "title": board["title"], "url": address_of(id), "field": status, "views": views });
+        return say(&data, &[]);
+    }
+    let all = tasks(world);
+    let filter = fields.get("filter").copied().unwrap_or_default();
+    let mut shown: Vec<Value> = Vec::new();
+    for item in list_of(&board["items"]) {
+        let task = all.iter().find(|task| task["url"] == item["url"]);
+        let is_mine = task.is_some_and(|task| is_among(&task["assignees"], &world["login"]));
+        let is_open = task.is_none_or(|task| task["state"] == "OPEN");
+        if filter.contains("assignee:@me") && !is_mine || filter.contains("is:open") && !is_open {
+            continue;
+        }
+        let note = || json!({ "__typename": "DraftIssue", "title": item["note"] });
+        let option = item["option"].as_str().map_or(Value::Null, |option| json!({ "optionId": option }));
+        shown.push(json!({
+            "id": item["id"], "isArchived": item["archived"] == true, "fieldValueByName": option,
+            "content": task.cloned().unwrap_or_else(note),
+        }));
+    }
+    let from: usize = between(question, "after: \"", "\"").and_then(|after| after.parse().ok()).unwrap_or(0);
+    let page: Vec<&Value> = shown.iter().skip(from).take(100).collect();
+    let to = from + page.len();
+    let pages = json!({ "hasNextPage": to < shown.len(), "endCursor": to.to_string() });
+    data["node"] = json!({ "items": { "totalCount": shown.len(), "pageInfo": pages, "nodes": page } });
+    say(&data, &[])
+}
+
+/// Puts a card into another column, in the world itself.
+fn change(mut world: Value, question: &str) -> i32 {
+    const DOING: &str = "updateProjectV2ItemFieldValue";
+    if world["mayMove"] == false {
+        return refuse(without_right(DOING, "project"));
+    }
+    let of = |name: &str| between(question, &format!("{name}: \""), "\"").unwrap_or_default().to_owned();
+    let (board, item) = (of("projectId"), of("itemId"));
+    let option = question.contains(DOING).then(|| of("singleSelectOptionId"));
+    let items = world["boards"][&board]["items"].as_array_mut().into_iter().flatten();
+    let Some(found) = items.into_iter().find(|one| one["id"] == item.as_str()) else {
+        let message = format!("Could not resolve to a node with the global id of '{item}'");
+        return say(&json!({ DOING: null }), &[not_there(DOING, message)]);
+    };
+    found["option"] = option.map_or(Value::Null, Value::from);
+    std::fs::write(".gh/world.json", world.to_string()).unwrap();
+    say(&json!({ DOING: { "projectV2Item": { "id": item } } }), &[])
 }

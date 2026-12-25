@@ -57,6 +57,8 @@ export function createShelves<T>(read: (projectId: string, anew: boolean) => Pro
   const inTurn = createQueue();
   /** Wanted anew while an answer was on its way already, and that one may be from before the news. */
   const oncemore = new Set<string>();
+  /** Changes of one's own while an answer was on its way: it does not know them yet. */
+  const own = new Map<string, ((value: T) => T)[]>();
   const get = (projectId: string): Shelf<T> => all.get()[projectId] ?? EMPTY;
   const put = (projectId: string, change: Partial<Shelf<T>>) =>
     all.set({ ...all.get(), [projectId]: { ...get(projectId), ...change } });
@@ -72,11 +74,13 @@ export function createShelves<T>(read: (projectId: string, anew: boolean) => Pro
     if (isLoading || (!anew && at > 0 && Date.now() - at < fresh)) return;
     put(projectId, { isLoading: true });
     try {
-      const value = await inTurn(() => read(projectId, anew));
+      let value: T = await inTurn(() => read(projectId, anew));
+      for (const update of own.get(projectId) ?? []) value = update(value);
       put(projectId, { value, at: Date.now(), isLoading: false, problem: undefined });
     } catch (error) {
       put(projectId, { isLoading: false, problem: problemText(error) });
     }
+    own.delete(projectId);
     if (oncemore.delete(projectId)) await load(projectId, true);
   };
 
@@ -91,7 +95,8 @@ export function createShelves<T>(read: (projectId: string, anew: boolean) => Pro
     get,
     load,
     change(projectId, update) {
-      const { value } = get(projectId);
+      const { value, isLoading } = get(projectId);
+      if (isLoading) own.set(projectId, [...(own.get(projectId) ?? []), update]);
       if (value !== undefined) put(projectId, { value: update(value) });
     },
     put: (projectId, value) => put(projectId, { value, at: Date.now(), problem: undefined }),

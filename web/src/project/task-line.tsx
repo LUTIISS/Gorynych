@@ -1,6 +1,8 @@
 import {
+  CircleCheck,
   CircleDot,
   ExternalLink,
+  GitMerge,
   GitPullRequest,
   GitPullRequestDraft,
   type LucideIcon,
@@ -33,8 +35,18 @@ export const taskColors: Partial<Record<TaskState, string>> = {
 };
 
 export function TaskIcon({ task, className }: { task: Task; className?: string }) {
+  if (task.over) {
+    const Icon = task.over === "merged" ? GitMerge : CircleCheck;
+    return <Icon aria-hidden="true" className={cn("text-muted-foreground", className)} />;
+  }
   const Icon: LucideIcon = task.kind === "issue" ? CircleDot : task.draft ? GitPullRequestDraft : GitPullRequest;
   return <Icon aria-hidden="true" className={cn(taskColors[stateOf(task)] ?? "text-muted-foreground", className)} />;
+}
+
+/** What a pull request waits for. */
+export function PullSign({ task }: { task: Task }) {
+  const state = stateOf(task);
+  return <span className={taskColors[state]}>{text.tasks.states[state]}</span>;
 }
 
 export const takeWords = ({ number, title, url }: Task) => text.tasks.take(number, title, url);

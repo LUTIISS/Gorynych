@@ -47,12 +47,13 @@ test("the board begins with what is on the person, from every repository, and sa
   expect(core.sent("GET /api/projects/gorynych/tasks")).toHaveLength(0);
 });
 
-test("a chat shows the number of its task and where that stands", async ({ page, core }) => {
+test("a chat shows the number of its task, where that stands, and how far its pull request is", async ({ page, core }) => {
   inTeam(core);
   await page.goto(`${core.url}/board`);
   if (!isWide(page.viewportSize()?.width)) await page.getByRole("tab", { name: "Готово" }).click();
-  await expect(card(page, "Подложка вкладки растягивается в Safari")).toContainText("#18");
-  await expect(card(page, "Подложка вкладки растягивается в Safari")).toContainText("In review");
+  // The state is the one of the pull request that closes the issue, and that one has no card of its own beside the chat.
+  await expect(card(page, "Подложка вкладки растягивается в Safari")).toContainText(/#18.*In review.*Можно вливать/);
+  await expect(card(page, "Подложка вкладки растягивается в Safari")).not.toContainText("#31");
 });
 
 test("a press shows the tasks of everybody and whose they are, and every device remembers it", async ({ page, core, browser }) => {
@@ -139,6 +140,37 @@ test("what is missing is said where the tasks would be, with the command that he
   await filter(page, "Не показывать");
   await expect(page.getByText(problem)).toHaveCount(0);
   await expect(chip(page, "Без задач GitHub")).toBeVisible();
+});
+
+test("the sign-in to GitHub is a code right here, and then the tasks are there", async ({ page, core }) => {
+  core.above.mine = { at: new Date().toISOString(), problem: "Программа gh не вошла в GitHub", lacks: "login", repair: "gh auth login --scopes read:project", boards: [], tasks: [] };
+  await page.goto(`${core.url}/board`);
+  await (await queue(page)).getByRole("button", { name: "Войти в GitHub" }).click();
+  const dialog = page.getByRole("dialog", { name: "Вход в GitHub" });
+  await expect(dialog.getByText("Готовлю вход на Mac")).toBeVisible();
+  await expect(dialog).toContainText("Вход хранит она сама.");
+  const { id } = core.logins[0]!;
+  core.setLogin(id, { step: "show_code", url: "https://github.com/login/device", userCode: "ABCD-1234" });
+  await expect(dialog.getByText("ABCD-1234")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Открыть страницу" })).toHaveAttribute("href", "https://github.com/login/device");
+  inTeam(core);
+  core.setLogin(id, { step: "done" });
+  await expect(dialog.getByText("Вход выполнен")).toBeVisible();
+  await dialog.getByRole("button", { name: "Готово" }).click();
+  await expect(await titles(page)).toHaveCount(4);
+
+  // Later the right to read boards is missing. That is another sign-in, and it can fail.
+  Object.assign(core.above.mine!, { problem: "Статусы не видны: у программы gh нет права читать доски", lacks: "boards", repair: "gh auth refresh --scopes read:project" });
+  await page.reload();
+  await (await queue(page)).getByRole("button", { name: "Разрешить читать доски" }).click();
+  await expect(dialog.getByText("Готовлю вход на Mac")).toBeVisible();
+  core.setLogin(core.logins[0]!.id, { step: "failed", problem: "access_denied" });
+  await expect(dialog.getByRole("alert")).toContainText("access_denied");
+  await dialog.getByRole("button", { name: "Попробовать ещё раз" }).click();
+  await expect(dialog.getByText("Готовлю вход на Mac")).toBeVisible();
+  await dialog.getByRole("button", { name: "Отменить вход" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => core.logins).toEqual([]);
 });
 
 test("without the right to read boards the tasks come, and nobody is reminded of it for ever", async ({ page, core }) => {

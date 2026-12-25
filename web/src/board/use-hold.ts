@@ -1,19 +1,27 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/cn";
 import type { Column } from "./columns";
 
 /** A card in the hand, of the mouse or of the keyboard. */
-export interface Held {
+export interface Held<C extends string = Column> {
   id: string;
-  from: Column;
+  from: C;
   /** Where it may be put. */
-  targets: readonly Column[];
-  over?: Column;
+  targets: readonly C[];
+  over?: C;
 }
 
-interface Wires {
+/** While a card is in the hand, the places for it are seen, and the one under it most of all. */
+export function tint<C extends string>(column: C, held: Held<C> | undefined): string {
+  if (!held || !held.targets.includes(column)) return "bg-sunken";
+  const isUnder = held.over === column;
+  return cn("outline-2 -outline-offset-2 outline-dashed", isUnder ? "bg-primary-tint outline-ring" : "bg-sunken outline-input");
+}
+
+interface Wires<C extends string> {
   /** The part that scrolls sideways when the hand comes to its edge. */
   view: React.RefObject<HTMLElement | null>;
-  drop(held: Held): void;
+  drop(held: Held<C>): void;
 }
 
 /** A hand that moves less only presses. */
@@ -23,15 +31,15 @@ const EDGE = 56;
 const PACE = 14;
 
 const columnAt = (x: number, y: number) =>
-  document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-column]")?.dataset.column as Column | undefined;
+  document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-column]")?.dataset.column;
 
 /**
  * Cards are carried with pointer events and not with the drag and drop of the browser: that one knows no Escape for the
  * page, draws a picture of its own, and the window of the app has plans of its own for things that are dropped on it.
  * A finger swipes and scrolls here, so on a touch screen cards are moved from their menu.
  */
-export function useHold({ view, drop }: Wires) {
-  const [held, setHeld] = useState<Held>();
+export function useHold<C extends string>({ view, drop }: Wires<C>) {
+  const [held, setHeld] = useState<Held<C>>();
   const latest = useRef(drop);
   useEffect(() => {
     latest.current = drop;
@@ -40,7 +48,7 @@ export function useHold({ view, drop }: Wires) {
   useEffect(() => () => letGo.current(), []);
 
   const press = useCallback(
-    (event: ReactPointerEvent<HTMLElement>, card: Held) => {
+    (event: ReactPointerEvent<HTMLElement>, card: Held<C>) => {
       const isPlain = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
       const onButton = (event.target as HTMLElement).closest("button") !== null;
       if (event.pointerType === "touch" || !isPlain || onButton) return;
@@ -48,14 +56,14 @@ export function useHold({ view, drop }: Wires) {
       const start = { x: event.clientX, y: event.clientY };
       const box = element.getBoundingClientRect();
       let picture: HTMLElement | undefined;
-      let now: Held = card;
+      let now: Held<C> = card;
       let pointer = start;
       let frame = 0;
 
       const place = () => {
         if (!picture) return;
         picture.style.transform = `translate(${box.x + pointer.x - start.x}px, ${box.y + pointer.y - start.y}px) rotate(1.5deg)`;
-        const over = columnAt(pointer.x, pointer.y);
+        const over = columnAt(pointer.x, pointer.y) as C | undefined;
         if (over !== now.over) {
           now = { ...now, over };
           setHeld(now);

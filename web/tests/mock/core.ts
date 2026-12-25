@@ -731,6 +731,13 @@ export class MockCore {
     return this.done.get(key) as T;
   }
 
+  private beginLogin(accountId: string): Login {
+    const login: Login = { id: randomUUID(), rev: this.next(), accountId, step: "starting", wantsCode: false };
+    this.logins = [...this.logins.filter((other) => other.accountId !== accountId), login];
+    this.push({ type: "login", login });
+    return login;
+  }
+
   private answer(method: string, path: string, url: URL, body: any, device: string, fromOutside: boolean): unknown {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
@@ -962,18 +969,11 @@ export class MockCore {
         return {};
       case "POST accounts/:id/refresh":
         return {};
-      case "POST accounts/:id/login": {
-        const login: Login = {
-          id: randomUUID(),
-          rev: this.next(),
-          accountId: id,
-          step: "starting",
-          wantsCode: false,
-        };
-        this.logins = [...this.logins.filter(({ accountId }) => accountId !== id), login];
-        this.push({ type: "login", login });
-        return login;
-      }
+      case "POST accounts/:id/login":
+        return this.beginLogin(id);
+      // The program that the tasks come through belongs to no subscription.
+      case "POST tasks/:id":
+        return this.beginLogin("tasks");
       case "POST logins/:id/code": {
         const login = this.logins.find((other) => other.id === id);
         if (!login) throw new Refusal(word("Этот вход уже закончился. Начни ещё раз", "This sign-in has expired. Start again"));

@@ -9,6 +9,7 @@ pub mod agent;
 mod antigravity;
 mod awake;
 pub mod begun;
+pub mod boards;
 pub mod brief;
 pub mod bring;
 pub mod changes;

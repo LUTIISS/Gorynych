@@ -95,12 +95,16 @@ come back and something is new.
 The other face of the panel, and a window of its own, speaks of the project: what has happened, how far the plan is, what comes next
 and what must not be forgotten. The lightest model of the person writes it from the chats, git, a plan (`PLAN.md`, `ROADMAP.md`,
 `TODO.md`) and folders with context: calls, plans and notes, for example a vault of Obsidian. The board shows every chat
-in the column where it is by itself, and in the queue the tasks of GitHub that are on you, from all repositories, with the
-status they have on the board of your team. The page of a project has the issues and pull requests of its repository, the
-working copies and the notes, brought together by numbers and names.
+in the column where it is by itself, with its task and how far its pull request is, and in the queue the tasks of GitHub that
+are on you, from all repositories, with the status they have on the board of your team. The page of a project has the issues
+and pull requests of its repository, the working copies and the notes, brought together by numbers and names.
 
-The tasks come through `gh`, the program of GitHub, and it keeps the sign-in: `brew install gh`, then
-`gh auth login --scopes read:project`. The last word lets it read boards.
+The other side of the board is the one of your team, as it is on GitHub: its columns, its names and colours, its order. A chat
+stands on the card of its task, and a card that you put into another column moves for the whole team, after you have said yes
+once.
+
+The tasks come through `gh`, the program of GitHub, and it keeps the sign-in: `brew install gh`, then “Sign in to GitHub” on the
+board shows a code for the page of GitHub.
 
 ## Files that agents write about
 

@@ -1,15 +1,5 @@
 import { Plus } from "lucide-react";
-import {
-  type KeyboardEvent,
-  type PointerEvent,
-  type ReactNode,
-  type RefObject,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type PointerEvent, type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Chat, Task } from "@/api/types";
 import { FilterBar, FilterButton, FilterChips, type FilterGroup, pickAccount, pickProject } from "@/components/filters";
@@ -17,6 +7,7 @@ import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import type { MenuGroups } from "@/components/ui/menu";
 import { SearchField } from "@/components/ui/search-field";
+import { Segmented } from "@/components/ui/segmented";
 import { useAddress, useWords } from "@/lib/address";
 import { lately } from "@/lib/chats";
 import { cn } from "@/lib/cn";
@@ -28,10 +19,12 @@ import { ScreenHeader } from "@/shell/screen";
 import { titleOf } from "@/state/chat-actions";
 import { data, useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
+import { oneOf, setSettings, useSetting } from "@/state/settings";
 import { text } from "@/text";
-import { AboutTasks, pickTasks } from "./about-tasks";
+import { AboutTasks, pickTasks, pickWhose } from "./about-tasks";
 import { ChatCard, TaskCard, taskId } from "./card";
 import {
+  type About,
   type BoardFilters,
   canMove,
   type Cards,
@@ -42,14 +35,22 @@ import {
   type Stage,
 } from "./columns";
 import { KeptScroll } from "./kept-scroll";
-import { actionsFor, byKeys, focusCard, neighbourOf } from "./keys";
+import { actionsFor } from "./keys";
 import { moveTo } from "./move";
 import { PhoneColumns } from "./phone-columns";
+import type { View } from "./team";
+import { TeamView } from "./team-view";
 import { type BoardTasks, useBoardTasks } from "./use-board-tasks";
-import { type Held, useHold } from "./use-hold";
+import { useCards } from "./use-cards";
+import { type Held, tint } from "./use-hold";
+import { useTeam } from "./use-team";
 
-/** All chats by what goes on in them. */
+const readView = oneOf<View>(["chats", "team"], "chats");
+
+/** All chats by what goes on in them, or the tasks as the team sees them. */
 export function BoardScreen() {
+  const view = useSetting("boardView", readView);
+  const isTeam = view === "team";
   const ready = useData((data) => data.ready);
   const wide = useMedia(WIDE);
   const spacious = useMedia(SPACIOUS);
@@ -59,13 +60,14 @@ export function BoardScreen() {
   const projectId = get("project");
   const accountId = get("account");
   const filters = useMemo<BoardFilters>(() => ({ words, projectId, accountId }), [words, projectId, accountId]);
-  const byProject = wide && get("by") === "project";
+  const byProject = !isTeam && wide && get("by") === "project";
   const projects = useData((data) => data.projects);
   const accounts = useData((data) => data.accounts);
   const chats = useData((data) => data.chats);
-  const tasks = useBoardTasks(projects, chats, projectId);
+  const tasks = useBoardTasks(projects, chats, projectId, !isTeam);
+  const team = useTeam(isTeam);
   const isEmpty = chats.length === 0 && tasks.cards.length === 0;
-  const groups: FilterGroup[] = [
+  const forChats: FilterGroup[] = [
     {
       label: text.board.show,
       // A phone shows one column at a time, and no rows in it.
@@ -77,12 +79,18 @@ export function BoardScreen() {
     pickAccount(accounts, accountId, (account) => set({ account })),
     pickProject(lately(projects, chats), projectId, (project) => set({ project })),
   ];
-  const field = { find: text.board.find, words, onWords: setWords };
+  const groups = isTeam ? [pickWhose(team.whose, team.isChosen)] : forChats;
+  const field = { find: isTeam ? text.team.find : text.board.find, words, onWords: setWords };
   const hasChips = groups.some(({ options }) => options.some(({ chip }) => chip)) || words.trim() !== "";
   return (
     <>
       <ScreenHeader
         title={text.board.title}
+        mark={
+          <div className="ms-3 w-fit shrink-0">
+            <Segmented label={text.board.view} value={view} options={views} onChange={(boardView) => void setSettings({ boardView })} />
+          </div>
+        }
         column={{ gutter: "px-4 md:px-6", width: "max-w-none" }}
         actions={
           spacious ? (
@@ -107,6 +115,8 @@ export function BoardScreen() {
         <div className="p-4 md:px-6">
           <SkeletonRows count={4} className="h-24 rounded-xl" />
         </div>
+      ) : isTeam ? (
+        <TeamView team={team} words={words} wide={wide} />
       ) : isEmpty ? (
         <div className="p-4 md:px-6 md:pt-6">
           <Message
@@ -130,6 +140,8 @@ export function BoardScreen() {
   );
 }
 
+const views = (["chats", "team"] as const).map((value) => ({ value, label: text.board.views[value] }));
+
 interface BoardProps {
   filters: BoardFilters;
   tasks: BoardTasks;
@@ -138,6 +150,8 @@ interface BoardProps {
 }
 
 const stages: readonly Stage[] = ["queue", "done"];
+/** Where one looks first on a phone: somebody waits, something is new, something goes on. */
+const byWeight: readonly Column[] = ["needs", "review", "work", "queue", "done"];
 
 function Board({ filters, tasks, byProject, wide }: BoardProps) {
   const chats = useData((data) => data.chats);
@@ -146,9 +160,6 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
   const now = useNow();
   const begin = useBeginChat();
   const view = useRef<HTMLDivElement>(null);
-  const [stop, setStop] = useState<string>();
-  /** What is said to those who listen. */
-  const [said, setSaid] = useState("");
   const nameOf = (id: string) => projects.find((project) => project.id === id)?.name ?? text.chats.noProject;
 
   const cardAt = (id: string): Held | undefined => {
@@ -174,59 +185,18 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
     if (targets.includes(over)) void moveTo(chat, over as Stage);
     else showNotice(canMove(chat) ? text.board.onlyTwo : text.board.standsByItself);
   };
-  const { held, setHeld, press } = useHold({ view, drop });
-
-  // The same function for every card and for good, so that a card that has not changed is not drawn again.
-  const latest = useRef({ cardAt, press });
-  useLayoutEffect(() => {
-    latest.current = { cardAt, press };
+  const { held, said, onPress, stopAt, group } = useCards<Column>({
+    view,
+    columns,
+    nameOf: (column) => text.board.columns[column],
+    cardAt,
+    titleAt,
+    staysPut: text.board.standsByItself,
+    drop,
   });
-  const onPress = useCallback((event: PointerEvent<HTMLElement>, id: string) => {
-    const card = latest.current.cardAt(id);
-    if (card) latest.current.press(event, card);
-  }, []);
   const moves = useCallback((chat: Chat, column: Column): MenuGroups[number] => actionsFor(chat, column), []);
-
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    const link = event.target as HTMLElement;
-    const id = link.closest<HTMLElement>("[data-card]")?.dataset.card;
-    if (!id || !link.matches("[data-go]") || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (held) {
-      const step = byKeys(event.key, held);
-      if (!step) return;
-      event.preventDefault();
-      if (step.kind === "over") {
-        setHeld({ ...held, over: step.column });
-        setSaid(text.board.over(text.board.columns[step.column]));
-      } else {
-        setHeld(undefined);
-        const column = held.over;
-        const isMoved = step.kind === "put" && column !== undefined && column !== held.from;
-        setSaid(isMoved ? text.board.put(titleAt(id), text.board.columns[column]) : text.board.back);
-        if (isMoved) drop(held);
-        focusCard(view, id);
-      }
-      return;
-    }
-    if (event.key === " ") {
-      const card = cardAt(id);
-      event.preventDefault();
-      if (!card) return;
-      if (card.targets.length === 0) return showNotice(text.board.standsByItself);
-      setHeld({ ...card, over: card.from });
-      setSaid(text.board.taken(titleAt(id)));
-      return;
-    }
-    const next = neighbourOf(link, event.key);
-    if (!next) return;
-    event.preventDefault();
-    next.focus();
-    next.scrollIntoView({ block: "nearest", inline: "nearest" });
-  };
-
-  const isKnown = (id: string | undefined) => id !== undefined && cardAt(id) !== undefined;
   const first = columns.flatMap((column) => cards.chats[column].map(({ id }) => id))[0];
-  const stopAt = isKnown(stop) ? stop : (first ?? (cards.tasks[0] && taskId(cards.tasks[0])));
+  const stop = stopAt(first ?? (cards.tasks[0] && taskId(cards.tasks[0])));
 
   const draw = (of: Cards, column: Column, most: number, isMixed: boolean): ReactNode => (
     <CardList
@@ -239,7 +209,7 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
       isAmongAll={tasks.whose === "all"}
       me={tasks.said?.me}
       now={now}
-      stop={stopAt}
+      stop={stop}
       held={held?.id}
       onPress={onPress}
       moves={moves}
@@ -258,11 +228,7 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
       role="group"
       aria-label={text.board.title}
       aria-describedby="board-how"
-      onKeyDown={onKeyDown}
-      onFocus={(event) => setStop((event.target as HTMLElement).closest<HTMLElement>("[data-card]")?.dataset.card ?? stop)}
-      onBlur={(event) => {
-        if (held && !event.currentTarget.contains(event.relatedTarget) && document.hasFocus()) setHeld(undefined);
-      }}
+      {...group}
       className="flex min-h-0 flex-1 flex-col"
     >
       <p id="board-how" hidden>
@@ -272,7 +238,16 @@ function Board({ filters, tasks, byProject, wide }: BoardProps) {
         {said}
       </p>
       {!wide ? (
-        <PhoneColumns cards={cards}>{(column) => draw(cards, column, ALL, isMixed)}</PhoneColumns>
+        <PhoneColumns
+          label={text.board.title}
+          columns={columns.map((id) => {
+            const size = sizeOf(cards, id);
+            return { id, name: text.board.columns[id], size, needs: id === "needs" && size > 0 };
+          })}
+          usual={byWeight.find((column) => sizeOf(cards, column) > 0) ?? "queue"}
+        >
+          {(column) => draw(cards, column, ALL, isMixed)}
+        </PhoneColumns>
       ) : byProject ? (
         <Rows view={view} held={held} cards={cards}>
           {[...ids, ...lost]
@@ -347,13 +322,6 @@ const grid = "grid grid-cols-[repeat(5,minmax(13rem,1fr))] gap-2.5";
 
 const countOf = (cards: Cards) => columns.reduce((sum, column) => sum + sizeOf(cards, column), 0);
 
-/** While a card is in the hand, the places for it are seen, and the one under it most of all. */
-function tint(column: Column, held: Held | undefined): string {
-  if (!held || !held.targets.includes(column)) return "bg-sunken";
-  const isUnder = held.over === column;
-  return cn("outline-2 -outline-offset-2 outline-dashed", isUnder ? "bg-primary-tint outline-ring" : "bg-sunken outline-input");
-}
-
 function ColumnName({ column, size }: { column: Column; size: number }) {
   const needs = column === "needs" && size > 0;
   return (
@@ -399,7 +367,7 @@ interface CardListProps {
   /** The names of projects, where cards of several stand together. */
   nameOf?: (projectId: string) => string;
   /** The tasks that a chat is about, by chat. */
-  about: Map<string, Task[]>;
+  about: Map<string, About[]>;
   /** The tasks of everybody are here. */
   isAmongAll: boolean;
   me: string | undefined;

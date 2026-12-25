@@ -69,6 +69,25 @@ describe("a shelf", () => {
     expect(waiting).toHaveLength(2);
   });
 
+  it("keeps a change of one's own when an answer from before it comes later", async () => {
+    const { waiting, read } = asked();
+    const shelves = createShelves(read, 60_000);
+    void shelves.load("a");
+    waiting[0]!.answer("старое");
+    await settled();
+    void shelves.load("a", true);
+    shelves.change("a", (value) => `${value}, переставлено`);
+    expect(shelves.get("a").value).toBe("старое, переставлено");
+    waiting[1]!.answer("тоже старое");
+    await settled();
+    expect(shelves.get("a").value).toBe("тоже старое, переставлено");
+    // The next one has been asked for afterwards, and knows it by itself.
+    void shelves.load("a", true);
+    waiting[2]!.answer("новое");
+    await settled();
+    expect(shelves.get("a").value).toBe("новое");
+  });
+
   it("asks again after a failure, although nothing has become old", async () => {
     const { waiting, read } = asked();
     const shelves = createShelves(read, 60_000);
