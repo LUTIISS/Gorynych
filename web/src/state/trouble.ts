@@ -24,9 +24,12 @@ export function troubleOf(where: string, error: unknown, parts = ""): Trouble {
   };
 }
 
+/** By this at the end of its name the service knows the window of the app (apps/server/src/guard.rs). It is a key. */
+const KEY = / Gorynych\/\S*/;
+
 /** For whoever repairs it: the same, with what this was seen in. */
 export function detailsOf({ where, what, trace }: Trouble, version = "", browser = globalThis.navigator?.userAgent ?? ""): string {
-  return [`Gorynych ${version}`.trim(), `${where}: ${what}`, browser, "", trace.trim()].join("\n");
+  return [`Gorynych ${version}`.trim(), `${where}: ${what}`, browser.replace(KEY, ""), "", trace.trim()].join("\n");
 }
 
 /** The one that is open on this page, by its address. */

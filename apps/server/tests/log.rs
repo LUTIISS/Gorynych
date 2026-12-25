@@ -50,7 +50,8 @@ async fn whatever_goes_wrong_anywhere_is_found_in_the_log_and_nothing_private_is
     std::fs::create_dir(&folder).unwrap();
     let core = Core::open(&paths).unwrap();
     let project = core.add_project(folder.to_str().unwrap()).unwrap().id;
-    let door = router(Server::new(core.clone(), 8800, None), Door::Home);
+    let server = Server::new(core.clone(), 8800, None);
+    let door = router(server.clone(), Door::Home);
 
     // Something has broken on a page. A stranger has no page.
     let told = json!({ "where": "thread", "what": "SyntaxError: \"Тайна\" is not valid", "trace": "Lane@http://localhost:8800/assets/chat-1a.js:1:2" });
@@ -63,6 +64,15 @@ async fn whatever_goes_wrong_anywhere_is_found_in_the_log_and_nothing_private_is
     let page = found("page thread");
     assert_eq!((page.what.as_str(), page.mistake), ("SyntaxError: \"…\" is not valid", true));
     assert_eq!(page.trace, "Lane@assets/chat-1a.js:1:2\nin Mozilla/5.0 (iPhone; CPU iPhone OS 26_1) Version/26.1 b\n");
+
+    // The window of the app says who it is in the name of its browser, and that is a key.
+    let key = server.window_key().unwrap();
+    let request = Request::post("/api/trouble").header("host", "127.0.0.1:8800").header("x-gorynych", "1");
+    let request = request.header("user-agent", format!("Mozilla/5.0 (Macintosh) Version/18.0 Safari/605.1.15{key}"));
+    let body = Body::from(json!({ "where": "window", "what": "RangeError: never" }).to_string());
+    let answer = door.clone().oneshot(request.header("content-type", "application/json").body(body).unwrap()).await;
+    assert_eq!(answer.unwrap().status(), StatusCode::OK);
+    assert_eq!(found("page window").trace, "in Mozilla/5.0 (Macintosh) Version/18.0 Safari/605.1.15\n");
 
     // The program of an agent ends in the middle of its answer.
     let member = NewMember { account_id: "claude/own".into(), model: None, mode: Mode::Ask, role: None };
@@ -122,7 +132,8 @@ async fn whatever_goes_wrong_anywhere_is_found_in_the_log_and_nothing_private_is
         .unwrap()
         .map(|day| std::fs::read_to_string(day.unwrap().path()).unwrap())
         .collect();
-    for private in ["Тайн", dir.path().to_str().unwrap(), &chat.id, "localhost"] {
+    let secret = key.rsplit('/').next().unwrap();
+    for private in ["Тайн", dir.path().to_str().unwrap(), &chat.id, "localhost", secret] {
         assert!(!all.contains(private), "{private} is in the log:\n{all}");
     }
 }

@@ -371,7 +371,7 @@ struct Trouble {
 
 async fn trouble(headers: HeaderMap, Json(Trouble { place, what, trace, chat }): Json<Trouble>) -> Answer<Value> {
     let browser = headers.get(header::USER_AGENT).and_then(|name| name.to_str().ok()).unwrap_or_default();
-    log::of_a_page(&place, &what, &trace, browser, chat.as_deref());
+    log::of_a_page(&place, &what, &trace, guard::without_the_key(browser), chat.as_deref());
     Ok(done())
 }
 

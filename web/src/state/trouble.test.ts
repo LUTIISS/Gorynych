@@ -29,6 +29,11 @@ describe("what is told of something that has broken", () => {
     expect(["/", "/devices", "/project/3f2a-1", "/chats"].map(chatHere)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
+  it("does not hand on the key by which the service knows the window of the app", () => {
+    const browser = `Safari/605.1.15 Gorynych/${"0123456789".repeat(4)}`;
+    expect(detailsOf({ where: "answer", what: "no", trace: "" }, "0.12.0", browser)).toContain("\nSafari/605.1.15\n");
+  });
+
   it("has the version and the browser for whoever repairs it", () => {
     const words = detailsOf({ where: "answer", what: "TypeError: no", trace: "a@1\n" }, "0.12.0", "Safari");
     expect(words).toBe("Gorynych 0.12.0\nanswer: TypeError: no\nSafari\n\na@1");

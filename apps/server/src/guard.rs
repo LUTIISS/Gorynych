@@ -194,6 +194,11 @@ pub fn is_window(server: &Server, headers: &HeaderMap) -> bool {
     said.rsplit_once(WINDOW_SAYS).is_some_and(|(_, key)| server.window.get() == Some(&hash(key)))
 }
 
+/// The name of a browser without that key, for a log that may be sent to somebody.
+pub fn without_the_key(browser: &str) -> &str {
+    browser.rsplit_once(WINDOW_SAYS).map_or(browser, |(browser, _)| browser)
+}
+
 /// Who has sent a request. An open stream keeps this, to ask again whether it may go on.
 #[derive(Clone)]
 pub struct Visitor {
