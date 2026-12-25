@@ -1,7 +1,7 @@
 import { useLocation } from "wouter";
 import { ROOMY } from "@/lib/hooks";
 import { usePlace } from "@/overview/context";
-import { collapsed, toggleSidebar } from "@/state/sidebar";
+import { collapsed } from "@/state/sidebar";
 import { face, goTo } from "@/tree/state";
 
 /**
@@ -14,7 +14,7 @@ export function useShowFiles() {
   return (at: string | undefined) => {
     goTo({ projectId: project.id, at }, undefined);
     if (!matchMedia(ROOMY).matches) return navigate("/files");
-    if (collapsed.get()) toggleSidebar();
+    collapsed.set(false);
     face.set("files");
   };
 }

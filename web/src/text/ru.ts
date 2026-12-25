@@ -1573,6 +1573,8 @@ const text = {
     failed: "Не получилось",
     save: "Сохранить",
     clear: "Очистить",
+    /** At an edge that can be pulled. */
+    edge: "Потяни, и станет шире или уже. Двойное нажатие вернёт обычную ширину.",
     percent: (value: number) => `${value}%`,
     names: (names: string[]) => list.format(names),
   },
@@ -1711,6 +1713,7 @@ const text = {
     /** What is seen of it, where there is room for a word. */
     limitsShort: "Лимиты",
     collapse: "Свернуть панель",
+    sidebarWidth: "Ширина панели",
     expand: "Развернуть панель",
     home: "Горыныч, на главную",
   },
@@ -2288,6 +2291,8 @@ const text = {
     actions: (name: string) => `Действия с проектом ${name}`,
     page: "Страница проекта",
     pageOf: (name: string) => `Страница проекта ${name}`,
+    /** For those who listen: the arrow that folds them away. */
+    chatsIn: (name: string) => `Чаты: ${name}`,
     missing: "Такого проекта нет",
     missingText: "Возможно, его убрали из списка. Папка на диске и чаты от этого не пропадают.",
     toProjects: "К проектам",

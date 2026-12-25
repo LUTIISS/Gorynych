@@ -17,7 +17,7 @@ export function BesideChat() {
 }
 
 function PaperPanel({ chatId, desk }: { chatId: string; desk: Desk }) {
-  const { width, most, keep } = usePaperWidth();
+  const { width, most, keep, forget } = usePaperWidth();
   const hasField = useHasField();
   const box = useRef<HTMLDivElement>(null);
 
@@ -38,7 +38,7 @@ function PaperPanel({ chatId, desk }: { chatId: string; desk: Desk }) {
     close();
   };
   return (
-    <Side label={text.papers.panel} widthLabel={text.papers.width} width={width} least={LEAST} most={most} onWidth={keep}>
+    <Side label={text.papers.panel} widthLabel={text.papers.width} width={width} least={LEAST} most={most} onWidth={keep} onUsual={forget}>
       <div ref={box} tabIndex={-1} onKeyDown={onKeyDown} className="flex min-h-0 flex-1 flex-col outline-none">
         <Broken key={chatId} where="file">
           <PaperView

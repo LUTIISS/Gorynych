@@ -201,7 +201,7 @@ for (const language of ["ru", "en"] as const) {
             await expect(page.locator("html")).toHaveAttribute("data-text", text);
             await expect(details(page)).toHaveCount(limitsFolded ? 0 : 1);
             for (const width of [200, 220, 236, 252, 268, 280, 300, 330, 360, 400]) {
-              await page.evaluate((width) => document.documentElement.style.setProperty("--spacing-sidebar", `${width}px`), width);
+              await page.evaluate((width) => (document.querySelector("aside")!.parentElement!.style.width = `${width}px`), width);
               const cut = [...(await cutWords(page, PANEL)), ...(await onTop(page))];
               if (cut.length > 0) failures.push(`${count}, ${text}, ${limitsFolded ? "folded" : "open"}, ${width} px: ${cut.join(" | ")}`);
             }

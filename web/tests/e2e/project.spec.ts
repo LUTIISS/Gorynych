@@ -9,7 +9,7 @@ const part = (page: Page, name: string) => page.getByRole("region", { name, exac
 const copies = (page: Page) => part(page, "Рабочие копии").getByRole("list", { name: "Рабочие копии" });
 const words = (page: Page) => page.getByRole("textbox", { name: "С чего начать" });
 
-test("the page of a project is reached from the list of projects, from its menu and from a chat", async ({ page, core, isMobile }) => {
+test("the name of a project leads to its page wherever it stands, and from there one press leads to its chats", async ({ page, core, isMobile }) => {
   fromAbove(core);
   await page.goto(`${core.url}/projects`);
   await page.getByRole("list", { name: "Проекты" }).getByRole("link", { name: "gorynych", exact: true }).click();
@@ -20,6 +20,20 @@ test("the page of a project is reached from the list of projects, from its menu 
   await page.goto(`${core.url}/chat/safari`);
   await page.getByRole("banner").or(page.locator("header")).first().getByRole("link", { name: "gorynych" }).click();
   await expect(page).toHaveURL(`${core.url}/project/gorynych`);
+
+  const list = isMobile ? page.getByRole("main") : page.getByRole("complementary").first();
+  await page.goto(isMobile ? `${core.url}/chats` : `${core.url}/chat/safari`);
+  await list.getByRole("link", { name: "video-editor", exact: true }).click();
+  await expect(page).toHaveURL(`${core.url}/project/video-editor`);
+  if (isMobile) {
+    await page.getByRole("button", { name: "Действия с проектом video-editor" }).click();
+    await page.getByRole("menuitem", { name: "2 чата" }).click();
+  } else {
+    // One sees at the left where one is.
+    await expect(list.locator("[aria-current=page]")).toHaveText("video-editor");
+    await page.getByRole("link", { name: "2 чата, проект video-editor" }).click();
+  }
+  await expect(page).toHaveURL(`${core.url}/chats?project=video-editor`);
 
   await page.goto(isMobile ? `${core.url}/chats` : `${core.url}/chat/safari`);
   await page.getByRole("button", { name: "Действия с проектом studio-site" }).first().click({ force: true });

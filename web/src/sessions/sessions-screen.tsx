@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react"
 import { useLocation } from "wouter";
 import type { Provider, Session, Sessions } from "@/api/types";
 import { FilterBar, pickProgram, pickProject } from "@/components/filters";
+import { GROUP_NAME, ListHead } from "@/components/list-head";
 import { Failure, Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { useAddress, useWords } from "@/lib/address";
@@ -67,14 +68,15 @@ export function SessionsScreen() {
     >
       {ready ? <BringLine /> : null}
       {ready && (sessions.length > 0 || project || !isWhole) ? (
-        <FilterBar
-          groups={[
-            pickProgram(provider, (program) => set({ program })),
-            pickProject(ordered, project?.id, (project) => set({ project })),
-          ]}
-          field={{ find: text.sessions.words, words, onWords: setWords }}
-          className="mb-1"
-        />
+        <ListHead choice={[words, provider, project?.id].join()} className="-mx-2.5 -mt-3 px-2.5 pt-3 pb-2">
+          <FilterBar
+            groups={[
+              pickProgram(provider, (program) => set({ program })),
+              pickProject(ordered, project?.id, (project) => set({ project })),
+            ]}
+            field={{ find: text.sessions.words, words, onWords: setWords }}
+          />
+        </ListHead>
       ) : null}
       <Silent problems={problems.filter((one) => !provider || one.provider === provider)} onRetry={again} />
       {ready ? <Lines sessions={found} words={words} /> : null}
@@ -187,16 +189,20 @@ function Lines({ sessions, words }: { sessions: Session[]; words: string }) {
     </ul>
   );
   return (
-    <div data-chats {...hands} className="-mx-2.5 flex flex-col gap-3 pt-2 empty:hidden">
+    <div data-chats {...hands} className="-mx-2.5 flex flex-col gap-3 pt-1 empty:hidden">
       {live.length > 0 ? (
         <section>
-          <SectionLabel>{text.sessions.openNow}</SectionLabel>
+          <div className={GROUP_NAME}>
+            <SectionLabel>{text.sessions.openNow}</SectionLabel>
+          </div>
           {lines(live)}
         </section>
       ) : null}
       {days.map(({ at, sessions }) => (
         <section key={dayName(at, now)}>
-          <SectionLabel>{dayName(at, now)}</SectionLabel>
+          <div className={GROUP_NAME}>
+            <SectionLabel>{dayName(at, now)}</SectionLabel>
+          </div>
           {lines(sessions)}
         </section>
       ))}

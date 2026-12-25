@@ -13,7 +13,7 @@ import { SPACIOUS, TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { useOverlay } from "@/lib/overlay";
 import { openOverviewWindow } from "@/lib/windows";
 import { ArrangeMenu } from "@/overview/arrange-menu";
-import { arrange, type Face, NARROWEST, useArrangement, WIDEST } from "@/overview/arrangement";
+import { arrange, type Face, NARROWEST, USUAL_WIDTH, useArrangement, WIDEST } from "@/overview/arrangement";
 import { useBrief, write } from "@/overview/brief";
 import { ChatFace } from "@/overview/chat-face";
 import type { Say } from "@/overview/context";
@@ -64,6 +64,7 @@ export function OverviewPanel() {
       least={NARROWEST}
       most={WIDEST}
       onWidth={(width) => arrange({ width })}
+      onUsual={() => arrange({ width: USUAL_WIDTH })}
     >
       <Broken key={keyOf(subject)} where="overview">
         <Face {...subject}>

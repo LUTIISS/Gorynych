@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { Chat, Session } from "@/api/types";
 import { FilterBar, FilterButton, FilterChips, type FilterGroup, pick, pickAccount, pickProject } from "@/components/filters";
+import { ListHead } from "@/components/list-head";
 import { Message, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { ReturningRow } from "@/copies/returning-row";
@@ -112,19 +113,22 @@ export function ChatsScreen() {
         </Message>
       ) : (
         <Tabs.Root value={place} onValueChange={(tab) => set({ tab: tab === "chats" ? undefined : tab })}>
-          {wide ? (
-            <div className="flex items-start gap-4">
-              <PlaceTabs chats={chats} />
-              {/* The tabs have an edge around them, so what stands beside them begins a little lower */}
-              <FilterBar groups={groups} field={field} className="min-w-0 flex-1 pt-0.75" />
-            </div>
-          ) : (
-            <>
-              <PlaceTabs chats={chats} />
-              <FilterChips groups={groups} field={field} withWords className="pt-2" />
-            </>
-          )}
-          <Tabs.Content value={place} tabIndex={-1} className="pt-3 outline-none">
+          {/* As wide as the rows, whose ground is a little wider than their words */}
+          <ListHead choice={[place, ...Object.values(filters)].join()} className="-mx-2.5 -mt-3 px-2.5 pt-3 pb-2">
+            {wide ? (
+              <div className="flex items-start gap-4">
+                <PlaceTabs chats={chats} />
+                {/* The tabs have an edge around them, so what stands beside them begins a little lower */}
+                <FilterBar groups={groups} field={field} className="min-w-0 flex-1 pt-0.75" />
+              </div>
+            ) : (
+              <>
+                <PlaceTabs chats={chats} />
+                <FilterChips groups={groups} field={field} withWords className="pt-2" />
+              </>
+            )}
+          </ListHead>
+          <Tabs.Content value={place} tabIndex={-1} className="pt-1 outline-none">
             <Found
               place={place}
               chats={chats.filter((chat) => isIn(chat, place))}

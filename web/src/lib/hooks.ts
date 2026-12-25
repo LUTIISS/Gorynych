@@ -15,6 +15,13 @@ export function useMedia(query: string): boolean {
   return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, NOWHERE);
 }
 
+const onResize = (listener: () => void) => {
+  window.addEventListener("resize", listener);
+  return () => window.removeEventListener("resize", listener);
+};
+
+export const useWindowWidth = () => useSyncExternalStore(onResize, () => window.innerWidth);
+
 export const TOUCH = "(pointer: coarse)";
 /** From here on there is room for a sidebar. The same as `md` in the styles. */
 export const WIDE = "(width >= 48rem)";

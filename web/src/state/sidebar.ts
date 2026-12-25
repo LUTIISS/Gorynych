@@ -1,10 +1,8 @@
 import { list, setSettings, setting, useSetting, yes } from "./settings";
 import { createStore } from "./store";
 
-/** Whether the sidebar is folded into a strip of icons, on a screen that has room for it. */
+/** Whether the person has folded the sidebar into a strip of icons, on a screen that has room for it. */
 export const collapsed = createStore(false);
-
-export const toggleSidebar = () => collapsed.set(!collapsed.get());
 
 /** Projects whose every chat is shown. Only until the page goes: next time the list is short again. */
 export const unfolded = createStore<ReadonlySet<string>>(new Set());

@@ -199,7 +199,6 @@
   --text-field: max(1rem, calc(1rem * var(--type)));
   --text-field--line-height: 1.5rem;
 
-  --spacing-sidebar: 17.5rem;
   --spacing-rail: 4.25rem;
   /* The narrowest an answer may get before the next one goes below it */
   --spacing-lane: 18.25rem;

@@ -32,6 +32,7 @@ import { cn } from "@/lib/cn";
 import { useNow } from "@/lib/hooks";
 import { ariaCombo, type Combo, type ShortcutId, showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
+import { useStill } from "@/lib/use-still";
 import { inApp } from "@/lib/windows";
 import { matches } from "@/lib/words";
 import { BringRow } from "@/sessions/bring/bring-row";
@@ -86,7 +87,7 @@ export function Sidebar({ onCollapse }: { onCollapse(): void }) {
   return (
     <aside
       aria-label={text.nav.sidebar}
-      className="flex h-full w-sidebar flex-col bg-sidebar pt-safe-top pb-safe-bottom"
+      className="flex h-full w-full flex-col bg-sidebar pt-safe-top pb-safe-bottom"
     >
       <div data-head className="flex h-header shrink-0 items-center gap-1 ps-4 pe-2.5">
         <Link
@@ -178,11 +179,16 @@ function Hint({ combo }: { combo: Combo }) {
 /** From here on it is quicker to type a name than to look for it. */
 const MANY = 8;
 
+const asBefore = (before: boolean) => before;
+
 function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived: number }) {
   const projects = useData((data) => data.projects);
   const terminal = useInTerminal();
   const [typed, setTyped] = useState("");
-  const words = projects.length > MANY ? typed.trim() : "";
+  // The page of all chats has a field of its own for the same list. While a hand is at the rows none comes and none goes.
+  const [isOnPage] = useRoute("/chats");
+  const { still: hasField, hands } = useStill(projects.length > MANY && !isOnPage, asBefore);
+  const words = hasField ? typed.trim() : "";
   const [found, foundOpen] = useMemo(() => {
     if (!words) return [chats, terminal];
     const names = new Set(projects.filter(({ name }) => matches(name, words)).map(({ id }) => id));
@@ -196,8 +202,8 @@ function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived:
   const nothing = words !== "" && foundOpen.length === 0 && !found.some((chat) => placeOf(chat) === "chats");
   const empty = projects.length + terminal.length === 0 && !chats.some((chat) => placeOf(chat) === "chats");
   return (
-    <>
-      {projects.length > MANY ? (
+    <div {...hands} className="contents">
+      {hasField ? (
         <SearchField
           label={text.chats.filter}
           value={typed}
@@ -231,7 +237,7 @@ function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived:
           </div>
         )}
       </nav>
-    </>
+    </div>
   );
 }
 

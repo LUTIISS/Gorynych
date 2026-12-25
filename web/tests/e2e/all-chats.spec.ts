@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { busy } from "../mock/world.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { boxOf, chip, chips, filter, lanes, messageBox, openFilters } from "./steps.ts";
 
@@ -86,13 +87,45 @@ test("the page of chats says what is going on in each, and folds its projects", 
     "unread",
   ]);
   await expect(row(page, "Уведомление после").getByRole("link")).toHaveAccessibleName(/Не закончил, ты ещё не смотрел/);
-  const project = main(page).getByRole("button", { name: /^video-editor/ });
-  await project.click();
+  await main(page).getByRole("button", { name: "Чаты: video-editor" }).click();
   await expect(rows(page)).toHaveCount(3);
-  await expect(project).toHaveAccessibleName("video-editor внутри есть ошибка 2 чата");
+  await expect(main(page).getByRole("link", { name: /^video-editor/ })).toHaveAccessibleName("video-editor внутри есть ошибка 2 чата");
   // What was looked for is found, also where it is folded away.
   await page.goto(`${core.url}/chats?state=working`);
   await expect(rows(page)).toHaveText([/Загрузка видео/]);
+});
+
+test("what narrows a long list stays over it with the name of the project, and another choice begins at its top", async ({ page, core }) => {
+  busy(core);
+  await page.goto(`${core.url}/chats`);
+  await expect(rows(page).first()).toBeVisible();
+  const view = main(page).locator(".scroller");
+  const top = () => view.evaluate((box) => box.scrollTop);
+  await view.evaluate((box) => (box.scrollTop = 700));
+  await expect(tab(page, /^Чаты/)).toBeInViewport({ ratio: 1 });
+  /** What is seen right under the tabs and the filter, and what of the page lies there at all. */
+  const under = () =>
+    view.evaluate((box) => {
+      const head = box.querySelector("[role=tablist]")!.closest(".sticky")!.getBoundingClientRect();
+      const seen = document.elementFromPoint(head.x + 60, head.bottom + 12)!;
+      return { name: seen.closest("section")?.querySelector("h2")?.textContent, isName: seen.closest("h2") !== null };
+    });
+  const { name, isName } = await under();
+  expect(isName, `the name of ${name} stands under the filter`).toBe(true);
+
+  // Whoever goes up with the keys sees the row they come to.
+  const hidden = await rows(page).evaluateAll((all) => all.findIndex((one) => one.getBoundingClientRect().bottom > 0));
+  await rows(page).nth(hidden).getByRole("link").focus();
+  const row = await boxOf(rows(page).nth(hidden));
+  const stuck = await view.evaluate((box) => {
+    const head = box.querySelector("[role=tablist]")!.closest(".sticky")!.getBoundingClientRect();
+    return head.bottom + box.querySelector("section h2")!.parentElement!.offsetHeight;
+  });
+  expect(row.y).toBeGreaterThanOrEqual(stuck - 1);
+
+  await view.evaluate((box) => (box.scrollTop = 700));
+  await filter(page, "Свободные");
+  await expect.poll(top).toBe(0);
 });
 
 test("the list is where it was after a chat has been looked at", async ({ page, core, isMobile }) => {

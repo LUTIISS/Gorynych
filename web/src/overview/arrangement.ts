@@ -11,7 +11,7 @@ export type Face = (typeof faces)[number];
 
 export const NARROWEST = 320;
 export const WIDEST = 440;
-const USUAL_WIDTH = 360;
+export const USUAL_WIDTH = 360;
 
 /** How the person has arranged the overview, the same for every project. */
 export interface Arrangement {

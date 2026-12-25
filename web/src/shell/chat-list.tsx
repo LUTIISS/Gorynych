@@ -2,6 +2,7 @@ import { CheckCheck } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Away, Chat, Session } from "@/api/types";
+import { GROUP_NAME } from "@/components/list-head";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/ui/pill";
 import { Tip } from "@/components/ui/tooltip";
@@ -55,7 +56,7 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
     <div data-chats {...hands} className={cn("flex flex-col", dense ? "gap-1.5" : "gap-3")}>
       {needsMe.length > 0 ? (
         <section>
-          <div className={cn("flex items-center justify-between gap-2 ps-7.5 pe-2", dense ? "min-h-row" : "min-h-control")}>
+          <div className={cn("flex items-center justify-between gap-2 ps-7.5 pe-2", dense ? "min-h-row" : ["min-h-control", GROUP_NAME])}>
             <h2 className="min-w-0 truncate text-small font-medium text-warning">{text.nav.needsMe}</h2>
             <Pill tone="warning" className="px-2 tabular-nums" title={text.nav.needsMeCount(needsMe.length)}>
               {needsMe.length}
@@ -82,7 +83,7 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
           <h2
             className={cn(
               "flex items-center truncate ps-7.5 pe-2 text-small font-medium text-muted-foreground",
-              dense ? "min-h-row" : "min-h-control",
+              dense ? "min-h-row" : ["min-h-control", GROUP_NAME],
             )}
           >
             {text.sessions.elsewhere}
@@ -113,7 +114,7 @@ function Meanwhile({ chats, time: { since, until }, now, dense }: MeanwhileProps
   const Row = dense ? DenseChatRow : ChatRow;
   return (
     <section>
-      <div className={cn("flex items-center justify-between gap-2 ps-7.5", dense ? "min-h-row pe-0.5" : "min-h-control")}>
+      <div className={cn("flex items-center justify-between gap-2 ps-7.5", dense ? "min-h-row pe-0.5" : ["min-h-control", GROUP_NAME])}>
         <h2 id={heading} className="min-w-0 truncate text-small font-medium">
           {isOvernight(since, Date.parse(until)) ? text.nav.overnight : text.nav.meanwhile}
         </h2>
@@ -201,7 +202,9 @@ function Project({ group, held, now, dense, found }: ProjectProps) {
 
   return (
     <section>
-      <ProjectRow group={group} folded={folded} controls={list} status={strongest(statuses)} dense={dense} />
+      <div className={dense ? undefined : GROUP_NAME}>
+        <ProjectRow group={group} folded={folded} controls={list} status={strongest(statuses)} dense={dense} />
+      </div>
       {folded && here ? (
         // Folded away, and yet one always sees where one is.
         <ul>

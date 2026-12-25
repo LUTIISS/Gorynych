@@ -18,7 +18,7 @@ import { shortName } from "@/lib/names";
 import { shortPath } from "@/lib/path";
 import { shortAgo } from "@/lib/time";
 import { useChoice } from "@/lib/use-choice";
-import { chatAddress, isAlone, openChatWindow, sessionsAddress } from "@/lib/windows";
+import { chatAddress, isAlone, openChatWindow, projectAddress, sessionsAddress } from "@/lib/windows";
 import { marksOf, matches, withoutSigns } from "@/lib/words";
 import { findKept } from "@/library/find";
 import { useKnownSkills } from "@/library/shelf";
@@ -114,7 +114,7 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
     return shown.map((chat) => ({ kind: "chat" as const, chat }));
   }, [chats, words, empty, agreed]);
   const byProject = useMemo<Item[]>(() => {
-    // A project leads to the list of its chats, and a window of one chat has no such list.
+    // A project leads to its page, and a window of one chat has none.
     if (empty || alone) return [];
     const shown = projects.filter(({ name }) => matches(name, words)).slice(0, BY_PROJECT);
     return shown.map((project) => ({ kind: "project", project }));
@@ -142,7 +142,7 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
     (item: Item | undefined, inWindow: boolean) => {
       if (!item) return;
       if (item.kind === "project") {
-        navigate(`/chats?project=${encodeURIComponent(item.project.id)}`, { replace: true });
+        navigate(projectAddress(item.project.id), { replace: true });
         return;
       }
       if (item.kind === "skill") {

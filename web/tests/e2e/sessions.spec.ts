@@ -27,7 +27,7 @@ test("what is open in a terminal stands among the chats of its project and says 
   const reviews = open(page, "Разобрать отзывы").getByRole("button");
   await expect(reviews).toHaveAccessibleName(/^Разобрать отзывы за неделю В терминале, работает/);
   await expect(open(page, "Почему сборка").getByRole("button")).toHaveAccessibleName(/В терминале, ждёт сообщения/);
-  const own = list(page).locator("section").filter({ has: page.getByRole("button", { name: /^gorynych/ }) });
+  const own = list(page).locator("section").filter({ has: page.getByRole("link", { name: /^gorynych/ }) });
   await expect(own.locator("[data-session]")).toHaveCount(2);
   // Its folder is no project, so it says where it is.
   const others = list(page).locator("section").filter({ has: page.getByRole("heading", { name: "В других папках" }) });
@@ -40,9 +40,8 @@ test("what is open in a terminal stands among the chats of its project and says 
   core.terminals.set("reviews", { live: undefined });
   await expect(open(page, "Разобрать отзывы")).toHaveCount(0);
 
-  const name = own.getByRole("button", { name: /^gorynych/ });
-  await name.click();
-  await expect(name).toHaveAccessibleName("gorynych 1 в терминале 1 чат");
+  await own.getByRole("button", { name: "Чаты: gorynych" }).click();
+  await expect(own.getByRole("link", { name: /^gorynych/ })).toHaveAccessibleName("gorynych 1 в терминале 1 чат");
   await expect(own.locator("[data-session]")).toHaveCount(0);
 });
 
@@ -449,7 +448,7 @@ test("many open terminals do not push the chats out, and the rest of them is one
   }
   core.state.accounts.push(account("claude/Третья"));
   await page.goto(core.url);
-  const own = list(page).locator("section").filter({ has: page.getByRole("button", { name: "gorynych", exact: true }) });
+  const own = list(page).locator("section").filter({ has: page.getByRole("link", { name: "gorynych", exact: true }) });
   await expect(own.locator("[data-chat]")).toHaveCount(1);
   await expect(own.locator("[data-session]")).toHaveCount(5);
   await own.getByRole("link", { name: "Ещё 6 в терминале, проект gorynych" }).click();

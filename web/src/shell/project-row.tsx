@@ -12,7 +12,7 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { type DragEvent, type ReactNode, useMemo, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useRoute } from "wouter";
 import type { Project, Session } from "@/api/types";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
@@ -74,62 +74,78 @@ interface ProjectRowProps {
 }
 
 /**
- * The name of a project over its chats. The whole of it folds them away, and then the row speaks for them: how many
- * there are, and whether one of them has something for the person.
+ * The name of a project over its chats. It leads to the page of the project, as it does everywhere, and the arrow before it
+ * folds the chats away. Then the row speaks for them: how many there are, and whether one of them has something for the person.
  */
 export function ProjectRow({ group, folded, controls, status, dense }: ProjectRowProps) {
   const { project, projectId, pinned, chats, terminal } = group;
   const menu = useProjectMenu(project, pinned);
+  const [, open] = useRoute("/project/:id");
+  const isOpen = open?.id === projectId;
   const name = project?.name ?? text.chats.noProject;
+  const row = (
+    <>
+      <span className="min-w-0 truncate" title={project ? text.projects.pageOf(name) : name}>
+        {name}
+      </span>
+      {pinned ? (
+        <>
+          <Pin aria-hidden="true" className="size-3 shrink-0" />
+          <span className="sr-only">{text.projects.pinned}</span>
+        </>
+      ) : null}
+      {folded ? <Inside group={group} status={status} /> : null}
+    </>
+  );
+  const nameStyle = cn(
+    "flex min-w-0 flex-1 items-center gap-2 rounded-lg pe-2 text-small font-medium text-muted-foreground",
+    "transition-colors duration-150 group-hover/project:text-foreground",
+    dense ? "min-h-row" : "min-h-control",
+  );
   const { isOver, ...dropping } = useDrop(project);
-  const quiet = "transition-opacity duration-150 group-hover/project:opacity-0 group-has-[:focus-visible]/project:opacity-0";
   return (
     <WithContextMenu groups={menu}>
       <div
         {...dropping}
         className={cn(
-          "group/project relative flex min-w-0 items-center rounded-lg transition-colors duration-150 hover:bg-hover has-[button[data-state=open]]:bg-hover",
+          "group/project relative flex min-w-0 items-stretch rounded-lg transition-colors duration-150",
+          isOpen ? "bg-selected" : "hover:bg-hover has-[button[data-state=open]]:bg-hover",
           isOver && "bg-hover outline-2 -outline-offset-2 outline-ring",
         )}
       >
+        {chats.length + terminal.length > 0 ? (
+          <button
+            type="button"
+            aria-label={text.projects.chatsIn(name)}
+            aria-expanded={!folded}
+            aria-controls={folded ? undefined : controls}
+            onClick={() => fold(projectId, !folded)}
+            className={cn(
+              "group/arrow relative flex w-7.5 shrink-0 items-center rounded-lg ps-1 text-muted-foreground hover:text-foreground",
+              // A finger has more of it than is seen: up to the edge of the screen, and into the gap before the name.
+              "pointer-coarse:after:absolute pointer-coarse:after:inset-y-0 pointer-coarse:after:-start-1.5 pointer-coarse:after:-end-1",
+            )}
+          >
+            <span className="rounded-md p-1 transition-colors duration-150 group-hover/arrow:bg-selected">
+              <ChevronRight className={cn("size-3.5 transition-transform duration-150", !folded && "rotate-90")} />
+            </span>
+          </button>
+        ) : (
+          <span className="w-7.5 shrink-0" />
+        )}
         <h2 className="flex min-w-0 flex-1">
-          {chats.length + terminal.length > 0 ? (
-            <button
-              type="button"
-              aria-expanded={!folded}
-              aria-controls={folded ? undefined : controls}
-              onClick={() => fold(projectId, !folded)}
-              className={rowStyle(dense)}
+          {project ? (
+            <Link
+              href={projectAddress(projectId)}
+              aria-current={isOpen ? "page" : undefined}
+              draggable={false}
+              className={cn(nameStyle, isOpen && "text-foreground")}
             >
-              <span className="flex size-3.5 shrink-0 items-center justify-center">
-                <ChevronRight className={cn("size-3.5 transition-transform duration-150", !folded && "rotate-90")} />
-              </span>
-              <Name pinned={pinned}>{name}</Name>
-              {folded ? (
-                <span className={cn("ms-auto flex shrink-0 items-center gap-1.5 pointer-coarse:opacity-100", project && quiet)}>
-                  <InTerminal sessions={terminal} />
-                  {status === "quiet" ? null : (
-                    <>
-                      <StatusSlot status={status} members={chats.flatMap((chat) => headsOf(chat).members)} />
-                      <span className="sr-only">{text.status.inside[status]}</span>
-                    </>
-                  )}
-                  {chats.length > 0 ? (
-                    <>
-                      <span aria-hidden="true" className="text-label font-normal tabular-nums">
-                        {chats.length}
-                      </span>
-                      <span className="sr-only">{text.projects.chats(chats.length)}</span>
-                    </>
-                  ) : null}
-                </span>
-              ) : null}
-            </button>
-          ) : (
-            <Link href={newChatIn(projectId)} title={text.nav.newChatIn(name)} className={rowStyle(dense)}>
-              <span className="size-3.5 shrink-0" />
-              <Name pinned={pinned}>{name}</Name>
+              {row}
             </Link>
+          ) : (
+            // It has left the list, and there is no page of it.
+            <span className={nameStyle}>{row}</span>
           )}
         </h2>
         {project ? (
@@ -139,7 +155,11 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
                 <Plus />
               </Link>
             </Button>
-            <MoreButton label={text.projects.actions(name)} groups={menu} className={cn(dense && "size-7 pointer-coarse:size-control")} />
+            <MoreButton
+              label={text.projects.actions(name)}
+              groups={menu}
+              className={cn(dense && "size-7 pointer-coarse:size-control")}
+            />
           </Side>
         ) : null}
       </div>
@@ -172,6 +192,35 @@ function useDrop(project: Project | undefined) {
   };
 }
 
+/** What the chats of a project have to say while they are folded away. Its place is taken by the buttons that come with the mouse. */
+function Inside({ group: { project, chats, terminal }, status }: Pick<ProjectRowProps, "group" | "status">) {
+  return (
+    <span
+      className={cn(
+        "ms-auto flex shrink-0 items-center gap-1.5",
+        project && "transition-opacity duration-150 group-hover/project:opacity-0 group-has-[:focus-visible]/project:opacity-0",
+        "pointer-coarse:opacity-100",
+      )}
+    >
+      <InTerminal sessions={terminal} />
+      {status === "quiet" ? null : (
+        <>
+          <StatusSlot status={status} members={chats.flatMap((chat) => headsOf(chat).members)} />
+          <span className="sr-only">{text.status.inside[status]}</span>
+        </>
+      )}
+      {chats.length > 0 ? (
+        <>
+          <span aria-hidden="true" className="text-label font-normal tabular-nums">
+            {chats.length}
+          </span>
+          <span className="sr-only">{text.projects.chats(chats.length)}</span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
 /** What is open in a terminal, while it is folded away. One that is at work speaks for all. */
 function InTerminal({ sessions }: { sessions: Session[] }) {
   const loudest = sessions.find(({ live }) => live === "working") ?? sessions[0];
@@ -183,29 +232,6 @@ function InTerminal({ sessions }: { sessions: Session[] }) {
         {sessions.length}
       </span>
       <span className="sr-only">{text.sessions.count(sessions.length)}</span>
-    </>
-  );
-}
-
-const rowStyle = (dense: boolean | undefined) =>
-  cn(
-    "flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-start text-small font-medium text-muted-foreground",
-    "transition-colors duration-150 group-hover/project:text-foreground",
-    dense ? "min-h-row" : "min-h-control",
-  );
-
-function Name({ pinned, children }: { pinned: boolean; children: string }) {
-  return (
-    <>
-      <span className="min-w-0 truncate" title={children}>
-        {children}
-      </span>
-      {pinned ? (
-        <>
-          <Pin aria-hidden="true" className="size-3 shrink-0" />
-          <span className="sr-only">{text.projects.pinned}</span>
-        </>
-      ) : null}
     </>
   );
 }

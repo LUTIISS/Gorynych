@@ -1,4 +1,4 @@
-import { Fence, FolderSearch, FolderX, MessageSquarePlus, NotebookText, Pin, PinOff, SquareTerminal } from "lucide-react";
+import { Fence, FolderSearch, FolderX, MessageSquarePlus, MessagesSquare, NotebookText, Pin, PinOff, SquareTerminal } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import type { Project } from "@/api/types";
@@ -30,6 +30,8 @@ import { pin, usePinned } from "@/state/sidebar";
 import { text } from "@/text";
 
 const column = { gutter: "px-4 md:px-8", width: "max-w-pair" };
+
+const chatsOf = (projectId: string) => `/chats?project=${encodeURIComponent(projectId)}`;
 
 /** A project from above: what happens in it, and everything that belongs to it. */
 export function ProjectScreen({ id }: { id: string }) {
@@ -76,7 +78,7 @@ function Whole({ project }: { project: Project }) {
         <div className="flex shrink-0 items-center gap-1 md:-me-3">
           {chats > 0 ? (
             <Button asChild variant="ghost" size="compact" className="font-normal text-muted-foreground tabular-nums max-sm:hidden">
-              <Link href={`/chats?project=${encodeURIComponent(project.id)}`} aria-label={words.chatsOf(chats, project.name)}>
+              <Link href={chatsOf(project.id)} aria-label={words.chatsOf(chats, project.name)}>
                 {words.chats(chats)}
               </Link>
             </Button>
@@ -85,7 +87,7 @@ function Whole({ project }: { project: Project }) {
             <MessageSquarePlus />
             <span className="max-sm:sr-only">{text.nav.newChat}</span>
           </Button>
-          <ProjectMenu project={project} />
+          <ProjectMenu project={project} chats={chats} />
         </div>
       }
     >
@@ -116,13 +118,15 @@ function Whole({ project }: { project: Project }) {
   );
 }
 
-function ProjectMenu({ project }: { project: Project }) {
+function ProjectMenu({ project, chats }: { project: Project; chats: number }) {
   const isPinned = usePinned().includes(project.id);
   const [, navigate] = useLocation();
   const overlay = useOverlay();
   const words = text.projects;
   const groups: MenuGroups = [
     [
+      // On a phone there is no room for it in the header.
+      ...(chats > 0 ? [{ label: words.chats(chats), icon: MessagesSquare, run: () => navigate(chatsOf(project.id)) }] : []),
       { label: text.sessions.title, icon: SquareTerminal, run: () => navigate(sessionsAddress({ projectId: project.id })) },
       { label: text.context.connectLong, icon: NotebookText, run: () => overlay.open("folders", project.id) },
       { label: text.bounds.title, icon: Fence, run: () => overlay.open("bounds", subjectOf(chainOfProject(project.id))) },

@@ -33,7 +33,7 @@ test("a chat goes to another project with everything that was said, and back wit
   expect(core.sent("POST /api/chats/safari/move").at(-1)!.body).toEqual({ projectId: "video-editor" });
   await expect(page.getByText(`«${TITLE}» теперь в проекте video-editor`)).toBeVisible();
   // It stands in the list where it is now, although the hand was in the list a moment ago.
-  const list = page.locator("[data-chats] section").filter({ has: page.getByRole("button", { name: /^video-editor/ }) });
+  const list = page.locator("[data-chats] section").filter({ has: page.getByRole("link", { name: /^video-editor/ }) });
   if (wide(page)) await expect(list.locator('[data-chat="safari"]')).toBeVisible({ timeout: 1500 });
   await page.getByRole("button", { name: "Вернуть", exact: true }).click();
   await expect.poll(() => core.chat("safari").projectId).toBe("gorynych");
@@ -46,7 +46,7 @@ test("dropped on a project, a chat asks the same question with the answer filled
   test.skip(isMobile, "a phone has no sidebar");
   await page.goto(`${core.url}/chat/safari`);
   const row = page.locator("[data-chat]").filter({ hasText: TITLE }).first();
-  await row.dragTo(page.getByRole("button", { name: /^video-editor/ }));
+  await row.dragTo(page.getByRole("complementary").getByRole("link", { name: /^video-editor/ }));
   await expect(question(page).getByRole("combobox", { name: "Проект" })).toHaveText("video-editor");
   await question(page).getByRole("button", { name: "Перенести" }).click();
   await expect(page.locator("main header").getByRole("link", { name: "video-editor" })).toBeVisible();

@@ -1,22 +1,24 @@
 import { Dialog } from "radix-ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
-import type { Chat } from "@/api/types";
 import { Broken, CopyDetails } from "@/components/broken";
+import type { Chat } from "@/api/types";
+import { Edge, usePull } from "@/components/side";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { chatAddress, openChatWindow } from "@/lib/windows";
-import { useIsCrowded } from "@/papers/here";
+import { callListBack, useRoomForPaper } from "@/papers/here";
 import { BesideChat } from "@/papers/panel";
 import { Rail, Sidebar } from "@/shell/sidebar";
+import { keepSidebarWidth, USUAL_WIDTH, useSidebarWidth } from "@/shell/sidebar-width";
 import { TabBar } from "@/shell/tab-bar";
 import { useData } from "@/state/data";
 import { here, projectAt } from "@/state/here";
 import { keepList } from "@/state/lists";
 import { showNotice } from "@/state/notice";
 import { useShortcut } from "@/state/shortcuts";
-import { collapsed, toggleSidebar } from "@/state/sidebar";
+import { collapsed } from "@/state/sidebar";
 import { useStore } from "@/state/store";
 import type { Trouble } from "@/state/trouble";
 import { lastOne, neighbour, nextNeeding } from "@/state/walk";
@@ -28,7 +30,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const roomy = useMedia(ROOMY);
   const [path] = useLocation();
   const folded = useStore(collapsed, (value) => value);
-  const isCrowded = useIsCrowded();
+  const { isCrowded, isMade } = useRoomForPaper();
+  const hasRoom = roomy && !isCrowded;
+  const isFolded = folded || isMade;
+  const turnSidebar = () => {
+    callListBack();
+    collapsed.set(!isFolded);
+  };
   const inside = path.startsWith("/chat/") || path === "/new" || path.startsWith("/skills/");
   const search = useSearch();
   const project = useData((state) => projectAt(`${path}?${search}`, state.chats));
@@ -49,14 +57,14 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="fixed inset-x-0 top-app-top isolate flex h-app">
-      <Keyboard roomy={roomy && !isCrowded} />
+      <Keyboard onSidebar={hasRoom ? turnSidebar : undefined} />
       {wide ? (
         <div className="shrink-0 border-e bg-sidebar ps-safe-left">
           <Broken where="sidebar" instead={(trouble, again) => <BrokenSidebar trouble={trouble} onAgain={again} />}>
-            {roomy && !folded && !isCrowded ? (
-              <Sidebar onCollapse={toggleSidebar} />
+            {hasRoom && !isFolded ? (
+              <PulledSidebar onCollapse={turnSidebar} />
             ) : (
-              <FoldedSidebar onExpand={roomy && !isCrowded ? toggleSidebar : undefined} />
+              <FoldedSidebar onExpand={hasRoom ? turnSidebar : undefined} />
             )}
           </Broken>
         </div>
@@ -75,7 +83,7 @@ export function Shell({ children }: { children: ReactNode }) {
 /** The ways that are left: to all chats, and to a new one. */
 function BrokenSidebar({ trouble, onAgain }: { trouble: Trouble; onAgain(): void }) {
   return (
-    <nav aria-label={text.nav.label} className="flex w-sidebar flex-col items-stretch gap-2 p-3 pt-10">
+    <nav aria-label={text.nav.label} className="flex w-70 flex-col items-stretch gap-2 p-3 pt-10">
       <p role="alert" className="pb-1 text-soft-foreground">
         {text.page.listBroken}
       </p>
@@ -92,7 +100,7 @@ function BrokenSidebar({ trouble, onAgain }: { trouble: Trouble; onAgain(): void
 }
 
 /** The keys that lead from one chat to another, and the one that makes room for a chat. */
-function Keyboard({ roomy }: { roomy: boolean }) {
+function Keyboard({ onSidebar }: { onSidebar: (() => void) | undefined }) {
   const [, navigate] = useLocation();
   const [, open] = useRoute("/chat/:id");
   const go = (chat: Chat | undefined) => {
@@ -106,7 +114,7 @@ function Keyboard({ roomy }: { roomy: boolean }) {
   useShortcut("needs-me", () => go(nextNeeding(open?.id)));
   useShortcut("next-chat", walk(1));
   useShortcut("previous-chat", walk(-1));
-  useShortcut("sidebar", roomy ? toggleSidebar : undefined);
+  useShortcut("sidebar", onSidebar);
   useEffect(() => {
     // From the menu of the app (apps/mac/src/app.rs), which opens the window by itself when there is a chat.
     const tell = () => {
@@ -117,6 +125,25 @@ function Keyboard({ roomy }: { roomy: boolean }) {
     return () => window.removeEventListener("gorynych:no-chat-to-detach", tell);
   }, []);
   return null;
+}
+
+/** Of similar titles only the ends differ, so whoever needs more of them pulls the list wider. */
+function PulledSidebar({ onCollapse }: { onCollapse(): void }) {
+  const { width: kept, most } = useSidebarWidth();
+  const { width, edge } = usePull({
+    width: kept,
+    least: USUAL_WIDTH,
+    most,
+    grows: "right",
+    onWidth: keepSidebarWidth,
+    onUsual: () => keepSidebarWidth(USUAL_WIDTH),
+  });
+  return (
+    <div style={{ width }} className="relative h-full">
+      <Sidebar onCollapse={onCollapse} />
+      <Edge {...edge} aria-label={text.nav.sidebarWidth} className="-end-1.5" />
+    </div>
+  );
 }
 
 /** Where the whole sidebar would leave too little for the chat, it slides over it for a moment. */
@@ -142,11 +169,13 @@ function FoldedSidebar({ onExpand }: { onExpand?: () => void }) {
 
 function Drawer({ onClose }: { onClose(): void }) {
   const returnFocus = useFocusReturn();
+  const { width } = useSidebarWidth();
   return (
     <Dialog.Content
       data-drawer
       aria-describedby={undefined}
       onCloseAutoFocus={returnFocus}
+      style={{ width }}
       className="h-full border-e shadow-soft outline-none data-[state=closed]:animate-drawer-out data-[state=open]:animate-drawer-in"
     >
       <Dialog.Title className="sr-only">{text.nav.label}</Dialog.Title>
