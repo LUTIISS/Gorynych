@@ -40,6 +40,7 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | All versions of the skills | `library.db` |
 | Further subscriptions: their sign-ins and conversations | `accounts` |
 | The address for a phone | `outside` |
+| Where agents ask before they do something, while there are boundaries for them | `gates` |
 | Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
 
 When the usual page does not open, “Help, What Is Broken…” in the menu opens a plain one, which the app writes itself. The chat that did not

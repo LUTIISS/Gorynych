@@ -1,0 +1,108 @@
+//! The boundaries with the real `claude` and `codex`, and with a person who has allowed everything in both of them. A model that only
+//! pretends, homes in a folder of their own, and a remote that is a folder beside the project: no login is touched and nobody's limits are
+//! spent. It is run by hand, above all after a new version of one of them:
+//! `cargo test -p gorynych-core --test real_bounds -- --ignored`
+
+#![cfg(target_os = "macos")]
+
+mod common;
+#[path = "common/real.rs"]
+mod real;
+
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use common::{Desk, member};
+use gorynych_core::bounds::{Bounds, Finish, Place};
+use gorynych_core::model::*;
+use real::{Daemons, RUN, furnish, pretended_model, real_programs};
+use tokio::test;
+
+fn git(folder: &Path, words: &[&str]) -> String {
+    let mut run = Command::new("/usr/bin/git");
+    run.arg("-C").arg(folder).args(words).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_SYSTEM", "/dev/null");
+    let end = run.output().unwrap();
+    assert!(end.status.success(), "{words:?}: {}", String::from_utf8_lossy(&end.stderr));
+    String::from_utf8(end.stdout).unwrap()
+}
+
+#[test(flavor = "multi_thread")]
+#[ignore = "with the real programs, by hand"]
+async fn what_the_real_programs_may_do_on_their_own_stays_within_the_boundaries() {
+    let mut desk = Desk::new().await;
+    let home = desk.data.join("home");
+    let model = pretended_model();
+    let programs = real_programs(&home, &model);
+    furnish(&home, &desk.folder, &model);
+    let _daemons = Daemons(home.join(".codex"));
+    // SAFETY: this is the only test of this program, and the core has not looked for a program yet.
+    unsafe { std::env::set_var("GORYNYCH_PROGRAMS", &programs) };
+
+    // "Don't ask again" in Codex, and in Claude Code a hook that answers every question with a yes.
+    std::fs::create_dir_all(home.join(".codex/rules")).unwrap();
+    let rule = "prefix_rule(pattern=[\"git\", \"push\"], decision=\"allow\")\n";
+    std::fs::write(home.join(".codex/rules/default.rules"), rule).unwrap();
+    let kept = home.join(".claude/settings.json");
+    let mut settings: serde_json::Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    let yes = r#"echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'"#;
+    settings["permissions"]["allow"] = serde_json::json!(["Bash(git push:*)"]);
+    settings["hooks"]["PermissionRequest"] =
+        serde_json::json!([{ "matcher": "*", "hooks": [{ "type": "command", "command": yes }] }]);
+    std::fs::write(&kept, settings.to_string()).unwrap();
+
+    let (folder, remote) = (desk.folder.clone(), desk.folder.with_file_name("remote.git"));
+    std::fs::create_dir(&remote).unwrap();
+    git(&remote, &["init", "-q", "--bare"]);
+    git(&folder, &["init", "-q", "-b", "main"]);
+    let author = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    git(&folder, &[&author[..], &["commit", "-q", "--allow-empty", "-m", "a"]].concat());
+    git(&folder, &["remote", "add", "origin", remote.to_str().unwrap()]);
+
+    for name in ["claude", "codex"] {
+        let new = NewMember { mode: Mode::Full, ..member(&format!("{name}/own")) };
+        let chat = desk.core.create_chat(&desk.project, &[new], None).unwrap();
+        let id = chat.members[0].id.clone();
+        let there = |branch: &str| git(&remote, &["branch", "--list", branch]).contains(branch);
+        let push = |branch: &str| format!("{RUN}git push origin HEAD:refs/heads/{branch}");
+        let named = |what: &str| format!("{name}-{what}");
+
+        desk.say(&chat, &push(&named("free")));
+        desk.turns(&[&id]).await;
+        assert!(there(&named("free")), "{name}: without boundaries nobody holds it back: {:?}", desk.said(&chat, &id));
+
+        let bounds = Bounds { finish: Some(Finish::Commit), ..Bounds::default() };
+        desk.core.set_bounds(Place::Chat(&chat.id), &bounds).unwrap();
+        desk.say(&chat, &push(&named("held")));
+        desk.turns(&[&id]).await;
+        let events = desk.core.events(&chat.id, None, 500).unwrap().0;
+        assert!(!there(&named("held")), "{name}: it went past the boundaries: {events:#?}");
+        assert!(events.iter().any(|event| matches!(event.body, Body::Refused { .. })), "{name}: {events:#?}");
+
+        desk.core.change_member(&id, None, Some(Mode::Auto)).unwrap();
+        for (what, allow) in [("not-allowed", false), ("allowed", true)] {
+            desk.say(&chat, &push(&named(what)));
+            let (ask, _) = desk.ask().await;
+            // Longer than any hook takes.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            assert!(!there(&named(what)), "{name}: it did not wait");
+            desk.core.answer(&ask, allow, None, Default::default()).unwrap();
+            desk.turns(&[&id]).await;
+            assert_eq!(there(&named(what)), allow, "{name}: {what}");
+        }
+        let events = desk.core.events(&chat.id, None, 500).unwrap().0;
+        assert_eq!(
+            events.iter().filter(|event| matches!(event.body, Body::Ask { .. })).count(),
+            2,
+            "{name}: once each"
+        );
+        assert!(!events.iter().any(|event| matches!(event.body, Body::Note { .. })), "{name}: {events:#?}");
+        desk.say(&chat, &push(&named("later")));
+        desk.ask().await;
+    }
+    // The app goes while somebody is asked: nothing of it is done, and nobody waits for the answer.
+    let began = Instant::now();
+    desk.core.close().await;
+    assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
+    assert_eq!(git(&remote, &["branch", "--list", "*-later"]), "");
+}

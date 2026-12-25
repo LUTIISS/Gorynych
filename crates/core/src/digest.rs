@@ -426,6 +426,7 @@ impl Core {
             model,
             mode: Mode::Ask,
             fence: Default::default(),
+            gate: None,
             session: None,
             suggests: false,
             copies: false,

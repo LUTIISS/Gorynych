@@ -3,8 +3,8 @@ import type { Mode, Never, Provider } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { changeBounds, useOwnBounds } from "@/state/bounds";
 import { hideNotice, showNotice } from "@/state/notice";
-import { text } from "@/text";
-import { type Chain, inForce, isSet, type Place, raised } from "./bounds";
+import { providerNames, text } from "@/text";
+import { type Chain, hasOwnRules, inForce, isSet, type Place, raised } from "./bounds";
 import { Ladder } from "./ladder";
 import { Nevers } from "./nevers";
 import { OwnWords } from "./own-words";
@@ -80,7 +80,10 @@ export function BoundsEditor({ chain, mode, providers = ALL, onGo }: EditorProps
       <section className="flex flex-col gap-1.5">
         <h3 className="flex min-h-control items-center text-small font-medium text-soft-foreground">{words.never}</h3>
         <Nevers value={never} onChange={leave} providers={providers} />
-        <p className="pt-1 text-small text-muted-foreground">{isHeldIn(mode) ? words.promise : words.onlyAsked}</p>
+        <p className="pt-1 text-small text-muted-foreground">
+          {isHeldIn(mode) ? words.promise : words.onlyAsked}
+          {isHeldIn(mode) && hasOwnRules(providers) ? ` ${words.exception(providerNames.antigravity)}` : null}
+        </p>
       </section>
       <section className="flex flex-col gap-3">
         <OwnWords key={place} place={place} words={own.words ?? ""} />

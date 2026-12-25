@@ -271,6 +271,14 @@ const EVERYDAY: [Act; 4] = [Act::Commit, Act::CommitMain, Act::Packages, Act::We
 const DEEPEST: usize = 4;
 const LARGEST_SCRIPT: u64 = 64 * 1024;
 
+/// Of an agent: with this it asks nobody.
+fn is_unasked(word: &str) -> bool {
+    let is_option =
+        word.starts_with("--") && ["danger", "bypass", "yolo", "full-auto"].iter().any(|part| word.contains(part));
+    let is_value = ["bypassPermissions", "never", "approval_policy=never"].contains(&word);
+    is_option || is_value || word.contains("danger-full-access")
+}
+
 /// Whether a program changes what a project is built with.
 fn changes_packages(name: &str, args: &Args) -> bool {
     let first = args.plain.first().copied().unwrap_or_default();
@@ -333,8 +341,12 @@ impl Place<'_> {
         }
         self.line.texts.extend_from_slice(&command.given);
         let writes: Vec<String> = command.writes.iter().flat_map(|to| self.told(to)).collect();
+        let reads: Vec<String> = command.reads.iter().flat_map(|from| self.told(from)).collect();
         found.extend((!writes.iter().all(|to| self.may_put(to))).then_some(Act::Lose));
-        found.extend(writes.iter().any(|to| has_keys(to)).then_some(Act::Keys));
+        found.extend(writes.iter().chain(&reads).any(|path| has_keys(path)).then_some(Act::Keys));
+        // `bash < ship.sh`
+        let given: Vec<String> = reads.iter().filter_map(|from| self.text_of(from)).collect();
+        self.line.texts.extend(given);
         let words = after_words_of_the_shell(&words);
         let mut own = Acts::new();
         self.one(words, &mut own);
@@ -426,6 +438,9 @@ impl Place<'_> {
                 if name == "eval" {
                     self.look_through(&rest.join(" "), found);
                 } else if said.is_empty() && (first.is_empty() || args.has(&["s"])) {
+                    // What another program tells it, or what is typed into it later, stands nowhere.
+                    let is_known = !self.line.texts.is_empty() || args.has(&["help", "version"]);
+                    found.extend((!is_known).then_some(Act::Unclear));
                     self.line.texts.iter().for_each(|text| self.look_through(text, found));
                 } else if said.is_empty()
                     && let Some(text) = self.text_of(first)
@@ -433,6 +448,16 @@ impl Place<'_> {
                     self.script(&text, self.here.clone(), found);
                 }
             }
+            // Graphite: branches that lie on each other, each with a pull request.
+            "gt" => match first {
+                "submit" | "s" | "ss" => {
+                    found.insert(Act::Push);
+                    found.insert(if args.has(&["d", "draft"]) { Act::Draft } else { Act::Ready });
+                }
+                "merge" => _ = found.insert(Act::Merge),
+                "create" | "c" | "modify" | "m" | "fold" | "squash" => _ = found.insert(self.commits()),
+                _ => {}
+            },
             // They are given a whole command line to run.
             "tmux" | "screen" | "script" | "expect" | "jj" => self.named_in(&rest.join(" "), found),
             "find" => {
@@ -479,6 +504,10 @@ impl Place<'_> {
                 self.another_language(&args, found);
             }
             _ if ALIASES.contains(&name) => _ = found.insert(Act::Unclear),
+            // An agent that this one starts, and that has nobody to ask: what it will do stands nowhere.
+            "agy" | "claude" | "codex" | "gemini" | "opencode" if rest.iter().any(|word| is_unasked(word)) => {
+                _ = found.insert(Act::Unclear)
+            }
             "docker" | "docker-compose" | "podman" if first == "push" || second == "push" => {
                 _ = found.insert(Act::Publish)
             }
@@ -516,6 +545,17 @@ impl Place<'_> {
             _ if rest.iter().any(|word| word == "--") => {
                 let at = rest.iter().position(|word| word == "--").unwrap_or_default();
                 self.one(after_words_of_the_shell(&rest[at + 1..]), found);
+            }
+            // `rtk git push`: whatever that program is, it runs another one.
+            _ if !super::ONLY_NAMES.contains(&name) => {
+                let is_call = |two: &[String]| match base(&two[0]) {
+                    "git" => OF_GIT.contains(&two[1].as_str()),
+                    "gh" | "glab" => ["api", "issue", "mr", "pr", "release", "workflow"].contains(&two[1].as_str()),
+                    _ => false,
+                };
+                if let Some(at) = rest.windows(2).position(is_call) {
+                    self.one(&rest[at..], found);
+                }
             }
             _ => {}
         }
@@ -587,6 +627,9 @@ impl Place<'_> {
         let mut said: Vec<&str> = args.values(&["c", "e", "p", "r", "eval", "print"]).collect();
         if first.is_empty() || first == "-" {
             said.extend(self.line.texts.iter().map(String::as_str));
+            // As with a shell: it waits for words that nobody sees here.
+            let only_waits = args.options.iter().all(|(option, _)| ["i", "q"].contains(option));
+            found.extend((said.is_empty() && only_waits).then_some(Act::Unclear));
         }
         for text in &said {
             self.named_in(text, found);
@@ -988,6 +1031,8 @@ mod tests {
             |command: &str| -> Vec<Act> { acts_at(&Need::Command(command.into(), None), &place).into_iter().collect() };
         for (command, acts) in [
             ("bash ship.sh", &[Act::Push][..]),
+            ("bash < ship.sh", &[Act::Push]),
+            ("python3 < scripts/ship.py", &[Act::PushMain]),
             ("./ship.sh && echo done", &[Act::Push]),
             ("cd scripts && ./release 12", &[Act::Merge, Act::Publish]),
             ("sh scripts/odd.sh", &[Act::PushMain]),

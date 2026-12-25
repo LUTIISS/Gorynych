@@ -43,9 +43,11 @@ test("where the app cannot hold a program to it, that is said", async ({ page, c
   await page.goto(`${core.url}/chat/video?open=bounds&for=chats%2Fvideo`);
   await expect(panel(page).getByText("В режимах «Решает сам» и «Без вопросов» это держит само приложение")).toBeVisible();
   await expect(leaves(page, "Ключи и пароли"), "Claude asks about them").not.toContainText("только просьба");
+  await expect(panel(page).getByText("Исключение")).toHaveCount(0);
   await expect(leaves(page, "Деньги")).toContainText("Это только просьба: приложению не видно, что стоит денег.");
   await panel(page).getByRole("radio", { name: "Везде", exact: true }).check();
   await expect(leaves(page, "Ключи и пароли")).toContainText("Для Antigravity это только просьба.");
+  await expect(panel(page).getByText("Исключение Antigravity: что ты разрешил навсегда в нём самом, он сделает и за границами.")).toBeVisible();
   core.setMember(core.actor("video").id, { mode: "program" });
   await panel(page).getByRole("radio", { name: "Этот чат", exact: true }).check();
   await expect(panel(page).getByText("В этом режиме границы только просьба")).toBeVisible();
@@ -61,7 +63,7 @@ test("what goes too far is a quiet line in the chat, and one press allows it aft
 
   await allow(page, "git push origin main").click();
   await once(page).click();
-  await expect(messages(page).last()).toContainText("Разрешаю один раз: git push origin main");
+  await expect(messages(page).last()).toContainText("Разрешаю один раз: «git push origin main»");
   await expect(page.getByText("Разрешено: git push origin main")).toBeVisible();
   await expect(refused).toHaveCount(0);
   await expect(allow(page, "git push origin main")).toHaveCount(0);
@@ -94,7 +96,7 @@ test("what is allowed for the chat moves its line, and the mode says so at once"
   await allow(page, "gh pr create --draft --fill").click();
   await here(page).click();
   await expect(modeButton(page)).toHaveAccessibleName("Режим: Без вопросов, до черновика PR");
-  await expect(messages(page).last()).toContainText("Разрешаю в этом чате: gh pr create --draft --fill");
+  await expect(messages(page).last()).toContainText("Разрешаю в этом чате: «gh pr create --draft --fill»");
   expect(core.state.bounds).toMatchObject({ everywhere: { finish: "commit" }, chats: { video: { finish: "draft" } } });
   await openBounds(page);
   await expect(line(page, "Черновик пул-реквеста")).toBeChecked();

@@ -448,6 +448,7 @@ mod tests {
             model: Some("gemini-helium-low".into()),
             mode: Mode::Edits,
             fence: Default::default(),
+            gate: None,
             session: session.map(str::to_owned),
             running: Default::default(),
             agents: Default::default(),

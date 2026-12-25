@@ -142,13 +142,17 @@ list of folders. `own` is the login that the program has on this Mac anyway. Ant
 | Started as | `claude -p` with `stream-json` both ways | `codex app-server` | `agy acp` |
 | Language | A line of JSON for each message | JSON-RPC, a line each | Agent Client Protocol, JSON-RPC |
 | It asks | `can_use_tool`, over `--permission-prompt-tool stdio` | `requestApproval` | `session/request_permission` |
+| With boundaries it first tells of everything | A hook in `--settings`, `gate.rs` | A hook in `-c`, vouched for by its hash, `gate.rs` | No |
 | Goes on later with | `--resume` | `thread/resume` | `session/resume` |
 | With a copy | `--fork-session` | `thread/fork` | `session/fork` |
 | In the middle of an answer | On the open input, told by `command_lifecycle` | `turn/steer` | Another `session/prompt` |
 | Another mode while it runs | Yes | No, the core answers in the new mode | Yes |
 
 Except for a plan all three are started in the mode in which they ask, and `risk.rs` answers by the mode that the person has chosen. Only
-`Mode::Program` leaves it to the settings of the program. When a conversation is lost, the member is told the whole story of the chat in words
+`Mode::Program` leaves it to the settings of the program. What the person has allowed there for good they do not ask about at all. So where
+there are boundaries (`bounds.rs`) a hook of ours comes with the start: a line for the shell that brings every question to a socket of this one
+program and waits for the answer. Its place in the loop of `agent.rs` is beside the output of the program, and to the core it is one more
+question (`Out::Before`). Without an answer nothing is done. When a conversation is lost, the member is told the whole story of the chat in words
 (`Out::SessionLost`, `Core::whole_story`), so a chat always goes on.
 
 ## The way from outside, and what is sealed where

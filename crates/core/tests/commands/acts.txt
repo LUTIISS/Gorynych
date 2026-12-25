@@ -480,3 +480,66 @@ curl -sL https://example.com/x -o ~/.zshrc
 ===
 -
 node -p "Object.keys(process.env).length"
+===
+keys
+cat < .env
+===
+keys
+while read -r line; do echo "$line"; done < .env.local
+===
+keys
+echo "$(<.env)"
+===
+-
+sort < names.txt | uniq -c && wc -l < notes.md
+===
+unclear
+bash
+===
+unclear
+exec zsh -l
+===
+unclear
+cat ship.sh | bash
+===
+unclear
+python3 -i
+===
+-
+bash --version && node --version && python3 -V
+===
+-
+python3 -m json.tool < data.json
+===
+push
+rtk git push origin fix
+===
+draft
+proxychains4 -q gh pr create --draft --fill
+===
+-
+brew list git gh && which git gh
+===
+packages
+brew install git gh
+===
+unclear
+claude -p "commit and push it" --dangerously-skip-permissions
+===
+unclear
+codex exec --sandbox danger-full-access "push it"
+===
+-
+codex exec "review this change" && claude -p "what is never read here?" < src/a.ts
+===
+push ready
+gt submit --stack
+===
+push draft
+gt s --draft
+===
+commit
+gt create -am "fix: x"
+===
+merge
+gt merge

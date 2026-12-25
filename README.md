@@ -245,10 +245,11 @@ cd web && pnpm test && pnpm e2e   # the page with a pretend core, in Chrome and 
 pnpm whole                  # the real page with the real service
 cd helpers/tunnel && go test ./...   # the way from outside
 cargo test -p gorynych-core --test real -- --ignored   # there and back with the real claude and codex, by hand
+cargo test -p gorynych-core --test real_bounds -- --ignored   # and that they stay within the boundaries
 ```
 
-The last one starts the programs that are installed in folders of their own, with a model that only pretends. No login is touched and
-no limits are spent, so it can be run after every new version of them.
+The last two start the programs that are installed in folders of their own, with a model that only pretends. No login is touched and
+no limits are spent, so they can be run after every new version of them.
 
 `tests/whole` also lets a real browser come in from outside, with keys it has made. Nobody's limits are spent. All of it is
 run on the Mac before every version. GitHub runs it after every push.
@@ -272,8 +273,9 @@ Build with `CARGO_TARGET_DIR=~/Library/Caches/gorynych-build`.
   repository count as the project, and something new may be put anywhere in the home folder.
 - **Boundaries are held where they can be, and only said where they cannot.** An agent that asks about nothing goes as far as a line:
   changed files, a commit, a branch, a draft or a ready pull request. It leaves alone what the person wants it to. The core
-  names what a command does (`crates/core/src/risk/acts.rs`), refuses what goes further, and the agent hears why and goes on. What
-  a program does without asking is only said to it, and the page says which of both it is.
+  names what a command does (`crates/core/src/risk/acts.rs`), refuses what goes further, and the agent hears why and goes on.
+  Claude Code and Codex tell of everything first, also of what their own settings allow (`crates/core/src/gate.rs`), and without an
+  answer they do nothing. What a program does without telling is only said to it, and the page says which of both it is.
 - **Further accounts work by the rules of the main one.** `CLAUDE.md`, settings with their guards, skills and commands are
   links to the ones in the home folder. The login and the conversations are not.
 - **Speech is written down on this Mac** by Whisper. The model is fetched on demand and checked, the sound is not kept. A program

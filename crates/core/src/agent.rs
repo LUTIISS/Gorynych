@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::bounds::Fence;
+use crate::gate::{self, Gate};
 use crate::log::{self, Speaker};
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
 use crate::processes::{Agents, MARK};
@@ -44,6 +45,8 @@ pub struct Launch {
     pub mode: Mode,
     /// It has to ask about everything that may be beyond the boundaries, whatever it is configured for.
     pub fence: Fence,
+    /// Where it asks before it does something, when it would not do so by itself.
+    pub gate: Option<gate::Way>,
     /// The conversation to go on with.
     pub session: Option<String>,
     /// Only with a copy of it: somebody else is still talking there.
@@ -105,8 +108,13 @@ pub enum In {
         id: String,
         why: String,
     },
+    /// Nothing speaks against what it has told `Before`. What it asks about anyway it still asks.
+    Pass(String),
     /// From now on, also in the middle of an answer.
     Mode(Mode),
+    /// From now on there are boundaries. A program that can be told so in the middle asks about everything from this moment on, and with
+    /// the next message each of them is started anew for it.
+    Fence,
     /// Into the answer that is being written, without stopping anything. The program says under this name whether it has
     /// read it: `Out::Taken`, `Out::NotTaken`.
     Add(String, Message),
@@ -146,8 +154,18 @@ pub enum Out {
         questions: Option<Vec<Question>>,
         need: Need,
     },
+    /// It wants to do this, and tells of it first (`gate.rs`), also where it would not ask.
+    Before {
+        id: String,
+        tool: String,
+        title: String,
+        detail: String,
+        need: Need,
+    },
     /// It does not need the answer any more.
     AskGone(String),
+    /// It was to tell of what it does first, and will not.
+    Unguarded,
     Limits(Vec<LimitWindow>),
     /// What the person could say next.
     Suggest(String),
@@ -174,6 +192,8 @@ pub enum Out {
 pub struct Io {
     pub write: Vec<Value>,
     pub out: Vec<Out>,
+    /// Answers for the gate, by the name of the question: a no with its words, or none.
+    pub gate: Vec<(String, Option<String>)>,
 }
 
 pub trait Protocol: Send {
@@ -185,6 +205,15 @@ pub trait Protocol: Send {
     fn add(&mut self, name: String, message: Message, io: &mut Io);
     /// Only for programs that can change it while they run (`Provider::takes_mode`).
     fn mode(&mut self, _mode: Mode, _io: &mut Io) {}
+    /// The same.
+    fn fence(&mut self, _io: &mut Io) {}
+    /// It asks at its gate.
+    fn before(&mut self, name: String, _asked: &Value, io: &mut Io) {
+        io.gate.push((name, None));
+    }
+    fn pass(&mut self, name: &str, io: &mut Io) {
+        io.gate.push((name.to_owned(), None));
+    }
     fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io);
     /// Most programs take no words with a no. They were told before what it means (`bounds.rs`).
     fn refuse(&mut self, id: &str, _why: &str, io: &mut Io) {
@@ -218,11 +247,24 @@ pub fn start(launch: Launch) -> Agent {
 }
 
 async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: mpsc::UnboundedSender<Out>) {
-    let mut protocol = protocol(&launch);
-    let arguments = protocol.arguments(&launch);
     let member = launch.member();
     let place = log::about(launch.provider.program(), member.as_deref());
     let mut run = std::mem::replace(&mut launch.run, Command::new(""));
+    let mut gate = None;
+    if let Some(way) = &mut launch.gate {
+        match way.open(&mut run).await {
+            Ok(open) => gate = Some(open),
+            Err(error) => {
+                log::heard(Speaker::Us, &place, &format!("has no gate: {error:#}"), "");
+                // Claude Code asks about everything all the same.
+                if launch.provider == Provider::Codex {
+                    let _ = said.send(Out::Unguarded);
+                }
+            }
+        }
+    }
+    let mut protocol = protocol(&launch);
+    let arguments = protocol.arguments(&launch);
     run.args(arguments).current_dir(&launch.folder);
     let mut program = match Program::start(run) {
         Ok(program) => program,
@@ -240,9 +282,19 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
         for message in io.write.drain(..) {
             program.send(&message);
         }
+        for (name, no) in io.gate.drain(..) {
+            if let Some(gate) = &mut gate {
+                gate.answer(&name, no);
+            }
+        }
         for out in io.out.drain(..) {
-            if matches!(out, Out::Turn(..)) {
-                give_up = None;
+            match out {
+                Out::Turn(..) => {
+                    give_up = None;
+                    gate.iter_mut().for_each(Gate::turn_away);
+                }
+                Out::Unguarded => gate::forget(),
+                _ => {}
             }
             if said.send(out).is_err() {
                 program.close(CLOSING).await;
@@ -263,6 +315,7 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                     return;
                 }
             },
+            (name, asked) = knocks(&mut gate) => protocol.before(name, &asked, &mut io),
             order = orders.recv() => match order {
                 Some(In::Say(message)) => {
                     give_up = None;
@@ -276,9 +329,13 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                     protocol.answer(&id, allow, note.as_deref(), &answers, &mut io);
                 }
                 Some(In::Refuse { id, why }) => protocol.refuse(&id, &why, &mut io),
+                Some(In::Pass(name)) => protocol.pass(&name, &mut io),
                 Some(In::Mode(mode)) => protocol.mode(mode, &mut io),
+                Some(In::Fence) => protocol.fence(&mut io),
                 Some(In::Add(name, message)) => protocol.add(name, message, &mut io),
                 Some(In::Close) | None => {
+                    // Whoever waits there for an answer would keep the program from ending.
+                    drop(gate);
                     program.close(CLOSING).await;
                     let _ = said.send(Out::Gone(None));
                     return;
@@ -291,5 +348,12 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 return;
             }
         }
+    }
+}
+
+async fn knocks(gate: &mut Option<Gate>) -> (String, Value) {
+    match gate {
+        Some(gate) => gate.next().await,
+        None => std::future::pending().await,
     }
 }

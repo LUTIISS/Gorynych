@@ -225,6 +225,11 @@ impl InForce {
         acts.iter().copied().filter(|act| self.forbids(*act) && !self.once.contains(act)).collect()
     }
 
+    /// The person has just said yes to a part of it.
+    pub(crate) fn allows_once(&self, acts: &Acts) -> bool {
+        !self.once.is_disjoint(acts)
+    }
+
     /// The steps up to the line, and what is allowed for once. The person has said yes to them, so nobody is asked about them any
     /// more.
     pub(crate) fn granted(&self) -> Acts {
@@ -239,8 +244,8 @@ impl InForce {
         let what = match act {
             Act::Unclear => {
                 return "The app cannot read this command, so it may go beyond the boundaries that the person has set. Write it \
-                        in a simpler way: one command at a time, in a folder that has a name, without an alias, and with every \
-                        quote and every bracket closed."
+                        in a simpler way: one command at a time, not typed into a shell, in a folder that has a name, without an \
+                        alias, without another agent that asks nobody, and with every quote and every bracket closed."
                     .into();
             }
             // These have another way, and it is the right one.
@@ -558,10 +563,12 @@ impl Core {
             let new = new.context(word!("Это можно разрешить только один раз", "This can only be allowed once"))?;
             self.set_bounds(Place::Chat(&chat), &new)?;
         }
+        // An agent has written it, and here it stands among the words of the person.
+        let title = title.replace(['«', '»', '“', '”'], "\"");
         let text = if always {
-            say!("Разрешаю в этом чате: {}", "Go ahead, in this chat from now on: {}", title)
+            say!("Разрешаю в этом чате: «{}»", "Go ahead, in this chat from now on: “{}”", title)
         } else {
-            say!("Разрешаю один раз: {}", "Go ahead, just this once: {}", title)
+            say!("Разрешаю один раз: «{}»", "Go ahead, just this once: “{}”", title)
         };
         // It was sent by a press, so nobody learns these words as something that the person likes to say (`habits.rs`).
         let message = NewMessage { text, to: vec![member.to_owned()], offered: true, ..NewMessage::default() };

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
+use crate::gate;
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -35,6 +36,10 @@ pub struct Claude {
     given: Vec<(String, String)>,
     /// The same, until it is known what this version can do.
     early: Vec<(String, Message)>,
+    /// What it has asked at the gate, by the name of the question: the call that it is about.
+    before: HashMap<String, String>,
+    /// Calls that somebody has said yes to there. It asks about them once more, the way it always does.
+    allowed: HashSet<String>,
 }
 
 struct Ask {
@@ -57,6 +62,8 @@ impl Claude {
             tells: None,
             given: Vec::new(),
             early: Vec::new(),
+            before: HashMap::new(),
+            allowed: HashSet::new(),
         }
     }
 
@@ -168,6 +175,9 @@ impl Claude {
         }
         let tool = request["tool_name"].as_str().unwrap_or_default().to_owned();
         let input = request["input"].clone();
+        if request["tool_use_id"].as_str().is_some_and(|call| self.allowed.contains(call)) {
+            return respond(id, &json!({ "behavior": "allow", "updatedInput": input }), io);
+        }
         let (name, title) = tools::claude(&tool, &input, &self.folder);
         let questions = (tool == QUESTION).then(|| questions(&input));
         let (title, detail) = match tool.as_str() {
@@ -187,7 +197,8 @@ impl Claude {
         self.end_text(io);
         io.out.extend(self.last.take().map(Out::Place));
         self.streamed.clear();
-        for id in self.asks.drain().map(|(id, _)| id) {
+        self.allowed.clear();
+        for id in self.asks.drain().map(|(id, _)| id).chain(self.before.drain().map(|(name, _)| name)) {
             io.out.push(Out::AskGone(id));
         }
         let stopped = std::mem::take(&mut self.stopping);
@@ -236,7 +247,11 @@ impl Protocol for Claude {
             add("--add-dir", &folder.to_string_lossy());
         }
         if launch.fence.is_there && matches!(launch.mode, Mode::Auto | Mode::Full) {
-            add("--settings", &json!({ "permissions": { "ask": ASKS } }).to_string());
+            let mut settings = json!({ "permissions": { "ask": ASKS } });
+            if let Some(hooks) = launch.gate.as_ref().and_then(gate::Way::hooks) {
+                settings["hooks"] = hooks;
+            }
+            add("--settings", &settings.to_string());
         }
         if launch.is_bare {
             add("--setting-sources", "");
@@ -374,6 +389,31 @@ impl Protocol for Claude {
         self.request(MODE, json!({ "subtype": "set_permission_mode", "mode": name_of(mode) }), io);
     }
 
+    /// The same rules as at its start, from this moment on. The hook of `gate.rs` has to wait for the next start. Tried with 2.1.332 on
+    /// 2026-12-25, and a version that does not know this request loses nothing by it.
+    fn fence(&mut self, io: &mut Io) {
+        let settings = json!({ "permissions": { "ask": ASKS } });
+        self.request("fence-", json!({ "subtype": "apply_flag_settings", "settings": settings }), io);
+    }
+
+    /// The hook knows where the last command has left it, which its own question does not say.
+    fn before(&mut self, name: String, asked: &Value, io: &mut Io) {
+        let (tool, input) = (asked["tool_name"].as_str().unwrap_or_default(), &asked["tool_input"]);
+        let (kind, title) = tools::claude(tool, input, &self.folder);
+        let need = match need(tool, input) {
+            Need::Command(command, _) => Need::Command(command, asked["cwd"].as_str().map(PathBuf::from)),
+            need => need,
+        };
+        self.before.insert(name.clone(), asked["tool_use_id"].as_str().unwrap_or_default().to_owned());
+        io.out.push(Out::Before { id: name, tool: kind, title, detail: tools::claude_ask(tool, input), need });
+    }
+
+    fn pass(&mut self, name: &str, io: &mut Io) {
+        if self.before.remove(name).is_some() {
+            io.gate.push((name.to_owned(), None));
+        }
+    }
+
     fn stop(&mut self, io: &mut Io) {
         self.stopping = true;
         for (name, _) in std::mem::take(&mut self.early) {
@@ -387,6 +427,17 @@ impl Protocol for Claude {
     }
 
     fn answer(&mut self, id: &str, allow: bool, note: Option<&str>, answers: &Answers, io: &mut Io) {
+        let no = || match note.map(str::trim).filter(|note| !note.is_empty()) {
+            Some(note) => format!("The person said no: {note}"),
+            None => "The person said no. Do not try the same thing in another way; ask if you need to know why.".into(),
+        };
+        if let Some(call) = self.before.remove(id) {
+            let no = (!allow).then(|| denied(&no()));
+            if allow && !call.is_empty() {
+                self.allowed.insert(call);
+            }
+            return io.gate.push((id.to_owned(), no));
+        }
         let Some(ask) = self.asks.remove(id) else { return };
         let response = if allow {
             let mut input = ask.input;
@@ -400,23 +451,25 @@ impl Protocol for Claude {
             }
             json!({ "behavior": "allow", "updatedInput": input })
         } else {
-            let note = note.map(str::trim).filter(|note| !note.is_empty());
-            let said = match note {
-                Some(note) => format!("The person said no: {note}"),
-                None => {
-                    "The person said no. Do not try the same thing in another way; ask if you need to know why.".into()
-                }
-            };
-            json!({ "behavior": "deny", "message": said })
+            json!({ "behavior": "deny", "message": no() })
         };
         respond(id, &response, io);
     }
 
     fn refuse(&mut self, id: &str, why: &str, io: &mut Io) {
+        if self.before.remove(id).is_some() {
+            return io.gate.push((id.to_owned(), Some(denied(why))));
+        }
         if self.asks.remove(id).is_some() {
             respond(id, &json!({ "behavior": "deny", "message": why }), io);
         }
     }
+}
+
+/// A no of a hook. With an end of 2 the agent would read the whole line of the hook before the words.
+fn denied(why: &str) -> String {
+    let no = json!({ "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": why });
+    json!({ "hookSpecificOutput": no }).to_string()
 }
 
 fn respond(id: &str, response: &Value, io: &mut Io) {
@@ -427,7 +480,8 @@ fn respond(id: &str, response: &Value, io: &mut Io) {
 
 /// What Claude Code does without a question when somebody has allowed it in its own settings, or because it only reads: a push, a
 /// `cat .env`. Where there are boundaries it has to ask about these, and the core answers. A rule that asks counts before any that
-/// allows. Tried with 2.1.332 on 2026-12-25, with a model that only pretends.
+/// allows. Beside the hook of `gate.rs`, for whoever has switched off all hooks: then nothing else can answer them. Tried with 2.1.332
+/// on 2026-12-25, with a model that only pretends.
 const ASKS: [&str; 15] = [
     "Bash",
     "Monitor",
@@ -578,6 +632,7 @@ mod tests {
             model: Some("opus".into()),
             mode,
             fence: Fence::default(),
+            gate: None,
             session: session.map(str::to_owned),
             running: Default::default(),
             agents: Default::default(),
@@ -921,6 +976,67 @@ mod tests {
             json!({"behavior":"deny","message":"This is beyond the boundaries"}),
             "nobody says that this was the person"
         );
+    }
+
+    /// The question is as its hook got it from 2.1.332 on 2026-12-25, after a `cd` in the command before it.
+    #[test]
+    fn what_it_is_about_to_do_is_told_at_the_gate_and_one_yes_counts_for_both_questions() {
+        let (mut claude, mut io) = (claude(), Io::default());
+        let about = |tool: &str, input: Value, call: &str| {
+            json!({"session_id":"s","prompt_id":"p","transcript_path":"/t","cwd":"/p/sub","permission_mode":"default",
+                "hook_event_name":"PreToolUse","tool_name":tool,"tool_input":input,"tool_use_id":call})
+        };
+        let push = json!({ "command": "git push origin main", "description": "x" });
+        let asks = |call: &str| json!({"type":"control_request","request_id":call,"request":{"subtype":"can_use_tool","tool_name":"Bash","input":push,"tool_use_id":call}});
+        claude.before("before-1".into(), &about("Bash", push.clone(), "toolu_1"), &mut io);
+        let need = Need::Command("git push origin main".into(), Some("/p/sub".into()));
+        assert!(matches!(&io.out[..], [Out::Before { need: told, .. }] if *told == need), "{:?}", io.out);
+        claude.answer("before-1", true, None, &Answers::new(), &mut io);
+        claude.read(&asks("toolu_1"), &mut io);
+        assert_eq!((io.gate.pop(), io.out.len()), (Some(("before-1".into(), None)), 1), "nobody is asked twice");
+        assert_eq!(io.write.pop().unwrap()["response"]["response"], json!({"behavior":"allow","updatedInput":push}));
+        // That nothing speaks against it is no yes.
+        claude.before("before-2".into(), &about("Bash", push.clone(), "toolu_2"), &mut io);
+        claude.pass("before-2", &mut io);
+        claude.read(&asks("toolu_2"), &mut io);
+        assert!(matches!(io.out.last(), Some(Out::Ask { .. })));
+
+        for (name, heard) in [("before-3", "Beyond the line"), ("before-4", "The person said no: later")] {
+            claude.before(name.into(), &about("Read", json!({ "file_path": "/p/.env" }), name), &mut io);
+            assert!(matches!(io.out.last(), Some(Out::Before { need, .. }) if *need == Need::Read("/p/.env".into())));
+            match name {
+                "before-3" => claude.refuse(name, heard, &mut io),
+                _ => claude.answer(name, false, Some(" later "), &Answers::new(), &mut io),
+            }
+            let said: Value = serde_json::from_str(&io.gate.pop().unwrap().1.unwrap()).unwrap();
+            let said = &said["hookSpecificOutput"];
+            assert_eq!(
+                (&said["permissionDecision"], &said["permissionDecisionReason"]),
+                (&json!("deny"), &json!(heard))
+            );
+        }
+        // With the end of the answer nobody waits for anything any more, and no yes goes on.
+        claude.before("before-5".into(), &about("Bash", push.clone(), "toolu_5"), &mut io);
+        claude.read(&json!({"type":"result","subtype":"success","is_error":false,"result":"ok"}), &mut io);
+        assert!(io.out.contains(&Out::AskGone("before-5".into())));
+        claude.read(&asks("toolu_1"), &mut io);
+        assert!(matches!(io.out.last(), Some(Out::Ask { .. })));
+    }
+
+    #[test]
+    fn what_it_has_to_ask_about_reaches_it_while_it_works() {
+        let (mut claude, mut io) = (claude(), Io::default());
+        claude.fence(&mut io);
+        let sent = &io.write[0]["request"];
+        assert_eq!(
+            (&sent["subtype"], &sent["settings"]["permissions"]["ask"][0]),
+            (&json!("apply_flag_settings"), &json!("Bash"))
+        );
+        let id = &io.write[0]["request_id"];
+        let answer =
+            json!({"type":"control_response","response":{"subtype":"error","request_id":id,"error":"Unknown request"}});
+        claude.read(&answer, &mut io);
+        assert_eq!(io.out, [], "the chat has nothing to hear of it");
     }
 
     #[test]

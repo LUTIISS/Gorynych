@@ -551,6 +551,8 @@ const text = {
     alsoReads: "Ещё он прочтёт",
     changeThere: { project: "Проект: изменить", everywhere: "Везде: изменить" },
     promise: `В режимах «${modeNames.auto}» и «${modeNames.full}» это держит само приложение: за границы команда без тебя не пройдёт. Не видно только того, что программа делает внутри.`,
+    /** Of a program that nobody can make ask about everything. */
+    exception: (name: string) => `Исключение ${name}: что ты разрешил навсегда в нём самом, он сделает и за границами.`,
     /** For a chat in another mode, where the program decides what it asks about. */
     onlyAsked: `В этом режиме границы только просьба: программа сама решает, о чём спросить. Держит их приложение в режимах «${modeNames.auto}» и «${modeNames.full}».`,
 

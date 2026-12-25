@@ -7,6 +7,7 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -44,9 +45,9 @@ fn answer(mut visitor: &TcpStream) -> Option<()> {
     let path = first.split(' ').nth(1).unwrap_or_default().split('?').next().unwrap_or_default().to_owned();
     let events = match path.rsplit('/').next() {
         Some("responses") => {
-            let item = if is_to_work(&asked, "input") {
-                let arguments = json!({"cmd":SLOW,"yield_time_ms":20000}).to_string();
-                json!({"type":"function_call","id":"f","call_id":"c","name":"exec_command","arguments":arguments})
+            let item = if let Some(command) = to_run(&asked, "input") {
+                let arguments = json!({"cmd":command,"yield_time_ms":20000}).to_string();
+                json!({"type":"function_call","id":"f","call_id":a_name(),"name":"exec_command","arguments":arguments})
             } else {
                 json!({"type":"message","role":"assistant","id":"m","content":[{"type":"output_text","text":words(&asked["input"])}]})
             };
@@ -60,9 +61,9 @@ fn answer(mut visitor: &TcpStream) -> Option<()> {
         Some("messages") => {
             let usage = json!({"input_tokens":1,"output_tokens":1});
             let message = json!({"id":"m","type":"message","role":"assistant","model":asked["model"],"content":[],"stop_reason":null,"stop_sequence":null,"usage":usage});
-            let (block, delta, reason) = if is_to_work(&asked, "messages") {
-                let input = json!({"command":SLOW,"description":"work"}).to_string();
-                let block = json!({"type":"tool_use","id":"toolu_1","name":"Bash","input":{}});
+            let (block, delta, reason) = if let Some(command) = to_run(&asked, "messages") {
+                let input = json!({"command":command,"description":"work"}).to_string();
+                let block = json!({"type":"tool_use","id":a_name(),"name":"Bash","input":{}});
                 (block, json!({"type":"input_json_delta","partial_json":input}), "tool_use")
             } else {
                 let words = words(&asked["messages"]);
@@ -89,18 +90,28 @@ fn answer(mut visitor: &TcpStream) -> Option<()> {
     visitor.write_all((head + &said).as_bytes()).ok()
 }
 
+/// Two calls of one name in a conversation are one to Claude Code, and the end of the second is never told.
+fn a_name() -> String {
+    static LAST: AtomicU32 = AtomicU32::new(0);
+    format!("toolu_{}", LAST.fetch_add(1, Ordering::Relaxed))
+}
+
 /// To these words it runs a command that takes a while, and answers after it.
 pub const WORK: &str = "займись делом";
 const SLOW: &str = "sleep 4";
+/// The same with the command that stands behind them.
+pub const RUN: &str = "выполни: ";
 /// Said while it works. It answers with these words as soon as it has been given them, whatever the program wraps them in.
 pub const MORE: &str = "и ещё это";
 
 /// It was told to work and has not done it yet.
-fn is_to_work(asked: &Value, said: &str) -> bool {
+fn to_run(asked: &Value, said: &str) -> Option<String> {
+    asked["tools"].as_array().filter(|tools| !tools.is_empty())?;
     let said = asked[said].to_string();
     let is_done = |after: &str| after.contains("tool_result") || after.contains("function_call_output");
-    let has_tools = asked["tools"].as_array().is_some_and(|tools| !tools.is_empty());
-    has_tools && said.rsplit_once(WORK).is_some_and(|(_, after)| !is_done(after))
+    let told = |words: &str| said.rsplit_once(words).map(|(_, after)| after).filter(|after| !is_done(after));
+    let own = || Some(told(RUN)?.split(['"', '\\']).next()?.to_owned());
+    told(WORK).map(|_| SLOW.to_owned()).or_else(own)
 }
 
 fn words(messages: &Value) -> String {
@@ -114,7 +125,8 @@ fn words(messages: &Value) -> String {
         let own = parts.into_iter().map(str::trim).filter(|text| !text.is_empty() && !text.starts_with(['<', '#']));
         said.extend(own.map(str::to_owned));
     }
-    let last = said.last().map_or("", String::as_str);
+    // What it says itself is no order to anybody.
+    let last = said.last().map_or("", |last| last.strip_prefix(RUN).unwrap_or(last));
     let more = if messages.to_string().contains(MORE) && last != MORE { format!(", {MORE}") } else { String::new() };
     format!("раз {}: {last}{more}", said.len())
 }

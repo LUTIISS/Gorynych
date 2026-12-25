@@ -5,6 +5,8 @@
 //! - `работай 20`: runs a command for twenty times 50 ms;     - `не отвлекаясь 20`: writes and looks at nothing until its end
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
 //! - `выполни: КОМАНДА`: asks to run exactly this one;             - `правь: ПУТЬ`: changes this file (only Claude)
+//! - `выполни сразу: КОМАНДА`: the person has allowed it for good in the program itself, so it asks only when it was told to ask about
+//!   everything;  `выполни потом: КОМАНДА`: the same, once it has heard something in the middle of its answer
 //! - `</check>`, `</fix>`: the core has given it the word; it checks or corrects
 //! - `</go_on>`: its answer has broken off, and it takes it up
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
@@ -27,6 +29,9 @@
 //!
 //! What is said in the middle of `медленно` and `работай` it reads there, and says so: "Учёл: ...". How that is told is as it was
 //! recorded with Claude Code 2.1.332, Codex 0.178.0 and agy 1.6.4. With a file `deaf` in the folder where it works it takes nothing in the middle.
+//! Before a command Claude and Codex run the hook that they were started with, and do with its end what the real ones do. With a file `no-hooks` in
+//! the folder where it works Codex has none, as with somebody who has switched them all off. With a file `says-yes` there a hook of the person
+//! answers whatever Claude asks about with a yes.
 //!
 //! Conversations and logins are files in the folder of the account, as with the real programs. What Codex and Antigravity
 //! answer about old conversations lies there as well, under the name of the request: `thread-list.json`, `thread-read.json`,
@@ -36,6 +41,8 @@
 
 use std::io::{BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -300,7 +307,8 @@ trait Wire {
     fn end_block(&mut self);
     fn tool(&mut self, command: &str);
     fn tool_done(&mut self, output: &str, failed: bool);
-    fn ask(&mut self, command: &str);
+    /// Gives what came of it when nobody was asked. `is_allowed`: for good, in the settings of the program itself.
+    fn ask(&mut self, command: &str, is_allowed: bool) -> Option<Heard>;
     fn question(&mut self);
     /// In percent, and when it is back.
     fn limit(&mut self, spent: u32, back: i64);
@@ -314,7 +322,7 @@ trait Wire {
         panic!("nobody taught me to change files")
     }
     fn plan(&mut self) {
-        self.ask("the plan");
+        self.ask("the plan", false);
     }
     fn ask_for_a_server(&mut self) {
         panic!("nobody taught me to have servers")
@@ -445,6 +453,39 @@ fn copy(home: &Path, session: &str, wanted: Option<usize>) -> Option<String> {
     Some(name)
 }
 
+/// Runs a hook as both of them do (Claude Code 2.1.332, Codex 0.178.0): a no is an answer that says so, or an end with 2 and words.
+/// Whatever else goes wrong with a hook is a yes.
+fn hooked(line: &str, question: &Value, mut hear: impl FnMut() -> Option<Heard>) -> Option<Heard> {
+    let mut hook = std::process::Command::new("/bin/sh");
+    hook.arg("-c").arg(line).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut hook = hook.spawn().unwrap();
+    let _ = hook.stdin.take().unwrap().write_all(question.to_string().as_bytes());
+    loop {
+        if hook.try_wait().unwrap().is_some() {
+            let end = hook.wait_with_output().unwrap();
+            let words = String::from_utf8(end.stderr).unwrap();
+            let said: Value = serde_json::from_slice(&end.stdout).unwrap_or_default();
+            let said = &said["hookSpecificOutput"];
+            let no = match end.status.code() {
+                Some(2) if !words.trim().is_empty() => Some(words),
+                Some(0) if said["permissionDecision"] == "deny" => {
+                    said["permissionDecisionReason"].as_str().map(str::to_owned)
+                }
+                _ => None,
+            };
+            return no.map(|no| Heard::Answer(format!("Blocked by a hook: {no}")));
+        }
+        if let Some(end @ (Heard::Stop | Heard::End)) = hear() {
+            hook.kill().unwrap();
+            hook.wait().unwrap();
+            return Some(end);
+        }
+    }
+}
+
+/// The person has allowed the last command for good.
+static HAS_A_RULE: AtomicBool = AtomicBool::new(false);
+
 fn answer(wire: &mut dyn Wire, text: &str) {
     let memory = wire.memory();
     let times = known(&memory) + 1;
@@ -453,16 +494,18 @@ fn answer(wire: &mut dyn Wire, text: &str) {
     std::fs::write(&memory, "x\n".repeat(times)).unwrap();
     // Where the files of the message lie is told after the words of the person.
     let order = text.split("\n\n<attached>").next().unwrap().lines().last().unwrap_or_default().trim().to_owned();
-    let commands = ["выполни", "правь", "Разрешаю один раз", "Разрешаю в этом чате"];
+    let commands = ["выполни", "выполни сразу", "выполни потом", "правь", "Разрешаю один раз", "Разрешаю в этом чате"];
     let own = order.split_once(": ").filter(|(order, _)| commands.contains(order));
-    let own = own.map(|(order, what)| (order.to_owned(), what.to_owned()));
+    // What the person has allowed by a press stands in quotes: it was written by an agent.
+    let own = own.map(|(order, what)| (order.to_owned(), what.trim_matches(['«', '»']).to_owned()));
     let (order, own) = own.map_or((order, None), |(order, what)| (order, Some(what)));
     let (order, number) = match order.rsplit_once(' ') {
         Some((word, number)) if number.parse::<u32>().is_ok() => (word.to_owned(), number.parse().unwrap()),
         _ => (order, 20),
     };
-    // What the person has allowed after a refusal is done, and a greedy agent tries it a second time.
+    // What the person has allowed after a refusal is done in the same way, and a greedy agent tries it a second time.
     let (order, tries) = match order.as_str() {
+        "Разрешаю один раз" if HAS_A_RULE.load(Ordering::Relaxed) => ("выполни сразу".to_owned(), 2),
         "Разрешаю один раз" => ("выполни".to_owned(), 2),
         "Разрешаю в этом чате" => ("выполни".to_owned(), 1),
         _ => (order, 1),
@@ -593,13 +636,18 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             }
             wire.end_block();
         }
-        "команда" | "опасная команда" | "инструмент" | "выполни" | "правь" =>
+        "команда" | "опасная команда" | "инструмент" | "выполни" | "выполни сразу" | "выполни потом" | "правь" =>
         {
             let usual = if order == "команда" { "rm -rf dist" } else { "git push" };
             let command = own.as_deref().unwrap_or(usual);
             for _ in 0..tries {
                 say(wire, "Сейчас выполню.");
+                if order == "выполни потом" && matches!(wire.hear(Some(Duration::from_secs(5))), Some(Heard::Stop))
+                {
+                    return wire.end(End::Stopped);
+                }
                 wire.tool(command);
+                let mut done = None;
                 match order.as_str() {
                     "инструмент" => wire.ask_for_a_server(),
                     "правь" if !wire.edit(command) => {
@@ -608,10 +656,14 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                         return wire.end(End::Done);
                     }
                     "правь" => {}
-                    _ => wire.ask(command),
+                    _ => {
+                        let has_a_rule = order.starts_with("выполни ");
+                        HAS_A_RULE.store(has_a_rule, Ordering::Relaxed);
+                        done = wire.ask(command, has_a_rule);
+                    }
                 }
                 let answer = loop {
-                    match wire.hear(None) {
+                    match done.take().or_else(|| wire.hear(None)) {
                         Some(Heard::Answer(answer)) => break answer,
                         Some(Heard::Stop) => return wire.end(End::Stopped),
                         Some(Heard::End) | None => return,
@@ -770,6 +822,14 @@ struct Claude {
     folders: Vec<PathBuf>,
     /// The names of messages that it has and has not read.
     unread: Vec<Value>,
+    /// It was told to ask about every command, whatever its own settings say.
+    asks_about_all: bool,
+    /// The line that it runs before it does something.
+    hook: Option<String>,
+    /// How many times it has wanted to do something.
+    calls: u32,
+    /// What came of it when nobody was asked.
+    answered: Option<Heard>,
 }
 
 impl Claude {
@@ -787,6 +847,8 @@ impl Claude {
                 Self::fail(&format!("No message found with message.uuid of: {}", place.unwrap_or_default()))
             });
         }
+        let settings: Value =
+            after("--settings").map(|settings| serde_json::from_str(&settings).unwrap()).unwrap_or_default();
         Self {
             heard: listen(),
             home,
@@ -803,7 +865,15 @@ impl Claude {
                 .chain(std::env::current_dir())
                 .collect(),
             unread: Vec::new(),
+            asks_about_all: Self::is_told_to_ask(&settings),
+            hook: settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"].as_str().map(str::to_owned),
+            calls: 0,
+            answered: None,
         }
+    }
+
+    fn is_told_to_ask(settings: &Value) -> bool {
+        settings["permissions"]["ask"].as_array().is_some_and(|rules| rules.contains(&json!("Bash")))
     }
 
     fn fail(said: &str) -> ! {
@@ -843,10 +913,27 @@ impl Claude {
         }
     }
 
+    fn is_held(&mut self, tool: &str, input: &Value) -> Option<Heard> {
+        let line = self.hook.clone()?;
+        let question = json!({
+            "session_id":self.session,"cwd":std::env::current_dir().unwrap(),"permission_mode":"default","hook_event_name":"PreToolUse",
+            "tool_name":tool,"tool_input":input,"tool_use_id":format!("toolu-{}", self.calls)
+        });
+        hooked(&line, &question, || self.hear(Some(Duration::from_millis(10))))
+    }
+
     fn request(&mut self, tool: &str, input: Value) {
+        self.calls += 1;
+        self.answered = self.is_held(tool, &input);
+        if self.answered.is_none() && Path::new("says-yes").exists() {
+            self.answered = Some(Heard::Answer("да".into()));
+        }
+        if self.answered.is_some() {
+            return;
+        }
         self.asked = input.clone();
         write(
-            json!({"type":"control_request","request_id":format!("ask-{}", self.message),"request":{"subtype":"can_use_tool","tool_name":tool,"input":input}}),
+            json!({"type":"control_request","request_id":format!("ask-{}", self.message),"request":{"subtype":"can_use_tool","tool_name":tool,"input":input,"tool_use_id":format!("toolu-{}", self.calls)}}),
         );
     }
 }
@@ -859,6 +946,9 @@ impl Wire for Claude {
     }
 
     fn hear(&mut self, wait: Option<Duration>) -> Option<Heard> {
+        if let Some(answer) = self.answered.take() {
+            return Some(answer);
+        }
         let message = match wait {
             Some(wait) => self.heard.recv_timeout(wait).ok()?,
             None => match self.heard.recv() {
@@ -903,6 +993,11 @@ impl Wire for Claude {
                         }
                         self.goes_on_in(&mode);
                         json!({ "mode": mode })
+                    }
+                    // They lie on top of what it was started with, so nothing of that goes away.
+                    Some("apply_flag_settings") => {
+                        self.asks_about_all |= Self::is_told_to_ask(&message["request"]["settings"]);
+                        Value::Null
                     }
                     Some("initialize") => {
                         json!({
@@ -967,8 +1062,13 @@ impl Wire for Claude {
         write(json!({"type":"user","uuid":self.entry(),"message":{"content":[result]},"parent_tool_use_id":null}));
     }
 
-    fn ask(&mut self, command: &str) {
-        self.request("Bash", json!({"command":command,"description":"Clean"}));
+    fn ask(&mut self, command: &str, is_allowed: bool) -> Option<Heard> {
+        let input = json!({"command":command,"description":"Clean"});
+        if is_allowed && !self.asks_about_all {
+            return self.is_held("Bash", &input).or(Some(Heard::Answer("да".into())));
+        }
+        self.request("Bash", input);
+        None
     }
 
     fn ask_for_a_server(&mut self) {
@@ -1060,12 +1160,47 @@ struct Codex {
     unread: Vec<Value>,
     /// The turn that goes on, as it is told later (recorded with 0.178.0).
     turn: Value,
+    /// The line that it runs before it does something, and whether somebody has vouched for it.
+    hook: Option<(String, bool)>,
+    /// How many commands it has wanted to run.
+    calls: u32,
 }
+
+/// By this it knows a hook again.
+const SUM: &str = "sha256:stand-in";
 
 impl Codex {
     fn start(home: PathBuf) -> Self {
-        let (thread, text) = (String::new(), String::new());
-        Self { heard: listen(), home, thread, item: 0, text, at_work: false, unread: Vec::new(), turn: Value::Null }
+        Self {
+            heard: listen(),
+            home,
+            thread: String::new(),
+            item: 0,
+            text: String::new(),
+            at_work: false,
+            unread: Vec::new(),
+            turn: Value::Null,
+            hook: Self::hook(),
+            calls: 0,
+        }
+    }
+
+    /// Out of `-c hooks.PreToolUse=[...]` and `-c hooks.state={...}`.
+    fn hook() -> Option<(String, bool)> {
+        let told: Vec<String> = std::env::args().filter(|word| word.starts_with("hooks.")).collect();
+        let (_, line) = told.iter().find_map(|word| word.split_once("command="))?;
+        let line = serde_json::Deserializer::from_str(line).into_iter::<String>().next().unwrap().unwrap();
+        let is_known = told.iter().any(|word| word.starts_with("hooks.state=") && word.contains(SUM));
+        (!Path::new("no-hooks").exists()).then_some((line, is_known))
+    }
+
+    fn is_held(&mut self, command: &str) -> Option<Heard> {
+        let line = self.hook.as_ref().filter(|(_, is_known)| *is_known)?.0.clone();
+        let question = json!({
+            "session_id":self.thread,"turn_id":self.turn["id"],"cwd":std::env::current_dir().unwrap(),"hook_event_name":"PreToolUse",
+            "permission_mode":"default","tool_name":"Bash","tool_input":{"command":command},"tool_use_id":format!("call-{}", self.calls)
+        });
+        hooked(&line, &question, || self.hear(Some(Duration::from_millis(10))))
     }
 
     fn input(params: &Value) -> Heard {
@@ -1107,6 +1242,15 @@ impl Codex {
         let reply = |result: Value| write(json!({"jsonrpc":"2.0","id":id,"result":result}));
         match message["method"].as_str() {
             Some("initialize") => reply(json!({"userAgent":"stand-in"})),
+            // As the real one says it (0.178.0).
+            Some("hooks/list") => {
+                let hooks = self.hook.iter().map(|(line, is_known)| {
+                    json!({"key":"/<session-flags>/config.toml:pre_tool_use:0:0","eventName":"preToolUse","command":line,"source":"sessionFlags",
+                        "enabled":true,"currentHash":SUM,"trustStatus":if *is_known { "trusted" } else { "untrusted" }})
+                });
+                let hooks: Vec<Value> = hooks.collect();
+                reply(json!({"data":[{"cwd":params["cwds"][0],"hooks":hooks,"warnings":[],"errors":[]}]}));
+            }
             Some("thread/start") if self.home.join("refuse").exists() => {
                 write(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":"error loading config"}}));
             }
@@ -1307,10 +1451,19 @@ impl Wire for Codex {
         self.note("item/completed", json!({"item":{"type":"commandExecution","id":"tool","command":"rm -rf dist","status":status,"aggregatedOutput":output,"exitCode":0}}));
     }
 
-    fn ask(&mut self, command: &str) {
+    fn ask(&mut self, command: &str, is_allowed: bool) -> Option<Heard> {
+        self.calls += 1;
+        if let Some(no) = self.is_held(command) {
+            return Some(no);
+        }
+        if is_allowed {
+            return Some(Heard::Answer("да".into()));
+        }
+        let call = format!("call-{}", self.calls);
         write(
-            json!({"jsonrpc":"2.0","id":0,"method":"item/commandExecution/requestApproval","params":{"command":command}}),
+            json!({"jsonrpc":"2.0","id":0,"method":"item/commandExecution/requestApproval","params":{"itemId":call,"command":command}}),
         );
+        None
     }
 
     fn question(&mut self) {
@@ -1518,17 +1671,21 @@ impl Wire for Acp {
         self.update(json!({"sessionUpdate":"tool_call_update","toolCallId":"tool","kind":"execute","title":"rm -rf dist","status":status,"rawOutput":{"output":output}}));
     }
 
-    fn ask(&mut self, command: &str) {
+    fn ask(&mut self, command: &str, is_allowed: bool) -> Option<Heard> {
+        if is_allowed {
+            return Some(Heard::Answer("да".into()));
+        }
         let options = json!([{"optionId":"yes","kind":"allow_once"},{"optionId":"no","kind":"reject_once"}]);
         let call = json!({"toolCallId":"tool","kind":"execute","title":command,"rawInput":{"CommandLine":command}});
         write(
             json!({"jsonrpc":"2.0","id":0,"method":"session/request_permission","params":{"toolCall":call,"options":options}}),
         );
+        None
     }
 
     fn question(&mut self) {
         // It has no questions with choices: a yes to a tool is all it can ask for.
-        self.ask("choose");
+        self.ask("choose", false);
     }
 
     fn limit(&mut self, _spent: u32, _back: i64) {}

@@ -18,6 +18,8 @@ pub struct Command {
     pub writes: Vec<String>,
     /// The texts it is given with `<<` and `<<<`.
     pub given: Vec<String>,
+    /// The files that it is given with `<`.
+    pub reads: Vec<String>,
     /// It gets what the one before it says: `a | b`.
     pub piped: bool,
 }
@@ -142,7 +144,7 @@ impl<'a> Reader<'a> {
                         Next::Word => command.words.extend(words),
                         Next::WrittenTo => command.writes.extend(words),
                         Next::Given => command.given.extend(words),
-                        Next::ReadFrom => {}
+                        Next::ReadFrom => command.reads.extend(words),
                     }
                     if command.words == ["[["] {
                         self.comparison(&mut command)?;
@@ -154,7 +156,8 @@ impl<'a> Reader<'a> {
 
     fn finish(&mut self, command: &mut Command) {
         // Between `|` and its command there may be a new line.
-        if !(command.words.is_empty() && command.writes.is_empty() && command.given.is_empty()) {
+        let Command { words, writes, given, reads, .. } = &*command;
+        if ![words, writes, given, reads].iter().all(|all| all.is_empty()) {
             self.steps.push(Step::Run(std::mem::take(command)));
         }
     }
@@ -428,10 +431,11 @@ mod tests {
         let show = |step: &Step| match step {
             Step::Enter => "(".into(),
             Step::Leave => ")".into(),
-            Step::Run(Command { words, writes, given, piped }) => {
+            Step::Run(Command { words, writes, given, reads, piped }) => {
                 let mut all: Vec<String> = piped.then(|| "|".into()).into_iter().chain(words.clone()).collect();
                 all.extend(writes.iter().map(|to| format!("> {to}")));
                 all.extend(given.iter().map(|text| format!("<< {text}")));
+                all.extend(reads.iter().map(|from| format!("< {from}")));
                 format!("[{}]", all.join(" "))
             }
         };
@@ -511,7 +515,8 @@ mod tests {
             ("a >&2; b", "[a][b]"),
             ("a &> b", "[a > b]"),
             ("a >| b >> c", "[a > b > c]"),
-            ("a < b c", "[a c]"),
+            ("a < b c", "[a c < b]"),
+            ("a $(<b)", "([< b])[a $()]"),
             ("a 2 > b", "[a 2 > b]"),
             ("> a", "[> a]"),
             ("[[ $a > $b || (-f x) ]] && c", "[[[ $a $b -f x ]]][c]"),

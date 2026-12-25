@@ -79,15 +79,24 @@ The core also compares what an agent wants to do with them (`crates/core/src/ris
 | `program` | as the program is configured | only what the program asks about by itself is asked about |
 
 `beyond` is a list of `commit`, `commit_main`, `push`, `push_main`, `draft`, `ready`, `merge`, `write`, `publish`, `lose`, `packages`,
-`keys`, `web` and `unclear` (a command that could not be read), the furthest at the end. For `auto` and `full` a program is started
-so that it asks about everything of that kind, also what its own settings allow: Claude Code with rules that ask, Codex with a
-sandbox in which files with keys are closed and searches are switched off. Antigravity does not ask before it reads a file or a
-page, so there `keys` and `web` are only told, and `money` is so for everybody. A script of the project is looked into, one of
-`package.json` and a `Makefile` too, and an alias of git counts as `unclear`. What a program does inside nobody can see.
+`keys`, `web` and `unclear` (a command that could not be read), the furthest at the end. For `auto` and `full` Claude Code and Codex
+are started with a hook that tells of everything they are about to do (`crates/core/src/gate.rs`), whatever their own settings allow.
+It comes with the start and stands in no settings, the hooks of the person go on beside it, and without an answer nothing is done.
+Beside that:
 
-What was refused can be allowed after all: `POST /api/refusals/:id`. The agent hears it as a message of the person, and there is an
-`ask_done` with the same id. Once: until that message is answered, and each step one time. With `always` the boundaries of the chat
-are moved so far that it fits, which is not possible for `merge` and `unclear`.
+- Claude Code has rules that ask, for whoever has switched off all hooks. These also reach one that is at work when boundaries are set.
+- Codex has a sandbox in which files with keys are closed and searches are switched off. One that does not take the hook says so with
+  a `note` in the chat: then only what it asks about by itself is held.
+- Antigravity knows no such hook. What the person has allowed for good in it, it does without a word, and it does not ask before it
+  reads a file or a page, so there `keys` and `web` are only told.
+
+`money` is only told everywhere. A script of the project is looked into, one of `package.json` and a `Makefile` too. An alias of git,
+a shell that waits for what is typed into it and another agent that is started to ask nobody count as `unclear`. What a program does
+inside nobody can see.
+
+What was refused can be allowed after all: `POST /api/refusals/:id`. The agent hears it as a message of the person, in which the
+command stands in quotes, and there is an `ask_done` with the same id. Once: until that message is answered, and each step one time.
+With `always` the boundaries of the chat are moved so far that it fits, which is not possible for `merge` and `unclear`.
 
 ### What the person has not seen
 

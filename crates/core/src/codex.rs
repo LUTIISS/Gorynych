@@ -1,6 +1,6 @@
 //! ChatGPT through Codex, the official program. `codex app-server` speaks JSON-RPC, one message per line.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::agent::{Io, Launch, Message, Out, Picture, Protocol};
 use crate::bounds::Fence;
+use crate::gate;
 use crate::model::{Answers, Choice, LimitWindow, Mode, Question, TurnStatus};
 use crate::risk::Need;
 use crate::tools;
@@ -42,11 +43,18 @@ pub struct Codex {
     given: Vec<String>,
     /// Said before the answer had begun.
     early: Vec<(String, Message)>,
+    /// It was told to ask at the gate.
+    is_guarded: bool,
+    /// What it has asked there, by the name of the question: the call that it is about.
+    before: HashMap<String, String>,
+    /// Calls that somebody has said yes to at the gate. It may ask about them once more, to leave its sandbox with them.
+    allowed: HashSet<String>,
 }
 
 #[derive(Clone, Copy)]
 enum Request {
     Hello,
+    Hooks,
     Usual,
     Open,
     Turn,
@@ -123,6 +131,9 @@ impl Codex {
             steers: HashMap::new(),
             given: Vec::new(),
             early: Vec::new(),
+            is_guarded: launch.gate.as_ref().is_some_and(gate::Way::is_open),
+            before: HashMap::new(),
+            allowed: HashSet::new(),
         }
     }
 
@@ -168,6 +179,9 @@ impl Codex {
             }
             (Request::Hello, None) => {
                 io.write.push(json!({ "jsonrpc": "2.0", "method": "initialized" }));
+                if self.is_guarded {
+                    self.call("hooks/list", json!({ "cwds": [self.folder] }), Request::Hooks, io);
+                }
                 if self.resuming && self.as_configured {
                     // A conversation keeps the rights it had last. To go back to the usual ones, Codex is asked what a
                     // new conversation would get here. Nothing remains of that one.
@@ -176,6 +190,12 @@ impl Codex {
                 } else {
                     self.open(io);
                 }
+            }
+            // Only what it says itself counts: another version may know our hook by another sum, and the person may have
+            // switched all of them off.
+            (Request::Hooks, _) => {
+                let is_taken = gate::found_in(&message["result"]).is_some_and(|(_, is_taken)| is_taken);
+                io.out.extend((!is_taken).then_some(Out::Unguarded));
             }
             (Request::Usual, _) => {
                 self.take_usual_rights(&message["result"]);
@@ -307,6 +327,10 @@ impl Codex {
     fn asked(&mut self, message: &Value, io: &mut Io) {
         let (method, params) = (message["method"].as_str().unwrap_or_default(), &message["params"]);
         let id = message["id"].to_string();
+        if self.allowed.contains(&call_of(method, params)) {
+            self.asks.insert(id.clone(), (message["id"].clone(), method.to_owned(), params.clone()));
+            return self.answer(&id, true, None, &Answers::new(), io);
+        }
         let because = |what: String| match params["reason"].as_str() {
             Some(reason) if !reason.is_empty() => format!("{what}\n\n{reason}"),
             _ => what,
@@ -439,7 +463,8 @@ impl Codex {
                 self.turn = None;
                 self.give_back(io);
                 io.out.extend(params["turn"]["id"].as_str().map(|turn| Out::Place(turn.to_owned())));
-                for id in self.asks.drain().map(|(id, _)| id) {
+                self.allowed.clear();
+                for id in self.asks.drain().map(|(id, _)| id).chain(self.before.drain().map(|(name, _)| name)) {
                     io.out.push(Out::AskGone(id));
                 }
                 let said = params["turn"]["error"]["message"].as_str().map(str::to_owned).or(self.problem.take());
@@ -462,8 +487,11 @@ impl Codex {
 }
 
 impl Protocol for Codex {
-    fn arguments(&self, _launch: &Launch) -> Vec<String> {
-        ["app-server", "-c", "check_for_update_on_startup=false"].map(String::from).into()
+    fn arguments(&self, launch: &Launch) -> Vec<String> {
+        let mut arguments: Vec<String> =
+            ["app-server", "-c", "check_for_update_on_startup=false"].map(String::from).into();
+        arguments.extend(launch.gate.iter().flat_map(gate::Way::arguments));
+        arguments
     }
 
     fn hello(&mut self, _launch: &Launch, io: &mut Io) {
@@ -512,7 +540,55 @@ impl Protocol for Codex {
         }
     }
 
+    /// A command, or a tool of a connected server. Changes to files are held by its sandbox, and nothing else that it has goes
+    /// anywhere. Inside a script, as its newest models call everything, each call is asked about by itself.
+    fn before(&mut self, name: String, asked: &Value, io: &mut Io) {
+        let (tool, given) = (asked["tool_name"].as_str().unwrap_or_default(), &asked["tool_input"]);
+        let command = given["command"].as_str().filter(|_| tool != "apply_patch");
+        let of_a_server = tool.strip_prefix("mcp__").and_then(|rest| rest.split_once("__"));
+        let (kind, title, detail, need, call) = match (of_a_server, command) {
+            (Some((server, what)), _) => (
+                word!("Инструмент", "Tool"),
+                tools::title(&format!("{server}: {what}")),
+                serde_json::to_string_pretty(given).unwrap_or_default(),
+                Need::of_a_server(server, what),
+                format!("{tool}{given}"),
+            ),
+            (None, Some(command)) => (
+                word!("Команда", "Command"),
+                tools::title(command),
+                command.to_owned(),
+                Need::Command(command.to_owned(), asked["cwd"].as_str().map(PathBuf::from)),
+                asked["tool_use_id"].as_str().unwrap_or_default().to_owned(),
+            ),
+            (None, None) => return io.gate.push((name, None)),
+        };
+        self.before.insert(name.clone(), call);
+        io.out.push(Out::Before { id: name, tool: kind.into(), title, detail, need });
+    }
+
+    fn pass(&mut self, name: &str, io: &mut Io) {
+        if self.before.remove(name).is_some() {
+            io.gate.push((name.to_owned(), None));
+        }
+    }
+
+    fn refuse(&mut self, id: &str, why: &str, io: &mut Io) {
+        // Only there it listens to a reason.
+        if self.before.remove(id).is_some() {
+            return io.gate.push((id.to_owned(), Some(why.to_owned())));
+        }
+        self.answer(id, false, None, &Answers::new(), io);
+    }
+
     fn answer(&mut self, id: &str, allow: bool, _note: Option<&str>, answers: &Answers, io: &mut Io) {
+        if let Some(call) = self.before.remove(id) {
+            let no = (!allow).then(|| "The person said no. Do not try the same thing in another way.".to_owned());
+            if allow && !call.is_empty() {
+                self.allowed.insert(call);
+            }
+            return io.gate.push((id.to_owned(), no));
+        }
         let Some((id, method, params)) = self.asks.remove(id) else { return };
         let result = match method.as_str() {
             "item/tool/requestUserInput" => {
@@ -528,6 +604,25 @@ impl Protocol for Codex {
             _ => json!({ "decision": if allow { "accept" } else { "decline" } }),
         };
         io.write.push(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+    }
+}
+
+/// The call that a question is about, as it was named at the gate. Nothing when it is about more than that: a way to a host, or
+/// something that a person has to look at anew.
+fn call_of(method: &str, params: &Value) -> String {
+    let of = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    match method {
+        "item/commandExecution/requestApproval"
+            if params["networkApprovalContext"].is_null()
+                && matches!(params["kind"].as_str(), None | Some("command")) =>
+        {
+            of(&params["itemId"])
+        }
+        TOOL_OF_A_SERVER => {
+            let about = &params["_meta"];
+            format!("mcp__{}__{}{}", of(&params["serverName"]), of(&about["tool_name"]), about["tool_params"])
+        }
+        _ => String::new(),
     }
 }
 
@@ -639,6 +734,7 @@ mod tests {
             model: None,
             mode,
             fence: Fence::default(),
+            gate: None,
             session: session.map(str::to_owned),
             running: Default::default(),
             agents: Default::default(),
@@ -860,6 +956,75 @@ mod tests {
         for mode in [Mode::Ask, Mode::Program, Mode::Plan] {
             assert!(open(mode, all)["config"].is_null(), "{mode:?}");
         }
+    }
+
+    /// The questions are as its hook got them from 0.178.0 on 2026-12-25, with a model that only pretends. The newest models call
+    /// everything out of a script, and every call in it comes by itself, with the name that a later question has too.
+    #[test]
+    fn what_it_is_about_to_do_is_told_at_the_gate_and_one_yes_counts_for_both_questions() {
+        let mut codex = Codex::new(&launch(None, Mode::Auto));
+        let mut io = Io::default();
+        let about = |tool: &str, input: Value, call: &str| {
+            json!({"session_id":"s","turn_id":"t","cwd":"/work/web","hook_event_name":"PreToolUse","permission_mode":"default",
+                "tool_name":tool,"tool_input":input,"tool_use_id":call})
+        };
+        let push = |call: &str| about("Bash", json!({ "command": "git push origin main" }), call);
+        let asks = |call: &str| {
+            json!({"id":4,"method":"item/commandExecution/requestApproval",
+                "params":{"itemId":call,"command":"git push origin main","cwd":"/work/web"}})
+        };
+        codex.before("before-1".into(), &push("exec-1"), &mut io);
+        let need = Need::Command("git push origin main".into(), Some("/work/web".into()));
+        assert!(matches!(&io.out[..], [Out::Before { need: told, .. }] if *told == need), "{:?}", io.out);
+        codex.answer("before-1", true, None, &Answers::new(), &mut io);
+        codex.read(&asks("exec-1"), &mut io);
+        assert_eq!((io.gate.pop(), io.out.len()), (Some(("before-1".into(), None)), 1), "nobody is asked twice");
+        assert_eq!(io.write.last().unwrap()["result"]["decision"], "accept");
+        // A way out for it is more than the command.
+        let mut host = asks("exec-1");
+        host["params"]["networkApprovalContext"] = json!({ "host": "example.com" });
+        codex.read(&host, &mut io);
+        assert!(matches!(io.out.last(), Some(Out::Ask { .. })));
+
+        // That nothing speaks against it is no yes.
+        codex.before("before-2".into(), &push("exec-2"), &mut io);
+        codex.pass("before-2", &mut io);
+        codex.read(&asks("exec-2"), &mut io);
+        assert!(matches!(io.out.last(), Some(Out::Ask { need: told, .. }) if *told == need));
+        codex.before("before-3".into(), &push("exec-3"), &mut io);
+        codex.refuse("before-3", "Beyond the line", &mut io);
+        assert_eq!(io.gate.pop(), Some(("before-3".into(), Some("Beyond the line".into()))), "it hears why");
+
+        // A tool of a server has no name of its own in the later question.
+        let merge = |number: u32| about("mcp__github__merge_pull_request", json!({ "number": number }), "exec-4");
+        codex.before("before-4".into(), &merge(12), &mut io);
+        assert!(
+            matches!(io.out.last(), Some(Out::Before { need, .. }) if need.lasting() == Some("github/merge_pull_request"))
+        );
+        codex.answer("before-4", true, None, &Answers::new(), &mut io);
+        let merges = |number: u32| {
+            json!({"id":5,"method":TOOL_OF_A_SERVER,"params":{"serverName":"github","requestedSchema":{"type":"object","properties":{}},
+                "_meta":{"tool_name":"merge_pull_request","tool_params":{"number":number}}}})
+        };
+        codex.read(&merges(12), &mut io);
+        assert_eq!(io.write.last().unwrap()["result"]["action"], "accept");
+        codex.read(&merges(13), &mut io);
+        assert!(matches!(io.out.last(), Some(Out::Ask { .. })), "another one is another question");
+
+        // Its sandbox holds changes to files.
+        let told = io.out.len();
+        codex.before(
+            "before-5".into(),
+            &about("apply_patch", json!({ "command": "*** Begin Patch" }), "exec-5"),
+            &mut io,
+        );
+        assert_eq!((io.gate.pop(), io.out.len()), (Some(("before-5".into(), None)), told));
+        // With the end of the answer nobody waits for anything any more, and no yes goes on.
+        codex.before("before-6".into(), &push("exec-6"), &mut io);
+        codex.read(&json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"completed"}}}), &mut io);
+        assert!(io.out.contains(&Out::AskGone("before-6".into())));
+        codex.read(&asks("exec-1"), &mut io);
+        assert!(matches!(io.out.last(), Some(Out::Ask { .. })));
     }
 
     #[test]

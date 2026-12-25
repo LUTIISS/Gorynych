@@ -51,8 +51,8 @@ export class Fences {
     const { chatId, memberId = "", body } = refused;
     if (always) this.open(chatId, body.beyond);
     const text = always
-      ? word(`Разрешаю в этом чате: ${body.title}`, `Go ahead, in this chat from now on: ${body.title}`)
-      : word(`Разрешаю один раз: ${body.title}`, `Go ahead, just this once: ${body.title}`);
+      ? word(`Разрешаю в этом чате: «${body.title}»`, `Go ahead, in this chat from now on: “${body.title}”`)
+      : word(`Разрешаю один раз: «${body.title}»`, `Go ahead, just this once: “${body.title}”`);
     this.core.store(chatId, { kind: "user", text, to: [memberId] });
     this.core.store(chatId, { kind: "ask_done", id, allowed: true }, memberId);
     return {};

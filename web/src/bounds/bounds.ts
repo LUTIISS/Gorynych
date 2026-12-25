@@ -35,6 +35,9 @@ const ONLY_SAID: Partial<Record<Provider, readonly Never[]>> = { antigravity: ["
 export const onlySaidTo = (what: Never, providers: readonly Provider[]) =>
   [...new Set(providers)].filter((provider) => ONLY_SAID[provider]?.includes(what));
 
+/** Claude Code and Codex are started so that they ask about everything. This one does what its own settings allow, and says nothing. */
+export const hasOwnRules = (providers: readonly Provider[]) => providers.includes("antigravity");
+
 export const NONE: Bounds = {};
 
 export const chainOfChat = ({ id, projectId }: Pick<Chat, "id" | "projectId">): Chain => [`chats/${id}`, `projects/${projectId}`, "everywhere"];

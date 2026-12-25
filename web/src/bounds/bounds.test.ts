@@ -5,6 +5,7 @@ import {
   chainOfNewChat,
   chainOfProject,
   EVERYWHERE,
+  hasOwnRules,
   inForce,
   onlySaidTo,
   ownOf,
@@ -69,6 +70,7 @@ describe("what is left alone", () => {
   it("is only said to a program that does not ask about it", () => {
     expect(onlySaidTo("keys", ["claude", "antigravity", "antigravity"])).toEqual(["antigravity"]);
     expect(onlySaidTo("main", ["claude", "codex", "antigravity"])).toEqual([]);
+    expect([hasOwnRules(["claude", "codex"]), hasOwnRules(["claude", "antigravity"])]).toEqual([false, true]);
   });
 });
 

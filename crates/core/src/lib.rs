@@ -30,6 +30,7 @@ pub mod ends;
 mod export;
 mod files;
 pub mod folder;
+mod gate;
 mod github;
 mod ground;
 pub mod habits;

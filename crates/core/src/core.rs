@@ -24,6 +24,7 @@ use crate::copies;
 use crate::ear::Ear;
 use crate::ends::{self, Between, Leaving};
 use crate::folder;
+use crate::gate;
 use crate::health::{DoingNow, Looked};
 use crate::here::Here;
 use crate::language;
@@ -336,6 +337,7 @@ impl Core {
         // One folder can be reached by several paths, and the checks below compare paths.
         let data = paths.data.canonicalize()?;
         accounts::private(&data)?;
+        gate::clear(&data);
         let file = store_in(&data);
         if !file.exists() {
             // What everybody begins with is written in the language of the Mac.
@@ -1592,6 +1594,12 @@ impl Core {
         let fence = self.fence_for(id, member.mode);
         let MemberRow { account, model, mode, session, .. } = member;
         let (provider, suggests, running) = (account.provider, self.is_to_suggest(), self.running.clone());
+        let gate = |ask| Some(gate::Way::new(ask, self.quiet_folder(), &self.data));
+        let gate = match provider {
+            Provider::Claude if fence.is_there => gate(None),
+            Provider::Codex if fence.is_there => gate(Some(self.command(&account)?)),
+            _ => None,
+        };
         let agents = self.agents.clone();
         let copied = session.as_deref().and_then(sessions::copied);
         let copied = copied.map(|(session, place)| (session.to_owned(), place.map(str::to_owned)));
@@ -1608,6 +1616,7 @@ impl Core {
             model,
             mode,
             fence,
+            gate,
             session,
             copies,
             place,

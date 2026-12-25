@@ -475,6 +475,7 @@ export const en: Words = {
       changeThere: { project: "Project: change", everywhere: "Everywhere: change" },
       promise:
         "In the modes “Decide on its own” and “Never ask” the app itself holds to this: no command gets past the boundaries without you. Only what a program does inside cannot be seen.",
+      exception: (name) => `${name} is the exception: what you have allowed for good in it, it does beyond the boundaries too.`,
       onlyAsked:
         "In this mode the boundaries are only a request: the program decides what it asks about. The app holds to them in “Decide on its own” and “Never ask”.",
 

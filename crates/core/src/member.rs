@@ -14,7 +14,7 @@ use crate::agent::{self, Agent, In, Message, Out};
 use crate::bounds::Fence;
 use crate::core::Core;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
-use crate::risk::{self, Act, Need};
+use crate::risk::{self, Act, Acts, Need};
 use crate::word;
 
 pub enum Order {
@@ -73,6 +73,7 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             stopping: false,
             settings: Settings::default(),
             fence: Fence::default(),
+            unguarded: false,
             before: Mode::default(),
             chosen: Mode::default(),
             folder: PathBuf::new(),
@@ -109,6 +110,8 @@ struct Work {
     settings: Settings,
     /// What it was told at its start to ask about.
     fence: Fence,
+    /// The chat was told that this program does not tell of everything first.
+    unguarded: bool,
     /// The mode before the last change, if the program does not take the new one.
     before: Mode,
     /// The mode the person has chosen. Asks of the program are answered by it, whatever the program was started with.
@@ -218,6 +221,11 @@ impl Work {
     fn changed(&mut self) {
         let Some((provider, wanted)) = self.core.settings(&self.id) else { return };
         self.chosen = wanted.mode;
+        // Before a mode that asks about nothing.
+        let fence = self.core.fence_for(&self.id, wanted.mode);
+        if fence.is_there && !self.fence.is_there {
+            self.tell(In::Fence);
+        }
         self.answer_what_the_mode_allows();
         if self.agent.is_none() || self.settings == wanted {
             return;
@@ -253,10 +261,13 @@ impl Work {
             || (self.chosen != Mode::Plan && for_good())
     }
 
+    fn acts(&self, need: &Need) -> Acts {
+        risk::acts(need, &self.folder, &self.core.context_of(&self.id))
+    }
+
     /// What of it goes further than the person wants, the furthest at the end.
     fn beyond(&self, need: &Need) -> Vec<Act> {
-        let acts = risk::acts(need, &self.folder, &self.core.context_of(&self.id));
-        self.core.bounds_now(&self.id).beyond(&acts)
+        self.core.bounds_now(&self.id).beyond(&self.acts(need))
     }
 
     /// Takes the next message of the queue. `false` when there is none.
@@ -391,7 +402,7 @@ impl Work {
                 }
                 if !self.stopping && self.may(&need) {
                     // The action itself is told about. That nobody had to be asked is no news.
-                    core.has_done(&id, &risk::acts(&need, &self.folder, &core.context_of(&id)));
+                    core.has_done(&id, &self.acts(&need));
                     return self.tell(In::Answer { id: ask, allow: true, note: None, answers: Answers::new() });
                 }
                 // A yes for good does not reach beyond the boundaries.
@@ -400,6 +411,27 @@ impl Work {
                 // In this order: whoever sees the ask must find the member waiting.
                 core.set_state(&id, MemberState::Waiting);
                 core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always, beyond });
+            }
+            // Only the boundaries speak here. What the mode has to say about it comes when the program really asks.
+            Out::Before { id: ask, tool, title, detail, need } => {
+                let (acts, bounds) = (self.acts(&need), core.bounds_now(&id));
+                if !bounds.beyond(&acts).is_empty() {
+                    return self.heard(Out::Ask { id: ask, tool, title, detail, questions: None, need });
+                }
+                if bounds.allows_once(&acts) {
+                    core.has_done(&id, &acts);
+                    return self.tell(In::Answer { id: ask, allow: true, note: None, answers: Answers::new() });
+                }
+                self.tell(In::Pass(ask));
+            }
+            Out::Unguarded => {
+                if !std::mem::replace(&mut self.unguarded, true) {
+                    let text = word!(
+                        "Codex не принял проверку команд. То, что ты разрешил ему навсегда в нём самом, он сделает и за границами, без вопроса",
+                        "Codex did not take the check of its commands. What you have allowed for good in Codex itself it does beyond the boundaries too, without asking"
+                    );
+                    core.emit(&id, Body::Note { text: text.into() });
+                }
             }
             Out::AskGone(ask) => {
                 if let Some(place) = self.asks.iter().position(|open| open.of_the_program == ask) {
