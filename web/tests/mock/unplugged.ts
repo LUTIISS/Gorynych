@@ -31,6 +31,14 @@ export function withoutSpeakers(browser: Browser): Browser {
 function hush() {
   const hushed: Hushed = { heard: [], opened: 0, RealContext: window.AudioContext };
   const isSafari = navigator.vendor.startsWith("Apple");
+  if (!isSafari) {
+    // To Chrome every look that a test takes at the page is a touch (`userGesture` in Playwright). Here only a real one counts.
+    const { userActivation } = navigator;
+    let touched = false;
+    const touch = ({ isTrusted }: Event) => (touched ||= isTrusted);
+    for (const kind of ["pointerdown", "pointerup", "keydown"]) addEventListener(kind, touch, true);
+    Object.defineProperty(navigator, "userActivation", { get: () => ({ isActive: userActivation.isActive, hasBeenActive: touched }) });
+  }
 
   class Source extends EventTarget {
     buffer = { sum: 0, duration: 0 };

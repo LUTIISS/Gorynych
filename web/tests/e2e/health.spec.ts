@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { letIn, test } from "./face-steps.ts";
-import { expect } from "./setup.ts";
+import { expect, isWide } from "./setup.ts";
 
 const health = (page: Page) => page.getByRole("region", { name: "Состояние", exact: true });
 const verdict = (page: Page) => health(page).getByRole("status").filter({ hasText: "Горыныч открыт" });
@@ -23,7 +23,8 @@ test("whoever only wants to know whether all is well reads one line, and finds w
 
 test("nothing is asked of the Mac until somebody comes to that page, and the list says already when something is wrong", async ({ page, core }) => {
   core.setRoom({ left: 1_400_000_000, waiting: 0 });
-  await page.goto(`${core.url}/settings/look`);
+  // On a phone the list is a page of its own.
+  await page.goto(`${core.url}/settings${isWide(page.viewportSize()?.width) ? "/look" : ""}`);
   await page.getByRole("link", { name: "На диске осталось 1,4 ГБ" }).waitFor();
   await page.waitForTimeout(300);
   expect(core.sent("GET /api/health")).toHaveLength(0);

@@ -152,9 +152,10 @@ test("the search finds what can be done by its name, with its keys, and does it"
   core.actor("video").finish();
   await expect(page.getByRole("button", { name: "Остановить: Claude" })).toHaveCount(0);
   await page.keyboard.press(`${command}+k`);
-  // Nobody works here any more, so there is nothing to stop.
+  // Nobody works here any more, so there is nothing to stop. Where agents stop by themselves is a setting.
   await page.keyboard.type("остановить");
-  await expect(search.getByText("Ничего не нашлось").first()).toBeVisible();
+  await expect(search.getByRole("group", { name: "Настройки" })).toBeVisible();
+  await expect(actions).toHaveCount(0);
   await search.getByRole("combobox").fill("настр");
   await expect(actions).toHaveText(["Настройки"]);
   await page.keyboard.press("Enter");

@@ -1,5 +1,3 @@
-use std::process::Stdio;
-
 use super::*;
 
 /// A project with files in it, in a home of its own.
@@ -535,7 +533,7 @@ async fn a_program_without_a_switch_cannot_read_these_files_and_what_it_starts_c
     std::os::unix::fs::symlink("elsewhere", desk.folder().join(".agent")).unwrap();
     let run = async |words: &str| {
         let mut shell = held(Path::new("/bin/zsh"), &[desk.folder()]).unwrap();
-        shell.args(["-f", "-c", words]).current_dir(desk.folder()).stdin(Stdio::null());
+        shell.args(["-f", "-c", words]).current_dir(desk.folder()).stdin(std::process::Stdio::null());
         String::from_utf8_lossy(&shell.output().await.unwrap().stdout).trim().to_owned()
     };
     // `read` and `echo` are the shell itself.

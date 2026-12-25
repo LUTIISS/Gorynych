@@ -14,12 +14,14 @@ function inNeed(core: MockCore) {
   core.app = { atLogin: false, notices: false };
   core.setUpdate({ version: "0.3.0" });
   core.setOutside({ step: "broken", problem: "the relay is gone" });
+  core.setRoom({ left: 1_400_000_000, waiting: 0 });
 }
 
 function well(core: MockCore) {
   core.app = undefined;
   core.update = undefined;
   core.setOutside({ step: "open", address: "https://hq.example.com" });
+  core.setRoom(undefined);
 }
 
 /** The pages of the settings that nobody else goes to, for the checks that go through all of them. */
@@ -28,7 +30,7 @@ export const settingsPlaces = (): Place[] => [
     name: "what needs somebody, over the settings",
     path: "/settings",
     before: inNeed,
-    act: (page) => expect(page.getByRole("list", { name: word("Нужно внимание", "Needs attention") }).getByRole("listitem")).toHaveCount(4),
+    act: (page) => expect(page.getByRole("list", { name: word("Нужно внимание", "Needs attention") }).getByRole("listitem")).toHaveCount(5),
   },
   { name: "the settings of the app with a newer version", path: "/settings/app" },
   {

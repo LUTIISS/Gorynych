@@ -45,19 +45,20 @@ export function TreeList({ place, tree, label, actions, deskOf }: TreeListProps)
   const isTouch = useMedia(TOUCH);
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
-  const { height, range, look } = useWindow(box, rows.length);
+  const { height, isMeasured, range, look } = useWindow(box, rows.length);
   const { show, wanted, menuOf } = actions;
 
   // Its folders may still be on their way.
   const wantedWay = useStore(wantedFile, (one) => (one?.key === key ? one.way : undefined));
   const wantedAt = wantedWay === undefined ? -1 : rows.findIndex(({ way }) => way === wantedWay);
   useLayoutEffect(() => {
-    if (wantedAt < 0) return;
+    if (wantedAt < 0 || !isMeasured) return;
     const { current: element } = box;
     setActive(wantedWay);
     if (element) element.scrollTop = wantedAt * height - element.clientHeight / 2;
+    look();
     wantedFile.set(null);
-  }, [wantedAt, wantedWay, height]);
+  }, [wantedAt, wantedWay, height, isMeasured, look]);
 
   const toggle = useCallback((row: Row) => openFolders(key, [row.way], !row.isOpen), [key]);
   const act = (row: Row, name: Element | null) => {
@@ -251,7 +252,9 @@ const nameLook = ({ state, quiet }: FolderItem) => (quiet ? "text-muted-foregrou
 
 /** Which lines are near what is seen, and how high one is. */
 function useWindow(box: React.RefObject<HTMLDivElement | null>, count: number) {
-  const [height, setHeight] = useState(32);
+  /** The size of the letters and the kind of pointer decide it, so only a line that is there can tell. */
+  const [measured, setMeasured] = useState<number>();
+  const height = measured ?? 32;
   const [range, setRange] = useState<[number, number]>([0, 60]);
   const look = useCallback(() => {
     const { current: element } = box;
@@ -259,19 +262,19 @@ function useWindow(box: React.RefObject<HTMLDivElement | null>, count: number) {
     const next = inSight(count, height, element.scrollTop, element.clientHeight);
     setRange((before) => (before[0] === next[0] && before[1] === next[1] ? before : next));
   }, [box, count, height]);
-  useLayoutEffect(look, [look]);
+  const measure = useCallback(() => {
+    const row = box.current?.querySelector<HTMLElement>("[role=treeitem]");
+    if (row) setMeasured(row.offsetHeight || 32);
+    look();
+  }, [box, look]);
+  // Before anything is seen: whoever is led to a file far below would come out beside it otherwise.
+  useLayoutEffect(measure, [measure]);
   useEffect(() => {
     const { current: element } = box;
     if (!element) return;
-    // The size of the letters and the kind of pointer decide it, and both can change.
-    const measure = () => {
-      const row = element.querySelector<HTMLElement>("[role=treeitem]");
-      if (row) setHeight(row.offsetHeight || 32);
-      look();
-    };
     const watcher = new ResizeObserver(measure);
     watcher.observe(element);
     return () => watcher.disconnect();
-  }, [box, look]);
-  return { height, range, look };
+  }, [box, measure]);
+  return { height, isMeasured: measured !== undefined, range, look };
 }

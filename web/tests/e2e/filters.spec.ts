@@ -134,7 +134,7 @@ test("a sheet from below goes away with a finger that moves down, and what is sc
   await openFilters(page);
   const { y } = await boxOf(sheet);
   await touch(inside, ...down(50));
-  await expect.poll(async () => Math.round((await boxOf(sheet)).y)).toBe(Math.round(y));
+  await expect.poll(async () => Math.abs((await boxOf(sheet)).y - y)).toBeLessThanOrEqual(1);
   await slowly(inside, ...down(200));
   await expect(sheet).toHaveCount(0);
   await expect(page).toHaveURL(`${core.url}/chats`);

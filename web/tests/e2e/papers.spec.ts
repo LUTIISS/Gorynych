@@ -519,7 +519,7 @@ test("a file is saved, its path is copied, and the Mac itself opens it", async (
   expect((await download).suggestedFilename()).toBe("RU_AIK_Weekly_Design_12_24_2026_для_Антона.pdf");
   const more = () => panel(page).getByRole("button", { name: /^Что сделать с файлом/ }).click();
   await more();
-  await expect(page.getByRole("menuitem")).toHaveText(["Скопировать путь", "В отдельном окне"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Показать среди файлов", "Скопировать путь", "В отдельном окне"]);
   await page.getByRole("menuitem", { name: "Скопировать путь" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(DECK);
 
@@ -533,7 +533,7 @@ test("a file is saved, its path is copied, and the Mac itself opens it", async (
   await nameIn(page, "run.sh").click();
   await expect(panel(page).locator("[data-line]")).toHaveCount(1);
   await more();
-  await expect(page.getByRole("menuitem")).toHaveText(["Скопировать путь", "В отдельном окне", "Показать в Finder"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Показать среди файлов", "Скопировать путь", "В отдельном окне", "Показать в Finder"]);
   await page.getByRole("menuitem", { name: "Показать в Finder" }).click();
   await expect.poll(() => core.papers.opened).toEqual([
     { path: DECK, show: false },

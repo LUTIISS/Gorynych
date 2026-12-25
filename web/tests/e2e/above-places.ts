@@ -77,6 +77,8 @@ export const abovePlaces = (): Place[] => [
       await expect(async () => {
         await page.mouse.move(300, 300, { steps: 3 });
         await page.mouse.move(200, 200, { steps: 3 });
+        // Under a mouse that is at work in it the list stays as it is.
+        await page.mouse.move(200, 4, { steps: 3 });
         await expect(page.getByRole("button", { name: word("Отметить всё прочитанным", "Mark all as read") }).first()).toBeVisible({ timeout: 500 });
       }).toPass({ timeout: 10_000 });
       // In the places after this one the list would change with the first move, also under an open menu.

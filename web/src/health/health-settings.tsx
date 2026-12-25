@@ -11,6 +11,7 @@ import { Failure } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { busy, resting, type Want, wantsOf } from "@/health/health";
 import { copyText } from "@/lib/clipboard";
+import { cn } from "@/lib/cn";
 import { useNow, useWhileSeen } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { accountName, shortName } from "@/lib/names";
@@ -240,8 +241,11 @@ function Row({ title, hint, chat, children }: RowProps) {
   );
 }
 
+/** The way to a chat, among other words. A finger finds it a little above and below them as well. */
+const TO_CHAT = "min-w-0 truncate rounded-sm hover:underline pointer-coarse:-my-3.25 pointer-coarse:py-3.25";
+
 const ToChat = ({ id, title }: { id: string; title: string }) => (
-  <ChatLink chatId={id} className="mt-0.5 block w-fit max-w-full truncate rounded-sm text-soft-foreground hover:underline">
+  <ChatLink chatId={id} className={cn(TO_CHAT, "mt-0.5 block w-fit max-w-full text-soft-foreground")}>
     {title}
   </ChatLink>
 );
@@ -303,7 +307,7 @@ function Program({ program: { memberId, chatId, memory, since } }: { program: Ru
       <div className="min-w-0 flex-1">
         <p className="flex min-w-0 gap-2">
           <span className="shrink-0 font-medium">{name}</span>
-          <ChatLink chatId={chatId} className="min-w-0 truncate rounded-sm text-soft-foreground hover:underline">
+          <ChatLink chatId={chatId} className={cn(TO_CHAT, "text-soft-foreground")}>
             {title}
           </ChatLink>
         </p>
@@ -329,7 +333,7 @@ function LeftBehind({ left: { id, chatId, name, ports = [] }, onDone }: { left: 
         </p>
         <p className="mt-0.5 flex min-w-0 gap-2 text-muted-foreground tabular-nums">
           {title ? (
-            <ChatLink chatId={chatId} className="min-w-0 truncate rounded-sm hover:underline">
+            <ChatLink chatId={chatId} className={TO_CHAT}>
               {title}
             </ChatLink>
           ) : null}
@@ -458,7 +462,7 @@ function Troubles({ troubles }: { troubles: Mishap[] }) {
                   </time>
                   {times > 1 ? <span className="shrink-0">{words.times(times)}</span> : null}
                   {chatId && title ? (
-                    <ChatLink chatId={chatId} className="min-w-0 truncate rounded-sm hover:underline">
+                    <ChatLink chatId={chatId} className={TO_CHAT}>
                       {title}
                     </ChatLink>
                   ) : null}

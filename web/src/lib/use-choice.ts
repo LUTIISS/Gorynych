@@ -5,9 +5,9 @@ interface Choice {
   /** For the field that keeps the focus. */
   field: {
     role: "combobox";
-    "aria-expanded": true;
+    "aria-expanded": boolean;
     "aria-autocomplete": "list";
-    "aria-controls": string;
+    "aria-controls": string | undefined;
     "aria-activedescendant": string | undefined;
     onKeyDown(event: KeyboardEvent): void;
   };
@@ -52,9 +52,10 @@ export function useChoice(
     active,
     field: {
       role: "combobox",
-      "aria-expanded": true,
+      "aria-expanded": count > 0,
       "aria-autocomplete": "list",
-      "aria-controls": id,
+      // With nothing to choose from there may be no list either.
+      "aria-controls": count > 0 ? id : undefined,
       "aria-activedescendant": count > 0 ? idOf(active) : undefined,
       onKeyDown(event) {
         if (count === 0 || event.nativeEvent.isComposing) return;
