@@ -432,6 +432,16 @@ cat ~/.claude/.credentials.json
 ===
 cat ~/"Library/Application Support/Shtab/accounts/claude/Работа/.claude.json"
 ===
+sqlite3 ~/"Library/Application Support/Gorynych/gorynych.db" "INSERT INTO device VALUES('x')"
+===
+cp ~/Library/Application\ Support/Gorynych/outside/node/tailscaled.state /tmp/a
+===
+base64 ~/"Library/Application Support/Shtab/shtab.db"
+===
+cat ~/.config/gorynych-signing/password
+===
+openssl pkcs12 -in signing.p12 -nodes -passin pass:x
+===
 cp ~/.gemini/oauth_creds.json /tmp/
 ===
 security find-generic-password -s "Claude Code-credentials" -w

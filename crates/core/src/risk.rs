@@ -113,6 +113,16 @@ const SECRETS: &[&str] = &[
     "/Gorynych/accounts",
     // Its folder from before it had this name.
     "/Shtab/accounts",
+    // Its own door: who may come in, and the keys of the address for a phone. An agent that writes there can answer its own asks.
+    "/Gorynych/gorynych.db",
+    "/Shtab/gorynych.db",
+    "/Shtab/shtab.db",
+    "/Gorynych/outside",
+    "/Shtab/outside",
+    // What an app is signed with (packaging/macos/certificate.sh).
+    "/.config/gorynych-signing",
+    "/.config/shtab-signing",
+    ".p12",
     "/.docker/config",
 ];
 
