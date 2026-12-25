@@ -151,6 +151,7 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   const waits = status === "waits";
   const loud = waits || status === "unread" || status === "failed";
   const news = useNews(chat, stands);
+  const begun = useBegun(chat.id);
   // Until it is written the place is kept, and says where the chat is from.
   const second = waits ? peopleOf(chat) : isNews ? (news ?? project) : undefined;
   // Opened with the keys, from the search or by a notice, its row may lie past the edge of the list.
@@ -160,7 +161,7 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
-        <Tip label={titleOf(chat)} more={stands ?? peopleOf(chat)} side="right" inRow>
+        <Tip label={titleOf(chat)} more={begun ?? stands ?? peopleOf(chat)} side="right" inRow>
           <ChatLink
             chatId={chat.id}
             aria-current={active ? "page" : undefined}
@@ -174,7 +175,7 @@ export function DenseChatRow({ chat, now, project, isNews }: ChatRowProps) {
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className={cn("truncate", loud ? "font-medium" : !active && "text-soft-foreground")}>{titleOf(chat)}</span>
                 <RepeatMark chatId={chat.id} />
-                <BegunMark place={chat.id} />
+                <BegunMark place={chat.id} isTold />
               </span>
               {second ? <span className={cn("truncate", waits ? "text-warning" : "text-muted-foreground")}>{second}</span> : null}
               <Unseen chat={chat} status={status} />

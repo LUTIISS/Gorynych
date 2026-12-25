@@ -88,7 +88,7 @@ test("words for another field are not taken away from it, and nothing goes to a 
 
 test("something carried over a chat is told where to let it go, and it goes beside the message", async ({ page, core }) => {
   const hint = page.getByText("Отпусти, чтобы приложить");
-  for (const path of ["/chat/safari", "/w/safari", "/new"]) {
+  for (const path of ["/chat/safari", "/w/cases", "/new"]) {
     await page.goto(core.url + path);
     await expect(page.getByRole("textbox")).toBeVisible();
     // Anywhere in the chat, not only over the field.

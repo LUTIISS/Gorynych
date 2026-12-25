@@ -77,7 +77,8 @@ function takeFromOpener() {
     const taken = (window.opener as Window | null)?.gorynychGives?.(chatId);
     if (!taken) return;
     if (taken.draft) keeper.goOnWith({ drafts: { [chatId]: taken.draft }, ending: [] });
-    way.show(chatId, taken.draft?.files ?? []);
+    // Loaded anew, this window has what it needs already, and the other page gives nothing.
+    way.show(chatId, keeper.drafts.get()[chatId]?.files ?? []);
     const onTheWay = taken.files.filter(({ there }) => !there);
     if (onTheWay.length > 0) way.add(chatId, onTheWay);
   } catch {

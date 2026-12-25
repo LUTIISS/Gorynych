@@ -146,6 +146,28 @@ describe("what is written into a field", () => {
     expect(mine.words()).toBe("Почини и проверь");
   });
 
+  it("stays where it is while the answer to what it was sent with is missing, though the Mac has ended it", async () => {
+    const { page, end, all, requests } = mac();
+    const phone = page("p");
+    phone.type("Собери главную", "new");
+    await pass(1000);
+    const begun = phone.offer("new");
+    expect(begun).toBe("p1");
+    // A chat has come of it, and only the answer got lost.
+    end(begun!);
+    expect(phone.words("new"), "for the next try").toBe("Собери главную");
+    await pass(1000);
+    expect(all()).toEqual(["p2: Собери главную"]);
+
+    // This time the answer has come.
+    expect(phone.offer("new")).toBe("p2");
+    expect(phone.take("new")).toBe("p2");
+    end("p2");
+    await pass(1000);
+    expect([phone.words("new"), all()]).toEqual(["", []]);
+    expect(requests.filter((what) => what.startsWith("end"))).toEqual([]);
+  });
+
   it("does not come back into a field that it was sent from, however late the Mac speaks of it", async () => {
     const { page, line, tell } = mac();
     const phone = page("a");

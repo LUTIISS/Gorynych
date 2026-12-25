@@ -1,6 +1,5 @@
 import { Pencil } from "lucide-react";
 import { useLocation } from "wouter";
-import { cn } from "@/lib/cn";
 import { useMedia, WIDE } from "@/lib/hooks";
 import { NEW, useDraft } from "@/state/drafts";
 import { useData } from "@/state/data";
@@ -23,12 +22,12 @@ export function useBegun(place: string): string | undefined {
 export const wordsOf = (words: string, files: readonly { name: string }[] = []) =>
   words.trim() || files.map(({ name }) => name).join(", ");
 
-/** A small pencil where there is no room for words. They come with the mouse. */
-export function BegunMark({ place, className }: { place: string; className?: string }) {
+/** A small pencil where there is no room for words. They come with the mouse: `isTold` when what is around it says them already. */
+export function BegunMark({ place, isTold }: { place: string; isTold?: boolean }) {
   const words = useBegun(place);
   if (!words) return null;
   return (
-    <span title={words} data-begun className={cn("flex shrink-0 text-muted-foreground", className)}>
+    <span title={isTold ? undefined : words} data-begun className="flex shrink-0 text-muted-foreground">
       {/* Also in a button, which has a size of its own for whatever is in it */}
       <Pencil aria-hidden="true" className="size-3!" />
       <span className="sr-only">{text.begun.mark}</span>

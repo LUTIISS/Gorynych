@@ -545,7 +545,7 @@ test("a skill is called in the last chat, before what is written there already",
   await page.goto(core.url + address(copy));
   await button(page, "Вызвать в чате").click();
   await expect(page).toHaveURL(`${core.url}/chat/order`);
-  await expect(messageBox(page)).toHaveValue("/ux-copy ");
+  await expect(messageBox(page)).toHaveValue("/ux-copy на главной");
   await messageBox(page).fill("/tidy здесь");
   await page.goBack();
   await button(page, "Вызвать в чате").click();
@@ -556,7 +556,7 @@ test("a skill is called in the last chat, before what is written there already",
   await page.goto(core.url + address("gorynych:walk"));
   await button(page, "Вызвать в чате").click();
   await expect(page).toHaveURL(`${core.url}/chat/order`);
-  await expect(messageBox(page)).toHaveValue("/walk ");
+  await expect(messageBox(page)).toHaveValue("/walk здесь");
 
   core.state.chats = [];
   await page.goto(core.url + address(copy));

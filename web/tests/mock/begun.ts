@@ -7,6 +7,8 @@ const isSame = (one: Version, other?: Version) => one.page === other?.page && on
 
 /** What was begun and not sent, by the rules of crates/core/src/begun.rs. They are written apart from what the page expects. */
 export class Unsent {
+  /** What a page says is taken as always and kept nowhere, for a walk through many places. */
+  forgets = false;
   private readonly over = new Set<string>();
   private readonly core: MockCore;
 
@@ -54,7 +56,8 @@ export class Unsent {
     if (chatId) this.core.chat(chatId);
     const there = (files as string[]).flatMap((file) => this.core.shelf.kept.get(file)?.file ?? []);
     const { name } = this.core.devices.find((one) => one.id === device) ?? {};
-    return this.put({ id, chatId, words, files: there, choice, version, at: new Date().toISOString(), device: name });
+    const begun = { id, chatId, words, files: there, choice, version, at: new Date().toISOString(), device: name };
+    return this.forgets ? begun : this.put(begun);
   }
 
   private put(begun: Begun): Begun {

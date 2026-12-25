@@ -224,9 +224,9 @@ const over = new Set<string>();
 async function leaveOnMac(key: string, farewell = false) {
   const message = find(key);
   if (!message) return;
-  const { chatId, text, to, now, begun } = message;
+  const { chatId, text, to, now, begun, problem } = message;
   const { files, missing } = filesOf(message);
-  const choice = { kind: "unsent", to, now, missing } as const;
+  const choice = { kind: "unsent", to, now, missing, problem } as const;
   try {
     await keepBegun(key, { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() }, farewell);
     update(key, { kept: true });
@@ -250,8 +250,8 @@ function filesOf({ key, files }: Outgoing): { files: Attachment[]; missing?: str
 /** It never goes by itself any more: nobody knows how long ago it was written. */
 function waitForPerson({ id: key, chatId, words: text, files = [], choice, device }: Begun) {
   if (choice?.kind !== "unsent" || chatId === undefined) return;
-  const { to, now, missing = [] } = choice;
-  const problem = [words.composer.leftOn(device), ...(missing.length > 0 ? [words.composer.without(missing)] : [])].join(" ");
+  const { to, now, missing = [], problem: why } = choice;
+  const problem = [why ?? words.composer.leftOn(device), ...(missing.length > 0 ? [words.composer.without(missing)] : [])].join(" ");
   const message: Outgoing = {
     key,
     chatId,
@@ -297,8 +297,8 @@ if (left) void goOnWith(left);
 
 async function goOnWith(all: (Outgoing & { missing?: string[] })[]) {
   for (const { missing, ...message } of all) {
-    const { key, chatId, text, to, now, files = [], begun } = message;
-    const choice = { kind: "unsent", to, now, missing } as const;
+    const { key, chatId, text, to, now, files = [], begun, problem: why } = message;
+    const choice = { kind: "unsent", to, now, missing, problem: why } as const;
     const unsent = { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() };
     try {
       await keepBegun(key, unsent);
@@ -306,7 +306,7 @@ async function goOnWith(all: (Outgoing & { missing?: string[] })[]) {
     } catch (error) {
       // It has arrived after all, or the last word of that page has, and then the Mac tells of it by itself.
       if (isSaidTo(error, "over") || isSaidTo(error, "elsewhere")) continue;
-      const problem = [words.composer.pageWasClosed, ...(missing?.length ? [words.composer.without(missing)] : [])].join(" ");
+      const problem = [why ?? words.composer.pageWasClosed, ...(missing?.length ? [words.composer.without(missing)] : [])].join(" ");
       change(({ outbox }) => ({ outbox: [...outbox, { ...message, files, status: "failed", problem }] }));
     }
   }

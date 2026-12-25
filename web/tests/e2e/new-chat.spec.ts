@@ -237,6 +237,8 @@ test("a chat whose answer got lost is not created twice", async ({ page, core })
   core.failures.push({ request: "POST /api/chats", how: "lose" });
   await page.goto(`${core.url}/new`);
   await firstWords(page).fill("Один раз");
+  // The Mac has the words already, and ends them together with the chat that comes of them.
+  await expect.poll(() => core.state.begun).toHaveLength(1);
   const start = page.getByRole("button", { name: "Начать чат" });
   await start.click();
   await expect(page.getByRole("alert").getByText("Нет связи с Mac.")).toBeVisible();
@@ -246,6 +248,7 @@ test("a chat whose answer got lost is not created twice", async ({ page, core })
   expect(core.state.chats).toHaveLength(before + 1);
   const [first, second] = core.sent("POST /api/chats");
   expect(second!.body.key).toBe(first!.body.key);
+  await expect.poll(() => core.state.begun, "nothing of it is left as a draft").toEqual([]);
 });
 
 test("nothing is remembered in the browser", async ({ page, context, core }) => {
@@ -298,8 +301,10 @@ test("a new chat is one line for each member, and only what is not as usual is t
 
 test("a new chat begins in the project that one is in, and not in that of the freshest chat", async ({ page, core, viewport }) => {
   const project = page.getByRole("combobox", { name: "Проект", exact: true });
+  /** Its name goes on when something was begun there. */
+  const button = page.getByRole("complementary").getByRole("link", { name: /^Новый чат([. ]*Есть черновик)?$/ });
   const begin = async () => {
-    if (isWide(viewport?.width)) await page.getByRole("complementary").getByRole("link", { name: "Новый чат", exact: true }).click();
+    if (isWide(viewport?.width)) await button.click();
     else await page.evaluate(() => history.pushState(null, "", "/new"));
   };
   await page.goto(`${core.url}/chat/cases`);

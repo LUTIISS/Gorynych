@@ -113,7 +113,8 @@ describe("a message that the Mac does not want", () => {
     expect(data.get().outbox).toMatchObject([{ status: "failed", problem: "Чат в корзине", kept: true }]);
     const { key } = data.get().outbox[0]!;
     const [, kept, ended] = mac.asked;
-    expect(kept).toMatchObject({ what: `PUT /api/begun/${key}`, body: { words: "Никому", choice: { kind: "unsent", to: ["a"] } } });
+    const choice = { kind: "unsent", to: ["a"], problem: "Чат в корзине" };
+    expect(kept).toMatchObject({ what: `PUT /api/begun/${key}`, body: { words: "Никому", choice } });
     expect(ended!.what, "it is no draft of the field any more").toBe("DELETE /api/begun/draft");
     await pass(60_000);
     expect(mac.said).toEqual([]);
@@ -179,6 +180,12 @@ describe("what the Mac has kept", () => {
     ]);
     data.set({ ...data.get(), begun: [] });
     expect(data.get().outbox).toEqual([]);
+  });
+
+  it("says why it was refused, also after a reload and on every other device", async () => {
+    const { data } = await page();
+    data.set({ ...data.get(), ready: true, begun: [{ ...left, choice: { kind: "unsent", to: ["a"], problem: "На диске нет места" } }] });
+    expect(data.get().outbox).toMatchObject([{ key: "k", status: "failed", problem: "На диске нет места" }]);
   });
 
   it("does not go any more from here when it was put away elsewhere while it waited for the connection", async () => {

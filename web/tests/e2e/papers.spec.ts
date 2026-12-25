@@ -352,14 +352,15 @@ test("several files stay at hand, each where it was read, and every chat keeps i
   await nameIn(page, "long.ts").click();
   await expect(panel(page).locator('[data-line="500"]')).toBeInViewport();
 
-  await page.goto(`${core.url}/chat/safari`);
-  await nameIn(page, "RU_AIK").click();
+  // They are at hand after a reload as well, and another chat knows nothing of them.
+  await page.reload();
+  await expect(tabs.getByRole("listitem")).toHaveCount(3);
   await page.getByRole("link", { name: /Порядок лимитов/ }).first().click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Порядок лимитов");
   await expect(panel(page)).toHaveCount(0);
   await page.goBack();
   await expect(panel(page)).toBeVisible();
-  await panel(page).getByRole("button", { name: "Закрыть файл" }).click();
+  for (let left = all.length; left > 0; left -= 1) await panel(page).getByRole("button", { name: "Закрыть файл" }).click();
   await expect(panel(page)).toHaveCount(0);
 });
 

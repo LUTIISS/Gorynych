@@ -769,8 +769,8 @@ export class MockCore {
         const all = this.events.filter((event) => event.chatId === id && event.seq < before);
         return { events: all.slice(-limit), more: all.length > limit };
       }
-      case "POST chats":
-        return this.once(body.key, () => {
+      case "POST chats": {
+        const made = this.once(body.key, () => {
           this.shelf.look(body.files);
           const now = new Date().toISOString();
           const { projectId, members, folder, bounds } = body;
@@ -781,9 +781,11 @@ export class MockCore {
             const everyone = chat.members.map((member) => member.id);
             this.say(chat.id, body.text, everyone, undefined, body.files);
           }
-          this.unsent.end(body.begun);
           return chat;
         });
+        this.unsent.end(body.begun);
+        return made;
+      }
       case "PATCH chats/:id": {
         const { deleted, check, stage, ...change } = body as ChatChange;
         const chat = this.chat(id);

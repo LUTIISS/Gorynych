@@ -15,7 +15,7 @@ import { messagePlaces } from "./message-places.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
-import { lanes, messageBox, send } from "./steps.ts";
+import { beginAnew, lanes, messageBox, send } from "./steps.ts";
 import { chooser, finishButton, microphone, pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
 interface Place {
@@ -292,6 +292,7 @@ async function walk({ page, context, core }: { page: Page; context: BrowserConte
   test.setTimeout(240_000 * SLOWER);
   for (const place of places()) {
     await test.step(place.name, async () => {
+      await beginAnew(page, core);
       place.before?.(core);
       await page.goto(core.url + place.path);
       await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);

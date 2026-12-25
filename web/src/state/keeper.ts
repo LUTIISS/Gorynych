@@ -64,6 +64,11 @@ export interface Keeper {
   drafts: Store<Readonly<Record<string, Draft>>>;
   write(place: string, what: Written): void;
   /**
+   * Something is about to come of it, and the Mac ends it in the same moment under this name. Until that is known here the words
+   * stay: the answer may get lost.
+   */
+  offer(place: string): string | undefined;
+  /**
    * A message or a chat comes of it, so it leaves the field. Gives the name under which the Mac knows it, for the Mac to end
    * it in the same moment.
    */
@@ -90,6 +95,8 @@ export function createKeeper(wires: Wires): Keeper {
   const drafts = createStore<Readonly<Record<string, Draft>>>({});
   /** This page has ended them. The Mac may speak of them for another moment. */
   const over = new Set<string>();
+  /** Something was to come of them, and nobody has said yet whether it has. */
+  const offered = new Set<string>();
   /** Of these the Mac has not heard yet. */
   const ending = new Set<string>();
   /** What the Mac has told by itself, as far as this page has looked at it. */
@@ -144,7 +151,7 @@ export function createKeeper(wires: Wires): Keeper {
     for (const [place, draft] of Object.entries(drafts.get())) {
       if (!isGone(draft.id)) continue;
       // Sent or emptied on another device. What was written here since then is not in that.
-      if (!isSaved(draft)) put(place, underNewName(draft));
+      if (!isSaved(draft) || offered.has(draft.id)) put(place, underNewName(draft));
       else {
         put(place, undefined);
         wires.changed(place, undefined);
@@ -262,6 +269,11 @@ export function createKeeper(wires: Wires): Keeper {
   return {
     drafts,
     write,
+    offer(place) {
+      const draft = drafts.get()[place];
+      if (draft) offered.add(draft.id);
+      return draft?.id;
+    },
     take(place) {
       const draft = drafts.get()[place];
       if (!draft || !isBegun(draft)) return undefined;

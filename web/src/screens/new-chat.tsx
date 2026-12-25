@@ -236,7 +236,7 @@ function Form() {
     const key = lastTry.current?.content === content ? lastTry.current.key : newKey();
     lastTry.current = { key, content };
     // Otherwise it is over with its first message, which takes the files along.
-    const begun = isForAll ? keeper.drafts.get()[NEW]?.id : undefined;
+    const begun = isForAll ? keeper.offer(NEW) : undefined;
     setBusy(true);
     setProblem(undefined);
     try {

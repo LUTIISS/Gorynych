@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Outgoing } from "./outbox";
 
 /** A tab of a browser: its history stays when the page in it is loaded anew, and everything else begins from nothing. */
-let tab: { state: unknown; reloads: number; hears: Record<string, () => void> };
+let tab: { state: unknown; reloads: number; hears: Record<string, () => void>; path: string; opener?: unknown };
 
 function load(lang = "ru") {
   vi.resetModules();
@@ -17,12 +17,13 @@ function load(lang = "ru") {
       },
       replaceState: (state: unknown) => (tab.state = structuredClone(state)),
     },
-    location: { reload: () => (tab.reloads += 1) },
+    location: { pathname: tab.path, reload: () => (tab.reloads += 1) },
+    opener: tab.opener,
   });
 }
 
 beforeEach(() => {
-  tab = { state: null, reloads: 0, hears: {} };
+  tab = { state: null, reloads: 0, hears: {}, path: "/" };
   load();
 });
 afterEach(() => {
@@ -116,6 +117,18 @@ describe("unsent words", () => {
     const next = await import("./drafts");
     expect(next.keeper.drafts.get().c1).toMatchObject({ words: "Посмотри на ", files: [there], choice: { once: ["codex"] } });
     expect((await import("./new-chat")).newChatDraft.get()).toEqual({ projectId: "site", words: "Начни с" });
+  });
+
+  it("keep their files in a window of their own, though the page it was taken out of has nothing more to give", async () => {
+    Object.assign(tab, { path: "/w/c1", opener: { gorynychGives: () => ({ files: [] }) } });
+    load();
+    const { keeper } = await import("./drafts");
+    keeper.write("c1", { words: "Сравни", files: [there] });
+    tab.hears.beforeunload!();
+    load();
+    const { way } = await import("@/files/files");
+    expect((await import("./drafts")).readDraft("c1")).toBe("Сравни");
+    expect(way.held.get().c1?.files.map(({ name }) => name)).toEqual(["смета.pdf"]);
   });
 
   it("lie in the history only while nobody looks at the page, and only when they are nowhere else", async () => {

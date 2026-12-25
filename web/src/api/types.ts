@@ -184,8 +184,8 @@ export type Choice =
       check?: Check | null;
       bounds?: Bounds;
     }
-  /** It was sent and has not reached the Mac. `missing`: the names of files that were still on their way with it. */
-  | { kind: "unsent"; to: string[]; now?: boolean; missing?: string[] };
+  /** It was sent and has not reached the Mac. `missing`: the names of files that were still on their way with it. `problem`: why. */
+  | { kind: "unsent"; to: string[]; now?: boolean; missing?: string[]; problem?: string };
 
 /** Why the line stands still although nobody is at work. */
 export interface Held {

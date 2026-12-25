@@ -147,7 +147,9 @@ test("the list says quietly where something was begun, and not of the chat one i
   await expect(page.getByRole("link", { name: /^Новый чат.*Есть черновик$/ })).toBeVisible();
   if (!isWide(viewport?.width)) return;
   const inSidebar = page.getByRole("complementary").getByRole("link", { name: /Уведомление после копирования/ });
-  await expect(inSidebar.locator("[data-begun]")).toHaveAttribute("title", "Черновик: Покажи дольше");
+  await expect(inSidebar.locator("[data-begun]")).toBeVisible();
+  await inSidebar.hover();
+  await expect(page.getByRole("tooltip")).toContainText("Черновик: Покажи дольше");
   await inSidebar.click();
   await expect(messageBox(page)).toHaveValue("Покажи дольше");
   await expect(inSidebar.locator("[data-begun]")).toHaveCount(0);

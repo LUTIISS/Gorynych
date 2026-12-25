@@ -16,7 +16,7 @@ import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
-import { boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
+import { beginAnew, boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
 import { pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
 interface Place {
@@ -133,6 +133,7 @@ const places = (): Place[] => [
 ];
 
 async function open(page: Page, core: MockCore, { path, before, act }: Place) {
+  await beginAnew(page, core);
   before?.(core);
   await page.goto(core.url + path);
   await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
