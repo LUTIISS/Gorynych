@@ -58,7 +58,7 @@ export function LineEditor({ chatId, editing, hasFiles, onDone }: LineEditorProp
 
   return (
     <div className="flex min-w-0 flex-1 items-end gap-0.5">
-      <div className="my-0.5 flex min-w-0 flex-1 rounded-md border bg-card focus-within:border-input">
+      <div className="my-0.5 flex min-w-0 flex-1 rounded-md border bg-card focus-within:border-input pointer-coarse:my-0">
         <MessageBox
           id={field}
           name="waiting"
@@ -79,7 +79,7 @@ export function LineEditor({ chatId, editing, hasFiles, onDone }: LineEditorProp
           onSubmit={() => void keep()}
           enterKeyHint="done"
           autoComplete="off"
-          className="max-h-32 px-2 py-1.5 pointer-fine:text-small"
+          className="max-h-32 px-2 py-1.5 pointer-coarse:py-2.5 pointer-fine:text-small"
         />
       </div>
       <Button

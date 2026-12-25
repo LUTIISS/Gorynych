@@ -342,7 +342,11 @@ function Behind({ chat, traces }: { chat: Chat; traces: Traces | undefined }) {
         ))}
         {commits.length > 1 && !showsAll ? (
           <Row mark={null}>
-            <button type="button" onClick={() => setShowsAll(true)} className="text-muted-foreground hover:text-foreground">
+            <button
+              type="button"
+              onClick={() => setShowsAll(true)}
+              className="text-muted-foreground hover:text-foreground pointer-coarse:-my-3.25 pointer-coarse:py-3.25"
+            >
               {words.moreCommits(commits.length - 1)}
             </button>
           </Row>

@@ -15,18 +15,9 @@ import { messagePlaces } from "./message-places.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
-import { beginAnew, lanes, messageBox, send } from "./steps.ts";
+import { type Place, walkThrough } from "./walk.ts";
+import { lanes, messageBox, send } from "./steps.ts";
 import { chooser, finishButton, microphone, pretend, speak, speakIntoNothing } from "./voice-steps.ts";
-
-interface Place {
-  name: string;
-  path: string;
-  /** What the Mac has from here on, also for the places after this one. */
-  before?(core: MockCore): void;
-  act?(page: Page, core: MockCore): Promise<void>;
-  /** Only this part is looked at. What is behind an open menu cannot be reached, and axe does not know it. */
-  part?: string;
-}
 
 const places = (): Place[] => [
   { name: "the first page", path: "/" },
@@ -290,16 +281,7 @@ function begin(core: MockCore) {
 async function walk({ page, context, core }: { page: Page; context: BrowserContext; core: MockCore }, check: (name: string, part?: string) => Promise<void>) {
   // The machines of GitHub are several times slower than any Mac.
   test.setTimeout(240_000 * SLOWER);
-  for (const place of places()) {
-    await test.step(place.name, async () => {
-      await beginAnew(page, core);
-      place.before?.(core);
-      await page.goto(core.url + place.path);
-      await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
-      await place.act?.(page, core);
-      await check(place.name, place.part);
-    });
-  }
+  await walkThrough(page, core, places(), ({ name, part }) => check(name, part));
   await test.step("without connection", async () => {
     await context.clearCookies();
     await page.goto(core.url);

@@ -29,7 +29,8 @@ export function OtherDraft({ place }: { place: string }) {
   };
   return (
     <div role="group" aria-label={text.begun.other(other.device)} className="flex items-center gap-1 ps-3.5 text-small md:ps-4">
-      <p className="min-w-0 flex-1 truncate text-muted-foreground">
+      {/* On a phone one line would be over before the first words of it */}
+      <p className="line-clamp-2 min-w-0 flex-1 text-muted-foreground wrap-anywhere md:line-clamp-1">
         {text.begun.other(other.device)} <span className="text-soft-foreground">{words}</span>
       </p>
       <Button variant="ghost" size="compact" title={text.begun.takeText} disabled={hasFilesOnTheWay} onClick={() => void take()}>

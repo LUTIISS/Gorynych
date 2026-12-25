@@ -1,0 +1,47 @@
+import type { Page } from "@playwright/test";
+import type { MockCore } from "../mock/core.ts";
+import { word } from "../mock/language.ts";
+import { expect, SLOWER, test } from "./setup.ts";
+
+export interface Place {
+  name: string;
+  path: string;
+  /** What the Mac has from here on, also for the places after this one. */
+  before?(core: MockCore): void;
+  act?(page: Page, core: MockCore): Promise<void>;
+  /** Only this part is looked at. What is behind an open menu cannot be reached, and axe does not know it. */
+  part?: string;
+}
+
+/** Whatever is not there after that does not come any more. Without a limit a press waits as long as the whole test may take. */
+const PATIENCE = 10_000 * SLOWER;
+/** A place that takes longer is named, or one sees only that the whole walk does. */
+const LONG = 5000;
+/** Only the places with such names: `WALK="line|draft" playwright test layout.spec.ts`. The others still leave on the Mac what they leave. */
+const ONLY = process.env.WALK ? new RegExp(process.env.WALK) : undefined;
+
+/** Every place there is, one after another with one Mac. `look`: what is wrong there. */
+export async function walkThrough(page: Page, core: MockCore, places: readonly Place[], look: (place: Place) => Promise<void>) {
+  page.setDefaultTimeout(PATIENCE);
+  // What was typed in one place would come back in the next one, from the Mac or out of the history of the tab. So the Mac forgets it,
+  // and the way leads over a picture: that is a step of its own in the history, and unlike an empty page it may have a microphone.
+  core.unsent.forgets = true;
+  for (const place of places) {
+    if (ONLY && !ONLY.test(place.name)) {
+      place.before?.(core);
+      continue;
+    }
+    const since = Date.now();
+    await test.step(place.name, async () => {
+      await page.goto(`${core.url}/icons/icon-192.png`);
+      core.state.begun = [];
+      place.before?.(core);
+      await page.goto(core.url + place.path);
+      await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
+      await place.act?.(page, core);
+      await look(place);
+    });
+    const took = Date.now() - since;
+    if (took > LONG) console.log(`${place.name}: ${(took / 1000).toFixed(1)} s`);
+  }
+}

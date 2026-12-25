@@ -25,7 +25,7 @@ export function FaceSwitch({ face }: { face: Face }) {
             checked={one === face}
             onChange={() => arrange({ face: one })}
             // As high as a finger, over the line below as well.
-            className="absolute -inset-x-1.5 -inset-y-1 cursor-pointer appearance-none opacity-0 pointer-coarse:-top-3 pointer-coarse:-bottom-5"
+            className="absolute -inset-x-1.5 -inset-y-1 cursor-pointer appearance-none opacity-0 pointer-coarse:-inset-x-1.75 pointer-coarse:-top-3 pointer-coarse:-bottom-5"
           />
           {words[one]}
         </label>

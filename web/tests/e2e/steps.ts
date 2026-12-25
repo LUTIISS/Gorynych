@@ -1,5 +1,4 @@
 import type { Locator, Page } from "@playwright/test";
-import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { expect } from "./setup.ts";
 
@@ -9,16 +8,6 @@ export const sendButton = (page: Page) => page.getByRole("button", { name: word(
 export async function send(page: Page, words: string) {
   await messageBox(page).fill(words);
   await sendButton(page).click();
-}
-
-/**
- * For whoever goes through many places with one Mac, before each of them. What was typed in the one before would come back otherwise,
- * from the Mac or out of the history of the tab.
- */
-export async function beginAnew(page: Page, core: MockCore) {
-  core.unsent.forgets = true;
-  await page.goto("about:blank");
-  core.state.begun = [];
 }
 
 /** The person's own messages, from the oldest to the newest. */

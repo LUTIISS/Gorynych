@@ -186,7 +186,7 @@ function Opens({ chatId, item: { open = "", from } }: { chatId: string; item: It
   return (
     <div ref={place} className="flex min-w-0 items-center">
       {paper ? (
-        <span className="min-w-0 truncate px-2 pointer-coarse:py-3.25">
+        <span className="min-w-0 truncate px-2 pointer-coarse:py-3.25 pointer-coarse:*:py-3.25">
           <PaperName chatId={chatId} paper={paper} />
         </span>
       ) : isCommand(open) ? (

@@ -78,7 +78,7 @@ export function AnswerField({ answer, autoFocus, onWords, onCollect, onSend, onC
         onKey={onKey}
         autoComplete="off"
         enterKeyHint="enter"
-        className="px-3 pt-2 pb-1"
+        className="px-3 pt-2 pb-1 pointer-coarse:pt-3 pointer-coarse:pb-2"
       />
       <VoiceBar voice={voice} className="flex flex-wrap items-center gap-1 p-1.5 pt-0">
         <span className="flex min-w-0 items-center gap-1.5 ps-1.5 text-muted-foreground">

@@ -90,12 +90,12 @@ export const tooSmall = (page: Page) =>
     // Of several dialogs the last one lies on top.
     const scope = [...document.querySelectorAll("[role=dialog]")].at(-1) ?? document.body;
     for (const one of scope.querySelectorAll<HTMLElement>("a, button, summary, input, textarea, [role=combobox], [role=tab]")) {
-      // Links inside a text are as tall as the text. A checkbox is pressed together with its whole row.
+      // Links inside a text are as tall as the text.
       if (one.closest(".prose")) continue;
-      const target = one.closest("label") ?? one;
-      const { width, height } = target.getBoundingClientRect();
+      // A checkbox is pressed together with its whole row, and some reach further than the words they belong to.
+      const [{ width, height }, own] = [one.closest("label") ?? one, one].map((part) => part.getBoundingClientRect()) as [DOMRect, DOMRect];
       if (width === 0 || height === 0) continue;
-      if (width < 43.5 || height < 43.5) {
+      if ((width < 43.5 || height < 43.5) && (own.width < 43.5 || own.height < 43.5)) {
         const words = one.getAttribute("aria-label") ?? one.innerText;
         found.push(`${words.slice(0, 40)}: ${Math.round(width)} x ${Math.round(height)}`);
       }

@@ -3,7 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import type { Place } from "./above-places.ts";
 import { expect } from "./setup.ts";
-import { messages, send } from "./steps.ts";
+import { send } from "./steps.ts";
 
 const long = () =>
   word(
@@ -47,7 +47,8 @@ export const draftPlaces = (): Place[] => [
       await page.reload();
       core.failures.push({ request: "/messages", how: "drop", times: 2 });
       await send(page, word("Подожду связи", "I wait for the connection"));
-      await expect(messages(page).last()).toContainText(word("Ждёт связи", "Waiting for a connection"));
+      // In the chat, or over the field when a place before this one has left somebody at work there.
+      await expect(page.getByText(word("Ждёт связи", "Waiting for a connection"))).toBeVisible();
     },
   },
 ];

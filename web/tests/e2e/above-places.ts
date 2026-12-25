@@ -67,13 +67,15 @@ export const abovePlaces = (): Place[] => [
     path: "/chats",
     before(core) {
       withBriefs(core);
-      core.away = { since: new Date(Date.now() - 9 * 3_600_000).toISOString(), until: new Date().toISOString() };
       core.chat("safari").unread = true;
       core.briefs.put("safari", { ...someBrief(), stands: awkward() });
     },
-    act: async (page) => {
+    act: async (page, core) => {
+      core.away = { since: new Date(Date.now() - 9 * 3_600_000).toISOString(), until: new Date().toISOString() };
       await page.mouse.move(300, 300, { steps: 3 });
       await expect(page.getByRole("button", { name: word("Отметить всё прочитанным", "Mark all as read") }).first()).toBeVisible();
+      // In the places after this one the list would change with the first move, also under an open menu.
+      core.away = undefined;
     },
   },
   {
@@ -172,8 +174,10 @@ export const abovePlaces = (): Place[] => [
     name: "a code for the sign-in to GitHub",
     path: "/board?open=sign-in&for=tasks",
     act: async (page, core) => {
-      await expect.poll(() => core.logins.length).toBe(1);
-      core.setLogin(core.logins[0]!.id, { step: "show_code", url: "https://github.com/login/device", userCode: "ABCD-1234" });
+      // A place before this one may have left a sign-in of its own.
+      const login = () => core.logins.find(({ accountId }) => accountId === "tasks");
+      await expect.poll(login).toBeDefined();
+      core.setLogin(login()!.id, { step: "show_code", url: "https://github.com/login/device", userCode: "ABCD-1234" });
       await expect(page.getByText("ABCD-1234")).toBeVisible();
     },
   },

@@ -1,5 +1,3 @@
-import type { Page } from "@playwright/test";
-import type { MockCore } from "../mock/core.ts";
 import { fromLibrary } from "../mock/from-library.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
@@ -16,16 +14,9 @@ import { expect, isWide, SLOWER, test } from "./setup.ts";
 import { sessionPlaces } from "./session-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
-import { beginAnew, boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
+import { boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
 import { pretend, speak, speakIntoNothing } from "./voice-steps.ts";
-
-interface Place {
-  name: string;
-  path: string;
-  /** What the Mac has from here on, also for the places after this one. */
-  before?(core: MockCore): void;
-  act?(page: Page, core: MockCore): Promise<void>;
-}
+import { type Place, walkThrough } from "./walk.ts";
 
 /** What an agent may write to break a narrow page. */
 const awkward = () =>
@@ -132,36 +123,22 @@ const places = (): Place[] => [
   ...[...togetherPlaces(), ...waitingPlaces(), ...abovePlaces(), ...contextPlaces(), ...sessionPlaces(), ...libraryPlaces(), ...draftPlaces()].map(({ name, path, act }): Place => ({ name: `${name}, in large letters`, path, act })),
 ];
 
-async function open(page: Page, core: MockCore, { path, before, act }: Place) {
-  await beginAnew(page, core);
-  before?.(core);
-  await page.goto(core.url + path);
-  await expect(page.getByRole("status", { name: word("Загружаю", "Loading") })).toHaveCount(0);
-  await act?.(page, core);
-}
-
 for (const width of [320, 390, 834, 1280]) {
   test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
     test.setTimeout(180_000 * SLOWER);
     await page.setViewportSize({ width, height: 800 });
-    for (const place of places()) {
-      await test.step(place.name, async () => {
-        await open(page, core, place);
-        expect(await pastTheEdge(page), place.name).toEqual({ past: [], sideways: [] });
-      });
-    }
+    await walkThrough(page, core, places(), async ({ name }) => {
+      expect(await pastTheEdge(page), name).toEqual({ past: [], sideways: [] });
+    });
   });
 }
 
 test("everything that can be pressed on a phone is at least 44 px", async ({ page, core, isMobile }) => {
   test.skip(!isMobile, "a mouse needs less");
   test.setTimeout(120_000 * SLOWER);
-  for (const place of places()) {
-    await test.step(place.name, async () => {
-      await open(page, core, place);
-      expect(await tooSmall(page), place.name).toEqual([]);
-    });
-  }
+  await walkThrough(page, core, places(), async ({ name }) => {
+    expect(await tooSmall(page), name).toEqual([]);
+  });
 });
 
 for (const size of [{ width: 1180, height: 820 }, { width: 834, height: 1194 }]) {
@@ -169,12 +146,9 @@ for (const size of [{ width: 1180, height: 820 }, { width: 834, height: 1194 }])
     test.skip(!isMobile, "a mouse needs less");
     test.setTimeout(120_000 * SLOWER);
     await page.setViewportSize(size);
-    for (const place of places()) {
-      await test.step(place.name, async () => {
-        await open(page, core, place);
-        expect(await tooSmall(page), place.name).toEqual([]);
-      });
-    }
+    await walkThrough(page, core, places(), async ({ name }) => {
+      expect(await tooSmall(page), name).toEqual([]);
+    });
   });
 }
 
@@ -186,13 +160,10 @@ test.describe("in English", () => {
     test(`everything has its place at ${width} px as well, and a finger finds it`, async ({ page, core, isMobile }) => {
       test.setTimeout(240_000 * SLOWER);
       await page.setViewportSize({ width, height: 800 });
-      for (const place of places()) {
-        await test.step(place.name, async () => {
-          await open(page, core, place);
-          expect.soft(await pastTheEdge(page), place.name).toEqual({ past: [], sideways: [] });
-          if (isMobile) expect.soft(await tooSmall(page), `${place.name}, for a finger`).toEqual([]);
-        });
-      }
+      await walkThrough(page, core, places(), async ({ name }) => {
+        expect.soft(await pastTheEdge(page), name).toEqual({ past: [], sideways: [] });
+        if (isMobile) expect.soft(await tooSmall(page), `${name}, for a finger`).toEqual([]);
+      });
     });
   }
 });
