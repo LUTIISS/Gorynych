@@ -698,6 +698,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                 "ANTHROPIC_API_KEY",
                 "OPENAI_API_KEY",
                 "DISABLE_AUTOUPDATER",
+                "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR",
             ];
             let here = std::env::current_dir().unwrap();
             let words = std::env::args().skip(1).collect::<Vec<_>>().join(" ");

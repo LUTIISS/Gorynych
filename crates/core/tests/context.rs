@@ -91,6 +91,19 @@ async fn reading_there_needs_no_yes_and_changing_anything_does() {
     }
 }
 
+/// The shell of Claude Code stays in the folder that a command has gone to, as long as that is the project or a folder with context.
+/// After `cd Notes && ls`, about which it does not ask at all, it asks about `rm plan.md` and does not say where. Tried with 2.1.332 on
+/// 2026-12-25: with this word every command begins in the project again, and that is what `risk.rs` takes it for.
+#[test(flavor = "multi_thread")]
+async fn every_command_of_claude_begins_in_the_folder_that_it_is_judged_by() {
+    let mut desk = Desk::new().await;
+    let notes = desk.notes();
+    desk.connect(&notes);
+    let chat = desk.chat(&["claude/own"]);
+    let said = desk.heard(&chat, "среда").await;
+    assert!(said.contains("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1"), "{said}");
+}
+
 /// Claude Code has a mode for this, in which it would accept its changes in every folder that it was given.
 #[test(flavor = "multi_thread")]
 async fn whoever_edits_the_project_by_himself_asks_before_he_edits_a_note() {

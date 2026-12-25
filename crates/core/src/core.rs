@@ -1666,6 +1666,9 @@ impl Core {
         }
         if provider == Provider::Claude {
             run.env("DISABLE_AUTOUPDATER", "1");
+            // Otherwise its shell stays where the last command has gone, also in a folder with context, and what comes next is judged
+            // as if it ran in the project (`risk.rs`).
+            run.env("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "1");
         }
         Ok(run)
     }
