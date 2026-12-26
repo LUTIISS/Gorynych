@@ -12,7 +12,7 @@ use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSWindow, NSWorkspace,
 };
-use objc2_foundation::{NSArray, NSString, NSURL};
+use objc2_foundation::{NSArray, NSDictionary, NSString, NSURL, NSURLQuarantinePropertiesKey};
 use tao::dpi::LogicalSize;
 use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::macos::{WindowBuilderExtMacOS as _, WindowExtMacOS as _};
@@ -123,6 +123,7 @@ impl Sheet {
             })
             .with_download_completed_handler(move |url, _, is_there| {
                 if let Some(path) = saving.borrow_mut().remove(&url).filter(|_| is_there) {
+                    mark_as_foreign(&path);
                     show_in_finder(&path);
                 }
             })
@@ -356,6 +357,19 @@ pub fn open_in_its_program(file: &Path) {
     }
 }
 
+/// As every browser does it with what it has saved: macOS then asks before it starts a program, or a script, that an agent has written.
+fn mark_as_foreign(file: &Path) {
+    // The values of kLSQuarantineAgentNameKey, kLSQuarantineTypeKey and kLSQuarantineTypeOtherDownload in LaunchServices.
+    let [who, kind] = ["LSQuarantineAgentName", "LSQuarantineType"].map(NSString::from_str);
+    let [us, download] = ["Gorynych", "LSQuarantineTypeOtherDownload"].map(NSString::from_str);
+    let mark = NSDictionary::from_slices(&[&*who, &*kind], &[&*us, &*download]);
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&file.to_string_lossy()));
+    // SAFETY: the key wants a dictionary of strings, and this is one.
+    if let Err(problem) = unsafe { url.setResourceValue_forKey_error(Some(&mark), NSURLQuarantinePropertiesKey) } {
+        gorynych_core::note!("a saved file was not marked: {}", problem.localizedDescription());
+    }
+}
+
 /// Selected in the folder around it. Opening it would start it, if it is an app.
 pub fn show_in_finder(place: &Path) {
     let url = NSURL::fileURLWithPath(&NSString::from_str(&place.to_string_lossy()));
@@ -365,6 +379,19 @@ pub fn show_in_finder(place: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn macos_asks_before_it_starts_what_was_saved_from_a_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Починить всё.command");
+        std::fs::write(&file, "#!/bin/sh\n").unwrap();
+        mark_as_foreign(&file);
+        let mark =
+            std::process::Command::new("/usr/bin/xattr").args(["-p", "com.apple.quarantine"]).arg(&file).output();
+        let mark = String::from_utf8(mark.unwrap().stdout).unwrap();
+        // What it is, when it came, who has brought it, and a number. Only an app that macOS knows gets its name in there.
+        assert_eq!(mark.split(';').count(), 4, "{mark:?}");
+    }
 
     #[test]
     fn the_words_for_whoever_waits_do_not_pass_for_a_page_that_works() {
