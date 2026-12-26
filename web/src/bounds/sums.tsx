@@ -14,13 +14,12 @@ interface SumsProps {
 /** The whole of it in three plain sentences: what will be done, what will not, and what is asked about. */
 export function Sums({ finish, never, ownBranch, mode }: SumsProps) {
   const words = text.bounds;
-  const { does, doesHere, leaves, short } = words;
-  const left = [...(finish === "task" ? [] : [leaves[finish]]), ...never.map((what) => short[what])];
+  const left = [...(finish === "task" ? [] : [words.leaves[finish]]), ...never.map((what) => words.short[what])];
   const isHeld = finish !== "task" || never.length > 0;
   const asksOf = (one: Mode) => (one === "auto" && isHeld ? words.asksBeyond : words.asksIn[one]);
   const asks = mode === undefined ? words.asksByMode : mode === "each" ? words.asksEach : asksOf(mode);
   const rows = [
-    [words.will, ownBranch ? does[finish] : { ...does, ...doesHere }[finish]],
+    [words.will, ownBranch ? words.does[finish] : { ...words.does, ...words.doesHere }[finish]],
     [words.willNot, left.length > 0 ? left.join(", ") : words.leavesNothing],
     [words.asks, asks],
   ];

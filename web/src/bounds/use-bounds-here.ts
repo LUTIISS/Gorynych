@@ -19,14 +19,14 @@ export interface BoundsHere {
 export function useBoundsHere(chain: Chain): BoundsHere {
   const inForce = useInForce(chain);
   const overlay = useOverlay();
-  const { upTo, fullWithout, auto } = text.bounds;
+  const words = text.bounds;
   const { finish, never, ownBranch } = inForce;
-  const full = ownBranch ? text.bounds.full : { ...text.bounds.full, ...text.bounds.fullHere };
+  const full = ownBranch ? words.full : { ...words.full, ...words.fullHere };
   const line = finish === "task" ? undefined : finish;
   const isHeld = line !== undefined || never.length > 0;
   return {
-    upTo: line && upTo[line],
-    hints: isHeld ? { full: line ? full[line] : fullWithout, auto } : {},
+    upTo: line && words.upTo[line],
+    hints: isHeld ? { full: line ? full[line] : words.fullWithout, auto: words.auto } : {},
     summary: summaryOf(inForce),
     open: () => overlay.open("bounds", subjectOf(chain)),
   };
@@ -34,8 +34,7 @@ export function useBoundsHere(chain: Chain): BoundsHere {
 
 /** In two or three words what is set there. */
 export function summaryOf({ finish, never, words }: InForce): string {
-  const { upTo, onlyNever, onlyWords, none } = text.bounds;
-  if (finish !== "task") return upTo[finish];
-  if (never.length > 0) return onlyNever;
-  return words.length > 0 ? onlyWords : none;
+  if (finish !== "task") return text.bounds.upTo[finish];
+  if (never.length > 0) return text.bounds.onlyNever;
+  return words.length > 0 ? text.bounds.onlyWords : text.bounds.none;
 }

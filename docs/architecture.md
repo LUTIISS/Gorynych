@@ -222,7 +222,8 @@ them. `web/src/app.tsx` has all addresses. The page is built into the service (`
 theme into it before the first frame.
 
 - **The first screen comes alone.** The frame, the list of chats and the connection are one script; the chat, the files and the other places
-  follow at once (`web/src/later`, `web/src/lib/later.tsx`). The build ends when the first one is over its limit (`web/vite.config.ts`).
+  follow at once (`web/src/later`, `web/src/lib/later.tsx`). The build ends when the first one or the first chat is over its limit
+  (`web/vite.config.ts`). Each of them has only the words that it says (`web/words-apart.ts`).
 - **State** lies in small stores made by `createStore`. What the Mac knows is one of them, `data`, and only `applyPush` and the answers to
   requests change it.
 - **No storage of the browser** has anything of the app in it: settings and drafts lie on the Mac, the same for every device. What a page leaves

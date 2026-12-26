@@ -80,7 +80,7 @@ and `web/src/text`.
 | the companion on the desktop, what he says, and what one may allow there | `apps/mac/src/companion`; `companion.rs`, `news.rs` in `apps/server/src`; `is_light` in `risk.rs` | `web/src/slate`, `web/src/companion/flat.ts`, `web/src/wardrobe/where-he-stands.tsx` | `cargo test -p gorynych-mac companion`, `cargo test -p gorynych companion`, `flat.test.ts`, `slate.spec.ts`, `companion.spec.ts` |
 | windows, menus, the Dock | `apps/mac/src` | `web/src/lib/windows.ts` | `cargo test -p gorynych-mac`, `--check` |
 | the keys of the keyboard | `apps/mac/src/menus.rs` | `web/src/lib/keys.ts`, `web/src/state/shortcuts.ts` | `keys.spec.ts` |
-| the two languages | `language.rs` | `web/src/text`, `web/src/lib/language.ts` | `--test english`, `text.test.ts`, `language.spec.ts` |
+| the two languages | `language.rs` | `web/src/text`, `web/words-apart.ts`, `web/src/lib/language.ts` | `--test english`, `text.test.ts`, `language.spec.ts` |
 | the first day, and the present for the New Year | | `web/src/meeting`, `web/src/present` | `meeting.spec.ts`, `present.spec.ts` |
 | what keeps the Mac awake | `awake.rs`, `apps/server/src/power.rs` | | by hand: `pmset -g assertions` |
 | updates of the app | `apps/mac/src/update.rs` | `web/src/state/update.ts` | the tests in `update.rs` |

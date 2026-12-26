@@ -6,6 +6,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+import { wordsApart } from "./words-apart.ts";
 
 /** A phone far away gets the script a quarter as large. The service gives this one to whoever can read it (apps/server/src/page.rs). */
 const pressed = (): Plugin => ({
@@ -19,27 +20,30 @@ const pressed = (): Plugin => ({
   },
 });
 
-type Files = Record<string, { type: string; fileName: string; isEntry?: boolean; imports?: string[]; code?: string }>;
+type Files = Record<string, { type: string; fileName: string; isEntry?: boolean; facadeModuleId?: string | null; imports?: string[]; code?: string }>;
 
-/** The first script with everything that has to be there before it can run. */
-function firstOf(files: Files): string[] {
-  const all = Object.values(files).filter(({ isEntry }) => isEntry).map(({ fileName }) => fileName);
+/** The first script with everything that has to be there before it can run. `also`: and this one, `/src/later/chat.ts`. */
+function firstOf(files: Files, also?: string): string[] {
+  const all = Object.values(files).filter(({ isEntry, facadeModuleId }) => isEntry || (also && facadeModuleId?.endsWith(also))).map(({ fileName }) => fileName);
   for (const name of all) all.push(...(files[name]?.imports ?? []).filter((next) => !all.includes(next)));
   return all;
 }
 
-/** In bytes, before it is pressed. A phone far away sees nothing until it has all of that and has read it. */
-const FIRST = 1_000_000;
+/** In bytes, before it is pressed. A phone far away sees no list of chats and no chat until it has all of that and has read it. */
+const MOST = { screen: 730_000, chat: 1_400_000 };
 
 /** The page was one piece of 1.4 MB once. Nobody noticed how it grew, so now the build does. */
 const lightAtFirst = (): Plugin => ({
   name: "light-at-first",
   apply: "build",
-  generateBundle(_, files) {
-    const size = firstOf(files).reduce((sum, name) => sum + Buffer.byteLength((files as Files)[name]?.code ?? ""), 0);
-    if (size <= FIRST) return;
-    const [now, most] = [size, FIRST].map((bytes) => Math.round(bytes / 1000));
-    this.error(`The first screen needs ${now} KB of script, and ${most} KB is the limit. What not everybody needs at once comes later: src/lib/later.tsx.`);
+  generateBundle(_, bundle) {
+    const files = bundle as Files;
+    for (const [what, scripts] of [["screen", firstOf(files)], ["chat", firstOf(files, "/src/later/chat.ts")]] as const) {
+      const size = scripts.reduce((sum, name) => sum + Buffer.byteLength(files[name]?.code ?? ""), 0);
+      if (size <= MOST[what]) continue;
+      const [now, most] = [size, MOST[what]].map((bytes) => Math.round(bytes / 1000));
+      this.error(`The first ${what} needs ${now} KB of script, and ${most} KB is the limit. What not everybody needs at once comes later: src/lib/later.tsx.`);
+    }
   },
 });
 
@@ -74,7 +78,7 @@ const wordsFirst = (): Plugin => ({
 const CORE = process.env.GORYNYCH_CORE ?? "http://127.0.0.1:8800";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pressed(), lightAtFirst(), laterByName(), wordsFirst()],
+  plugins: [wordsApart(), react(), tailwindcss(), pressed(), lightAtFirst(), laterByName(), wordsFirst()],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
   },

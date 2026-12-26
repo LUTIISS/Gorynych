@@ -28,8 +28,7 @@ export function question(things: readonly BroughtThing[]): string {
 /** What is worse about it than about the others, in one sentence. */
 export function graveOf({ isGrave, isNew, kind }: BroughtThing): string | undefined {
   if (!isGrave) return undefined;
-  const { grave, graveNow } = text.trust;
-  return (isNew ? grave : graveNow)[kind === "hook" ? "answers" : "address"];
+  return (isNew ? text.trust.grave : text.trust.graveNow)[kind === "hook" ? "answers" : "address"];
 }
 
 /** The names come from the folder of a stranger, and one of them may be called `constructor`. */

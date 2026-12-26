@@ -29,7 +29,7 @@ import { SearchLine, type SurfaceProps } from "@/search/search-frame";
 import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
 import type { Arrived } from "@/settings/arrival";
-import { findSettings, type Place } from "@/settings/find";
+import { findSettings, nameOf, type Place } from "@/settings/find";
 import { icons, isOwnPage, settingsAddress } from "@/settings/map";
 import { useIsThere } from "@/settings/use-sections";
 import { titleOf } from "@/state/chat-actions";
@@ -359,7 +359,7 @@ function SettingFound({ item, words }: { item: Item; words: string }) {
   if (item.kind !== "setting") return null;
   const { place } = item;
   const Icon = icons[place.section];
-  const name = place.name(text);
+  const name = nameOf(place);
   return (
     <>
       <Icon className="size-3.5 shrink-0 text-muted-foreground" />

@@ -1,7 +1,8 @@
-import type { SettingsSection } from "@/settings/map";
-import { allWords } from "@/text";
-import type { Words } from "@/text/ru";
+import { language } from "@/lib/language";
 import { plain } from "@/lib/words";
+import type { SettingsSection } from "@/settings/map";
+import { allWords } from "@/text/both";
+import type { Words } from "@/text/ru";
 
 type Text = Words["text"];
 
@@ -116,6 +117,8 @@ export const places: readonly Place[] = [
 ];
 
 export const idOf = ({ section, line }: Place) => (line ? `${section}/${line}` : section);
+/** As this page calls it. */
+export const nameOf = (place: Place) => place.name(allWords[language].text);
 
 /** They say nothing about what is looked for: "how do I", "does not work", and everything here is a setting. */
 const IDLE = new Set(

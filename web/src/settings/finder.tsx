@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { useChoice } from "@/lib/use-choice";
 import { marksOf } from "@/lib/words";
 import type { Arrived } from "@/settings/arrival";
-import { findSettings, idOf, type Place } from "@/settings/find";
+import { findSettings, idOf, nameOf, type Place } from "@/settings/find";
 import { groups, icons, settingsAddress } from "@/settings/map";
 import { Tile } from "@/settings/tile";
 import { useIsThere } from "@/settings/use-sections";
@@ -87,7 +87,7 @@ export function Finder({ words, onWords, isTight, children }: FinderProps) {
 
 function Found({ place, words, isTight }: { place: Place; words: string; isTight?: boolean }) {
   const Icon = icons[place.section];
-  const name = place.name(text);
+  const name = nameOf(place);
   return (
     <>
       {isTight ? <Icon aria-hidden="true" className="size-4 shrink-0 self-start text-muted-foreground" /> : <Tile icon={Icon} />}

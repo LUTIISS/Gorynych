@@ -296,7 +296,7 @@ const goOnWhen = (until: string, now: number) =>
 
 /** What the line waits for, in a sentence. */
 export function headOf(reason: Reason, how: "one" | "inTurn" | "asOne", names: (ids: string[]) => string[], now: number): string {
-  const { line } = text;
+  const line = text.line;
   switch (reason.why) {
     case "work":
       return line[how](names(reason.members));

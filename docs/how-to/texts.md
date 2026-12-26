@@ -18,6 +18,10 @@ language.
 What an agent is told (`talk.rs`, `roles.rs`, `relay.rs`, `bounds.rs`) is English for everybody, but for the words of the person and the
 verdict of a check, which the person reads.
 
+**The page says single lines**: `text.setup.title`, or `const words = text.setup` and then `words.title`. The build takes both files apart and gives
+every script the lines that it says (`web/words-apart.ts`). Something like `const { hint } = text.setup` brings the whole part along, and all words at
+once, `const { setup } = text`, end the build.
+
 ## How they sound
 
 - "Ты" and "you", short, plain. What happens, and what one can do about it. No exclamation marks, no "please", "successfully" or "oops", no
@@ -31,7 +35,7 @@ verdict of a check, which the person reads.
 ## Tests that listen
 
 - `web/src/text/text.test.ts`: every sentence with likely values in it, nothing Russian in English, no Latin letter in a Russian word, no
-  emoji, the right quotes, and what stands in one language stands in the other.
+  emoji, the right quotes, and what stands in one language stands in the other. The built page says all of it as it stands in the files.
 - `crates/core/tests/english.rs`: `no_sentence_has_only_one_language` reads all sources. A Russian word that is only compared with, and
   never shown, goes into `APART` there.
 - `apps/server/tests/english.rs` for the page and the refusals of the service.

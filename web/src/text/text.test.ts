@@ -1,6 +1,11 @@
+import { fileURLToPath } from "node:url";
+import { build, type Rolldown } from "vite";
 import { describe, expect, it } from "vitest";
+import type { Language } from "@/lib/language";
+import { idOf, places } from "@/settings/find";
+import { wordsApart, writtenOut } from "../../words-apart.ts";
 import { en } from "./en";
-import { ru } from "./ru";
+import { ru, type Words } from "./ru";
 
 type Said = string | ((...values: unknown[]) => string);
 
@@ -115,5 +120,66 @@ describe("a number in a sentence", () => {
     expect(en.text.chats.working(["Claude"])).toBe("Claude is working");
     expect(en.text.chats.working(["Claude", "Codex"])).toBe("Claude and Codex are working");
     expect(en.text.chats.working(["Claude", "Codex", "Antigravity"])).toBe("Claude, Codex and Antigravity are working");
+  });
+});
+
+const src = fileURLToPath(new URL("..", import.meta.url));
+
+/** What a script says in the built page, in either language. */
+async function built(script: string) {
+  const file = `${src}only-here.ts`;
+  const { output } = (await build({
+    configFile: false,
+    logLevel: "silent",
+    resolve: { alias: { "@": src } },
+    plugins: [wordsApart(), { name: "only-here", resolveId: (id) => (id === file ? id : undefined), load: (id) => (id === file ? script : undefined) }],
+    build: { write: false, minify: false, rolldownOptions: { input: file, preserveEntrySignatures: "strict", output: { format: "iife", name: "said" } } },
+  })) as Rolldown.RolldownOutput;
+  return (language: Language) => new Function("document", `${output[0].code}; return said;`)({ documentElement: { lang: language } });
+}
+
+describe("the words of the built page", () => {
+  it("are those of the two files, although the build has taken them apart", async () => {
+    const beside = Object.keys(ru).filter((name) => name !== "text").join(", ");
+    const parts = Object.entries(ru.text).map(([part, lines]) => `${part}: { ${Object.keys(lines).map((line) => `${line}: text.${part}.${line}`).join(", ")} }`);
+    const said = await built(`import { text, ${beside} } from "@/text"; export const words = { ${beside}, text: { ${parts.join(", ")} } };`);
+    for (const [language, whole] of Object.entries({ ru: russian, en: english })) {
+      const words = allOf(said(language as Language).words);
+      expect([...words.keys()].toSorted()).toEqual([...whole.keys()].toSorted());
+      for (const way of whole.keys()) expect(sentences(words, way), way).toEqual(sentences(whole, way));
+    }
+  });
+
+  it("are still there in both languages for the search in the settings", async () => {
+    const { allWords } = (await built('export { allWords } from "@/text/both";'))("ru") as { allWords: Record<Language, Pick<Words, "text">> };
+    for (const [language, whole] of Object.entries({ ru, en })) {
+      const of = ({ text }: Pick<Words, "text">) => places.map((place) => [place.name(text), place.says?.(text), place.find?.(text), text.setup.find[idOf(place)]]);
+      expect(of(allWords[language as Language])).toEqual(of(whole));
+    }
+  });
+
+  it("cannot be taken all at once, because then all of them would come with the first screen", async () => {
+    await expect(built('import { text } from "@/text"; const { setup } = text; export const words = setup;')).rejects.toThrow(/Somebody takes all words of the page at once/);
+  });
+});
+
+describe("a part of the words under a name of its own", () => {
+  const inside = (body: string) => writtenOut(`const Say = ({ draft }) => { ${body} };`);
+
+  it("is written out, so that only its lines come along that are said", () => {
+    expect(inside("const words = text.setup; return [words.title, words.names[draft.name], { words: draft.words }];")).toBe(
+      "const Say = ({ draft }) => {  return [text.setup.title, text.setup.names[draft.name], { words: draft.words }]; };",
+    );
+  });
+
+  it("stays as it is where it is handed on, chosen from, or where a name stands for something else as well", () => {
+    for (const body of [
+      "const words = text.setup; return say(words);",
+      "const words = text.setup; return words[draft.name];",
+      "const words = text.setup; return { words };",
+      "const words = text.setup; return draft.all.map((words) => words.length);",
+      "const words = text.setup; return draft.all.map((text) => text.trim() || words.title);",
+    ])
+      expect(inside(body)).toBe(`const Say = ({ draft }) => { ${body} };`);
   });
 });

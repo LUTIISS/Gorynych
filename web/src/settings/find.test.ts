@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groups } from "@/settings/map";
-import { allWords } from "@/text";
+import { allWords } from "@/text/both";
 import { findSettings, idOf, places } from "./find";
 
 const first = (words: string) => {
