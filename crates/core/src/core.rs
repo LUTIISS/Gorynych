@@ -331,6 +331,8 @@ struct Now {
     state: MemberState,
     block: u32,
     text: String,
+    /// How long that is as a page counts it. Counted anew with every piece, a long answer would take more and more of the lock.
+    long: usize,
     tool: Option<LiveTool>,
     /// What its program works with at the moment.
     with: Option<member::Settings>,
@@ -1813,7 +1815,8 @@ impl Core {
     pub(crate) fn write(self: &Arc<Self>, id: &str, text: &str) {
         let mut inner = self.lock();
         let Some(now) = inner.live.get_mut(id) else { return };
-        let at = now.text.encode_utf16().count();
+        let at = now.long;
+        now.long += text.encode_utf16().count();
         now.text.push_str(text);
         now.heard = Some(Instant::now());
         let (chat_id, block) = (now.chat.clone(), now.block);
@@ -1840,6 +1843,7 @@ impl Core {
         let mut inner = self.lock();
         let Some(now) = inner.live.get_mut(id) else { return };
         let text = std::mem::take(&mut now.text);
+        now.long = 0;
         if text.is_empty() {
             return;
         }

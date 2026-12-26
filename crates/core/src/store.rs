@@ -210,6 +210,8 @@ pub struct Opened {
 /// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
 /// so there is only one.
 const VERSION: i64 = 7;
+/// More than there are in this file.
+const STATEMENTS: usize = 300;
 
 const FIRST: &str = "
 CREATE TABLE project(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL DEFAULT 0);
@@ -449,6 +451,8 @@ impl Store {
         db.pragma_update(None, "journal_mode", "WAL")?;
         // The `gorynych link` command writes into the same file while the core runs.
         db.busy_timeout(std::time::Duration::from_secs(5))?;
+        // To read one line again costs more than to look it up, and one chat is asked for in a dozen of them. Usually only 16 are kept.
+        db.set_prepared_statement_cache_capacity(STATEMENTS);
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > VERSION {
             bail!(word!(
@@ -517,6 +521,15 @@ impl Store {
         Ok(())
     }
 
+    fn one<T>(
+        &self,
+        sql: &str,
+        params: impl rusqlite::Params,
+        read: impl FnOnce(&Row) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        self.db.prepare_cached(sql)?.query_row(params, read)
+    }
+
     fn all<T>(
         &self,
         sql: &str,
@@ -549,11 +562,11 @@ impl Store {
     }
 
     pub fn project_path(&self, id: &str) -> Result<Option<String>> {
-        Ok(self.db.query_row("SELECT path FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
+        Ok(self.one("SELECT path FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
     }
 
     pub fn project_name(&self, id: &str) -> Result<Option<String>> {
-        Ok(self.db.query_row("SELECT name FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
+        Ok(self.one("SELECT name FROM project WHERE id = ?", [id], |row| row.get(0)).optional()?)
     }
 
     /// `folder`: a working copy, if it is not the folder of the project. `updated`: when something was said there last.
@@ -574,7 +587,7 @@ impl Store {
     /// The folder that a chat works in: a working copy, or the one of the project.
     pub fn folder_of(&self, chat: &str) -> Result<Option<String>> {
         let sql = "SELECT coalesce(c.folder, p.path) FROM project p JOIN chat c ON c.project = p.id WHERE c.id = ?";
-        Ok(self.db.query_row(sql, [chat], |row| row.get(0)).optional()?)
+        Ok(self.one(sql, [chat], |row| row.get(0)).optional()?)
     }
 
     /// Every folder in which a chat has worked last, with its project.
@@ -591,7 +604,7 @@ impl Store {
     /// Whether a folder is a project of its own, in the list at this moment.
     pub fn is_project(&self, folder: &str) -> Result<bool> {
         let sql = "SELECT EXISTS(SELECT 1 FROM project WHERE path = ? AND gone = 0)";
-        Ok(self.db.query_row(sql, [folder], |row| row.get(0))?)
+        Ok(self.one(sql, [folder], |row| row.get(0))?)
     }
 
     pub fn sources(&self, project: &str) -> Result<Vec<String>> {
@@ -661,17 +674,17 @@ impl Store {
     /// When somebody has read there last, and who.
     pub fn reading(&self, folder: &str) -> Result<Option<(String, String)>> {
         let sql = "SELECT at, member FROM reading WHERE path = ?";
-        Ok(self.db.query_row(sql, [folder], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+        Ok(self.one(sql, [folder], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
     }
 
     /// When a message was written.
     pub fn time_of(&self, seq: i64) -> Result<Option<String>> {
-        Ok(self.db.query_row("SELECT at FROM event WHERE seq = ?", [seq], |row| row.get(0)).optional()?)
+        Ok(self.one("SELECT at FROM event WHERE seq = ?", [seq], |row| row.get(0)).optional()?)
     }
 
     pub fn digest(&self, project: &str) -> Result<Digest> {
         let sql = "SELECT body FROM digest WHERE project = ?";
-        let body: Option<String> = self.db.query_row(sql, [project], |row| row.get(0)).optional()?;
+        let body: Option<String> = self.one(sql, [project], |row| row.get(0)).optional()?;
         Ok(body.and_then(|body| serde_json::from_str(&body).ok()).unwrap_or_default())
     }
 
@@ -685,7 +698,7 @@ impl Store {
     /// the one of a project, and the tables need no new version. It goes when the chat is erased (`erase_chat`).
     pub fn brief(&self, chat: &str) -> Result<Brief> {
         let sql = "SELECT body FROM digest WHERE project = ?";
-        let body: Option<String> = self.db.query_row(sql, [chat], |row| row.get(0)).optional()?;
+        let body: Option<String> = self.one(sql, [chat], |row| row.get(0)).optional()?;
         Ok(body.and_then(|body| serde_json::from_str(&body).ok()).unwrap_or_default())
     }
 
@@ -711,7 +724,7 @@ impl Store {
     /// The last time that somebody has answered in a chat, or an answer has ended.
     pub fn last_answer(&self, chat: &str) -> Result<i64> {
         let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ? AND kind IN ('answer', 'turn')";
-        Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
+        Ok(self.one(sql, [chat], |row| row.get(0))?)
     }
 
     /// Whether it was work that a member has just ended, and not only an answer: for this long, or with one of these tools. What
@@ -720,12 +733,12 @@ impl Store {
         let Some(given) = self.last_given(member)? else { return Ok(false) };
         let sql = "SELECT seq, at FROM event WHERE chat = ? AND kind = 'user' AND seq <= ? ORDER BY seq DESC LIMIT 1";
         let asked: Option<(i64, String)> =
-            self.db.query_row(sql, params![member.chat, given.seq], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+            self.one(sql, params![member.chat, given.seq], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
         let (seq, at) = asked.unwrap_or((given.seq, given.at));
         let sql = "SELECT EXISTS(SELECT 1 FROM event WHERE chat = ? AND seq > ? AND kind = 'tool'
             AND json_extract(body, '$.name') IN (SELECT value FROM json_each(?)))";
         let tools = serde_json::to_string(tools)?;
-        let has_changed: bool = self.db.query_row(sql, params![member.chat, seq, tools], |row| row.get(0))?;
+        let has_changed: bool = self.one(sql, params![member.chat, seq, tools], |row| row.get(0))?;
         let since = at.parse::<jiff::Timestamp>().ok();
         let took = since.map(|since| since.duration_until(jiff::Timestamp::now()).unsigned_abs());
         Ok(has_changed || took.is_some_and(|took| took >= long))
@@ -745,14 +758,14 @@ impl Store {
     /// The message with which a chat has begun.
     pub fn first_words(&self, chat: &str) -> Result<Option<ChatEvent>> {
         let sql = format!("{EVENT} WHERE chat = ? AND kind = 'user' ORDER BY seq LIMIT 1");
-        Ok(self.db.query_row(&sql, [chat], event).optional()?)
+        Ok(self.one(&sql, [chat], event).optional()?)
     }
 
     /// When the person has last said something in any chat. By the clock nobody has said anything.
     pub fn last_words(&self) -> Result<Option<String>> {
         let sql = "SELECT at FROM event WHERE kind = 'user' AND NOT coalesce(json_extract(body, '$.repeated'), 0)
             ORDER BY seq DESC LIMIT 1";
-        Ok(self.db.query_row(sql, [], |row| row.get(0)).optional()?)
+        Ok(self.one(sql, [], |row| row.get(0)).optional()?)
     }
 
     /// When somebody was asked to do something in a chat, when that ended, and when the person was waited for.
@@ -766,7 +779,7 @@ impl Store {
     pub fn last_word(&self, project: &str) -> Result<i64> {
         let sql = "SELECT coalesce(max(e.seq), 0) FROM chat c JOIN event e ON e.chat = c.id
             WHERE c.project = ? AND c.deleted IS NULL AND e.kind IN ('user', 'answer', 'turn')";
-        Ok(self.db.query_row(sql, [project], |row| row.get(0))?)
+        Ok(self.one(sql, [project], |row| row.get(0))?)
     }
 
     /// Chats of a project in which something was said since then, the latest first.
@@ -814,7 +827,7 @@ impl Store {
     }
 
     fn project_at(&self, path: &str) -> Result<Project> {
-        Ok(self.db.query_row("SELECT id, name, path FROM project WHERE path = ?", [path], |row| {
+        Ok(self.one("SELECT id, name, path FROM project WHERE path = ?", [path], |row| {
             Ok(Project {
                 id: row.get(0)?,
                 name: row.get(1)?,
@@ -828,7 +841,7 @@ impl Store {
     /// Whether a chat of it is left that was not thrown away.
     pub fn has_chats(&self, project: &str) -> Result<bool> {
         let sql = "SELECT EXISTS(SELECT 1 FROM chat WHERE project = ? AND deleted IS NULL)";
-        Ok(self.db.query_row(sql, [project], |row| row.get(0))?)
+        Ok(self.one(sql, [project], |row| row.get(0))?)
     }
 
     pub fn remove_project(&self, id: &str) -> Result<()> {
@@ -843,7 +856,7 @@ impl Store {
     }
 
     pub fn chat(&self, id: &str) -> Result<Option<ChatRow>> {
-        Ok(self.db.query_row(&format!("{CHAT} WHERE id = ?"), [id], chat).optional()?)
+        Ok(self.one(&format!("{CHAT} WHERE id = ?"), [id], chat).optional()?)
     }
 
     pub fn add_chat(&self, id: &str, project: &str, title: &str, folder: Option<&str>) -> Result<()> {
@@ -876,7 +889,7 @@ impl Store {
 
     /// Also one that was taken away.
     pub fn waiting(&self, id: &str) -> Result<Option<LineRow>> {
-        Ok(self.db.query_row(&format!("{LINE} WHERE id = ?"), [id], line_row).optional()?)
+        Ok(self.one(&format!("{LINE} WHERE id = ?"), [id], line_row).optional()?)
     }
 
     pub fn chats_with_a_line(&self) -> Result<Vec<String>> {
@@ -937,7 +950,7 @@ impl Store {
     }
 
     pub fn goes_on(&self, chat: &str) -> Result<Option<String>> {
-        Ok(self.db.query_row("SELECT goes_on FROM chat WHERE id = ?", [chat], |row| row.get(0)).optional()?.flatten())
+        Ok(self.one("SELECT goes_on FROM chat WHERE id = ?", [chat], |row| row.get(0)).optional()?.flatten())
     }
 
     pub fn set_goes_on(&self, chat: &str, when: Option<&str>) -> Result<()> {
@@ -955,7 +968,7 @@ impl Store {
         let sql = format!(
             "{EVENT} WHERE chat = (SELECT chat FROM member WHERE id = ?1) AND member = ?1 AND kind = 'turn' ORDER BY seq DESC LIMIT 1"
         );
-        let last = self.db.query_row(&sql, [member], event).optional()?;
+        let last = self.one(&sql, [member], event).optional()?;
         Ok(last.and_then(|event| if let Body::Turn { status, .. } = event.body { Some(status) } else { None }))
     }
 
@@ -972,7 +985,7 @@ impl Store {
             WHERE e.chat = ? AND e.seq > c.looked AND (e.kind = 'turn' OR e.kind = 'ask' AND NOT EXISTS(
                 SELECT 1 FROM event d WHERE d.chat = e.chat AND d.seq > e.seq AND d.kind = 'ask_done'
                     AND json_extract(d.body, '$.id') = json_extract(e.body, '$.id'))))";
-        Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
+        Ok(self.one(sql, [chat], |row| row.get(0))?)
     }
 
     pub fn look(&self, chat: &str, seq: i64) -> Result<()> {
@@ -983,20 +996,20 @@ impl Store {
     /// Whom the person has spoken to last.
     pub fn last_said(&self, chat: &str) -> Result<Vec<String>> {
         let sql = format!("{EVENT} WHERE chat = ? AND kind = 'user' ORDER BY seq DESC LIMIT 1");
-        let last = self.db.query_row(&sql, [chat], event).optional()?;
+        let last = self.one(&sql, [chat], event).optional()?;
         Ok(last.map_or(Vec::new(), |event| if let Body::User { to, .. } = event.body { to } else { Vec::new() }))
     }
 
     /// When the last answer of a member has ended.
     pub fn last_end(&self, member: &MemberRow) -> Result<Option<String>> {
         let sql = "SELECT at FROM event WHERE chat = ? AND member = ? AND kind = 'turn' ORDER BY seq DESC LIMIT 1";
-        Ok(self.db.query_row(sql, [&member.chat, &member.id], |row| row.get(0)).optional()?)
+        Ok(self.one(sql, [&member.chat, &member.id], |row| row.get(0)).optional()?)
     }
 
     /// How the last answer in the chat has ended.
     pub fn outcome(&self, chat: &str) -> Result<Option<Body>> {
         let sql = format!("{EVENT} WHERE chat = ? AND kind = 'turn' ORDER BY seq DESC LIMIT 1");
-        Ok(self.db.query_row(&sql, [chat], event).optional()?.map(|event| event.body))
+        Ok(self.one(&sql, [chat], event).optional()?.map(|event| event.body))
     }
 
     /// Answers that have failed since then, the newest first.
@@ -1130,7 +1143,7 @@ impl Store {
     }
 
     pub fn role(&self, id: &str) -> Result<Option<Role>> {
-        Ok(self.db.query_row("SELECT id, name, words, mode FROM role WHERE id = ?", [id], role).optional()?)
+        Ok(self.one("SELECT id, name, words, mode FROM role WHERE id = ?", [id], role).optional()?)
     }
 
     pub fn keep_role(&self, role: &Role) -> Result<()> {
@@ -1185,7 +1198,7 @@ impl Store {
     }
 
     pub fn member(&self, id: &str) -> Result<Option<MemberRow>> {
-        let found = self.db.query_row(&format!("{MEMBER} WHERE id = ? AND gone = 0"), [id], member).optional()?;
+        let found = self.one(&format!("{MEMBER} WHERE id = ? AND gone = 0"), [id], member).optional()?;
         Ok(found.map(|row| self.as_it_is(row)))
     }
 
@@ -1196,7 +1209,7 @@ impl Store {
 
     /// Also of somebody who has left it.
     pub fn chat_of(&self, member: &str) -> Result<Option<String>> {
-        Ok(self.db.query_row("SELECT chat FROM member WHERE id = ?", [member], |row| row.get(0)).optional()?)
+        Ok(self.one("SELECT chat FROM member WHERE id = ?", [member], |row| row.get(0)).optional()?)
     }
 
     pub fn unfinished(&self) -> Result<Vec<MemberRow>> {
@@ -1223,7 +1236,7 @@ impl Store {
 
     pub fn uses(&self, account: &AccountRef) -> Result<i64> {
         let sql = "SELECT count(*) FROM member WHERE account = ? AND gone = 0 AND busy = 1";
-        Ok(self.db.query_row(sql, [account.id()], |row| row.get(0))?)
+        Ok(self.one(sql, [account.id()], |row| row.get(0))?)
     }
 
     pub fn add_member(
@@ -1312,7 +1325,7 @@ impl Store {
 
     fn next_seq(&self) -> i64 {
         // Numbers of what was erased are not given out again.
-        let given = self.db.query_row("SELECT seq FROM sqlite_sequence WHERE name = 'event'", [], |row| row.get(0));
+        let given = self.one("SELECT seq FROM sqlite_sequence WHERE name = 'event'", [], |row| row.get(0));
         self.owed.borrow().last().map_or(given.unwrap_or(0), |last| last.seq) + 1
     }
 
@@ -1483,7 +1496,7 @@ impl Store {
     /// The number of the last event in a chat.
     pub fn last_of(&self, chat: &str) -> Result<i64> {
         let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ?";
-        Ok(self.db.query_row(sql, [chat], |row| row.get(0))?)
+        Ok(self.one(sql, [chat], |row| row.get(0))?)
     }
 
     /// The conversation of this member knows everything up to here.
@@ -1502,7 +1515,7 @@ impl Store {
     /// Somebody goes on in this very conversation.
     pub fn is_used(&self, session: &str) -> Result<bool> {
         let sql = "SELECT EXISTS(SELECT 1 FROM member WHERE session = ?1 AND gone = 0) OR EXISTS(SELECT 1 FROM turn WHERE session = ?1)";
-        Ok(self.db.query_row(sql, [session], |row| row.get(0))?)
+        Ok(self.one(sql, [session], |row| row.get(0))?)
     }
 
     /// Every conversation that somebody here goes on with, or could go back to.
@@ -1513,11 +1526,11 @@ impl Store {
 
     /// What was written lately is put in its place. After very much of it at once everything is read slowly until then.
     pub fn settle(&self) -> Result<()> {
-        Ok(self.db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?)
+        Ok(self.one("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?)
     }
 
     pub fn last_seq(&self) -> Result<i64> {
-        let last = self.db.query_row("SELECT coalesce(max(seq), 0) FROM event", [], |row| row.get(0))?;
+        let last = self.one("SELECT coalesce(max(seq), 0) FROM event", [], |row| row.get(0))?;
         Ok(self.owed.borrow().last().map_or(last, |owed| owed.seq))
     }
 
@@ -1562,7 +1575,7 @@ impl Store {
     /// two places and have to be put in order first, so only where there is something.
     fn with_ways(&self, chat: &str) -> Result<&'static str> {
         let sql = "SELECT EXISTS(SELECT 1 FROM way WHERE chat = ?)";
-        let has_some: bool = self.db.query_row(sql, [chat], |row| row.get(0))?;
+        let has_some: bool = self.one(sql, [chat], |row| row.get(0))?;
         Ok(if has_some { "chat IN (SELECT ?1 UNION ALL SELECT id FROM way WHERE chat = ?1)" } else { "chat = ?1" })
     }
 
@@ -1652,7 +1665,7 @@ impl Store {
     pub fn keep_place_as_it_was(&self, member: &MemberRow, seq: i64) -> Result<()> {
         let sql = "SELECT place FROM turn WHERE member = ? AND session = ? ORDER BY seq DESC LIMIT 1";
         let place: Option<Option<String>> =
-            self.db.query_row(sql, params![member.id, member.session], |row| row.get(0)).optional()?;
+            self.one(sql, params![member.id, member.session], |row| row.get(0)).optional()?;
         self.keep_place(member, seq, place.flatten().as_deref())
     }
 
@@ -1665,7 +1678,7 @@ impl Store {
     /// Whether a member has answered something in this conversation after an event.
     pub fn has_answered_in(&self, member: &str, session: &str, seq: i64) -> Result<bool> {
         let sql = "SELECT EXISTS(SELECT 1 FROM turn WHERE session = ? AND member = ? AND seq > ?)";
-        Ok(self.db.query_row(sql, params![session, member, seq], |row| row.get(0))?)
+        Ok(self.one(sql, params![session, member, seq], |row| row.get(0))?)
     }
 
     /// What the conversation of a member knew at an event of it. Its session is a copy that ends there.
@@ -1676,7 +1689,7 @@ impl Store {
             let session = Some(crate::sessions::copy_up_to(&session, &place));
             Ok(Knows { session, seen: row.get(2)?, told: row.get(3)?, role_told: row.get(4)?, mark: None })
         };
-        Ok(self.db.query_row(sql, [seq], read).optional()?)
+        Ok(self.one(sql, [seq], read).optional()?)
     }
 
     pub fn set_knows(&self, member: &str, knows: &Knows) -> Result<()> {
@@ -1708,7 +1721,7 @@ impl Store {
     /// Whether this event belongs to the chat of this member as it is now.
     pub fn is_heard_by(&self, member: &str, seq: i64) -> Result<bool> {
         let sql = "SELECT EXISTS(SELECT 1 FROM event e JOIN member m ON m.chat = e.chat WHERE e.seq = ? AND m.id = ?)";
-        Ok(self.db.query_row(sql, params![seq, member], |row| row.get(0))?)
+        Ok(self.one(sql, params![seq, member], |row| row.get(0))?)
     }
 
     pub fn add_way(&self, way: &WayRow, seqs: &[i64]) -> Result<()> {
@@ -1744,7 +1757,7 @@ impl Store {
     }
 
     pub fn way(&self, id: &str) -> Result<Option<WayRow>> {
-        Ok(self.db.query_row(&format!("{WAY} WHERE id = ?"), [id], way).optional()?)
+        Ok(self.one(&format!("{WAY} WHERE id = ?"), [id], way).optional()?)
     }
 
     /// Something before the end of the chat has become another one.
@@ -1833,7 +1846,7 @@ impl Store {
             let sql = "SELECT member, session, place, seen, told, role_told FROM turn WHERE seq = ?";
             type Turn = (String, String, Option<String>, i64, i64, Option<String>);
             let read = |row: &Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?));
-            let turn: Option<Turn> = self.db.query_row(sql, [old], read).optional()?;
+            let turn: Option<Turn> = self.one(sql, [old], read).optional()?;
             let Some((member, session, place, seen, told, role_told)) = turn else { continue };
             let sql =
                 "INSERT INTO turn(seq, member, session, place, seen, told, role_told) VALUES(?, ?, ?, ?, ?, ?, ?)";
@@ -1876,14 +1889,14 @@ impl Store {
             "{EVENT} WHERE chat = ? AND kind IN ('user', 'relay') AND seq <= ?
             AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?) ORDER BY seq DESC LIMIT 1"
         );
-        Ok(self.db.query_row(&sql, params![member.chat, member.seen, member.id], event).optional()?)
+        Ok(self.one(&sql, params![member.chat, member.seen, member.id], event).optional()?)
     }
 
     /// Which message it was given before this one. Up to there its conversation has heard everything for certain.
     pub fn given_before(&self, member: &MemberRow, seq: i64) -> Result<i64> {
         let sql = "SELECT coalesce(max(seq), 0) FROM event WHERE chat = ? AND kind IN ('user', 'relay') AND seq < ?
             AND EXISTS (SELECT 1 FROM json_each(body, '$.to') WHERE value = ?)";
-        Ok(self.db.query_row(sql, params![member.chat, seq, member.id], |row| row.get(0))?)
+        Ok(self.one(sql, params![member.chat, seq, member.id], |row| row.get(0))?)
     }
 
     /// What a member has made of a message: whether it has said or done anything, and how its last answer ended.
@@ -1927,7 +1940,7 @@ impl Store {
             "{EVENT} WHERE chat = ?1 AND kind = 'refused' AND body ->> 'id' = ?2 AND NOT EXISTS (SELECT 1 FROM event done
             WHERE done.chat = ?1 AND done.kind = 'ask_done' AND done.body ->> 'id' = ?2)"
         );
-        let found = self.db.query_row(&sql, params![chat, id], event).optional()?;
+        let found = self.one(&sql, params![chat, id], event).optional()?;
         Ok(found.map(|event| event.body))
     }
 
@@ -1937,7 +1950,7 @@ impl Store {
     pub fn note_spent(&self, account: &str, key: &str, used: f64, resets: Option<&str>) -> Result<()> {
         let sql = "SELECT used, at FROM spent WHERE account = ? AND key = ? ORDER BY at DESC LIMIT 1";
         let last: Option<(f64, i64)> =
-            self.db.query_row(sql, [account, key], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+            self.one(sql, [account, key], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
         if last.is_some_and(|(before, at)| (before - used).abs() < 1.0 && seconds() - at < 30 * 60) {
             return Ok(());
         }
@@ -1957,7 +1970,7 @@ impl Store {
     // Requests that must not be done twice
 
     pub fn recall(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.db.query_row("SELECT answer FROM done WHERE key = ?", [key], |row| row.get(0)).optional()?)
+        Ok(self.one("SELECT answer FROM done WHERE key = ?", [key], |row| row.get(0)).optional()?)
     }
 
     pub fn remember(&self, key: &str, answer: &str) -> Result<()> {
@@ -1989,7 +2002,7 @@ impl Store {
     pub fn use_link(&self, code: &str) -> Result<Option<Opened>> {
         let sql = "DELETE FROM link WHERE code = ? RETURNING expires, device";
         let read = |row: &Row| Ok((row.get(0)?, Opened { by: row.get(1)? }));
-        let link: Option<(i64, Opened)> = self.db.query_row(sql, [code], read).optional()?;
+        let link: Option<(i64, Opened)> = self.one(sql, [code], read).optional()?;
         Ok(link.filter(|(expires, _)| *expires >= seconds()).map(|(_, opened)| opened))
     }
 
@@ -2028,7 +2041,7 @@ impl Store {
     pub fn add_mac(&self, id: &str, name: &str, key: &[u8]) -> Result<String> {
         let now = now();
         let again = "UPDATE device SET name = ?, seen = ? WHERE mac = ? RETURNING id";
-        if let Some(known) = self.db.query_row(again, params![name, now, key], |row| row.get(0)).optional()? {
+        if let Some(known) = self.one(again, params![name, now, key], |row| row.get(0)).optional()? {
             return Ok(known);
         }
         let sql = "INSERT INTO device(id, name, token, created, seen, born, mac) VALUES(?, ?, ?, ?, ?, ?, ?)";
@@ -2039,7 +2052,7 @@ impl Store {
     /// The key of another Gorynych, for as long as it is let in here.
     pub fn mac_of(&self, device: &str) -> Result<Option<Vec<u8>>> {
         let sql = "SELECT mac FROM device WHERE id = ? AND mac IS NOT NULL";
-        Ok(self.db.query_row(sql, [device], |row| row.get(0)).optional()?)
+        Ok(self.one(sql, [device], |row| row.get(0)).optional()?)
     }
 
     pub fn device_of(&self, token: &str) -> Result<Option<Presence>> {
@@ -2053,7 +2066,7 @@ impl Store {
                 used: row.get(4)?,
             })
         };
-        Ok(self.db.query_row(sql, [token], read).optional()?)
+        Ok(self.one(sql, [token], read).optional()?)
     }
 
     pub fn seen_device(&self, id: &str) -> Result<()> {
@@ -2075,7 +2088,7 @@ impl Store {
 
     pub fn passkey(&self, id: &str) -> Result<Option<(Vec<u8>, u32)>> {
         let read = |row: &Row| Ok((row.get(0)?, row.get(1)?));
-        Ok(self.db.query_row("SELECT key, counter FROM passkey WHERE id = ?", [id], read).optional()?)
+        Ok(self.one("SELECT key, counter FROM passkey WHERE id = ?", [id], read).optional()?)
     }
 
     pub fn count_passkey(&self, id: &str, counter: u32) -> Result<()> {
@@ -2142,7 +2155,7 @@ impl Store {
 
     /// What the service keeps for itself. No page gets to see it.
     pub fn own(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        Ok(self.db.query_row("SELECT value FROM own WHERE name = ?", [name], |row| row.get(0)).optional()?)
+        Ok(self.one("SELECT value FROM own WHERE name = ?", [name], |row| row.get(0)).optional()?)
     }
 
     pub fn keep_own(&self, name: &str, value: &[u8]) -> Result<()> {
