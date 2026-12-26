@@ -91,6 +91,9 @@ happens under it together.** So a page that connects gets a state and every late
 
 - Nothing slow under it. Programs, git, GitHub, a drive that may be asleep: before it or after it. Whoever waits longer than a second for it
   finds that in the log, with the place in the code (`log::waited`).
+- Everything that is written goes through `store.write(|to| ...)`. What is said to `to` is in the file whole or not at all, also when the power goes in the
+  middle, and `to.tell(push)` is heard when it is there and not before. So whoever changes two things says there that they belong together. What an
+  agent has said is the exception (`keep_event`): it may not come to nothing.
 - `lock()` cannot be taken twice in one thread. A function of `Inner` works under the lock of its caller, one of `Core` takes it itself.
 - Of the other locks some are held for a moment, for what no page is told of. Others let one long piece of work wait for another (`once`,
   `turning`, `copying`, `opening`): those are taken before this one, never under it.

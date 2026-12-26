@@ -3,7 +3,9 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Deref;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -13,16 +15,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::accounts::AccountRef;
 use crate::brief::Brief;
+use crate::core::Listeners;
 use crate::digest::Digest;
 use crate::language;
 use crate::log;
-use crate::model::{Body, Branch, ChatEvent, Check, LiveTool, Mode, Project, Repeat, Role, TurnStatus, Yours};
+use crate::model::{Body, Branch, ChatEvent, Check, LiveTool, Mode, Project, Push, Repeat, Role, TurnStatus, Yours};
 use crate::sorting::Deed;
 use crate::{let_in, note, say, word};
 
 pub mod copy;
+mod line;
 mod patient;
 mod smaller;
+
+pub use line::LineRow;
 
 use patient::{PATIENCE, Patient};
 
@@ -32,6 +38,28 @@ pub struct Store {
     owed: RefCell<Vec<ChatEvent>>,
     /// Who has finished meanwhile.
     rested: RefCell<HashSet<String>>,
+    /// What everybody hears as soon as all that belongs to it is in the file, and who they are.
+    told: RefCell<Vec<Push>>,
+    listeners: Option<Arc<Listeners>>,
+}
+
+/// The one door to whatever changes the file. Only `Store::write` opens it, so whoever changes two things says there whether they belong together: all of
+/// it is in the file afterwards, or nothing. It reads as the store does, and sees what was written with it a moment ago.
+pub struct Writing<'a>(&'a Store);
+
+impl Deref for Writing<'_> {
+    type Target = Store;
+
+    fn deref(&self) -> &Store {
+        self.0
+    }
+}
+
+impl Writing<'_> {
+    /// Everybody hears it when all of it is in the file, under the same lock, and nobody when it comes to nothing.
+    pub fn tell(&self, push: Push) {
+        self.told.borrow_mut().push(push);
+    }
 }
 
 /// What was on the page and not finished yet: after a sudden end it is all that is left of it.
@@ -178,19 +206,6 @@ pub struct OpenAsk {
     pub id: String,
     /// The tool that can be allowed for good.
     pub always: Option<String>,
-}
-
-/// A message that is still to be said.
-pub struct LineRow {
-    pub id: String,
-    pub chat: String,
-    /// Always `Body::User`.
-    pub body: Body,
-    pub at: String,
-    /// The repeat it comes from.
-    pub repeat: Option<String>,
-    pub first: bool,
-    pub gone: bool,
 }
 
 pub struct DeviceRow {
@@ -383,19 +398,6 @@ fn way(row: &Row) -> rusqlite::Result<WayRow> {
 
 const WAY: &str = "SELECT id, chat, line, after, member, first, until, picks, knows, rowid FROM way";
 
-fn line_row(row: &Row) -> rusqlite::Result<LineRow> {
-    let body: String = row.get(2)?;
-    Ok(LineRow {
-        id: row.get(0)?,
-        chat: row.get(1)?,
-        body: serde_json::from_str(&body).unwrap_or(Body::Note { text: String::new() }),
-        at: row.get(3)?,
-        repeat: row.get(4)?,
-        first: row.get(5)?,
-        gone: row.get(6)?,
-    })
-}
-
 fn role(row: &Row) -> rusqlite::Result<Role> {
     let mode: Option<String> = row.get(3)?;
     let mode = mode.and_then(|mode| serde_json::from_value(mode.into()).ok());
@@ -434,7 +436,6 @@ const EVENT: &str = "SELECT seq, chat, member, at, body FROM event";
 const CHAT: &str = "SELECT id, project, title, created, updated, archived, deleted, checked_by, rounds, stage, folder,
     (SELECT path FROM project WHERE project.id = chat.project AND project.gone = 1), turned, branch_of, branch_at, branch_end
     FROM chat";
-const LINE: &str = "SELECT id, chat, body, at, repeat, first, gone IS NOT NULL FROM line";
 const MEMBER: &str = "SELECT id, chat, account, model, mode, session, seen, busy, after_plan, coalesce(told, seen), role, role_told, back FROM member";
 
 /// What was said after an event. What was put aside meanwhile belongs to no chat that a page could show it in. Asked for as `chat IN (…)`
@@ -474,11 +475,21 @@ impl Store {
                 "This data was written by a newer Gorynych. Update the app"
             ));
         }
-        let mut store = Self { db: Patient::new(db), owed: RefCell::default(), rested: RefCell::default() };
+        let mut store = Self::over(db);
         if version < VERSION {
             store.renew(version, path)?;
         }
         Ok(store)
+    }
+
+    fn over(db: Connection) -> Self {
+        let (owed, rested, told) = Default::default();
+        Self { db: Patient::new(db), owed, rested, told, listeners: None }
+    }
+
+    /// Who hears of what is written from now on (`Writing::tell`).
+    pub(crate) fn tells(&mut self, listeners: Arc<Listeners>) {
+        self.listeners = Some(listeners);
     }
 
     /// Eyes of their own for what takes long to look for, while the one with the lock goes on. Nothing can be changed with them.
@@ -487,7 +498,7 @@ impl Store {
             Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(note_what_is_slow))?;
         db.busy_timeout(PATIENCE)?;
-        Ok(Self { db: Patient::new(db), owed: RefCell::default(), rested: RefCell::default() })
+        Ok(Self::over(db))
     }
 
     fn renew(&mut self, from: i64, path: &Path) -> Result<()> {
@@ -904,87 +915,6 @@ impl Store {
     }
 
     // What waits to be said
-
-    /// In its order, without what was taken away.
-    pub fn line(&self, chat: &str) -> Result<Vec<LineRow>> {
-        self.all(&format!("{LINE} WHERE chat = ? AND gone IS NULL ORDER BY place"), [chat], line_row)
-    }
-
-    /// Also one that was taken away.
-    pub fn waiting(&self, id: &str) -> Result<Option<LineRow>> {
-        Ok(self.one(&format!("{LINE} WHERE id = ?"), [id], line_row).optional()?)
-    }
-
-    pub fn chats_with_a_line(&self) -> Result<Vec<String>> {
-        self.all("SELECT DISTINCT chat FROM line WHERE gone IS NULL", [], |row| row.get(0))
-    }
-
-    /// At the end.
-    pub fn put_in_line(&self, id: &str, chat: &str, body: &Body, repeat: Option<&str>) -> Result<()> {
-        let sql = "INSERT INTO line(id, chat, place, body, at, repeat)
-            VALUES(?1, ?2, (SELECT coalesce(max(place), 0) + 1 FROM line WHERE chat = ?2), ?3, ?4, ?5)";
-        self.db.execute(sql, params![id, chat, serde_json::to_string(body)?, now(), repeat])?;
-        Ok(())
-    }
-
-    pub fn change_in_line(&self, id: &str, body: &Body) -> Result<()> {
-        self.db.execute("UPDATE line SET body = ? WHERE id = ?", params![serde_json::to_string(body)?, id])?;
-        Ok(())
-    }
-
-    /// The whole line in its new order.
-    pub fn order_line(&self, ids: &[String]) -> Result<()> {
-        self.all_or_nothing(|| {
-            for (place, id) in ids.iter().enumerate() {
-                self.db.execute("UPDATE line SET place = ? WHERE id = ?", params![place as i64, id])?;
-            }
-            Ok(())
-        })
-    }
-
-    pub fn put_first(&self, id: &str) -> Result<()> {
-        self.db.execute("UPDATE line SET first = 1 WHERE id = ?", [id])?;
-        Ok(())
-    }
-
-    /// `false` brings it back.
-    pub fn take_from_line(&self, id: &str, away: bool) -> Result<()> {
-        self.db.execute("UPDATE line SET gone = ? WHERE id = ?", params![away.then(now), id])?;
-        Ok(())
-    }
-
-    /// It is said.
-    pub fn leave_line(&self, id: &str) -> Result<()> {
-        self.db.execute("DELETE FROM line WHERE id = ?", [id])?;
-        Ok(())
-    }
-
-    /// For good, with what was taken away before this moment.
-    pub fn sweep_line(&self, before: &str) -> Result<Vec<LineRow>> {
-        let gone = self.all(&format!("{LINE} WHERE gone < ?"), [before], line_row)?;
-        self.db.execute("DELETE FROM line WHERE gone < ?", [before])?;
-        Ok(gone)
-    }
-
-    /// Nothing of it is said any more.
-    pub fn drop_line(&self, chat: &str) -> Result<()> {
-        self.db.execute("DELETE FROM line WHERE chat = ?", [chat])?;
-        Ok(())
-    }
-
-    pub fn goes_on(&self, chat: &str) -> Result<Option<String>> {
-        Ok(self.one("SELECT goes_on FROM chat WHERE id = ?", [chat], |row| row.get(0)).optional()?.flatten())
-    }
-
-    pub fn set_goes_on(&self, chat: &str, when: Option<&str>) -> Result<()> {
-        self.db.execute("UPDATE chat SET goes_on = ? WHERE id = ?", params![when, chat])?;
-        Ok(())
-    }
-
-    /// The chats whose time to go on has come.
-    pub fn going_on(&self, now: &str) -> Result<Vec<String>> {
-        self.all("SELECT id FROM chat WHERE goes_on <= ?", [now], |row| row.get(0))
-    }
 
     /// How the last answer of a member has ended.
     pub fn how_it_ended(&self, member: &str) -> Result<Option<TurnStatus>> {
@@ -1494,11 +1424,37 @@ impl Store {
         Ok(())
     }
 
-    /// Everything that is written in it is there afterwards, or nothing. One may be inside of another. What has waited for room is
-    /// written before that: taken back together with the rest it would be nowhere any more.
+    /// Changes something: all of it is in the file afterwards, or nothing, and only then everybody hears of it. One may be inside of another, and then the
+    /// outer one decides. What must not be lost whatever comes (`keep_event`, `rest`) is not said in here.
+    pub fn write<T>(&self, act: impl FnOnce(&Writing) -> Result<T>) -> Result<T> {
+        let before = self.in_memory();
+        let done = self.whole(|| act(&Writing(self)));
+        if done.is_err() {
+            self.is_again(before);
+        } else if self.db.is_autocommit() {
+            let told = self.told.take();
+            if let Some(listeners) = &self.listeners {
+                told.into_iter().for_each(|push| listeners.tell(push));
+            }
+        }
+        done
+    }
+
+    /// What waits here for the file or for its listeners.
+    fn in_memory(&self) -> (Vec<ChatEvent>, HashSet<String>, usize) {
+        (self.owed.borrow().clone(), self.rested.borrow().clone(), self.told.borrow().len())
+    }
+
+    /// What was written goes back. What had waited for room and was written on the way has to wait again, and nobody hears of the rest.
+    fn is_again(&self, (owed, rested, told): (Vec<ChatEvent>, HashSet<String>, usize)) {
+        (*self.owed.borrow_mut(), *self.rested.borrow_mut()) = (owed, rested);
+        self.told.borrow_mut().truncate(told);
+    }
+
+    /// The same without the door, for what has not come through it yet.
     pub fn all_or_nothing<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
         self.write_owed()?;
-        self.whole(write)
+        self.write(|_| write())
     }
 
     fn whole<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -2232,6 +2188,14 @@ impl Store {
 mod tests {
     use super::*;
 
+    fn with_a_chat(store: &Store) {
+        let made = store.write(|to| {
+            to.add_project("p", "сайт", "/tmp/x")?;
+            to.add_chat("c", "p", "Шапка", None)
+        });
+        made.unwrap();
+    }
+
     #[test]
     fn moments_that_are_sorted_as_words_stay_in_their_order() {
         let mut moments = Vec::new();
@@ -2257,21 +2221,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gorynych.db");
         let store = Store::open(&path).unwrap();
-        store.add_project("p", "сайт", "/tmp/x").unwrap();
-        store.add_chat("c", "p", "Шапка", None).unwrap();
+        with_a_chat(&store);
         let other = Connection::open(&path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
         let waits = || store.db.pragma_query_value::<i64, _>(None, "busy_timeout", |row| row.get(0)).unwrap();
         let first = waits();
         // With each request of a page it is noted that this device was there.
-        assert!(store.seen_device("phone").is_err());
+        assert!(store.write(|to| to.seen_device("phone")).is_err());
         assert!(first > 0 && waits() == 0, "{} ms for each of them, and everybody waits along", waits());
         let said = |n: usize| store.keep_event("c", Some("m"), &Body::Answer { text: format!("слово {n}") }).seq;
         let kept: Vec<i64> = (0..8).map(said).collect();
-        let problem = store.add_event("c", None, &Body::Note { text: "и я".into() }).unwrap_err();
+        let problem = store.write(|to| to.add_event("c", None, &Body::Note { text: "и я".into() })).unwrap_err();
         assert!(crate::room::in_words(&problem).contains("другой программ"), "{problem:#}");
         other.execute_batch("ROLLBACK").unwrap();
-        store.add_event("c", None, &Body::Note { text: "и я".into() }).unwrap();
+        store.write(|to| to.add_event("c", None, &Body::Note { text: "и я".into() })).unwrap();
         let there: Vec<i64> = store.page("c", i64::MAX, 100).unwrap().iter().map(|event| event.seq).collect();
         assert_eq!((&there[..8], there.len(), store.owes()), (&kept[..], 9, 0));
         assert_eq!(waits(), first, "the next one is waited for again");
@@ -2293,8 +2256,7 @@ mod tests {
         for room in 0..30 {
             let dir = tempfile::tempdir().unwrap();
             let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
-            store.add_project("p", "сайт", "/tmp/x").unwrap();
-            store.add_chat("c", "p", "Шапка", None).unwrap();
+            with_a_chat(&store);
             // SQLite says that the disk is full when it needs one page more than this.
             let pages: i64 = store.db.pragma_query_value(None, "page_count", |row| row.get(0)).unwrap();
             store.db.pragma_update(None, "max_page_count", pages + room).unwrap();
@@ -2302,7 +2264,7 @@ mod tests {
                 let text = format!("сообщение номер {n} с какими-то словами {}", n * 7919);
                 let body =
                     Body::User { text, to: vec!["m".into()], files: Vec::new(), repeated: false, offered: false };
-                let said = store.add_event("c", None, &body);
+                let said = store.write(|to| to.add_event("c", None, &body));
                 // The page has words for this and says what to do about it.
                 let is_told = said.as_ref().err().is_none_or(crate::room::is_full);
                 assert!(is_told, "with room for {room} more: {:#}", said.unwrap_err());
@@ -2311,6 +2273,53 @@ mod tests {
             let stored = store.page("c", i64::MAX, 5000).unwrap().len();
             assert_eq!(Some(stored), refused, "the one that was refused is there all the same");
         }
+    }
+
+    #[test]
+    fn whatever_belongs_together_is_written_whole_or_not_at_all_and_is_heard_of_only_then() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("gorynych.db")).unwrap();
+        with_a_chat(&store);
+        let listeners = Arc::new(Listeners::new());
+        store.tells(listeners.clone());
+        let mut heard = listeners.listen();
+        let mut hears = || match heard.try_recv().ok().as_deref() {
+            Some(Push::ChatGone { id }) => id.clone(),
+            other => format!("{other:?}"),
+        };
+        let word = |id: &str| Push::ChatGone { id: id.into() };
+        let title = || store.chat("c").unwrap().unwrap().title;
+        let done = store.write(|to| {
+            to.change_chat("c", Some("Раз"), None)?;
+            to.tell(word("one"));
+            Ok(hears())
+        });
+        assert_eq!((done.unwrap().as_str(), title().as_str(), hears().as_str()), ("None", "Раз", "one"));
+        let nothing = store.write(|to| {
+            to.change_chat("c", Some("Два"), None)?;
+            to.tell(word("two"));
+            bail!("the second half has found no room") as Result<()>
+        });
+        assert_eq!((nothing.is_err(), title().as_str(), hears().as_str()), (true, "Раз", "None"));
+        // One inside of another: the outer one decides, and what has come to nothing in the middle takes nobody with it.
+        let outer = store.write(|to| {
+            to.write(|to| {
+                to.tell(word("three"));
+                Ok(())
+            })?;
+            let inner = to.write(|to| {
+                to.change_chat("c", Some("Три"), None)?;
+                to.tell(word("four"));
+                bail!("no") as Result<()>
+            });
+            to.tell(word("five"));
+            Ok((inner.is_err(), hears()))
+        });
+        assert_eq!(outer.unwrap(), (true, "None".into()), "it was told before all of it was there");
+        assert_eq!(
+            (title().as_str(), hears().as_str(), hears().as_str(), hears().as_str()),
+            ("Раз", "three", "five", "None")
+        );
     }
 
     /// Data of version 0.1.0 with one chat in it.
@@ -2370,10 +2379,10 @@ mod tests {
         let roles: Vec<String> = store.roles().unwrap().into_iter().map(|role| role.name).collect();
         assert_eq!(roles, ["Исполнитель", "Проверяющий", "Планировщик", "Дизайнер"]);
         // A command about the conversation is given, and what the others have said is still to be told.
-        store.begin("m", 5, None).unwrap();
+        store.write(|to| to.begin("m", 5, None)).unwrap();
         let member = store.member("m").unwrap().unwrap();
         assert_eq!((member.seen, member.told), (5, 3));
-        store.begin("m", 7, Some(&Some("part".into()))).unwrap();
+        store.write(|to| to.begin("m", 7, Some(&Some("part".into())))).unwrap();
         let member = store.member("m").unwrap().unwrap();
         assert_eq!((member.seen, member.told, member.role_told.as_deref()), (7, 7, Some("part")));
     }
@@ -2389,21 +2398,21 @@ mod tests {
         db.execute("INSERT INTO source(project, path) VALUES('p', '/Users/me/Notes')", []).unwrap();
         drop(db);
         let store = Store::open(&path).unwrap();
-        store.add_project("q", "другой", "/tmp/другой").unwrap();
+        store.write(|to| to.add_project("q", "другой", "/tmp/другой")).unwrap();
         assert_eq!(store.context("p").unwrap(), ["/Users/me/Notes"]);
         assert!(store.context("q").unwrap().is_empty());
         let shared = ["/Users/me/Calls".to_owned(), "/Users/me/Notes".to_owned()];
-        store.set_shared_sources(&shared).unwrap();
+        store.write(|to| to.set_shared_sources(&shared)).unwrap();
         assert_eq!(store.context("p").unwrap(), ["/Users/me/Notes", "/Users/me/Calls"], "each of them once");
-        store.set_unwanted("q", &[shared[1].clone(), "/etc".into()]).unwrap();
+        store.write(|to| to.set_unwanted("q", &[shared[1].clone(), "/etc".into()])).unwrap();
         assert_eq!(
             (store.context("q").unwrap(), store.unwanted("q").unwrap()),
             (vec![shared[0].clone()], vec![shared[1].clone()])
         );
         // Somebody who connects it again some day begins with a yes.
-        store.set_shared_sources(&shared[..1]).unwrap();
+        store.write(|to| to.set_shared_sources(&shared[..1])).unwrap();
         assert!(store.unwanted("q").unwrap().is_empty());
-        store.keep_reading(&shared[0], "m").unwrap();
+        store.write(|to| to.keep_reading(&shared[0], "m")).unwrap();
         assert_eq!(store.reading(&shared[0]).unwrap().unwrap().1, "m");
     }
 
@@ -2430,14 +2439,14 @@ mod tests {
             repeated: false,
             offered: false,
         };
-        store.put_in_line("one", "c", &body("раз"), None).unwrap();
-        store.put_in_line("two", "c", &body("два"), Some("r")).unwrap();
-        store.order_line(&["two".into(), "one".into()]).unwrap();
+        store.write(|to| to.put_in_line("one", "c", &body("раз"), None)).unwrap();
+        store.write(|to| to.put_in_line("two", "c", &body("два"), Some("r"))).unwrap();
+        store.write(|to| to.order_line(&["two".into(), "one".into()])).unwrap();
         let line: Vec<_> = store.line("c").unwrap().into_iter().map(|row| (row.id, row.repeat)).collect();
         assert_eq!(line, [("two".into(), Some("r".into())), ("one".into(), None)]);
-        store.take_from_line("two", true).unwrap();
-        assert_eq!((store.line("c").unwrap().len(), store.sweep_line("2000").unwrap().len()), (1, 0));
-        assert_eq!(store.sweep_line("9999").unwrap().len(), 1);
+        store.write(|to| to.take_from_line("two", true)).unwrap();
+        assert_eq!((store.line("c").unwrap().len(), store.write(|to| to.sweep_line("2000")).unwrap().len()), (1, 0));
+        assert_eq!(store.write(|to| to.sweep_line("9999")).unwrap().len(), 1);
         assert!(store.waiting("two").unwrap().is_none());
     }
 
@@ -2464,10 +2473,10 @@ mod tests {
         );
 
         let end = Body::Turn { status: TurnStatus::Done, problem: None };
-        let end = store.add_event("c", Some("m"), &end).unwrap().seq;
-        store.keep_place(&member, end, None).unwrap();
+        let end = store.write(|to| to.add_event("c", Some("m"), &end)).unwrap().seq;
+        store.write(|to| to.keep_place(&member, end, None)).unwrap();
         assert_eq!((store.knew(end).unwrap(), store.has_answered_in("m", "s", end - 1).unwrap()), (None, true));
-        store.keep_place(&member, end, Some("entry")).unwrap();
+        store.write(|to| to.keep_place(&member, end, Some("entry"))).unwrap();
         let knew = Knows { session: Some("copy-of:s@entry".into()), ..Knows::of(&member) };
         assert_eq!((store.knew(end).unwrap(), store.has_answered_in("m", "s", end).unwrap()), (Some(knew), false));
         assert_eq!(store.sessions().unwrap(), HashSet::from(["s".to_owned()]));
@@ -2485,7 +2494,7 @@ mod tests {
             knows: BTreeMap::from([("m".into(), Knows::of(&member))]),
             place: 1,
         };
-        store.add_way(&way, &seqs).unwrap();
+        store.write(|to| to.add_way(&way, &seqs)).unwrap();
         assert_eq!((store.page("c", i64::MAX, 9).unwrap().len(), store.ways("c").unwrap()), (0, vec![way.clone()]));
         assert!(
             store.events_after(0, 9, 1000).unwrap().is_some_and(|missed| missed.is_empty()),
@@ -2493,7 +2502,7 @@ mod tests {
         );
         assert_eq!(store.these("c", &seqs).unwrap().len(), seqs.len(), "it can still be read");
         assert_eq!(store.ever_after("c", seqs[0]).unwrap().len(), seqs.len() - 1);
-        store.bring_back(&way).unwrap();
+        store.write(|to| to.bring_back(&way)).unwrap();
         assert_eq!((store.page("c", i64::MAX, 9).unwrap().len(), store.ways("c").unwrap().len()), (seqs.len(), 0));
     }
 
@@ -2511,7 +2520,7 @@ mod tests {
                 detail: None,
                 failed,
             };
-            store.add_event("w", Some("m"), &body).unwrap();
+            store.write(|to| to.add_event("w", Some("m"), &body)).unwrap();
         };
         tool("Чтение", "read.ts", false);
         tool("Правка", "a.ts, b.ts", false);
@@ -2528,15 +2537,15 @@ mod tests {
     fn a_phone_that_could_not_be_taken_off_the_list_still_stands_there() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
-        store.add_device("phone", "iPhone", "token", Some("key")).unwrap();
-        let to = PushTo { endpoint: "https://push.example/1".into(), key: vec![1], secret: vec![2] };
-        store.set_push("phone", Some(&to)).unwrap();
+        store.write(|to| to.add_device("phone", "iPhone", "token", Some("key"))).unwrap();
+        let phone = PushTo { endpoint: "https://push.example/1".into(), key: vec![1], secret: vec![2] };
+        store.write(|to| to.set_push("phone", Some(&phone))).unwrap();
         let full = "CREATE TRIGGER full BEFORE DELETE ON push BEGIN SELECT RAISE(ABORT, 'no room'); END;";
         store.db.execute_batch(full).unwrap();
-        assert!(store.remove_device("phone").is_err());
+        assert!(store.write(|to| to.remove_device("phone")).is_err());
         assert_eq!(store.devices().unwrap().len(), 1, "nobody could take it off any more, and it goes on getting news");
         store.db.execute_batch("DROP TRIGGER full").unwrap();
-        assert_eq!(store.remove_device("phone").unwrap(), ["phone"]);
+        assert_eq!(store.write(|to| to.remove_device("phone")).unwrap(), ["phone"]);
         assert!(store.pushes().unwrap().is_empty());
     }
 
@@ -2559,12 +2568,16 @@ mod tests {
         drop(db);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.device_of("t").unwrap().unwrap().device, "p");
-        assert_eq!(store.add_mac("m", "Mac mini", &[4; 65]).unwrap(), "m");
+        assert_eq!(store.write(|to| to.add_mac("m", "Mac mini", &[4; 65])).unwrap(), "m");
         assert_eq!((store.mac_of("m").unwrap(), store.mac_of("p").unwrap()), (Some(vec![4; 65]), None));
-        assert_eq!(store.add_mac("n", "Mac mini 2", &[4; 65]).unwrap(), "m", "by its key it is the same one");
+        assert_eq!(
+            store.write(|to| to.add_mac("n", "Mac mini 2", &[4; 65])).unwrap(),
+            "m",
+            "by its key it is the same one"
+        );
         let macs: Vec<bool> = store.devices().unwrap().iter().map(|device| device.mac).collect();
         assert_eq!(macs, [true, false], "the last one that was here stands first");
-        assert_eq!(store.remove_device("m").unwrap(), ["m"]);
+        assert_eq!(store.write(|to| to.remove_device("m")).unwrap(), ["m"]);
         assert!(store.mac_of("m").unwrap().is_none() && store.device_of("t").unwrap().is_some());
     }
 
@@ -2575,13 +2588,12 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("gorynych.db");
             let store = Store::open(&path).unwrap();
-            store.add_project("p", "сайт", "/tmp/x").unwrap();
-            store.add_chat("c", "p", "Шапка", None).unwrap();
+            with_a_chat(&store);
             let pages: i64 = store.db.pragma_query_value(None, "page_count", |row| row.get(0)).unwrap();
             store.db.pragma_update(None, "max_page_count", pages + room).unwrap();
             let say = |n: usize| {
                 let text = format!("сообщение номер {n} с какими-то словами {}", n * 7919);
-                store.add_event("c", None, &Body::Answer { text })
+                store.write(|to| to.add_event("c", None, &Body::Answer { text }))
             };
             assert!((0..2000).any(|n| say(n).is_err()));
             store.db.pragma_update(None, "max_page_count", 1_000_000).unwrap();
@@ -2598,15 +2610,14 @@ mod tests {
     fn what_has_waited_for_room_is_still_there_when_something_else_is_taken_back() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
-        store.add_project("p", "сайт", "/tmp/x").unwrap();
-        store.add_chat("c", "p", "Шапка", None).unwrap();
+        with_a_chat(&store);
         let full = "CREATE TRIGGER full BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'no room'); END;";
         store.db.execute_batch(full).unwrap();
         store.keep_event("c", Some("m"), &Body::Answer { text: "Готово".into() });
         store.db.execute_batch("DROP TRIGGER full").unwrap();
         // As when a chat moves into another project, and that is where the room is over again.
-        let moved = store.all_or_nothing(|| {
-            store.add_event("c", None, &Body::Note { text: "Переехал".into() })?;
+        let moved = store.write(|to| {
+            to.add_event("c", None, &Body::Note { text: "Переехал".into() })?;
             bail!("no room for the rest") as Result<()>
         });
         assert!(moved.is_err());
@@ -2633,7 +2644,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
         for used in [10.0, 10.2, 10.4, 12.0, 0.0] {
-            store.note_spent("claude/own", "five_hour", used, None).unwrap();
+            store.write(|to| to.note_spent("claude/own", "five_hour", used, None)).unwrap();
         }
         let kept = store.all("SELECT used FROM spent ORDER BY rowid", [], |row| row.get::<_, f64>(0)).unwrap();
         assert_eq!(kept, [10.0, 12.0, 0.0]);

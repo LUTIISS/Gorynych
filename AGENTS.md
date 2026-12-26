@@ -18,8 +18,8 @@ phone comes in over a link. A Rust core does the work, a React page shows it, an
    only the app can do go through the service, which grants them to the windows of the app (`Wish` in `apps/server/src/lib.rs`).
 4. **No port is open to anybody but this Mac.** The service listens at `127.0.0.1` and `::1`, and there only programs of its own account get
    in (`whose.rs`). The listener says through which door a request came (`Door`), never the request itself.
-5. **Whatever is stored is pushed under the same lock** (`crates/core/src/core.rs`), or a page can miss it. Nothing slow happens under that
-   lock: no program, no drive that may be asleep, no net.
+5. **Whatever is stored goes through one door and is pushed under the same lock** (`Store::write` in `crates/core/src/store.rs`), or half of it
+   is there one day, or a page can miss it. Nothing slow happens under that lock: no program, no drive that may be asleep, no net.
 6. **No chat is ever lost.** The tables change only with a new version: a step from the one before, a copy of the old data, a fixture, a
    test. A released step is never edited ([how](docs/how-to/store.md)). A sign-in, a key or a device never goes into a copy or a profile.
 7. **Nothing opens by itself on the Mac and nothing sounds**: no browser, no window, no microphone, no speaker. Not in a test and not while

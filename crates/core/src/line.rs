@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::core::{Core, Inner};
 use crate::member::Order;
 use crate::model::{Attachment, Body, Chat, Held, HeldBy, IntoWork, LimitWindow, Push, TurnStatus, Waiting};
-use crate::store::{ChatRow, LineRow, MemberRow};
+use crate::store::{ChatRow, LineRow, MemberRow, Writing};
 use crate::talk;
 use crate::{note, word};
 
@@ -75,6 +75,26 @@ fn together(rows: &[LineRow]) -> Body {
     }
 }
 
+/// Before all others.
+fn put_in_front(to: &Writing, row: &LineRow) -> Result<()> {
+    let mut order: Vec<String> = to.line(&row.chat)?.into_iter().map(|row| row.id).collect();
+    order.retain(|other| *other != row.id);
+    order.insert(0, row.id.clone());
+    to.order_line(&order)
+}
+
+/// Puts it at the end, under the name that the page has given it. A repeat stands there once at most.
+pub(crate) fn wait_in_line(to: &Writing, chat: &str, body: &Body, key: &str, repeat: Option<&str>) -> Result<String> {
+    if let Some(repeat) = repeat
+        && let Some(same) = to.line(chat)?.into_iter().find(|row| row.repeat.as_deref() == Some(repeat))
+    {
+        return Ok(same.id);
+    }
+    let id = if key.is_empty() { Uuid::new_v4().to_string() } else { key.to_owned() };
+    to.put_in_line(&id, chat, body, repeat)?;
+    Ok(id)
+}
+
 impl Inner {
     fn read(
         &mut self,
@@ -87,32 +107,33 @@ impl Inner {
         let Some(given) = self.given.get_mut(name) else { return Ok(None) };
         given.waits.retain(|other| other != member);
         let (chat, said_as, is_over) = (given.chat.clone(), given.seq, given.waits.is_empty());
-        let seq = match said_as {
-            Some(seq) => seq,
-            None => {
-                let row = self.store.waiting(name)?.context("it is not in the line")?;
-                let event = self.store.all_or_nothing(|| {
-                    let event = self.store.add_event(&chat, None, &row.body)?;
-                    self.store.leave_line(name)?;
-                    Ok(event)
-                })?;
-                let seq = event.seq;
-                core.send(Push::Event { event });
-                if let Some(given) = self.given.get_mut(name) {
-                    given.seq = Some(seq);
+        let read = self.store.write(|to| {
+            let seq = match said_as {
+                Some(seq) => seq,
+                None => {
+                    let row = to.waiting(name)?.context("it is not in the line")?;
+                    let event = to.add_event(&chat, None, &row.body)?;
+                    to.leave_line(name)?;
+                    let seq = event.seq;
+                    to.tell(Push::Event { event });
+                    seq
                 }
-                seq
+            };
+            let event = to.add_event(&chat, Some(member), &Body::Read { of: seq, during })?;
+            if let Some(row) = to.member(member)? {
+                // Whoever goes back from this message goes on from here (`ways.rs`).
+                to.keep_place(&row, event.seq, place)?;
             }
-        };
+            to.tell(Push::Event { event });
+            Ok(seq)
+        });
+        // When it could not be written down it waits in the line like any other, and the person can do something about it.
         if is_over {
             self.given.remove(name);
+        } else if let (Some(given), Ok(seq)) = (self.given.get_mut(name), &read) {
+            given.seq = Some(*seq);
         }
-        let event = self.store.add_event(&chat, Some(member), &Body::Read { of: seq, during })?;
-        if let Some(row) = self.store.member(member)? {
-            // Whoever goes back from this message goes on from here (`ways.rs`).
-            self.store.keep_place(&row, event.seq, place)?;
-        }
-        core.send(Push::Event { event });
+        let seq = read?;
         core.send(Push::Chat { chat: self.chat(&chat)? });
         Ok(Some(seq))
     }
@@ -212,7 +233,7 @@ impl Inner {
     }
 
     /// Says what can be said, under the lock of whoever has changed something. Gives those who have something to do now.
-    pub(crate) fn advance(&mut self, core: &Core, chat: &str, anyway: bool) -> Result<Vec<String>> {
+    pub(crate) fn advance(&mut self, chat: &str, anyway: bool) -> Result<Vec<String>> {
         let mut woken = Vec::new();
         // Only the first one goes in spite of what has happened. How that one ends decides about the others.
         let mut anyway = anyway;
@@ -223,20 +244,21 @@ impl Inner {
             }
             anyway = false;
             let body = together(&rows);
-            // In the chat and still in the line it would be said twice, and until then nobody would be told of it.
-            let event = self.store.all_or_nothing(|| {
-                let event = self.store.add_event(chat, None, &body)?;
-                rows.iter().try_for_each(|row| self.store.leave_line(&row.id))?;
-                self.store.set_goes_on(chat, None)?;
-                Ok(event)
+            // In the chat and still in the line it would be said twice.
+            let seq = self.store.write(|to| {
+                let event = to.add_event(chat, None, &body)?;
+                rows.iter().try_for_each(|row| to.leave_line(&row.id))?;
+                to.set_goes_on(chat, None)?;
+                let seq = event.seq;
+                to.tell(Push::Event { event });
+                Ok(seq)
             })?;
             for row in &rows {
                 self.refused.remove(&row.id);
                 if let Some(given) = self.given.get_mut(&row.id) {
-                    given.seq = Some(event.seq);
+                    given.seq = Some(seq);
                 }
             }
-            core.send(Push::Event { event });
             if let Body::User { to, .. } = body {
                 woken.extend(to);
             }
@@ -284,21 +306,10 @@ impl Inner {
         self.store.waiting(id)?.context(word!("Это сообщение уже отправлено", "This message has already been sent"))
     }
 
-    /// Before all others.
-    fn put_in_front(&self, row: &LineRow) -> Result<()> {
-        let mut order: Vec<String> = self.store.line(&row.chat)?.into_iter().map(|row| row.id).collect();
-        order.retain(|other| *other != row.id);
-        order.insert(0, row.id.clone());
-        self.store.order_line(&order)
-    }
-
-    /// The chat is thrown away, and nothing of it is said any more.
-    pub(crate) fn forget_line(&mut self, chat: &str) -> Result<()> {
+    /// The chat was thrown away with everything that has waited in its line, and nothing of it is said any more.
+    pub(crate) fn forget_line(&mut self, chat: &str, line: &[LineRow]) {
         self.given.retain(|_, given| given.chat != chat);
-        for row in self.store.line(chat)? {
-            self.refused.remove(&row.id);
-        }
-        self.store.drop_line(chat)
+        line.iter().for_each(|row| _ = self.refused.remove(&row.id));
     }
 
     fn limit_until(&self, member: &MemberRow) -> Option<String> {
@@ -323,7 +334,7 @@ impl Core {
     pub(crate) fn go_on(self: &Arc<Self>, chat: &str, anyway: bool) -> Result<Chat> {
         let (woken, chat) = {
             let mut inner = self.lock();
-            let woken = inner.advance(self, chat, anyway)?;
+            let woken = inner.advance(chat, anyway)?;
             let chat = inner.chat(chat)?;
             self.send(Push::Chat { chat: chat.clone() });
             (woken, chat)
@@ -337,7 +348,7 @@ impl Core {
     fn take_up(self: &Arc<Self>, chat: &str) -> Result<Chat> {
         let broken = {
             let inner = self.lock();
-            inner.store.set_goes_on(chat, None)?;
+            inner.store.write(|to| to.set_goes_on(chat, None))?;
             let held = inner.held(chat)?.map(|held| held.members).unwrap_or_default();
             let members = inner.store.members(chat)?.into_iter();
             let is_broken = |member: &MemberRow| {
@@ -358,10 +369,12 @@ impl Core {
                 .and_then(|held| held.until)
                 .context(word!("Неизвестно, когда вернётся лимит", "Nobody knows when the limit comes back"))?;
             let when = if inner.store.goes_on(chat)?.is_some() { None } else { Some(in_our_time(&until)?) };
-            inner.store.set_goes_on(chat, when.as_deref())?;
-            let chat = inner.chat(chat)?;
-            self.send(Push::Chat { chat: chat.clone() });
-            return Ok(chat);
+            return inner.store.write(|to| {
+                to.set_goes_on(chat, when.as_deref())?;
+                let chat = inner.chat(chat)?;
+                to.tell(Push::Chat { chat: chat.clone() });
+                Ok(chat)
+            });
         }
         self.take_up(chat)
     }
@@ -377,40 +390,52 @@ impl Core {
     }
 
     pub fn change_waiting(self: &Arc<Self>, id: &str, change: &LineChange) -> Result<Chat> {
-        let LineChange { text, to, before, editing, back } = change;
+        let LineChange { text, to: whom, before, editing, back } = change;
         let chat = {
             let mut inner = self.lock();
             let row = inner.still_ours(id)?;
-            if row.gone {
-                if !back {
-                    bail!(word!("Этого сообщения уже нет в очереди", "This message is not in the line any more"));
-                }
-                inner.store.take_from_line(id, false)?;
+            if row.gone && !back {
+                bail!(word!("Этого сообщения уже нет в очереди", "This message is not in the line any more"));
             }
-            let LineRow { chat, body: Body::User { text: old, to: whom, files, repeated, offered }, .. } = row else {
+            let is_gone = row.gone;
+            let LineRow { chat, body: Body::User { text: old, to: before_that, files, repeated, offered }, .. } = row
+            else {
                 bail!("not a message");
             };
-            if text.is_some() || to.is_some() {
+            let new = if text.is_some() || whom.is_some() {
                 let text = text.as_deref().map_or(old.clone(), |text| text.trim().to_owned());
                 if text.is_empty() && files.is_empty() {
                     bail!(word!("Пустое сообщение", "The message is empty"));
                 }
                 crate::core::fits(&text)?;
-                let to = match to {
-                    Some(to) => inner.whom(&chat, to)?,
-                    None => whom,
+                let to = match whom {
+                    Some(whom) => inner.whom(&chat, whom)?,
+                    None => before_that,
                 };
                 // Changed by hand it is the person's own.
                 let offered = offered && text == old;
-                inner.store.change_in_line(id, &Body::User { text, to, files, repeated, offered })?;
+                Some(Body::User { text, to, files, repeated, offered })
+            } else {
+                None
+            };
+            inner.store.write(|to| {
+                if is_gone {
+                    to.take_from_line(id, false)?;
+                }
+                if let Some(new) = &new {
+                    to.change_in_line(id, new)?;
+                }
+                if let Some(before) = before {
+                    let mut order: Vec<String> = to.line(&chat)?.into_iter().map(|row| row.id).collect();
+                    order.retain(|other| other != id);
+                    let place = order.iter().position(|other| other == before).unwrap_or(order.len());
+                    order.insert(place, id.to_owned());
+                    to.order_line(&order)?;
+                }
+                Ok(())
+            })?;
+            if new.is_some() {
                 inner.editing.remove(id);
-            }
-            if let Some(before) = before {
-                let mut order: Vec<String> = inner.store.line(&chat)?.into_iter().map(|row| row.id).collect();
-                order.retain(|other| other != id);
-                let place = order.iter().position(|other| other == before).unwrap_or(order.len());
-                order.insert(place, id.to_owned());
-                inner.store.order_line(&order)?;
             }
             match editing {
                 Some(true) => {
@@ -443,9 +468,9 @@ impl Core {
         let chat = {
             let mut inner = self.lock();
             let row = inner.still_ours(id)?;
+            inner.store.write(|to| to.take_from_line(id, true))?;
             inner.editing.remove(id);
             inner.refused.remove(id);
-            inner.store.take_from_line(id, true)?;
             row.chat
         };
         self.go_on(&chat, false)
@@ -460,8 +485,10 @@ impl Core {
                 .waiting(id)?
                 .filter(|row| !row.gone)
                 .context(word!("Это сообщение уже отправлено", "This message has already been sent"))?;
-            inner.put_in_front(&row)?;
-            inner.store.put_first(id)?;
+            inner.store.write(|to| {
+                put_in_front(to, &row)?;
+                to.put_first(id)
+            })?;
             // With a check everybody works for the same thing.
             let is_checked = inner.store.chat(&row.chat)?.is_some_and(|chat| chat.check.is_some());
             let members = inner.store.members(&row.chat)?.into_iter();
@@ -492,12 +519,12 @@ impl Core {
             let members = inner.store.members(&row.chat)?.into_iter().filter(|member| to.contains(&member.id));
             let (free, busy): (Vec<_>, Vec<_>) = members.partition(|member| inner.is_free(member));
             let mut busy: Vec<String> = busy.into_iter().map(|member| member.id).collect();
-            inner.put_in_front(&row)?;
-            inner.refused.remove(id);
-            if !free.is_empty() {
+            inner.store.write(|to| {
+                put_in_front(to, &row)?;
                 // Also after an answer that has not ended well.
-                inner.store.put_first(id)?;
-            }
+                if free.is_empty() { Ok(()) } else { to.put_first(id) }
+            })?;
+            inner.refused.remove(id);
             if is_call(&row) && !busy.is_empty() {
                 // In the middle of an answer a command is only a word.
                 inner.refused.insert(id.to_owned());
@@ -560,47 +587,28 @@ impl Core {
 
     /// Nobody is there any more to whom it could be said.
     pub(crate) fn leave_line(self: &Arc<Self>, chat: &str, member: &str) -> Result<()> {
-        {
-            let inner = self.lock();
-            for row in inner.store.line(chat)? {
+        self.lock().store.write(|line| {
+            for row in line.line(chat)? {
                 let Body::User { text, mut to, files, repeated, offered } = row.body else { continue };
                 if !to.iter().any(|id| id == member) {
                     continue;
                 }
                 to.retain(|id| id != member);
                 if to.is_empty() {
-                    inner.store.leave_line(&row.id)?;
+                    line.leave_line(&row.id)?;
                 } else {
-                    inner.store.change_in_line(&row.id, &Body::User { text, to, files, repeated, offered })?;
+                    line.change_in_line(&row.id, &Body::User { text, to, files, repeated, offered })?;
                 }
             }
-        }
+            Ok(())
+        })?;
         self.go_on(chat, false).map(drop)
-    }
-
-    /// Puts it at the end, under the name that the page has given it. A repeat stands there once at most.
-    pub(crate) fn wait_in_line(
-        &self,
-        inner: &Inner,
-        chat: &str,
-        body: &Body,
-        key: &str,
-        repeat: Option<&str>,
-    ) -> Result<String> {
-        if let Some(repeat) = repeat
-            && let Some(same) = inner.store.line(chat)?.into_iter().find(|row| row.repeat.as_deref() == Some(repeat))
-        {
-            return Ok(same.id);
-        }
-        let id = if key.is_empty() { Uuid::new_v4().to_string() } else { key.to_owned() };
-        inner.store.put_in_line(&id, chat, body, repeat)?;
-        Ok(id)
     }
 
     /// The files of messages that were taken away a day ago.
     pub(crate) fn sweep_line(&self, inner: &Inner) -> Result<()> {
         let before = (Timestamp::now() - jiff::SignedDuration::from_hours(24)).to_string();
-        for row in inner.store.sweep_line(&before)? {
+        for row in inner.store.write(|to| to.sweep_line(&before))? {
             said(&row).2.iter().for_each(|file| self.lose_file(&file.id));
         }
         Ok(())

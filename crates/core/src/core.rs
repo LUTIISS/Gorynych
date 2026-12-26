@@ -34,7 +34,7 @@ use crate::here::Here;
 use crate::language;
 use crate::let_in;
 use crate::library::Archive;
-use crate::line::Given;
+use crate::line::{Given, wait_in_line};
 use crate::log;
 use crate::login::LoginTask;
 use crate::member::{self, Next, Order};
@@ -55,7 +55,7 @@ use crate::skills::{self, Called};
 use crate::sorting;
 use crate::speaking::Speakers;
 pub use crate::store::Presence;
-use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, now};
+use crate::store::{self, Draft, MemberRow, OpenAsk, PushTo, Store, Writing, now};
 use crate::talk::{self, Voice};
 use crate::tasks;
 use crate::trust;
@@ -160,11 +160,35 @@ pub(crate) fn store_in(data: &Path) -> PathBuf {
     if before.exists() { before } else { data.join("gorynych.db") }
 }
 
+/// Everybody who hears of a change: the pages, the notices, the companion.
+pub(crate) struct Listeners {
+    push: broadcast::Sender<Arc<Push>>,
+    /// How often they were told of one.
+    told: AtomicU64,
+}
+
+impl Listeners {
+    /// So many changes may pile up for one of them before he has to look at everything anew.
+    pub fn new() -> Self {
+        Self { push: broadcast::channel(8192).0, told: AtomicU64::new(0) }
+    }
+
+    pub fn listen(&self) -> broadcast::Receiver<Arc<Push>> {
+        self.push.subscribe()
+    }
+
+    pub fn tell(&self, push: Push) {
+        // The picture of everything (`Inner::state`) has nothing of the words that are being written.
+        if !matches!(push, Push::Live { .. } | Push::LiveTool { .. }) {
+            self.told.fetch_add(1, Ordering::Relaxed);
+        }
+        let _ = self.push.send(Arc::new(push));
+    }
+}
+
 pub struct Core {
     inner: Mutex<Inner>,
-    push: broadcast::Sender<Arc<Push>>,
-    /// How often anybody was told of a change.
-    told: AtomicU64,
+    listeners: Arc<Listeners>,
     accounts: Accounts,
     data: PathBuf,
     patience: Duration,
@@ -398,7 +422,9 @@ impl Core {
             // What everybody begins with is written in the language of the Mac.
             language::speak(language::chosen(Some(&language::SYSTEM.into())));
         }
-        let store = Store::open(&file)?;
+        let mut store = Store::open(&file)?;
+        let listeners = Arc::new(Listeners::new());
+        store.tells(listeners.clone());
         language::speak(language::chosen(store.settings()?.get(language::SETTING)));
         let bringing = bring::left_from_before(&store)?;
         let accounts = Accounts::new(data.join("accounts"), paths.home.clone());
@@ -427,8 +453,7 @@ impl Core {
         };
         let core = Arc::new(Self {
             inner: Mutex::new(inner),
-            push: broadcast::channel(8192).0,
-            told: AtomicU64::new(0),
+            listeners,
             accounts,
             data,
             patience,
@@ -501,12 +526,9 @@ impl Core {
         self.copied.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// For whatever is in no file, and for a picture of it that was taken after it was written. What is written tells itself (`Writing::tell`).
     pub(crate) fn send(&self, push: Push) {
-        // The picture of everything (`Inner::state`) has nothing of the words that are being written.
-        if !matches!(push, Push::Live { .. } | Push::LiveTool { .. }) {
-            self.told.fetch_add(1, Ordering::Relaxed);
-        }
-        let _ = self.push.send(Arc::new(push));
+        self.listeners.tell(push);
     }
 
     pub(crate) fn accounts(&self) -> &Accounts {
@@ -757,7 +779,7 @@ impl Core {
         let mut inner = self.lock();
         // Whoever was in the middle of an answer holds up what was waiting for it. The others go on.
         for chat in inner.store.chats_with_a_line()? {
-            if let Err(problem) = inner.advance(self, &chat, false) {
+            if let Err(problem) = inner.advance(&chat, false) {
                 note!("a line stands still: {problem:#}");
             }
         }
@@ -825,7 +847,7 @@ impl Core {
         let mut first =
             vec![Push::Snapshot { state: Box::new(inner.state(self, voice)?), live: live.collect(), last_seq, anew }];
         first.extend(missed.into_iter().flatten().map(|event| Push::Event { event }));
-        Ok((first, self.push.subscribe()))
+        Ok((first, self.listeners.listen()))
     }
 
     pub fn events(&self, chat: &str, before: Option<i64>, limit: usize) -> Result<(Vec<ChatEvent>, bool)> {
@@ -1043,15 +1065,15 @@ impl Core {
             }
             // The chat, those who are in it, its first message and the key under which the page has asked for it: with only a part of them
             // written when the power goes, the page would ask once more and get a second chat, and both would be answered.
-            let (chat, event) = inner.store.all_or_nothing(|| {
-                inner.store.add_chat(&id, project, new_chat(), folder)?;
-                let to = members.iter().map(|new| inner.add_member(&id, new, 0)).collect::<Result<Vec<_>>>()?;
+            let (chat, event) = inner.store.write(|to| {
+                to.add_chat(&id, project, new_chat(), folder)?;
+                let all = members.iter().map(|new| inner.add_member(&id, new, 0)).collect::<Result<Vec<_>>>()?;
                 if bounds != Bounds::default() {
                     inner.write_bounds(Place::Chat(&id), &bounds)?;
                 }
-                let first = NewMessage { text: text.into(), files: files.into(), to, ..NewMessage::default() };
+                let first = NewMessage { text: text.into(), files: files.into(), to: all, ..NewMessage::default() };
                 let is_said = !text.is_empty() || !files.is_empty();
-                let event = if is_said { self.say_in(&inner, &id, &first, &How::Typed)?.1 } else { None };
+                let event = if is_said { self.say_in(&inner, to, &id, &first, &How::Typed)?.1 } else { None };
                 let chat = inner.chat(&id)?;
                 inner.remember_with(key, &chat)?;
                 Ok((chat, event))
@@ -1090,18 +1112,25 @@ impl Core {
                     bail!(word!("Кругов проверки от 1 до 5", "A review has 1 to 5 rounds"));
                 }
             }
-            inner.store.change_chat(id, title.as_deref(), *archived)?;
-            if let Some(check) = check {
-                inner.store.set_check(id, check.as_ref())?;
-            }
-            if let Some(stage) = stage {
-                inner.store.set_stage(id, stage.as_deref().filter(|stage| stage.len() <= 40))?;
-            }
-            if let Some(deleted) = deleted {
-                inner.store.throw_away(id, deleted)?;
-                if deleted {
-                    inner.forget_line(id)?;
+            let line = inner.store.write(|to| {
+                to.change_chat(id, title.as_deref(), *archived)?;
+                if let Some(check) = check {
+                    to.set_check(id, check.as_ref())?;
                 }
+                if let Some(stage) = stage {
+                    to.set_stage(id, stage.as_deref().filter(|stage| stage.len() <= 40))?;
+                }
+                if let Some(deleted) = deleted {
+                    to.throw_away(id, deleted)?;
+                }
+                let line = if deleted == Some(true) { to.line(id)? } else { Vec::new() };
+                if deleted == Some(true) {
+                    to.drop_line(id)?;
+                }
+                Ok(line)
+            })?;
+            if deleted == Some(true) {
+                inner.forget_line(id, &line);
             }
             let chat = inner.chat(id)?;
             self.send(Push::Chat { chat: chat.clone() });
@@ -1346,8 +1375,8 @@ impl Core {
         self.catch_up(chat);
         let said = {
             let mut inner = self.lock();
-            let (said, event) = inner.store.all_or_nothing(|| {
-                let (said, event) = self.say_in(&inner, chat, message, &how)?;
+            let (said, event) = inner.store.write(|to| {
+                let (said, event) = self.say_in(&inner, to, chat, message, &how)?;
                 if matches!(how, How::Typed) {
                     inner.remember_with(key, &said)?;
                 }
@@ -1371,37 +1400,44 @@ impl Core {
     }
 
     /// Writes down what is said, for whoever has the lock. Nobody is told before all that belongs to it is there.
-    fn say_in(&self, inner: &Inner, chat: &str, message: &NewMessage, how: &How) -> Result<(Said, Option<ChatEvent>)> {
-        let NewMessage { key, text, files, to, offered, .. } = message;
+    fn say_in(
+        &self,
+        inner: &Inner,
+        to: &Writing,
+        chat: &str,
+        message: &NewMessage,
+        how: &How,
+    ) -> Result<(Said, Option<ChatEvent>)> {
+        let NewMessage { key, text, files, to: whom, offered, .. } = message;
         let text = text.trim();
         let known = inner.chat(chat)?;
         if known.deleted_at.is_some() {
             bail!(word!("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
         }
-        let to = inner.whom(chat, to)?;
+        let whom = inner.whom(chat, whom)?;
         // With files it is a message of its own.
         let offered = *offered && files.is_empty();
         let files = self.give_files(files, chat)?;
         if NEW_CHAT.contains(&known.title.as_str()) {
             let about = files.first().filter(|_| text.is_empty()).map_or(text, |file| &file.name);
-            inner.store.change_chat(chat, Some(&title_of(about)), None)?;
+            to.change_chat(chat, Some(&title_of(about)), None)?;
         }
         let repeat = if let How::ByTheClock(repeat) = how { Some(*repeat) } else { None };
         let is_beside = matches!(how, How::Beside | How::Allowed(_));
-        let has_to_wait = !is_beside && inner.has_to_wait(chat, &to, repeat.is_some())?;
-        let body = Body::User { text: text.to_owned(), to, files, repeated: repeat.is_some(), offered };
+        let has_to_wait = !is_beside && inner.has_to_wait(chat, &whom, repeat.is_some())?;
+        let body = Body::User { text: text.to_owned(), to: whom, files, repeated: repeat.is_some(), offered };
         // By the clock nobody has read anything. Whoever writes has.
         let has_read = repeat.is_none();
         if has_to_wait {
             if has_read {
                 // Up to here, and not what comes later.
-                inner.store.look(chat, inner.store.last_of(chat)?)?;
+                to.look(chat, to.last_of(chat)?)?;
             }
-            return Ok((Said::Waits(self.wait_in_line(inner, chat, &body, key, repeat)?), None));
+            return Ok((Said::Waits(wait_in_line(to, chat, &body, key, repeat)?), None));
         }
-        let event = inner.store.add_event(chat, None, &body)?;
+        let event = to.add_event(chat, None, &body)?;
         // It is said. Whatever goes wrong from here on is no reason to keep it from everybody and to let the page send it again.
-        if has_read && let Err(problem) = inner.store.look(chat, event.seq) {
+        if has_read && let Err(problem) = to.look(chat, event.seq) {
             note!("it was not noted that a chat was read: {problem:#}");
         }
         Ok((Said::Seq(event.seq), Some(event)))
@@ -1998,7 +2034,7 @@ impl Core {
         }
         // After an answer that had broken off the line stood still for the others too.
         let chat = inner.store.member(id).ok().flatten().map(|member| member.chat);
-        let woken = chat.map_or(Ok(Vec::new()), |chat| inner.advance(self, &chat, false)).unwrap_or_default();
+        let woken = chat.map_or(Ok(Vec::new()), |chat| inner.advance(&chat, false)).unwrap_or_default();
         // Under the same lock: its queue is empty already, and whoever was told of the chat between the two saw one in which nobody works.
         inner.now_does(self, id, state);
         drop(inner);
@@ -2110,7 +2146,7 @@ impl Core {
                 woken = to;
             }
         }
-        match chat.map_or(Ok(Vec::new()), |chat| inner.advance(self, &chat, false)) {
+        match chat.map_or(Ok(Vec::new()), |chat| inner.advance(&chat, false)) {
             Ok(others) => woken.extend(others),
             Err(problem) => note!("the line did not go on: {problem:#}"),
         }
@@ -2410,7 +2446,7 @@ impl Inner {
     /// of them come at once, and with thousands of chats everybody waited for each.
     fn state(&self, core: &Core, voice: voice::Voice) -> Result<State> {
         const FRESH: Duration = Duration::from_secs(10);
-        let told = core.told.load(Ordering::Relaxed);
+        let told = core.listeners.told.load(Ordering::Relaxed);
         let kept = self.pictured.borrow().as_ref().and_then(|(state, then, at)| {
             (*then == told && at.elapsed() < FRESH).then(|| State { voice: voice.clone(), ..state.clone() })
         });
