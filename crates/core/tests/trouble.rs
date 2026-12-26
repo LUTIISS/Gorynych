@@ -227,6 +227,31 @@ async fn on_a_full_disk_a_message_is_not_given_to_the_agent_again_and_again() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn several_settings_are_kept_together_or_not_at_all() {
+    let desk = Desk::new().await;
+    let changes = serde_json::json!({ "text": "large", "theme": "x".repeat(30_000) });
+    assert!(desk.core.set(changes.as_object().unwrap()).is_err());
+    assert_eq!(desk.core.setting("text"), None, "it was refused, no page was told, and still it is kept");
+}
+
+#[test(flavor = "multi_thread")]
+async fn folders_with_notes_are_still_there_when_there_is_no_room_for_one_more() {
+    let desk = Desk::new().await;
+    let [first, second] = ["Созвоны", "Планы"].map(|name| {
+        let folder = desk.folder.with_file_name(name);
+        std::fs::create_dir(&folder).unwrap();
+        folder.to_string_lossy().into_owned()
+    });
+    desk.core.set_sources(&desk.project, std::slice::from_ref(&first)).unwrap();
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(Duration::from_secs(5)).unwrap();
+    disk.execute_batch("CREATE TRIGGER full BEFORE INSERT ON source BEGIN SELECT RAISE(ABORT, 'no room'); END;")
+        .unwrap();
+    assert!(desk.core.set_sources(&desk.project, &[first.clone(), second]).is_err());
+    assert_eq!(desk.core.state().unwrap().projects[0].sources, [first], "the ones from before are gone as well");
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_was_written_before_the_app_was_closed_is_kept() {
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);

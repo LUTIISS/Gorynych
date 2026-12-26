@@ -599,11 +599,13 @@ impl Store {
     }
 
     pub fn set_sources(&self, project: &str, folders: &[String]) -> Result<()> {
-        self.db.execute("DELETE FROM source WHERE project = ?", [project])?;
-        for folder in folders {
-            self.db.execute("INSERT OR IGNORE INTO source(project, path) VALUES(?, ?)", [project, folder])?;
-        }
-        Ok(())
+        self.all_or_nothing(|| {
+            self.db.execute("DELETE FROM source WHERE project = ?", [project])?;
+            for folder in folders {
+                self.db.execute("INSERT OR IGNORE INTO source(project, path) VALUES(?, ?)", [project, folder])?;
+            }
+            Ok(())
+        })
     }
 
     pub fn shared_sources(&self) -> Result<Vec<String>> {
@@ -612,12 +614,14 @@ impl Store {
 
     /// What no project has any more, none of them has to say no to.
     pub fn set_shared_sources(&self, folders: &[String]) -> Result<()> {
-        self.db.execute("DELETE FROM shared_source", [])?;
-        for folder in folders {
-            self.db.execute("INSERT OR IGNORE INTO shared_source(path) VALUES(?)", [folder])?;
-        }
-        self.db.execute("DELETE FROM unwanted_source WHERE path NOT IN (SELECT path FROM shared_source)", [])?;
-        Ok(())
+        self.all_or_nothing(|| {
+            self.db.execute("DELETE FROM shared_source", [])?;
+            for folder in folders {
+                self.db.execute("INSERT OR IGNORE INTO shared_source(path) VALUES(?)", [folder])?;
+            }
+            self.db.execute("DELETE FROM unwanted_source WHERE path NOT IN (SELECT path FROM shared_source)", [])?;
+            Ok(())
+        })
     }
 
     pub fn unwanted(&self, project: &str) -> Result<Vec<String>> {
@@ -625,13 +629,15 @@ impl Store {
     }
 
     pub fn set_unwanted(&self, project: &str, folders: &[String]) -> Result<()> {
-        self.db.execute("DELETE FROM unwanted_source WHERE project = ?", [project])?;
-        for folder in folders {
-            let sql =
-                "INSERT OR IGNORE INTO unwanted_source(project, path) SELECT ?, path FROM shared_source WHERE path = ?";
-            self.db.execute(sql, [project, folder])?;
-        }
-        Ok(())
+        self.all_or_nothing(|| {
+            self.db.execute("DELETE FROM unwanted_source WHERE project = ?", [project])?;
+            for folder in folders {
+                let sql = "INSERT OR IGNORE INTO unwanted_source(project, path)
+                    SELECT ?, path FROM shared_source WHERE path = ?";
+                self.db.execute(sql, [project, folder])?;
+            }
+            Ok(())
+        })
     }
 
     /// Everything that the agents of a project know beside it: its own folders first, then those for all projects.
@@ -892,10 +898,12 @@ impl Store {
 
     /// The whole line in its new order.
     pub fn order_line(&self, ids: &[String]) -> Result<()> {
-        for (place, id) in ids.iter().enumerate() {
-            self.db.execute("UPDATE line SET place = ? WHERE id = ?", params![place as i64, id])?;
-        }
-        Ok(())
+        self.all_or_nothing(|| {
+            for (place, id) in ids.iter().enumerate() {
+                self.db.execute("UPDATE line SET place = ? WHERE id = ?", params![place as i64, id])?;
+            }
+            Ok(())
+        })
     }
 
     pub fn put_first(&self, id: &str) -> Result<()> {
@@ -2098,27 +2106,32 @@ impl Store {
     pub fn remove_device(&self, id: &str) -> Result<Vec<String>> {
         let key: Option<String> =
             self.db.query_row("SELECT passkey FROM device WHERE id = ?", [id], |row| row.get(0)).optional()?.flatten();
-        let gone: Vec<String> =
-            self.all("DELETE FROM device WHERE id = ? OR passkey = ? RETURNING id", params![id, key], |row| {
-                row.get(0)
-            })?;
-        self.db.execute("DELETE FROM passkey WHERE id = ?", [key])?;
-        for device in &gone {
-            self.db.execute("DELETE FROM link WHERE device = ?", [device])?;
-            self.set_push(device, None)?;
-        }
-        Ok(gone)
+        // Half of it would be a lost phone that stands on no list any more and still gets what agents write.
+        self.all_or_nothing(|| {
+            let gone: Vec<String> =
+                self.all("DELETE FROM device WHERE id = ? OR passkey = ? RETURNING id", params![id, key], |row| {
+                    row.get(0)
+                })?;
+            self.db.execute("DELETE FROM passkey WHERE id = ?", [&key])?;
+            for device in &gone {
+                self.db.execute("DELETE FROM link WHERE device = ?", [device])?;
+                self.set_push(device, None)?;
+            }
+            Ok(gone)
+        })
     }
 
     pub fn set_push(&self, device: &str, to: Option<&PushTo>) -> Result<()> {
-        self.db.execute("DELETE FROM push WHERE device = ?", [device])?;
-        if let Some(PushTo { endpoint, key, secret }) = to {
-            // A page that was installed anew is another device with the same address.
-            self.db.execute("DELETE FROM push WHERE endpoint = ?", [endpoint])?;
-            let sql = "INSERT INTO push(device, endpoint, key, secret) VALUES(?, ?, ?, ?)";
-            self.db.execute(sql, params![device, endpoint, key, secret])?;
-        }
-        Ok(())
+        self.all_or_nothing(|| {
+            self.db.execute("DELETE FROM push WHERE device = ?", [device])?;
+            if let Some(PushTo { endpoint, key, secret }) = to {
+                // A page that was installed anew is another device with the same address.
+                self.db.execute("DELETE FROM push WHERE endpoint = ?", [endpoint])?;
+                let sql = "INSERT INTO push(device, endpoint, key, secret) VALUES(?, ?, ?, ?)";
+                self.db.execute(sql, params![device, endpoint, key, secret])?;
+            }
+            Ok(())
+        })
     }
 
     pub fn pushes(&self) -> Result<Vec<(String, PushTo)>> {
@@ -2406,6 +2419,22 @@ mod tests {
         tool("Command", "pnpm format", false);
         assert!(store.changed_in(&ways).unwrap().1);
         assert_eq!(store.changed_in(&[]).unwrap(), (vec![], false));
+    }
+
+    #[test]
+    fn a_phone_that_could_not_be_taken_off_the_list_still_stands_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
+        store.add_device("phone", "iPhone", "token", Some("key")).unwrap();
+        let to = PushTo { endpoint: "https://push.example/1".into(), key: vec![1], secret: vec![2] };
+        store.set_push("phone", Some(&to)).unwrap();
+        let full = "CREATE TRIGGER full BEFORE DELETE ON push BEGIN SELECT RAISE(ABORT, 'no room'); END;";
+        store.db.execute_batch(full).unwrap();
+        assert!(store.remove_device("phone").is_err());
+        assert_eq!(store.devices().unwrap().len(), 1, "nobody could take it off any more, and it goes on getting news");
+        store.db.execute_batch("DROP TRIGGER full").unwrap();
+        assert_eq!(store.remove_device("phone").unwrap(), ["phone"]);
+        assert!(store.pushes().unwrap().is_empty());
     }
 
     #[test]

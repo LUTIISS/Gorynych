@@ -1043,13 +1043,17 @@ impl Core {
 
     /// Changes what is named and leaves the rest. `null` forgets a setting.
     pub fn set(&self, changes: &serde_json::Map<String, serde_json::Value>) -> Result<()> {
-        let inner = self.lock();
-        for (name, value) in changes {
-            if name.is_empty() || name.len() > 60 || value.to_string().len() > 20_000 {
-                bail!(word!("Такую настройку не сохранить", "This setting cannot be saved"));
-            }
-            inner.store.set(name, Some(value).filter(|value| !value.is_null()))?;
+        let is_none = |(name, value): (&String, &serde_json::Value)| {
+            name.is_empty() || name.len() > 60 || value.to_string().len() > 20_000
+        };
+        if changes.iter().any(is_none) {
+            bail!(word!("Такую настройку не сохранить", "This setting cannot be saved"));
         }
+        let inner = self.lock();
+        inner.store.all_or_nothing(|| {
+            let mut all = changes.iter();
+            all.try_for_each(|(name, value)| inner.store.set(name, Some(value).filter(|value| !value.is_null())))
+        })?;
         let settings = inner.store.settings()?;
         let (before, now) = (language::now(), language::chosen(settings.get(language::SETTING)));
         language::speak(now);
