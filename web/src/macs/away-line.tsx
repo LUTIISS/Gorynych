@@ -1,4 +1,4 @@
-import { MoonStar, ShieldAlert } from "lucide-react";
+import { MoonStar, TriangleAlert } from "lucide-react";
 import type { Chat } from "@/api/types";
 import { saidTime } from "@/copies/when";
 import { useNow } from "@/lib/hooks";
@@ -10,7 +10,7 @@ export function AwayLine({ chat }: { chat: Chat }) {
   const mac = useMacOf(chat.id);
   const now = useNow();
   if (mac?.state !== "away") return null;
-  const Icon = mac.opened ? ShieldAlert : MoonStar;
+  const Icon = mac.opened ? TriangleAlert : MoonStar;
   const awayWords = () => text.macs.awayLine(mac.name, mac.since ? saidTime(mac.since, now) : undefined);
   return (
     <p role="status" className="mb-2 flex items-center gap-2 px-3.5 text-small text-muted-foreground md:px-4">

@@ -1,4 +1,4 @@
-import { Laptop, MoonStar, PencilLine, ShieldAlert, Unplug } from "lucide-react";
+import { Laptop, MoonStar, PencilLine, TriangleAlert, Unplug } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { addMac, forgetMac, renameMac } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -43,7 +43,7 @@ function Row({ mac }: { mac: OtherMac }) {
   const now = useNow();
   const [asks, setAsks] = useState<"rename" | "forget">();
   const chats = useData((data) => data.chats.filter(({ id }) => id.startsWith(`~${mac.id}~`)).length);
-  const Icon = mac.state === "here" ? Laptop : mac.state === "strange" ? Unplug : mac.opened ? ShieldAlert : MoonStar;
+  const Icon = mac.state === "here" ? Laptop : mac.state === "strange" ? Unplug : mac.opened ? TriangleAlert : MoonStar;
   return (
     <li className="flex min-h-14 items-center gap-3 py-2 ps-4 pe-2">
       <Icon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
@@ -51,7 +51,7 @@ function Row({ mac }: { mac: OtherMac }) {
         <p className="truncate font-medium">{mac.name}</p>
         <p className="text-small text-muted-foreground wrap-anywhere">
           {mac.opened ? words.openedText(mac.address) : howWords(mac, now)}
-          {chats > 0 ? `, ${words.chats(chats)}` : null}
+          {chats > 0 && !mac.opened ? `, ${words.chats(chats)}` : null}
         </p>
       </div>
       <MoreButton

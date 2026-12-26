@@ -89,9 +89,13 @@ test("a line that somebody opens on the way is told as such, with what one can d
     "Исключи адрес gorynych.tail1.ts.net из проверки антивируса",
   );
   await expect(main(page)).not.toContainText("спит");
+  // Nor does it sleep in the sign beside the name of the project.
+  const sign = main(page).getByTitle("Mac mini: Соединение вскрывают по дороге").first();
+  await expect(sign.locator("svg")).toHaveClass(/triangle/);
   await page.goto(`${core.url}/settings/devices`);
   const row = others(page).getByRole("listitem");
-  await expect(row).toContainText("Чаты через него не идут. Исключи адрес gorynych.tail1.ts.net из проверки или подключись из другой сети.");
+  // The sentence is whole, and nothing is counted behind it.
+  await expect(row.getByText("Чаты через него не идут.")).toHaveText(/ Исключи адрес gorynych\.tail1\.ts\.net из проверки или подключись из другой сети\.$/);
   core.there.change({ state: "here", since: undefined, opened: undefined });
   await expect(row).toContainText("На связи, 2 чата");
 });
