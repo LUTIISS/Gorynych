@@ -144,6 +144,12 @@ fn is_no_part_of_a_server(one: &Process) -> bool {
     is_shell && !runs_a_line || is_agent
 }
 
+/// A program with windows, like an editor that was opened in the folder. It listens for reasons of its own.
+fn is_an_app(one: &Process) -> bool {
+    // The Python of macOS comes out of Xcode, and is a server as good as any.
+    one.words.first().is_some_and(|word| word.contains("/Applications/") && !word.contains("/Python3.framework/"))
+}
+
 /// One that runs, whoever has started it.
 struct Found<'a> {
     first: &'a Process,
@@ -170,14 +176,13 @@ fn of_a_terminal<'a>(
     folders: &[PathBuf],
 ) -> Vec<Found<'a>> {
     let by_pid: HashMap<i32, &Process> = everybody.iter().map(|one| (one.pid, one)).collect();
-    let is_app = |one: &Process| one.words.first().is_some_and(|word| word.contains("/Applications/"));
     let is_inside = |one: &Process| {
         processes::folder_of(one.pid).filter(|place| folders.iter().any(|folder| place.starts_with(folder)))
     };
     let mut found: Vec<Found> = Vec::new();
     for one in everybody.iter().filter(|one| ports.contains_key(&one.pid)) {
         let is_ours = taken.contains(&one.pid) || one.member.is_some() || one.pid == std::process::id() as i32;
-        if is_ours || is_app(one) || is_shared(one) || is_an_agent(one) || is_no_part_of_a_server(one) {
+        if is_ours || is_an_app(one) || is_shared(one) || is_an_agent(one) || is_no_part_of_a_server(one) {
             continue;
         }
         let Some(folder) = is_inside(one) else { continue };
@@ -187,7 +192,7 @@ fn of_a_terminal<'a>(
             && above.pid > 1
             && above.pid != first.pid
             && !is_no_part_of_a_server(above)
-            && !is_app(above)
+            && !is_an_app(above)
             && is_inside(above).is_some()
         {
             first = above;
@@ -590,4 +595,35 @@ fn gone() -> &'static str {
 /// The mark of a server that the person had started in a terminal, when it was started again from here.
 fn of_a_person(project: &str) -> String {
     format!("project:{project}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_editor_is_no_server_and_the_python_of_xcode_is() {
+        let of = |word: &str| {
+            let words = vec![word.to_owned()];
+            Process { pid: 1, parent: 0, group: 1, born: 0, member: None, words }
+        };
+        assert!(is_an_app(&of("/Applications/Cursor.app/Contents/MacOS/Cursor")));
+        let python = "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
+        assert!(!is_an_app(&of(python)) && !is_an_app(&of("/opt/homebrew/bin/node")));
+    }
+
+    #[test]
+    fn a_command_is_shown_as_one_would_type_it() {
+        let words = |all: &[&str]| all.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>();
+        assert_eq!(typed(&words(&["npm", "run", "dev", "--", "--port=5173"])), "npm run dev -- --port=5173");
+        assert_eq!(typed(&words(&["node", "мой сервер.js", "", "it's"])), r"node 'мой сервер.js' '' 'it'\''s'");
+    }
+
+    #[test]
+    fn what_a_server_writes_is_shown_from_its_end_and_without_colours() {
+        assert_eq!(end_of(b"\x1b[32mready\x1b[0m at 5173\r\n\x07"), "ready at 5173\n");
+        let long = "строка\n".repeat(20_000);
+        let end = end_of(long.as_bytes());
+        assert!(end.len() < SHOWN_OF_IT + 20 && end.lines().all(|line| line == "строка"), "no half of a line");
+    }
 }
