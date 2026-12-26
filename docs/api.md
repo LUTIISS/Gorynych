@@ -54,9 +54,10 @@ the core, which answers for the person as far as the mode goes (`crates/core/src
   with a plan goes on with `auto`.
 - `program`: as the program itself is set up.
 
-A tool of a connected server (MCP) says only by its name what it does. One that looks is allowed from `auto` on, any other
-is asked about, and then `always` of the `ask` is its name, `server/tool`. A yes with `always: true` allows it for good, in
-every mode but `plan`: the name goes into the setting `allowed`, a list that the person can shorten in the settings.
+A tool of a connected server (MCP) says only by its name what it does, and the first word decides: `get_file` looks, `delete_list`
+does not. One that looks is allowed from `auto` on, any other is asked about, and then `always` of the `ask` is its name, `server/tool`. A
+yes with `always: true` allows it for good, in every mode but `plan`: the name goes into the setting `allowed`, a list that the person can
+shorten in the settings.
 
 `light: true` of an `ask` says that one may say yes to it from far away, with nothing of the chat before one's eyes: a commit, a push of a
 branch of its own, a draft, a package, an edit inside the project (`is_light` in `crates/core/src/risk.rs`). It can be taken back and
@@ -288,7 +289,8 @@ iOS closes the connection in the background. On `visibilitychange` to visible an
 with the last `seq` it has.
 
 `update` tells of a newer version of the app that lies on this Mac: `Update` is `{ version, problem? }`. Without a problem
-it is ready, and `POST /api/app/update` changes to it. It comes when it is found, and right after every `snapshot`.
+it is ready, and `POST /api/app/update` changes to it. It comes when it is found, and right after every `snapshot`. With the setting
+`updates: false` the app does not ask in the net for one.
 
 ### Who looks
 

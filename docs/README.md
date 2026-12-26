@@ -14,6 +14,7 @@ For whoever opens this repository for the first time. The rules stand in [AGENTS
 | [glossary.md](glossary.md) | The words of the code, and what a person sees for them in both languages |
 | [api.md](api.md) | The contract between the core and the page: every request, every push, every code of an error |
 | [how-it-works.md](how-it-works.md) | The same app for whoever uses it: what lies where, and what happens after a crash |
+| [platforms.md](platforms.md) | Where it runs and where not yet, what it is made of, what it talks to, which services it goes together with |
 | [releasing.md](releasing.md) | Number, build, signature, checks, updates, GitHub |
 
 ## The folders
