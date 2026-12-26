@@ -12,7 +12,7 @@ import { BUILT, type Built } from "./build.ts";
 
 /** The real service with programs that only pretend. Here the page and the core meet, and nobody's limits are spent. */
 export class Desk {
-  /** The name that the service gives to browsers. Without an app it stays the same after another start. */
+  /** The name that the service gives to browsers. Without an app it stays the same after another start, but not on a new Mac. */
   url = "";
   /** The folder of the only project there is. */
   readonly project: string;
@@ -62,7 +62,7 @@ export class Desk {
   async start() {
     this.#service = spawn(this.#built.gorynych, ["serve"], { env: this.#environment, stdio: "ignore" });
     for (let turn = 0; turn < 100; turn++) {
-      if (await this.answers()) return void (this.url ||= new URL(this.link()).origin);
+      if (await this.answers()) return void (this.url = new URL(this.link()).origin);
       await pause(100);
     }
     throw new Error("the service has not started");

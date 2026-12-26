@@ -48,7 +48,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gorynych_stand_in::strange::{OfClaude, of_antigravity, of_codex};
 use serde_json::{Value, json};
@@ -618,9 +618,12 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         }
         "медленно" | "глухо" => {
             let deaf = order == "глухо";
+            let began = Instant::now();
             for n in 0..if deaf { 100_000 } else { number } {
                 wire.piece(&format!("кусок{n} "));
-                match wire.hear(Some(Duration::from_millis(50))) {
+                // By the clock. Agents run below the programs of the person (`LOWER` in program.rs), and there macOS makes 180 ms out of 50.
+                let next = began + Duration::from_millis(50) * (n + 1);
+                match wire.hear(Some(next.saturating_duration_since(Instant::now()))) {
                     _ if deaf => {}
                     Some(Heard::Stop) => {
                         wire.end_block();
