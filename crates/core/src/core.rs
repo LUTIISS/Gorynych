@@ -201,7 +201,7 @@ pub struct Core {
     copied: Mutex<copies::Now>,
     /// The first page after a while without any.
     opened: Arc<tokio::sync::Notify>,
-    renamed: tokio::sync::Notify,
+    renamed: Arc<tokio::sync::Notify>,
     /// Held while somebody works with the skills.
     pub(crate) shelves: Mutex<Option<Archive>>,
     shelf: Mutex<notes::Shelf>,
@@ -457,7 +457,7 @@ impl Core {
             copying: tokio::sync::Mutex::default(),
             copied: Mutex::default(),
             opened: Arc::default(),
-            renamed: tokio::sync::Notify::new(),
+            renamed: Arc::default(),
             shelves: Mutex::default(),
             shelf: Mutex::default(),
             desk,
@@ -522,8 +522,8 @@ impl Core {
     }
 
     /// Everything that has a name of ours has another one now.
-    pub(crate) fn renamed(&self) -> &tokio::sync::Notify {
-        &self.renamed
+    pub(crate) fn renamed(&self) -> Arc<tokio::sync::Notify> {
+        self.renamed.clone()
     }
 
     pub(crate) fn fetching(&self) -> MutexGuard<'_, voice::Fetching> {

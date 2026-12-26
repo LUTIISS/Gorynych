@@ -1,6 +1,9 @@
 mod common;
 
-use common::Desk;
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::{Desk, PATIENCE};
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
 use tokio::test;
@@ -103,4 +106,35 @@ async fn an_account_at_work_cannot_be_removed() {
 
 fn checked_status(desk: &Desk, id: &str) -> AccountStatus {
     desk.core.state().unwrap().accounts.into_iter().find(|account| account.id == id).unwrap().status
+}
+
+/// A core that one of them kept would go on looking at folders and accounts for ever, beside the one that has come after it.
+#[test(flavor = "multi_thread")]
+async fn whoever_looks_again_and_again_ends_with_the_core() {
+    let mut desk = Desk::new().await;
+    desk.core.watch_terminals();
+    desk.core.watch_skills();
+    desk.core.keep_tidy();
+    desk.core.keep_copies();
+    desk.core.follow_the_clock();
+    desk.core.watch_accounts();
+    // It has looked at each of them once and waits now, minutes long.
+    let mut unseen = vec!["claude/own", "codex/own", "antigravity/own"];
+    desk.until("the first look at every account", |push| {
+        if let Push::Account { account } = push
+            && account.status != AccountStatus::Checking
+        {
+            unseen.retain(|id| *id != account.id);
+        }
+        unseen.is_empty().then_some(())
+    })
+    .await;
+    let core = Arc::downgrade(&desk.core);
+    drop(desk);
+    let ends = async {
+        while core.strong_count() > 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    tokio::time::timeout(PATIENCE, ends).await.expect("somebody holds it");
 }

@@ -33,19 +33,22 @@ struct Found {
 impl Core {
     /// Looks at every account now, and then again and again while some page is open.
     pub fn watch_accounts(self: &Arc<Self>) {
-        let core = self.clone();
+        let watched = Arc::downgrade(self);
         tokio::spawn(async move {
             // Asking the shell for its PATH can take seconds, and must not hold up the first page.
             let _ = tokio::task::spawn_blocking(|| program::find("claude")).await;
-            loop {
+            while let Some(core) = watched.upgrade() {
                 let accounts: Vec<AccountRef> = core.lock().known.keys().cloned().collect();
                 for account in accounts {
                     // One after another: each of these programs takes hundreds of megabytes.
                     core.check(&account).await;
                 }
+                let renamed = core.renamed();
+                // Whoever only waits here does not keep a core that nobody else has any more.
+                drop(core);
                 // At once when the language is another one: the limits have names.
-                let _ = tokio::time::timeout(EVERY, core.renamed().notified()).await;
-                while !core.somebody_looks() {
+                let _ = tokio::time::timeout(EVERY, renamed.notified()).await;
+                while watched.upgrade().is_some_and(|core| !core.somebody_looks()) {
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
             }
