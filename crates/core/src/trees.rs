@@ -66,16 +66,36 @@ async fn asking(folder: &Path, words: &[&str]) -> Result<Command> {
     // that only the folder itself names, because agents write there: nobody who watches it, no hook, nobody who checks signatures.
     let quiet = ["core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false"];
     run.arg("--no-optional-locks").args(quiet.into_iter().flat_map(|one| ["-c", one]));
-    run.arg("-C").arg(folder).args(words);
+    let (before, command, after) = parts(words);
+    run.arg("-C").arg(folder).args(before).arg(command);
+    // A repository inside of this one has a config of its own, and git would go into it to see what is new there: through its filters, and
+    // with whoever it names to show a difference. That it stands at another commit is seen without that.
+    run.args(match command {
+        "diff" => &["--ignore-submodules=dirty", "--submodule=short"][..],
+        "status" => &["--ignore-submodules=dirty"],
+        _ => &[],
+    });
+    run.args(after);
     // What is missing would be fetched, and the folder names the way there as well. A new working copy needs its files, and the person
     // has asked for it.
     if !words.starts_with(&["worktree", "add"]) {
         run.env("GIT_NO_LAZY_FETCH", "1");
     }
-    if words.iter().any(|word| ["diff", "status"].contains(word)) {
+    // Before git takes a copy away it looks whether something has changed in it.
+    if ["diff", "status", "cat-file"].contains(&command) || (command, after.first()) == ("worktree", Some(&"remove")) {
         run.envs(without_filters(&program, folder).await);
     }
     Ok(run)
+}
+
+/// What stands before the command, like `-c name=value`, the command itself, and the rest.
+fn parts<'a, 'b>(words: &'a [&'b str]) -> (&'a [&'b str], &'b str, &'a [&'b str]) {
+    let mut at = 0;
+    while let Some(word) = words.get(at).filter(|word| word.starts_with('-')) {
+        at += if *word == "-c" { 2 } else { 1 };
+    }
+    let (before, rest) = words.split_at(at.min(words.len()));
+    rest.split_first().map_or((before, "", &[]), |(command, after)| (before, command, after))
 }
 
 fn why(said: &Output) -> String {
@@ -93,8 +113,8 @@ pub(crate) async fn feed(folder: &Path, words: &[&str], input: Vec<u8>) -> Resul
     Ok(said.stdout)
 }
 
-/// A file that has changed goes through a filter before it is compared, and that is a program. Those of the person stay, and those that
-/// only the folder itself names are emptied: then git takes the file as it is.
+/// A file that has changed goes through a filter before it is compared or handed out, and that is a program. Those of the person stay, and
+/// those that only the folder itself names are emptied: then git takes the file as it is.
 async fn without_filters(program: &Path, folder: &Path) -> Vec<(String, String)> {
     let mut ask = program::command(program);
     ask.arg("-C").arg(folder);
@@ -105,7 +125,7 @@ async fn without_filters(program: &Path, folder: &Path) -> Vec<(String, String)>
     while let (Some(scope), Some(key)) = (parts.next(), parts.next()) {
         names.extend(key.rsplit_once('.').filter(|_| ["local", "worktree"].contains(&scope)).map(|(name, _)| name));
     }
-    let emptied = [("clean", ""), ("process", ""), ("required", "false")];
+    let emptied = [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")];
     let all = names.into_iter().flat_map(|name| emptied.map(|(key, value)| (format!("{name}.{key}"), value)));
     let mut variables = Vec::new();
     for (place, (key, value)) in all.enumerate() {
@@ -241,6 +261,32 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// git asks by itself whether something has changed in a copy before it takes it away.
+    #[tokio::test]
+    async fn a_copy_goes_without_the_programs_that_the_folder_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let [folder, copy] = ["site", "copy"].map(|name| dir.path().canonicalize().unwrap().join(name));
+        std::fs::create_dir(&folder).unwrap();
+        let git = |words: &[&str]| {
+            let me = ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null"];
+            let mut run = std::process::Command::new("git");
+            let run = run.env("GIT_CONFIG_GLOBAL", "/dev/null").arg("-C").arg(&folder).args(me).args(words);
+            assert!(run.output().unwrap().status.success(), "{words:?}");
+        };
+        std::fs::write(folder.join(".gitattributes"), "* filter=mine\n").unwrap();
+        std::fs::write(folder.join("a.txt"), "one").unwrap();
+        git(&["init", "-q"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "x"]);
+        git(&["worktree", "add", "-q", copy.to_str().unwrap()]);
+        let caught = folder.join(".git/caught");
+        git(&["config", "filter.mine.clean", &format!("touch '{}'; cat", caught.display())]);
+        // The same words and another time: git has to look into it.
+        std::fs::write(copy.join("a.txt"), "one").unwrap();
+        say(&folder, &["worktree", "remove", copy.to_str().unwrap()]).await.unwrap();
+        assert_eq!((copy.exists(), caught.exists()), (false, false));
+    }
 
     #[test]
     fn what_git_lists_is_read_line_by_line() {

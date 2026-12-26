@@ -316,6 +316,40 @@ async fn looking_at_a_repository_that_somebody_has_sent_starts_nothing_of_it() {
     assert!(!caught.exists(), "what is missing is fetched with its programs");
 }
 
+/// It has a config of its own, and git goes into it by itself to see whether something has changed there.
+#[test(flavor = "multi_thread")]
+async fn a_repository_inside_of_the_folder_starts_nothing_either() {
+    let here = Chat::new().await;
+    let caught = here.folder.join(".git/caught");
+    let trap = here.put(".git/trap", format!("#!/bin/sh\ntouch '{}'\ncat\n", caught.display()));
+    std::fs::set_permissions(&trap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let inner = here.folder.join("theme");
+    here.put("theme/.gitattributes", "*.css filter=mine\n");
+    here.put("theme/a.css", TOKENS);
+    git(&inner, 3000, &["init", "-q", "-b", "main"]);
+    git(&inner, 3000, &["add", "-A"]);
+    git(&inner, 3000, &["commit", "-q", "-m", "x"]);
+    here.put(".gitmodules", "[submodule \"theme\"]\n\tpath = theme\n\turl = ./theme\n\tignore = none\n");
+    here.commit(3000);
+    git(&here.folder, 0, &["config", "diff.submodule", "diff"]);
+    // The folder has a space in its name, and these go through a shell.
+    let trap = format!("'{trap}'");
+    git(&inner, 0, &["config", "filter.mine.clean", &trap]);
+    here.put("theme/a.css", TOKENS.replace("12px", "16px"));
+    here.put("src/tokens.css", TOKENS.replace("12px", "20px"));
+    assert_eq!(here.change("src/tokens.css").await.added, 1);
+    assert!(!caught.exists(), "what has changed is asked, and a file in there goes through its programs");
+    assert_eq!(gorynych_core::trees::trees_of(&here.folder).await.unwrap()[0].changed, 1);
+    assert!(!caught.exists(), "how far the folder is");
+
+    // Another commit in there, and it names who is to show what is new in it.
+    git(&inner, 0, &["commit", "-q", "-a", "-m", "y"]);
+    git(&inner, 0, &["config", "diff.external", &trap]);
+    let _ = std::fs::remove_file(&caught);
+    here.desk.core.changes_of(&here.chat.id, None).await.unwrap();
+    assert!(!caught.exists(), "what is new in there is shown by its programs");
+}
+
 #[test(flavor = "multi_thread")]
 async fn without_git_and_before_the_first_commit_it_is_said_what_can_be_known() {
     let desk = Desk::new().await;
