@@ -40,10 +40,12 @@ export default function OverTheField({ who, isTyping }: CompanionProps) {
   const now = useNow();
   const mood = moodOf({ chat, accounts, isTyping, now });
   const isBusy = useSpeaksAny(chat.members) && inSight;
-  const once = useOnce(chat.id, mood === "works", mood === "rests" && inSight);
+  // While the person types he sits, and the work goes on all the same.
+  const once = useOnce(chat.id, working(chat).length > 0, mood === "rests" && inSight);
   const atWork = useAtWork();
   const looksLeft = useSideOfPointer(shown, mood === "rests" && once === undefined);
-  const pose: Pose = once ?? mood;
+  // Whoever is needed comes before everything that he does for himself.
+  const pose: Pose = mood === "needed" ? mood : (once ?? mood);
 
   /** What he has brought lies open in the chat. */
   const showQuestion = () => document.querySelector("[data-open-ask]")?.scrollIntoView({ block: "center", behavior: "smooth" });

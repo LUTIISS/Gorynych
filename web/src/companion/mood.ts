@@ -39,9 +39,10 @@ export const HARD = 3 * 60_000;
 
 /**
  * Whether what has just ended is worth a salute: it went well, and it has taken its time or somebody else has checked it. A
- * salute for everything would soon be one for nothing.
+ * salute for everything would soon be one for nothing. Whoever waits for the person has not ended: `outcome` is still that of the
+ * answer before.
  */
-export function wasHard(chat: Pick<Chat, "outcome">, lasted: number, last: ChatEvent[]): boolean {
-  if (chat.outcome !== "done") return false;
+export function wasHard(chat: Chat, lasted: number, last: ChatEvent[]): boolean {
+  if (chat.outcome !== "done" || waiting(chat).length > 0) return false;
   return lasted >= HARD || last.some(({ body }) => body.kind === "relay" && body.what === "check");
 }

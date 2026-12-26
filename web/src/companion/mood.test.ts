@@ -30,12 +30,15 @@ describe("what the companion does", () => {
 describe("what is worth a salute", () => {
   const checked = [{ body: { kind: "relay", what: "check" } }] as unknown as ChatEvent[];
   it("is work that has taken its time, or that somebody has checked", () => {
-    expect(wasHard({ outcome: "done" }, HARD, [])).toBe(true);
-    expect(wasHard({ outcome: "done" }, 20_000, checked)).toBe(true);
-    expect(wasHard({ outcome: "done" }, 20_000, [])).toBe(false);
+    expect(wasHard(chat(member("idle")), HARD, [])).toBe(true);
+    expect(wasHard(chat(member("idle")), 20_000, checked)).toBe(true);
+    expect(wasHard(chat(member("idle")), 20_000, [])).toBe(false);
   });
   it("is nothing that has gone wrong", () => {
-    expect(wasHard({ outcome: "failed" }, HARD * 2, checked)).toBe(false);
+    expect(wasHard({ ...chat(member("idle")), outcome: "failed" }, HARD * 2, checked)).toBe(false);
+  });
+  it("is no work that has only stopped for a question", () => {
+    expect(wasHard(chat(member("idle"), member("waiting")), HARD * 2, checked)).toBe(false);
   });
 });
 
