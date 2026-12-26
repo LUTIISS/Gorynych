@@ -17,6 +17,7 @@ mod acts;
 mod out;
 use acts::Found;
 pub use acts::{Act, Acts, acts};
+use out::{SERIOUS, WITH};
 
 /// What an agent asks for.
 #[derive(Clone, PartialEq, Debug)]
@@ -332,107 +333,6 @@ const LANGUAGES: &[&str] = &["python", "python3", "node", "tsx", "ts-node", "den
 
 const NOWHERE: &[&str] = &["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "-"];
 
-/// Programs that are never harmless, or that reach other machines. What they do without harm is in `ONLY_TELL`.
-const ALWAYS: &[&str] = &[
-    "ansible",
-    "ansible-playbook",
-    "at",
-    "aws",
-    "az",
-    "batch",
-    "chown",
-    "chsh",
-    "crontab",
-    "csrutil",
-    "dd",
-    "diskutil",
-    "doas",
-    "dropdb",
-    "dropuser",
-    "dscl",
-    "eval",
-    "fastlane",
-    "fdisk",
-    "fly",
-    "flyctl",
-    "ftp",
-    "gcloud",
-    "gh-pages",
-    "gsutil",
-    "halt",
-    "helm",
-    "heroku",
-    "kubectl",
-    "launchctl",
-    "lp",
-    "lpr",
-    "mail",
-    "netlify",
-    "newfs_apfs",
-    "np",
-    "nvram",
-    "osascript",
-    "passwd",
-    "pmset",
-    "pulumi",
-    "rclone",
-    "reboot",
-    "s3cmd",
-    "scp",
-    "security",
-    "semantic-release",
-    "sendmail",
-    "sftp",
-    "shutdown",
-    "spctl",
-    "ssh",
-    "su",
-    "sudo",
-    "surge",
-    "tccutil",
-    "terraform",
-    "tmutil",
-    "tofu",
-    "vercel",
-    "visudo",
-    "wrangler",
-];
-
-/// What the programs of `ALWAYS` do without changing anything, or only on this Mac.
-const ONLY_TELL: &[(&str, &[&str])] = &[
-    ("csrutil", &["status"]),
-    ("diskutil", &["info", "list"]),
-    ("helm", &["lint", "list", "template"]),
-    ("kubectl", &["describe", "get", "logs", "version"]),
-    ("launchctl", &["list", "managername", "print"]),
-    ("netlify", &["dev", "status"]),
-    ("pulumi", &["preview"]),
-    ("security", &["find-identity"]),
-    ("terraform", &["fmt", "plan", "show", "validate", "version"]),
-    ("tofu", &["fmt", "plan", "show", "validate", "version"]),
-    ("vercel", &["dev", "inspect", "logs", "ls", "whoami"]),
-    ("wrangler", &["dev", "tail", "types", "whoami"]),
-];
-
-/// The first word after the name of a program that makes it a different thing.
-const WITH: &[(&str, &[&str])] = &[
-    ("npm", &["publish", "unpublish", "login", "adduser", "token", "deprecate", "owner"]),
-    ("pnpm", &["publish", "login"]),
-    ("yarn", &["publish", "login"]),
-    ("bun", &["publish"]),
-    ("cargo", &["publish", "login", "yank", "owner"]),
-    ("gem", &["push", "yank"]),
-    ("twine", &["upload"]),
-    ("brew", &["uninstall", "remove", "services"]),
-    ("defaults", &["write", "delete", "import"]),
-    // From then on what stands in a file of the folder runs whenever somebody goes there.
-    ("direnv", &["allow", "grant", "permit"]),
-    ("mise", &["trust"]),
-    // A link with which one comes in here, and can answer for the person.
-    ("gorynych", &["link"]),
-    ("mysqladmin", &["drop"]),
-];
-
 /// Programs whose words are only names and texts: `ls deploy` deploys nothing.
 const ONLY_NAMES: &[&str] = &[
     "[", "awk", "cat", "cd", "chmod", "code", "cp", "diff", "du", "echo", "fd", "file", "find", "git", "grep", "head",
@@ -715,12 +615,11 @@ impl<'a> Place<'a> {
         let second = args.plain.get(1).copied().unwrap_or_default();
         // What it is will be known only when it runs.
         let is_unknown = name.contains('$');
-        let only_tells = ONLY_TELL.iter().any(|(program, words)| *program == name && words.contains(&first))
-            || name == "pmset" && has(&["g"])
-            || name == "spctl" && has(&["a", "assess"]);
-        let is_named = ALWAYS.contains(&name) && !only_tells
+        let only_tells = name == "pmset" && has(&["g"]) || name == "spctl" && has(&["a", "assess"]);
+        let is_named = SERIOUS.iter().any(|(program, _, tells)| *program == name && !tells.contains(&first))
+            && !only_tells
             || name.starts_with("mkfs")
-            || WITH.iter().any(|(program, words)| *program == name && words.contains(&first))
+            || WITH.iter().any(|(program, _, words)| *program == name && words.contains(&first))
             || program.contains('/') && says_far(name);
         let empties = has(&["force-reset", "accept-data-loss"])
             || matches!((first, second), ("migrate" | "db" | "database", "reset" | "drop"));

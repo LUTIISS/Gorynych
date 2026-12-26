@@ -106,40 +106,6 @@ const ONLY_NAME: &[&str] = &[
 /// The first word of these is what they look for.
 const LOOK_FOR: &[&str] = &["ag", "awk", "egrep", "fgrep", "grep", "jq", "rg", "sed"];
 
-/// Other machines, and services that are paid for or seen by everybody.
-const FAR: &[&str] = &[
-    "ansible",
-    "ansible-playbook",
-    "aws",
-    "az",
-    "fastlane",
-    "fly",
-    "flyctl",
-    "ftp",
-    "gcloud",
-    "gh-pages",
-    "gsutil",
-    "helm",
-    "heroku",
-    "kubectl",
-    "mail",
-    "netlify",
-    "np",
-    "pulumi",
-    "rclone",
-    "s3cmd",
-    "scp",
-    "semantic-release",
-    "sendmail",
-    "sftp",
-    "ssh",
-    "surge",
-    "terraform",
-    "tofu",
-    "vercel",
-    "wrangler",
-];
-
 /// All there are of git itself, but for a few that reach other machines or run whatever they are told, like `send-pack` and `hook`. Any other
 /// word is an alias or a program beside it, and nobody knows what it does.
 const OF_GIT: &[&str] = &[
@@ -517,11 +483,8 @@ impl Place<'_> {
         if changes_packages(name, &args) {
             found.insert(Act::Packages);
         }
-        let publishes = WITH.iter().any(|(program, words)| {
-            let is_for_this_mac =
-                matches!(*program, "brew" | "defaults" | "direnv" | "gorynych" | "mise" | "mysqladmin");
-            *program == name && !is_for_this_mac && words.contains(&first)
-        });
+        let publishes =
+            WITH.iter().any(|(program, act, words)| *program == name && *act == Act::Publish && words.contains(&first));
         let is_script = match name {
             "make" | "gmake" | "just" | "task" | "rake" => args.plain.iter().any(|word| says_it_leaves(word)),
             "npm" | "pnpm" | "yarn" | "bun" | "turbo" | "nx" | "lerna" | "composer" | "hatch" | "mise" | "pdm"
@@ -663,7 +626,7 @@ impl Place<'_> {
             "open" if args.plain.iter().any(|word| word.contains("://") && !is_here(word)) => {
                 _ = found.insert(Act::Web)
             }
-            _ if FAR.contains(&name) && self.is_regretted(words) => _ = found.insert(Act::Publish),
+            _ if out::reaches_others(name) && self.is_regretted(words) => _ = found.insert(Act::Publish),
             _ if program.contains('/') => {
                 // Without a first line that names a program the shell runs it.
                 let is_of_the_shell = self.is_new(program) || name.ends_with(".sh");
