@@ -31,6 +31,8 @@ interface Options {
   asking: string[];
   /** A key has asked for the end, which may not be drawn. */
   onEnd(): void;
+  /** The end is in sight, or nearly: what stands there has been seen. */
+  onNear(): void;
   /** The chat is taken from the page. `at`: the piece at the upper edge, for whoever was reading above. */
   onGone(at: Anchor | undefined): void;
 }
@@ -42,6 +44,8 @@ interface ThreadScroll {
   below: RefObject<HTMLDivElement | null>;
   /** The person has gone up and new text comes out of sight. */
   away: boolean;
+  /** The chat goes with its end at this moment. Not so while something is unfolded there, which may push out of sight what comes next. */
+  follows: boolean;
   /** Something was written there since. */
   hasGrown: boolean;
   /** Nothing is left below, not even a line. */
@@ -101,6 +105,7 @@ export function useThreadScroll(options: Options): ThreadScroll {
   const now = useRef(options);
   const [follower] = useState(() => createFollower(options.fromEnd, () => now.current.complete));
   const [away, setAway] = useState(!options.fromEnd);
+  const [follows, setFollows] = useState(options.fromEnd);
   const [hasGrown, setGrown] = useState(false);
   const [isAtEnd, setAtEnd] = useState(options.fromEnd);
   const [hiddenAsks, setHiddenAsks] = useState<string[]>([]);
@@ -209,7 +214,9 @@ export function useThreadScroll(options: Options): ThreadScroll {
       const left = last.end - last.top;
       const isAway = !follower.goes() && (left > FAR || !complete);
       setAway(isAway);
+      setFollows(follower.goes());
       if (!isAway) setGrown(false);
+      if (!isAway) now.current.onNear();
       setAtEnd(complete && left <= VERY_END);
       const { top, bottom } = box.getBoundingClientRect();
       const isHidden = (card: Element) => {
@@ -329,6 +336,8 @@ export function useThreadScroll(options: Options): ThreadScroll {
       if (line) {
         unfolded = at;
         follower.rest(() => line.isConnected && line.getAttribute("aria-expanded") === "true", at);
+        // Told now: words may come before anything is measured again.
+        setFollows(follower.goes());
       }
       const arrows = target.closest("[data-ways]");
       if (arrows) {
@@ -472,5 +481,5 @@ export function useThreadScroll(options: Options): ThreadScroll {
     return true;
   }, []);
 
-  return { view, content, below, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace };
+  return { view, content, below, away, follows, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace };
 }

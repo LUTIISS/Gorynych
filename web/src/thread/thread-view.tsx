@@ -144,12 +144,13 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isDrawn(part, range))), [parts, range]);
   const complete = range.to === EVERYTHING.to && !isApart;
   const last = history.events.at(-1)?.seq;
-  const { view, content, below, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace } = useThreadScroll({
+  const { view, content, below, away, follows, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace } = useThreadScroll({
     complete,
     isOther,
     fromEnd: begins === undefined,
     asking: [...new Set(asks.flatMap(({ memberId }) => memberId ?? []))],
     onEnd: () => goToEnd(),
+    onNear: () => !isOther && setSeen(last),
     onGone(at) {
       keepPlace(chat.id, at && { ...at, seq: seqOf(at.name), last: last ?? 0 });
       onGone();
@@ -157,7 +158,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   });
   // Something new may also be where nothing is drawn, and nothing on the page has grown then.
   const [seen, setSeen] = useState(kept?.last ?? last);
-  if (!away && !isOther && seen !== last) setSeen(last);
+  if (follows && !isOther && seen !== last) setSeen(last);
 
   // Where to go once what has to be there is drawn.
   const next = useRef<{ piece: string; words: string; stays?: boolean } | { ask: string } | { back: Place } | "end" | null>(kept ? { back: kept } : null);

@@ -72,6 +72,24 @@ test("details that are opened at the end stay under the hand, and the chat goes 
   await isAtEnd(page);
 });
 
+test("words that come in the very moment in which details are opened are told about as new", async ({ page, long }) => {
+  await open(page, long);
+  const group = await sixActions(page, long);
+  // Before the page draws what comes next, the person has pressed.
+  await group.evaluate((button: HTMLElement) => {
+    const { requestAnimationFrame: soon } = window;
+    window.requestAnimationFrame = (draw) => {
+      window.requestAnimationFrame = soon;
+      button.click();
+      return soon.call(window, draw);
+    };
+  });
+  await goesOn(page, long);
+  await expect(page.getByRole("button", { name: "Чтение src/a.ts" })).toBeVisible();
+  await expect(news(page)).toBeVisible();
+  await expect(down(page)).toHaveCount(0);
+});
+
 test("details that are left open do not hold the chat for ever", async ({ page, long }) => {
   await page.clock.install();
   await open(page, long);
