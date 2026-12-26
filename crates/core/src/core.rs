@@ -764,6 +764,16 @@ impl Core {
 
     /// Everything a page needs to begin or to catch up, and the channel with all that follows.
     pub fn subscribe(&self, after: Option<i64>) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
+        self.subscribe_with(after, MOST_MISSED)
+    }
+
+    /// The same for whoever tells the person what is news: there nothing may be missing, however much it was.
+    pub fn subscribe_again(&self, after: i64) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
+        const EVERYTHING: usize = 1_000_000;
+        self.subscribe_with(Some(after), EVERYTHING)
+    }
+
+    fn subscribe_with(&self, after: Option<i64>, most: usize) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
         let voice = self.voice();
         let inner = self.lock();
         let last_seq = inner.store.last_seq()?;
@@ -774,9 +784,8 @@ impl Core {
             text: now.text.clone(),
             tool: now.tool.clone(),
         });
-        let mut missed =
-            after.map_or_else(|| Ok(Vec::new()), |after| inner.store.events_after(after, MOST_MISSED + 1))?;
-        let anew = missed.len() > MOST_MISSED;
+        let mut missed = after.map_or_else(|| Ok(Vec::new()), |after| inner.store.events_after(after, most + 1))?;
+        let anew = missed.len() > most;
         if anew {
             missed.clear();
         }

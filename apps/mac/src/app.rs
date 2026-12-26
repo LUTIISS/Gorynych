@@ -431,7 +431,7 @@ impl Desk {
     }
 
     /// Follows everything that happens, for the notices.
-    fn watch(&mut self, runtime: &Runtime, server: &Server) {
+    fn watch(&mut self, runtime: &Runtime, server: &Arc<Server>) {
         let core = &server.core;
         let replies = self.wishes.clone();
         self.notices = Notices::new(move |reply| {

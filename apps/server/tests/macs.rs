@@ -9,7 +9,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use gorynych_core::model::{ChatChange, Member, Mode, NewMember};
+use gorynych_core::model::{ChatChange, Member, Mode, NewMember, Push};
 use gorynych_core::{Core, Paths};
 use gorynych_server::news::{Can, Watch, Word};
 use gorynych_server::{Door, Home, Server, Service, home_address, home_door, new_link, router};
@@ -1032,6 +1032,36 @@ async fn whoever_tells_the_person_what_goes_on_hears_of_the_other_mac_too() {
     assert_eq!(news.chat, format!("~{id}~{chat}"));
     assert!(news.title.starts_with("Вход, "), "with the name of its Mac: {}", news.title);
     assert_eq!(news.can, Can::Reply);
+}
+
+/// Here so much happens at once that nobody could follow. How everything is here is looked up then, and says nothing of the other Mac.
+#[test(flavor = "multi_thread")]
+async fn whoever_waits_on_the_other_mac_still_counts_after_too_much_has_happened_here() {
+    let (here, there) = (Mac::new().await, Mac::new().await);
+    let (chat, member) = there.chat("Вход");
+    let (_, mut all) = here.app.as_ref().unwrap().1.server.everything().unwrap();
+    here.takes_in(&there).await;
+    let (mut watch, mut count) = (Watch::default(), 0);
+    let mut hear = async || {
+        let push = tokio::time::timeout(PATIENCE, all.recv()).await.expect("nothing comes any more").unwrap();
+        for word in watch.hear(&push) {
+            if let Word::Count(now) = word {
+                count = now;
+            }
+        }
+        (push, count)
+    };
+    there.core().say(&chat, "команда", std::slice::from_ref(&member.id)).unwrap();
+    while hear().await.1 == 0 {}
+    (0..9000).for_each(|_| here.core().set(&serde_json::Map::new()).unwrap());
+    here.core().set(json!({ "end": true }).as_object().unwrap()).unwrap();
+    let counted = loop {
+        let (push, counted) = hear().await;
+        if matches!(&*push, Push::Settings { settings, .. } if settings.contains_key("end")) {
+            break counted;
+        }
+    };
+    assert_eq!(counted, 1);
 }
 
 /// As from the buttons of a notice, or from the companion.

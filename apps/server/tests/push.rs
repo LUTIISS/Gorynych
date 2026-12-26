@@ -11,8 +11,9 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
-use gorynych_core::model::{Mode, NewMember};
+use gorynych_core::model::{self, Chat, MemberState, Mode, NewMember, Push};
 use gorynych_core::{Core, Paths, log};
+use gorynych_server::news::{Watch, Word};
 use gorynych_server::{Door, Server, new_link, push, router};
 use hmac::{Hmac, Mac as _};
 use p256::elliptic_curve::sec1::ToSec1Point as _;
@@ -157,6 +158,83 @@ async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     // Anything less than high may wait until somebody takes the phone into the hand.
     assert_eq!((&headers["urgency"], &done["tag"]), (&"high".parse().unwrap(), &json!(format!("done:{chat}"))));
     assert_eq!(done["body"], "Claude закончил\nОтвет был: да");
+}
+
+/// Conversations from a terminal come by the hundred, or twenty agents write, and whoever tells the person falls behind. What happens meanwhile is told
+/// all the same, a question that waits above all, and what is settled is taken back. Nothing is told that was told before, or that the person has seen to.
+#[test(flavor = "multi_thread")]
+async fn what_is_news_while_too_much_happens_at_once_is_told_and_only_once() {
+    let desk = Desk::new();
+    let patience = Duration::from_secs(20);
+    let (first, mut all) = desk.server.everything().unwrap();
+    let mut watch = Watch::default();
+    first.iter().for_each(|push| _ = watch.hear(push));
+    let mut hear = async |is_enough: &dyn Fn(&Push, usize) -> bool| {
+        let (mut told, mut taken) = (Vec::new(), Vec::new());
+        loop {
+            let push = tokio::time::timeout(patience, all.recv()).await.expect("nothing comes any more");
+            let push = push.expect("something was missed");
+            for word in watch.hear(&push) {
+                match word {
+                    Word::Tell(news) => told.push((news.chat, news.text)),
+                    Word::Take(name) => taken.push(name),
+                    _ => {}
+                }
+            }
+            if is_enough(&push, told.len()) {
+                told.sort();
+                return (told, taken);
+            }
+        }
+    };
+    let sorted = |mut news: Vec<(&String, &str)>| {
+        news.sort();
+        news.into_iter().map(|(chat, text)| (chat.clone(), text.to_owned())).collect::<Vec<_>>()
+    };
+    let until = async |chat: &String, is_so: &dyn Fn(&Chat) -> bool| {
+        let comes = async {
+            while !is_so(&desk.core.chat(chat).unwrap()) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(patience, comes).await.unwrap();
+    };
+    let is_over = |chat: &Chat| chat.outcome.is_some();
+    let waits = |chat: &Chat| chat.members[0].state == MemberState::Waiting;
+    let says_yes = |chat: &String| {
+        let events = desk.core.events(chat, None, 50).unwrap().0;
+        let asked = events
+            .into_iter()
+            .find_map(|event| if let model::Body::Ask { id, .. } = event.body { Some(id) } else { None });
+        desk.core.answer(asked.as_deref().unwrap(), true, None, Default::default()).unwrap();
+        format!("ask:{}", asked.unwrap())
+    };
+    let (goes_on, gone) = (desk.ask("команда"), desk.ask("который раз"));
+    assert_eq!(hear(&|_, told| told == 2).await.0, sorted(vec![(&goes_on, "rm -rf dist"), (&gone, "раз 1")]));
+    // From here on nobody listens.
+    let (ends, read, asks) = (desk.ask("который раз"), desk.ask("который раз"), desk.ask("команда"));
+    until(&read, &is_over).await;
+    desk.core.saw(&read, desk.core.events(&read, None, 1).unwrap().0[0].seq).unwrap();
+    until(&asks, &waits).await;
+    says_yes(&asks);
+    until(&asks, &is_over).await;
+    desk.core.say(&asks, "команда", &[desk.core.chat(&asks).unwrap().members[0].id.clone()]).unwrap();
+    until(&asks, &waits).await;
+    let settled = says_yes(&goes_on);
+    until(&goes_on, &is_over).await;
+    until(&ends, &is_over).await;
+    let thrown = model::ChatChange { deleted: Some(true), ..Default::default() };
+    desk.core.change_chat(&gone, &thrown).unwrap();
+    desk.core.erase_chat(&gone).unwrap();
+    desk.core.set(json!({ "theme": "night" }).as_object().unwrap()).unwrap();
+    // More than is kept for anybody.
+    (0..9000).for_each(|_| desk.core.set(&serde_json::Map::new()).unwrap());
+    let has = |push: &Push, name| matches!(push, Push::Settings { settings, .. } if settings.contains_key(name));
+    let (told, taken) = hear(&|push, _| has(push, "theme")).await;
+    assert_eq!(told, sorted(vec![(&ends, "раз 1"), (&goes_on, "Ответ был: да"), (&asks, "rm -rf dist")]));
+    assert!(taken.contains(&settled) && taken.contains(&format!("done:{gone}")), "{taken:?}");
+    desk.core.set(json!({ "end": true }).as_object().unwrap()).unwrap();
+    assert!(hear(&|push, _| has(push, "end")).await.0.is_empty(), "nothing of it is told again");
 }
 
 /// Whoever wants to hear nothing of agents has not meant the lock of the door.

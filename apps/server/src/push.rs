@@ -19,7 +19,6 @@ use p256::elliptic_curve::sec1::ToSec1Point as _;
 use p256::{PublicKey, SecretKey, ecdh};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::broadcast::error::RecvError;
 use tokio::task::{AbortHandle, JoinSet};
 use ureq::Agent;
 use ureq::config::IpFamily;
@@ -107,11 +106,7 @@ pub fn follow(server: &Arc<Server>, pace: Pace) -> Result<()> {
             watch.hear(&push);
         }
         loop {
-            let push = match pushes.recv().await {
-                Ok(push) => push,
-                Err(RecvError::Lagged(_)) => continue,
-                Err(RecvError::Closed) => return,
-            };
+            let Ok(push) = pushes.recv().await else { return };
             for word in watch.hear(&push) {
                 match word {
                     Word::Count(chats) => count = chats,

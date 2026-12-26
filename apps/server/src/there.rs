@@ -1024,10 +1024,15 @@ impl Pace {
 /// Everything that happens in the chats that stand here, those of this Mac and those of the others, for whoever tells the person
 /// about it (`news.rs`). What comes from another one has the name of its Mac behind the title.
 pub struct Everything {
+    server: Weak<Server>,
     ours: broadcast::Receiver<Arc<Push>>,
     others: broadcast::Receiver<Arc<Heard>>,
     waiting: VecDeque<Push>,
     known: HashMap<String, Neighbour>,
+    /// The last event of this Mac that was handed on.
+    last: i64,
+    /// Chats of this Mac of which there is still something to tell: somebody works there, or the person has not seen what has come of it.
+    open: HashSet<String>,
 }
 
 /// Another Mac, as far as notices need it.
@@ -1065,17 +1070,90 @@ fn titled(title: &str, mac: &str) -> String {
 }
 
 impl Everything {
-    /// As from the core itself (`subscribe`): whoever has missed something hears of that.
+    /// The same as from the core itself (`subscribe`), and nothing is missed, however much happens at once: of a notice that was not told
+    /// nobody would ever know. There is only one mistake, that the core is gone.
     pub async fn recv(&mut self) -> Result<Arc<Push>, broadcast::error::RecvError> {
+        use broadcast::error::RecvError::{Closed, Lagged};
         loop {
             if let Some(push) = self.waiting.pop_front() {
+                self.has_heard(&push);
                 return Ok(Arc::new(push));
             }
             tokio::select! {
-                push = self.ours.recv() => return push,
-                heard = self.others.recv() => self.take(&*heard?),
+                push = self.ours.recv() => match push {
+                    Ok(push) => {
+                        self.has_heard(&push);
+                        return Ok(push);
+                    }
+                    Err(Lagged(_)) => self.catch_up().map_err(|_| Closed)?,
+                    Err(Closed) => return Err(Closed),
+                },
+                heard = self.others.recv() => match heard {
+                    Ok(heard) => self.take(&heard),
+                    Err(Lagged(_)) => {
+                        let server = self.server.upgrade().ok_or(Closed)?;
+                        server.others().iter().for_each(|heard| self.take(heard));
+                    }
+                    Err(Closed) => return Err(Closed),
+                },
             }
         }
+    }
+
+    fn has_heard(&mut self, push: &Push) {
+        match push {
+            Push::Event { event } if !is_there(&event.chat_id) => self.last = self.last.max(event.seq),
+            Push::Chat { chat } if !is_there(&chat.id) => self.note(chat),
+            Push::ChatGone { id } => _ = self.open.remove(id),
+            _ => {}
+        }
+    }
+
+    fn note(&mut self, chat: &Chat) {
+        if chat.unread || chat.members.iter().any(|member| member.state != MemberState::Idle || member.queued > 0) {
+            self.open.insert(chat.id.clone());
+        } else {
+            self.open.remove(&chat.id);
+        }
+    }
+
+    /// As a page does it that comes back: how everything is now, then every event since the last one, and then the chats that they were in. Only
+    /// with these the end of an answer becomes news (`news.rs`).
+    fn catch_up(&mut self) -> Result<()> {
+        let server = self.server.upgrade().context("the service is gone")?;
+        let (first, ours) = server.core.subscribe_again(self.last)?;
+        self.ours = ours;
+        let mut touched = std::mem::take(&mut self.open);
+        let (mut chats, mut settings, mut answered) = (Vec::new(), None, HashSet::new());
+        for push in &first {
+            match push {
+                Push::Snapshot { state, .. } => {
+                    chats.clone_from(&state.chats);
+                    settings = Some(Push::Settings { settings: state.settings.clone(), language: state.language });
+                }
+                Push::Event { event } => {
+                    touched.insert(event.chat_id.clone());
+                    if let Body::AskDone { id, .. } = &event.body {
+                        answered.insert(id.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Whoever has got an answer meanwhile does not ask any more.
+        let is_past = |body: &Body| matches!(body, Body::Ask { id, .. } if answered.contains(id));
+        let is_news = |push: &Push| !matches!(push, Push::Event { event } if is_past(&event.body));
+        self.waiting.extend(first.into_iter().filter(is_news));
+        chats.iter().for_each(|chat| self.note(chat));
+        for id in touched {
+            let now = chats.iter().find(|chat| chat.id == id).cloned();
+            self.waiting.push_back(now.map_or(Push::ChatGone { id }, |chat| Push::Chat { chat }));
+        }
+        // How everything is here says nothing of the other Macs.
+        server.others().iter().for_each(|heard| self.take(heard));
+        // The app takes its look and its language out of these alone.
+        self.waiting.extend(settings);
+        Ok(())
     }
 
     fn take(&mut self, heard: &Heard) {
@@ -1120,10 +1198,15 @@ impl Everything {
 
 impl Server {
     /// First how everything is, and then what happens.
-    pub fn everything(&self) -> Result<(Vec<Push>, Everything)> {
+    pub fn everything(self: &Arc<Self>) -> Result<(Vec<Push>, Everything)> {
         let (mut first, ours) = self.core.subscribe(None)?;
-        let (waiting, known) = Default::default();
-        let mut all = Everything { ours, others: self.hear_others(), waiting, known };
+        let (waiting, known, open) = Default::default();
+        let (server, others) = (Arc::downgrade(self), self.hear_others());
+        let mut all = Everything { server, ours, others, waiting, known, last: 0, open };
+        if let Some(Push::Snapshot { state, last_seq, .. }) = first.first() {
+            all.last = *last_seq;
+            state.chats.iter().for_each(|chat| all.note(chat));
+        }
         self.others().iter().for_each(|heard| all.take(heard));
         first.extend(all.waiting.drain(..));
         Ok((first, all))
