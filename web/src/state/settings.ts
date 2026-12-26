@@ -40,12 +40,26 @@ export function useSetting<T>(name: string, read: Read<T>): T {
 
 export const setting = <T>(name: string, read: Read<T>): T => read(valueOf(data.get(), name));
 
+/** One after another. Two at once go over two lines, and on a slow one the first may arrive last: the Mac would keep what was given up. */
+let before: Promise<unknown> | undefined;
+
+function save(changes: Settings): Promise<unknown> {
+  const mine = before ? before.then(() => saveSettings(changes)) : saveSettings(changes);
+  const over = mine
+    .catch(() => {})
+    .finally(() => {
+      if (before === over) before = undefined;
+    });
+  before = over;
+  return mine;
+}
+
 /** Counts at once, on this device. `null` forgets a setting. If the Mac says no, the old value is back with a notice. */
 export async function setSettings(changes: Settings): Promise<boolean> {
   change(({ wanted }) => ({ wanted: { ...wanted, ...changes } }));
   let problem: { error: unknown } | undefined;
   try {
-    await saveSettings(changes);
+    await save(changes);
   } catch (error) {
     problem = { error };
   }

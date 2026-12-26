@@ -43,9 +43,45 @@ describe("a setting", () => {
     answers[0]!();
     await first;
     expect(theme()).toBe("light");
+    // One after another, so it goes only now.
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
     answers[1]!();
     await second;
     expect(theme()).toBe("light");
+  });
+
+  it("is on the Mac as it was chosen last, also when the line hands over the first change after the second one", async () => {
+    let kept: Record<string, unknown> = {};
+    const underWay: (() => void)[] = [];
+    vi.spyOn(calls, "saveSettings").mockImplementation(
+      (changes) =>
+        new Promise((done) => {
+          underWay.push(() => {
+            kept = { ...kept, ...changes };
+            done({});
+          });
+        }),
+    );
+    const both = Promise.all([setSettings({ theme: "dark" }), setSettings({ theme: "light" })]);
+    // Of what is under way at the same time the last one arrives first.
+    for (let turn = 0; turn < 5; turn += 1) {
+      for (const arrives of underWay.splice(0).toReversed()) arrives();
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+    await both;
+    expect(kept.theme).toBe("light");
+    push(kept);
+    expect(theme()).toBe("light");
+  });
+
+  it("goes to the Mac also when the change before it has got lost", async () => {
+    const save = vi
+      .spyOn(calls, "saveSettings")
+      .mockRejectedValueOnce(new Problem("no_connection", "Mac не отвечает"))
+      .mockResolvedValue({});
+    const [first, second] = [setSettings({ theme: "dark" }), setSettings({ text: "large" })];
+    expect([await first, await second]).toEqual([false, true]);
+    expect(save).toHaveBeenLastCalledWith({ text: "large" });
   });
 
   it("is the usual one when nothing sensible is stored", () => {
