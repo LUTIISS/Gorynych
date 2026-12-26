@@ -14,6 +14,11 @@ const pictures = "shots.spec.ts";
 const { WALKS } = process.env;
 const wanted = WALKS === "only" ? { testMatch: walks } : { testIgnore: WALKS === "none" ? [pictures, ...walks] : pictures };
 
+// The tests live in the early afternoon, whenever and wherever they run: around midnight "two hours ago" is yesterday, and names of days stand
+// where a test looks for a time. In the names of these zones the sign is the other way round.
+const ahead = 14 - new Date().getUTCHours();
+const timezoneId = `Etc/GMT${ahead > 0 ? "-" : "+"}${Math.abs(ahead)}`;
+
 // Every worker has a pretend Mac of its own, on a port from 5290 to 5293 (tests/e2e/setup.ts).
 // The projects run one after another (package.json), so there is never more than one kind of browser at a time.
 export default defineConfig({
@@ -29,7 +34,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   use: {
     locale: "ru-RU",
-    timezoneId: "Europe/Moscow",
+    timezoneId,
     trace: "retain-on-failure",
   },
   projects: [
