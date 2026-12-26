@@ -48,14 +48,12 @@ only one shape to test. A released step is never edited: there are people with s
 conversation that ends there. The files stay as they are until the person says otherwise, and every agent hears what the other version has
 changed.
 
-**Files go back by name, after a list and a yes** (`before.rs`). With three agents in one folder the work of the others would go along, and for
-that reason nothing went back at all up to 0.13. So the folder is looked at before every message, now and then during an answer and after it, and
-each change is written down with whoever has made it. A tool names its file; of a command only the time is known, and the page says so. Offered is
-what the answers that go aside have changed. What somebody else has touched since is named with them and left alone, and when the person wants it
-all the same, only the lines of those answers go wherever they can be told apart. One more moment is kept right before, so one press takes all
-of it back. An Enter throws no file away. *Not:* the checkpoints of Claude Code, which put back whole files and know nothing of commands and of
-others. A stash or a commit of our own: nothing of ours is ever in the repository of the person. Guessing: who was quicker than the look,
-another branch, another folder, and it says why there is no way back.
+**Files go back by name, after a list and a yes** (`before.rs`). With three agents in one folder the work of the others would go along. So the folder is
+looked at before every message, now and then during an answer and after it, and each change is written down with whoever has made it. A tool names
+its file; of a command only the time is known, and the page says so. Offered is what the answers that go aside have changed. What somebody else has
+touched since is named with them and left alone, and when the person wants it all the same, only the lines of those answers go wherever they can be
+told apart. One more moment is kept right before, so one press takes all of it back. *Not:* the checkpoints of Claude Code, which put back whole
+files and know nothing of commands and of others, and a stash or a commit of our own: nothing of ours is ever in the repository of the person.
 
 **What broke off goes on by itself**, after an update always, after a crash or a restart of the Mac once: whatever it did may be what has
 brought the app down. Whoever has closed the app has been told what breaks off, and finds a button. Agents begin one after another.
@@ -66,9 +64,8 @@ person can press again, once they know.
 **Copies lie apart from the data**, in the home folder: a program that cleans up behind a deleted app takes the data along. No sign-in, no
 key and no device is in them. What comes back from one never changes what is here.
 
-**No model is asked where counting is enough.** What somebody often says, which chat belongs to which project, what is left running, the
-chronicle: all of it is counted on this Mac. Only overviews and a few quick replies are written by the smallest model, and only once the
-person has agreed or somebody looks.
+**No model is asked where counting is enough.** What somebody often says, which chat belongs to which project, the chronicle: all of it is counted here.
+Only overviews and a few quick replies are written by the smallest model, and only once the person has agreed or somebody looks.
 
 ## What agents may do
 
@@ -95,6 +92,10 @@ person.
 **What agents leave running is told, and ended only by the person.** Somebody may be looking at that very server. It is known by a mark in
 its environment (`left.rs`), so also after a restart. macOS hides the environment of its own programs: a bare `ruby` of the system is not
 seen.
+
+**From the page only that is started which has run here before** (`servers.rs`). macOS tells its program, its words and its folder, and the person sees
+all of it once. *Not:* a field for a command, which would make a shell out of every phone, or a command out of a chat or out of the scripts of a
+project. Docker is asked, and never started or stopped: databases of other projects stand on it (`containers.rs`).
 
 **Agents give way.** What they start runs a class below the rest (`program::worker`). macOS has a VPN in that very class, and beside builds
 in the usual one a ping through it took 160 ms instead of 40. `nice` made no difference.
@@ -165,8 +166,8 @@ Everything else leads into the chat, where one reads what came before. *Not:* a 
 **While he is in sight macOS waits a minute with a notice** (`Speech` in `apps/server/src/companion.rs`). One of the two is enough, and whoever
 was not there still gets it, with its sound. A phone hears of it at once, as always.
 
-**He steps aside while others see the screen**, as far as macOS says that they do. The function for it is not public, so it is looked for when it
-is needed, and without it he stays. The setting says that it is not always noticed. *Not:* calling it hidden from recordings.
+**He steps aside while others see the screen**, as far as macOS tells it. The function for that is not public, so it is looked for when it is needed,
+and without it he stays. The setting says that it is not always noticed. *Not:* calling it hidden from recordings.
 
 ## From outside
 
@@ -187,8 +188,7 @@ So the helper waits longer than an iPhone does, and a full house lets go of whoe
 first words, and the script that asks again, stand in `web/index.html` itself.
 
 **Nobody in the house can knock.** The library of Tailscale would open a port for the whole network at home and does not need one
-(`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one: through it a phone is reached without a relay, and it does
-not answer strangers.
+(`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one, and it does not answer strangers.
 
 **A link connects once, and from outside a face is needed too.** The name of the address is public, so it protects nothing. What a connected phone can do
 is said before the first link and agreed to (`web/src/components/full-access.tsx`). *Not:* in a line under the code, which nobody reads then.
@@ -219,9 +219,9 @@ in two and little is left to wait for at the end. The sound is never written int
 breaks the English words in Russian speech.
 
 **What somebody writes tips the scales of what is heard** (`likely` in `voice.rs`). Whisper guesses the language of every passage, and words that
-it takes for another one come back translated into it: short Russian with an English word came out in English for whoever has the app in
-English. So the language of the last messages needs fifty times less to be believed than English, which was measured, and still every
-English phrase was heard as one. *Not:* a language that has to be chosen first. Many people mix two of them within an hour.
+it takes for another one come back translated: short Russian with an English word came out in English. So the language of the last messages
+needs fifty times less to be believed than English, which was measured, and still every English phrase was heard as one. *Not:* a language that
+has to be chosen first. Many people mix two of them within an hour.
 
 **A sentence is believed when it was read twice with the same words.** Whisper puts a full stop where there was only a breath
 (`dictation.rs`).

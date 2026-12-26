@@ -21,22 +21,22 @@ const WORTH_A_WORD: u64 = 50 * 1024 * 1024;
 const PATIENCE: Duration = Duration::from_secs(3);
 
 /// One of them with everything it has started. The first is the one that nobody is above but an agent, or not even that.
-struct Family<'a> {
-    member: &'a str,
-    first: &'a Process,
-    all: Vec<&'a Process>,
+pub(crate) struct Family<'a> {
+    pub member: &'a str,
+    pub first: &'a Process,
+    pub all: Vec<&'a Process>,
     /// Its agent is still here, so it has not been left. It would go on without it all the same.
-    has_agent: bool,
+    pub has_agent: bool,
 }
 
 impl Family<'_> {
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         format!("{}-{}", self.first.pid, self.first.born)
     }
 }
 
 /// All that agents have started and what does not end with them. `agents`: those who are still here.
-fn families<'a>(everybody: &'a [Process], agents: &Agents) -> Vec<Family<'a>> {
+pub(crate) fn families<'a>(everybody: &'a [Process], agents: &Agents) -> Vec<Family<'a>> {
     let by_pid: HashMap<i32, &Process> = everybody.iter().map(|one| (one.pid, one)).collect();
     let above = |one: &'a Process| {
         let mut seen = HashSet::from([one.pid]);
@@ -65,7 +65,7 @@ fn families<'a>(everybody: &'a [Process], agents: &Agents) -> Vec<Family<'a>> {
 }
 
 /// The program of an agent itself. When the app has ended all of a sudden, one may go on with its answer for nobody.
-fn is_an_agent(one: &Process) -> bool {
+pub(crate) fn is_an_agent(one: &Process) -> bool {
     let speaks_to_us = |word: &String| ["-p", "app-server", "acp"].contains(&word.as_str());
     let name = |word: &String| word.rsplit('/').next().unwrap_or_default().to_owned();
     // Some of them are scripts, and the first word is who runs them.
@@ -75,7 +75,7 @@ fn is_an_agent(one: &Process) -> bool {
 
 /// What carries the containers of every project on this Mac. An agent may have started it, and then it has our mark. But whoever presses
 /// "Stop" means one server, and with this one all databases of all projects would be gone, after three seconds by force.
-fn is_shared(one: &Process) -> bool {
+pub(crate) fn is_shared(one: &Process) -> bool {
     const APPS: [&str; 3] = ["/Docker.app/", "/OrbStack.app/", "/Podman Desktop.app/"];
     const NAMES: [&str; 6] = ["colima", "limactl", "vfkit", "krunkit", "gvproxy", "podman"];
     one.words.iter().take(2).any(|word| {
@@ -85,7 +85,7 @@ fn is_shared(one: &Process) -> bool {
 }
 
 /// As one would say it: `npm run dev`, `vite`, `http.server 8000`. Without the paths, which only fill the line.
-fn spoken(words: &[String]) -> String {
+pub(crate) fn spoken(words: &[String]) -> String {
     const RUN_OTHERS: [&str; 10] = ["node", "python", "python3", "Python", "ruby", "php", "sh", "bash", "zsh", "env"];
     const TAKE_ORDERS: [&str; 12] =
         ["npm", "pnpm", "yarn", "npx", "bun", "deno", "cargo", "make", "go", "swift", "rails", "docker"];
@@ -120,9 +120,18 @@ fn ports(of: &[i32]) -> HashMap<i32, Vec<u16>> {
     if of.is_empty() {
         return HashMap::new();
     }
-    let pids = of.iter().map(i32::to_string).collect::<Vec<_>>().join(",");
+    ask_for_ports(&["-p", &of.iter().map(i32::to_string).collect::<Vec<_>>().join(",")])
+}
+
+/// Those of everybody who belongs to this person.
+pub(crate) fn all_ports() -> HashMap<i32, Vec<u16>> {
+    // SAFETY: a plain number.
+    ask_for_ports(&["-u", &unsafe { libc::getuid() }.to_string()])
+}
+
+fn ask_for_ports(whose: &[&str]) -> HashMap<i32, Vec<u16>> {
     let mut ask = std::process::Command::new("/usr/sbin/lsof");
-    ask.args(["-nP", "-iTCP", "-sTCP:LISTEN", "-a", "-p", &pids, "-Fpn"]);
+    ask.args(["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn", "-a"]).args(whose);
     let said = ask.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output();
     read_ports(&said.map(|said| String::from_utf8_lossy(&said.stdout).into_owned()).unwrap_or_default())
 }
@@ -155,7 +164,7 @@ fn end(all: &[&Process], signal: i32) {
 }
 
 /// Asks them to end, and does not take no for an answer.
-fn end_all(all: &[&Process]) {
+pub(crate) fn end_all(all: &[&Process]) {
     end(all, libc::SIGTERM);
     let limit = Instant::now() + PATIENCE;
     loop {
@@ -216,15 +225,19 @@ impl Core {
         left
     }
 
+    /// Whether it is told of at all: not the program of an agent, nothing that other projects stand on, and nothing small without a port.
+    pub(crate) fn is_worth_a_word(family: &Family, has_ports: bool) -> bool {
+        // Without a port nobody can say of what has an agent whether it is a server or a helper.
+        let is_small =
+            || family.has_agent || family.all.iter().map(|one| processes::memory(one.pid)).sum::<u64>() < WORTH_A_WORD;
+        !is_an_agent(family.first) && !family.all.iter().any(|one| is_shared(one)) && (has_ports || !is_small())
+    }
+
     fn as_left(&self, family: &Family, ports: &HashMap<i32, Vec<u16>>) -> Option<Left> {
         let mut ports: Vec<u16> = family.all.iter().filter_map(|one| ports.get(&one.pid)).flatten().copied().collect();
         ports.sort_unstable();
         ports.dedup();
-        // Without a port nobody can say of what has an agent whether it is a server or a helper.
-        let is_small =
-            || family.has_agent || family.all.iter().map(|one| processes::memory(one.pid)).sum::<u64>() < WORTH_A_WORD;
-        if is_an_agent(family.first) || family.all.iter().any(|one| is_shared(one)) || (ports.is_empty() && is_small())
-        {
+        if !Self::is_worth_a_word(family, !ports.is_empty()) {
             return None;
         }
         // Nobody here knows it when another Gorynych of the same person has started it.

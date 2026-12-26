@@ -1,0 +1,232 @@
+//! What runs for a project: servers, in and out of a chat, and containers. Only macOS tells what runs, so the servers are tested there.
+
+mod common;
+
+use std::process::Command;
+use std::time::Duration;
+
+use common::Desk;
+use gorynych_core::containers::{Docker, Turn};
+use serde_json::json;
+use tokio::test;
+
+/// In the folder of the test the pretended servers write down where they can be reached.
+#[cfg(target_os = "macos")]
+fn port(desk: &Desk) -> u16 {
+    std::fs::read_to_string(desk.folder.join("port")).unwrap().parse().unwrap()
+}
+
+#[cfg(target_os = "macos")]
+fn answers(port: u16) -> bool {
+    std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn a_server_of_an_agent_is_stopped_and_started_again_without_the_agent() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let me = chat.members[0].id.clone();
+    desk.say(&chat, "сервер");
+    desk.turns(&[&me]).await;
+    let first = port(&desk);
+
+    let seen = desk.core.servers(&desk.project).unwrap();
+    let [one] = &seen.runs[..] else { panic!("{seen:?}") };
+    assert_eq!((one.name.as_str(), one.ports.as_slice()), ("claude serves", &[first][..]));
+    assert_eq!((one.chat_id.as_deref(), one.is_known, one.has_log), (Some(chat.id.as_str()), false, false));
+    assert!(one.command.ends_with("claude serves") && one.memory > 100_000 && one.processor.is_none(), "{one:?}");
+    assert!(seen.rests.is_empty(), "what runs does not rest: {seen:?}");
+    // The program of the agent is still there, and what it holds is told apart from its server.
+    let [agent] = &seen.agents[..] else { panic!("{seen:?}") };
+    assert_eq!((agent.member_id.as_str(), agent.chat_id.as_str()), (me.as_str(), chat.id.as_str()));
+    assert!(agent.memory > 100_000 && desk.core.servers(&desk.project).unwrap().runs[0].processor.is_some());
+    let other = desk.folder.with_file_name("другой");
+    std::fs::create_dir(&other).unwrap();
+    let other = desk.core.add_project(other.to_str().unwrap()).unwrap().id;
+    assert!(desk.core.servers(&other).unwrap().runs.is_empty(), "it is the matter of one project");
+
+    let kept = one.kept.clone().unwrap();
+    assert!(desk.core.start_server(&desk.project, &kept, true).await.is_err(), "it runs already");
+    desk.core.end_server(&desk.project, &one.id).unwrap();
+    assert!(!answers(first));
+    let seen = desk.core.servers(&desk.project).unwrap();
+    let [rests] = &seen.rests[..] else { panic!("{seen:?}") };
+    assert_eq!((seen.runs.len(), &rests.kept, rests.chat_id.as_deref()), (0, &kept, Some(chat.id.as_str())));
+
+    // Nobody starts what nobody has looked at.
+    assert!(desk.core.start_server(&desk.project, &kept, false).await.is_err());
+    std::fs::remove_file(desk.folder.join("port")).unwrap();
+    desk.core.start_server(&desk.project, &kept, true).await.unwrap();
+    let again = port(&desk);
+    assert!(answers(again));
+    let seen = desk.core.servers(&desk.project).unwrap();
+    let [one] = &seen.runs[..] else { panic!("{seen:?}") };
+    assert_eq!((one.kept.as_ref(), one.is_known, one.has_log), (Some(&kept), true, true));
+    assert_eq!(one.chat_id.as_deref(), Some(chat.id.as_str()), "it still belongs to its chat");
+    assert_eq!(desk.core.server_log(&desk.project, &kept).unwrap(), format!("ready at {again}, wanted \n"));
+
+    // It outlives the app, and a yes is enough for ever.
+    desk.core.close().await;
+    desk.restart();
+    assert!(answers(again));
+    let id = desk.core.servers(&desk.project).unwrap().runs[0].id.clone();
+    desk.core.restart_server(&desk.project, &id, false).await.unwrap();
+    assert!(!answers(again) && answers(port(&desk)));
+
+    let id = desk.core.servers(&desk.project).unwrap().runs[0].id.clone();
+    desk.core.end_server(&desk.project, &id).unwrap();
+    assert!(desk.core.end_server(&desk.project, &id).is_err());
+    // What has something against its start says it at once.
+    std::fs::write(desk.folder.join("port-is-taken"), "").unwrap();
+    let why = desk.core.start_server(&desk.project, &kept, false).await.unwrap_err().to_string();
+    assert!(why.contains("EADDRINUSE"), "{why}");
+    desk.core.forget_server(&desk.project, &kept).unwrap();
+    assert!(desk.core.servers(&desk.project).unwrap().rests.is_empty());
+    assert!(desk.core.server_log(&desk.project, &kept).is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn a_server_out_of_a_terminal_belongs_to_the_project_in_whose_folder_it_runs() {
+    use std::os::unix::process::CommandExt as _;
+    let desk = Desk::new().await;
+    let inside = desk.folder.join("web");
+    std::fs::create_dir(&inside).unwrap();
+    let start = |name: &str, folder: &std::path::Path| {
+        let program = gorynych_stand_in::install().join("claude");
+        let mut run = Command::new(program);
+        run.arg0(name).arg("serves").current_dir(folder).env("STAND_IN_AS", "claude").env("PORT", "4321");
+        run.env("MY_TOKEN", "secret").stdout(std::process::Stdio::null()).spawn().unwrap()
+    };
+    let mut here = start("vite", &inside);
+    let mut elsewhere = start("vite", desk.data.as_path());
+    // The person's own agent in a terminal is no server, whatever it listens to.
+    let mut agent = start("claude", &inside);
+    while [&inside, &desk.data].iter().any(|folder| !folder.join("port").exists()) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let seen = desk.core.servers(&desk.project).unwrap();
+    let [one] = &seen.runs[..] else { panic!("{seen:?}") };
+    assert_eq!((one.name.as_str(), one.command.as_str(), &one.chat_id), ("vite serves", "vite serves", &None));
+    assert!(one.folder.ends_with("Мой проект/web"), "{}", one.folder);
+    assert!(one.id.starts_with(&format!("{}-", here.id())));
+
+    let kept = one.kept.clone().unwrap();
+    let reaper = std::thread::spawn(move || here.wait());
+    desk.core.end_server(&desk.project, &one.id).unwrap();
+    reaper.join().unwrap().unwrap();
+    // Out of its surroundings goes along what a server needs, and no key.
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    let said: Vec<u8> = db.query_row("SELECT value FROM own WHERE name LIKE 'server/%'", [], |row| row.get(0)).unwrap();
+    let said = String::from_utf8(said).unwrap();
+    assert!(said.contains(r#"["PORT","4321"]"#) && !said.contains("secret"), "{said}");
+    assert_eq!(desk.core.servers(&desk.project).unwrap().rests[0].kept, kept);
+    desk.core.remove_project(&desk.project).unwrap();
+    let left: i64 = db.query_row("SELECT count(*) FROM own WHERE name LIKE 'server/%'", [], |row| row.get(0)).unwrap();
+    assert_eq!(left, 0, "it goes with its project");
+    for child in [&mut elsewhere, &mut agent] {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+}
+
+/// On a Mac Docker is only asked when it runs, and here is somebody who looks like it.
+#[cfg(target_os = "macos")]
+struct Engine(std::process::Child);
+
+#[cfg(target_os = "macos")]
+impl Engine {
+    fn start() -> Self {
+        use std::os::unix::process::CommandExt as _;
+        Self(Command::new("/bin/sleep").arg0("com.docker.backend").arg("60").spawn().unwrap())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test(flavor = "multi_thread")]
+async fn the_containers_of_a_project_are_shown_with_what_they_hold_and_turned_by_name() {
+    let desk = Desk::new().await;
+    let world = desk.folder.join(".docker");
+    std::fs::create_dir(&world).unwrap();
+    std::fs::write(desk.folder.join("compose.yaml"), "services: {}").unwrap();
+    let here = desk.folder.to_str().unwrap();
+    let one = |id: &str, service: &str, state: &str, folder: &str| {
+        json!({"id":id,"name":format!("shop-{service}-1"),"image":"postgres:16","state":state,"status":"Up 2 hours","ports":"0.0.0.0:5432->5432/tcp",
+            "group":"shop","service":service,"folder":folder,"mounts":"","memory":"25MiB / 7.6GiB","processor":"1.5%"})
+    };
+    let all = json!([
+        one("a", "db", "running", here),
+        one("b", "cache", "exited", here),
+        one("c", "db", "running", "/work/other")
+    ]);
+    std::fs::write(world.join("world.json"), all.to_string()).unwrap();
+
+    let seen = desk.core.containers(&desk.project).await.unwrap();
+    assert_eq!((seen.docker, seen.has_compose, seen.all.len()), (Docker::Off, true, 0), "nobody is asked who sleeps");
+    let _engine = Engine::start();
+    let seen = desk.core.containers(&desk.project).await.unwrap();
+    let told: Vec<_> = seen.all.iter().map(|one| (one.name.as_str(), one.runs, one.memory)).collect();
+    assert_eq!((seen.docker, told), (Docker::On, vec![("cache", false, None), ("db", true, Some(26_214_400))]));
+
+    desk.core.turn_containers(&desk.project, &["b".into()], Turn::Restart).await.unwrap();
+    desk.core.turn_containers(&desk.project, &["a".into()], Turn::Stop).await.unwrap();
+    let seen = desk.core.containers(&desk.project).await.unwrap();
+    assert_eq!(seen.all.iter().map(|one| one.runs).collect::<Vec<_>>(), [true, false]);
+    // Somebody else's stays as it is, whoever names it.
+    assert!(desk.core.turn_containers(&desk.project, &["b".into(), "c".into()], Turn::Stop).await.is_err());
+    assert!(desk.core.turn_containers(&desk.project, &[], Turn::Stop).await.is_err());
+    assert!(desk.core.containers(&desk.project).await.unwrap().all[0].runs);
+    assert_eq!(desk.core.container_log(&desk.project, "a").await.unwrap(), "a is ready\na warns\n");
+    assert!(desk.core.container_log(&desk.project, "c").await.is_err());
+    std::fs::write(world.join("off"), "").unwrap();
+    assert_eq!(desk.core.containers(&desk.project).await.unwrap().docker, Docker::Off);
+}
+
+/// With the real one, on a machine of GitHub (.github/workflows/tests.yml): whether it still says what the pretended one says.
+#[test(flavor = "multi_thread")]
+#[ignore = "with the real Docker, on GitHub"]
+async fn the_real_docker_is_understood() {
+    let desk = Desk::new().await;
+    let programs = gorynych_stand_in::install();
+    std::fs::remove_file(programs.join("docker")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/docker", programs.join("docker")).unwrap();
+    let file = "services:\n  web:\n    image: busybox:1.37\n    command: httpd -f -p 80\n    ports: ['127.0.0.1:18080:80']\n  job:\n    image: busybox:1.37\n    command: sh -c 'echo one; sleep 0.2; echo two >&2; sleep 0.2; echo three'\n";
+    std::fs::write(desk.folder.join("compose.yaml"), file).unwrap();
+    let compose = |words: &[&str]| {
+        let end =
+            Command::new("/usr/bin/docker").arg("compose").args(words).current_dir(&desk.folder).output().unwrap();
+        assert!(end.status.success(), "{}", String::from_utf8_lossy(&end.stderr));
+    };
+    compose(&["up", "--detach"]);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let seen = desk.core.containers(&desk.project).await.unwrap();
+    let told: Vec<_> = seen.all.iter().map(|one| (one.name.as_str(), one.runs, one.ports.as_slice())).collect();
+    assert_eq!(
+        (seen.docker, told),
+        (Docker::On, vec![("job", false, &[][..]), ("web", true, &[18080][..])]),
+        "{seen:?}"
+    );
+    assert!(seen.all[1].memory.is_some_and(|memory| (10_000..100_000_000).contains(&memory)), "{seen:?}");
+    assert!(seen.all[1].processor.is_some() && seen.all[1].image == "busybox:1.37", "{seen:?}");
+    let web = seen.all[1].id.clone();
+    let job = seen.all[0].id.clone();
+    assert_eq!(desk.core.container_log(&desk.project, &job).await.unwrap(), "one\ntwo\nthree\n", "both of its voices");
+    desk.core.turn_containers(&desk.project, std::slice::from_ref(&web), Turn::Stop).await.unwrap();
+    assert!(!desk.core.containers(&desk.project).await.unwrap().all[1].runs);
+    desk.core.turn_containers(&desk.project, std::slice::from_ref(&web), Turn::Start).await.unwrap();
+    assert!(desk.core.containers(&desk.project).await.unwrap().all[1].runs);
+    desk.core.turn_containers(&desk.project, &[web], Turn::Restart).await.unwrap();
+    assert!(desk.core.containers(&desk.project).await.unwrap().all[1].runs);
+    compose(&["down", "--volumes"]);
+    assert!(desk.core.containers(&desk.project).await.unwrap().all.is_empty());
+}

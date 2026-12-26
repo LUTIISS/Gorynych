@@ -1393,7 +1393,7 @@ const text = {
     nothingShown: "Все блоки скрыты.",
 
     /** Of what it speaks beside a chat. */
-    faces: { label: "О чём сводка", chat: "Чат", project: "Проект" },
+    faces: { label: "О чём сводка", chat: "Чат", project: "Проект", servers: "Серверы" },
     toWindow: "Показать окно",
     /** The message that a line has come from. */
     inChat: "Показать в чате",
@@ -2754,6 +2754,58 @@ const text = {
     stop: "Остановить",
     stopOf: (name: string) => `Остановить ${name}`,
     failed: (name: string, problem: string) => `Остановить ${name} не получилось. ${problem}`,
+    all: "Все серверы проекта",
+  },
+  /** What runs for a project, beside the chat. */
+  servers: {
+    coming: "Смотрю, что работает",
+    failed: "Список не загрузился",
+    memory: "Память",
+    /** With a size at the end of the line. */
+    holds: "Этот чат держит",
+    holdsNothing: "Этот чат сейчас не занимает память",
+    ofProject: (size: string, containers?: string) => `Весь проект: ${size}${containers ? `, из них контейнеры ${containers}` : ""}`,
+    runs: "Работает",
+    none: "Здесь пока ничего не работает. Сервер появится сам, когда его поднимет агент или ты запустишь его в терминале в папке проекта. Потом его можно остановить и запустить снова без агента.",
+    rests: "Можно запустить снова",
+    /** Who has started it: the open chat, another one by its title, or the person. */
+    here: "Из этого чата",
+    terminal: "Из терминала",
+    chatIsGone: "Чата уже нет",
+    inside: (folder: string) => `в папке ${folder}`,
+    at: (ago: string) => `Работал ${ago}`,
+    processor: (share: number) => `процессор ${share} %`,
+    stop: "Остановить",
+    stopOf: (name: string) => `Остановить ${name}`,
+    stopAll: "Остановить все",
+    start: "Запустить",
+    startOf: (name: string) => `Запустить ${name}`,
+    again: "Запустить заново",
+    againOf: (name: string) => `Запустить ${name} заново`,
+    more: (name: string) => `Что сделать с ${name}`,
+    copyCommand: "Скопировать команду",
+    /** What the server has written since it was started from here. */
+    log: "Что он пишет",
+    logOf: (name: string) => `Что пишет ${name}`,
+    logEmpty: "Пока ничего не написал.",
+    forget: "Убрать из списка",
+    /** Before a command runs from here for the first time. */
+    ask: {
+      title: (name: string) => `Запустить ${name} на этом Mac?`,
+      text: "Так его уже запускали. Согласишься один раз, и дальше хватит одного нажатия.",
+      folder: (folder: string) => `В папке ${folder}`,
+    },
+    docker: {
+      title: "Контейнеры",
+      of: (group: string) => `Контейнеры: ${group}`,
+      off: "Docker не запущен. Откроешь его, и контейнеры этого проекта появятся здесь.",
+      missing: "Docker на этом Mac не установлен, а в проекте есть файл для него.",
+      rests: "Остановлен",
+      ill: "сообщает о проблеме",
+      stopAllOf: (title: string) => `Остановить все. ${title}`,
+      startAll: "Запустить все",
+      startAllOf: (title: string) => `Запустить все. ${title}`,
+    },
   },
   /** How Gorynych itself is. */
   health: {

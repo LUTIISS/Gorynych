@@ -134,7 +134,7 @@ pub struct Looked(HashMap<(i32, i64), (Duration, Instant)>);
 
 impl Looked {
     /// How much of one core these have had since then. A process that was not there before counts from its beginning.
-    fn share(&mut self, all: &[&Process], now: Instant) -> Option<u32> {
+    pub(crate) fn share(&mut self, all: &[&Process], now: Instant) -> Option<u32> {
         let mut share = 0.0;
         let mut has_looked = false;
         for one in all {
@@ -152,7 +152,7 @@ impl Looked {
     }
 
     /// What has ended is not looked at again.
-    fn forget_the_rest(&mut self, now: Instant) {
+    pub(crate) fn forget_the_rest(&mut self, now: Instant) {
         self.0.retain(|_, (_, at)| *at == now);
     }
 }
@@ -175,7 +175,7 @@ pub fn is_tight() -> bool {
 }
 
 /// A process with everything it has started.
-fn family(everybody: &[Process], first: i32) -> Vec<&Process> {
+pub(crate) fn family(everybody: &[Process], first: i32) -> Vec<&Process> {
     let mut found: Vec<&Process> = everybody.iter().filter(|one| one.pid == first).collect();
     let mut looked_at = 0;
     while let Some(parent) = found.get(looked_at).map(|one| one.pid) {

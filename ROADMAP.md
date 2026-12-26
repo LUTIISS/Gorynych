@@ -7,7 +7,7 @@ In the order in which it is likely to come. What is done stands in the [releases
 - [ ] Jira, Confluence, GitLab, Metabase and DataHub, in the cloud and on a server of the company, for the agents and beside the tasks of
   GitHub
 - [ ] New themes and icons that come with a deed. What is there already stays open to everybody
-- [ ] A tab with everything that runs for a project: servers and containers, with their memory, to be stopped and started with a press
+- [x] A tab with everything that runs for a project: servers and containers, with their memory, to be stopped and started with a press
 - [ ] Sessions of Claude Code from the cloud and from another account in the same list
 
 ## Later

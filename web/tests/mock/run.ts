@@ -6,6 +6,7 @@ import { fromLibrary } from "./from-library.ts";
 import { fromTerminal } from "./from-terminal.ts";
 import { speak, word } from "./language.ts";
 import { someReplies } from "./replies.ts";
+import { withServers } from "./servers.ts";
 import { world } from "./world.ts";
 
 // `pnpm mock`: the page with a pretend Mac behind it, to walk around without spending anybody's limits. `pnpm mock en`: in English.
@@ -21,6 +22,7 @@ core.onTurn = (member, text) => void answer(member, text);
 fromAbove(core);
 fromTerminal(core);
 fromLibrary(core);
+withServers(core);
 core.replies.learned = someReplies();
 core.chronicle = someChronicle();
 core.above.onMake = (projectId) => {

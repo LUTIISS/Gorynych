@@ -1,7 +1,7 @@
 import { fromAbove, someDigest, someNotes } from "../mock/from-above.ts";
 import { earlier } from "../mock/world.ts";
 import { folderDialog, openFolder } from "./folder-steps.ts";
-import { addLine, block, face, linesOf, openOverview, overview, overviewButton, wordsOf } from "./overview-steps.ts";
+import { addLine, block, face, linesOf, openOverview, overview, overviewButton, toOwnWindow, wordsOf } from "./overview-steps.ts";
 import { expect, test } from "./setup.ts";
 import { boxOf, commandKey, messageBox } from "./steps.ts";
 
@@ -520,7 +520,7 @@ test.describe("a window of its own", () => {
   test("the overview is taken out into a window and called back from it", async ({ page, core }) => {
     await page.goto(`${core.url}/chat/safari`);
     const opening = page.waitForEvent("popup");
-    await overview(page).getByRole("button", { name: "В отдельном окне" }).click();
+    await toOwnWindow(page);
     const own = await opening;
     await expect(own).toHaveURL(`${core.url}/o/gorynych`);
     await expect(own).toHaveTitle("Сводка: gorynych");
@@ -544,7 +544,7 @@ test.describe("a window of its own", () => {
     await page.goto(`${core.url}/chat/safari`);
     const open = async () => {
       const opening = page.waitForEvent("popup");
-      await overview(page).getByRole("button", { name: "В отдельном окне" }).click();
+      await toOwnWindow(page);
       const own = await opening;
       await face(page, "Проект").check();
       await expect(overview(page).getByText("Сводка проекта в своём окне")).toBeVisible();

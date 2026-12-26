@@ -5,8 +5,8 @@ import { setSettings, setting, useSetting } from "@/state/settings";
 export const allBlocks = ["lately", "plan", "next", "remember", "tasks", "trees", "notes"] as const;
 export type BlockId = (typeof allBlocks)[number];
 
-/** Beside a chat the overview speaks of that chat, and one press away of its project. */
-export const faces = ["chat", "project"] as const;
+/** Beside a chat the overview speaks of that chat, and one press away of its project and of what runs there. */
+export const faces = ["chat", "project", "servers"] as const;
 export type Face = (typeof faces)[number];
 
 export const NARROWEST = 320;
@@ -38,7 +38,7 @@ export function readArrangement(value: unknown): Arrangement {
   const own = wanted.filter((id): id is BlockId => allBlocks.includes(id));
   return {
     shown: shown === true,
-    face: face === "project" ? "project" : "chat",
+    face: faces.find((one) => one === face) ?? "chat",
     width: clampWidth(typeof width === "number" ? width : USUAL_WIDTH),
     // One that has come with a newer version stands at the end.
     order: [...own, ...allBlocks.filter((id) => !own.includes(id))],

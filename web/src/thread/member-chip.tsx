@@ -6,6 +6,7 @@ import type { Chat, LimitWindow, Member } from "@/api/types";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
 import { MoreButton } from "@/components/ui/menu";
+import { Ringed } from "@/components/ui/ringed";
 import { FireMark } from "@/heads/fire-mark";
 import { isAtWork } from "@/lib/chats";
 import { cn } from "@/lib/cn";
@@ -186,19 +187,13 @@ export function StopButton({ member, name, className }: { member: Member; name: 
   };
 
   return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className={cn("rounded-full [&_svg]:size-2.5", className)}
+    <Ringed
+      label={text.member.stop(name)}
+      icon={Square}
+      className={className}
       disabled={asked}
       onClick={stop}
-      aria-label={text.member.stop(name)}
       title={text.member.stop(name)}
-    >
-      {/* A square in a ring: a bare one next to a name looks like an empty checkbox */}
-      <span className="flex size-6 items-center justify-center rounded-full border border-input">
-        <Square className="fill-current" strokeWidth={0} />
-      </span>
-    </Button>
+    />
   );
 }

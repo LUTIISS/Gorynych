@@ -50,6 +50,7 @@ use crate::risk::Acts;
 use crate::roles;
 use crate::room;
 use crate::search;
+use crate::servers;
 use crate::sessions;
 use crate::skills::{self, Called};
 use crate::sorting;
@@ -201,6 +202,8 @@ pub struct Core {
     going_on: Mutex<HashMap<String, Between>>,
     leaving: Mutex<Leaving>,
     pub(crate) looked: Mutex<Looked>,
+    /// The same for the servers, by project: each page looks when it wants to.
+    pub(crate) servers_looked: Mutex<HashMap<String, Looked>>,
     closing: AtomicBool,
     fetching: Mutex<voice::Fetching>,
     hearing: Mutex<Option<Ear>>,
@@ -465,6 +468,7 @@ impl Core {
             going_on: Mutex::default(),
             leaving: Mutex::default(),
             looked: Mutex::default(),
+            servers_looked: Mutex::default(),
             closing: AtomicBool::new(false),
             fetching: Mutex::default(),
             hearing: Mutex::default(),
@@ -912,6 +916,7 @@ impl Core {
         let inner = self.lock();
         inner.store.write(|to| {
             to.remove_project(id)?;
+            servers::forget_servers(to, id)?;
             inner.tell_places(to, id)
         })
     }

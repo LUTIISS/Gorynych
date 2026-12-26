@@ -1,5 +1,6 @@
 //! For tests: puts the stand-in where the core looks for the real programs.
 
+pub mod docker;
 pub mod github;
 pub mod sound;
 pub mod strange;
@@ -29,7 +30,8 @@ pub fn install() -> &'static PathBuf {
         sweep(&std::env::temp_dir());
         let dir = std::env::temp_dir().join(format!("{FOLDER}{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let played = ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh"].map(|name| (name, "stand-in"));
+        let played = ["claude", "codex", "agy", "gorynych-ear", "gorynych-tunnel", "gh", "docker"]
+            .map(|name| (name, "stand-in"));
         let real = ["gorynych-draw", "gorynych-lay"].map(|name| (name, name));
         for (name, from) in played.into_iter().chain(real) {
             let to = dir.join(name);

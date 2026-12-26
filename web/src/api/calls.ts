@@ -10,20 +10,20 @@ import type {
   Bounds,
   Brief,
   Bringing,
-  Brought,
   BringWish,
+  Brought,
   Changes,
   Chat,
   Check,
   Chronicle,
+  Containers,
   ContextFolder,
   Copies,
-  SlateWish,
   Device,
   Diary,
   Digest,
-  Entrance,
   Disk,
+  Entrance,
   Extent,
   Face,
   FaceQuestion,
@@ -73,11 +73,13 @@ import type {
   Reply,
   Role,
   Sent,
+  Servers,
   Sessions,
   Settings,
   Sight,
   Skill,
   SkillPage,
+  SlateWish,
   Sorting,
   Spent,
   TakenProfile,
@@ -604,6 +606,27 @@ export const removeMember = (memberId: string) => request("DELETE", `/api/member
 
 /** Whether anybody can see this page. The Mac asks less while nobody does. */
 export const turnPage = (page: string, seen: boolean) => request("POST", "/api/page", { body: { page, seen } });
+
+const servers = (projectId: string, name = "") => `/api/projects/${id(projectId)}/servers${name && `/${id(name)}`}`;
+
+export const readServers = (projectId: string) => request<Servers>("GET", servers(projectId));
+/** `agreed`: the person has seen the whole command. Within a second and a half it says what it has against it. */
+export const startServer = (projectId: string, kept: string, agreed: boolean) =>
+  request("POST", servers(projectId, kept), { body: { agreed } });
+export const restartServer = (projectId: string, serverId: string, agreed: boolean) =>
+  request("POST", servers(projectId, serverId), { body: { agreed, again: true } });
+export const endServer = (projectId: string, serverId: string) => request("DELETE", servers(projectId, serverId));
+export const forgetServer = (projectId: string, kept: string) => request("DELETE", `${servers(projectId, kept)}?forget=true`);
+export const readServerLog = (projectId: string, kept: string) => request<{ said: string }>("GET", `${servers(projectId, kept)}/log`);
+
+/** Takes a second or two: Docker is asked. */
+export const readContainers = (projectId: string) => request<Containers>("GET", `/api/projects/${id(projectId)}/containers`);
+/** `again`: those that run are stopped first. */
+export const turnContainers = (projectId: string, ids: string[], on: boolean, again = false) =>
+  request("POST", `/api/projects/${id(projectId)}/containers`, { body: { ids, on, again }, timeout: 60_000 });
+
+export const readContainerLog = (projectId: string, container: string) =>
+  request<{ said: string }>("GET", `/api/projects/${id(projectId)}/containers/${id(container)}/log`);
 
 /** With everything it has started. Takes up to three seconds. */
 export const endLeft = (leftId: string) => request("DELETE", `/api/left/${id(leftId)}`);

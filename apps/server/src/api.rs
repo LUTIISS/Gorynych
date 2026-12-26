@@ -20,6 +20,7 @@ use gorynych_core::brief::{Brief, Cause};
 use gorynych_core::bring::{self, Bringing, TakenBack};
 use gorynych_core::changes::Outdated;
 use gorynych_core::chronicle::Chronicle;
+use gorynych_core::containers::{Containers, Turn};
 use gorynych_core::context::ContextFolder;
 use gorynych_core::core::{Beginning, Said};
 use gorynych_core::digest::{Change, Digest};
@@ -38,6 +39,7 @@ use gorynych_core::provider::Provider;
 use gorynych_core::reading::TaskText;
 use gorynych_core::replies::{Learning, Reply};
 use gorynych_core::room;
+use gorynych_core::servers::Servers;
 use gorynych_core::sessions::{OpenSession, Sessions};
 use gorynych_core::skills::Skill;
 use gorynych_core::sorting::{Move, Moves, Sorting};
@@ -190,6 +192,11 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/projects/{id}/files/find", get(find_files))
         .route("/projects/{id}/trees", get(trees).post(add_tree).delete(drop_tree))
         .route("/projects/{id}/worktrees", get(worktrees))
+        .route("/projects/{id}/servers", get(servers))
+        .route("/projects/{id}/servers/{server}", post(start_server).delete(end_server))
+        .route("/projects/{id}/servers/{server}/log", get(server_log))
+        .route("/projects/{id}/containers", get(containers).post(turn_containers))
+        .route("/projects/{id}/containers/{container}/log", get(container_log))
         .route("/projects/{id}/tasks", get(tasks))
         .route("/projects/{id}/replies", get(first_replies))
         .route("/replies", get(learned).patch(change_learned))
@@ -1541,6 +1548,96 @@ async fn free(
         Free::Disk => tokio::task::spawn_blocking(move || server.core.free_the_disk()).await??,
     }
     Ok(done())
+}
+
+async fn servers(State(server): Shared, Path(project): Path<String>) -> Answer<Servers> {
+    Ok(Json(tokio::task::spawn_blocking(move || server.core.servers(&project)).await??))
+}
+
+#[derive(Deserialize)]
+struct Start {
+    /// The person has seen the whole command, and has said yes to it.
+    #[serde(default)]
+    agreed: bool,
+    /// It runs, and is ended first. The name is that of the running one then.
+    #[serde(default)]
+    again: bool,
+}
+
+async fn start_server(
+    State(server): Shared,
+    Path((project, name)): Path<(String, String)>,
+    Json(Start { agreed, again }): Json<Start>,
+) -> Answer<Value> {
+    // To its end, also when nobody waits for it any more: an ended one that nobody has started again would be the worst of both.
+    let core = server.core.clone();
+    let start = async move {
+        if again {
+            core.restart_server(&project, &name, agreed).await
+        } else {
+            core.start_server(&project, &name, agreed).await
+        }
+    };
+    tokio::spawn(start).await??;
+    Ok(done())
+}
+
+#[derive(Deserialize)]
+struct Forget {
+    #[serde(default)]
+    forget: bool,
+}
+
+/// It takes up to three seconds, and nobody else is to wait for it.
+async fn end_server(
+    State(server): Shared,
+    Path((project, name)): Path<(String, String)>,
+    Query(Forget { forget }): Query<Forget>,
+) -> Answer<Value> {
+    let end = move || {
+        if forget { server.core.forget_server(&project, &name) } else { server.core.end_server(&project, &name) }
+    };
+    tokio::task::spawn_blocking(end).await??;
+    Ok(done())
+}
+
+async fn server_log(State(server): Shared, Path((project, name)): Path<(String, String)>) -> Answer<Value> {
+    let said = tokio::task::spawn_blocking(move || server.core.server_log(&project, &name)).await??;
+    Ok(Json(json!({ "said": said })))
+}
+
+async fn containers(State(server): Shared, Path(project): Path<String>) -> Answer<Containers> {
+    Ok(Json(server.core.containers(&project).await?))
+}
+
+#[derive(Deserialize)]
+struct TurnedContainers {
+    ids: Vec<String>,
+    on: bool,
+    /// Those that run already are stopped first.
+    #[serde(default)]
+    again: bool,
+}
+
+async fn turn_containers(
+    State(server): Shared,
+    Path(project): Path<String>,
+    Json(TurnedContainers { ids, on, again }): Json<TurnedContainers>,
+) -> Answer<Value> {
+    let core = server.core.clone();
+    let turn = if again {
+        Turn::Restart
+    } else if on {
+        Turn::Start
+    } else {
+        Turn::Stop
+    };
+    tokio::spawn(async move { core.turn_containers(&project, &ids, turn).await }).await??;
+    Ok(done())
+}
+
+async fn container_log(State(server): Shared, Path((project, container)): Path<(String, String)>) -> Answer<Value> {
+    Ok(Json(json!({ "said": server.core.container_log(&project, &container).await? })))
 }
 
 /// It takes up to three seconds, and nobody else is to wait for it.

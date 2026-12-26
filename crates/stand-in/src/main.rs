@@ -60,6 +60,8 @@ use serde_json::{Value, json};
 fn main() {
     let mut arguments: Vec<String> = std::env::args().collect();
     let name = Path::new(&arguments.remove(0)).file_name().unwrap().to_string_lossy().into_owned();
+    // It may stand in the list of macOS under another name than the one it plays.
+    let name = std::env::var("STAND_IN_AS").unwrap_or(name);
     let home = |variable: &str| -> PathBuf {
         let home = std::env::var_os(variable)
             .or_else(|| std::env::var_os("STAND_IN_HOME").map(|h| Path::new(&h).join(&name).into()));
@@ -97,6 +99,7 @@ fn main() {
             _ => talk(&mut Acp::start(home("NOTHING"))),
         },
         "gh" => std::process::exit(gorynych_stand_in::github::gh(&words)),
+        "docker" => std::process::exit(gorynych_stand_in::docker::docker(&words)),
         "gorynych-tunnel" => tunnel(Path::new(words[0]), Path::new(words[1])),
         "gorynych-ear" => ear(Path::new(words[0]), Path::new(words[1])),
         other => panic!("nobody taught me to be {other}"),
@@ -934,7 +937,14 @@ fn long_command() -> std::process::Child {
 /// Its port is written into the file `port`. Not quite for ever, if a test forgets it.
 fn serve_for_ever() {
     let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    std::fs::write("port", door.local_addr().unwrap().port().to_string()).unwrap();
+    // As servers say it: in colours, and with the port that they were given.
+    let port = door.local_addr().unwrap().port();
+    println!("\u{1b}[32mready\u{1b}[0m at {port}, wanted {}", std::env::var("PORT").unwrap_or_default());
+    std::fs::write("port", port.to_string()).unwrap();
+    if std::path::Path::new("port-is-taken").exists() {
+        eprintln!("Error: listen EADDRINUSE: address already in use :::3000");
+        std::process::exit(1);
+    }
     std::thread::sleep(Duration::from_secs(120));
 }
 

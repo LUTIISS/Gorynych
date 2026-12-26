@@ -1142,6 +1142,82 @@ export interface Part {
   processor?: number;
 }
 
+/** `GET /api/projects/:id/servers` */
+export interface Servers {
+  /** The oldest first. */
+  runs: Server[];
+  /** What has run here and can be started again, the latest first. */
+  rests: Resting[];
+  /** The programs of the agents, without the servers that they have started. */
+  agents: AtWork[];
+}
+
+export interface Server {
+  id: string;
+  /** As one would say it: `npm run dev`. */
+  name: string;
+  /** All of it, as one would type it. */
+  command: string;
+  folder: string;
+  ports?: number[];
+  since: string;
+  /** In bytes, with everything it has started. */
+  memory: number;
+  /** Percent of one core since the last question. Missing the first time. */
+  processor?: number;
+  /** Missing when the person has started it in a terminal. */
+  chatId?: string;
+  /** Under this name it can be started once more. */
+  kept?: string;
+  /** The person has started it from here already, so nobody asks any more. */
+  isKnown: boolean;
+  /** It was started from here, and what it says is kept. */
+  hasLog: boolean;
+}
+
+export interface Resting {
+  kept: string;
+  name: string;
+  command: string;
+  folder: string;
+  chatId?: string;
+  /** When it was last seen at work. */
+  at: string;
+  isKnown: boolean;
+  hasLog: boolean;
+}
+
+export interface AtWork {
+  chatId: string;
+  memberId: string;
+  memory: number;
+  processor?: number;
+}
+
+/** `GET /api/projects/:id/containers` */
+export interface Containers {
+  /** "off": it is there and does not run. It is never started from here. */
+  docker: "missing" | "off" | "on";
+  /** There is a file for `docker compose` in the folder of the project. */
+  hasCompose: boolean;
+  all: Container[];
+}
+
+export interface Container {
+  id: string;
+  name: string;
+  image: string;
+  /** Those of one `docker compose` belong together. */
+  group?: string;
+  ports?: number[];
+  runs: boolean;
+  /** It runs, and says itself that something is wrong with it. */
+  isIll: boolean;
+  /** In bytes. Missing when it rests. */
+  memory?: number;
+  processor?: number;
+}
+
 /** `GET /api/health/disk`: what of ours lies there, the largest first. In bytes. */
 export interface Disk {
   left: number;

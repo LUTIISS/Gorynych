@@ -78,6 +78,8 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | session, bring | A conversation from a terminal, and taking many of them at once | «Из терминала», “From the terminal” |
 | sorting, nook | Chats that belong to another project, and a thing of its own inside of a folder (`sorting.rs`) | «Разложить по проектам», “Sort into projects” |
 | left | A program that an agent has started and that goes on without it (`left.rs`) | «оставил работать», “left it running” |
+| server, resting | What runs for a project, out of a chat or out of a terminal, and what has run there (`servers.rs`) | «Серверы», “Servers” |
+| container | One of Docker, made in the folder of a project or with a part of it inside (`containers.rs`) | «Контейнеры», “Containers” |
 | copies | A copy of all chats once a day (`copies.rs`). `store/copy.rs` reads and writes one | «Копии», “Copies” |
 | profile | What the person has set up, in one file for another Mac (`profile.rs`) | «Профиль», “Profile” |
 | room | How much is left on the disk | «На диске этого Mac осталось», “left on the disk of this Mac” |

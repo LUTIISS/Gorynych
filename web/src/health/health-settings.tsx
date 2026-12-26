@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn";
 import { useNow, useWhileSeen } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { accountName, shortName } from "@/lib/names";
-import { sizeText } from "@/lib/size";
+import { memoryText, sizeText } from "@/lib/size";
 import { clock, moment, span } from "@/lib/time";
 import { useOutside } from "@/outside/use-outside";
 import { useApp } from "@/settings/app-settings";
@@ -160,10 +160,10 @@ function WantRow({ want, spare, now, onDone, onLogin }: WantRowProps) {
       );
     case "memory":
       return (
-        <Row title={words.memory} hint={words.memoryText(want.resting, sizeText(want.size))}>
+        <Row title={words.memory} hint={words.memoryText(want.resting, memoryText(want.size))}>
           {atHome ? (
             <Button size="compact" disabled={busy} onClick={() => wish(() => free("memory"))}>
-              {words.freeUp(sizeText(want.size))}
+              {words.freeUp(memoryText(want.size))}
             </Button>
           ) : null}
         </Row>
@@ -282,7 +282,7 @@ function Programs({ health, onDone }: PartProps) {
             <li className="flex items-center gap-3 px-4 py-3 max-sm:flex-wrap">
               <CirclePause className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1 max-sm:basis-3/4">
-                <p className="tabular-nums">{words.rests(all.length, sizeText(size))}</p>
+                <p className="tabular-nums">{words.rests(all.length, memoryText(size))}</p>
                 <p className="mt-0.5 text-muted-foreground">{words.restsText(span(Date.parse(until!) - now))}</p>
               </div>
               {onThisMac() ? (
@@ -316,7 +316,7 @@ function Program({ program: { memberId, chatId, memory, since } }: { program: Ru
           {words.since(clock(since))}
         </p>
       </div>
-      <span className="shrink-0 tabular-nums">{sizeText(memory)}</span>
+      <span className="shrink-0 tabular-nums">{memoryText(memory)}</span>
     </li>
   );
 }
@@ -386,7 +386,7 @@ function Details({ health: { programs, parts } }: { health: Health }) {
                 <td title={name} className="truncate py-1.5">
                   {name}
                 </td>
-                <td className="py-1.5 text-end">{sizeText(memory)}</td>
+                <td className="py-1.5 text-end">{memoryText(memory)}</td>
                 <td className="py-1.5 text-end">{processor === undefined ? "" : text.common.percent(processor)}</td>
               </tr>
             ))}

@@ -2,6 +2,7 @@
 //! which member of a chat.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -155,6 +156,57 @@ pub fn used(_: i32) -> Used {
     Used::default()
 }
 
+/// The folder in which a process works.
+#[cfg(target_os = "macos")]
+pub fn folder_of(pid: i32) -> Option<PathBuf> {
+    // SAFETY: the kernel fills in one struct of plain numbers and letters, and says how much of it.
+    unsafe {
+        let mut about: libc::proc_vnodepathinfo = std::mem::zeroed();
+        let size = size_of::<libc::proc_vnodepathinfo>() as i32;
+        let filled = libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, (&raw mut about).cast(), size);
+        let path = about.pvi_cdir.vip_path.as_flattened().iter().map(|letter| *letter as u8);
+        let path: Vec<u8> = path.take_while(|letter| *letter != 0).collect();
+        (filled == size && !path.is_empty()).then(|| PathBuf::from(String::from_utf8_lossy(&path).into_owned()))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn folder_of(_: i32) -> Option<PathBuf> {
+    None
+}
+
+/// The program that a process runs, as macOS has opened it, and what stood around it when it began. Nothing around a program of macOS itself:
+/// of those the kernel does not tell it.
+#[cfg(target_os = "macos")]
+pub fn beginning_of(pid: i32) -> Option<(PathBuf, Vec<(String, String)>)> {
+    let mut kept = vec![0u8; 1 << 20];
+    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size = kept.len();
+    // SAFETY: as in `look_at`: the kernel is told how much room there is, and says how much it has filled.
+    let done =
+        unsafe { libc::sysctl(name.as_mut_ptr(), 3, kept.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+    if done == 0 { read_beginning(&kept[..size]) } else { None }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn beginning_of(_: i32) -> Option<(PathBuf, Vec<(String, String)>)> {
+    None
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn read_beginning(kept: &[u8]) -> Option<(PathBuf, Vec<(String, String)>)> {
+    let (count, rest) = kept.split_first_chunk::<4>()?;
+    let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;
+    let path = rest.iter().position(|byte| *byte == 0)?;
+    let first = path + rest[path..].iter().position(|byte| *byte != 0)?;
+    let around = rest[first..].split(|byte| *byte == 0).skip(count).take_while(|part| !part.is_empty());
+    let around = around.filter_map(|part| {
+        let (name, value) = std::str::from_utf8(part).ok()?.split_once('=')?;
+        Some((name.to_owned(), value.to_owned()))
+    });
+    Some((PathBuf::from(std::str::from_utf8(&rest[..path]).ok()?), around.collect()))
+}
+
 /// How much memory a process has at this moment, in bytes.
 pub fn memory(pid: i32) -> u64 {
     used(pid).memory
@@ -196,6 +248,28 @@ mod tests {
         kept.extend(b"/bin/sleep\0\0sleep\0");
         assert_eq!(read(&kept).unwrap(), (vec!["sleep".to_owned()], None));
         assert_eq!((read(b""), read(&[9, 0, 0, 0])), (None, None));
+    }
+
+    #[test]
+    fn how_a_program_was_begun_is_read_out_of_the_same_with_what_stood_around_it() {
+        let mut kept = 2i32.to_ne_bytes().to_vec();
+        kept.extend(b"/opt/bin/node\0\0\0node\0vite.js\0PORT=5173\0EMPTY=\0no sign\0\0stack_guard=1\0");
+        let (program, around) = read_beginning(&kept).unwrap();
+        assert_eq!(program, std::path::Path::new("/opt/bin/node"));
+        assert_eq!(around, [("PORT".to_owned(), "5173".to_owned()), ("EMPTY".to_owned(), String::new())]);
+        assert_eq!(read_beginning(b""), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_folder_and_the_program_of_this_very_process_are_known() {
+        let me = std::process::id() as i32;
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(folder_of(me).unwrap().canonicalize().unwrap(), here);
+        let (program, around) = beginning_of(me).unwrap();
+        assert_eq!(program.canonicalize().unwrap(), std::env::current_exe().unwrap().canonicalize().unwrap());
+        assert!(around.iter().any(|(name, _)| name == "PATH"), "{around:?}");
+        assert_eq!((folder_of(-1), beginning_of(-1)), (None, None));
     }
 
     #[cfg(target_os = "macos")]

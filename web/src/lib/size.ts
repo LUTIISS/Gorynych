@@ -13,6 +13,10 @@ export function sizeText(bytes: number): string {
   return `${digits.format(bytes / 1_000_000_000)} ${largest}`;
 }
 
+/** How much memory something holds. It changes from one look to the next, and tenths of a megabyte would only flicker. */
+export const memoryText = (bytes: number) =>
+  sizeText(bytes < 1_000_000 || bytes >= 999_500_000 ? bytes : Math.round(bytes / 1_000_000) * 1_000_000);
+
 /** What a file is, as its name says: "PDF". */
 export function kindText(name: string): string {
   const [, end] = /.\.([\p{L}\p{N}]{1,8})$/u.exec(name) ?? [];

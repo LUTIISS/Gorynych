@@ -7,12 +7,14 @@ export const overview = (page: Page) =>
 
 export const overviewButton = (page: Page) => page.getByRole("button", { name: word(/^(Показать|Скрыть) сводку$/, /^(Show|Hide) the overview$/) }).first();
 
-/** The two faces of it: of the chat that is open, and of its project. */
-export const face = (page: Page, name: "Чат" | "Проект") =>
-  overview(page).getByRole("radio", { name: name === "Чат" ? word("Чат", "Chat") : word("Проект", "Project") });
+type FaceName = "Чат" | "Проект" | "Серверы";
+const faceNames: Record<FaceName, string> = { Чат: "Chat", Проект: "Project", Серверы: "Servers" };
+
+/** The faces of it: of the chat that is open, of its project, and of what runs there. */
+export const face = (page: Page, name: FaceName) => overview(page).getByRole("radio", { name: word(name, faceNames[name]) });
 
 /** Without another word it is the one of the project. */
-export async function openOverview(page: Page, name: "Чат" | "Проект" = "Проект"): Promise<Locator> {
+export async function openOverview(page: Page, name: FaceName = "Проект"): Promise<Locator> {
   await page.getByRole("main").getByRole("button", { name: word("Показать сводку", "Show the overview") }).click();
   // Where it slides in, it is not yet where it belongs.
   await overview(page).evaluate((one) => Promise.all(one.getAnimations().map(({ finished }) => finished)));
@@ -21,10 +23,16 @@ export async function openOverview(page: Page, name: "Чат" | "Проект" =
 }
 
 /** Opens it unless it stands there already: beside a chat it stays as it was left. */
-export async function seeOverview(page: Page, name: "Чат" | "Проект" = "Проект") {
+export async function seeOverview(page: Page, name: FaceName = "Проект") {
   const button = page.getByRole("main").getByRole("button", { name: word(/^(Показать|Скрыть) сводку$/, /^(Show|Hide) the overview$/) });
   if ((await button.getAttribute("aria-expanded")) === "false") await openOverview(page, name);
   else await face(page, name).check();
+}
+
+/** Only the one of a project has a window of its own. */
+export async function toOwnWindow(page: Page) {
+  await overview(page).getByRole("button", { name: word("Настроить сводку", "Set up the overview") }).click();
+  await page.getByRole("dialog").getByRole("button", { name: word("В отдельном окне", "Open in its own window") }).click();
 }
 
 /** The tests call them by their Russian names. */

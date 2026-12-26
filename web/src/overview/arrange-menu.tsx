@@ -1,9 +1,9 @@
-import { ArrowDown, ArrowUp, LayoutList } from "lucide-react";
+import { AppWindow, ArrowDown, ArrowUp, LayoutList } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Labelled } from "@/components/ui/labelled";
-import { menuPanel } from "@/components/ui/menu";
+import { menuItem, menuPanel } from "@/components/ui/menu";
 import { Switch } from "@/components/ui/switch";
 import { Tick } from "@/components/ui/tick";
 import { cn } from "@/lib/cn";
@@ -13,11 +13,17 @@ import { agree, useAgreed } from "@/overview/brief";
 import { useHasWriter, WriterChoice } from "@/overview/writer-choice";
 import { text } from "@/text";
 
+interface ArrangeMenuProps {
+  face?: Face;
+  /** Puts it into a window of its own, where that is possible. */
+  toWindow?(): void;
+}
+
 /**
  * What the overview consists of and in which order, and who writes it: the same for every project. The one of a chat has always
  * the same order, and is written by itself or only when somebody asks.
  */
-export function ArrangeMenu({ face = "project" }: { face?: Face }) {
+export function ArrangeMenu({ face = "project", toWindow }: ArrangeMenuProps) {
   const words = text.overview;
   return (
     <Popover.Root>
@@ -35,6 +41,14 @@ export function ArrangeMenu({ face = "project" }: { face?: Face }) {
           className={cn(menuPanel, "w-80 p-0 outline-none")}
         >
           {face === "project" ? <Blocks /> : <ByItself />}
+          {toWindow ? (
+            <div className="border-t p-1">
+              <Popover.Close onClick={toWindow} className={cn(menuItem, "w-full hover:bg-hover focus-visible:bg-hover")}>
+                <AppWindow />
+                {text.windows.open}
+              </Popover.Close>
+            </div>
+          ) : null}
           <Writer />
         </Popover.Content>
       </Popover.Portal>

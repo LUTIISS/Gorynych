@@ -4,7 +4,8 @@ import { endLeft } from "@/api/calls";
 import { problemText } from "@/api/request";
 import type { Left } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { onThisMac } from "@/lib/link";
+import { Place } from "@/servers/place";
+import { useShowServers } from "@/servers/show";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
@@ -27,6 +28,7 @@ export function LeftRunning({ chatId }: { chatId: string }) {
 
 function Line({ left: { id, name, ports = [] } }: { left: Left }) {
   const [asked, setAsked] = useState(false);
+  const show = useShowServers();
   const words = text.left;
 
   const stop = async () => {
@@ -46,7 +48,19 @@ function Line({ left: { id, name, ports = [] } }: { left: Left }) {
     >
       <Server className="size-4 shrink-0 text-muted-foreground" />
       <p className="flex min-w-0 flex-1 flex-wrap gap-x-2 py-1.5">
-        <span className="min-w-0 truncate">{words.runs(name)}</span>
+        {show ? (
+          <button
+            type="button"
+            title={words.all}
+            onClick={show}
+            // A finger finds it above its words. Below them, on a phone, are the addresses.
+            className="relative z-1 min-w-0 truncate rounded-sm hover:underline pointer-coarse:-mt-6.5 pointer-coarse:pt-6.5"
+          >
+            {words.runs(name)}
+          </button>
+        ) : (
+          <span className="min-w-0 truncate">{words.runs(name)}</span>
+        )}
         {ports.map((port) => (
           <Place key={port} port={port} />
         ))}
@@ -55,16 +69,5 @@ function Line({ left: { id, name, ports = [] } }: { left: Left }) {
         {words.stop}
       </Button>
     </li>
-  );
-}
-
-/** On a phone `localhost` is the phone, and there would be nobody. */
-function Place({ port }: { port: number }) {
-  const place = `localhost:${port}`;
-  if (!onThisMac()) return <span className="text-muted-foreground tabular-nums">{place}</span>;
-  return (
-    <a href={`http://${place}`} target="_blank" rel="noreferrer" className="rounded-sm text-primary-text tabular-nums hover:underline pointer-coarse:-my-3.25 pointer-coarse:py-3.25">
-      {place}
-    </a>
   );
 }

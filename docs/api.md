@@ -318,6 +318,28 @@ its environment and hands it down, and by that such a program is known, also aft
 listens at a port or holds more than 50 MB. Nothing ends it but `DELETE /api/left/:id`, or the person at the quit of the app.
 There the app also asks about the servers that are still under an agent which has finished: they would go on without it.
 
+### Servers and containers of a project
+
+`GET /api/projects/:id/servers` is `Servers`: `{ runs, rests, agents }`. It is looked up anew each time, in some hundredths of a second, so a page
+asks every few seconds while somebody reads it.
+
+- `runs` are `{ id, name, command, folder, ports?, since, memory, processor?, chatId?, kept?, isKnown, hasLog }`: what agents of this project have
+  started, and what the person has started in a terminal in its folder or in one of its working copies and what listens at a port. The latter has
+  no `chatId`. `memory` counts everything it has started, `processor` is percent of one core since the last question.
+- `rests` are `{ kept, name, command, folder, chatId?, at, isKnown, hasLog }`: up to twelve that have run here and can be started again, the
+  latest first. How is read out of what macOS keeps of a process: the program, its words, its folder and a few names around it like `PORT`,
+  never a key. Nothing that stands in a chat ever becomes such a command.
+- `agents` are `{ chatId, memberId, memory, processor? }`: the programs of the agents themselves, without their servers.
+
+`isKnown` says that the person has started it from here once. Before that the page shows the whole command and the folder, and sends `agreed`.
+What is started from here goes on when the app ends, and what it says is kept, up to 4 MB: `GET /api/projects/:id/servers/:kept/log` is
+`{ said }`, the end of it without colours. Docker, OrbStack and their like are never among them, because every project stands on them.
+
+`GET /api/projects/:id/containers` is `Containers`: `{ docker, hasCompose, all }`. It asks the program `docker` and takes a second or two. `docker`
+is `missing`, `off` or `on`: one that does not run is not asked and never started. `all` are `{ id, name, image, group?, ports?, runs, isIll,
+memory?, processor? }`: those that `docker compose` has made in a folder of the project, and those that have a part of one inside.
+`GET /api/projects/:id/containers/:container/log` is `{ said }`, the last thousand lines of what one has written.
+
 ### Room on the disk
 
 `State.room` is there only while less than 2 GB are left or something waits: `{ left, waiting }`, in bytes and in events. Then
@@ -399,6 +421,9 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/page` | `{ page, seen }` | `{}`; see "Who looks" |
 | `POST /api/health/free` | `{ what: "memory" \| "disk" }` | `{}`; closes the programs that only wait, or throws away what comes back by itself. Only on the Mac itself |
 | `DELETE /api/left/:id` | | `{}`; ends it with everything it has started, after three seconds by force |
+| `POST /api/projects/:id/servers/:kept` | `{ agreed? }` | `{}`; starts one that has run before. One that ends within a second and a half is refused with its last words. With `again` the name is the `id` of one that runs, and that is ended first |
+| `DELETE /api/projects/:id/servers/:id` | | `{}`; ends it with everything it has started. With `?forget=true` the name is a `kept` one, and it is not offered any more |
+| `POST /api/projects/:id/containers` | `{ ids, on, again? }` | `{}`; starts or stops these, up to forty seconds. Only those of the project. With `again` those that run are stopped first |
 | `PUT /api/projects/:id/sources` | `{ paths?, unwanted? }` | `{}`; all folders with context of this project, up to 12, and those of the folders for all projects that it does not want |
 | `PUT /api/sources` | `{ paths }` | `{}`; all folders with context for all projects, up to 12 |
 | `PUT /api/bounds` | `Bounds` | `{}`; how far agents go in every project, see "How far an agent goes". What is left out is not set any more |

@@ -62,6 +62,7 @@ import { Line } from "./line.ts";
 import { Papers } from "./papers.ts";
 import { Refusal } from "./refusal.ts";
 import { Replies } from "./replies.ts";
+import { Running } from "./servers.ts";
 import { Sorter } from "./sorting.ts";
 import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
@@ -196,6 +197,7 @@ export class MockCore {
   readonly shelf = new Shelf();
   /** Files on this Mac that chats speak of. None until a test puts some there. */
   readonly papers = new Papers(this);
+  readonly servers = new Running(this);
   /** What has changed in the folders of chats. Nothing until a test changes something. */
   readonly edited = new Edited(this);
   readonly ground = new Ground(this);
@@ -465,7 +467,7 @@ export class MockCore {
     return left;
   }
 
-  private setLeft(left: Left[]) {
+  setLeft(left: Left[]) {
     this.state.left = left;
     this.push({ type: "left", left });
   }
@@ -796,6 +798,10 @@ export class MockCore {
       const [, , ofChats, chatId = "", papers, what = ""] = path.split("/");
       if (ofChats === "projects" && papers === "files") {
         return json(response, this.ground.answer(method, decodeURIComponent(chatId), what, url.searchParams, body));
+      }
+      if (ofChats === "projects" && (papers === "servers" || papers === "containers")) {
+        const answer = this.servers.answer(method, path, url.searchParams, body);
+        if (answer) return json(response, structuredClone(answer));
       }
       if (papers === "papers") {
         const whose = ofChats === "chats" ? decodeURIComponent(chatId) : undefined;

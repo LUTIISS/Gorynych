@@ -23,6 +23,7 @@ export { BringDialog } from "@/sessions/bring/bring-dialog";
 export { CommandDialog } from "@/sessions/command-dialog";
 export { SessionQuestion } from "@/sessions/question";
 export { SessionsScreen } from "@/sessions/sessions-screen";
+export { ServersFace } from "@/servers/servers-face";
 export { SettingsScreen } from "@/settings/settings-screen";
 export { SortingScreen } from "@/sorting/sorting-screen";
 export { TaskDrawer } from "@/task/panel";

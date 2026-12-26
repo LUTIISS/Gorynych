@@ -34,6 +34,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # All of them, also when some fail: a run elsewhere is worth reading to the end.
       - run: cargo test --workspace --no-fail-fast
+      # The tests above play Docker. Here is a real one: does it still speak as we have written it down?
+      - run: cargo test -p gorynych-core --test servers -- --ignored
 
   tunnel:
     if: github.repository == 'LUTIISS/Gorynych'

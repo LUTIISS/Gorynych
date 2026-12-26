@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { finished, someBrief, withBriefs } from "../mock/briefs.ts";
 import { fromAbove, inTeam, someDigest } from "../mock/from-above.ts";
 import { word } from "../mock/language.ts";
+import { withServers } from "../mock/servers.ts";
 import { busy } from "../mock/world.ts";
 import { addLine, block, linesOf, overview, seeOverview, wordsOf } from "./overview-steps.ts";
 import { expect } from "./setup.ts";
@@ -29,6 +30,19 @@ const awkward = () =>
 export const abovePlaces = (): Place[] => [
   { name: "a chat without an overview yet", path: "/chat/safari", act: (page) => seeOverview(page, "Чат") },
   { name: "a project without an overview yet", path: "/chat/safari", act: (page) => seeOverview(page) },
+  { name: "a project for which nothing runs", path: "/chat/safari", act: (page) => seeOverview(page, "Серверы") },
+  {
+    name: "what runs for a project",
+    path: "/chat/safari",
+    before(core) {
+      withServers(core);
+      core.servers.run("gorynych", awkward(), { folder: awkward() });
+    },
+    act: async (page) => {
+      await seeOverview(page, "Серверы");
+      await expect(overview(page).getByText("postgres:16-alpine")).toBeVisible();
+    },
+  },
   {
     name: "what a chat is about and where it stands",
     path: "/chat/order",

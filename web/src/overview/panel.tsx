@@ -1,4 +1,4 @@
-import { AppWindow, ChevronLeft, PanelRight, X } from "lucide-react";
+import { ChevronLeft, PanelRight, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import type { ReactNode } from "react";
 import { useRoute } from "wouter";
@@ -31,6 +31,7 @@ import { text } from "@/text";
 
 const Overview = later(() => import("@/later/chat").then((file) => file.Overview));
 const ChatFace = later(() => import("@/later/chat").then((file) => file.ChatFace));
+const ServersFace = later(() => import("@/later/places").then((file) => file.ServersFace));
 
 /** Of what the overview speaks here: the chat that is open, in a window of its own as well, and its project if it has one. */
 interface Subject {
@@ -91,7 +92,7 @@ export function OverviewPanel() {
 }
 
 /** What is read in one of them, how far it is scrolled and what is unfolded there says nothing about another. */
-const keyOf = ({ chat, project, face }: Subject) => (face === "chat" ? chat.id : project?.id);
+const keyOf = ({ chat, project, face }: Subject) => (face === "chat" ? chat.id : `${face} ${project?.id}`);
 
 interface FaceProps extends Subject {
   title?: ReactNode;
@@ -99,9 +100,9 @@ interface FaceProps extends Subject {
   children: ReactNode;
 }
 
-/** The head of it: the two faces, how fresh the one that is seen is, and what can be done with it. */
+/** The head of it: the faces, how fresh the one that is seen is, and what can be done with it. */
 function Face({ face, title, ...props }: FaceProps) {
-  const Side = face === "chat" ? OfChat : OfProject;
+  const Side = { chat: OfChat, project: OfProject, servers: OfServers }[face];
   return <Side {...props} title={props.project ? <FaceSwitch face={face} /> : (title ?? <Title />)} />;
 }
 
@@ -123,6 +124,7 @@ function OfChat({ chat, title, before, children }: SideProps) {
 function OfProject({ project, title, before, children }: SideProps) {
   const { digest } = useDigest(project!.id);
   const isOut = useIsOut(project!.id);
+  const toWindow = useToWindow(project!);
   if (isOut) {
     return (
       <Head title={title} before={before} below={<Made sheet={undefined} instead={project!.name} />}>
@@ -133,8 +135,15 @@ function OfProject({ project, title, before, children }: SideProps) {
   return (
     <Head title={title} before={before} below={<Made sheet={digest} instead={project!.name} />}>
       <Renew sheet={digest} onRenew={() => void make(project!.id)} />
-      <ArrangeMenu />
-      <ToWindow project={project!} />
+      <ArrangeMenu toWindow={toWindow} />
+      {children}
+    </Head>
+  );
+}
+
+function OfServers({ project, title, before, children }: SideProps) {
+  return (
+    <Head title={title} before={before} below={<p className="truncate text-small text-muted-foreground">{project!.name}</p>}>
       {children}
     </Head>
   );
@@ -148,6 +157,13 @@ interface BodyProps extends Subject {
 const scroller = "scroller quiet-scrollbar min-h-0 flex-1 pb-safe-bottom";
 
 function Body({ chat, project, face, say, leave }: BodyProps) {
+  if (face === "servers" && project) {
+    return (
+      <div className={scroller}>
+        <ServersFace project={project} chat={chat} />
+      </div>
+    );
+  }
   if (face === "project" && project) {
     return (
       <div className={scroller}>
@@ -188,27 +204,16 @@ function OfThatProject({ project, say }: { project: Project; say: Say | undefine
   );
 }
 
-function ToWindow({ project }: { project: Project }) {
+/** Puts the overview into a window of its own, where there are windows and a mouse. */
+function useToWindow(project: Project) {
   const touch = useMedia(TOUCH);
   const wide = useMedia(WIDE);
-  if (touch || !wide) return null;
-  return (
-    <Tip label={text.windows.open}>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={text.windows.open}
-        onClick={() => {
-          openOverviewWindow(project.id);
-          // From now on it is seen there, and here there is room for the other one.
-          arrange({ face: "chat" });
-        }}
-        className="[&_svg]:size-4"
-      >
-        <AppWindow />
-      </Button>
-    </Tip>
-  );
+  if (touch || !wide) return undefined;
+  return () => {
+    openOverviewWindow(project.id);
+    // From now on it is seen there, and here there is room for the other one.
+    arrange({ face: "chat" });
+  };
 }
 
 /** Where there is no room beside the chat it lies over it, and on a phone it takes the whole screen. It has an address. */

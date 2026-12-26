@@ -30,6 +30,8 @@ flowchart LR
 - **The helpers** end when their input closes, so none outlives the app. `gorynych-draw` lives for one drawing and `gorynych-ear` until
   nobody has spoken for five minutes.
 - **What agents leave running** is known by `GORYNYCH_MEMBER` in its environment (`left.rs`, `processes.rs`), also after a restart.
+- **Servers of a project** (`servers.rs`) are those, and whatever listens at a port with its folder inside of the project. One that is started from
+  the page goes on when the app ends, and writes into `servers` of the data folder. Containers are asked of the program `docker` (`containers.rs`).
 
 ## From “Send” to the words on the screen
 
