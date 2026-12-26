@@ -742,6 +742,8 @@ mod tests {
         assert_eq!(told(&second, &[&first]), [r#"a.txt: "one", nothing"#, r#"b.txt: nothing, "one""#]);
     }
 
+    /// The Finder does, and so does what copies a folder to other Macs.
+    #[cfg(target_os = "macos")]
     #[tokio::test]
     async fn whoever_only_leaves_a_mark_on_a_file_has_not_changed_it() {
         let here = Folder::new(&[("a.txt", "one"), ("old.txt", "x")]);

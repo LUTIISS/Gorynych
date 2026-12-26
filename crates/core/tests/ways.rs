@@ -620,8 +620,7 @@ async fn a_chat_from_before_places_were_kept_is_told_in_words() {
             desk.say(&chat, text);
             desk.turns(&[id]).await;
         }
-        let file = std::fs::read_dir(&desk.data).unwrap().flatten().map(|file| file.path());
-        let file = file.into_iter().find(|file| file.extension().is_some_and(|end| end == "db")).unwrap();
+        let file = desk.data.join("gorynych.db");
         rusqlite::Connection::open(file).unwrap().execute("DELETE FROM turn", []).unwrap();
         let third = desk.asked(&chat)[2];
         desk.change(&chat, third, "что слышал", &[id]).await;
