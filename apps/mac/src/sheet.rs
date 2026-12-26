@@ -31,6 +31,8 @@ pub enum Said {
     Title(WindowId, String),
     /// macOS has ended the process that draws the page, for its memory or because of a mistake in it.
     Blank(WindowId),
+    /// The person wanted to have a file, and it is not there.
+    NotSaved(WindowId),
     /// Only with `--check`.
     Report(String),
 }
@@ -112,17 +114,25 @@ impl Sheet {
             // A file from a chat that the person wants to have. It goes to «Загрузки», like from a browser, under a name
             // that is still free there, and the Finder shows it.
             .with_download_started_handler({
-                let (origin, saving) = (origin.to_owned(), saving.clone());
+                let (origin, saving, say) = (origin.to_owned(), saving.clone(), say.clone());
                 move |url, path| {
                     let is_ours = is_a_file_of_ours(&url, &origin);
                     if is_ours {
                         saving.borrow_mut().insert(url, path.clone());
+                    } else {
+                        note!("nothing is saved from {}", url.split('?').next().unwrap_or_default());
+                        say(Said::NotSaved(id));
                     }
                     is_ours
                 }
             })
-            .with_download_completed_handler(move |url, _, is_there| {
-                if let Some(path) = saving.borrow_mut().remove(&url).filter(|_| is_there) {
+            .with_download_completed_handler({
+                let say = say.clone();
+                move |url, _, is_there| {
+                    let Some(path) = saving.borrow_mut().remove(&url) else { return };
+                    if !is_there {
+                        return say(Said::NotSaved(id));
+                    }
                     mark_as_foreign(&path);
                     show_in_finder(&path);
                 }
@@ -311,20 +321,25 @@ pub fn is_ours(url: &str, origin: &str) -> bool {
     url.strip_prefix(origin).is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
 }
 
-/// Nothing else that a page names is written to the disk.
+/// Nothing else that a page names is written to the disk. The unit `whatever_the_page_saves_may_come_onto_the_disk` knows every place of the
+/// page that saves something: what is missing here does not get there.
 fn is_a_file_of_ours(url: &str, origin: &str) -> bool {
+    // What the page has put together itself, like the codes to come back with. Nobody but a page of ours can name one of these.
+    if let Some(made_there) = url.strip_prefix("blob:") {
+        return is_ours(made_there, origin);
+    }
     if !is_ours(url, origin) {
         return false;
     }
     let path = &url[origin.len()..];
-    // A file that a chat speaks of.
-    let is_paper = path
-        .strip_prefix("/api/chats/")
-        .is_some_and(|rest| rest.split_once('/').is_some_and(|(_, rest)| rest.starts_with("papers/file?")));
+    // A file that a chat speaks of, or one of the tree of a project.
+    let is_paper = ["/api/chats/", "/api/projects/"]
+        .iter()
+        .filter_map(|whose| path.strip_prefix(whose)?.split_once('/'))
+        .any(|(_, rest)| rest.starts_with("papers/file?"));
     let is_a_chat = path.starts_with("/state/chat/") && path.ends_with("/markdown");
-    is_paper
-        || is_a_chat
-        || ["/api/files/", "/api/library/backup", "/api/chats.zip"].iter().any(|start| path.starts_with(start))
+    let whole = ["/api/files/", "/api/library/backup", "/api/chats.zip", "/api/profile/file"];
+    is_paper || is_a_chat || whole.iter().any(|start| path.starts_with(start))
 }
 
 /// A link may come from an agent. Only what a browser is for is handed on, never a file or a program.
@@ -450,8 +465,59 @@ mod tests {
             "https://example.com/api/files/1",
             "http://127.0.0.1:8800/api/chats/a-1/events?papers/file?",
             "https://example.com/api/chats/a-1/papers/file?path=a",
+            "blob:https://example.com/0a1b",
+            "blob:null/0a1b",
         ] {
             assert!(!is_a_file_of_ours(url, origin), "{url}");
+        }
+    }
+
+    /// The person presses "save", the app does not know the address, and nothing happens. So it was with the codes to come back with, which
+    /// are shown only once, and with the file for another Mac.
+    #[test]
+    fn whatever_the_page_saves_may_come_onto_the_disk() {
+        const SAVES: &[(&str, &[&str])] = &[
+            ("chronicle/show-others.ts", &["blob:http://127.0.0.1:8800/0a1b"]),
+            ("copies/copies-settings.tsx", &["http://127.0.0.1:8800/api/chats.zip"]),
+            ("entrance/paper.tsx", &["blob:http://127.0.0.1:8800/0a1b"]),
+            ("files/message-files.tsx", &["http://127.0.0.1:8800/api/files/1"]),
+            ("files/viewer.tsx", &["http://127.0.0.1:8800/api/files/1"]),
+            ("library/actions.ts", &["http://127.0.0.1:8800/api/library/backup"]),
+            (
+                "papers/share.ts",
+                &[
+                    "http://127.0.0.1:8800/api/chats/a-1/papers/file?path=%2Fa.pdf&save=true",
+                    "http://127.0.0.1:8800/api/projects/b-2/papers/file?path=%2Fa.pdf&save=true",
+                ],
+            ),
+            ("profile/profile.ts", &["http://127.0.0.1:8800/api/profile/file?without=roles"]),
+        ];
+        let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src");
+        let mut folders = vec![page.clone()];
+        let mut found = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for path in std::fs::read_dir(folder).unwrap().map(|file| file.unwrap().path()) {
+                let name = path.strip_prefix(&page).unwrap().to_str().unwrap().to_owned();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if name.contains(".ts") && !name.contains(".test.") {
+                    let words = std::fs::read_to_string(&path).unwrap();
+                    let is_saving =
+                        [".download = ", " download={", " download=\""].iter().any(|link| words.contains(link));
+                    found.extend(is_saving.then_some(name));
+                }
+            }
+        }
+        found.sort();
+        let known: Vec<&str> = SAVES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(found, known, "something is saved in another place now: write down here from which address");
+        for (name, urls) in SAVES {
+            for url in *urls {
+                assert!(
+                    is_a_file_of_ours(url, "http://127.0.0.1:8800"),
+                    "{name}: {url} is not saved, and nobody says so"
+                );
+            }
         }
     }
 

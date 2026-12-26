@@ -272,6 +272,14 @@ impl Desk {
                     note!("macOS has ended the page of a window, and it is loaded anew");
                     self.sheet(id).reload();
                 }
+                Event::UserEvent(Wish::Said(Said::NotSaved(id))) => alert::tell_over(
+                    self.sheet(id).native(),
+                    word!("Файл не сохранился", "The file was not saved"),
+                    word!(
+                        "Проверь, есть ли место на диске, и попробуй ещё раз",
+                        "See whether the disk has room, and try again"
+                    ),
+                ),
                 Event::UserEvent(Wish::Said(Said::Report(said))) => {
                     println!("{said}");
                     runtime.block_on(core.close());
