@@ -13,7 +13,7 @@ An event is stored for good, has a number, and every page draws it. So first ask
    member, then the ask.
 3. **Who reads the kinds.** The compiler finds the places that match all of them. These do not fail and are easily forgotten:
    - `store.rs`: the lists of kinds in its questions (`said_after`, `marks`, `is_unread`, `outline`), and `words_of` for the search;
-   - `copy_events` in `store.rs` and `store/copy.rs` (`PATHS_INSIDE`, `PROJECTS_INSIDE`, `NUMBERS`): an id, a path or the number of another
+   - `copy_events` in `store/ways.rs` and `store/copy.rs` (`PATHS_INSIDE`, `PROJECTS_INSIDE`, `NUMBERS`): an id, a path or the number of another
      event inside of the body is another one in a branch and after it came back from a copy;
    - `talk.rs`: whether the other agents hear of it;
    - `ways.rs`: whether it is put aside when the person goes back, or stays like `moved` and `returned`;

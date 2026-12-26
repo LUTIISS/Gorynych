@@ -755,7 +755,7 @@ impl Core {
             let end = Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) };
             let end = inner.store.keep_event(&member.chat, Some(&member.id), &end);
             // Nobody knows where in its conversation that was.
-            let _ = inner.store.keep_place(&member, end.seq, None);
+            let _ = inner.store.write(|to| to.keep_place(&member, end.seq, None));
             if goes_on {
                 // At work for everybody who looks, also while the others are still before it.
                 let now = Now { chat: member.chat, state: MemberState::Starting, ..Now::default() };
@@ -2120,7 +2120,7 @@ impl Core {
         inner.has_answered(id, said);
         if let (Some(over), Ok(Some(member))) = (over, inner.store.member(id)) {
             // Without a place the person can go back all the same, and the program is told in words what was said.
-            let _ = inner.store.keep_place(&member, over, place.as_deref());
+            let _ = inner.store.write(|to| to.keep_place(&member, over, place.as_deref()));
         }
         inner.awake.set(id, false);
         if let Some(now) = inner.live.get_mut(id) {

@@ -26,7 +26,7 @@ use crate::core::{Core, Inner, Said, title_of};
 use crate::member::Order;
 use crate::model::{Body, Branch, Chat, ChatEvent, Check, NewMessage, Push, TurnStatus, Versions, View};
 use crate::sessions::{Mark, copied};
-use crate::store::{Knows, Light, MemberRow, Store, WayRow};
+use crate::store::{Knows, Light, MemberRow, Store, WayRow, Writing};
 use crate::talk::Back;
 use crate::unanswered::unanswered;
 use crate::{note, say, word};
@@ -225,7 +225,7 @@ impl Inner {
     }
 
     /// Puts aside everything after the round of this message. What the members have heard since then they do not know any more.
-    fn leave_rest(&self, chat: &str, after: i64, moved: &mut Moved) -> Result<()> {
+    fn leave_rest(&self, to: &Writing, chat: &str, after: i64, moved: &mut Moved) -> Result<()> {
         let line = self.line_up(chat)?;
         let rest = line.after(after);
         let Some(first) = rest.first().map(|round| round.question) else { return Ok(()) };
@@ -242,12 +242,12 @@ impl Inner {
             knows: members.iter().map(|member| Ok((member.id.clone(), self.knows(member)?))).collect::<Result<_>>()?,
             place: 0,
         };
-        self.store.add_way(&way, &rest.iter().flat_map(Round::seqs).collect::<Vec<_>>())?;
-        self.store.take_along(chat, &way.id, first)?;
+        to.add_way(&way, &rest.iter().flat_map(Round::seqs).collect::<Vec<_>>())?;
+        to.take_along(chat, &way.id, first)?;
         let has_to_do_with_it =
             |member: &&MemberRow| line.has_heard(member, after) || self.has_in_hand(&member.id, first);
         for member in members.iter().filter(has_to_do_with_it) {
-            self.store.set_knows(&member.id, &line.knew(&self.store, member, after)?)?;
+            to.set_knows(&member.id, &line.knew(to, member, after)?)?;
             moved.touched.insert(member.id.clone());
         }
         moved.at(first);
@@ -257,7 +257,7 @@ impl Inner {
 
     /// Puts the answer of one member to a message aside, and it knows nothing of the message any more. Nothing stands after
     /// its round.
-    fn leave_answer(&self, chat: &str, question: i64, member: &str, moved: &mut Moved) -> Result<()> {
+    fn leave_answer(&self, to: &Writing, chat: &str, question: i64, member: &str, moved: &mut Moved) -> Result<()> {
         let line = self.line_up(chat)?;
         let row = self.store.member(member)?;
         let seqs = line.round(question).and_then(|round| round.answers.get(member)).cloned().unwrap_or_default();
@@ -274,12 +274,12 @@ impl Inner {
                 knows: row.iter().map(|row| Ok((row.id.clone(), self.knows(row)?))).collect::<Result<_>>()?,
                 place: 0,
             };
-            self.store.add_way(&way, &seqs)?;
+            to.add_way(&way, &seqs)?;
             moved.at(first);
             moved.left.push(way.id);
         }
         if let Some(row) = row {
-            self.store.set_knows(member, &line.knew(&self.store, &row, line.before(question))?)?;
+            to.set_knows(member, &line.knew(to, &row, line.before(question))?)?;
             moved.touched.insert(row.id);
         }
         Ok(())
@@ -291,19 +291,19 @@ impl Inner {
         Ok(Knows { mark: Some(serde_json::to_value(mark)?), ..Knows::of(member) })
     }
 
-    fn bring_back(&self, way: &WayRow, moved: &mut Moved) -> Result<()> {
-        self.store.bring_back(way)?;
+    fn bring_back(&self, to: &Writing, way: &WayRow, moved: &mut Moved) -> Result<()> {
+        to.bring_back(way)?;
         let line = self.line_up(&way.chat)?;
         for member in self.store.members(&way.chat)? {
             // Whoever has joined since then has been told by `leave_rest` where the chat is now.
             let Some(then) = way.knows.get(&member.id) else { continue };
             let knows = self.still_knows(&line, &member, then, way.until)?;
             if knows != Knows::of(&member) {
-                self.store.set_knows(&member.id, &knows)?;
+                to.set_knows(&member.id, &knows)?;
                 moved.touched.insert(member.id.clone());
             }
             if let Some(mark) = then.mark.clone() {
-                serde_json::from_value::<Mark>(mark)?.keep(&self.store, &member.id)?;
+                serde_json::from_value::<Mark>(mark)?.keep(to, &member.id)?;
             }
         }
         moved.at(way.first);
@@ -325,25 +325,25 @@ impl Inner {
     }
 
     /// Goes on with a way that was left. What stands in its place is put aside instead.
-    fn take_up(&self, chat: &str, way: &str, moved: &mut Moved) -> Result<()> {
+    fn take_up(&self, to: &Writing, chat: &str, way: &str, moved: &mut Moved) -> Result<()> {
         let find = || {
             let found = self.store.way(way)?.filter(|found| found.chat == chat);
             found.context(word!("Такого варианта нет", "There is no such version"))
         };
         let mut row = find()?;
         if row.line != chat {
-            self.take_up(chat, &row.line, moved)?;
+            self.take_up(to, chat, &row.line, moved)?;
             row = find()?;
         }
-        self.leave_rest(chat, row.after, moved)?;
+        self.leave_rest(to, chat, row.after, moved)?;
         if let Some(member) = &row.member {
-            self.leave_answer(chat, row.after, member, moved)?;
-            self.bring_back(&row, moved)?;
+            self.leave_answer(to, chat, row.after, member, moved)?;
+            self.bring_back(to, &row, moved)?;
             // With the answer comes what was said after it, as it was left last.
             let (ways, now) = (self.store.ways(chat)?, self.line_up(chat)?.picks(row.after));
             let is_next = |way: &&WayRow| way.after == row.after && way.member.is_none() && fits(way, &now, &ways);
             return match ways.iter().filter(is_next).max_by_key(|way| way.place) {
-                Some(rest) => self.bring_back(rest, moved),
+                Some(rest) => self.bring_back(to, rest, moved),
                 None => Ok(()),
             };
         }
@@ -353,11 +353,11 @@ impl Inner {
             let is_it =
                 |way: &&WayRow| way.after == row.after && way.member.as_ref() == Some(member) && way.first == *first;
             if let Some(answer) = self.store.ways(chat)?.iter().find(is_it) {
-                self.leave_answer(chat, row.after, member, moved)?;
-                self.bring_back(answer, moved)?;
+                self.leave_answer(to, chat, row.after, member, moved)?;
+                self.bring_back(to, answer, moved)?;
             }
         }
-        self.bring_back(&row, moved)
+        self.bring_back(to, &row, moved)
     }
 
     /// The places of a chat at which there is more than one version, and which of them stands there.
@@ -395,10 +395,10 @@ impl Inner {
 
     /// The messages that are still in the chat when it goes on in this version, or instead of this message.
     pub(crate) fn stays(&self, chat: &str, way: Option<&str>, seq: Option<i64>) -> Result<HashSet<i64>> {
-        self.store.as_if(|| {
+        self.store.as_if(|to| {
             let mut moved = Moved::default();
             if let Some(way) = way {
-                self.take_up(chat, way, &mut moved)?;
+                self.take_up(to, chat, way, &mut moved)?;
             }
             let end = seq.map_or(Ok(i64::MAX), |seq| self.asked(chat, seq).map(|_| seq))?;
             let rounds = self.line_up(chat)?.rounds;
@@ -407,7 +407,7 @@ impl Inner {
     }
 
     /// Everybody hears with the next message what the ways that were left have done to the files. What went back is told by itself.
-    fn tell_of_files(&self, chat: &str, Moved { left, returned, .. }: &Moved) -> Result<()> {
+    fn tell_of_files(&self, to: &Writing, chat: &str, Moved { left, returned, .. }: &Moved) -> Result<()> {
         let (mut files, commands) = self.store.changed_in(left)?;
         let folder = self.store.folder_of(chat)?.unwrap_or_default();
         files.retain(|file| !returned.contains(&crate::tools::short_path(file, Path::new(&folder))));
@@ -418,7 +418,7 @@ impl Inner {
         for member in self.store.members(chat)? {
             let before = member.back.as_deref().and_then(|back| serde_json::from_str::<Back>(back).ok());
             let back = before.map_or_else(|| back.clone(), |before| back.clone().and(&before));
-            self.store.set_back(&member.id, Some(&serde_json::to_string(&back)?))?;
+            to.set_back(&member.id, Some(&serde_json::to_string(&back)?))?;
         }
         Ok(())
     }
@@ -457,7 +457,7 @@ impl Core {
         chat: &str,
         way: Option<&str>,
         files: Option<i64>,
-        act: impl Fn(&Inner, &mut Moved) -> Result<()>,
+        act: impl Fn(&Inner, &Writing, &mut Moved) -> Result<()>,
     ) -> Result<Option<i64>> {
         // What was said in a terminal meanwhile stands in the version it belongs to.
         self.catch_up(chat);
@@ -487,29 +487,29 @@ impl Core {
         self: &Arc<Self>,
         chat: &str,
         way: Option<&str>,
-        act: impl Fn(&Inner, &mut Moved) -> Result<()>,
+        act: impl Fn(&Inner, &Writing, &mut Moved) -> Result<()>,
     ) -> Result<Result<WentBack, Vec<String>>> {
         let mut inner = self.lock();
         inner.open_chat(chat)?;
         // What only waits in memory cannot be put aside.
         inner.store.write_owed()?;
         let mut at_work = Vec::new();
-        let done = inner.store.all_or_nothing(|| {
+        let done = inner.store.write(|to| {
             let mut moved = Moved::default();
             if let Some(way) = way {
-                inner.take_up(chat, way, &mut moved)?;
+                inner.take_up(to, chat, way, &mut moved)?;
             }
-            act(&inner, &mut moved)?;
+            act(&inner, to, &mut moved)?;
             at_work = inner.stopped_by(chat, &moved)?;
             if !at_work.is_empty() {
                 bail!("somebody is at work");
             }
-            inner.tell_of_files(chat, &moved)?;
-            inner.store.turn(chat)?;
+            inner.tell_of_files(to, chat, &moved)?;
+            to.turn(chat)?;
             let mut brief = inner.store.brief(chat)?;
             moved.has_other_brief = moved.from.is_some_and(|from| brief.goes_back(from));
             if moved.has_other_brief {
-                inner.store.keep_brief(chat, &brief)?;
+                to.keep_brief(chat, &brief)?;
             }
             Ok(moved)
         });
@@ -537,13 +537,14 @@ impl Core {
                 let inner = self.lock();
                 inner.open_chat(chat)?;
                 inner.store.write_owed()?;
-                inner.store.as_if(|| {
+                inner.store.as_if(|to| {
                     let mut moved = Moved::default();
                     if let Some(way) = way {
-                        inner.take_up(chat, way, &mut moved)?;
+                        inner.take_up(to, chat, way, &mut moved)?;
                     }
                     if let Some(seq) = seq {
-                        inner.leave_rest(chat, inner.line_up(chat)?.before(inner.asked(chat, seq)?.seq), &mut moved)?;
+                        let last = inner.line_up(chat)?.before(inner.asked(chat, seq)?.seq);
+                        inner.leave_rest(to, chat, last, &mut moved)?;
                     }
                     inner.stopped_by(chat, &moved)
                 })?
@@ -564,7 +565,7 @@ impl Core {
             // What waits for this one is not begun any more either.
             let queue = inner.store.queue(&row)?;
             if let Some(last) = queue.last() {
-                inner.store.pass(id, last.seq)?;
+                inner.store.write(|to| to.pass(id, last.seq))?;
             }
             waiting.push((id, queue.len()));
         }
@@ -586,7 +587,7 @@ impl Core {
                 // A message without an end would take the next answer for its own.
                 let over = inner.emit(self, id, &Body::Turn { status: TurnStatus::Stopped, problem: None });
                 if let (Some(over), Some(row)) = (over, inner.store.member(id)?) {
-                    inner.store.keep_place_as_it_was(&row, over)?;
+                    inner.store.write(|to| to.keep_place_as_it_was(&row, over))?;
                 }
             }
         }
@@ -609,7 +610,7 @@ impl Core {
         if !self.is_aside(way) {
             return Ok(());
         }
-        self.go_back(chat, Some(way), None, |_, _| Ok(())).await.map(drop)
+        self.go_back(chat, Some(way), None, |_, _, _| Ok(())).await.map(drop)
     }
 
     /// Whether this version is one of those that were put aside. It may have become the one that counts meanwhile.
@@ -631,7 +632,7 @@ impl Core {
     }
 
     async fn say_at(self: &Arc<Self>, chat: &str, message: &NewMessage) -> Result<i64> {
-        let NewMessage { text, files, to, offered, instead, way, returns, .. } = message;
+        let NewMessage { text, files, to: whom, offered, instead, way, returns, .. } = message;
         let text = text.trim();
         if text.is_empty() && files.is_empty() {
             bail!(word!("Пустое сообщение", "The message is empty"));
@@ -656,29 +657,29 @@ impl Core {
                 "Not all files could be put back, so the message was not sent. These stay as they are: {files}"
             ));
         }
-        let said = self.go_back(chat, way, returned.moment.parse().ok(), |inner, moved| {
-            let to = inner.whom(chat, to)?;
+        let said = self.go_back(chat, way, returned.moment.parse().ok(), |inner, to, moved| {
+            let whom = inner.whom(chat, whom)?;
             let old = instead.map(|seq| inner.asked(chat, seq)).transpose()?;
             if let Some(old) = &old {
                 let Body::User { text: before, .. } = &old.body else {
                     bail!(word!("Это сообщение не твоё", "This message is not yours"));
                 };
-                inner.leave_rest(chat, inner.line_up(chat)?.before(old.seq), moved)?;
+                inner.leave_rest(to, chat, inner.line_up(chat)?.before(old.seq), moved)?;
                 // A chat that was named by its first message is named by it again.
                 let is_first = inner.store.last_said(chat)?.is_empty() && !text.is_empty();
                 if is_first && inner.store.chat(chat)?.is_some_and(|chat| chat.title == title_of(before)) {
-                    inner.store.change_chat(chat, Some(&title_of(text)), None)?;
+                    to.change_chat(chat, Some(&title_of(text)), None)?;
                 }
             }
             if let Some(told) = &told {
-                moved.told = Some(inner.store.add_event(chat, None, told)?);
+                moved.told = Some(to.add_event(chat, None, told)?);
                 moved.returned.clone_from(&returned.files);
             }
             let offered = *offered && files.is_empty() && old.is_none();
             let files = self.give_files(files, chat)?;
-            let body = Body::User { text: text.to_owned(), to, files, repeated: false, offered };
-            let event = inner.store.add_event(chat, None, &body)?;
-            inner.store.look(chat, event.seq)?;
+            let body = Body::User { text: text.to_owned(), to: whom, files, repeated: false, offered };
+            let event = to.add_event(chat, None, &body)?;
+            to.look(chat, event.seq)?;
             moved.said = Some(event);
             Ok(())
         });
@@ -690,7 +691,7 @@ impl Core {
             self.keep_done(chat, told);
         }
         let seq = said?.context("nothing was said")?;
-        to.iter().for_each(|id| self.order(id, Order::Wake));
+        whom.iter().for_each(|id| self.order(id, Order::Wake));
         Ok(seq)
     }
 
@@ -701,14 +702,14 @@ impl Core {
             inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))
         };
         let chat = find(&self.lock())?.chat;
-        self.go_back(&chat, way, None, |inner, moved| {
+        self.go_back(&chat, way, None, |inner, to, moved| {
             let message = inner.asked(&chat, seq)?;
-            let (Body::User { to, .. } | Body::Relay { to, .. }) = &message.body else {
+            let (Body::User { to: whom, .. } | Body::Relay { to: whom, .. }) = &message.body else {
                 bail!("not a message");
             };
-            if to.iter().any(|id| id == member) {
-                inner.leave_rest(&chat, seq, moved)?;
-                return inner.leave_answer(&chat, seq, member, moved);
+            if whom.iter().any(|id| id == member) {
+                inner.leave_rest(to, &chat, seq, moved)?;
+                return inner.leave_answer(to, &chat, seq, member, moved);
             }
             if find(inner)?.seen >= seq {
                 bail!(word!(
@@ -716,7 +717,7 @@ impl Core {
                     "It has already answered something that was said later. Send the message again"
                 ));
             }
-            inner.store.ask_too(seq, member)
+            to.ask_too(seq, member)
         })
         .await?;
         self.order(member, Order::Wake);
@@ -726,9 +727,9 @@ impl Core {
     /// How the chat is in another version, without anything being changed: what is seen is what taking it up would give.
     pub fn look_at_way(&self, chat: &str, way: &str) -> Result<View> {
         let inner = self.lock();
-        inner.store.as_if(|| {
+        inner.store.as_if(|to| {
             let mut moved = Moved::default();
-            inner.take_up(chat, way, &mut moved)?;
+            inner.take_up(to, chat, way, &mut moved)?;
             let from = moved.from.unwrap_or(i64::MAX);
             let mut versions = inner.versions(chat)?;
             for one in versions.iter_mut().flat_map(|versions| &mut versions.ways) {
@@ -768,14 +769,14 @@ struct Then {
 
 impl Inner {
     fn as_it_was(&self, chat: &str, from: &Fork) -> Result<Then> {
-        self.store.as_if(|| {
+        self.store.as_if(|to| {
             let mut moved = Moved::default();
             if let Some(way) = from.way {
-                self.take_up(chat, way, &mut moved)?;
+                self.take_up(to, chat, way, &mut moved)?;
             }
             let question = self.asked(chat, from.seq)?;
             let last = if from.with_answers { from.seq } else { self.line_up(chat)?.before(from.seq) };
-            self.leave_rest(chat, last, &mut moved)?;
+            self.leave_rest(to, chat, last, &mut moved)?;
             let line = self.line_up(chat)?;
             let mut events = self.store.between(chat, 0, i64::MAX)?;
             let mut members = Vec::new();
@@ -815,47 +816,47 @@ impl Core {
             bail!(word!("Такого участника нет", "There is no such member"));
         }
         let id = Uuid::new_v4().to_string();
-        inner.store.all_or_nothing(|| {
+        let files =
+            |event: &ChatEvent| if let Body::User { files, .. } = &event.body { files.clone() } else { Vec::new() };
+        // Also those of the message that goes back into the field. Before the chat is there: whose chat never came is nobody's.
+        let shared: Vec<_> = events.iter().chain([&question]).flat_map(files).collect();
+        self.share_files(shared.iter(), &id)?;
+        inner.store.write(|to| {
             // Its first message names it, like any other chat.
-            inner.store.add_chat(&id, &row.project, crate::core::new_chat(), row.folder.as_deref())?;
+            to.add_chat(&id, &row.project, crate::core::new_chat(), row.folder.as_deref())?;
             // Nobody in it goes further by themselves than here.
             if let Some(bounds) = inner.store.own(&Place::Chat(chat).name())? {
-                inner.store.keep_own(&Place::Chat(&id).name(), &bounds)?;
+                to.keep_own(&Place::Chat(&id).name(), &bounds)?;
             }
             let mut names = HashMap::new();
             for (member, _) in &members {
                 let new = Uuid::new_v4().to_string();
                 let MemberRow { account, model, mode, role, .. } = member;
-                inner.store.add_member(&new, &id, account, model.as_deref(), *mode, 0)?;
-                inner.store.set_role(&new, role.as_deref())?;
+                to.add_member(&new, &id, account, model.as_deref(), *mode, 0)?;
+                to.set_role(&new, role.as_deref())?;
                 if !comes(member) {
                     // What it has said stays, and needs a name.
-                    inner.store.remove_member(&new)?;
+                    to.remove_member(&new)?;
                 }
                 names.insert(member.id.clone(), new);
             }
-            let seqs = inner.store.copy_events(&id, &events, &names)?;
+            let seqs = to.copy_events(&id, &events, &names)?;
             let end = seqs.values().next_back().copied().unwrap_or_default();
             for (member, knows) in members.iter().filter(|(member, _)| comes(member)) {
                 let told = seqs.range(..=knows.told).next_back().map_or(0, |(_, new)| *new);
                 // Nothing in it waits for an answer.
-                inner.store.set_knows(&names[&member.id], &Knows { seen: end, told, ..knows.clone() })?;
+                to.set_knows(&names[&member.id], &Knows { seen: end, told, ..knows.clone() })?;
                 // What was said in a terminal before is there already.
                 let Mark { at, turn, .. } = Mark::of(&inner.store, &member.id)?;
-                Mark { at, turn, seq: end, ..Mark::default() }.keep(&inner.store, &names[&member.id])?;
+                Mark { at, turn, seq: end, ..Mark::default() }.keep(to, &names[&member.id])?;
             }
             if let Some(check) = row.check.as_ref().filter(|_| from.only.is_none()) {
                 let by = names.get(&check.by).cloned().unwrap_or_default();
-                inner.store.set_check(&id, Some(&Check { by, rounds: check.rounds }))?;
+                to.set_check(&id, Some(&Check { by, rounds: check.rounds }))?;
             }
-            inner.store.set_branch(&id, &Branch { chat_id: chat.to_owned(), seq: last, end })?;
-            inner.store.look(&id, end)
+            to.set_branch(&id, &Branch { chat_id: chat.to_owned(), seq: last, end })?;
+            to.look(&id, end)
         })?;
-        let files =
-            |event: &ChatEvent| if let Body::User { files, .. } = &event.body { files.clone() } else { Vec::new() };
-        // Also those of the message that goes back into the field.
-        let shared: Vec<_> = events.iter().chain([&question]).flat_map(files).collect();
-        self.share_files(shared.iter(), &id)?;
         inner.tell_bounds(self)?;
         let made = inner.chat(&id)?;
         self.send(Push::Chat { chat: made.clone() });
@@ -874,12 +875,16 @@ mod tests {
     /// the middle of its answer to the message 1. Wherever a conversation can be cut it has a place, called after the event.
     fn chat(dir: &tempfile::TempDir, happens: &[&str]) -> (Store, Line) {
         let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
-        store.add_project("p", "Проект", "/tmp/p").unwrap();
-        store.add_chat("c", "p", "Чат", None).unwrap();
-        for id in ["a", "b"] {
-            store.add_member(id, "c", &AccountRef::own(Provider::Claude), None, Mode::Program, 0).unwrap();
-            store.set_session(id, Some(&format!("session of {id}"))).unwrap();
-        }
+        let begin = store.write(|to| {
+            to.add_project("p", "Проект", "/tmp/p")?;
+            to.add_chat("c", "p", "Чат", None)?;
+            for id in ["a", "b"] {
+                to.add_member(id, "c", &AccountRef::own(Provider::Claude), None, Mode::Program, 0)?;
+                to.set_session(id, Some(&format!("session of {id}")))?;
+            }
+            Ok(())
+        });
+        begin.unwrap();
         for (place, what) in happens.iter().enumerate() {
             let words: Vec<&str> = what.split(' ').collect();
             let number = |place: usize| words.get(place).map(|number| number.parse().unwrap());
@@ -894,11 +899,14 @@ mod tests {
                 [who, "reads", ..] => (Some(who), Body::Read { of: number(2).unwrap(), during: number(3) }),
                 _ => panic!("{what}"),
             };
-            let seq = store.add_event("c", who, &body).unwrap().seq;
-            assert_eq!(seq, place as i64 + 1);
-            if let Some(who) = who {
-                store.keep_place(&member(&store, who), seq, Some(&seq.to_string())).unwrap();
-            }
+            let seq = store.write(|to| {
+                let seq = to.add_event("c", who, &body)?.seq;
+                if let Some(who) = who {
+                    to.keep_place(&member(to, who), seq, Some(&seq.to_string()))?;
+                }
+                Ok(seq)
+            });
+            assert_eq!(seq.unwrap(), place as i64 + 1);
         }
         let line = Line::of(store.lightly("c").unwrap());
         (store, line)
@@ -971,7 +979,7 @@ mod tests {
         let (store, line) = chat(&dir, &happens);
         assert_eq!(of_a(&line), [(1, vec![2, 5]), (3, vec![8, 9]), (4, vec![6, 7])]);
         assert_eq!([1, 3, 4].map(|last| ends(&store, &line, last)), [5, 0, 9]);
-        store.begin("a", 3, None).unwrap();
+        store.write(|to| to.begin("a", 3, None)).unwrap();
         let knows = line.knew(&store, &member(&store, "a"), 3).unwrap();
         assert_eq!((knows.session, knows.seen), (None, 3), "what it has answered is not answered again");
     }
