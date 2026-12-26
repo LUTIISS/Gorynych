@@ -4,12 +4,39 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 use std::sync::Arc;
 
+use anyhow::Result;
+
 use crate::core::{Core, Inner};
 use crate::model::{Push, Room};
 use crate::{note, word};
 
 /// From here on it is said. A build of an agent takes that much in a minute.
 const LITTLE: u64 = 2_000_000_000;
+/// A file with nothing in it, which holds some room for the day when there is none left. Before SQLite takes anything away it writes down what it is about
+/// to do, so on a full disk not even the trash could be emptied.
+const SPARE: &str = "spare";
+/// Enough for a chat of some thousand events.
+const SPARE_SIZE: usize = 32 << 20;
+
+/// As soon as there is a little more than that. Really written: room that is only promised to a file is not there when it is needed.
+fn keep_spare(data: &Path, left: u64) -> std::io::Result<()> {
+    let spare = data.join(SPARE);
+    if left < 4 * SPARE_SIZE as u64 || spare.exists() {
+        return Ok(());
+    }
+    // Under another name until all of it is there.
+    let half = data.join("spare.half");
+    std::fs::write(&half, vec![1_u8; SPARE_SIZE])?;
+    std::fs::rename(half, spare)
+}
+
+/// For what has to be possible on a full disk as well: a second time, with the room that was kept for it.
+pub(crate) fn even_when_full<T>(data: &Path, mut act: impl FnMut() -> Result<T>) -> Result<T> {
+    match act() {
+        Err(problem) if is_full(&problem) && std::fs::remove_file(data.join(SPARE)).is_ok() => act(),
+        done => done,
+    }
+}
 
 /// How much there is, in bytes. What macOS could throw away if it had to does not count: it does so in its own time.
 pub(crate) fn left_beside(path: &Path) -> Option<u64> {
@@ -60,6 +87,11 @@ impl Core {
         if is_written && let Err(problem) = self.wake_who_waits() {
             note!("nobody was woken: {problem:#}");
         }
+        if let Some(left) = left_beside(self.data())
+            && let Err(problem) = keep_spare(self.data(), left)
+        {
+            note!("no room was kept for a full disk: {problem}");
+        }
     }
 }
 
@@ -79,6 +111,25 @@ mod tests {
     use anyhow::Context as _;
 
     use super::*;
+
+    #[test]
+    fn on_a_full_disk_one_can_still_make_room_with_what_was_kept_for_it() {
+        const MUCH: u64 = 1 << 30;
+        let dir = tempfile::tempdir().unwrap();
+        let (data, spare) = (dir.path(), dir.path().join(SPARE));
+        let full = || anyhow::Error::from(std::io::Error::from_raw_os_error(libc::ENOSPC));
+        // As a disk that has room only when nothing is kept there.
+        let erase = || even_when_full(data, || if spare.exists() { Err(full()) } else { Ok(()) });
+        assert!(even_when_full(data, || Err::<(), _>(full())).is_err(), "without anything kept it is as it was");
+        keep_spare(data, 0).unwrap();
+        assert!(!spare.exists(), "nothing is kept of the last room there is");
+        keep_spare(data, MUCH).unwrap();
+        assert_eq!(spare.metadata().unwrap().len(), SPARE_SIZE as u64);
+        erase().unwrap();
+        // Another trouble is no reason to give it up.
+        keep_spare(data, MUCH).unwrap();
+        assert!(even_when_full(data, || Err::<(), _>(anyhow::anyhow!("something else"))).is_err() && spare.exists());
+    }
 
     #[test]
     fn a_full_disk_is_told_in_words_and_everything_else_as_it_is() {

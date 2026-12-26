@@ -47,7 +47,7 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | Where agents ask before they do something, while there are boundaries for them | `gates` |
 | When nobody could come in, and what became of the notifications: a week of each, without a word of any chat | `pauses.json`, `misses.json`, `pushes.json` |
 | Where the windows and the companion stand | `windows.json`, `companion.json` |
-| Comes back by itself when it is deleted | `drawn`, `models`, `updates` |
+| Comes back by itself when it is deleted | `drawn`, `models`, `updates`, and `spare`: thirty-two megabytes that are kept free, so that the trash can be emptied on a full disk |
 
 When the usual page does not open, “Help”, “What Is Broken…” in the menu opens a plain one, which the app writes itself. The chat that did not
 open is the first thing there, then what went wrong and what to do about it, what lives, and every chat as plain text. One can read it, write

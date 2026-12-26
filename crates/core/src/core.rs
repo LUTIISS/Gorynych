@@ -45,6 +45,7 @@ use crate::provider::Provider;
 use crate::replies;
 use crate::risk::Acts;
 use crate::roles;
+use crate::room;
 use crate::search;
 use crate::sessions;
 use crate::skills::{self, Called};
@@ -1073,16 +1074,27 @@ impl Core {
 
     /// For good, and only out of the trash.
     pub fn erase_chat(self: &Arc<Self>, id: &str) -> Result<()> {
-        let mut inner = self.lock();
-        if inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?.deleted.is_none()
-        {
+        let row = self.lock().store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?;
+        if row.deleted.is_none() {
             bail!(word!("Сначала убери чат в корзину", "Move the chat to the trash first"));
         }
-        inner.erase(self, id)?;
-        self.forget_files(&inner);
-        drop(inner);
+        self.erase_now(id)?;
+        self.forget_files(&self.lock());
         self.tidy_before();
         Ok(())
+    }
+
+    /// If it is still in the trash: meanwhile somebody may have taken it out again. Also on a full disk, or nobody could make room there. Says since when it
+    /// has had the lock.
+    fn erase_now(&self, id: &str) -> Result<Instant> {
+        room::even_when_full(self.data(), || {
+            let mut inner = self.lock();
+            let began = Instant::now();
+            if inner.store.chat(id)?.is_some_and(|chat| chat.deleted.is_some()) {
+                inner.erase(self, id)?;
+            }
+            Ok(began)
+        })
     }
 
     /// Those of chats that are gone. When it cannot be known, nothing is thrown away.
@@ -1105,13 +1117,7 @@ impl Core {
     fn erase_those_from(&self, before: Option<&str>) -> Result<()> {
         let gone = self.lock().store.trash(before)?;
         for id in gone {
-            let mut inner = self.lock();
-            let began = Instant::now();
-            // Meanwhile somebody may have taken it out again.
-            if inner.store.chat(&id)?.is_some_and(|chat| chat.deleted.is_some()) {
-                inner.erase(self, &id)?;
-            }
-            drop(inner);
+            let began = self.erase_now(&id)?;
             // The lock goes to the first who asks, and whoever waits for it has to wake up before that. So it rests as long as it has worked.
             std::thread::sleep(began.elapsed().min(Duration::from_millis(50)));
         }
