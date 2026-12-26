@@ -88,7 +88,6 @@ export function LaneView({ lane, round, thread, answers, versions, today, alone 
         {last && status !== "busy" ? (
           <time
             dateTime={last.at}
-            title={moment(last.at, today)}
             // With the day before it, in large letters and beside a verdict, it is wider than a small phone.
             className={cn("min-w-0 truncate text-small text-muted-foreground tabular-nums", !judged.verdict && "ms-auto")}
           >
