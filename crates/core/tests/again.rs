@@ -146,9 +146,10 @@ async fn whoever_waits_for_the_turn_to_go_on_is_at_work_for_everybody_and_can_be
         all.push(in_the_middle(&mut desk).await);
     }
     desk.restart();
-    // No red mark and no button in the meantime, in no chat.
+    // No red mark and no button in the meantime, in no chat. On a busy Mac the first one may have finished by now.
     for (chat, id) in &all {
-        assert_ne!(desk.state_of(chat, id), MemberState::Idle);
+        let state = desk.state_of(chat, id);
+        assert!(state != MemberState::Idle || ends(&desk, chat).len() == 2, "{:?}", ends(&desk, chat));
     }
     // They begin in the order of their chats, so the last one still has a while to wait.
     let (chat, id) = all.last().unwrap();

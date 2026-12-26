@@ -484,6 +484,10 @@ async fn what_the_person_does_while_an_agent_waits_for_a_yes_is_not_taken_for_it
 
         let second = here.desk.say_at_once(&chat, "пиши с разрешения: b.txt two");
         let (ask, _) = here.desk.ask().await;
+        // Nobody says yes as fast as a test. When the files were not seen until then the app says that it was too late.
+        while here.no(second).await == Some(No::Never) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         here.desk.core.answer(&ask, true, None, Answers::new()).unwrap();
         here.answers().await;
         let list = here.list(first).await;

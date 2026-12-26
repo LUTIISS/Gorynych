@@ -1009,8 +1009,11 @@ async fn a_net_that_blinks_is_no_news() {
 async fn whoever_tells_the_person_what_goes_on_hears_of_the_other_mac_too() {
     let (here, there) = (Mac::new().await, Mac::new().await);
     let (chat, member) = there.chat("Вход");
+    let mut ear = here.hears().await;
     let (_, mut all) = here.app.as_ref().unwrap().1.server.everything().unwrap();
     let id = here.takes_in(&there).await;
+    // An answer that was over before the two have met is no news.
+    ear.mac("here").await;
     let mut watch = Watch::default();
     let mut told = async |wanted: &str| {
         let heard = async {
