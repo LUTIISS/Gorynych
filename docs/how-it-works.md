@@ -10,6 +10,8 @@ For whoever uses it, and for whoever wants to know where to look when something 
   back to where they were.
 - **Agents neither start by themselves nor stay for nothing.** The program of an agent is started when somebody writes to it, and closed after 5
   quiet minutes. Its memory is free then, and the conversation stays.
+- **Files go back only when you say so.** Whoever changes an earlier message can put the files back to how they were before it. First there is a
+  list, what others have changed stays, and one press takes it back.
 - **An answer that breaks off with the app goes on by itself.** After an update always. After a crash when that was less than an hour ago. After a
   restart of the Mac when the app is opened within an hour of the sign-in, also when the Mac has waited for its password all night. The agents
   begin one after another, and then comes what was waiting in the line. Whoever has closed the app finds a button at the answer instead.
@@ -38,6 +40,7 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 | Chats, what was begun and not sent, settings, roles, devices | `gorynych.db` or `shtab.db` |
 | Files that were sent along | `files` |
 | All versions of the skills | `library.db` |
+| Files of your projects as they were before each message, so that they can go back with it: 30 days, 500 MB at most, never a key and nothing that git leaves out | `before.db` |
 | Further subscriptions: their sign-ins and conversations | `accounts` |
 | The address for a phone | `outside` |
 | Where agents ask before they do something, while there are boundaries for them | `gates` |
@@ -68,7 +71,7 @@ days. The chat goes on all the same: the agent is told what stands in it.
 | The app crashes | The same. It does not come back by itself | A program that is still writing for nobody is ended before its conversation goes on |
 | The Mac sleeps | All there | While one writes, the Mac does not fall asleep by itself. A closed lid wins |
 | There is no net | Can be read as always | Fail with a reason, and a button to try again |
-| The disk is full | What is written is safe, and there is a word before it comes to that. A new message is refused in plain words | Their words wait in memory and are written down as soon as there is room |
+| The disk is full | What is written is safe, and there is a word before it comes to that. A new message is refused in plain words. From then on files are not remembered before messages | Their words wait in memory and are written down as soon as there is room |
 | The app is deleted | Stay in the folder, and a new installation finds them. When a cleaner has taken the folder along, there are the copies | |
 
 After a restart the Mac waits for the password. Until somebody has typed it nothing runs, and no phone gets in. That is how a Mac protects itself.

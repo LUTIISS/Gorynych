@@ -21,6 +21,7 @@ export class HowItIs {
       { what: "chats", size: 84 * MB },
       { what: "copies", size: 61 * MB },
       { what: "files", size: 51 * MB },
+      { what: "before", size: 12 * MB },
       { what: "skills", size: 3 * MB },
     ],
     spare: 186 * MB,

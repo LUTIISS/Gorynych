@@ -1,6 +1,6 @@
 import { keepBegun, say } from "@/api/calls";
 import { isRefusal, Problem, problemText } from "@/api/request";
-import type { Attachment, Begun } from "@/api/types";
+import type { Attachment, Begun, FilesWish } from "@/api/types";
 import { allThere, forgetOnMac, way } from "@/files/files";
 import { NOTHING } from "@/files/way";
 import { newKey } from "@/lib/key";
@@ -32,15 +32,25 @@ interface SendOptions {
   instead?: number;
   /** The version of the chat that is on the screen, when it is not the one that counts. */
   way?: string;
+  /** Files that go back before anybody hears it. */
+  returns?: FilesWish;
+  /**
+   * Somebody has changed one of those files since the list was read, and nothing was done. The message goes back to where it was
+   * written, with a new list beside it. `false`: something else is written there by now.
+   */
+  onOutdated?(message: Outgoing, problem: string): boolean;
 }
+
+const wayBack = new Map<string, NonNullable<SendOptions["onOutdated"]>>();
 
 export function sendMessage(
   chatId: string,
   text: string,
   to: string[],
-  { filesOf, offered, now, begun, instead, way: version }: SendOptions = {},
+  { filesOf, offered, now, begun, instead, way: version, returns, onOutdated }: SendOptions = {},
 ) {
   const key = newKey();
+  if (returns && onOutdated) wayBack.set(key, onOutdated);
   if (filesOf !== undefined) way.hand(filesOf, key);
   // Whoever sends a message with something missing wants it to be tried again.
   way.again(key);
@@ -56,6 +66,7 @@ export function sendMessage(
     begun,
     instead,
     way: version,
+    returns,
     files,
     status: turnOf(chatId, files),
     after: data.get().cursor ?? 0,
@@ -75,7 +86,7 @@ export function sendAgain({ key, chatId, files, ...rest }: Outgoing) {
 /** The person does not want it any more. */
 export function discard(key: string) {
   const { files = [], kept, begun } = find(key) ?? {};
-  over.add(key);
+  isDone(key);
   callOff(key);
   for (const { id } of files) forgetOnMac(id);
   if (kept) keeper.end(key);
@@ -145,6 +156,7 @@ async function deliver(message: Outgoing, before: (Promise<void> | undefined)[])
     try {
       return await tell(message, there);
     } catch (error) {
+      if (message.returns && isSaidTo(error, "changed")) return hasOldList(message, problemText(error));
       if (isRefusal(error)) return fail(key, problemText(error));
     }
     if (!(await waitForLine())) return;
@@ -152,10 +164,24 @@ async function deliver(message: Outgoing, before: (Promise<void> | undefined)[])
   }
 }
 
-async function tell({ key, chatId, text, to, offered, now, begun, instead, way: version }: Outgoing, files: Attachment[] = []) {
+/** The page that has shown the list may be gone. Then nobody can look at a new one, and only the words are left to be sent. */
+function hasOldList({ key }: Outgoing, problem: string) {
+  const message = find(key);
+  if (!message) return;
+  if (!wayBack.get(key)?.(message, problem)) {
+    update(key, { returns: undefined });
+    return fail(key, words.before.onlyWords);
+  }
+  isDone(key);
+  putAway(key);
+  if (message.kept) keeper.end(key);
+  if (message.begun) keeper.end(message.begun);
+}
+
+async function tell({ key, chatId, text, to, offered, now, begun, instead, way: version, returns }: Outgoing, files: Attachment[] = []) {
   const beside = files.length > 0 ? files.map(({ id }) => id) : undefined;
-  const said = await say(chatId, { key, text, files: beside, to, offered, now, begun, instead, way: version });
-  over.add(key);
+  const said = await say(chatId, { key, text, files: beside, to, offered, now, begun, instead, way: version, returns });
+  isDone(key);
   if (said.waits !== undefined) {
     putChat(said.chat);
     // It may have left the line already, when this is the answer to a second try.
@@ -231,9 +257,14 @@ const putAway = (key: string) => change(({ outbox }) => ({ outbox: outbox.filter
 /** Said or put away by this page. The Mac may speak of them for another moment. */
 const over = new Set<string>();
 
+function isDone(key: string) {
+  over.add(key);
+  wayBack.delete(key);
+}
+
 /** What the Mac keeps of it, with the place in the chat where it is said. */
-function unsent({ chatId, text, to, now, problem, instead, way: version }: Outgoing, files: Attachment[], missing?: string[]) {
-  const choice = { kind: "unsent", to, now, missing, problem, instead, way: version } as const;
+function unsent({ chatId, text, to, now, problem, instead, way: version, returns }: Outgoing, files: Attachment[], missing?: string[]) {
+  const choice = { kind: "unsent", to, now, missing, problem, instead, way: version, returns } as const;
   return { chatId, words: text, files: files.map(({ id }) => id), choice, version: keeper.version() };
 }
 
@@ -254,7 +285,7 @@ async function leaveOnMac(key: string, farewell = false) {
   }
 }
 
-const isSaidTo = (error: unknown, code: "over" | "elsewhere") => error instanceof Problem && error.code === code;
+const isSaidTo = (error: unknown, code: "over" | "elsewhere" | "changed") => error instanceof Problem && error.code === code;
 
 /** Those that are on the Mac, and the names of all others. */
 function filesOf({ key, files }: Outgoing): { files: Attachment[]; missing?: string[] } {
@@ -266,7 +297,7 @@ function filesOf({ key, files }: Outgoing): { files: Attachment[]; missing?: str
 /** It never goes by itself any more: nobody knows how long ago it was written. */
 function waitForPerson({ id: key, chatId, words: text, files = [], choice, device }: Begun) {
   if (choice?.kind !== "unsent" || chatId === undefined) return;
-  const { to, now, missing = [], problem: why, instead, way: version } = choice;
+  const { to, now, missing = [], problem: why, instead, way: version, returns } = choice;
   const problem = [why ?? words.composer.leftOn(device), ...(missing.length > 0 ? [words.composer.without(missing)] : [])].join(" ");
   const message: Outgoing = {
     key,
@@ -276,6 +307,7 @@ function waitForPerson({ id: key, chatId, words: text, files = [], choice, devic
     now,
     instead,
     way: version,
+    returns,
     files,
     status: "failed",
     problem,

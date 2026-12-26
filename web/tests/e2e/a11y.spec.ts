@@ -3,6 +3,7 @@ import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { busy, world } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
+import { beforePlaces } from "./before-places.ts";
 import { boundsPlaces } from "./bounds-places.ts";
 import { chroniclePlaces } from "./chronicle-places.ts";
 import { contextPlaces } from "./context-places.ts";
@@ -275,6 +276,7 @@ const places = (): Place[] => [
   ...boundsPlaces(),
   ...trustPlaces(),
   ...messagePlaces(),
+  ...beforePlaces(),
   {
     // From here on in every chat, so also in all the palettes.
     name: "a server that was left, on a disk that is full",

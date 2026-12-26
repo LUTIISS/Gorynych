@@ -1,4 +1,4 @@
-import type { Attachment, Chat, ChatEvent } from "@/api/types";
+import type { Attachment, Chat, ChatEvent, FilesWish } from "@/api/types";
 
 /** A message on its way to the Mac. Lives only while the page is open. */
 export interface Outgoing {
@@ -13,6 +13,8 @@ export interface Outgoing {
   instead?: number;
   /** The version of the chat it is said in, when another one counts. */
   way?: string;
+  /** Files that go back before anybody hears it. */
+  returns?: FilesWish;
   /** Into the running work, instead of the line. */
   now?: boolean;
   /** Beside the words. Missing until all of them are on the Mac. */

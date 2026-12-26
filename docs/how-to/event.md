@@ -16,7 +16,7 @@ An event is stored for good, has a number, and every page draws it. So first ask
    - `copy_events` in `store.rs` and `store/copy.rs` (`PATHS_INSIDE`, `PROJECTS_INSIDE`, `NUMBERS`): an id, a path or the number of another
      event inside of the body is another one in a branch and after it came back from a copy;
    - `talk.rs`: whether the other agents hear of it;
-   - `ways.rs`: whether it is put aside when the person goes back, or stays like `moved`;
+   - `ways.rs`: whether it is put aside when the person goes back, or stays like `moved` and `returned`;
    - `apps/server/src/news.rs`: whether somebody who is not looking is told;
    - `digest.rs`, `brief.rs`, `traces.rs`, `chronicle.rs`: whether it counts.
 4. **How it is drawn.** In an answer: a `LaneItem` in `laneItems` of `web/src/thread/rounds.ts` and its case in `contentOf` of

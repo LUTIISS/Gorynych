@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::before::Wish;
 use crate::provider::Provider;
 use crate::risk::Act;
 
@@ -234,8 +235,8 @@ pub struct Chat {
     pub rev: u64,
 }
 
-fn is_zero(number: &i64) -> bool {
-    *number == 0
+fn is_zero<T: Default + PartialEq>(number: &T) -> bool {
+    *number == T::default()
 }
 
 /// Where a chat has gone its own way.
@@ -499,6 +500,23 @@ pub enum Body {
     Moved {
         from: Spot,
         to: Spot,
+    },
+    /// The person has put files of the folder back to how they were (`before.rs`).
+    Returned {
+        /// By their way from the folder.
+        files: Vec<String>,
+        /// So many more, when there are too many to name them all.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        more: usize,
+        /// These were wanted too and could not go back.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stayed: Vec<String>,
+        /// How everything was right before. With it this can be undone. Missing in a branch and in a chat out of a copy.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moment: Option<String>,
+        /// This is such an undoing, of the one with this moment.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        undoes: Option<String>,
     },
 }
 
@@ -841,6 +859,8 @@ pub struct NewMessage {
     pub instead: Option<i64>,
     /// The version of the chat that it is said in, when that is not the one that counts.
     pub way: Option<String>,
+    /// Files that go back with it to how they were at that place, before anybody hears the message.
+    pub returns: Option<Wish>,
     /// What it was until now, and is over with it.
     pub begun: Option<String>,
 }

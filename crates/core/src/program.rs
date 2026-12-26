@@ -349,6 +349,18 @@ pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::O
         .context(word!("Программа не отвечает", "The program is not responding"))??)
 }
 
+/// The same with something to read. Written and heard at once: a long answer would fill the pipe while it still reads.
+pub async fn ask_with(mut run: Command, input: Vec<u8>, patience: Duration) -> Result<std::process::Output> {
+    run.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    let mut child = run.spawn().context(word!("Не удалось запустить программу", "The program could not be started"))?;
+    let mut stdin = child.stdin.take().context("no input")?;
+    // One that has read enough closes its input, and that is no mistake.
+    let write = tokio::spawn(async move { stdin.write_all(&input).await });
+    let said = tokio::time::timeout(patience, child.wait_with_output()).await;
+    write.abort();
+    Ok(said.context(word!("Программа не отвечает", "The program is not responding"))??)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{letters, works};

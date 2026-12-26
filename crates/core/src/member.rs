@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tokio::sync::mpsc;
@@ -11,6 +12,7 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::agent::{self, Agent, In, Message, Out};
+use crate::before::Sign;
 use crate::bounds::Fence;
 use crate::core::Core;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
@@ -89,6 +91,8 @@ pub fn spawn(core: Arc<Core>, id: String) -> mpsc::UnboundedSender<Order> {
             place: None,
             back: None,
             given: Vec::new(),
+            round: 0,
+            looks: None,
         };
         work.run(inbox).await;
     });
@@ -101,6 +105,8 @@ struct OpenAsk {
     name: String,
     of_the_program: String,
     need: Need,
+    /// The action that waits for the answer, when it has been told of already.
+    tool: Option<String>,
 }
 
 struct Work {
@@ -138,6 +144,10 @@ struct Work {
     back: Option<String>,
     /// Messages that were said into the answer and that the program has not read yet, by their name in the line.
     given: Vec<String>,
+    /// The message whose answer everything that is done now belongs to. It stays when the answer is over.
+    round: i64,
+    /// To be set before it does anything: somebody may still look how the files were before this message.
+    looks: Option<Sign>,
 }
 
 impl Work {
@@ -157,7 +167,7 @@ impl Work {
                     Some(Order::Wake) => {}
                     // Between the press and this moment something else may have begun.
                     Some(Order::Again) => if !self.busy && let Some(next) = self.core.broken_off(&self.id, false) {
-                        self.take(next);
+                        self.take(next, false);
                     },
                     Some(Order::Add(name)) => self.give(name),
                     Some(Order::Stop) => if self.busy && !self.stopping {
@@ -202,8 +212,15 @@ impl Work {
         // The program saves what it has to and ends; nobody waits for it.
         self.tell(In::Close);
         self.agent = None;
-        self.background = false;
+        self.leaves_nothing_running();
         self.take_back();
+    }
+
+    /// With the program everything has ended that it had going in the background.
+    fn leaves_nothing_running(&mut self) {
+        if std::mem::take(&mut self.background) {
+            self.core.goes_on_beside(&self.folder, (&self.id, self.round), false);
+        }
     }
 
     /// What lies in the folder now and what was answered about it is what the running program was started with. When that cannot be told
@@ -288,10 +305,11 @@ impl Work {
 
     /// Takes the next message of the queue. `false` when there is none.
     fn next(&mut self) -> bool {
-        self.core.next_message(&self.id).is_some_and(|next| self.take(next))
+        self.core.next_message(&self.id).is_some_and(|next| self.take(next, true))
     }
 
-    fn take(&mut self, Next { seq, text, files, settings, told, session, back }: Next) -> bool {
+    /// `is_new`: not one that it has begun with before.
+    fn take(&mut self, Next { seq, text, files, settings, told, session, back }: Next, is_new: bool) -> bool {
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);
@@ -309,6 +327,12 @@ impl Work {
         }
         self.busy = true;
         self.said = Some(seq);
+        self.round = seq;
+        self.looks = if is_new { self.core.look_before(&self.id, seq) } else { None };
+        if !is_new {
+            // Nobody knows how the files were before it, but what has been done to them until now is not its work.
+            self.core.look_after(&self.id, seq);
+        }
         (self.session, self.back) = (session, back);
         self.say(text, &files);
         true
@@ -334,6 +358,9 @@ impl Work {
     fn answered(&mut self, name: &str, allow: bool, note: Option<String>, answers: Answers, auto: bool) {
         let Some(place) = self.asks.iter().position(|ask| ask.name == name) else { return };
         let ask = self.asks.remove(place);
+        if let Some(tool) = &ask.tool {
+            self.core.has_answered_about_deed(&self.folder, (&self.id, self.round), tool, allow);
+        }
         let shown = (!answers.is_empty()).then(|| answers.clone());
         self.core
             .emit(&self.id, Body::AskDone { id: ask.name, allowed: allow, answers: shown, withdrawn: false, auto });
@@ -397,11 +424,18 @@ impl Work {
             Out::Text(text) => core.write(&id, &text),
             Out::TextEnd => core.end_block(&id),
             Out::ToolStart { id: tool, name, title, about, whole } => {
+                if !tools::only_looks(&name) {
+                    if let Some(looks) = self.looks.take() {
+                        looks.store(true, Ordering::Relaxed);
+                    }
+                    core.begins_deed(&self.folder, (&id, self.round), &tool, &name, &title);
+                }
                 let shown = LiveTool { id: tool.clone(), name, title, about, whole };
                 core.show_tool(&id, Some(shown.clone()));
                 self.tools.insert(tool, shown);
             }
             Out::ToolEnd { id: tool, detail, failed } => {
+                core.ends_deed(&self.folder, (&id, self.round), &tool, failed);
                 if let Some(LiveTool { name, title, about, whole, .. }) = self.tools.remove(&tool) {
                     core.emit(&id, Body::Tool { id: tool, name, title, about, whole, detail, failed });
                 }
@@ -409,6 +443,8 @@ impl Work {
             }
             Out::Ask { id: ask, tool, title, detail, questions, need } => {
                 core.end_block(&id);
+                let is_it = |shown: &&LiveTool| shown.name == tool && shown.title == title;
+                let waits = self.tools.values().find(is_it).map(|shown| shown.id.clone());
                 let (title, detail) = (tools::seen(&title), tools::seen(&detail));
                 // The part before the colon leads an answer back to this member.
                 let name = format!("{id}:{}", Uuid::new_v4());
@@ -426,7 +462,10 @@ impl Work {
                 }
                 // A yes for good does not reach beyond the boundaries.
                 let always = need.lasting().filter(|_| beyond.is_empty()).map(str::to_owned);
-                self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask, need });
+                if let Some(tool) = &waits {
+                    core.asks_about_deed(&id, tool);
+                }
+                self.asks.push(OpenAsk { name: name.clone(), of_the_program: ask, need, tool: waits });
                 // In this order: whoever sees the ask must find the member waiting.
                 core.set_state(&id, MemberState::Waiting);
                 core.emit(&id, Body::Ask { id: name, tool, title, detail, questions, always, beyond });
@@ -457,6 +496,10 @@ impl Work {
             Out::AskGone(ask) => {
                 if let Some(place) = self.asks.iter().position(|open| open.of_the_program == ask) {
                     let ask = self.asks.remove(place);
+                    // Somebody else has answered, and nobody says how.
+                    if let Some(tool) = &ask.tool {
+                        core.has_answered_about_deed(&self.folder, (&id, self.round), tool, true);
+                    }
                     self.withdraw(ask);
                     if self.asks.is_empty() && self.busy {
                         core.set_state(&id, MemberState::Working);
@@ -471,12 +514,17 @@ impl Work {
             Out::Background(going) => {
                 self.background = going;
                 core.holds(&id, going);
+                core.goes_on_beside(&self.folder, (&id, self.round), going);
             }
             Out::Taken(name) => {
                 self.given.retain(|other| *other != name);
                 // What it has written until now stands before the message, and what follows after it.
                 core.end_block(&id);
                 let seq = core.has_read(&id, &name, self.said.filter(|_| self.busy), self.place.take());
+                if let Some(seq) = seq {
+                    self.round = seq;
+                    self.looks = core.look_before(&id, seq);
+                }
                 if !self.busy {
                     self.busy = true;
                     self.said = seq;
@@ -504,7 +552,7 @@ impl Work {
             Out::Turn(status, problem) => self.finish(status, problem),
             Out::Gone(problem) => {
                 self.agent = None;
-                self.background = false;
+                self.leaves_nothing_running();
                 self.take_back();
                 if self.busy {
                     let words = problem.unwrap_or_default();
@@ -534,6 +582,7 @@ impl Work {
         }
         self.core.end_block(&self.id);
         for (id, LiveTool { name, title, about, whole, .. }) in std::mem::take(&mut self.tools) {
+            self.core.ends_deed(&self.folder, (&self.id, self.round), &id, false);
             self.core.emit(&self.id, Body::Tool { id, name, title, about, whole, detail: None, failed: true });
         }
         for ask in std::mem::take(&mut self.asks) {
@@ -542,6 +591,8 @@ impl Work {
         // A stop that came a moment too late has stopped nothing.
         self.stopping = false;
         self.busy = false;
+        self.looks = None;
+        self.core.look_after(&self.id, self.round);
         self.core.finish(&self.id, status, problem, self.said.take(), self.place.take());
     }
 }

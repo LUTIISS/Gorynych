@@ -1,7 +1,10 @@
 import { AlarmClock, ArrowUp, CornerDownRight, ListEnd } from "lucide-react";
-import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useId, useRef } from "react";
+import { type CSSProperties, type FormEvent, type KeyboardEvent, lazy, Suspense, useId, useRef, useState } from "react";
 import { useSearchParams } from "wouter";
 import type { Member } from "@/api/types";
+import { backIntoField } from "@/before/back-into-field";
+import { type Choice, NONE } from "@/before/before";
+import { useFilesBefore } from "@/before/use-files-before";
 import { OtherDraft } from "@/begun/other-draft";
 import { chainOfChat } from "@/bounds/bounds";
 import { useBoundsHere } from "@/bounds/use-bounds-here";
@@ -38,7 +41,7 @@ import { useTakesWords } from "@/state/field";
 import { chooseMode, SETTLE, useModeOf } from "@/state/modes";
 import { atEnd } from "@/state/reading";
 import { sendMessage } from "@/state/send";
-import { useSetting } from "@/state/settings";
+import { unlessNo, useSetting } from "@/state/settings";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 import { knows } from "@/slash/find";
@@ -87,6 +90,15 @@ export function Composer() {
   const modeOf = useModeOf();
   const bounds = useBoundsHere(chainOfChat(chat));
   const way = useWay(chat.id);
+  // An older version can go on with the files that it had. Whoever looks at another one is asked anew.
+  const [returns, setReturns] = useState<{ way?: string; choice: Choice }>({ choice: NONE });
+  const isKept = useSetting("filesBack", unlessNo);
+  const back = useFilesBefore(
+    chat.id,
+    isKept && way !== undefined ? { way } : undefined,
+    returns.way === way ? returns.choice : NONE,
+    (choice) => setReturns({ way, choice }),
+  );
   const backTab = useKeysOf()("mode") === BACK_TAB;
   const hint = useId();
 
@@ -127,7 +139,19 @@ export function Composer() {
     if (!ready) return;
     const offered = words.trim() === taken.current && !hasFiles;
     const now = hasTwoWays && enter.saysNow !== otherWay;
-    void sendMessage(chat.id, words.trim(), to, { filesOf: chat.id, offered, now, begun: keeper.take(chat.id), way });
+    void sendMessage(chat.id, words.trim(), to, {
+      filesOf: chat.id,
+      offered,
+      now,
+      begun: keeper.take(chat.id),
+      way,
+      returns: back.wish,
+      onOutdated(message, problem) {
+        const isHere = backIntoField(message, problem);
+        if (isHere) back.again();
+        return isHere;
+      },
+    });
     setRecipients(afterSending(recipients));
     // Whoever has pressed the button goes on writing. A finger decides by itself whether the keyboard comes.
     if (!matchMedia(TOUCH).matches) field()?.focus({ preventScroll: true });
@@ -253,7 +277,7 @@ export function Composer() {
             <Baked {...baked} beside={companion ? edge : undefined} />
           </Suspense>
         ) : null}
-        <OtherVersion isShown={way !== undefined} />
+        <OtherVersion isShown={way !== undefined} back={back} />
         <RoomLine />
         <LeftRunning chatId={chat.id} />
         <SignedOut members={members} />

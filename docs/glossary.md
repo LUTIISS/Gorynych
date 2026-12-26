@@ -27,6 +27,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | outbox | Messages on their way from a page to the Mac, also while there is no connection (`outbox.ts`, `send.ts`) | «Ждёт связи», “Waiting for a connection” |
 | line | Messages that wait until somebody is free (`line.rs`). `held`: why it stands still. `given`: said into the running work | «Очередь», “Queue” |
 | way | What stood after a message before the person went back: put aside and never thrown away (`ways.rs`) | «Варианты сообщения», “Versions of the message” |
+| before, moment | How the files of a folder stood right before a message, and the way back to it (`before.rs`) | «Вернуть файлы», “Put files back” |
 | branch | A chat of its own that begins with a part of another one. In `trees.rs` it is one of git | «Новый чат отсюда», “New chat from here” |
 | recover, again | An answer broke off, and it is taken up (`ends.rs`, `recover`) | «Продолжить», “Continue” |
 | seen, told | Of a chat: how far the person has read. Of a member: the last message it was given (`seen`), and how far its conversation knows the chat (`told`) | «Есть новое», “Something is new” |

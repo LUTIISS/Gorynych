@@ -4,6 +4,15 @@ import type { Round, Thread } from "@/thread/rounds";
 /** As the core calls actions that change files, in both languages: an old chat keeps the words it was written with. */
 const WRITES = ["Правка", "Новый файл", "Edit", "New file"];
 const COMMANDS = ["Команда", "Command"];
+/** Actions that change no file, as `only_looks` in crates/core/src/tools.rs has them. Whatever else an agent does may. */
+const LOOKS = new Set(
+  [
+    ["Чтение", "Поиск", "Страница", "Поиск в сети", "Поиск инструмента", "Список дел", "План", "Вопрос", "Сообщение", "Помощники"],
+    ["Фоновая задача", "Уведомление", "Уведомления", "Расписание", "Файл для тебя"],
+    ["Read", "Search", "Page", "Web search", "Tool search", "To-do list", "Plan", "Question", "Message", "Helpers"],
+    ["Background task", "Notification", "Notifications", "Schedule", "File for you"],
+  ].flat(),
+);
 
 /** What goes aside when the chat goes on from another place. */
 export interface Aside {
@@ -19,6 +28,20 @@ export interface Aside {
 
 /** Something that has changed a file. */
 export const hasWritten = ({ body }: ChatEvent) => body.kind === "tool" && !body.failed && WRITES.includes(body.name);
+
+/** The last action of a chat that may have changed a file. Asked for every message, and counted once. */
+const lastDeeds = new WeakMap<Thread, number>();
+
+/** Whether anything was done after a message that its files could go back from. */
+export function hasDeedsAfter(thread: Thread, seq: number): boolean {
+  let last = lastDeeds.get(thread);
+  if (last === undefined) {
+    const events = thread.parts.flatMap((part) => (part.type === "round" ? part.lanes.flatMap(({ events }) => events) : []));
+    last = events.reduce((last, { seq, body }) => (body.kind === "tool" && !LOOKS.has(body.name) ? Math.max(last, seq) : last), 0);
+    lastDeeds.set(thread, last);
+  }
+  return last > seq;
+}
 
 const isMessage = (part: Thread["parts"][number]): part is Round & { question: ChatEvent } =>
   part.type === "round" && part.question !== undefined;

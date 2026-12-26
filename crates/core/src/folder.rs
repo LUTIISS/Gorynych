@@ -217,7 +217,7 @@ fn in_order(name: &str, is_folder: bool) -> (bool, Vec<(u64, String)>) {
 }
 
 /// What macOS and git keep there for themselves.
-fn is_furniture(name: &str) -> bool {
+pub(crate) fn is_furniture(name: &str) -> bool {
     [".git", ".DS_Store", ".localized"].contains(&name) || name.starts_with("._")
 }
 

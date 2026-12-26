@@ -33,8 +33,8 @@ interface AnswerIt {
 /** Whom something was said to. Nobody when it is no message. */
 const askedBy = ({ body }: ChatEvent): string[] => (body.kind === "user" || body.kind === "relay" ? body.to : []);
 
-/** Where a chat works is so in every version of it. */
-const isMove = ({ body }: ChatEvent) => body.kind === "moved";
+/** Where a chat works, and what has become of its files, is so in every version of it. */
+const isMove = ({ body }: ChatEvent) => body.kind === "moved" || body.kind === "returned";
 
 /** Going back in a chat, as docs/api.md tells it. What the agents remember is nothing here: a test speaks for them. */
 export class Ways {
@@ -196,6 +196,9 @@ export class Ways {
     this.core.pushChat(chatId);
     setImmediate(() => this.core.wake(woken));
   }
+
+  /** Where the chat is another one in this version. */
+  beginOf = (chatId: string, way: string) => this.look(chatId, way).from - 1;
 
   /** On another device it may count already. */
   isAside = (way: string | undefined): boolean => this.ways.some(({ id }) => id === way);

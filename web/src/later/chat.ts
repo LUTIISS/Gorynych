@@ -1,4 +1,5 @@
 /** The chat, an old one and a new one, with what can be opened in it. It follows the first screen at once. */
+export { FilesBackDialog } from "@/before/files-back-dialog";
 export { RepeatDialog } from "@/clock/repeat-dialog";
 export { ChatSettingsDialog } from "@/dialogs/chat-settings";
 export { ChatFace } from "@/overview/chat-face";

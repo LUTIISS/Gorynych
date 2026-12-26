@@ -58,6 +58,12 @@ export const places: readonly Place[] = [
   { section: "chats", line: "enter", name: ({ setup }) => setup.lines.enter, says: ({ setup }) => both(setup.keysLine, setup.keysNow) },
   { section: "chats", line: "together", name: ({ setup }) => setup.lines.together },
   { section: "chats", line: "goes-on", name: ({ setup }) => setup.goesOn, says: ({ setup }) => setup.goesOnHint },
+  {
+    section: "chats",
+    line: "files",
+    name: ({ before }) => before.settings.keep,
+    says: ({ before }) => both(before.settings.title, before.settings.keepHint),
+  },
   page("bounds"),
   { section: "bounds", line: "allowed", name: ({ setup }) => setup.allowed, says: ({ setup }) => setup.allowedText },
   { section: "bounds", line: "starts", name: ({ trust }) => trust.title, says: ({ trust }) => both(trust.hint, trust.find) },

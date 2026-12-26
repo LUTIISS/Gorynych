@@ -1572,6 +1572,94 @@ async fn a_message_is_changed_once_however_often_the_page_asks_and_its_old_way_c
 }
 
 #[test(flavor = "multi_thread")]
+async fn files_go_back_with_a_message_or_alone_and_can_be_undone_from_a_page() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let folder = desk.dir.path().join("Проект");
+    std::fs::write(folder.join("a.txt"), "one").unwrap();
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap_or_default();
+    let new = json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "text": "пиши: a.txt ONE" });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body;
+    let (id, member) = (chat["id"].as_str().unwrap().to_owned(), chat["members"][0]["id"].clone());
+    let events = async || desk.get(&cookie, &format!("/api/chats/{id}/events")).await.body["events"].take();
+    let returned = async || {
+        let events = events().await;
+        let of = events.as_array().unwrap().iter().filter(|event| event["body"]["kind"] == "returned");
+        of.map(|event| event["body"].clone()).collect::<Vec<_>>()
+    };
+    let ended = async |many: usize| {
+        let turns =
+            |events: Value| events.as_array().unwrap().iter().filter(|one| one["body"]["kind"] == "turn").count();
+        while turns(events().await) < many {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    ended(1).await;
+    let seq = events().await[0]["seq"].clone();
+    let before = format!("/api/chats/{id}/before");
+    let list = desk.get(&cookie, &format!("{before}?seq={seq}")).await.body;
+    let file = &list["files"][0];
+    assert_eq!(
+        (list["files"].as_array().unwrap().len(), &file["name"], &file["how"], &file["ours"]),
+        (1, &json!("a.txt"), &json!("back"), &json!(true)),
+        "{list}"
+    );
+
+    let wanted = json!([{ "name": "a.txt", "version": file["version"] }]);
+    let wish = json!({ "key": "k2", "seq": seq, "files": wanted, "rest": true });
+    let done = desk.post(&cookie, &before, wish.clone()).await;
+    assert_eq!((done.status, &done.body["files"]), (StatusCode::OK, &json!(["a.txt"])), "{}", done.body);
+    assert_eq!(read("a.txt"), "one");
+    std::fs::write(folder.join("a.txt"), "by hand").unwrap();
+    assert_eq!(desk.post(&cookie, &before, wish).await.body, done.body, "the same request does nothing twice");
+    assert_eq!(read("a.txt"), "by hand");
+    std::fs::write(folder.join("a.txt"), "one").unwrap();
+    let undo = json!({ "key": "k3", "moment": done.body["moment"] });
+    let undone = desk.post(&cookie, &format!("{before}/undo"), undo).await;
+    assert_eq!(undone.status, StatusCode::OK, "{}", undone.body);
+    assert_eq!(read("a.txt"), "ONE");
+    let told = returned().await;
+    assert_eq!((told.len(), &told[1]["undoes"]), (2, &told[0]["moment"]), "{told:?}");
+
+    // Together with a message, and only when nobody has been there meanwhile.
+    let messages = format!("/api/chats/{id}/messages");
+    let list = desk.get(&cookie, &format!("{before}?seq={seq}")).await.body;
+    let wanted = json!([{ "name": "a.txt", "version": list["files"][0]["version"] }]);
+    let say = |key: &str| json!({ "key": key, "text": "Иначе", "to": [member], "instead": seq, "returns": { "files": wanted, "rest": true } });
+    std::fs::write(folder.join("a.txt"), "by hand").unwrap();
+    let refused = desk.post(&cookie, &messages, say("k4")).await;
+    assert_eq!((refused.status, &refused.body["code"]), (StatusCode::CONFLICT, &json!("changed")), "{}", refused.body);
+    std::fs::write(folder.join("a.txt"), "ONE").unwrap();
+    let list = desk.get(&cookie, &format!("{before}?seq={seq}")).await.body;
+    assert_eq!(list["files"][0]["by"], json!([{ "who": "you" }]), "it was in the hands of the person");
+    let said = desk.post(&cookie, &messages, say("k5")).await;
+    assert_eq!(said.status, StatusCode::OK, "{}", said.body);
+    assert_eq!((read("a.txt"), returned().await.len()), ("one".into(), 3));
+
+    let old = desk.get(&cookie, &format!("{before}?seq={seq}")).await;
+    assert_eq!(old.status, StatusCode::UNPROCESSABLE_ENTITY, "that message is not in the chat any more: {}", old.body);
+
+    let change = async |request: axum::http::request::Builder, body: Value| {
+        let request = request.header("host", HOST).header("cookie", &cookie).header("x-gorynych", "1");
+        let request = request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap();
+        assert_eq!(desk.send(request).await.status, StatusCode::OK);
+    };
+    let last = format!("{before}?seq={}", said.body["seq"]);
+    let size = async || desk.get(&cookie, "/api/before").await.body["bytes"].as_i64().unwrap();
+    assert_eq!(desk.get(&cookie, &last).await.body, json!({ "files": [] }));
+    assert!(size().await > 0);
+    // A press by mistake costs nothing, and somebody who wants the room says so.
+    change(Request::patch("/api/settings"), json!({ "filesBack": false })).await;
+    assert_eq!(desk.get(&cookie, &last).await.body["no"], "off");
+    change(Request::patch("/api/settings"), json!({ "filesBack": null })).await;
+    assert_eq!(desk.get(&cookie, &last).await.body, json!({ "files": [] }));
+    change(Request::delete("/api/before"), json!({})).await;
+    assert_eq!(size().await, 0);
+    assert_eq!(desk.get(&cookie, &last).await.body["no"], "never");
+    assert_eq!(desk.get("", &last).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_picture_goes_in_with_a_message_and_comes_back_as_nothing_but_a_picture() {
     let desk = Desk::new().await;
     let cookie = desk.device("iPhone").await;

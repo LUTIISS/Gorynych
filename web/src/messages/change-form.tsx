@@ -1,18 +1,22 @@
 import { type FormEvent, useEffect, useId } from "react";
 import type { ChatEvent } from "@/api/types";
+import { NONE } from "@/before/before";
+import { useFilesBefore } from "@/before/use-files-before";
 import { Button } from "@/components/ui/button";
 import { ChosenFiles } from "@/files/chosen-files";
 import { ClipButton } from "@/files/clip-button";
 import { useFiles } from "@/files/use-files";
 import { TOUCH } from "@/lib/hooks";
+import { cameBack } from "@/state/reading";
 import { sendMessage } from "@/state/send";
+import { unlessNo, useSetting } from "@/state/settings";
 import { MemberChip } from "@/thread/member-chip";
 import { MessageBox } from "@/thread/message-box";
 import { usePeople } from "@/thread/people";
 import type { Thread } from "@/thread/rounds";
 import { text } from "@/text";
 import { asideOf } from "./aside";
-import { endChange, filesOfChange, goOnChanging, useChanging } from "./changing";
+import { endChange, filesOfChange, goOnChanging, takeUpAgain, useChanging } from "./changing";
 import { useWay } from "./looking";
 import { WhatHappens } from "./what-happens";
 
@@ -32,7 +36,7 @@ interface ChangeFormProps {
 /** A message is written anew in the place where it stands. What will happen to what came after it is said before. */
 export function ChangeForm({ question: { seq }, thread }: ChangeFormProps) {
   const { chat, name } = usePeople();
-  const { words, to } = useChanging(chat.id)!;
+  const { words, to, returns = NONE, problem } = useChanging(chat.id)!;
   const way = useWay(chat.id);
   const id = useId();
   const place = filesOfChange(seq);
@@ -41,11 +45,14 @@ export function ChangeForm({ question: { seq }, thread }: ChangeFormProps) {
   const chosen = members.filter((member) => to.includes(member.id));
   const isReady = chosen.length > 0 && (words.trim() !== "" || files.files.length > 0);
   const aside = asideOf(thread, members, seq);
+  const isKept = useSetting("filesBack", unlessNo);
+  const back = useFilesBefore(chat.id, isKept ? { seq, way } : undefined, returns, (next) => goOnChanging(chat.id, { returns: next }));
 
   useEffect(() => {
     const field = document.getElementById(id) as HTMLTextAreaElement | null;
     field?.setSelectionRange(field.value.length, field.value.length);
     field?.scrollIntoView({ block: "nearest" });
+    if (problem) cameBack.set({ chatId: chat.id, seq });
     // Only when it opens.
   }, []);
 
@@ -53,7 +60,13 @@ export function ChangeForm({ question: { seq }, thread }: ChangeFormProps) {
     event?.preventDefault();
     if (!isReady) return;
     const whom = chosen.map((member) => member.id);
-    void sendMessage(chat.id, words.trim(), whom, { filesOf: place, instead: seq, way });
+    void sendMessage(chat.id, words.trim(), whom, {
+      filesOf: place,
+      instead: seq,
+      way,
+      returns: back.wish,
+      onOutdated: (message, problem) => takeUpAgain(message, problem, returns),
+    });
     endChange(chat.id);
     toNextField();
   };
@@ -90,7 +103,7 @@ export function ChangeForm({ question: { seq }, thread }: ChangeFormProps) {
         autoComplete="off"
         className="px-3.5 pt-3 pb-2 md:px-4"
       />
-      <WhatHappens aside={aside} />
+      <WhatHappens aside={aside} back={back} problem={problem} />
       <div className="flex flex-wrap items-center gap-1.5 p-2 pt-0">
         <ClipButton onFiles={files.take} />
         {members.length > 1 ? (
@@ -109,12 +122,17 @@ export function ChangeForm({ question: { seq }, thread }: ChangeFormProps) {
             ))}
           </div>
         ) : null}
-        <div className="ms-auto flex gap-1.5">
+        <div className="ms-auto flex min-w-0 flex-wrap justify-end gap-1.5">
           <Button variant="ghost" size="compact" onClick={leave}>
             {text.common.cancel}
           </Button>
           <Button type="submit" variant="primary" size="compact" disabled={!isReady}>
-            {aside.stops.length > 0 ? text.said.stopAndSend : text.composer.send}
+            {/* Whom it stops is said above, and what goes back belongs to the yes itself */}
+            {back.wish
+              ? text.before.backAndSend(back.wish.files.length)
+              : aside.stops.length > 0
+                ? text.said.stopAndSend
+                : text.composer.send}
           </Button>
         </div>
       </div>

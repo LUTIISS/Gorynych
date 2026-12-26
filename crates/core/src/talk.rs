@@ -16,20 +16,23 @@ pub const GO_ON: &str = "<go_on>\nYour last answer broke off before its end: the
 the answer was stopped. Now the person wants you to go on from where you were. Do not do again what is done, but look \
 whether your last action came to its end.\n</go_on>";
 
-/// The person has gone back in the chat, and this is what was done to the files on the way that was left. Nobody has taken
-/// them back, and a conversation that ends before all that remembers them as they were.
+/// The person has gone back in the chat, and this is what was done to the files on the way that was left and was not taken
+/// back. A conversation that ends before all that remembers them as they were.
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 pub struct Back {
     pub files: Vec<String>,
     /// Commands were run as well, and what they have changed is not known.
     pub commands: bool,
+    /// Others were taken back, and that is told by itself (`Body::Returned`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub some: bool,
 }
 
 impl Back {
     /// For somebody who has not heard of an earlier one yet.
     pub fn and(mut self, more: &Self) -> Self {
         self.files.extend(more.files.iter().filter(|file| !self.files.contains(file)).cloned().collect::<Vec<_>>());
-        Self { commands: self.commands || more.commands, ..self }
+        Self { commands: self.commands || more.commands, some: self.some || more.some, ..self }
     }
 
     /// In words, from how it is kept with a member (`MemberRow::back`).
@@ -39,9 +42,11 @@ impl Back {
 
     pub fn words(&self) -> String {
         const MOST: usize = 40;
-        let mut words = String::from(
+        let files =
+            if self.some { "Some files were taken back and others were not" } else { "The files were not taken back" };
+        let mut words = format!(
             "<went_back>\nThe person has gone back to this place of the chat. What was said and done after it went another way \
-             and is not a part of this conversation. The files were not taken back, so they may hold work from there that you \
+             and is not a part of this conversation. {files}, so they may hold work from there that you \
              know nothing about: look at them as they are now before you rely on what you remember. Do not undo it by yourself; \
              if it is in the way of what you are asked for, say so.",
         );
@@ -158,6 +163,13 @@ fn block<'a>(
             Body::Tool { title, detail, .. } if event.member_id.is_none() => {
                 let change = detail.as_deref().unwrap_or(title);
                 lines.push(format!("[The person, by hand in a file: let it stay so]\n{}", quoted(change)));
+            }
+            Body::Returned { files, more, .. } if !files.is_empty() => {
+                let more = if *more > 0 { format!("\nand {more} more") } else { String::new() };
+                let files = quoted(&(files.join("\n") + &more));
+                lines.push(format!(
+                    "[The person has put these files of the folder back to an earlier state: let them stay so, and read them again]\n{files}"
+                ));
             }
             _ => {}
         }

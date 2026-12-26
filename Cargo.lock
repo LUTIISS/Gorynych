@@ -1341,6 +1341,7 @@ version = "0.13.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "flate2",
  "gorynych-stand-in",
  "hmac",
  "jiff",

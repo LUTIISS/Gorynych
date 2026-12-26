@@ -1273,10 +1273,10 @@ impl Store {
 
     /// For what an agent has said and done, which nobody can say again. Without room on the disk it waits in memory with the
     /// number that it will have, everybody sees it already, and nothing else is written before it.
-    pub fn keep_event(&self, chat: &str, member: &str, body: &Body) -> ChatEvent {
-        self.add_event(chat, Some(member), body).unwrap_or_else(|problem| {
+    pub fn keep_event(&self, chat: &str, member: Option<&str>, body: &Body) -> ChatEvent {
+        self.add_event(chat, member, body).unwrap_or_else(|problem| {
             note!("an event waits to be stored: {problem:#}");
-            let (chat_id, member_id) = (chat.to_owned(), Some(member.to_owned()));
+            let (chat_id, member_id) = (chat.to_owned(), member.map(str::to_owned));
             let event = ChatEvent { seq: self.next_seq(), chat_id, member_id, at: now(), body: body.clone() };
             self.owed.borrow_mut().push(event.clone());
             event
@@ -1767,6 +1767,8 @@ impl Store {
                     // The message that was read here has not come along, so the answer ends here.
                     None => body = Body::Turn { status: TurnStatus::Done, problem: None },
                 },
+                // Only the first chat can undo it.
+                Body::Returned { moment, undoes, .. } => (*moment, *undoes) = (None, None),
                 _ => {}
             }
             let value = serde_json::to_value(&body)?;

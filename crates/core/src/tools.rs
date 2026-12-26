@@ -17,6 +17,28 @@ const LONGEST_DETAIL: usize = 6000;
 /// A command may be a whole script, and one with a gap in it cannot be run again. The longest of 17,600 real ones had 54,000.
 const LONGEST_WHOLE: usize = 60_000;
 
+/// Whether an action changes nothing on this Mac, by the name that it has right now. Whatever is not named here may change any file.
+pub fn only_looks(name: &str) -> bool {
+    [
+        word!("Чтение", "Read"),
+        word!("Поиск", "Search"),
+        word!("Страница", "Page"),
+        word!("Поиск в сети", "Web search"),
+        word!("Поиск инструмента", "Tool search"),
+        word!("Список дел", "To-do list"),
+        word!("План", "Plan"),
+        word!("Вопрос", "Question"),
+        word!("Сообщение", "Message"),
+        word!("Помощники", "Helpers"),
+        word!("Фоновая задача", "Background task"),
+        word!("Уведомление", "Notification"),
+        word!("Уведомления", "Notifications"),
+        word!("Расписание", "Schedule"),
+        word!(SENT[0], SENT[1]),
+    ]
+    .contains(&name)
+}
+
 /// Keeps the beginning and the end: an error is usually at the end.
 pub fn shorten(text: &str, most: usize) -> String {
     let count = text.chars().count();
@@ -243,6 +265,19 @@ mod tests {
         assert_eq!((look("src"), look("/Users/me/Проект/src")), ("вход".into(), "вход".into()));
         assert_eq!(look("/Users/me/Notes"), "вход в /Users/me/Notes", "where somebody has looked outside is said");
         assert_eq!(short_path("/Users/me/Проект", folder), "/Users/me/Проект");
+    }
+
+    #[test]
+    fn whatever_is_not_known_to_only_look_may_change_a_file() {
+        let name = |tool: &str| claude(tool, &json!({ "file_path": "/p/a.ts" }), Path::new("/p")).0;
+        for tool in ["Read", "Grep", "WebFetch", "TodoWrite", "ExitPlanMode", "AskUserQuestion", "SendUserFile"] {
+            assert!(only_looks(&name(tool)), "{tool}");
+        }
+        for tool in
+            ["Bash", "Edit", "Write", "NotebookEdit", "Agent", "Skill", "EnterWorktree", "mcp__a__b", "NewThing"]
+        {
+            assert!(!only_looks(&name(tool)), "{tool}");
+        }
     }
 
     #[test]

@@ -64,6 +64,7 @@ import { Terminals } from "./terminals.ts";
 import { firstRoles, nextTime, someSkills, whatFollows } from "./together.ts";
 import { Trusts } from "./trust.ts";
 import { Ears, type Heard } from "./voice.ts";
+import { Before } from "./before.ts";
 import { Ways } from "./ways.ts";
 
 const DIST = join(import.meta.dirname, "../../dist");
@@ -205,6 +206,8 @@ export class MockCore {
   readonly replies = new Replies(this);
   /** What was put aside when the person went back in a chat. */
   readonly ways = new Ways(this);
+  /** Which files can go back with that. */
+  readonly before = new Before(this);
   /** What is said while somebody is at work. */
   readonly line = new Line(this);
   readonly unsent = new Unsent(this);
@@ -904,7 +907,8 @@ export class MockCore {
       this.replies.answer(`${method} ${place}`, body) ??
       this.line.answer(`${method} ${place}`, id, body) ??
       this.fences.answer(`${method} ${place}`, id, body) ??
-      this.ways.answer(`${method} ${place}`, path, body);
+      this.ways.answer(`${method} ${place}`, path, body) ??
+      this.before.answer(`${method} ${place}`, path, url, body);
     if (beside !== undefined) return beside;
     const unsent = this.unsent.answer(`${method} ${place}`, id, body, device);
     if (unsent !== undefined) return unsent;
@@ -1004,8 +1008,11 @@ export class MockCore {
       case "POST chats/:id/messages":
         return this.once(body.key, () => {
           const isThere = body.instead !== undefined || this.ways.isAside(body.way);
+          // It is known before anything is put aside, and stands right before the message.
+          const back = body.returns && this.before.look(id, { seq: body.instead, way: body.way }, body.returns);
           this.ways.takeUp(id, body.way);
           if (body.instead !== undefined) this.ways.makeRoom(id, body.instead);
+          if (back) this.before.tell(id, back);
           const turn = isThere ? () => this.ways.tell(id) : undefined;
           const said = this.say(id, body.text, body.to, undefined, body.files, body.offered, body.key, turn);
           this.unsent.end(body.begun);

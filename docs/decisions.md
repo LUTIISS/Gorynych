@@ -45,8 +45,17 @@ an answer gets lost easily, and nobody can tell that from a question that was lo
 only one shape to test. A released step is never edited: there are people with such data.
 
 **Going back in a chat never cuts anything.** What stood after the changed message is put aside, and each program goes on with a copy of its
-conversation that ends there. The files stay as they are, and every agent hears what the other version has changed. *Not:* taking edits
-back. Claude Code could, but it puts back whole files, and with three agents in one folder the work of the others would go along.
+conversation that ends there. The files stay as they are until the person says otherwise, and every agent hears what the other version has
+changed.
+
+**Files go back by name, after a list and a yes** (`before.rs`). With three agents in one folder the work of the others would go along, and for
+that reason nothing went back at all up to 0.13. So the folder is looked at before every message, now and then during an answer and after it, and
+each change is written down with whoever has made it. A tool names its file; of a command only the time is known, and the page says so. Offered is
+what the answers that go aside have changed. What somebody else has touched since is named with them and left alone, and when the person wants it
+all the same, only the lines of those answers go wherever they can be told apart. One more moment is kept right before, so one press takes all
+of it back. An Enter throws no file away. *Not:* the checkpoints of Claude Code, which put back whole files and know nothing of commands and of
+others. A stash or a commit of our own: nothing of ours is ever in the repository of the person. Guessing: who was quicker than the look,
+another branch, another folder, and it says why there is no way back.
 
 **What broke off goes on by itself**, after an update always, after a crash or a restart of the Mac once: whatever it did may be what has
 brought the app down. Whoever has closed the app has been told what breaks off, and finds a button. Agents begin one after another.

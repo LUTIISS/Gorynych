@@ -8,7 +8,7 @@ interface Asked {
 }
 
 /** A pretended Mac behind the requests of the page. */
-let mac: { said: string[]; asked: Asked[]; isGone: boolean; refusal?: string; slow?: string; begunIs?: "over" | "elsewhere" };
+let mac: { said: string[]; asked: Asked[]; isGone: boolean; refusal?: string; code?: string; slow?: string; begunIs?: "over" | "elsewhere" };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -23,7 +23,7 @@ beforeEach(() => {
     if (told.text && told.text === mac.slow) await new Promise((resolve) => setTimeout(resolve, 100));
     if (path.startsWith("/api/begun/") && mac.begunIs) return answer({ code: mac.begunIs, problem: "" }, 409);
     if (!path.endsWith("/messages")) return answer({ id: path.split("/").at(-1), at: "", ...told });
-    if (mac.refusal) return answer({ code: "refused", problem: mac.refusal }, 422);
+    if (mac.refusal) return answer({ code: mac.code ?? "refused", problem: mac.refusal }, mac.code ? 409 : 422);
     mac.said.push(told.text);
     return answer({ seq: 10 + mac.said.length });
   });
@@ -118,6 +118,51 @@ describe("a message that the Mac does not want", () => {
     expect(ended!.what, "it is no draft of the field any more").toBe("DELETE /api/begun/draft");
     await pass(60_000);
     expect(mac.said).toEqual([]);
+  });
+});
+
+describe("a message that files go back with", () => {
+  const returns = { files: [{ name: "a.ts", version: "1" }], rest: true };
+  const isOld = () => Object.assign(mac, { refusal: "Файлы успели измениться", code: "changed" });
+  const sent = () => mac.asked.filter(({ what }) => what.endsWith("/messages")).map(({ body }) => body.returns);
+
+  it("goes back to where it was written when somebody else has changed them since, and nobody hears it", async () => {
+    const { sendMessage, data } = await page();
+    isOld();
+    const back = vi.fn(() => true);
+    void sendMessage("c", "Иначе", ["a"], { instead: 5, begun: "draft", returns, onOutdated: back });
+    await pass(0);
+    expect(back).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: "Иначе", instead: 5, to: ["a"] }), "Файлы успели измениться");
+    expect([data.get().outbox, mac.said, sent()]).toEqual([[], [], [returns]]);
+    expect(mac.asked.at(-1)!.what, "it has another draft now").toBe("DELETE /api/begun/draft");
+  });
+
+  it("stays in the chat without them when something else is written there by now, and says so", async () => {
+    const { sendMessage, sendAgain, data } = await page();
+    isOld();
+    void sendMessage("c", "Иначе", ["a"], { returns, onOutdated: () => false });
+    await pass(0);
+    const [message] = data.get().outbox;
+    expect(message).toMatchObject({ status: "failed", returns: undefined, problem: expect.stringMatching(/останутся как есть.+только сообщение/) });
+    Object.assign(mac, { refusal: undefined, code: undefined });
+    void sendAgain(message!);
+    await pass(0);
+    expect([mac.said, sent()]).toEqual([["Иначе"], [returns, undefined]]);
+  });
+
+  it("still wants them back when it was only the line that was gone, or another reason", async () => {
+    const { sendMessage, sendAgain, data } = await page();
+    mac.isGone = true;
+    void sendMessage("c", "Иначе", ["a"], { returns, onOutdated: () => true });
+    await pass(0);
+    Object.assign(mac, { isGone: false, refusal: "Не все файлы удалось вернуть" });
+    await pass(2000);
+    expect(data.get().outbox).toMatchObject([{ status: "failed", returns }]);
+    expect(mac.asked.find(({ what }) => what.startsWith("PUT /api/begun/"))!.body.choice).toMatchObject({ returns });
+    mac.refusal = undefined;
+    void sendAgain(data.get().outbox[0]!);
+    await pass(0);
+    expect(sent().at(-1)).toEqual(returns);
   });
 });
 

@@ -21,6 +21,10 @@
 //! - `упрямо`: the same, and does not end with its input either, only with the command
 //! - `инструмент`: asks to change something in Figma, over a connected server
 //! - `помощники 60`: asks to choose a color, and while that is open its helpers ask for as many harmless commands
+//! - `пиши: ПУТЬ ТЕКСТ`: thinks a little and really writes this file, with nothing after the path it removes it. Claude says the name
+//!   of the file as with its own tools, the others do it with a command;     - `командой: ПУТЬ ТЕКСТ`: with a command, whoever it is
+//! - `пиши долго: ПУТЬ ТЕКСТ`: writes it at once and goes on talking for ten seconds;     - `пиши с разрешения: ПУТЬ ТЕКСТ`: asks
+//!   first, and writes it a moment after a yes
 //!
 //! A file `starts` in its folder gets a line every time it is started there. A file `refuse` makes it refuse to open a conversation,
 //! a file `slow` makes it think before it says who is signed in, and save something when it has. A file `refuse-mode` names the mode
@@ -318,6 +322,14 @@ trait Wire {
     /// What it may do without asking.
     fn rights(&self) -> String;
     fn background(&mut self, _going: bool) {}
+    /// Begins to write a file. Whoever has no tool of its own for that does it with a command.
+    fn begins_to_write(&mut self, path: &str, _text: &str) {
+        self.tool(&format!("make {path}"));
+    }
+    /// Asks whether it may go on with that.
+    fn asks_to_write(&mut self, path: &str, _text: &str) -> Option<Heard> {
+        self.ask(&format!("make {path}"), false)
+    }
     /// Asks to change a file, unless its mode lets it do that by itself. Tells which of both.
     fn edit(&mut self, _path: &str) -> bool {
         panic!("nobody taught me to change files")
@@ -495,7 +507,18 @@ fn answer(wire: &mut dyn Wire, text: &str) {
     std::fs::write(&memory, "x\n".repeat(times)).unwrap();
     // Where the files of the message lie is told after the words of the person.
     let order = text.split("\n\n<attached>").next().unwrap().lines().last().unwrap_or_default().trim().to_owned();
-    let commands = ["выполни", "выполни сразу", "выполни потом", "правь", "Разрешаю один раз", "Разрешаю в этом чате"];
+    let commands = [
+        "выполни",
+        "выполни сразу",
+        "выполни потом",
+        "правь",
+        "пиши",
+        "пиши долго",
+        "пиши с разрешения",
+        "командой",
+        "Разрешаю один раз",
+        "Разрешаю в этом чате",
+    ];
     let own = order.split_once(": ").filter(|(order, _)| commands.contains(order));
     // What the person has allowed by a press stands in quotes: it was written by an agent.
     let own = own.map(|(order, what)| (order.to_owned(), what.trim_matches(['«', '»']).to_owned()));
@@ -677,6 +700,50 @@ fn answer(wire: &mut dyn Wire, text: &str) {
                 wire.tool_done(&answer, answer != "да");
                 say(wire, &format!("Ответ был: {answer}"));
             }
+        }
+        "пиши" | "пиши долго" | "пиши с разрешения" | "командой" => {
+            let what = own.expect("the path of a file");
+            // Nobody does anything in the very moment in which they are asked, and the core looks at the files meanwhile.
+            std::thread::sleep(Duration::from_millis(900));
+            let (path, text) = what.split_once(' ').unwrap_or((&what, ""));
+            let text = text.replace("\\n", "\n");
+            if order == "командой" {
+                wire.tool(&format!("make {path}"));
+            } else {
+                wire.begins_to_write(path, &text);
+            }
+            if order == "пиши с разрешения" {
+                let mut done = wire.asks_to_write(path, &text);
+                let answer = loop {
+                    match done.take().or_else(|| wire.hear(None)) {
+                        Some(Heard::Answer(answer)) => break answer,
+                        Some(Heard::Stop) => return wire.end(End::Stopped),
+                        Some(Heard::End) | None => return,
+                        Some(_) => {}
+                    }
+                };
+                if answer != "да" {
+                    wire.tool_done(&answer, true);
+                    return wire.end(End::Done);
+                }
+                std::thread::sleep(Duration::from_millis(900));
+            }
+            if text.is_empty() {
+                std::fs::remove_file(path).unwrap();
+            } else {
+                Path::new(path).parent().map(std::fs::create_dir_all).unwrap().unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+            wire.tool_done("ok", false);
+            say(wire, "Написал.");
+            for n in 0..if order == "пиши долго" { 200 } else { 0 } {
+                wire.piece(&format!("дальше{n} "));
+                if matches!(wire.hear(Some(Duration::from_millis(50))), Some(Heard::Stop)) {
+                    wire.end_block();
+                    return wire.end(End::Stopped);
+                }
+            }
+            wire.end_block();
         }
         "вопрос" => {
             wire.question();
@@ -952,6 +1019,11 @@ impl Claude {
     }
 }
 
+/// What its tool for whole files is given.
+fn whole_file(path: &str, text: &str) -> Value {
+    json!({"file_path":std::env::current_dir().unwrap().join(path),"content":text})
+}
+
 impl Wire for Claude {
     fn reads(&mut self) {
         for message in std::mem::take(&mut self.unread) {
@@ -1117,6 +1189,15 @@ impl Wire for Claude {
 
     fn rights(&self) -> String {
         self.mode.clone().unwrap_or(AS_CONFIGURED.into())
+    }
+
+    fn begins_to_write(&mut self, path: &str, text: &str) {
+        self.uses("Write", &whole_file(path, text));
+    }
+
+    fn asks_to_write(&mut self, path: &str, text: &str) -> Option<Heard> {
+        self.request("Write", whole_file(path, text));
+        None
     }
 
     /// As the real one: in this mode it accepts its own changes, also in every folder that it was given.

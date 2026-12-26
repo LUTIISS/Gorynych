@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, EventBody, Member } from "@/api/types";
 import { buildThread } from "@/thread/rounds";
-import { asideOf, hasWritten } from "./aside";
+import { asideOf, hasDeedsAfter, hasWritten } from "./aside";
 import { laterAsked } from "./later-asked";
 
 let seq = 0;
@@ -32,6 +32,17 @@ describe("what goes aside when the chat goes on from another place", () => {
     expect(asideOf(buildThread(events), [], first.seq).files).toEqual(["before.ts", "a.ts", "b.ts"]);
     expect(asideOf(buildThread(events), [], first.seq).later).toBe(1);
     expect(events.filter(hasWritten)).toHaveLength(3);
+  });
+
+  it("may have files to give back only when somebody has done more than look since then", () => {
+    const first = say("a");
+    const events = [first, tool("a", "Помощник", "Найти ошибку"), end("a")];
+    const second = say("a");
+    events.push(second, tool("a", "Чтение", "a.ts"), tool("a", "Web search", "a"), end("a"));
+    const thread = buildThread(events);
+    expect([first, second].map(({ seq }) => hasDeedsAfter(thread, seq))).toEqual([true, false]);
+    const later = buildThread([...events, tool("a", "Command", "cargo fmt")]);
+    expect(hasDeedsAfter(later, second.seq)).toBe(true);
   });
 
   it("has the files that the person has changed by hand since then", () => {

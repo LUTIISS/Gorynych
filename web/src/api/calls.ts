@@ -26,6 +26,9 @@ import type {
   Extent,
   Face,
   FaceQuestion,
+  FilesBefore,
+  FilesReturned,
+  FilesWish,
   Finds,
   FolderList,
   Folders,
@@ -204,6 +207,8 @@ interface NewMessage {
   now?: boolean;
   /** What it was in the field until now. It is over in the same moment. */
   begun?: string;
+  /** Files that go back before anybody hears it. Refused with `changed` when somebody else has been there since the list was read. */
+  returns?: FilesWish;
 }
 
 /** It is said, or it stands in the line of the chat, under the key it was sent with. */
@@ -787,3 +792,29 @@ export const readChanges = (chatId: string, path?: string, signal?: AbortSignal)
 
 /** Refused with `changed` when the file is another one by now. */
 export const mendLines = (chatId: string, mending: Mending) => request<Mended>("PATCH", changes(chatId), { body: mending });
+
+/** Before a message, or, with a version alone, how the files were when that was left. */
+export interface PlaceBefore {
+  seq?: number;
+  way?: string;
+}
+
+const before = (chatId: string) => `/api/chats/${id(chatId)}/before`;
+
+/** What files can go back to how they were then. Nothing changes by asking. */
+export const readFilesBefore = (chatId: string, { seq, way }: PlaceBefore, signal?: AbortSignal) => {
+  const place = [...(seq === undefined ? [] : [`seq=${seq}`]), ...(way === undefined ? [] : [`way=${id(way)}`])];
+  return request<FilesBefore>("GET", `${before(chatId)}?${place.join("&")}`, { signal });
+};
+
+/** Files alone, without a message. Refused with `changed` when somebody else has been there since the list was read. */
+export const returnFiles = (chatId: string, wish: { key: string } & PlaceBefore & FilesWish) =>
+  request<FilesReturned>("POST", before(chatId), { body: wish });
+
+export const undoFiles = (chatId: string, undo: { key: string; moment: string }) =>
+  request<FilesReturned>("POST", `${before(chatId)}/undo`, { body: undo });
+
+/** How much room all of it takes. */
+export const sizeOfFilesBefore = () => request<{ bytes: number }>("GET", "/api/before");
+
+export const forgetFilesBefore = () => request("DELETE", "/api/before");

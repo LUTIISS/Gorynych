@@ -112,7 +112,7 @@ export function useNamed(chatId: string, seq: number, words: string): { place: R
 
 /** Looks again when an agent has done something, and when the Mac can be reached again. */
 export function useFreshNames(chatId: string, events: readonly ChatEvent[]) {
-  const last = events.findLast(({ body }) => body.kind === "tool" || body.kind === "turn")?.seq;
+  const last = events.findLast(({ body }) => body.kind === "tool" || body.kind === "turn" || body.kind === "returned")?.seq;
   const isLost = useSession((session) => session.lost);
   const first = useRef(true);
   useEffect(() => {

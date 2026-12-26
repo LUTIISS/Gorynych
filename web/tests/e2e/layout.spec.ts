@@ -2,6 +2,7 @@ import { fromLibrary } from "../mock/from-library.ts";
 import { word } from "../mock/language.ts";
 import { busy } from "../mock/world.ts";
 import { abovePlaces } from "./above-places.ts";
+import { beforePlaces } from "./before-places.ts";
 import { boundsPlaces } from "./bounds-places.ts";
 import { chroniclePlaces } from "./chronicle-places.ts";
 import { contextPlaces } from "./context-places.ts";
@@ -122,6 +123,7 @@ const places = (): Place[] => [
   ...boundsPlaces(),
   ...trustPlaces(),
   ...messagePlaces(),
+  ...beforePlaces(),
   ...filePlaces(),
   ...sessionPlaces(),
   ...profilePlaces(),

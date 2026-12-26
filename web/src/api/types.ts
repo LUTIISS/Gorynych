@@ -247,7 +247,16 @@ export type Choice =
       bounds?: Bounds;
     }
   /** It was sent and has not reached the Mac. `missing`: the names of files that were still on their way with it. `problem`: why. */
-  | { kind: "unsent"; to: string[]; now?: boolean; missing?: string[]; problem?: string; instead?: number; way?: string };
+  | {
+      kind: "unsent";
+      to: string[];
+      now?: boolean;
+      missing?: string[];
+      problem?: string;
+      instead?: number;
+      way?: string;
+      returns?: FilesWish;
+    };
 
 /** Why the line stands still although nobody is at work. */
 export interface Held {
@@ -629,6 +638,55 @@ export interface Mended {
   was: string[];
 }
 
+// Files that go back to how they were before a message, see docs/api.md
+
+/** What can go back, and what cannot. */
+export interface FilesBefore {
+  /** Why nothing can. */
+  no?: "off" | "never" | "late" | "moved" | "gone" | "branch" | "too_much" | "broken";
+  files: FileBefore[];
+  /** So many others are not as they were either, and what is put aside has nothing to do with it. */
+  others?: number;
+  /** Commits that were made since then. They stay. */
+  commits?: number;
+}
+
+export interface FileBefore {
+  /** Inside of the folder of the chat. */
+  name: string;
+  path: string;
+  kind: PaperKind;
+  /** It becomes what it was; it goes, because it was not there; it is there again; only the lines of what is put aside go. */
+  how: "back" | "goes" | "returns" | "lines";
+  /** Nobody else has had it in hand since then, so it goes back unless the person says otherwise. */
+  ours: boolean;
+  /** No agent has named it: it was touched while a command of one ran. */
+  byCommand?: boolean;
+  /** Who else has had it in hand. It goes back only when the person says so. */
+  by?: FileHand[];
+  /** Why it cannot go back. */
+  but?: "large" | "link" | "filter" | "order" | "lost";
+  /** How it stands there now. */
+  version: string;
+}
+
+/** `you`: the person, or a program of theirs. */
+export type FileHand = { who: "you" } | { who: "member"; memberId: string } | { who: "chat"; chatId: string; title: string };
+
+/** What the person wants to have back, as they have seen it. */
+export interface FilesWish {
+  files: { name: string; version: string }[];
+  /** All of it: also what the same answers have changed since the list was read. */
+  rest: boolean;
+}
+
+export interface FilesReturned {
+  files: string[];
+  stayed?: string[];
+  /** With it this can be undone. */
+  moment: string;
+}
+
 /** What an agent does. */
 export interface ActionName {
   id: string;
@@ -684,7 +742,21 @@ export type EventBody =
   | { kind: "turn"; status: TurnStatus; problem?: string }
   | { kind: "note"; text: string }
   /** The person has moved the chat to another project. Since then its agents work in another folder. */
-  | { kind: "moved"; from: Spot; to: Spot };
+  | { kind: "moved"; from: Spot; to: Spot }
+  /** The person has put files of the folder back to how they were. */
+  | {
+      kind: "returned";
+      /** By their way from the folder. */
+      files: string[];
+      /** So many more, when there are too many to name them all. */
+      more?: number;
+      /** These were wanted too and could not go back. */
+      stayed?: string[];
+      /** With it this can be undone. Missing in a branch. */
+      moment?: string;
+      /** This has undone the one with this moment. */
+      undoes?: string;
+    };
 
 /** Where a chat works. */
 export interface Spot {
@@ -981,7 +1053,7 @@ export interface Part {
 /** `GET /api/health/disk`: what of ours lies there, the largest first. In bytes. */
 export interface Disk {
   left: number;
-  places: { what: "chats" | "files" | "skills" | "voice" | "accounts" | "drawn" | "copies" | "other"; size: number }[];
+  places: { what: "chats" | "files" | "before" | "skills" | "voice" | "accounts" | "drawn" | "copies" | "other"; size: number }[];
   /** So much of it comes back by itself when it is needed again. */
   spare: number;
 }

@@ -11,6 +11,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
+use gorynych_core::before as files_before;
 use gorynych_core::begun::{Late, NewBegun};
 use gorynych_core::boards::{MayNotMove, TeamBoard};
 use gorynych_core::bounds::{Bounds, Place};
@@ -49,6 +50,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
+use crate::before;
 use crate::changes;
 use crate::copies;
 use crate::face::BadKey;
@@ -93,7 +95,7 @@ impl Refused {
         if room::is_full(&self.0) {
             return refuse(StatusCode::INSUFFICIENT_STORAGE, "no_room", &problem);
         }
-        if self.0.is::<Changed>() || self.0.is::<Outdated>() {
+        if self.0.is::<Changed>() || self.0.is::<Outdated>() || self.0.is::<files_before::Outdated>() {
             return refuse(StatusCode::CONFLICT, "changed", &problem);
         }
         if let Some(late) = self.0.downcast_ref::<Late>() {
@@ -252,6 +254,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .merge(library::routes())
         .merge(papers::routes())
         .merge(changes::routes())
+        .merge(before::routes())
         .merge(trust::routes())
 }
 
@@ -295,7 +298,7 @@ async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Quer
 }
 
 /// The stored answer of a request that must not be done twice is already JSON.
-fn stored(answer: String) -> Response {
+pub(crate) fn stored(answer: String) -> Response {
     ([(header::CONTENT_TYPE, "application/json")], Body::from(answer)).into_response()
 }
 

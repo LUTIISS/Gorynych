@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use serde::Serialize;
+use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -53,6 +54,12 @@ pub(crate) async fn git_with(folder: &Path, words: &[&str], variables: &[(&str, 
 }
 
 async fn git_for(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)], patience: Duration) -> Result<Output> {
+    let mut run = asking(folder, words).await?;
+    run.envs(variables.iter().copied());
+    program::ask(run, patience).await
+}
+
+async fn asking(folder: &Path, words: &[&str]) -> Result<Command> {
     let program = program::find("git").context(word!("На этом Mac нет git", "git is not on this Mac"))?;
     let mut run = program::command(&program);
     // Agents work here at the same moment: looking must not take the lock of the index away from them. And no program is started
@@ -60,7 +67,6 @@ async fn git_for(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)], pa
     let quiet = ["core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false"];
     run.arg("--no-optional-locks").args(quiet.into_iter().flat_map(|one| ["-c", one]));
     run.arg("-C").arg(folder).args(words);
-    run.envs(variables.iter().copied());
     // What is missing would be fetched, and the folder names the way there as well. A new working copy needs its files, and the person
     // has asked for it.
     if !words.starts_with(&["worktree", "add"]) {
@@ -69,7 +75,22 @@ async fn git_for(folder: &Path, words: &[&str], variables: &[(&str, &OsStr)], pa
     if words.iter().any(|word| ["diff", "status"].contains(word)) {
         run.envs(without_filters(&program, folder).await);
     }
-    program::ask(run, patience).await
+    Ok(run)
+}
+
+fn why(said: &Output) -> String {
+    let problem = String::from_utf8_lossy(&said.stderr);
+    let last = problem.lines().rfind(|line| !line.is_empty()).unwrap_or(word!("не получилось", "that did not work"));
+    format!("git: {}", last.trim_start_matches("fatal: "))
+}
+
+/// Hands git something to read, and gives every byte of its answer.
+pub(crate) async fn feed(folder: &Path, words: &[&str], input: Vec<u8>) -> Result<Vec<u8>> {
+    let said = program::ask_with(asking(folder, words).await?, input, PATIENCE).await?;
+    if !said.status.success() {
+        bail!(why(&said));
+    }
+    Ok(said.stdout)
 }
 
 /// A file that has changed goes through a filter before it is compared, and that is a program. Those of the person stay, and those that
@@ -104,15 +125,7 @@ pub(crate) async fn say(folder: &Path, words: &[&str]) -> Result<String> {
 pub(crate) async fn say_for(folder: &Path, words: &[&str], patience: Duration) -> Result<String> {
     let said = git_for(folder, words, &[], patience).await?;
     if !said.status.success() {
-        let problem = String::from_utf8_lossy(&said.stderr);
-        bail!(
-            "git: {}",
-            problem
-                .lines()
-                .rfind(|line| !line.is_empty())
-                .unwrap_or(word!("не получилось", "that did not work"))
-                .trim_start_matches("fatal: ")
-        );
+        bail!(why(&said));
     }
     Ok(String::from_utf8_lossy(&said.stdout).into_owned())
 }

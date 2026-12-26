@@ -1,6 +1,7 @@
 import { ArrowDown, MessageCircleQuestionMark } from "lucide-react";
 import { Fragment, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Chat, EventBody, Versions } from "@/api/types";
+import { ReturnedLine } from "@/before/returned-line";
 import { Broken, Extra } from "@/components/broken";
 import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { useFreshNames } from "@/papers/named";
 import { loadOlder } from "@/state/history";
 import { keepPlace, type Place, placeIn } from "@/state/places";
 import type { Outgoing } from "@/state/outbox";
-import { answered, atEnd } from "@/state/reading";
+import { answered, atEnd, cameBack } from "@/state/reading";
 import type { History } from "@/state/reduce";
 import { AgainAll } from "@/thread/again";
 import { Announcer } from "@/thread/announcer";
@@ -63,8 +64,8 @@ interface ThreadViewProps {
   onGone(): void;
 }
 
-/** Where a chat works is so in every version of it. */
-const isMove = (part: Thread["parts"][number]) => part.type === "remark" && part.event.body.kind === "moved";
+/** Where a chat works, and what has become of its files, is so in every version of it. */
+const isOfAll = (part: Thread["parts"][number]) => part.type === "remark" && ["moved", "returned"].includes(part.event.body.kind);
 
 /** Something about the chat as a whole. */
 function remarkOf(body: EventBody): string | null {
@@ -87,7 +88,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const instead = outgoing.find((message) => message.instead !== undefined && message.status !== "failed")?.instead;
   const thread = useMemo(() => {
     if (instead === undefined) return whole;
-    return { ...whole, parts: whole.parts.filter((part) => startOf(part) < instead || isMove(part)) };
+    return { ...whole, parts: whole.parts.filter((part) => startOf(part) < instead || isOfAll(part)) };
   }, [whole, instead]);
   const answers = useMemo(() => answersToAsks(events), [events]);
   const asks = useMemo(() => (way === undefined ? openAsks(events, waitingIds(chat)) : []), [events, chat, way]);
@@ -96,6 +97,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   // The last of what this chat has from another one.
   const common = chat.branch && thread.parts.findLast((part) => startOf(part) <= chat.branch!.end);
   const lastOwn = thread.parts.findLast((part) => part.type === "round" && part.question?.body.kind === "user");
+  const lastReturn = useMemo(() => events.findLast(({ body }) => body.kind === "returned")?.seq, [events]);
   // In another version nobody is at work: whoever is, is so in the one that counts.
   const people = useMemo(
     () => (way === undefined ? chat : { ...chat, members: chat.members.map((member) => ({ ...member, state: "idle" as const, queued: 0 })) }),
@@ -183,6 +185,14 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   // Whoever has said something wants to see what comes of it, wherever they were reading.
   useSent(outgoing, inLine, goToEnd);
   useEffect(() => answered.subscribe(goToEnd), [goToEnd]);
+  useEffect(
+    () =>
+      cameBack.subscribe(() => {
+        const back = cameBack.get();
+        if (back?.chatId === chat.id) goTo({ seq: back.seq, words: "", stays: true });
+      }),
+    [chat.id, goTo],
+  );
   useAsksByKeys(asks, goToAsk);
 
   const widenBy = (side: "from" | "to") => setRange((range) => widen(known.current.parts, range, side, AROUND));
@@ -238,6 +248,10 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
                   ) : part.event.body.kind === "tool" ? (
                     <div data-anchor={part.key}>
                       <DeedLine event={{ ...part.event, body: part.event.body }} />
+                    </div>
+                  ) : part.event.body.kind === "returned" ? (
+                    <div data-anchor={part.key}>
+                      <ReturnedLine event={{ ...part.event, body: part.event.body }} isLast={part.event.seq === lastReturn} />
                     </div>
                   ) : (
                     <p data-anchor={part.key} className="px-3.5 text-small text-muted-foreground md:px-4">

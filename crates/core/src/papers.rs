@@ -743,9 +743,12 @@ pub(crate) fn places(body: &Body) -> Vec<Place> {
             all
         }
         // What was refused has not been done, and names nothing that is there.
-        Body::AskDone { .. } | Body::Turn { .. } | Body::Read { .. } | Body::Moved { .. } | Body::Refused { .. } => {
-            Vec::new()
-        }
+        Body::AskDone { .. }
+        | Body::Turn { .. }
+        | Body::Read { .. }
+        | Body::Moved { .. }
+        | Body::Returned { .. }
+        | Body::Refused { .. } => Vec::new(),
     }
 }
 

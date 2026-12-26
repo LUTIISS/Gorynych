@@ -527,6 +527,8 @@
   --spacing-composer: calc(var(--app-height) * 0.4);
   /* The list over the field, also above the keyboard of a phone */
   --spacing-slash: min(24rem, calc(var(--app-height) * 0.5));
+  /* A list inside of a form or over the field: what it is about stays in sight */
+  --spacing-files: min(22rem, calc(var(--app-height) * 0.36));
   /* A long list inside a page */
   --spacing-shelf: 26rem;
   --spacing-app-top: var(--app-top);

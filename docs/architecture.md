@@ -123,6 +123,9 @@ conversation in their folders; the events here are what the person sees.
   never meets them (`ways.rs`). `turn` keeps where the conversation of a program stood at each end, so a copy of it can end there.
 - **Small things** of the service lie in `own` under names (`draft:`, `bounds/`, `trust/`, `push`), settings of the page in `setting`.
 - **The skills** have a file of their own, `library.db` (`library.rs`).
+- **Files before messages** have one too, `before.db` (`before/kept.rs`): what each look at a folder has found to be another, and by whom. A look
+  is one `git status` beside the start of the agent (`look_before`), and nobody waits for it. No chat needs this file, so it is in no copy. It holds a
+  month and 500 MB at most.
 
 ## Accounts and logins
 

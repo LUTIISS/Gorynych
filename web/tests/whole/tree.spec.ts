@@ -5,23 +5,10 @@ import type { Page } from "@playwright/test";
 import { isWide } from "../e2e/setup.ts";
 import { word } from "../mock/language.ts";
 import { type Desk, expect, test } from "./desk.ts";
-import { begin, connect, lane, say } from "./steps.ts";
+import { begin, connect, lane, repository, say } from "./steps.ts";
 
 const wide = (page: Page) => isWide(page.viewportSize()?.width);
 const line = (page: Page, name: string) => page.getByRole("tree").getByRole("treeitem", { name: new RegExp(name) });
-
-/** The project with a real history. The pretended one has only a folder where that would be. */
-function repository(desk: Desk) {
-  const git = (...words: string[]) =>
-    execFileSync("git", ["-C", desk.project, "-c", "user.name=Тест", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", ...words], { stdio: "pipe" });
-  rmSync(join(desk.project, ".git"), { recursive: true });
-  desk.put("Мой проект/src/app.ts", "export const answer = 1;\n");
-  desk.put("Мой проект/.gitignore", "node_modules/\n");
-  git("init", "-q", "-b", "main");
-  git("add", "-A");
-  git("commit", "-q", "-m", "Первый шаг");
-  return git;
-}
 
 async function toFiles(page: Page, desk: Desk) {
   const files = word("Файлы", "Files");
@@ -124,7 +111,8 @@ test("a chat says which of many things it is about, and one press puts all of th
   await page.getByRole("button", { name: word("Перенести туда", "Move it there") }).click();
   await expect(page.locator("main header").getByRole("link", { name: "shop" })).toBeVisible();
   await say(page, "среда");
-  await expect(lane(page, "Claude").last()).toContainText("/github/shop");
+  // The page draws the folder as a link with a short name as soon as the Mac has found it there.
+  await expect(lane(page, "Claude").last()).toContainText(/папка=(.+\/github\/)?shop номер=/);
 
   await page.getByRole("link", { name: /^Мой проект/ }).first().hover();
   await page.getByRole("button", { name: word("Действия с проектом Мой проект", "Actions for the project Мой проект") }).click();

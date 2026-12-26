@@ -12,7 +12,8 @@ this app is about.
 - **One works, another checks.** The checker reads the change and sends it back until it is right, for as many rounds as you
   allow.
 - **Say it differently, and lose nothing.** Change a message that was answered long ago, have one answer given anew, or put the
-  same question to another agent. "2 of 2" leads back to every version, with everything that was said after it.
+  same question to another agent. "2 of 2" leads back to every version, with everything that was said after it. The files can go
+  back as well: first there is a list, what others have changed stays, and one press takes it back.
 - **It decides by itself, and asks when it matters.** Everyday commands and edits go on. A question comes before what cannot be
   undone or leaves your Mac: a push, a publish, a deletion outside of the project, anything that reads a key.
 - **You draw the line.** Changed files, a commit, a branch, a draft, a pull request for review: beyond it an agent is stopped before

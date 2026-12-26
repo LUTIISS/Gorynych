@@ -192,7 +192,7 @@ test.describe("a message that was sent long ago", () => {
     await change(page);
     await expect(changeField(page)).toHaveValue(/^Берём вариант Claude\. Codex, проверь/);
     if (!isMobile) await expect(changeField(page)).toBeFocused();
-    await expect(page.getByRole("form", { name: "Изменение сообщения" })).toContainText("С тех пор агенты запускали команды");
+    await expect(page.getByRole("form", { name: "Изменение сообщения" })).toContainText("Файлы такие же, как были до этого сообщения.");
     await changeField(page).fill("Берём вариант Codex");
     await page.getByRole("form", { name: "Изменение сообщения" }).getByRole("button", { name: "Отправить" }).click();
 
@@ -254,10 +254,9 @@ test.describe("a message that was sent long ago", () => {
     const first = messages(page).first();
     await change(page, first);
     const form = page.getByRole("form", { name: "Изменение сообщения" });
-    await expect(form).toContainText("Файлы останутся как есть.");
-    await form.getByRole("button", { name: "С тех пор изменён 1 файл" }).click();
-    await expect(form.getByRole("listitem").first()).toHaveText("src/limits-tabs.tsx");
-    await expect(form.getByRole("listitem").last()).toContainText("Команды могли изменить и другие файлы");
+    await expect(form.getByRole("checkbox", { name: "Вернуть файлы, какими они были до этого сообщения" })).not.toBeChecked();
+    await form.getByRole("button", { name: "Какие файлы вернутся: 1 файл" }).click();
+    await expect(form.getByRole("listitem")).toHaveText("src/limits-tabs.tsx");
     // The chat has become longer by that, and nobody has said anything.
     await expect(page.getByRole("button", { name: "Новое ниже" })).toHaveCount(0);
     await changeField(page).fill("");

@@ -11,7 +11,8 @@
 //! conversation itself stays as it is for whoever comes back. When nobody knows the place in it, because the chat is from
 //! before places were kept, the member is told in words what was said.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,6 +20,7 @@ use anyhow::{Context as _, Result, bail};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use crate::before::{Point, TakenBack};
 use crate::bounds::Place;
 use crate::core::{Core, Inner, Said, title_of};
 use crate::member::Order;
@@ -27,7 +29,7 @@ use crate::sessions::{Mark, copied};
 use crate::store::{Knows, Light, MemberRow, Store, WayRow};
 use crate::talk::Back;
 use crate::unanswered::unanswered;
-use crate::{note, word};
+use crate::{note, say, word};
 
 /// A program has eight seconds to stop by itself, and then it is ended.
 const STOPPING: Duration = Duration::from_secs(15);
@@ -94,8 +96,8 @@ impl Line {
                 continue;
             }
             let Some(member) = member else {
-                // Where a chat works is so in every version of it, and never put aside.
-                if kind != "moved" {
+                // Where a chat works, and what has become of its files, is so in every version of it, and never put aside.
+                if !["moved", "returned"].contains(&kind.as_str()) {
                     rounds.last_mut().expect("there is always one").others.push(seq);
                 }
                 continue;
@@ -194,10 +196,21 @@ struct Moved {
     from: Option<i64>,
     /// Those who go on with another conversation. Whoever of them is at work has to be stopped before.
     touched: BTreeSet<String>,
-    /// A message that is said with it.
+    /// A message that is said with it, and right before it that files went back.
     said: Option<ChatEvent>,
+    told: Option<ChatEvent>,
+    /// These files.
+    returned: Vec<String>,
     /// The overview of the chat has known what is not there any more.
     has_other_brief: bool,
+}
+
+/// Everything about it is stored, and everybody has heard it.
+struct WentBack {
+    /// The message that was said with it.
+    said: Option<i64>,
+    /// The versions that were left.
+    left: Vec<String>,
 }
 
 impl Moved {
@@ -380,11 +393,26 @@ impl Inner {
         Ok(found)
     }
 
-    /// Everybody hears with the next message what the ways that were left have done to the files.
-    fn tell_of_files(&self, chat: &str, left: &[String]) -> Result<()> {
-        let (files, commands) = self.store.changed_in(left)?;
-        let back = Back { files, commands };
-        if back == Back::default() {
+    /// The messages that are still in the chat when it goes on in this version, or instead of this message.
+    pub(crate) fn stays(&self, chat: &str, way: Option<&str>, seq: Option<i64>) -> Result<HashSet<i64>> {
+        self.store.as_if(|| {
+            let mut moved = Moved::default();
+            if let Some(way) = way {
+                self.take_up(chat, way, &mut moved)?;
+            }
+            let end = seq.map_or(Ok(i64::MAX), |seq| self.asked(chat, seq).map(|_| seq))?;
+            let rounds = self.line_up(chat)?.rounds;
+            Ok(rounds.into_iter().map(|round| round.question).filter(|question| *question < end).collect())
+        })
+    }
+
+    /// Everybody hears with the next message what the ways that were left have done to the files. What went back is told by itself.
+    fn tell_of_files(&self, chat: &str, Moved { left, returned, .. }: &Moved) -> Result<()> {
+        let (mut files, commands) = self.store.changed_in(left)?;
+        let folder = self.store.folder_of(chat)?.unwrap_or_default();
+        files.retain(|file| !returned.contains(&crate::tools::short_path(file, Path::new(&folder))));
+        let back = Back { files, commands, some: !returned.is_empty() };
+        if back.files.is_empty() && !back.commands {
             return Ok(());
         }
         for member in self.store.members(chat)? {
@@ -393,6 +421,12 @@ impl Inner {
             self.store.set_back(&member.id, Some(&serde_json::to_string(&back)?))?;
         }
         Ok(())
+    }
+
+    /// Those who are at work and go on with another conversation by this.
+    fn stopped_by(&self, chat: &str, moved: &Moved) -> Result<Vec<String>> {
+        let members = self.store.members(chat)?.into_iter();
+        Ok(members.filter(|one| one.busy && moved.touched.contains(&one.id)).map(|one| one.id).collect())
     }
 
     /// A message of the chat, as it is now.
@@ -416,10 +450,13 @@ impl Inner {
 impl Core {
     /// Goes back in a chat, all of it or nothing. Whoever is in the middle of something that is put aside by it is stopped
     /// first. `way`: the version that the person looks at, which becomes the one that counts.
+    /// `files`: the moment that was kept before files were put back for this. Without one the folder is looked at now, so that one can
+    /// come back to the files of the version that is left.
     async fn go_back(
         self: &Arc<Self>,
         chat: &str,
         way: Option<&str>,
+        files: Option<i64>,
         act: impl Fn(&Inner, &mut Moved) -> Result<()>,
     ) -> Result<Option<i64>> {
         // What was said in a terminal meanwhile stands in the version it belongs to.
@@ -427,7 +464,12 @@ impl Core {
         self.bring_up_to_date(chat).await;
         for _ in 0..TRIES {
             match self.try_to_go_back(chat, way, &act)? {
-                Ok(said) => {
+                Ok(WentBack { said, left }) => {
+                    // Before anybody begins to work in the other version.
+                    let moment = if files.is_some() { files } else { self.look_at_the_end(chat).await };
+                    if let Some(moment) = moment {
+                        self.files_were_left(&left, moment);
+                    }
                     // Whoever had to be waited for may be free now.
                     if let Err(problem) = self.go_on(chat, false) {
                         note!("the line did not go on: {problem:#}");
@@ -446,7 +488,7 @@ impl Core {
         chat: &str,
         way: Option<&str>,
         act: impl Fn(&Inner, &mut Moved) -> Result<()>,
-    ) -> Result<Result<Option<i64>, Vec<String>>> {
+    ) -> Result<Result<WentBack, Vec<String>>> {
         let mut inner = self.lock();
         inner.open_chat(chat)?;
         // What only waits in memory cannot be put aside.
@@ -458,13 +500,11 @@ impl Core {
                 inner.take_up(chat, way, &mut moved)?;
             }
             act(&inner, &mut moved)?;
-            let members = inner.store.members(chat)?;
-            let is_stopped = |member: &&MemberRow| member.busy && moved.touched.contains(&member.id);
-            at_work = members.iter().filter(is_stopped).map(|member| member.id.clone()).collect();
+            at_work = inner.stopped_by(chat, &moved)?;
             if !at_work.is_empty() {
                 bail!("somebody is at work");
             }
-            inner.tell_of_files(chat, &moved.left)?;
+            inner.tell_of_files(chat, &moved)?;
             inner.store.turn(chat)?;
             let mut brief = inner.store.brief(chat)?;
             moved.has_other_brief = moved.from.is_some_and(|from| brief.goes_back(from));
@@ -476,7 +516,7 @@ impl Core {
         if !at_work.is_empty() {
             return Ok(Err(at_work));
         }
-        let Moved { touched, said, has_other_brief, .. } = done?;
+        let Moved { touched, said, told, left, has_other_brief, .. } = done?;
         touched.iter().for_each(|member| inner.goes_elsewhere(member));
         if has_other_brief {
             self.tell_brief(&inner, chat)?;
@@ -484,10 +524,36 @@ impl Core {
             self.send(Push::Chat { chat: inner.chat(chat)? });
         }
         let seq = said.as_ref().map(|event| event.seq);
-        if let Some(event) = said {
+        for event in told.into_iter().chain(said) {
             self.send(Push::Event { event });
         }
-        Ok(Ok(seq))
+        Ok(Ok(WentBack { said: seq, left }))
+    }
+
+    /// Everybody who works on what goes aside when the chat goes on in this version, or instead of this message, has stopped.
+    async fn quiet_there(self: &Arc<Self>, chat: &str, way: Option<&str>, seq: Option<i64>) -> Result<()> {
+        for _ in 0..TRIES {
+            let at_work = {
+                let inner = self.lock();
+                inner.open_chat(chat)?;
+                inner.store.write_owed()?;
+                inner.store.as_if(|| {
+                    let mut moved = Moved::default();
+                    if let Some(way) = way {
+                        inner.take_up(chat, way, &mut moved)?;
+                    }
+                    if let Some(seq) = seq {
+                        inner.leave_rest(chat, inner.line_up(chat)?.before(inner.asked(chat, seq)?.seq), &mut moved)?;
+                    }
+                    inner.stopped_by(chat, &moved)
+                })?
+            };
+            if at_work.is_empty() {
+                return Ok(());
+            }
+            self.stop_all(&at_work).await?;
+        }
+        bail!(word!("Не получилось остановить ответ. Попробуй ещё раз", "The answer could not be stopped. Try again"))
     }
 
     async fn stop_all(self: &Arc<Self>, members: &[String]) -> Result<()> {
@@ -543,7 +609,7 @@ impl Core {
         if !self.is_aside(way) {
             return Ok(());
         }
-        self.go_back(chat, Some(way), |_, _| Ok(())).await.map(drop)
+        self.go_back(chat, Some(way), None, |_, _| Ok(())).await.map(drop)
     }
 
     /// Whether this version is one of those that were put aside. It may have become the one that counts meanwhile.
@@ -561,7 +627,7 @@ impl Core {
     }
 
     async fn say_at(self: &Arc<Self>, chat: &str, message: &NewMessage) -> Result<i64> {
-        let NewMessage { text, files, to, offered, instead, way, .. } = message;
+        let NewMessage { text, files, to, offered, instead, way, returns, .. } = message;
         let text = text.trim();
         if text.is_empty() && files.is_empty() {
             bail!(word!("Пустое сообщение", "The message is empty"));
@@ -569,7 +635,24 @@ impl Core {
         crate::core::fits(text)?;
         self.look_at_files(files)?;
         let way = way.as_deref().filter(|way| self.is_aside(way));
-        let said = self.go_back(chat, way, |inner, moved| {
+        let returned = match returns {
+            Some(wish) => {
+                self.quiet_there(chat, way, *instead).await?;
+                self.take_files_back(chat, Point { way, seq: *instead, moment: None }, wish).await?
+            }
+            None => TakenBack::default(),
+        };
+        let told = returned.told(None);
+        if !returned.stayed.is_empty() {
+            // An agent would begin with some of the files as they were then and the others as they are now.
+            told.iter().for_each(|told| self.keep_done(chat, told));
+            let files = returned.stayed.join(", ");
+            bail!(say!(
+                "Не все файлы удалось вернуть, поэтому сообщение не отправлено. Остались как есть: {files}",
+                "Not all files could be put back, so the message was not sent. These stay as they are: {files}"
+            ));
+        }
+        let said = self.go_back(chat, way, returned.moment.parse().ok(), |inner, moved| {
             let to = inner.whom(chat, to)?;
             let old = instead.map(|seq| inner.asked(chat, seq)).transpose()?;
             if let Some(old) = &old {
@@ -583,6 +666,10 @@ impl Core {
                     inner.store.change_chat(chat, Some(&title_of(text)), None)?;
                 }
             }
+            if let Some(told) = &told {
+                moved.told = Some(inner.store.add_event(chat, None, told)?);
+                moved.returned.clone_from(&returned.files);
+            }
             let offered = *offered && files.is_empty() && old.is_none();
             let files = self.give_files(files, chat)?;
             let body = Body::User { text: text.to_owned(), to, files, repeated: false, offered };
@@ -591,7 +678,14 @@ impl Core {
             moved.said = Some(event);
             Ok(())
         });
-        let seq = said.await?.context("nothing was said")?;
+        let said = said.await;
+        if said.is_err()
+            && let Some(told) = &told
+        {
+            // The files are back all the same, and that has to be seen and can be undone.
+            self.keep_done(chat, told);
+        }
+        let seq = said?.context("nothing was said")?;
         to.iter().for_each(|id| self.order(id, Order::Wake));
         Ok(seq)
     }
@@ -603,7 +697,7 @@ impl Core {
             inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))
         };
         let chat = find(&self.lock())?.chat;
-        self.go_back(&chat, way, |inner, moved| {
+        self.go_back(&chat, way, None, |inner, moved| {
             let message = inner.asked(&chat, seq)?;
             let (Body::User { to, .. } | Body::Relay { to, .. }) = &message.body else {
                 bail!("not a message");

@@ -9,6 +9,7 @@ use anyhow::Result;
 use jiff::Timestamp;
 use serde::Serialize;
 
+use crate::before;
 use crate::core::Core;
 use crate::ends;
 use crate::log::{self, Entry};
@@ -101,6 +102,8 @@ pub struct Place {
 pub enum Kept {
     Chats,
     Files,
+    /// As they were before messages (`before.rs`).
+    Before,
     Skills,
     Voice,
     Accounts,
@@ -297,6 +300,7 @@ impl Core {
                 "accounts" => Kept::Accounts,
                 "drawn" => Kept::Drawn,
                 name if name.starts_with("library.db") => Kept::Skills,
+                name if name.starts_with(before::NAME) => Kept::Before,
                 name if name.contains(".db") => Kept::Chats,
                 _ => Kept::Other,
             };

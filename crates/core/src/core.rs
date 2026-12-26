@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::accounts::{self, AccountRef, Accounts};
 use crate::agent::Launch;
 use crate::awake::Awake;
+use crate::before;
 use crate::bounds::{self, Bounds, Place};
 use crate::brief::{Cause, LONG};
 use crate::bring::{self, Bringing};
@@ -192,6 +193,7 @@ pub struct Core {
     /// Who has written what in which chat, as far as the chats were read.
     changes: Mutex<HashMap<String, Arc<changes::Told>>>,
     folders: folder::Trees,
+    pub(crate) before: before::Before,
     sizes: worktrees::Sizes,
     sorted: sorting::Sorted,
     seen: Arc<Mutex<context::Seen>>,
@@ -415,6 +417,7 @@ impl Core {
             desk,
             changes: Mutex::default(),
             folders: folder::Trees::default(),
+            before: before::Before::default(),
             sizes: worktrees::Sizes::default(),
             sorted: sorting::Sorted::default(),
             seen: Arc::default(),
@@ -656,7 +659,7 @@ impl Core {
         let mut inner = self.lock();
         for member in inner.store.unfinished()? {
             // A disk that is full is no reason not to open: it waits in memory, like everything that an agent has said.
-            let keep = |body: Body| drop(inner.store.keep_event(&member.chat, &member.id, &body));
+            let keep = |body: Body| drop(inner.store.keep_event(&member.chat, Some(&member.id), &body));
             let Draft { text, tool } = inner.store.draft(&member.id)?.unwrap_or_default();
             if !text.trim().is_empty() {
                 keep(Body::Answer { text });
@@ -675,7 +678,7 @@ impl Core {
                 |seq| between == Between::Renewed || matches!(inner.store.has_gone_on(&member.id, seq), Ok(false));
             let goes_on = message.is_some_and(|message| is_fine(message.seq));
             let end = Body::Turn { status: TurnStatus::Failed, problem: Some(between.in_words(goes_on).into()) };
-            let end = inner.store.keep_event(&member.chat, &member.id, &end);
+            let end = inner.store.keep_event(&member.chat, Some(&member.id), &end);
             // Nobody knows where in its conversation that was.
             let _ = inner.store.keep_place(&member, end.seq, None);
             if goes_on {
@@ -1046,7 +1049,7 @@ impl Core {
     }
 
     /// For good, and only out of the trash.
-    pub fn erase_chat(&self, id: &str) -> Result<()> {
+    pub fn erase_chat(self: &Arc<Self>, id: &str) -> Result<()> {
         let mut inner = self.lock();
         if inner.store.chat(id)?.context(word!("Такого чата нет", "There is no such chat"))?.deleted.is_none()
         {
@@ -1054,6 +1057,8 @@ impl Core {
         }
         inner.erase(self, id)?;
         self.forget_files(&inner);
+        drop(inner);
+        self.tidy_before();
         Ok(())
     }
 
@@ -1064,12 +1069,14 @@ impl Core {
         self.tidy_files(|chat| inner.store.chat(chat).map_or(true, |chat| chat.is_some()), &begun);
     }
 
-    pub fn empty_trash(&self) -> Result<()> {
+    pub fn empty_trash(self: &Arc<Self>) -> Result<()> {
         let mut inner = self.lock();
         for id in inner.store.trash(None)? {
             inner.erase(self, &id)?;
         }
         self.forget_files(&inner);
+        drop(inner);
+        self.tidy_before();
         Ok(())
     }
 
@@ -1081,6 +1088,7 @@ impl Core {
                 if let Err(problem) = core.tidy() {
                     note!("the trash was not emptied: {problem:#}");
                 }
+                core.tidy_before();
                 drop(core);
                 tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
             }
@@ -1718,6 +1726,19 @@ impl Core {
         Ok(())
     }
 
+    /// The same for what cannot be refused any more, because it is done. Without room on the disk it waits like the words of an agent.
+    pub(crate) fn keep_done(&self, chat: &str, body: &Body) {
+        let mut inner = self.lock();
+        let event = inner.store.keep_event(chat, None, body);
+        self.send(Push::Event { event });
+        if inner.store.owes() > 0 {
+            inner.see_the_room(self);
+        }
+        if let Ok(chat) = inner.chat(chat) {
+            self.send(Push::Chat { chat });
+        }
+    }
+
     pub(crate) fn begin(
         self: &Arc<Self>,
         id: &str,
@@ -2270,7 +2291,7 @@ impl Inner {
         if let Body::Tool { title, failed: false, .. } = body {
             self.note_reading(core.home(), member, &row.chat, title);
         }
-        let event = self.store.keep_event(&row.chat, member, body);
+        let event = self.store.keep_event(&row.chat, Some(member), body);
         let seq = event.seq;
         core.send(Push::Event { event });
         if self.store.owes() > 0 {

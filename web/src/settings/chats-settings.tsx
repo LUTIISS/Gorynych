@@ -1,4 +1,5 @@
 import type { Mode } from "@/api/types";
+import { FilesSettings } from "@/before/files-settings";
 import { ModeWords } from "@/components/mode-button";
 import { Switch } from "@/components/ui/switch";
 import { TOUCH, useMedia } from "@/lib/hooks";
@@ -44,6 +45,7 @@ export function ChatsSettings() {
           <Switch label={words.goesOn} hint={words.goesOnHint} on={goesOn} onChange={(on) => void setSettings({ goOn: on ? null : false })} />
         </Line>
       </Card>
+      <FilesSettings />
     </>
   );
 }

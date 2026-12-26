@@ -45,7 +45,7 @@ desk.restart();                                        // the core dies without 
 What one subject needs beside that stands at the top of its file of tests, like `set` and `refused` in `crates/core/tests/bounds.rs`. Begin
 with a copy of the nearest test.
 
-**It does what the last line of a message says**, in Russian: `работай 20`, `команда`, `выполни: git push`, `правь: PATH`, `вопрос`, `план`,
+**It does what the last line of a message says**, in Russian: `работай 20`, `команда`, `выполни: git push`, `пиши: PATH TEXT`, `вопрос`, `план`,
 `упади`, `лимит кончился`, `глухо`, `упрямо`. The whole list stands at the top of `crates/stand-in/src/main.rs`. Files in its folder give
 more orders: `refuse`, `slow`, `deaf`, `starts`. If you need another behaviour, teach it there, as the real program does it.
 

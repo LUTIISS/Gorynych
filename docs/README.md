@@ -51,6 +51,7 @@ and `web/src/text`.
 | the field of the message, files in it, `/` | `files.rs`, `skills.rs` | `composer.tsx`, `web/src/files`, `web/src/slash` | `--test files`, `files.spec.ts`, `slash.spec.ts` |
 | drafts, and what waits for the connection | `begun.rs` | `web/src/begun`, `keeper.ts`, `send.ts` | `--test begun`, `drafts.spec.ts` |
 | going back, versions, branches | `ways.rs` | `web/src/messages` | `--test ways`, `messages.spec.ts` |
+| files that go back with a message or alone, and whose a change is | `before.rs`, `crates/core/src/before` | `web/src/before` | `before::`, `--test before`, `before.test.ts`, `before.spec.ts` |
 | one who checks the others, roles, the schedule | `relay.rs`, `roles.rs`, `repeats.rs` | `web/src/together`, `web/src/clock` | `--test together`, `roles.spec.ts`, `clock.spec.ts` |
 | what goes on after a crash, a stop or an update | `ends.rs`, `recover` in `core.rs` | `web/src/thread/again.tsx` | `--test again` |
 | the tables | `store.rs`, `store/copy.rs` | | the tests in `store.rs`, `--test copies` |

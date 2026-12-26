@@ -374,7 +374,7 @@ const KNOWN_HOSTS: [&str; 10] = [
     "apple.com",
 ];
 /// Files of ours.
-const KNOWN_FILES: [&str; 5] = ["gorynych.db", "shtab.db", "library.db", "about.json", "chats.db"];
+const KNOWN_FILES: [&str; 6] = ["gorynych.db", "shtab.db", "library.db", "before.db", "about.json", "chats.db"];
 /// How keys begin that are easily known.
 const KEYS: [&str; 7] = ["sk-", "ghp_", "gho_", "ghs_", "github_pat_", "tskey-", "ya29."];
 

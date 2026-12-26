@@ -7,7 +7,7 @@ The core is a Rust service on the Mac. The page is a React app that the core ser
 another: [working together](#working-together), [conversations from a terminal](#conversations-from-a-terminal), [copies](#copies),
 [the profile](#the-profile), [the library of skills](#the-library-of-skills), [pictures and files](#pictures-and-files),
 [files that a chat speaks of](#files-that-a-chat-speaks-of), [what has changed](#what-has-changed),
-[the folder of a project](#the-folder-of-a-project), [overviews](#a-project-from-above-and-a-chat), [speech](#speech), [notices](#notices),
+[files that go back](#files-that-go-back), [the folder of a project](#the-folder-of-a-project), [overviews](#a-project-from-above-and-a-chat), [speech](#speech), [notices](#notices),
 [windows](#windows), [from outside](#from-outside).
 
 - Times are ISO 8601 strings in UTC. Ids are opaque strings.
@@ -166,7 +166,8 @@ the request, or stands alone in `POST /api/chats/:id/ways/:way`. Whoever is in t
 that is stopped first, and the page says so before. A message that is said there waits in no line. The line of the chat stays
 where it is and goes on after it.
 
-Where a chat works is so in every version of it, so `moved` is never put aside. An answer that has broken off with the app goes on
+Where a chat works, and what has become of its files, is so in every version of it, so `moved` and `returned` are never put aside. An answer
+that has broken off with the app goes on
 by itself only in the version that counts.
 
 A message that was read in the middle of an answer can be put aside too. Then the `read` stays in the chat, there is no message
@@ -185,9 +186,10 @@ themselves there than in the first one: its boundaries are the same. `Chat.branc
 `{ chatId, seq, end }`: the chat it comes from, the last message there that both have (0 for none), and the last event here that comes
 from there. The first message in it gives it its name.
 
-**The files are not taken back.** Every member hears once which of them were changed on the way
-that was left, and that commands were run there. So "What has changed" still says whose the lines are that were written there. The
-overview of the chat loses the lines that came from there, and is written anew from what stands there now.
+**The files stay as they are**, unless the message says which of them go back: `returns`, see "Files that go back". Every member hears once
+which of them were changed on the way that was left and have stayed, that commands were run there, and which ones the person has put back. So
+"What has changed" still says whose the lines are that were written there. The overview of the chat loses the lines that came from there,
+and is written anew from what stands there now.
 
 ## Reading
 
@@ -226,6 +228,8 @@ overview of the chat loses the lines that came from there, and is written anew f
 | `GET /api/files/:id?small=true` | the bytes of a file, see "Pictures and files" |
 | `GET /api/chats/:id/papers` | see "Files that a chat speaks of", as all that follow with `papers` |
 | `GET /api/chats/:id/changes?path=PATH` | `Changes`, see "What has changed" |
+| `GET /api/chats/:id/before?seq=SEQ&way=WAY` | `FilesBefore`, see "Files that go back"; changes nothing |
+| `GET /api/before` | `{ bytes }`: how much room it takes to remember files before messages |
 | `GET /api/sessions?project=ID` | see "Conversations from a terminal" |
 | `GET /api/copies` | see "Copies" |
 | `GET /api/library` | see "The library of skills" |
@@ -341,7 +345,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/chats/move` | `{ moves: Move[] }` | `Moves`; chats go on in other projects, or in working copies of them, see "Moving chats" |
 | `DELETE /api/chats/:id` | | `{}`; for good, and only out of the trash. Everybody hears `chat_gone` |
 | `DELETE /api/trash` | | `{}`; all of it, for good |
-| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now?, begun?, instead?, way? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work. `instead` is the `seq` of a message whose place this one takes, and `way` the version of the chat that it is said in: then it is always said, see "Going back" |
+| `POST /api/chats/:id/messages` | `{ key, text?, files?: string[], to: string[], offered?, now?, begun?, instead?, way?, returns? }` | `{ seq }` when it is said, `{ waits, chat }` when it stands in the line, under the key it was sent with; words, files or both. `offered: true` for a quick reply that is sent as it stood there, `now: true` for what is to go into the running work. `instead` is the `seq` of a message whose place this one takes, and `way` the version of the chat that it is said in: then it is always said, see "Going back". `returns` are files that go back before anybody hears it, see "Files that go back" |
 | `PUT /api/begun/:id` | `{ chatId?, words, files?: string[], choice?, version, seen? }` | `Begun`, see "What was begun and not sent" |
 | `DELETE /api/begun/:id` | | `{}`; it is not wanted any more |
 | `POST /api/chats/:id/line` | `{ then? }` | `Chat`; a line that stands still goes on, with `then: true` as soon as the limit is back, and the same again takes that back |
@@ -354,6 +358,9 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/chats/:id/papers` | `{ seqs: number[] }` | which files are named in these events; changes nothing |
 | `POST /api/chats/:id/papers/open` | `{ path, show? }` | `{}`; opens the file in its program, with `show` it is selected in the Finder. Only for a window of the app |
 | `PATCH /api/chats/:id/changes` | `{ path, version, from, to, lines }` | `{ version, was }`; other lines in the place of some, by the hand of the person, see "What has changed" |
+| `POST /api/chats/:id/before` | `{ key, seq?, way?, files, rest }` | `{ files, stayed?, moment }`; files alone go back, without a message, see "Files that go back" |
+| `POST /api/chats/:id/before/undo` | `{ key, moment }` | the same; everything is again as it was right before they went back |
+| `DELETE /api/before` | | `{}`; nothing of it is kept any more. What is changed from now on can go back again |
 | `POST /api/files?name=NAME&width=W&height=H` | bytes, up to 30 MB | `Attachment`, see "Pictures and files" |
 | `POST /api/files/:id/copy?width=W&height=H` | bytes of a picture, up to 3 MB | `Attachment` |
 | `DELETE /api/files/:id` | | `{}`; only before it was sent |
@@ -844,6 +851,39 @@ byte. It is written only while the file has this `version`, otherwise the answer
 through a link that leads out of it, never into keys and never into what programs take for orders (`.git`, `.husky`, `.claude`, `.codex`,
 `.gemini`, `.mcp.json`), also behind a link. `was` are the lines from before, so the same request undoes it. It becomes a `tool` event without
 `memberId`, and the agents are told of it with their next message, so that nobody puts their own lines back.
+
+## Files that go back
+
+The folder of a chat is looked at before a message is begun, now and then during an answer, and after it. What is another than at the last look is
+kept with whoever has changed it (`crates/core/src/before.rs`), so the files that the answers to a message have changed can stand again as they did
+before it. Nothing does so by itself.
+
+`GET /api/chats/:id/before?seq=SEQ` is `FilesBefore`: `{ no?, files: FileBefore[], others?, commits? }`, what would have to happen for the files to be
+as before the message `seq`. With `way` it is about that version of the chat, and with a `way` alone about how the files were when it was left.
+
+- A `FileBefore` is `{ name, path, kind, how, ours, byCommand?, by?, but?, version }`. `how`: `back` (it becomes what it was), `goes` (it was not
+  there), `returns` (it was, and is not now), `lines` (only the lines of these answers go, and what others have written stays).
+- `ours` is true when nobody else has had it in hand since then. All others are only offered: `by` says who it was, `{ who: "you" }` for the
+  person and their programs, `{ who: "member", memberId }` for an answer that stays, `{ who: "chat", chatId, title }`.
+- `byCommand`: no agent has named it. It was touched while a command of one ran, and that may have been somebody else all the same.
+- `but` is why it cannot go back: `large` (over 5 MB), `link`, `filter` (Git LFS and the like), `order` (it tells programs what to do), `lost`
+  (nobody knows what stood in it).
+- `others` counts the files that are not as they were either, and not because of these answers. `commits` were made since then, and stay.
+- `no` is why there is no list: `off` (the setting `filesBack: false`), `never` (nobody has looked then: an older chat, no room on the disk, more
+  than 30 days ago), `late` (the agent was quicker than the look), `moved`, `gone` (the folder is not there), `branch` (another one is there now),
+  `too_much` (the home folder, a drive, thousands of files), `broken` (too much has changed at once).
+
+What git leaves out, keys and logins, everything outside of the folder and git itself are not among them, and never touched.
+
+`FilesWish` is what the person says to that, `{ files: { name, version }[], rest }`: in `returns` of a message, or alone in
+`POST /api/chats/:id/before`. With `rest: true` goes also what the same answers have changed since the list was read. When somebody else has
+changed one of them since then nothing is done, and nothing is said: `409 {"code":"changed"}`. Whoever is at work on what goes aside is stopped before.
+Files alone wait until nobody in the chat is at work.
+
+The answer is `{ files, stayed?, moment }`. `stayed` could not be written; with a message among them it is not sent. In the chat it becomes a
+`returned` event, `{ files, more?, stayed?, moment?, undoes? }`, right before the message, and the agents are told of it with that one. With its
+`moment` `POST /api/chats/:id/before/undo` makes everything again as it was, as far as nobody has changed it since; that is a `returned` event as
+well, with the first `moment` in `undoes`. A branch and a chat out of a copy have no `moment`: only the first chat can undo it.
 
 ## The folder of a project
 

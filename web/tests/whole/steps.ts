@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { openFolder, takeButton } from "../e2e/folder-steps.ts";
 import { word } from "../mock/language.ts";
@@ -57,4 +60,17 @@ export async function linkForPhone(page: Page, desk: Desk): Promise<string> {
   const code = page.getByRole("dialog").getByText(/^https:\/\/\S+#/);
   await expect(page.getByRole("img", { name: /QR-код/ })).toBeVisible();
   return code.innerText();
+}
+
+/** The project with a real history. The pretended one has only a folder where that would be. */
+export function repository(desk: Desk) {
+  const git = (...words: string[]) =>
+    execFileSync("git", ["-C", desk.project, "-c", "user.name=Тест", "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", ...words], { stdio: "pipe" });
+  rmSync(join(desk.project, ".git"), { recursive: true });
+  desk.put("Мой проект/src/app.ts", "export const answer = 1;\n");
+  desk.put("Мой проект/.gitignore", "node_modules/\n");
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "Первый шаг");
+  return git;
 }

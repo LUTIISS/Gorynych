@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { ChatEvent } from "@/api/types";
+import type { Outgoing } from "@/state/outbox";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -40,4 +41,22 @@ it("a message that is being changed is there again after the page was loaded ane
   after.endChange("c");
   hears.pagehide!();
   expect(JSON.stringify(state)).not.toContain("Посчитай");
+});
+
+it("a message that could not take its files back stands in its place again, unless another one is being changed by now", async () => {
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+  const { takeUpAgain, beginChange, goOnChanging, filesOfChange, changing } = await import("./changing");
+  const { way } = await import("@/files/files");
+  const sent: Outgoing = { key: "k", chatId: "c", text: "Посчитай иначе", to: ["b"], instead: 5, files: [file], status: "sending", after: 5 };
+  const returns = { rest: true, own: { "a.ts": false } };
+  expect(takeUpAgain(sent, "Файлы успели измениться", returns)).toBe(true);
+  const { problem, ...now } = changing.get().c!;
+  expect([problem, now]).toEqual(["Файлы успели измениться", { seq: 5, words: "Посчитай иначе", to: ["b"], returns }]);
+  expect(way.held.get()[filesOfChange(5)]?.files).toMatchObject([{ name: "смета.pdf", state: "there" }]);
+  goOnChanging("c", { words: "Посчитай" });
+  expect(changing.get().c, "the word about it has been read").toMatchObject({ problem: undefined, returns });
+
+  beginChange({ ...question, seq: 9 }, ["a"]);
+  expect(takeUpAgain(sent, "", returns)).toBe(false);
+  expect(changing.get().c!.seq).toBe(9);
 });

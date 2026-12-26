@@ -57,6 +57,9 @@ describe("the search in the settings", () => {
       slow: "state",
       frozen: "state",
       "экспорт настроек": "profile",
+      "откатить правки агента": "chats/files",
+      "the agent broke my code": "chats/files",
+      checkpoint: "chats/files",
     };
     expect(Object.fromEntries(Object.keys(said).map((words) => [words, first(words)]))).toEqual(said);
   });

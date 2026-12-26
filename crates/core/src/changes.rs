@@ -528,7 +528,7 @@ fn mended(bytes: &[u8], from: usize, to: usize, lines: &[String]) -> Option<(Vec
 
 /// Some files in a project are orders for a program: what git runs by itself, or what an agent may do without asking. They are read
 /// here and written elsewhere.
-fn is_order(name: &Path) -> bool {
+pub(crate) fn is_order(name: &Path) -> bool {
     let parts: Vec<String> = name.components().map(|part| part.as_os_str().to_string_lossy().to_lowercase()).collect();
     let is_in = |folder: &str| parts.iter().any(|part| part == folder);
     is_in(".git")
@@ -738,6 +738,7 @@ impl Core {
             Ok((papers::version_of(&real.metadata()?), was))
         };
         let (version, was) = tokio::task::spawn_blocking(write).await??;
+        self.has_written_by_hand(self.reach(chat)?.folder(), Path::new(path));
         let detail = format!("{path}\n\n{}", tools::change(&was.join("\n"), &lines.join("\n")));
         let title = name.to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();

@@ -1,7 +1,9 @@
 import type { Attachment, ChatEvent, Member } from "@/api/types";
+import type { Choice } from "@/before/before";
 import { way } from "@/files/files";
 import { NOTHING } from "@/files/way";
 import { takesAlong } from "@/state/luggage";
+import type { Outgoing } from "@/state/outbox";
 import { sendMessage } from "@/state/send";
 import { createStore, useStore } from "@/state/store";
 
@@ -10,10 +12,14 @@ interface Changing {
   seq: number;
   words: string;
   to: readonly string[];
+  /** Which files go back with it. */
+  returns?: Choice;
+  /** Why it is here again although it was sent. */
+  problem?: string;
 }
 
 /** By chat. Whoever looks into another chat meanwhile finds it as it was left, and so does the page after a reload. */
-const changing = createStore<Readonly<Record<string, Changing>>>({});
+export const changing = createStore<Readonly<Record<string, Changing>>>({});
 
 export const useChanging = (chatId: string) => useStore(changing, (all) => all[chatId]);
 
@@ -61,9 +67,17 @@ export function sendOnceMore(question: ChatEvent, members: readonly Member[], ve
   void sendMessage(chatId, body.text, [...to], { filesOf: filesOfChange(seq), instead: seq, way: version });
 }
 
-export function goOnChanging(chatId: string, change: Partial<Pick<Changing, "words" | "to">>) {
+export function goOnChanging(chatId: string, change: Partial<Pick<Changing, "words" | "to" | "returns">>) {
   const now = changing.get()[chatId];
-  if (now) changing.set({ ...changing.get(), [chatId]: { ...now, ...change } });
+  if (now) changing.set({ ...changing.get(), [chatId]: { ...now, problem: undefined, ...change } });
+}
+
+/** It was sent, and nothing has come of it. Gives whether there is room for it: another message may be written anew by now. */
+export function takeUpAgain({ chatId, instead: seq, text, to, files }: Outgoing, problem: string, returns: Choice): boolean {
+  if (seq === undefined || changing.get()[chatId]) return false;
+  takeFiles(seq, files);
+  changing.set({ ...changing.get(), [chatId]: { seq, words: text, to, returns, problem } });
+  return true;
 }
 
 export function endChange(chatId: string) {

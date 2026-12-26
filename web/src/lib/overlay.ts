@@ -22,7 +22,8 @@ export type OverlayName =
   | "profile-save"
   | "new-skill"
   | "task"
-  | "deed";
+  | "deed"
+  | "files-back";
 
 interface Overlay {
   name: OverlayName | null;

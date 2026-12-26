@@ -31,6 +31,8 @@ export function plainWords({ body }: ChatEvent): string {
     case "ask_done":
     case "read":
       return "";
+    case "returned":
+      return Array.isArray(said.files) ? `${text.before.returned(said.files.length)}: ${said.files.map(wordsOf).join(", ")}` : "";
     default:
       return wordsOf(said.text);
   }

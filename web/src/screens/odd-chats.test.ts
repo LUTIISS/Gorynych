@@ -85,6 +85,8 @@ function everyKind(words: string, at = NOW): ChatEvent[] {
     { at, by: CODEX, body: { kind: "answer", text: words } },
     { at, by: CODEX, body: { kind: "note", text: words } },
     { at, body: { kind: "note", text: words } },
+    { at, body: { kind: "returned", files: [words, `${words}.`], more: 3, stayed: [words], moment: words } },
+    { at, body: { kind: "returned", files: [], undoes: words } },
     { at, by: CODEX, body: ask("three") },
   ]);
 }

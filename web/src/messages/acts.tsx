@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   Copy,
+  FileClock,
   ListEnd,
   MessagesSquare,
   PencilLine,
@@ -21,14 +22,16 @@ import { copyBoth } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { copyWithWord } from "@/lib/copy";
 import { newKey } from "@/lib/key";
+import { useOverlay } from "@/lib/overlay";
 import { data } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import type { Outgoing } from "@/state/outbox";
 import { discard } from "@/state/send";
+import { unlessNo, useSetting } from "@/state/settings";
 import { usePeople } from "@/thread/people";
 import type { Lane, Round, Thread } from "@/thread/rounds";
 import { text } from "@/text";
-import { asideOf, hasWritten } from "./aside";
+import { asideOf, hasDeedsAfter, hasWritten } from "./aside";
 import { useBranch } from "./branches";
 import { toNextField } from "./change-form";
 import { beginChange, sendOnceMore } from "./changing";
@@ -202,6 +205,8 @@ export function MessageActs({ words, round, thread, isLast, children }: MessageA
   const branch = useBranch();
   const withAnswers = useRoundCopy(round);
   const others = useOthers(round, way);
+  const overlay = useOverlay();
+  const isKept = useSetting("filesBack", unlessNo);
   const { question } = round;
   const change = () => question && beginChange(question, chat.members.map(({ id }) => id));
   const sendAgain = () => {
@@ -220,6 +225,9 @@ export function MessageActs({ words, round, thread, isLast, children }: MessageA
       ? [
           act(text.said.change, PencilLine, change, { takesFocus: true }),
           act(text.said.sendAgain, RotateCw, sendAgain, { takesFocus: true }),
+          ...(isKept && hasDeedsAfter(thread, question.seq)
+            ? [act(text.before.act, FileClock, () => overlay.open("files-back", String(question.seq)))]
+            : []),
           act(text.branch.here, Split, () => void branch({ seq: question.seq, way }, question)),
         ]
       : [],

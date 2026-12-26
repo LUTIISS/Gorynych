@@ -81,6 +81,28 @@ fn done(title: &str, about: Option<&String>) -> String {
     about.map(|about| format!("{about}, ")).unwrap_or_default() + title
 }
 
+/// What has become of files that were to go back. `mark` stands around each name.
+fn went_back(files: &[String], more: usize, stayed: &[String], is_undone: bool, mark: &str) -> String {
+    let named = |files: &[String]| {
+        files.iter().map(|file| format!("{mark}{}{mark}", file.replace('`', "'"))).collect::<Vec<_>>().join(", ")
+    };
+    let mut words = Vec::new();
+    if !files.is_empty() {
+        let more = if more > 0 { say!(" и ещё {more}", " and {more} more") } else { String::new() };
+        let files = named(files) + &more;
+        words.push(if is_undone {
+            say!("Возврат отменён, снова как перед ним: {files}", "Undone, as before that again: {files}")
+        } else {
+            say!("Файлы вернулись к прежнему виду: {files}", "Files were put back to how they were: {files}")
+        });
+    }
+    if !stayed.is_empty() {
+        let files = named(stayed);
+        words.push(say!("Не получилось вернуть: {files}", "Could not be put back: {files}"));
+    }
+    words.join(". ")
+}
+
 /// What was asked with buttons, in one line, and what was chosen.
 fn asked(questions: &[Question]) -> String {
     questions.iter().map(|one| one.question.as_str()).collect::<Vec<_>>().join(" / ")
@@ -126,6 +148,9 @@ fn in_words(event: &ChatEvent, name: impl Fn(&String) -> String, open: &HashSet<
         }
         Body::Turn { problem: Some(problem), .. } => (problem.clone(), true),
         Body::Note { text } => (text.clone(), true),
+        Body::Returned { files, more, stayed, undoes, .. } => {
+            (went_back(files, *more, stayed, undoes.is_some(), ""), true)
+        }
         Body::Moved { from, to } => {
             let (from, to) = (&from.name, &to.folder);
             (
@@ -188,6 +213,9 @@ fn told(event: &ChatEvent, names: &HashMap<String, String>, link: impl Fn(&Attac
         Body::Moved { from, to } => {
             let (from, to) = (&from.name, &to.folder);
             say!("_Чат переехал из {from}, теперь он в {to}_", "_The chat has moved from {from}, now it is in {to}_")
+        }
+        Body::Returned { files, more, stayed, undoes, .. } => {
+            format!("_{}_", went_back(files, *more, stayed, undoes.is_some(), "`"))
         }
         Body::Turn { status: TurnStatus::Failed, problem } => {
             let problem = problem.as_deref().unwrap_or_default();
@@ -413,5 +441,19 @@ mod tests {
         let moved = Body::Moved { from: spot("shop"), to: spot("site") };
         assert_eq!(said(moved), Some(("Чат переехал из shop, теперь он в /work/site".into(), true)));
         assert_eq!(said(Body::Read { of: 1, during: None }), None);
+    }
+
+    #[test]
+    fn files_that_went_back_are_named_and_so_are_those_that_have_stayed() {
+        let words = |files: &[&str], more, stayed: &[&str], is_undone| {
+            let [files, stayed] =
+                [files, stayed].map(|files| files.iter().map(|&file| file.to_owned()).collect::<Vec<_>>());
+            went_back(&files, more, &stayed, is_undone, "`")
+        };
+        assert_eq!(words(&["a.ts", "b.ts"], 3, &[], false), "Файлы вернулись к прежнему виду: `a.ts`, `b.ts` и ещё 3");
+        assert_eq!(words(&["a.ts"], 0, &[], true), "Возврат отменён, снова как перед ним: `a.ts`");
+        assert_eq!(words(&[], 0, &["a.ts"], false), "Не получилось вернуть: `a.ts`");
+        let both = "Файлы вернулись к прежнему виду: `a.ts`. Не получилось вернуть: `b.ts`";
+        assert_eq!(words(&["a.ts"], 0, &["b.ts"], false), both);
     }
 }

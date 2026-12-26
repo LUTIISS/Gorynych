@@ -78,7 +78,10 @@ const OF_THE_PERSON: &[(Part, &[&str])] = &[
     (Part::Phrases, &["bubbles", "suggest"]),
     (Part::Look, &["theme", "palette", "icon", "companion", "chronicle", "text", "language", "sidebar"]),
     (Part::Keys, &["keys", "enter"]),
-    (Part::Chats, &["mode", "line", "goOn", "papers", "clockApart", "folderView", "skillsOrder", "usual"]),
+    (
+        Part::Chats,
+        &["mode", "line", "goOn", "papers", "clockApart", "folderView", "skillsOrder", "usual", "filesBack"],
+    ),
     (Part::Overview, &["overview", "tasksOf", "boardTasks", "boardView"]),
     (Part::Dictation, &["voiceWords", "voiceSends", "voiceLanguage"]),
     (Part::Clock, &["clockIdeas"]),
