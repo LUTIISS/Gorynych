@@ -1,0 +1,55 @@
+# Reads the code for the kinds of holes that many programs have had before: foreign text that becomes a command or a path, a key that is written
+# down, a workflow that runs what a stranger has sent. Every night, for every pull request and by hand. What it finds stands under "Security",
+# where only the maintainers can read it. A fork runs nothing by itself.
+name: CodeQL
+
+on:
+  schedule:
+    - cron: "37 2 * * *"
+  pull_request:
+    paths-ignore: ["**.md", "site/scenes/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    name: ${{ matrix.language }}
+    if: github.repository == 'LUTIISS/Gorynych'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: rust, mode: none }
+          - { language: javascript-typescript, mode: none }
+          - { language: actions, mode: none }
+          - { language: go, mode: autobuild }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: helpers/tunnel/go.mod
+          cache-dependency-path: helpers/tunnel/go.sum
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
+          queries: security-extended
+      - if: matrix.mode == 'autobuild'
+        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          working-directory: helpers/tunnel
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

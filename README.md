@@ -1,5 +1,8 @@
 # Gorynych
 
+[![Tests](https://github.com/LUTIISS/Gorynych/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/LUTIISS/Gorynych/actions/workflows/tests.yml)
+[![Mac](https://github.com/LUTIISS/Gorynych/actions/workflows/mac.yml/badge.svg?branch=main)](https://github.com/LUTIISS/Gorynych/actions/workflows/mac.yml)
+
 **Three heads are better than one.** Claude Code, Codex and Antigravity answer side by side in one chat on your Mac, on the
 subscriptions you already pay for.
 

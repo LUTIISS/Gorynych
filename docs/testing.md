@@ -106,14 +106,16 @@ GitHub run all. A build in the usual class makes a VPN on the same Mac slow: `ta
 ## On GitHub
 
 `.github/workflows/tests.yml` runs after every push to `main` and for every pull request: `core` on Linux, `tunnel`, `page` (types, units, the
-whole), and `screens` eight times, two browsers in four parts. The machines of the screens have no graphics card, so they get four times as
-long and one more try. What passes only then is called flaky, and is worth a look: often two things could happen in either order, and one of
-them was wrong. A change of nothing but documents runs only `.github/workflows/docs.yml`.
+whole), `screens` in both browsers, and `walks`, which go through every screen in every look. **All tests** at the end is the one answer for all
+of them, and a pull request has to show it. The machines of the screens have no graphics card, so they get four times as long and one more
+try. What passes only then is called flaky, and is worth a look: often two things could happen in either order, and one of them was wrong. A
+change of nothing but documents runs only `.github/workflows/docs.yml`.
 
-`.github/workflows/mac.yml` compiles the app and tests everything that exists only on a Mac. When GitHub has no Mac to give, it ends as
-cancelled after a quarter of an hour, and then the Mac of whoever makes the build has to tell. `.github/workflows/windows.yml` tries the core
-on Microsoft Windows, by hand or with the label `windows`, and may be red. All of them can be started by hand for any branch:
-`gh workflow run Tests --ref BRANCH`, with `--repo LUTIISS/Gorynych` when the clone comes from somewhere else.
+`.github/workflows/mac.yml` compiles the app, tests everything that exists only on a Mac, and builds the app as for a release, without our
+signature: `gh run download NUMBER --name Gorynych-macOS-unsigned`. When GitHub has no Mac to give, the run ends without having begun, and
+`.github/workflows/again.yml` asks for it once more ten minutes later. `.github/workflows/codeql.yml` reads the code for known kinds of holes every
+night. `.github/workflows/windows.yml` tries the core on Microsoft Windows, by hand or with the label `windows`, and may be red. All of them can
+be started by hand for any branch: `gh workflow run Tests --ref BRANCH`, with `--repo LUTIISS/Gorynych` when the clone comes from somewhere else.
 
 **What changes elsewhere** is looked at every Monday, because nobody here pushes anything when it does: `.github/workflows/weekly.yml` with
 `scripts/weekly.ts`. It fetches the newest programs of the agents for the tests that start them, and asks what is known by now against our
@@ -134,7 +136,7 @@ seen elsewhere.
 gh run list --workflow Tests --limit 5
 gh run view NUMBER                                     # which part is red
 gh run view NUMBER --log-failed | tail -60             # the names at the end, the reasons above them
-gh run download NUMBER --name failed-screens-iphone-2 --dir /tmp/red
+gh run download NUMBER --pattern 'failed-*' --dir /tmp/red
 cd web && pnpm exec playwright show-trace /tmp/red/FOLDER/trace.zip
 ```
 

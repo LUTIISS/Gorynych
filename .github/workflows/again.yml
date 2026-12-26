@@ -1,0 +1,42 @@
+# GitHub has few Macs. At some hours none comes for a quarter of an hour, and then a run ends as red without having begun. Such a run is asked
+# for once more here, a while later and up to eight times. One in which a single step has run is left alone: what was red there stays red, and
+# somebody has to look at it.
+#
+# This has the right to start runs, so nothing of the code is fetched or run in it.
+name: Again
+
+on:
+  workflow_run:
+    workflows: [Mac, First day, Weekly]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  again:
+    if: github.repository == 'LUTIISS/Gorynych' && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 9
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Whether a machine has come at all
+        id: look
+        run: |
+          red='[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .steps | length]'
+          none=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq "$red | length > 0 and all(. == 0)")
+          echo "No machine for any of the red ones: $none"
+          echo "none=$none" >> "$GITHUB_OUTPUT"
+      - if: steps.look.outputs.none == 'true'
+        run: |
+          sleep 600
+          # Something newer has been pushed meanwhile, and that has a run of its own.
+          newest=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
+          [ "$newest" = "$COMMIT" ] || { echo "$BRANCH has gone on."; exit 0; }
+          gh run rerun "$RUN" --failed

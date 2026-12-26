@@ -1,6 +1,9 @@
 # The app for the Mac, and everything that the core can do only there: the box of macOS around a program, who is at work, what the Finder
-# shows. A run of its own, because GitHub has few Macs: at some hours none comes for a quarter of an hour, and then the run ends as
-# cancelled. That says nothing about the code.
+# shows. Then the app is built as a release is, tried and laid down for two weeks: `main` can always be passed on. It has no signature of ours,
+# since the key for that is not on GitHub (docs/releasing.md).
+#
+# A run of its own, because GitHub has few Macs: at some hours none comes for a quarter of an hour, and the run ends without having begun.
+# again.yml asks once more then, for a Mac of the other kind: they are not short of both at the same time.
 name: Mac
 
 on:
@@ -21,8 +24,8 @@ concurrency:
 jobs:
   mac:
     if: github.repository == 'LUTIISS/Gorynych'
-    runs-on: macos-latest
-    timeout-minutes: 45
+    runs-on: ${{ contains(fromJSON('[2, 4, 6, 8]'), github.run_attempt) && 'macos-15' || 'macos-26' }}
+    timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: 0
@@ -33,3 +36,28 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
+      # From here on only for main: whoever sends a change does not wait for a build that nobody fetches.
+      - if: github.event_name != 'pull_request'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - if: github.event_name != 'pull_request'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: github.event_name != 'pull_request'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: helpers/tunnel/go.mod
+          cache-dependency-path: helpers/tunnel/go.sum
+      - if: github.event_name != 'pull_request'
+        run: packaging/macos/bundle.sh
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Gorynych-macOS-unsigned
+          path: dist/Gorynych-macOS.zip
+          compression-level: 0
+          retention-days: 14
