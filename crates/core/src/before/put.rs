@@ -4,12 +4,15 @@
 use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 
 use super::look::{Stand, read};
 use crate::trees::git;
+
+/// The clock of a disk on Linux goes in steps, and what was made a moment ago may look a little older than it is.
+const STEP: Duration = Duration::from_millis(10);
 
 /// What a file is to be.
 #[derive(Debug)]
@@ -35,7 +38,7 @@ pub(super) fn put(folder: &Path, path: &str, seen: &Stand, new: &New, since: Sys
         }
         std::fs::remove_file(&whole)?;
         for above in parent.ancestors().take_while(|above| *above != folder) {
-            let is_young = above.metadata().and_then(|about| about.created()).is_ok_and(|born| born >= since);
+            let is_young = above.metadata().and_then(|about| about.created()).is_ok_and(|born| born + STEP >= since);
             // One that is not empty refuses.
             if !is_young || std::fs::remove_dir(above).is_err() {
                 break;
