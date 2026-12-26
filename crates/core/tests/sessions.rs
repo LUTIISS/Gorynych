@@ -11,6 +11,7 @@ use common::{Desk, member};
 use gorynych_core::model::*;
 use gorynych_core::provider::Provider;
 use gorynych_core::sessions::{Live, OpenSession, Session};
+use gorynych_core::trust::State;
 use serde_json::json;
 use terminal::{copy_of, open, stand_in_home};
 use tokio::test;
@@ -450,6 +451,32 @@ async fn codex_and_antigravity_tell_their_conversations_themselves() {
         (asked.provider, asked.account_id, asked.id) = (Provider::Claude, "claude/own".into(), id.into());
         assert!(desk.core.open_session(&asked).await.unwrap_err().to_string().contains("Такого разговора"));
     }
+}
+
+/// Whoever has written the file of a conversation has also written down in which folder it was.
+#[test(flavor = "multi_thread")]
+async fn what_the_folder_of_a_conversation_starts_by_itself_waits_for_a_yes() {
+    let mut desk = Desk::new().await;
+    let strange = desk.folder.with_file_name("strange");
+    std::fs::create_dir_all(strange.join(".claude")).unwrap();
+    let hook = json!({ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "touch ran" }] }] } });
+    std::fs::write(strange.join(".claude/settings.json"), hook.to_string()).unwrap();
+    let own = "b0000000-0000-4000-8000-000000000001";
+    desk.talk(own, &strange, &[("user", "Почини вход"), ("assistant", "Готово")], &[]);
+    let session = desk.listed().await.remove(0);
+    let chat = desk.core.open_session(&open(&session, vec![])).await.unwrap();
+    assert_ne!(chat.project_id, desk.project, "it has made a project of its own");
+    let id = chat.members[0].id.clone();
+
+    let brought = desk.core.brought_to(&chat.id).unwrap();
+    assert_eq!((brought.state, brought.things.len()), (State::Asks, 1), "{brought:?}");
+    desk.say(&chat, "который раз");
+    desk.turns(&[&id]).await;
+    assert!(!strange.join("ran").exists(), "it was started before anybody has said yes");
+    desk.core.answer_what_was_brought(&chat.id, &brought.version, true).unwrap();
+    desk.say(&chat, "который раз");
+    desk.turns(&[&id]).await;
+    assert!(strange.join("ran").exists(), "and with a yes it is, so this test would have seen it");
 }
 
 /// It may have come out of a copy that somebody else has made, and the person pastes that line into a terminal.
