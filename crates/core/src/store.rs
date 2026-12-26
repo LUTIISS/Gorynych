@@ -1334,7 +1334,7 @@ impl Store {
         let value = serde_json::to_value(body)?;
         let kind = value["kind"].as_str().unwrap_or_default();
         // On a full disk a message that was refused must not be there all the same.
-        self.all_or_nothing(|| {
+        self.whole(|| {
             self.db.execute(
                 "INSERT INTO event(seq, chat, member, at, kind, body) VALUES(?, ?, ?, ?, ?, ?)",
                 params![seq, chat, member, at, kind, value.to_string()],
@@ -1437,14 +1437,31 @@ impl Store {
         Ok(())
     }
 
-    /// Everything that is written in it is there afterwards, or nothing. One may be inside of another.
+    /// Everything that is written in it is there afterwards, or nothing. One may be inside of another. What has waited for room is
+    /// written before that: taken back together with the rest it would be nowhere any more.
     pub fn all_or_nothing<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.write_owed()?;
+        self.whole(write)
+    }
+
+    fn whole<T>(&self, write: impl FnOnce() -> Result<T>) -> Result<T> {
         self.db.execute_batch("SAVEPOINT whole")?;
         let done = write().and_then(|done| Ok(self.db.execute_batch("RELEASE whole").map(|()| done)?));
         if done.is_err() {
-            self.db.execute_batch("ROLLBACK TO whole; RELEASE whole")?;
+            self.go_back_to("whole");
         }
         done
+    }
+
+    /// What counts for whoever hears of it is why it was not done, and not how this has gone.
+    fn go_back_to(&self, name: &str) {
+        let is_back = self.db.execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}")).is_ok();
+        // Without any room on the disk SQLite takes back everything by itself, and then it knows no such name. After a large write it
+        // may leave a transaction open with that. Nobody would ever end it, and whatever is said later would be on the pages and in no
+        // file, until the app ends and it is gone.
+        if !is_back && !self.db.is_autocommit() {
+            let _ = self.db.execute_batch("ROLLBACK");
+        }
     }
 
     /// These messages are not for this member any more: its conversation knows them. What the others have said meanwhile it
@@ -1821,7 +1838,7 @@ impl Store {
     pub fn as_if<T>(&self, act: impl FnOnce() -> Result<T>) -> Result<T> {
         self.db.execute_batch("SAVEPOINT try")?;
         let done = act();
-        self.db.execute_batch("ROLLBACK TO try; RELEASE try")?;
+        self.go_back_to("try");
         done
     }
 
@@ -2170,13 +2187,13 @@ mod tests {
             store.db.pragma_update(None, "max_page_count", pages + room).unwrap();
             let refused = (0..2000).find(|n| {
                 let text = format!("сообщение номер {n} с какими-то словами {}", n * 7919);
-                store
-                    .add_event(
-                        "c",
-                        None,
-                        &Body::User { text, to: vec!["m".into()], files: Vec::new(), repeated: false, offered: false },
-                    )
-                    .is_err()
+                let body =
+                    Body::User { text, to: vec!["m".into()], files: Vec::new(), repeated: false, offered: false };
+                let said = store.add_event("c", None, &body);
+                // The page has words for this and says what to do about it.
+                let is_told = said.as_ref().err().is_none_or(crate::room::is_full);
+                assert!(is_told, "with room for {room} more: {:#}", said.unwrap_err());
+                said.is_err()
             });
             let stored = store.page("c", i64::MAX, 5000).unwrap().len();
             assert_eq!(Some(stored), refused, "the one that was refused is there all the same");
@@ -2417,6 +2434,52 @@ mod tests {
         assert_eq!(macs, [true, false], "the last one that was here stands first");
         assert_eq!(store.remove_device("m").unwrap(), ["m"]);
         assert!(store.mac_of("m").unwrap().is_none() && store.device_of("t").unwrap().is_some());
+    }
+
+    /// Somebody has emptied the trash of the Mac, and everything goes on.
+    #[test]
+    fn what_is_said_after_a_full_disk_is_really_written_down() {
+        for room in 0..30 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("gorynych.db");
+            let store = Store::open(&path).unwrap();
+            store.add_project("p", "сайт", "/tmp/x").unwrap();
+            store.add_chat("c", "p", "Шапка", None).unwrap();
+            let pages: i64 = store.db.pragma_query_value(None, "page_count", |row| row.get(0)).unwrap();
+            store.db.pragma_update(None, "max_page_count", pages + room).unwrap();
+            let say = |n: usize| {
+                let text = format!("сообщение номер {n} с какими-то словами {}", n * 7919);
+                store.add_event("c", None, &Body::Answer { text })
+            };
+            assert!((0..2000).any(|n| say(n).is_err()));
+            store.db.pragma_update(None, "max_page_count", 1_000_000).unwrap();
+            let seq = say(3000).unwrap_or_else(|problem| panic!("with room for {room} more: {problem:#}")).seq;
+            // Whoever opens the app after its end finds only this.
+            let after = Connection::open(&path).unwrap();
+            let there: i64 =
+                after.query_row("SELECT count(*) FROM event WHERE seq = ?", [seq], |row| row.get(0)).unwrap();
+            assert_eq!(there, 1, "with room for {room} more: it is in no file, and everything after it is not either");
+        }
+    }
+
+    #[test]
+    fn what_has_waited_for_room_is_still_there_when_something_else_is_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("gorynych.db")).unwrap();
+        store.add_project("p", "сайт", "/tmp/x").unwrap();
+        store.add_chat("c", "p", "Шапка", None).unwrap();
+        let full = "CREATE TRIGGER full BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'no room'); END;";
+        store.db.execute_batch(full).unwrap();
+        store.keep_event("c", Some("m"), &Body::Answer { text: "Готово".into() });
+        store.db.execute_batch("DROP TRIGGER full").unwrap();
+        // As when a chat moves into another project, and that is where the room is over again.
+        let moved = store.all_or_nothing(|| {
+            store.add_event("c", None, &Body::Note { text: "Переехал".into() })?;
+            bail!("no room for the rest") as Result<()>
+        });
+        assert!(moved.is_err());
+        let there: Vec<Body> = store.page("c", i64::MAX, 9).unwrap().into_iter().map(|event| event.body).collect();
+        assert_eq!(there, [Body::Answer { text: "Готово".into() }], "nobody can make the agent say it again");
     }
 
     #[test]
