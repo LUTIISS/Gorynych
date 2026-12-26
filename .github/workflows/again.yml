@@ -10,11 +10,12 @@ on:
     workflows: [Mac, First day, Weekly]
     types: [completed]
 
-permissions:
-  actions: write
+permissions: {}
 
 jobs:
   again:
+    permissions:
+      actions: write
     if: github.repository == 'LUTIISS/Gorynych' && github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 9
     runs-on: ubuntu-latest
     timeout-minutes: 30
