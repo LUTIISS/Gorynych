@@ -2,9 +2,12 @@
 
 mod phone;
 
+use std::future::poll_fn;
 use std::path::PathBuf;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once};
+use std::task::Poll;
 use std::time::Duration;
 
 use axum::Router;
@@ -93,6 +96,18 @@ impl Desk {
     async fn post(&self, cookie: &str, path: &str, body: Value) -> Said {
         let request = Request::post(path).header("host", HOST).header("cookie", cookie).header("x-gorynych", "1");
         self.send(request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()).await
+    }
+
+    /// Asks, and is gone before there is an answer: a phone in a train, a page that was closed.
+    async fn ask_and_go(&self, cookie: &str, request: axum::http::request::Builder, body: Value) {
+        let request = request.header("host", HOST).header("cookie", cookie).header("x-gorynych", "1");
+        let request = request.header("content-type", "application/json").body(Body::from(body.to_string())).unwrap();
+        let mut asked = pin!(self.send(request));
+        poll_fn(|context| {
+            let _ = asked.as_mut().poll(context);
+            Poll::Ready(())
+        })
+        .await;
     }
 
     /// A request over the public address, as the tunnel brings it.
@@ -1612,6 +1627,73 @@ async fn a_message_is_changed_once_however_often_the_page_asks_and_its_old_way_c
     let own = desk.post(&cookie, &format!("/api/chats/{id}/branch"), fork).await.body;
     assert_eq!((&own["branch"]["chatId"], &own["branch"]["seq"]), (&json!(id), &seq), "{own}");
     assert_eq!(desk.get("", &way).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[test(flavor = "multi_thread")]
+async fn what_somebody_has_asked_for_is_done_to_its_end_also_when_they_are_gone() {
+    let desk = Desk::new().await;
+    let cookie = desk.device("iPhone").await;
+    let folder = desk.dir.path().join("Проект");
+    let git = |words: &[&str]| {
+        let mut run = std::process::Command::new("git");
+        run.env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_COMMITTER_DATE", "2026-12-01T12:00:00Z")
+            .arg("-C")
+            .arg(&folder);
+        run.args(["-c", "user.name=T", "-c", "user.email=t@example.invalid"]).args(words);
+        assert!(run.output().unwrap().status.success(), "{words:?}");
+    };
+    std::fs::write(folder.join("a.txt"), "one\ntwo\n").unwrap();
+    std::fs::write(folder.join(".gitattributes"), "a.txt filter=slow\n").unwrap();
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "x"]);
+    let new = json!({ "key": "k1", "projectId": desk.project, "members": [{ "accountId": "claude/own" }], "text": "который раз" });
+    let chat = desk.post(&cookie, "/api/chats", new).await.body;
+    let (id, member) = (chat["id"].as_str().unwrap().to_owned(), chat["members"][0]["id"].as_str().unwrap().to_owned());
+    let events = async || desk.get(&cookie, &format!("/api/chats/{id}/events")).await.body["events"].take();
+    let has = async |kind: &str| events().await.as_array().unwrap().iter().any(|event| event["body"]["kind"] == kind);
+    async fn until(what: &str, is_so: impl AsyncFn() -> bool) {
+        for _ in 0..750 {
+            if is_so().await {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("waited too long for {what}");
+    }
+    until("the answer", async || has("turn").await).await;
+
+    // The lines are in the file, and the chat has to say whose they are.
+    std::fs::write(folder.join("a.txt"), "one\n2\n").unwrap();
+    let changes = format!("/api/chats/{id}/changes");
+    let file = desk.get(&cookie, &changes).await.body["files"][0].take();
+    let lines = json!({ "path": file["path"], "version": file["version"], "from": 2, "to": 2, "lines": ["two"] });
+    desk.ask_and_go(&cookie, Request::patch(&changes), lines).await;
+    until("a word about the lines", async || has("tool").await).await;
+    assert_eq!(std::fs::read_to_string(folder.join("a.txt")).unwrap(), "one\ntwo\n");
+
+    // The old answer goes aside, and then somebody has to say that a new one is wanted.
+    let (again, seq) = (format!("/api/members/{member}/answer"), events().await[0]["seq"].clone());
+    let once_more = json!({ "key": "k2", "seq": seq });
+    let ways = async || {
+        let state = desk.get(&cookie, "/api/state").await.body;
+        state["chats"][0]["versions"][0]["ways"].as_array().map_or(0, Vec::len)
+    };
+    desk.ask_and_go(&cookie, Request::post(&again), once_more.clone()).await;
+    until("another answer", async || ways().await == 2 && has("turn").await).await;
+    // The page has heard nothing of it, and asks the same again.
+    assert_eq!(desk.post(&cookie, &again, once_more).await.status, StatusCode::OK);
+    assert_eq!(ways().await, 2);
+
+    // git that is ended in the middle leaves half a copy behind, and nobody can make it again under this name.
+    git(&["config", "filter.slow.smudge", "sleep 1; cat"]);
+    let trees = format!("/api/projects/{}/trees", desk.project);
+    desk.ask_and_go(&cookie, Request::post(&trees), json!({ "branch": "side" })).await;
+    let copy = desk.dir.path().join("Проект-trees/side/a.txt");
+    let is_begun = folder.join(".git/worktrees/side/locked");
+    until("a whole copy", async || copy.exists() && !is_begun.exists()).await;
+    assert_eq!(std::fs::read_to_string(copy).unwrap(), "one\ntwo\n");
 }
 
 #[test(flavor = "multi_thread")]

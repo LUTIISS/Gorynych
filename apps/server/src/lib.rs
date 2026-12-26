@@ -331,6 +331,8 @@ pub fn home_address(port: u16) -> String {
 
 pub fn router(server: Arc<Server>, door: Door) -> Router {
     let guarded = api::routes()
+        // Inside of all the others: only for whoever was let in does anything go on without them.
+        .route_layer(from_fn(api::to_its_end))
         .route_layer(from_fn(journal::listen))
         .route_layer(from_fn_with_state(server.clone(), there::pass_on))
         .route_layer(from_fn_with_state(server.clone(), guard::connected));

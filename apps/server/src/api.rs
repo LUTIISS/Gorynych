@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use axum::body::{Body, Bytes};
-use axum::extract::{DefaultBodyLimit, Extension, Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
@@ -49,6 +50,7 @@ use gorynych_core::{note, word};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
+use tokio::task::JoinError;
 
 use crate::before;
 use crate::changes;
@@ -270,6 +272,22 @@ pub fn routes() -> Router<Arc<Server>> {
         .merge(changes::routes())
         .merge(before::routes())
         .merge(trust::routes())
+}
+
+/// What changes something goes on to its end, also when nobody waits for the answer any more: a phone in a train, a page that was closed.
+/// Otherwise the work of a request ends where it is as soon as its line breaks, and that may be between two things that belong together. So no
+/// request has to think of it.
+pub async fn to_its_end(request: Request, next: Next) -> Response {
+    // Whatever is only looked up may end. So may speech, where the page sends the same sound again.
+    if request.method().is_safe() || request.uri().path().starts_with("/voice") {
+        return next.run(request).await;
+    }
+    match tokio::spawn(async move { next.run(request).await }).await.map_err(JoinError::try_into_panic) {
+        Ok(response) => response,
+        // The line of whoever has asked ends with it, as without this.
+        Err(Ok(fallen)) => std::panic::resume_unwind(fallen),
+        Err(Err(_)) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
 }
 
 type Answer<T> = Result<Json<T>, Refused>;

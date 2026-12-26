@@ -19,6 +19,8 @@ What changes while it is looked at has a push that says "ask again", like `Push:
 4. **The service**: a handler and a line in `routes` of `apps/server/src/api.rs`, or in the `routes` of a file of its own when there are
    several.
    - It reads files, starts a program or takes longer than a moment: `at_leisure`, `spawn_blocking`, or `async`.
+   - It changes something: then it goes on to its end by itself, also when the page is gone (`to_its_end`). A `GET` ends with its line, so
+     it only looks.
    - It must not happen twice: `key` in the body and `Core::once`, or `Core::once_done` when it has to wait.
    - The body is large: `DefaultBodyLimit`.
 5. **Who may ask.** Everybody who is connected, unless you say otherwise:

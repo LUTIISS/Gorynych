@@ -59,7 +59,8 @@ sequenceDiagram
    be reached. The same key twice does the thing once (`Core::once`), so a lost answer costs nothing. What was done and its key
    are written in one step, so this holds also when the power goes in the middle.
 2. **The guard** (`apps/server/src/guard.rs`) looks whether the request comes from our page (`from_our_page`) and from a device that is
-   connected (`connected`). Then `say` in `apps/server/src/api.rs` calls `Core::say_once`.
+   connected (`connected`). From here on whatever changes something goes on to its end, also when the page is gone (`to_its_end`). Then `say` in
+   `apps/server/src/api.rs` calls `Core::say_once`.
 3. **The core** (`Core::say_as` in `core.rs`) first takes in what was said in a terminal meanwhile (`catch_up`). Then, under the lock: whoever
    it is for is busy, and it waits in the line (`line.rs`), or it becomes an event (`Store::add_event`), is pushed, and the members are woken.
 4. **The work of a member** (`Work` in `member.rs`) is a task of its own, so nobody waits for a slow one. `Core::next_message` gives the oldest

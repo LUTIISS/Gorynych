@@ -95,7 +95,6 @@ pub use crate::core::{Core, Hold, Looking, Paths};
 pub use crate::elsewhere::is_held_by_another;
 pub use crate::export::Exported;
 pub use crate::files::{Kept, LARGEST as LARGEST_FILE, LARGEST_COPY, media as kind_of_picture};
-pub use crate::once::to_the_end;
 pub use crate::program::helper;
 pub use crate::speaking::{Piece, Taken};
 pub use crate::store::PushTo;

@@ -8,7 +8,6 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use gorynych_core::before::{FilesBefore, Point, Wish};
-use gorynych_core::to_the_end;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -56,9 +55,8 @@ async fn take_back(
     Path(chat): Path<String>,
     Json(Wanted { key, place, wish }): Json<Wanted>,
 ) -> Result<Response, Refused> {
-    let core = server.core.clone();
-    let work = async move { core.once_done(&key, core.return_files(&chat, place.point(), &wish)).await };
-    Ok(stored(to_the_end(work).await?))
+    let core = &server.core;
+    Ok(stored(core.once_done(&key, core.return_files(&chat, place.point(), &wish)).await?))
 }
 
 #[derive(Deserialize)]
@@ -72,9 +70,8 @@ async fn undo(
     Path(chat): Path<String>,
     Json(Undo { key, moment }): Json<Undo>,
 ) -> Result<Response, Refused> {
-    let (core, moment) = (server.core.clone(), moment.parse()?);
-    let work = async move { core.once_done(&key, core.undo_files(&chat, moment)).await };
-    Ok(stored(to_the_end(work).await?))
+    let (core, moment) = (&server.core, moment.parse()?);
+    Ok(stored(core.once_done(&key, core.undo_files(&chat, moment)).await?))
 }
 
 async fn size(State(server): Shared) -> Answer<Value> {
