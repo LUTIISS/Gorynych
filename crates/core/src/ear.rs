@@ -21,6 +21,8 @@ use crate::program::{self, Program};
 use crate::word;
 
 pub const PROGRAM: &str = "gorynych-ear";
+/// As `helpers/ear/main.cpp` says it.
+pub const NOT_LOADED: &str = "the model cannot be loaded";
 
 /// Whoever has sent something reads the answer and speaks again, and until then a few minutes pass.
 const KEPT: Duration = Duration::from_secs(5 * 60);
@@ -168,13 +170,17 @@ async fn pass_on(
     };
     // Whoever hears of it asks another one at once, and must not find this one still open.
     asked.close();
+    let status = program.status().await;
+    // Until then it has only read its model. A library that gives up there names places in its code, and nobody can do anything with those.
+    let gave_up = !*ready.borrow() && status.starts_with("signal");
+    let said = if gave_up { NOT_LOADED } else { why.lines().last().unwrap_or_default() };
     while let Ok((_, answer)) = asked.try_recv() {
         waiting.push_back(answer);
     }
     for answer in waiting {
-        let _ = answer.send(Err(why.lines().last().unwrap_or_default().to_owned()));
+        let _ = answer.send(Err(said.to_owned()));
     }
-    let how = format!("has ended by itself, {}", program.status().await);
+    let how = format!("has ended by itself, {status}");
     log::heard(Speaker::Helper, "ear", &how, &why);
 }
 
@@ -240,6 +246,22 @@ mod tests {
             assert_eq!(answer.err().unwrap().0, "the graphics card is gone");
         }
         assert!(!ear.is_there());
+    }
+
+    /// Tried on 2026-12-26 with the helper of 0.15.0 and eight broken models: three of them end it with `abort`, and then its last words are
+    /// a list of places in its code.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_model_that_ends_the_program_while_it_is_read_is_told_as_one_that_cannot_be_loaded() {
+        let folder = tempfile::tempdir().unwrap();
+        let said = async |script: &str| {
+            let model = folder.path().join("model");
+            std::fs::write(&model, script).unwrap();
+            let ear = Ear::start(Path::new("/bin/sh"), &model, &model).unwrap();
+            ear.ask::<Heard>(listen("a", &[0; 512])).await.err().unwrap().0
+        };
+        assert_eq!(said("echo '8 dyld start + 6652' >&2\nkill -ABRT $$\n").await, "the model cannot be loaded");
+        let later = "echo '{\"ready\":true}'\nread question\necho 'the graphics card is gone' >&2\nkill -ABRT $$\n";
+        assert_eq!(said(later).await, "the graphics card is gone", "it had been read by then");
     }
 
     #[tokio::test(flavor = "multi_thread")]

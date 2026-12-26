@@ -127,8 +127,15 @@ fn samples_of(file: &[u8]) -> Option<Vec<i16>> {
     None
 }
 
-fn in_words(Gone(why): &Gone) -> anyhow::Error {
-    if why == "the model cannot be loaded" {
+/// `borrowed`: the model of another app is in use. It may still be on its way there, or be damaged.
+fn in_words(Gone(why): &Gone, borrowed: bool) -> anyhow::Error {
+    if why == ear::NOT_LOADED && borrowed {
+        return anyhow::anyhow!(word!(
+            "Модель для голоса от Echo не загрузилась: её ещё качают, она повреждена или не хватило памяти. Скачай нашу в настройках, раздел «Голос»",
+            "The model for speech from Echo did not load: it is still being downloaded, it is damaged, or memory ran out. Download ours in the settings under “Voice”"
+        ));
+    }
+    if why == ear::NOT_LOADED {
         return anyhow::anyhow!(word!(
             "Модель для голоса не загрузилась. Скорее всего, не хватило памяти: закрой что-нибудь большое и попробуй ещё раз",
             "The model for speech could not be loaded. There was probably not enough memory: close something large and try again"
@@ -284,7 +291,7 @@ impl Core {
         if let Ok(answer) = self.ear()?.ask(question.clone()).await {
             return Ok(answer);
         }
-        self.ear()?.ask(question).await.map_err(|gone| in_words(&gone))
+        self.ear()?.ask(question).await.map_err(|gone| in_words(&gone, self.voice().borrowed))
     }
 
     /// Brings the model into memory, for which the disk and the graphics card may take seconds. The person begins to speak,
@@ -293,7 +300,7 @@ impl Core {
         if self.ear()?.get_ready().await.is_ok() {
             return Ok(());
         }
-        self.ear()?.get_ready().await.map_err(|gone| in_words(&gone))
+        self.ear()?.get_ready().await.map_err(|gone| in_words(&gone, self.voice().borrowed))
     }
 
     /// `words`: names that are likely to be said, so that they are written as they should be.
@@ -393,6 +400,13 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whoever_has_a_broken_model_of_another_app_hears_where_to_get_our_own() {
+        let said = |why: &str, borrowed| in_words(&Gone(why.to_owned()), borrowed).to_string();
+        assert!(said(ear::NOT_LOADED, true).contains("«Голос»") && said(ear::NOT_LOADED, false).contains("памяти"));
+        assert!(said("the graphics card is gone", true).ends_with("the graphics card is gone"));
+    }
 
     #[test]
     fn russian_with_english_words_in_it_is_russian_and_that_of_the_neighbours_is_not() {
