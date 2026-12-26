@@ -58,3 +58,14 @@ it("a frame that never came because the page was hidden is not waited for", asyn
   page.listeners.forEach((heard) => heard());
   expect(told).toEqual([1]);
 });
+
+it("a list that is picked out of a longer one is the same for as long as nothing has changed in it", async () => {
+  const { sameWhileSame } = await import("./store");
+  const same = sameWhileSame<object>();
+  const [one, other] = [{}, {}];
+  const first = same([one, other]);
+  expect(same([one, other])).toBe(first);
+  expect(same([one])).toEqual([one]);
+  expect(same([one, other])).not.toBe(first);
+  expect(same([])).toBe(same([]));
+});

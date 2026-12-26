@@ -60,7 +60,8 @@ export function undelivered(outbox: Outgoing[], events: ChatEvent[]): Outgoing[]
     claimed.add(copy.seq);
     arrived.add(message.key);
   }
-  return outbox.filter(({ key }) => !arrived.has(key));
+  // The same list when nothing of it has come: a message in another chat is no news for this one.
+  return arrived.size > 0 ? outbox.filter(({ key }) => !arrived.has(key)) : outbox;
 }
 
 /** Without those that stand in the line of the Mac: there they have the name they were sent with. */

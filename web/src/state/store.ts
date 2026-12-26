@@ -69,3 +69,15 @@ export function useStore<T, S>(store: Pick<Store<T>, "get" | "subscribe">, selec
   // The third one is for a page that is drawn without a browser, as in `screens/odd-chats.test.ts`.
   return useSyncExternalStore(store.subscribe, read, read);
 }
+
+/**
+ * For a list that is picked out of a longer one: the same list for as long as it has the same things in it. Otherwise every change
+ * of the longer one would be a change for whoever has asked for a few of them.
+ */
+export function sameWhileSame<T>(): (next: T[]) => T[] {
+  let held: T[] = [];
+  return (next) => {
+    if (next.length !== held.length || next.some((one, place) => one !== held[place])) held = next;
+    return held;
+  };
+}

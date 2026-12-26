@@ -1,5 +1,5 @@
 import { Split } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { branchOff } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -12,6 +12,7 @@ import { titleOf } from "@/state/chat-actions";
 import { putChat, useData } from "@/state/data";
 import { keeper } from "@/state/drafts";
 import { showNotice } from "@/state/notice";
+import { sameWhileSame } from "@/state/store";
 import { usePeople } from "@/thread/people";
 import { choiceOf } from "@/together/recipients";
 import { text } from "@/text";
@@ -78,17 +79,18 @@ export function CameFrom({ chatId }: { chatId: string }) {
   return first ? <Line words={text.branch.from} chat={first} /> : null;
 }
 
-/** The chats that have gone their own way from this one, by the last message that both have. */
+/**
+ * The chats that have gone their own way from this one, by the last message that both have. Only a word about one of them is news here:
+ * whoever draws the whole chat asks for this, and agents at work in ten others would have it drawn anew all the time.
+ */
 export function useBranches(chatId: string): ReadonlyMap<number, Chat[]> {
-  const chats = useData((data) => data.chats);
+  const [same] = useState(() => sameWhileSame<Chat>());
+  const own = useData(({ chats }) => same(chats.filter(({ branch, deletedAt }) => branch?.chatId === chatId && !deletedAt)));
   return useMemo(() => {
-    const own = new Map<number, Chat[]>();
-    for (const chat of chats) {
-      const { branch, deletedAt } = chat;
-      if (branch?.chatId === chatId && !deletedAt) own.set(branch.seq, [...(own.get(branch.seq) ?? []), chat]);
-    }
-    return own;
-  }, [chats, chatId]);
+    const bySeq = new Map<number, Chat[]>();
+    for (const chat of own) bySeq.set(chat.branch!.seq, [...(bySeq.get(chat.branch!.seq) ?? []), chat]);
+    return bySeq;
+  }, [own]);
 }
 
 export function BranchedOff({ chats = [] }: { chats?: Chat[] }) {

@@ -54,6 +54,11 @@ describe("messages on their way", () => {
     expect(keys([message("a", "да", { chatId: "c2" })], [stored(11, "да")])).toEqual(["a"]);
   });
 
+  it("are the same list when nothing of it has come, or every message in another chat would have this one drawn anew", () => {
+    const outbox = [message("a", "да")];
+    expect(undelivered(outbox, [stored(11, "нет")])).toBe(outbox);
+  });
+
   it("without words are told apart by their files", () => {
     const outbox = [message("a", "", { files: [file("one")] }), message("b", "", { files: [file("two")] })];
     expect(keys(outbox, [stored(11, "", undefined, [file("two")])])).toEqual(["a"]);
