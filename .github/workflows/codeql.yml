@@ -48,6 +48,13 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.mode }}
           queries: security-extended
+          # What only plays a part in a test is given wrong things on purpose, and nobody ships it.
+          config: |
+            paths-ignore:
+              - "**/tests/**"
+              - "**/*.test.ts"
+              - crates/stand-in
+              - site/scenes
       - if: matrix.mode == 'autobuild'
         uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
