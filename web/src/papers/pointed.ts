@@ -66,7 +66,7 @@ export function pointAt(event: PointerEvent<Element>, chatId: string, paper: Wan
   clearTimeout(asks);
   likely = name;
   const wait = now || Date.now() - closedAt < RESTS ? NEXT : RESTS;
-  asks = setTimeout(() => prepare(paper.whose ?? chatId, paper.path), LIKELY);
+  asks = setTimeout(() => void prepare(paper.whose ?? chatId, paper.path), LIKELY);
   opens = setTimeout(() => show({ chatId, paper, name, by: "hand", line: lineOf(name, clientY) }), wait);
 }
 

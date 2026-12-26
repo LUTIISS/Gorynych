@@ -1,14 +1,16 @@
 import { ImageOff } from "lucide-react";
-import { type CSSProperties, useRef, useState } from "react";
+import { type CSSProperties, use, useEffect, useRef, useState } from "react";
 import { pageAddress, paperAddress } from "@/api/calls";
-import type { Sight } from "@/api/types";
+import type { Extent, Sight } from "@/api/types";
 import { useZoom } from "@/files/use-zoom";
 import { cn } from "@/lib/cn";
 import { text } from "@/text";
+import { WayContext } from "./folder-row";
 import { Foot, Note } from "./foot";
 import { widthFor } from "./layout";
 import { useRoom } from "./pages";
 import { useMayPull } from "./pull";
+import { prepare } from "./use-sight";
 
 interface PictureProps {
   chatId: string;
@@ -19,21 +21,40 @@ interface PictureProps {
 
 const nothing = () => {};
 
+/** As wide as it stands there, and sharp as well when somebody looks closer. */
+function addressOf(chatId: string, { path, version }: Sight, { width, height, plain }: PictureProps["picture"], room: Extent, isCloser = false) {
+  if (plain) return paperAddress(chatId, path, version);
+  const seen = Math.min(width, room.width, room.height * (width / height));
+  const wanted = seen * (globalThis.devicePixelRatio || 1) * (isCloser ? 3 : 1);
+  return pageAddress(chatId, path, version, widthFor(Math.max(wanted, wanted * (height / width))));
+}
+
+/** The one that is leafed to next is here already when somebody goes there. */
+async function fetchAhead(chatId: string, path: string, room: Extent) {
+  const sight = await prepare(chatId, path);
+  if (sight?.picture) new Image().src = addressOf(chatId, sight, sight.picture, room);
+}
+
 /** A picture as a whole, and closer with two fingers or a press. Of a very large one the Mac draws a copy that fits. */
-export function PaperPicture({ chatId, sight: { path, name, version }, picture: { width, height, plain }, note }: PictureProps) {
+export function PaperPicture({ chatId, sight, picture: whole, note }: PictureProps) {
+  const { name } = sight;
+  const { width, height } = whole;
   const stage = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLImageElement>(null);
   const room = useRoom(stage);
   const [broken, setBroken] = useState<string>();
-  const { view, isHeld, hands } = useZoom({ stage, picture, onSwipe: nothing, onBeside: nothing });
+  const way = use(WayContext);
+  const { view, isHeld, hands } = useZoom({ stage, picture, onSwipe: way?.go ?? nothing, onBeside: nothing });
   useMayPull(() => view.scale === 1);
 
-  // As wide as it stands there, and sharp as well when somebody looks closer.
-  const seen = room ? Math.min(width, room.width, room.height * (width / height)) : 0;
-  const wanted = seen * (globalThis.devicePixelRatio || 1) * (view.scale > 1 ? 3 : 1);
-  const longest = widthFor(Math.max(wanted, wanted * (height / width)));
-  const address = plain ? paperAddress(chatId, path, version) : pageAddress(chatId, path, version, longest);
-  const isBroken = broken === address;
+  const address = room && addressOf(chatId, sight, whole, room, view.scale > 1);
+  const isBroken = address !== undefined && broken === address;
+  // First the one that somebody looks at, and then the two beside it.
+  const [isThere, setThere] = useState(false);
+  useEffect(() => {
+    if (!isThere || !room) return;
+    for (const beside of [way?.next, way?.previous]) if (beside?.kind === "picture") void fetchAhead(chatId, beside.path, room);
+  }, [isThere, way, chatId, room]);
   return (
     <>
       <div
@@ -47,6 +68,7 @@ export function PaperPicture({ chatId, sight: { path, name, version }, picture: 
             src={address}
             alt={name}
             draggable={false}
+            onLoad={() => setThere(true)}
             onError={() => setBroken(address)}
             className={cn(
               "whole-picture shrink-0 cursor-zoom-in bg-hover",

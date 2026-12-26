@@ -26,16 +26,14 @@ function remember(key: string, sight: Sight) {
 }
 
 /** Somebody is about to look at it. Whatever is known by then is there at once. */
-export function prepare(chatId: string, path: string) {
+export async function prepare(chatId: string, path: string): Promise<Sight | undefined> {
   const key = `${chatId} ${path}`;
-  if (known.has(key)) return;
-  lookAtPaper(chatId, path).then(
-    (sight) => {
-      if (!known.has(key)) remember(key, sight);
-    },
-    // Whoever really looks is told why.
-    () => {},
-  );
+  if (!known.has(key)) {
+    // Whoever really looks is told why it is not shown.
+    const sight = await lookAtPaper(chatId, path).catch(() => undefined);
+    if (sight && !known.has(key)) remember(key, sight);
+  }
+  return known.get(key);
 }
 
 /** On the Mac a look costs nothing, from outside each one goes through the net. */

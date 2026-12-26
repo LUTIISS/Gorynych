@@ -3,7 +3,7 @@ import { BESIDE } from "@/lib/hooks";
 import { currentOpener } from "@/lib/opener";
 import { useOverlay } from "@/lib/overlay";
 import { isPaperAlone } from "@/lib/windows";
-import { lay, type Wanted } from "./desk";
+import { lay, leafTo, type Wanted } from "./desk";
 
 let opener: HTMLElement | null = null;
 
@@ -21,5 +21,17 @@ export function useOpenPaper(chatId: string): (paper: Wanted) => void {
       if (!isPaperAlone() && !matchMedia(BESIDE).matches) open("paper", paper.path);
     },
     [chatId, open],
+  );
+}
+
+/** From the file that is seen to another one, without a step that "back" would lead through: it leads to where the first was opened. */
+export function useLeafTo(chatId: string): (paper: Wanted) => void {
+  const { name, replace } = useOverlay();
+  return useCallback(
+    (paper) => {
+      if (name === "paper") replace("paper", paper.path);
+      leafTo(chatId, paper);
+    },
+    [chatId, name, replace],
   );
 }

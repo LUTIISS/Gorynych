@@ -73,7 +73,7 @@ function Entries({ chatId, whose, inside: { entries, more }, ...reading }: Entri
                 {path === undefined ? (
                   <div className={look}>{line}</div>
                 ) : (
-                  <button type="button" onClick={() => open({ path, name, kind, whose })} className={`${look} hover:bg-hover`}>
+                  <button type="button" onClick={() => open({ path, name, kind, whose, fromFolder: true })} className={`${look} hover:bg-hover`}>
                     {line}
                   </button>
                 )}

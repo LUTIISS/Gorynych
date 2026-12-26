@@ -24,6 +24,8 @@ export interface OpenPaper {
   by?: string;
   /** Through whom it is asked for (whose.ts), when it is not the chat that it lies beside. */
   whose?: string;
+  /** Opened out of the list of its folder, so the others of it are near (folder-row.ts). */
+  fromFolder?: boolean;
 }
 
 /** The files that are at hand beside a chat, in the order in which they were opened. */
@@ -56,6 +58,7 @@ export type Wanted = Pick<Paper, "path" | "name" | "kind" | "line"> & {
   /** The member of the chat that has made it, or has named it where it was pressed. */
   by?: string;
   whose?: string;
+  fromFolder?: boolean;
 };
 
 /** The files that lie beside no chat: whoever goes through the folder of a project has not opened one. */
@@ -63,19 +66,33 @@ const alone = createStore<string | undefined>(undefined);
 export const useAlone = () => useStore(alone, (value) => value);
 
 /** In front of the others. One that is open already stays where it was read, unless another place is wanted. */
-export function lay(chatId: string, { path, name, kind, line, page, by, whose }: Wanted) {
+export function lay(chatId: string, { path, name, kind, line, page, by, whose, fromFolder }: Wanted) {
   const { papers } = desks.get()[chatId] ?? { papers: [] };
   const known = papers.find((paper) => paper.path === path);
   const paper: OpenPaper = {
     ...(known ?? { path, name, kind }),
     whose: whose === chatId ? undefined : whose,
     ...(by !== undefined && { by }),
+    ...(fromFolder && { fromFolder }),
     ...(page !== undefined && { place: { page, part: 0, chosen: page } }),
     ...(line !== undefined && { goal: { line }, place: undefined }),
   };
   const next = known ? papers.map((one) => (one === known ? paper : one)) : [...papers, paper].slice(-MOST);
   put(chatId, { papers: next, active: path });
   if (projectIn(chatId) !== undefined) alone.set(chatId);
+}
+
+/**
+ * In the place of the one that is seen: whoever leafs through a folder does not leave thirty files behind. One that was at hand already comes
+ * here, and stays as it was read.
+ */
+export function leafTo(chatId: string, { path, name, kind, whose, fromFolder }: Wanted) {
+  const desk = desks.get()[chatId];
+  if (!desk) return;
+  const { papers, active } = desk;
+  const next = papers.find((paper) => paper.path === path) ?? { path, name, kind, whose: whose === chatId ? undefined : whose, fromFolder };
+  const others = papers.filter((paper) => paper.path !== path);
+  put(chatId, { papers: others.map((paper) => (paper.path === active ? next : paper)), active: path });
 }
 
 export function choose(chatId: string, path: string) {

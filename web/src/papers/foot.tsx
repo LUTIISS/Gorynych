@@ -1,8 +1,9 @@
 import { MessageSquarePlus } from "lucide-react";
 import { createContext, type ReactNode, type RefObject, use, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Tip } from "@/components/ui/tooltip";
 import { text } from "@/text";
+import { WayContext } from "./folder-row";
+import { Leaf } from "./leaf";
 
 /** The part of a file that somebody has something to say about. Without anything it is all of it. */
 export interface About {
@@ -25,11 +26,14 @@ export const RemarkContext = createContext<((about: About) => void) | null>(null
 /** Below what is shown: the way through it, and the way to say something about what one sees. */
 export function Foot({ about = {}, children }: { about?: About; children?: ReactNode }) {
   const say = use(RemarkContext);
-  if (!say && !children) return null;
+  const way = use(WayContext);
+  if (!say && !children && !way) return null;
+  // What a file has here itself comes first. The way to the others has a row of its own then, or nobody could tell which arrow leads where.
+  const isOnlyWay = way !== null && !children;
   return (
     <div className="@container shrink-0 border-t">
       <div className="flex items-center gap-0.5 px-1.5 py-1">
-        {children}
+        {isOnlyWay ? <Leaf way={way} /> : children}
         <span className="flex-1" />
         {say ? (
           <Button
@@ -44,6 +48,11 @@ export function Foot({ about = {}, children }: { about?: About; children?: React
           </Button>
         ) : null}
       </div>
+      {way && !isOnlyWay ? (
+        <div className="border-t px-1.5 py-1">
+          <Leaf way={way} isNamed />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -51,25 +60,6 @@ export function Foot({ about = {}, children }: { about?: About; children?: React
 /** One line about what is shown, where it is not all that somebody could expect. */
 export function Note({ children }: { children: ReactNode }) {
   return <p className="shrink-0 border-t bg-card px-4 py-2 text-small text-muted-foreground">{children}</p>;
-}
-
-interface FootButtonProps {
-  label: string;
-  disabled: boolean;
-  onPress(): void;
-  className?: string;
-  children: ReactNode;
-}
-
-export function FootButton({ label, disabled, onPress, className, children }: FootButtonProps) {
-  return (
-    <Tip label={label} side="top">
-      {/* It stays in the row of the keyboard: the focus must not fall out of the file at its last page */}
-      <Button variant="ghost" size="icon" aria-label={label} aria-disabled={disabled} onClick={() => !disabled && onPress()} className={className}>
-        {children}
-      </Button>
-    </Tip>
-  );
 }
 
 /** Longer than this nobody quotes: the beginning says which place it is. */

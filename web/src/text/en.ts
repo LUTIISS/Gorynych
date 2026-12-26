@@ -2919,6 +2919,12 @@ export const en: Words = {
         code: "Code",
         locked: "Scripts and everything from the net are turned off here.",
       },
+      inFolder: {
+        title: "Files of this folder",
+        place: (at, all) => `File ${at} of ${all}`,
+        previous: "Previous file",
+        next: "Next file",
+      },
       inside: {
         title: "What is inside",
         empty: "There is nothing inside",

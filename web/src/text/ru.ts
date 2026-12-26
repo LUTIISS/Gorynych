@@ -3259,6 +3259,13 @@ const text = {
       code: "Код",
       locked: "Скрипты и всё, что приходит из сети, здесь выключены.",
     },
+    /** From one file to the next, as they lie in their folder. */
+    inFolder: {
+      title: "Файлы этой папки",
+      place: (at: number, all: number) => `Файл ${at} из ${all}`,
+      previous: "Предыдущий файл",
+      next: "Следующий файл",
+    },
     /** A folder, or an archive. */
     inside: {
       title: "Что внутри",

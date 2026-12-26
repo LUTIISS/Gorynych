@@ -10,7 +10,7 @@ import { STRIP, inApp } from "@/lib/windows";
 import { useStore } from "@/state/store";
 import { text } from "@/text";
 import { Contents } from "./contents";
-import { FootButton } from "./foot";
+import { FootButton } from "./foot-button";
 import { KindIcon } from "./kinds";
 import { widthFor } from "./layout";
 import { type Box, FOOT, LEAST_WIDTH, type Placed, placePreview } from "./place-preview";

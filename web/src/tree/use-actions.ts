@@ -40,7 +40,7 @@ export function useLyingActions({ projectId, at, project }: TreePlace & { projec
   const whose = chat && isIts ? chat.id : inFoldersOf(projectId);
   const lay = useOpenPaper(chat?.id ?? whose);
 
-  const wanted = ({ way, name, kind }: Lying): Wanted => ({ path: `${top}/${way}`, name, kind, whose });
+  const wanted = ({ way, name, kind }: Lying): Wanted => ({ path: `${top}/${way}`, name, kind, whose, fromFolder: true });
   const show = (one: Lying) => {
     if (one.secret) return showNotice(text.papers.why.secret.join(". "));
     lay(wanted(one));

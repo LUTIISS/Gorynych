@@ -1,5 +1,5 @@
 import { AppWindow, Copy, Download, FolderSearch, FolderTree, Share, SquareArrowOutUpRight, X } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { openPaperOnMac } from "@/api/calls";
 import { problemText } from "@/api/request";
@@ -20,8 +20,10 @@ import { text } from "@/text";
 import { lyingAt, showInTree } from "@/tree/show";
 import { Contents } from "./contents";
 import { choose, type Desk, keepPlace, type OpenPaper, paperAt, type Place, putAway } from "./desk";
+import { isLookedAt, useRow, WayContext } from "./folder-row";
 import { type About, RemarkContext } from "./foot";
 import { KindIcon } from "./kinds";
+import { useArrows } from "./leaf";
 import { MiddleName } from "./middle-name";
 import { Pages } from "./pages";
 import { PaperPicture } from "./picture";
@@ -29,6 +31,7 @@ import { Playing } from "./playing";
 import { canShare, savePaper, useShare } from "./share";
 import { Coming, NotShown, waitFor } from "./states";
 import { TableView } from "./table";
+import { useLeafTo } from "./use-open";
 import { type Seen, useSight } from "./use-sight";
 import { WebPage } from "./web-page";
 import { projectIn } from "./whose";
@@ -64,16 +67,29 @@ interface OnePaperProps extends Omit<PaperViewProps, "desk"> {
 }
 
 function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperProps) {
-  const { path, name, whose = chatId } = paper;
+  const { path, name, kind, whose = chatId, fromFolder = false } = paper;
   const seen = useSight(whose, path);
   const { sight } = seen;
+  const row = useRow(whose, path, fromFolder || isLookedAt(sight?.kind ?? kind));
+  const leafTo = useLeafTo(chatId);
+  const way = useMemo(() => {
+    if (!row) return undefined;
+    const go = (by: 1 | -1) => {
+      const to = by === 1 ? row.next : row.previous;
+      if (to) leafTo(to);
+    };
+    return { ...row, go };
+  }, [row, leafTo]);
+  const head = useRef<HTMLElement>(null);
+  const isStill = sight ? sight.but !== undefined || (sight.picture !== undefined && !sight.sizes) : kind === "picture";
+  useArrows(isStill ? way : undefined, head);
   const [, navigate] = useLocation();
   const by = sight?.by ?? paper.by;
   // The person goes on right behind it.
   const say = useMemo(() => onSay && ((about: About) => onSay(`${text.papers.about(name, about)} `, by)), [onSay, name, by]);
   return (
     <>
-      <header data-grip data-head className="shrink-0 border-b pt-(--paper-top,var(--safe-top)) ps-4 pe-1.5">
+      <header ref={head} data-grip data-head className="shrink-0 border-b pt-(--paper-top,var(--safe-top)) ps-4 pe-1.5">
         <div className="flex min-h-header items-center">
           <div className="min-w-0 flex-1 py-1" title={path}>
             {title(<MiddleName name={name} />)}
@@ -91,9 +107,11 @@ function OnePaper({ chatId, paper, title, onClose, onSay, children }: OnePaperPr
         </div>
       </header>
       {children}
-      <RemarkContext value={say ?? null}>
-        <Body chatId={chatId} paper={paper} seen={seen} />
-      </RemarkContext>
+      <WayContext value={way ?? null}>
+        <RemarkContext value={say ?? null}>
+          <Body chatId={chatId} paper={paper} seen={seen} />
+        </RemarkContext>
+      </WayContext>
     </>
   );
 }
