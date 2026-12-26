@@ -32,9 +32,6 @@ const WORDS: [string, number][] = [
   ["пиши с разрешения: a.txt пять", 2],
 ];
 
-/** Only Claude Code comes back by itself with news from the background. */
-const ONLY_CLAUDE = "фон 6";
-
 const ACCOUNTS = ["claude/own", "codex/own", "antigravity/own"];
 
 /** The same numbers for the same seed (mulberry32). */
@@ -146,12 +143,6 @@ class Walk {
     return this.#dice.one(this.#mirror.data.chats.filter(isWanted));
   }
 
-  #words(to: readonly string[]): string {
-    const isClaude = (id: string) => id.startsWith("claude") || this.#mirror.data.chats.some(({ members }) => members.some((one) => one.id === id && one.provider === "claude"));
-    const words = this.#dice.weighed(WORDS);
-    return words === ONLY_CLAUDE && !to.every(isClaude) ? "привет" : words;
-  }
-
   #events = (chat: Chat): ChatEvent[] => this.#mirror.data.history[chat.id]?.events ?? [];
 
   #message(chat: Chat): ChatEvent | undefined {
@@ -160,14 +151,14 @@ class Walk {
 
   async #newChat() {
     const members = this.#dice.some(ACCOUNTS).map((accountId) => ({ accountId, mode: this.#dice.weighed([["ask", 3], ["auto", 1], ["full", 1]] as const) }));
-    await this.#ask("POST", "/api/chats", { key: this.#key(), projectId: this.#project, members, text: this.#words(members.map(({ accountId }) => accountId)) });
+    await this.#ask("POST", "/api/chats", { key: this.#key(), projectId: this.#project, members, text: this.#dice.weighed(WORDS) });
   }
 
   async #say() {
     const chat = this.#chat();
     if (!chat || chat.members.length === 0) return;
     const to = this.#dice.some(chat.members).map(({ id }) => id);
-    await this.#ask("POST", `/api/chats/${chat.id}/messages`, { key: this.#key(), text: this.#words(to), to, now: this.#dice.isSo(0.15) });
+    await this.#ask("POST", `/api/chats/${chat.id}/messages`, { key: this.#key(), text: this.#dice.weighed(WORDS), to, now: this.#dice.isSo(0.15) });
   }
 
   async #answer() {
@@ -192,7 +183,7 @@ class Walk {
     const message = chat && this.#message(chat);
     if (!chat || !message || chat.members.length === 0) return;
     const to = this.#dice.some(chat.members).map(({ id }) => id);
-    await this.#ask("POST", `/api/chats/${chat.id}/messages`, { key: this.#key(), text: this.#words(to), to, instead: message.seq });
+    await this.#ask("POST", `/api/chats/${chat.id}/messages`, { key: this.#key(), text: this.#dice.weighed(WORDS), to, instead: message.seq });
   }
 
   async #answerAnew() {

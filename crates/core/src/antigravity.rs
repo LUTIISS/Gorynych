@@ -264,6 +264,17 @@ impl Antigravity {
     }
 
     fn update(&mut self, update: &Value, io: &mut Io) {
+        let before = io.out.len();
+        self.hear(update, io);
+        // Nothing is asked of it at the moment, so nobody will say when this is over. It was not seen from it yet, but whoever is at work for
+        // ever cannot be spoken to any more.
+        if io.out.len() > before && self.ready && self.turns.is_empty() && self.tools.is_empty() {
+            self.end_text(io);
+            io.out.push(Out::Turn(TurnStatus::Done, None));
+        }
+    }
+
+    fn hear(&mut self, update: &Value, io: &mut Io) {
         match update["sessionUpdate"].as_str() {
             Some("agent_message_chunk") if update["content"]["type"] == "text" => {
                 let message = update["messageId"].as_str().unwrap_or_default().to_owned();
@@ -540,6 +551,28 @@ mod tests {
                 Out::Turn(TurnStatus::Done, None),
             ]
         );
+    }
+
+    /// Played, not recorded: words that come after the end of an answer.
+    #[test]
+    fn what_comes_when_nothing_was_asked_ends_by_itself() {
+        let (mut agent, _) = open();
+        let mut io = Io::default();
+        agent.say("давай".to_owned().into(), &mut io);
+        agent.read(&json!({"id":5,"result":{"stopReason":"end_turn"}}), &mut io);
+        io.out.clear();
+        let chunk =
+            json!({"sessionUpdate":"agent_message_chunk","messageId":"a","content":{"type":"text","text":"Ещё одно"}});
+        agent.read(&update(chunk), &mut io);
+        assert_eq!(io.out, [Out::Text("Ещё одно".into()), Out::TextEnd, Out::Turn(TurnStatus::Done, None)]);
+        io.out.clear();
+        agent.read(&update(command("in_progress")), &mut io);
+        assert!(!io.out.contains(&Out::Turn(TurnStatus::Done, None)), "an action is still under way");
+        agent.read(&update(command("completed")), &mut io);
+        assert_eq!(io.out.last(), Some(&Out::Turn(TurnStatus::Done, None)));
+        io.out.clear();
+        agent.read(&update(json!({"sessionUpdate":"usage_update"})), &mut io);
+        assert_eq!(io.out, [], "that is no answer");
     }
 
     // The next two were recorded with agy 1.6.4 on 2026-12-24.
