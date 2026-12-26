@@ -1,12 +1,10 @@
 import { Search } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { type InputHTMLAttributes, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type InputHTMLAttributes, type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
-import { useWords } from "@/lib/address";
 import { cn } from "@/lib/cn";
 import { later } from "@/lib/later";
-import { isSecret } from "@/pasted/read";
 import { text } from "@/text";
 
 export interface SurfaceProps {
@@ -16,13 +14,18 @@ export interface SurfaceProps {
   onClose(): void;
   /** Closes, and does something once the page under the search is the page again. */
   onLeave(then: () => void): void;
+  /** What was typed before the rest of the search had come. It is not in the address: there may be a code in it. */
+  typed?: string;
+  onTyped(words: string): void;
 }
+
+type ContentProps = Omit<SurfaceProps, "typed" | "onTyped">;
 
 /** Everything that is found. It is fetched after the first screen, and the field does not wait for it. */
 const Surface = later(() => import("@/later/places").then((file) => file.SearchSurface), FieldFirst);
 
 /** One surface for finding: in the middle of a wide screen, over the whole of a phone. */
-export function SearchDialog({ open, onClose, ...content }: SurfaceProps & { open: boolean }) {
+export function SearchDialog({ open, onClose, ...content }: ContentProps & { open: boolean }) {
   // Opened again while it still fades away, it begins anew, without the words of the last time.
   const [turn, setTurn] = useState({ open, count: 0 });
   if (turn.open !== open) setTurn({ open, count: open ? turn.count + 1 : turn.count });
@@ -31,7 +34,7 @@ export function SearchDialog({ open, onClose, ...content }: SurfaceProps & { ope
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-x-0 top-app-top flex h-app justify-center bg-veil data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in md:p-6 md:pt-24">
           <Panel>
-            <Surface key={turn.count} {...content} onClose={onClose} />
+            <Content key={turn.count} {...content} onClose={onClose} />
           </Panel>
         </Dialog.Overlay>
       </Dialog.Portal>
@@ -57,19 +60,17 @@ function Panel({ children }: { children: ReactNode }) {
   );
 }
 
+function Content(props: ContentProps) {
+  const [typed, setTyped] = useState<string>();
+  return <Surface {...props} typed={typed} onTyped={setTyped} />;
+}
+
 /**
  * Whoever has pressed Command K types at once, also in the first second of the page. Without a field those letters would go into the
- * message. The search that comes in its place finds them in the address.
+ * message. The search that comes in its place begins with them.
  */
-function FieldFirst({ words: kept, onWords, onClose }: SurfaceProps) {
-  const keep = useCallback((next: string) => onWords(isSecret(next) ? "" : next), [onWords]);
-  const [words, setWords] = useWords(kept, keep);
-  const typed = useRef({ words, keep });
-  useLayoutEffect(() => {
-    typed.current = { words, keep };
-  });
-  useLayoutEffect(() => () => typed.current.keep(typed.current.words), []);
-  return <SearchLine words={words} onWords={setWords} onClose={onClose} />;
+function FieldFirst({ words, typed = words, onTyped, onClose }: SurfaceProps) {
+  return <SearchLine words={typed} onWords={onTyped} onClose={onClose} />;
 }
 
 interface SearchLineProps extends InputHTMLAttributes<HTMLInputElement> {

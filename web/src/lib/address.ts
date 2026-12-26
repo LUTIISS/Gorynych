@@ -25,10 +25,10 @@ const PAUSE = 300;
 
 /**
  * Words that are being typed: in the field at once, in the address after a pause. Safari allows only a hundred changes
- * of the address in half a minute, and a letter is a change.
+ * of the address in half a minute, and a letter is a change. `first`: typed already, and not in the address yet.
  */
-export function useWords(kept: string, keep: (words: string) => void): [string, (words: string) => void] {
-  const [words, setWords] = useState(kept);
+export function useWords(kept: string, keep: (words: string) => void, first = kept): [string, (words: string) => void] {
+  const [words, setWords] = useState(first);
   const told = useRef(kept);
 
   // The address was changed by something else, for example by a step back.

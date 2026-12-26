@@ -23,6 +23,23 @@ test("the search knows what a link leads to, and Enter does it", async ({ page, 
   expect(core.sent("POST /api/macs").map(({ body }) => body.link)).toEqual([LINK]);
 });
 
+test("a link that was pasted before the rest of the search had come is not lost, and its code stands nowhere but in the field", async ({ page, core }) => {
+  let letGo = () => {};
+  const held = new Promise<void>((go) => (letGo = go));
+  await page.route(/\/assets\/places-[^/]+\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${core.url}/chat/safari?open=search`, { waitUntil: "commit" });
+  await search(page).getByRole("searchbox").fill(LINK);
+  await page.waitForTimeout(400);
+  expect(page.url()).not.toContain("connect");
+  letGo();
+  await expect(field(page)).toHaveValue(LINK);
+  await expect(options(page)).toContainText("Подключить Mac по этой ссылке");
+  expect(page.url()).not.toContain("connect");
+});
+
 test("a chat of another Mac opens by its own address", async ({ page, core }) => {
   core.there.add();
   await page.goto(`${core.url}/chat/safari?open=search`);

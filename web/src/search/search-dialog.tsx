@@ -55,14 +55,14 @@ type Item =
   | { kind: "hit"; hit: Hit; chat: Chat };
 
 /** What is found, under the field of the search (search-frame.tsx). */
-export function SearchSurface({ words: kept, onWords, onClose, onLeave }: SurfaceProps) {
+export function SearchSurface({ words: kept, typed, onWords, onClose, onLeave }: SurfaceProps) {
   const [path, navigate] = useLocation();
   const ready = useData((data) => data.ready);
   const chats = useData((data) => data.chats);
   const projects = useData((data) => data.projects);
   const now = useNow();
   const keep = useCallback((next: string) => onWords(isSecret(next) ? "" : next), [onWords]);
-  const [words, setWords] = useWords(kept, keep);
+  const [words, setWords] = useWords(kept, keep, typed);
   // A link is no word to look for: it says itself what it leads to. The code in one goes nowhere before somebody presses.
   const alone = isAlone();
   const meant = useOffer(words);

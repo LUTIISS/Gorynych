@@ -19,6 +19,15 @@ function addressOf(words: string): URL | undefined {
   }
 }
 
+/** Undefined for one that is broken: "%" and nothing that belongs to it. */
+function decoded(part: string): string | undefined {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return undefined;
+  }
+}
+
 /** It opens a door once, so it stands nowhere but in the field: not in the address of the page, and not in its history. */
 export const isSecret = (words: string) => readPasted(words)?.kind === "mac";
 
@@ -30,7 +39,8 @@ export function readPasted(words: string): Pasted | undefined {
   const parts = url.pathname.split("/").filter(Boolean);
   const link = url.href;
   if (parts[0] === "connect" && parts.length === 1 && /^#[0-9a-f]{20,}$/i.test(url.hash)) return { kind: "mac", link };
-  if (parts[0] === "chat" && parts[1] && parts.length === 2 && host.startsWith("gorynych")) return { kind: "chat", host: url.host, id: decodeURIComponent(parts[1]) };
+  const chat = parts[0] === "chat" && parts.length === 2 && host.startsWith("gorynych") ? decoded(parts[1]!) : undefined;
+  if (chat) return { kind: "chat", host: url.host, id: chat };
   if (host === "claude.ai" && parts[0] === "code" && /^(session|cse)_\w+$/.test(parts[1] ?? "")) return { kind: "claude", id: parts[1]!, link };
   if (host === "chatgpt.com" && parts[0] === "codex" && parts.length > 1) return { kind: "codex", link };
   const [owner, name, what, number] = parts;

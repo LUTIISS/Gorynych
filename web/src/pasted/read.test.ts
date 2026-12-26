@@ -35,6 +35,8 @@ describe("a link that somebody has pasted", () => {
       "https://example.com/connect#short",
       `https://gorynych.tail1.ts.net/connect/more#${CODE}`,
       "https://evil.example/chat/abc",
+      // Broken, and the search is drawn with it
+      "https://gorynych.tail1.ts.net/chat/50%",
     ]) {
       expect(readPasted(words), words).toBeUndefined();
     }
