@@ -13,6 +13,7 @@ import { filePlaces } from "./file-places.ts";
 import { findField, folderDialog, openFolder, pathField } from "./folder-steps.ts";
 import { expect, SLOWER, test } from "./setup.ts";
 import { libraryPlaces } from "./library-places.ts";
+import { macPlaces } from "./mac-places.ts";
 import { messagePlaces } from "./message-places.ts";
 import { profilePlaces } from "./profile-places.ts";
 import { sessionPlaces } from "./session-places.ts";
@@ -235,6 +236,7 @@ const places = (): Place[] => [
   ...filePlaces(),
   ...sessionPlaces(),
   ...profilePlaces(),
+  ...macPlaces(),
   ...libraryPlaces(),
   ...draftPlaces(),
   ...settingsPlaces(),

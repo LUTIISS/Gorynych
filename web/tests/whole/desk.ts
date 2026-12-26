@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { test as base, expect } from "@playwright/test";
+import { test as base, expect, type TestInfo } from "@playwright/test";
 import { type Language, speak } from "../mock/language.ts";
 import { withoutSpeakers } from "../mock/unplugged.ts";
 import { BUILT, type Built } from "./build.ts";
@@ -175,20 +175,24 @@ export class Desk {
 /** Another one for whoever works on this Mac at the same time. */
 const PORT = Number(process.env.GORYNYCH_TEST_PORT ?? 5296);
 
-export const test = base.extend<{ desk: Desk; language: Language }>({
+async function lend(port: number, language: Language, use: (desk: Desk) => Promise<void>, info: TestInfo) {
+  speak(language);
+  const desk = new Desk(port, language);
+  await desk.start();
+  await use(desk);
+  // A page can wait for ever, and so can a service: say which of them it was.
+  if (info.status !== info.expectedStatus) await info.attach("the service answers", { body: String(await desk.answers()) });
+  await desk.stop();
+  desk.clear();
+}
+
+export const test = base.extend<{ desk: Desk; cupboard: Desk; language: Language }>({
   browser: [({ browser }, use) => use(withoutSpeakers(browser)), { scope: "worker" }],
   /** What the Mac speaks, and the steps in ../e2e with it. */
   language: ["ru", { option: true }],
-  desk: async ({ language }, use, info) => {
-    speak(language);
-    const desk = new Desk(PORT + info.parallelIndex, language);
-    await desk.start();
-    await use(desk);
-    // A page can wait for ever, and so can a service: say which of them it was.
-    if (info.status !== info.expectedStatus) await info.attach("the service answers", { body: String(await desk.answers()) });
-    await desk.stop();
-    desk.clear();
-  },
+  desk: ({ language }, use, info) => lend(PORT + info.parallelIndex, language, use, info),
+  /** The Mac in the cupboard, with data of its own. It is only there for whoever asks for it. */
+  cupboard: ({ language }, use, info) => lend(PORT + 20 + info.parallelIndex, language, use, info),
 });
 
 export { expect };

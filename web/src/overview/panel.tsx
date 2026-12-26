@@ -12,6 +12,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { SPACIOUS, TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { later } from "@/lib/later";
 import { useOverlay } from "@/lib/overlay";
+import { isElsewhere } from "@/macs/mark";
 import { openOverviewWindow } from "@/lib/windows";
 import { ArrangeMenu } from "@/overview/arrange-menu";
 import { arrange, type Face, NARROWEST, USUAL_WIDTH, useArrangement, WIDEST } from "@/overview/arrangement";
@@ -42,7 +43,8 @@ function useSubject(): Subject | undefined {
   const [, inPage] = useRoute("/chat/:id");
   const [, alone] = useRoute("/w/:id");
   const id = (inPage ?? alone)?.id;
-  const chat = useData((data) => data.chats.find((one) => one.id === id));
+  // Of a chat on another Mac the overview is written there.
+  const chat = useData((data) => (id && !isElsewhere(id) ? data.chats.find((one) => one.id === id) : undefined));
   const project = useData((data) => data.projects.find((one) => one.id === chat?.projectId));
   const { face } = useArrangement();
   return chat && { chat, project, face: project ? face : "chat" };

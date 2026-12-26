@@ -43,6 +43,8 @@ phone comes in over a link. A Rust core does the work, a React page shows it, an
 - **A new setting is named in `profile.rs`**: it belongs to the person and goes along in their profile, or it stays with this Mac. A test asks
   for it. It has one place among the pages of the settings, and a line in `web/src/settings/find.ts` with the words that people would type
   who look for it. Another test goes through all of those lines ([how](docs/how-to/setting.md)).
+- **What another Mac may ask for is the list `MAY`** in `apps/server/src/mac.rs`. Nothing new stands on it until somebody has thought of a Mac
+  that was taken over. The page asks for nothing beyond it: ids with a mark (`~m3k9~c1`) lead there by themselves.
 - **A new permission of macOS needs its words** in `packaging/macos/Info.plist`, also when only a command of an agent asks for it. Without them
   macOS ends the command ([how](docs/how-to/macos-permission.md)).
 - **A command that is asked about for nothing, or goes through without a question,** is added to `crates/core/tests/commands` first and

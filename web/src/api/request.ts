@@ -18,8 +18,11 @@ export function problemText(error: unknown): string {
   return error instanceof Problem ? error.message : text.common.failed;
 }
 
+/** No Mac was reached: not this one, or not the one on which the chat lives (src/macs). */
+const SILENT = ["no_connection", "away"];
+
 /** The Mac has answered, and the answer is no. Otherwise it could not be reached, and the same may work a moment later. */
-export const isRefusal = (error: unknown) => error instanceof Problem && error.code !== "no_connection";
+export const isRefusal = (error: unknown) => error instanceof Problem && !SILENT.includes(error.code);
 
 type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 

@@ -2,6 +2,8 @@
 //! ports: a browser hands the one of this door to whoever listens anywhere under our name (RFC 6265, 8.5). So another account can come by
 //! it. Here only programs of the account in which this service runs are let in, whatever cookie the others bring.
 //!
+//! One kind of program may come from another account: a Gorynych that the person has let in there, by its key (`mac.rs`).
+//!
 //! This is no wall between the programs of one account, and a proxy of theirs that others may use, like the dev server of the page, lets
 //! those others in as well. Through the other door comes only the helper (`outside.rs`), over a socket that nobody else can open.
 
@@ -21,7 +23,7 @@ use tokio::sync::{OnceCell, Semaphore};
 
 use crate::api::refuse;
 use crate::guard::is_window;
-use crate::{Door, Server, plain, router};
+use crate::{Door, Server, mac, plain, router};
 
 /// Whether a program of this account holds the end of a line that lies `there`. The other end is `here`. A test answers as it likes.
 pub type Ask = fn(there: SocketAddr, here: SocketAddr) -> bool;
@@ -64,11 +66,15 @@ pub fn home_door(server: Arc<Server>, ask: Ask) -> IntoMakeServiceWithConnectInf
 async fn only_ours(
     State((server, ask)): State<(Arc<Server>, Ask)>,
     ConnectInfo(line): ConnectInfo<Line>,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     // The window of the app has a key that nobody else can have, so it is never shut out of its own app.
     if is_window(&server, request.headers()) || line.is_ours(ask).await {
+        return next.run(request).await;
+    }
+    if mac::comes_by_itself(&server, request.uri().path(), request.headers()) {
+        request.headers_mut().remove(header::COOKIE);
         return next.run(request).await;
     }
     let mut no = if request.uri().path().starts_with("/api") {

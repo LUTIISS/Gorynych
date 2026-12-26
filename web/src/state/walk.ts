@@ -1,6 +1,7 @@
 import type { Chat } from "@/api/types";
 import { arrange, CLOCK, shownOf } from "@/lib/chats";
 import { statusOf } from "@/lib/status";
+import { everyProject } from "@/macs/everywhere";
 import { apartNow } from "./apart";
 import { data } from "./data";
 import { newsNow } from "./away";
@@ -9,8 +10,7 @@ import { list, setting } from "./settings";
 import { unfolded } from "./sidebar";
 
 const arranged = () => {
-  const { chats, projects } = data.get();
-  return arrange(chats, projects, setting("pinned", list), [], newsNow(), apartNow());
+  return arrange(data.get().chats, everyProject(data.get()), setting("pinned", list), [], newsNow(), apartNow());
 };
 
 /** The one after `from` in a round, or the first when `from` is not among them. */

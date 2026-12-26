@@ -14,6 +14,7 @@ import { statusOf, strongest } from "@/lib/status";
 import { isOvernight } from "@/lib/time";
 import { useSlow } from "@/lib/use-slow";
 import { useStill } from "@/lib/use-still";
+import { useEveryProject } from "@/macs/everywhere";
 import { agree, useIsOpen, useLinesOf, writeOf } from "@/overview/brief";
 import { useWriterName } from "@/overview/use-writer";
 import { LiveRows } from "@/sessions/live-rows";
@@ -48,7 +49,7 @@ const NONE: Session[] = [];
  * rest by project, the freshest at the top.
  */
 export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatListProps) {
-  const projects = useData((data) => data.projects);
+  const projects = useEveryProject();
   const pinned = usePinned();
   const apart = useApart();
   const lastNews = useNewsTime();
@@ -169,7 +170,7 @@ interface MeanwhileProps extends Pick<ChatListProps, "chats" | "now" | "dense"> 
 
 /** What has ended while the person was away, each with a line about where it stands. It goes when it was looked at. */
 function Meanwhile({ chats, time: { since, until }, now, dense }: MeanwhileProps) {
-  const projects = useData((data) => data.projects);
+  const projects = useEveryProject();
   const heading = useId();
   const roomy = useMedia(ROOMY);
   const [, open] = useRoute("/chat/:id");

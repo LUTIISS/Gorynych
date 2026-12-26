@@ -59,6 +59,7 @@ use crate::folders::{self, FolderList};
 use crate::guard::{self, Visitor};
 use crate::journal::Reason;
 use crate::library;
+use crate::mac;
 use crate::misses::{Diary, Miss};
 use crate::outside::Trial;
 use crate::papers;
@@ -66,8 +67,9 @@ use crate::pauses::Pauses;
 use crate::plain;
 use crate::profile;
 use crate::sent::Sent;
+use crate::there;
 use crate::trust;
-use crate::{App, Facts, News, Outside, Server, SlateWish, Wish, home_address, push, stream};
+use crate::{App, Facts, Outside, Server, SlateWish, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
 
@@ -129,6 +131,9 @@ pub fn open_routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/hello", get(guard::hello))
         .route("/pair", post(guard::pair))
+        .route("/mac/meet", post(mac::meet))
+        .route("/mac/hello", post(mac::hello))
+        .route("/mac/enter", post(mac::enter))
         .route("/face", post(guard::ask_face))
         .route("/face/done", post(guard::show_face))
         .route("/face/new", post(guard::ask_key))
@@ -141,6 +146,8 @@ pub fn routes() -> Router<Arc<Server>> {
     Router::new()
         .route("/state", get(state))
         .route("/stream", get(stream::stream))
+        .route("/mac/stream", get(stream::for_a_mac))
+        .route("/mac/leave", post(mac::leave))
         .route("/folders", get(folders))
         .route("/chats", post(create_chat))
         .route("/chats/{id}", patch(change_chat).delete(erase_chat))
@@ -252,6 +259,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .merge(copies::routes())
         .merge(profile::routes())
         .merge(files::routes())
+        .merge(there::routes())
         .merge(library::routes())
         .merge(papers::routes())
         .merge(changes::routes())
@@ -380,7 +388,13 @@ async fn trouble(headers: HeaderMap, Json(Trouble { place, what, trace, chat }):
     Ok(done())
 }
 
-async fn say(State(server): Shared, Path(id): Path<String>, Json(message): Json<NewMessage>) -> Answer<Value> {
+async fn say(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(mut message): Json<NewMessage>,
+) -> Answer<Value> {
+    mac::only_says(visitor.is_a_mac, &mut message)?;
     let core = &server.core;
     core.bring_up_to_date(&id).await;
     let is_elsewhere = message.instead.is_some() || message.way.as_deref().is_some_and(|way| core.is_aside(way));
@@ -1021,7 +1035,13 @@ struct GiveAnswer {
     always: bool,
 }
 
-async fn answer(State(server): Shared, Path(id): Path<String>, Json(given): Json<GiveAnswer>) -> Answer<Value> {
+async fn answer(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(given): Json<GiveAnswer>,
+) -> Answer<Value> {
+    mac::nothing_for_good(visitor.is_a_mac, given.always)?;
     if given.allow && given.always {
         server.core.allow_for_good(&id)?;
     } else {
@@ -1120,10 +1140,7 @@ async fn link(
 }
 
 async fn remove_device(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
-    for gone in server.core.remove_device(&id)? {
-        let _ = server.cut.send(gone);
-    }
-    server.tell(News::Devices);
+    server.disconnect(&id)?;
     Ok(done())
 }
 

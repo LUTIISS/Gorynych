@@ -3,7 +3,7 @@ import { useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { text } from "@/text";
-import { areIn, end, press, useChoosing, type Where } from "./state";
+import { areIn, choosable, end, press, useChoosing, type Where } from "./state";
 import { actionsFor, useChosen } from "./use-chosen";
 
 interface ChoosingBarProps {
@@ -41,14 +41,15 @@ export function ChoosingBar({ where, all, className }: ChoosingBarProps) {
   }, [isOn, leave]);
   if (!isOn) return null;
   const words = text.choosing;
+  const own = choosable(all ?? []);
   return (
     <div role="group" aria-label={words.label} className={cn("flex flex-col gap-1 rounded-xl border bg-card p-1.5 shadow-soft", className)}>
       <div className="flex items-center gap-1">
         <p role="status" className="min-w-0 flex-1 truncate ps-2 text-small font-medium tabular-nums">
           {words.count(chosen.length)}
         </p>
-        {all && all.length > 0 ? (
-          <AllButton label={words.allHere} isOn={areIn(choosing.ids, all)} onPress={() => press(where, all)} />
+        {own.length > 0 ? (
+          <AllButton label={words.allHere} isOn={areIn(choosing.ids, own)} onPress={() => press(where, own)} />
         ) : null}
         <Button variant="ghost" size="icon" aria-label={words.end} title={words.end} onClick={leave} className="[&_svg]:size-4">
           <X />

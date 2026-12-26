@@ -38,7 +38,7 @@ One folder: `~/Library/Application Support/Gorynych`, or `Shtab` for whoever has
 
 | What | Where |
 | --- | --- |
-| Chats, what was begun and not sent, settings, roles, devices | `gorynych.db` or `shtab.db` |
+| Chats, what was begun and not sent, settings, roles, devices, which other Macs are connected and the names of their chats | `gorynych.db` or `shtab.db` |
 | Files that were sent along | `files` |
 | All versions of the skills | `library.db` |
 | Files of your projects as they were before each message, so that they can go back with it: 30 days, 500 MB at most, never a key and nothing that git leaves out | `before.db` |
@@ -73,6 +73,7 @@ days. The chat goes on all the same: the agent is told what stands in it.
 | The app crashes | The same. It does not come back by itself | A program that is still writing for nobody is ended before its conversation goes on |
 | The Mac sleeps | All there | While one writes, the Mac does not fall asleep by itself. A closed lid wins |
 | There is no net | Can be read as always | Fail with a reason, and a button to try again |
+| Another Mac whose chats stand here falls asleep | They stay in the list, and what was read last can be read | They are on that Mac. What is written to them meanwhile waits |
 | The disk is full | What is written is safe, and there is a word before it comes to that. A new message is refused in plain words. From then on files are not remembered before messages | Their words wait in memory and are written down as soon as there is room |
 | The app is deleted | Stay in the folder, and a new installation finds them. When a cleaner has taken the folder along, there are the copies | |
 

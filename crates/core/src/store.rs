@@ -194,11 +194,13 @@ pub struct DeviceRow {
     pub name: String,
     pub created: String,
     pub seen: String,
+    /// Another Gorynych, and not a browser.
+    pub mac: bool,
 }
 
 /// Grows when the tables change. A change comes with the way from the version before it, and new data goes the same way,
 /// so there is only one.
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 const FIRST: &str = "
 CREATE TABLE project(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, gone INTEGER NOT NULL DEFAULT 0);
@@ -280,6 +282,11 @@ ALTER TABLE chat ADD COLUMN turned INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE chat ADD COLUMN branch_of TEXT;
 ALTER TABLE chat ADD COLUMN branch_at INTEGER;
 ALTER TABLE chat ADD COLUMN branch_end INTEGER;
+";
+
+/// The key of another Gorynych, which has no face to show. Empty for a phone or a browser.
+const SEVENTH: &str = "
+ALTER TABLE device ADD COLUMN mac BLOB;
 ";
 
 /// Always with three digits behind the seconds: moments are sorted as words, and there `.1Z` comes after `.105Z`.
@@ -487,6 +494,9 @@ impl Store {
         }
         if from < 6 {
             change.execute_batch(SIXTH)?;
+        }
+        if from < 7 {
+            change.execute_batch(SEVENTH)?;
         }
         if from == 0 {
             // Without this setting the data are from before the app had more than one language (language.rs).
@@ -1939,11 +1949,35 @@ impl Store {
         Ok(expires.is_some_and(|expires| expires >= jiff::Timestamp::now().as_second()))
     }
 
+    pub fn open_links(&self) -> Result<Vec<String>> {
+        let now = jiff::Timestamp::now().as_second();
+        self.all("SELECT code FROM link WHERE expires >= ?", [now], |row| row.get(0))
+    }
+
     pub fn add_device(&self, id: &str, name: &str, token: &str, passkey: Option<&str>) -> Result<()> {
         let now = now();
         let sql = "INSERT INTO device(id, name, token, created, seen, passkey, born) VALUES(?, ?, ?, ?, ?, ?, ?)";
         self.db.execute(sql, params![id, name, token, now, now, passkey, seconds()])?;
         Ok(())
+    }
+
+    /// Gives the id that it has from now on. One that comes once more is the same as before: with a second id something of it would
+    /// stay when the person takes it off the list. No cookie leads to it, what stands there for one is no hash of anything.
+    pub fn add_mac(&self, id: &str, name: &str, key: &[u8]) -> Result<String> {
+        let now = now();
+        let again = "UPDATE device SET name = ?, seen = ? WHERE mac = ? RETURNING id";
+        if let Some(known) = self.db.query_row(again, params![name, now, key], |row| row.get(0)).optional()? {
+            return Ok(known);
+        }
+        let sql = "INSERT INTO device(id, name, token, created, seen, born, mac) VALUES(?, ?, ?, ?, ?, ?, ?)";
+        self.db.execute(sql, params![id, name, format!("mac {id}"), now, now, seconds(), key])?;
+        Ok(id.to_owned())
+    }
+
+    /// The key of another Gorynych, for as long as it is let in here.
+    pub fn mac_of(&self, device: &str) -> Result<Option<Vec<u8>>> {
+        let sql = "SELECT mac FROM device WHERE id = ? AND mac IS NOT NULL";
+        Ok(self.db.query_row(sql, [device], |row| row.get(0)).optional()?)
     }
 
     pub fn device_of(&self, token: &str) -> Result<Option<Presence>> {
@@ -1988,8 +2022,14 @@ impl Store {
     }
 
     pub fn devices(&self) -> Result<Vec<DeviceRow>> {
-        self.all("SELECT id, name, created, seen FROM device ORDER BY seen DESC", [], |row| {
-            Ok(DeviceRow { id: row.get(0)?, name: row.get(1)?, created: row.get(2)?, seen: row.get(3)? })
+        self.all("SELECT id, name, created, seen, mac IS NOT NULL FROM device ORDER BY seen DESC", [], |row| {
+            Ok(DeviceRow {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                created: row.get(2)?,
+                seen: row.get(3)?,
+                mac: row.get(4)?,
+            })
         })
     }
 
@@ -2306,6 +2346,34 @@ mod tests {
         tool("Command", "pnpm format", false);
         assert!(store.changed_in(&ways).unwrap().1);
         assert_eq!(store.changed_in(&[]).unwrap(), (vec![], false));
+    }
+
+    #[test]
+    fn phones_of_the_sixth_version_stay_connected_and_another_mac_comes_with_a_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gorynych.db");
+        first_version(&path);
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-2.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-3.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-4.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-5.sql")).unwrap();
+        db.execute_batch(include_str!("../fixtures/version-6.sql")).unwrap();
+        db.execute(
+            "INSERT INTO device(id, name, token, created, seen, born) VALUES('p', 'iPhone', 't', '', '', 1)",
+            [],
+        )
+        .unwrap();
+        drop(db);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.device_of("t").unwrap().unwrap().device, "p");
+        assert_eq!(store.add_mac("m", "Mac mini", &[4; 65]).unwrap(), "m");
+        assert_eq!((store.mac_of("m").unwrap(), store.mac_of("p").unwrap()), (Some(vec![4; 65]), None));
+        assert_eq!(store.add_mac("n", "Mac mini 2", &[4; 65]).unwrap(), "m", "by its key it is the same one");
+        let macs: Vec<bool> = store.devices().unwrap().iter().map(|device| device.mac).collect();
+        assert_eq!(macs, [true, false], "the last one that was here stands first");
+        assert_eq!(store.remove_device("m").unwrap(), ["m"]);
+        assert!(store.mac_of("m").unwrap().is_none() && store.device_of("t").unwrap().is_some());
     }
 
     #[test]

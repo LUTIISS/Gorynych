@@ -1,3 +1,4 @@
+import { isElsewhere } from "@/macs/mark";
 import { createStore, useStore } from "@/state/store";
 
 /** There can be two lists of chats at a time: in the sidebar, and on a page of its own. */
@@ -15,6 +16,9 @@ const choosing = createStore<Choosing | null>(null);
 
 /** Missing while nobody chooses in this list. */
 export const useChoosing = (where: Where) => useStore(choosing, (value) => (value?.where === where ? value : null));
+
+/** Chats of another Mac are put away, moved and thrown away there. */
+export const choosable = (ids: readonly string[]) => ids.filter((id) => !isElsewhere(id));
 
 /** From the menu of a chat, so that one is chosen already. */
 export const begin = (where: Where, id: string) => choosing.set({ where, ids: [id], last: id });
@@ -48,5 +52,5 @@ export function reach(where: Where, row: Element, id: string) {
   const isLast = (one: HTMLElement) => (now?.where === where ? one.dataset.chat === now.last : one.querySelector("[aria-current=page]") !== null);
   const [from, to] = [rows.findIndex(isLast), rows.findIndex(({ dataset }) => dataset.chat === id)];
   const between = from === -1 || to === -1 ? [id] : rows.slice(Math.min(from, to), Math.max(from, to) + 1).flatMap(({ dataset }) => dataset.chat ?? []);
-  choosing.set({ where, ids: [...new Set([...idsIn(where), ...between])], last: id });
+  choosing.set({ where, ids: [...new Set([...idsIn(where), ...choosable(between)])], last: id });
 }

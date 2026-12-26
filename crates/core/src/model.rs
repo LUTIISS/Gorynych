@@ -89,7 +89,7 @@ pub enum Mode {
     Plan,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MemberState {
     #[default]
@@ -99,7 +99,7 @@ pub enum MemberState {
     Waiting,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Member {
     pub id: String,
@@ -113,7 +113,7 @@ pub struct Member {
     pub state: MemberState,
     pub queued: usize,
     /// The settings were changed in the middle of an answer, and the program takes them only for the next one.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub later: bool,
     /// The part it plays, one of `State::roles`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -172,7 +172,7 @@ pub enum Rule {
 }
 
 /// Somebody who has left. What was said stays, and needs a name.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Former {
     pub id: String,
@@ -180,7 +180,7 @@ pub struct Former {
     pub account_name: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: String,
@@ -193,7 +193,7 @@ pub struct Chat {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted_at: Option<String>,
     pub members: Vec<Member>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub former: Vec<Former>,
     /// An answer has ended or a question was asked, and the person has not looked yet.
     pub unread: bool,
@@ -203,7 +203,7 @@ pub struct Chat {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
     /// What was said while somebody was at work and is still to be said, in its order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub line: Vec<Waiting>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held: Option<Held>,
@@ -226,10 +226,10 @@ pub struct Chat {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<Box<Branch>>,
     /// Where there is more than one version (`ways.rs`).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<Versions>,
     /// Another one when something before the end is not what it was: the page reads the events anew.
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "is_zero")]
     pub turned: i64,
     /// Grows with every change, so that a page can tell which of two is newer.
     pub rev: u64,
@@ -240,7 +240,7 @@ fn is_zero<T: Default + PartialEq>(number: &T) -> bool {
 }
 
 /// Where a chat has gone its own way.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Branch {
     pub chat_id: String,
@@ -251,7 +251,7 @@ pub struct Branch {
 }
 
 /// Several versions of a message of the person, with everything that follows from each, or of the answer of one member to it.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Versions {
     /// The message that stands there now.
@@ -274,7 +274,7 @@ pub struct View {
 }
 
 /// How many lines of an overview are open.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Yours {
     /// To look at,
     pub check: usize,
@@ -283,30 +283,30 @@ pub struct Yours {
 }
 
 /// A message that waits until somebody it is for is free. Until then it can be changed.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Waiting {
     pub id: String,
     pub text: String,
     pub to: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<Attachment>,
     /// By the clock, not by the person.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repeated: bool,
     pub at: String,
     /// Somebody is changing it right now, and nothing goes past it meanwhile.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub editing: bool,
     /// The work was stopped for it, and it goes as soon as that has ended.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub first: bool,
     /// It was to go into the running work.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub now: Option<IntoWork>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IntoWork {
     /// The program has it, and reads it at the next pause of its answer. Then it stands in the chat.
@@ -316,7 +316,7 @@ pub enum IntoWork {
 }
 
 /// Why the line stands still although nobody is at work.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Held {
     pub by: HeldBy,
@@ -326,11 +326,11 @@ pub struct Held {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
     /// The person has said that the line goes on by itself then.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub goes_on: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HeldBy {
     /// By the person.
@@ -533,7 +533,7 @@ pub struct Spot {
     pub folder: String,
 }
 
-#[derive(Clone, PartialEq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatEvent {
     pub seq: i64,
@@ -555,7 +555,7 @@ pub struct LiveTool {
     pub whole: Option<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Live {
     pub chat_id: String,
@@ -830,6 +830,9 @@ pub struct Device {
     pub created_at: String,
     pub seen_at: String,
     pub current: bool,
+    /// Another Gorynych, and not a browser.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mac: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]

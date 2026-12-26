@@ -22,7 +22,7 @@ use sha2::{Digest as _, Sha256};
 use crate::api::{Refused, refuse};
 use crate::face::{self, Place, bad_key};
 use crate::page::RULES;
-use crate::{Door, NAME, News, Server};
+use crate::{Door, NAME, News, Server, mac};
 
 const COOKIE: &str = "gorynych";
 /// Devices that were connected when the app had another name.
@@ -65,14 +65,14 @@ impl Questions {
         signature
     }
 
-    fn ask(&self) -> String {
+    pub fn ask(&self) -> String {
         let said = [&(seconds() + QUESTION_LIVES).to_be_bytes()[..], &random::<16>()].concat();
         let signature = self.signature(&said).finalize().into_bytes();
         face::encode(&[&said[..], &signature].concat())
     }
 
     /// To be called only when everything else about the answer is right.
-    fn answered(&self, question: &str) -> Result<()> {
+    pub fn answered(&self, question: &str) -> Result<()> {
         let old = word!("Проверка устарела. Попробуй ещё раз", "That check has expired. Try again");
         let bytes = face::decode(question)?;
         ensure!(bytes.len() == 8 + 16 + 32, old);
@@ -87,7 +87,7 @@ impl Questions {
     }
 }
 
-fn seconds() -> i64 {
+pub fn seconds() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
@@ -98,12 +98,12 @@ fn random<const N: usize>() -> [u8; N] {
 }
 
 /// 160 random bits, in letters that survive copying.
-fn secret() -> String {
+pub fn secret() -> String {
     random::<20>().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Only this is stored, so a copy of the data opens nothing.
-fn hash(secret: &str) -> String {
+pub fn hash(secret: &str) -> String {
     Sha256::digest(secret.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -203,6 +203,8 @@ pub fn without_the_key(browser: &str) -> &str {
 #[derive(Clone)]
 pub struct Visitor {
     pub device: String,
+    /// Another Gorynych (`mac.rs`).
+    pub is_a_mac: bool,
     door: Door,
     headers: HeaderMap,
 }
@@ -254,6 +256,11 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
     if door == Door::Home && is_window(server, headers) {
         return Pass::Yes(WINDOW.into());
     }
+    if let Some(mac) = server.guests.who(headers) {
+        // It may have been taken off the list meanwhile. And what opens a door needs a face, which it does not have.
+        let is_known = server.core.mac_of(&mac).is_ok_and(|key| key.is_some());
+        return if is_known && !fresh { Pass::Yes(mac) } else { Pass::Stranger };
+    }
     let token = cookie(headers).filter(|token| door == Door::Home || !token.starts_with(OF_THIS_MAC));
     let known = token.and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
     let Some(known) = known else { return Pass::Stranger };
@@ -275,7 +282,7 @@ fn opens_wider(request: &Request) -> bool {
     match *request.method() {
         // A conversation from a terminal can bring a new project along.
         Method::POST => {
-            ["/devices/link", "/projects", "/accounts", "/sessions/open", "/sessions/bring"].contains(&path)
+            ["/devices/link", "/projects", "/accounts", "/macs", "/sessions/open", "/sessions/bring"].contains(&path)
         }
         Method::DELETE => path.starts_with("/accounts/"),
         _ => false,
@@ -288,15 +295,20 @@ pub async fn connected(
     mut request: Request,
     next: Next,
 ) -> Response {
-    let fresh = opens_wider(&request);
+    // Another Mac has no face, and what opens a door is on no list of what it may do.
+    let is_a_mac = server.guests.who(request.headers()).is_some();
+    let fresh = !is_a_mac && opens_wider(&request);
     let device = match pass(&server, door, request.headers(), fresh) {
         Pass::Yes(device) => device,
         Pass::ShowFace if fresh => return once_more(),
         other => return not_let_in(&other),
     };
-    let _ = server.core.seen_device(&device);
     let headers = request.headers().clone();
-    request.extensions_mut().insert(Visitor { device, door, headers });
+    if is_a_mac && !mac::may(request.method(), request.uri().path()) {
+        return mac::not_from_there();
+    }
+    let _ = server.core.seen_device(&device);
+    request.extensions_mut().insert(Visitor { device, is_a_mac, door, headers });
     next.run(request).await
 }
 
@@ -447,6 +459,13 @@ pub async fn keep_key(
     Ok(Json(json!({})))
 }
 
+pub fn old_link() -> &'static str {
+    word!(
+        "Ссылка уже использована или устарела. Создай новую на Mac",
+        "The link has already been used or has expired. Make a new one on the Mac"
+    )
+}
+
 #[derive(Deserialize)]
 pub struct Pair {
     code: String,
@@ -470,11 +489,7 @@ pub async fn pair(
     let token = if door == Door::Home { format!("{OF_THIS_MAC}{}", secret()) } else { secret() };
     if !server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? {
         tokio::time::sleep(Duration::from_millis(400)).await;
-        let words = word!(
-            "Ссылка уже использована или устарела. Создай новую на Mac",
-            "The link has already been used or has expired. Make a new one on the Mac"
-        );
-        return Ok(refuse(StatusCode::GONE, "bad_link", words));
+        return Ok(refuse(StatusCode::GONE, "bad_link", old_link()));
     }
     server.tell(News::Devices);
     with_cookie(door, &token)

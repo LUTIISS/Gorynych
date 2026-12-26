@@ -18,6 +18,7 @@ use objc2_user_notifications::{
 };
 
 use gorynych_core::word;
+use gorynych_server::is_there;
 use gorynych_server::news::{ASK, Bell, Can, News, Sound};
 
 /// What the person has done with the news.
@@ -26,6 +27,16 @@ pub enum Reply {
     Open(String),
     Allow { ask: String, yes: bool },
     Say { chat: String, text: String },
+}
+
+impl Reply {
+    /// What is said to a chat of another Mac goes there. To open one is done here.
+    pub fn goes_there(&self) -> bool {
+        match self {
+            Self::Open(_) => false,
+            Self::Allow { ask: id, .. } | Self::Say { chat: id, .. } => is_there(id),
+        }
+    }
 }
 
 const YES: &str = "yes";
@@ -264,5 +275,15 @@ mod tests {
             Some(Reply::Open("c".into()))
         );
         assert_eq!(pressed("com.apple.UNNotificationDismissActionIdentifier", "done:c", None), None);
+    }
+
+    #[test]
+    fn what_is_said_to_a_chat_of_another_mac_goes_there_and_to_open_it_is_done_here() {
+        let there = |chat: &str| {
+            let [open, say] = [Reply::Open(chat.into()), Reply::Say { chat: chat.into(), text: "дальше".into() }];
+            let allow = reply(YES, &format!("{ASK}{chat}:1"), chat, None).unwrap();
+            [open, say, allow].map(|reply| reply.goes_there())
+        };
+        assert_eq!((there("c"), there("~m3k9~c")), ([false; 3], [false, true, true]));
     }
 }

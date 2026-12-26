@@ -50,6 +50,7 @@ import { Fences } from "./bounds.ts";
 import { CopyShelf } from "./copies.ts";
 import { Edited } from "./edited.ts";
 import { ProfileShelf } from "./profile.ts";
+import { MacShelf } from "./there.ts";
 import { Shelf } from "./files.ts";
 import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
@@ -203,6 +204,7 @@ export class MockCore {
   readonly terminals = new Terminals(this);
   readonly copies = new CopyShelf(this);
   readonly profile = new ProfileShelf(this);
+  readonly there = new MacShelf(this);
   /** The library of skills. Empty until a test fills it. */
   readonly books = new Books(this);
   /** What the person often says. Nothing until a test tells it. */
@@ -785,6 +787,7 @@ export class MockCore {
       }
       if (papers === "papers") {
         const whose = ofChats === "chats" ? decodeURIComponent(chatId) : undefined;
+        if (whose?.startsWith("~")) return json(response, this.there.papers(method, whose, what, body));
         const answer = this.papers.answer(method, whose, what, url.searchParams, body);
         if (!("bytes" in answer)) return json(response, answer);
         const { bytes, headers } = answer as { bytes: Buffer; headers: Record<string, string> };
@@ -837,6 +840,7 @@ export class MockCore {
     if (this.update) write({ type: "update", update: this.update });
     write({ type: "outside", outside: this.outside });
     if (visit.outside) write({ type: "power", battery: this.onBattery });
+    for (const push of this.there.told()) write(push);
     const after = url.searchParams.get("after");
     if (after !== null) {
       for (const event of this.events) if (event.seq > Number(after)) write({ type: "event", event });
@@ -902,7 +906,7 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
-    for (const part of [this.trusts, this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.itself]) {
+    for (const part of [this.there, this.trusts, this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.itself]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
     }

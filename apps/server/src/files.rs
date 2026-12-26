@@ -65,12 +65,15 @@ struct How {
 async fn show(State(server): Shared, Path(id): Path<String>, Query(how): Query<How>) -> Result<Response, Refused> {
     let kept = server.core.kept_file(&id, how.small)?;
     let bytes = tokio::fs::read(&kept.path).await?;
+    Ok(as_file(bytes.into(), kept.media, &kept.name)?)
+}
+
+/// `media`: of a picture that every browser shows.
+pub fn as_file(bytes: Bytes, media: Option<&'static str>, name: &str) -> anyhow::Result<Response> {
     let mut answer = Body::from(bytes).into_response();
     let headers = answer.headers_mut();
-    let kind = HeaderValue::from_static(kept.media.unwrap_or("application/octet-stream"));
-    headers.insert(header::CONTENT_TYPE, kind);
-    let way = if kept.media.is_some() { "inline" } else { "attachment" };
-    headers.insert(header::CONTENT_DISPOSITION, named(way, &kept.name)?);
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(media.unwrap_or("application/octet-stream")));
+    headers.insert(header::CONTENT_DISPOSITION, named(if media.is_some() { "inline" } else { "attachment" }, name)?);
     // It never changes, but a phone that is lost should not keep it for long.
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
     Ok(answer)
@@ -90,7 +93,7 @@ fn named(way: &str, name: &str) -> anyhow::Result<HeaderValue> {
     Ok(HeaderValue::from_str(&format!("{way}; filename*=UTF-8''{}", encoded(name)))?)
 }
 
-fn encoded(name: &str) -> String {
+pub fn encoded(name: &str) -> String {
     let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte);
     name.bytes()
         .map(|byte| if is_plain(byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") })

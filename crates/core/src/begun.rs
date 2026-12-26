@@ -60,6 +60,12 @@ impl std::fmt::Display for Late {
 
 impl std::error::Error for Late {}
 
+/// A chat on another Mac has its mark in front (`apps/server/src/marks.rs`), and only the service knows whether it is there.
+/// What was begun for it waits here all the same: here somebody has written it.
+fn is_elsewhere(chat: &str) -> bool {
+    chat.starts_with('~')
+}
+
 fn name(id: &str) -> String {
     format!("{KEPT}{id}")
 }
@@ -129,7 +135,7 @@ impl Core {
                 return Err(Late::Elsewhere.into());
             }
         }
-        if let Some(chat) = &new.chat_id {
+        if let Some(chat) = new.chat_id.as_deref().filter(|chat| !is_elsewhere(chat)) {
             inner.store.chat(chat)?.context(word!("Такого чата нет", "There is no such chat"))?;
         }
         let begun = Begun {
@@ -149,6 +155,15 @@ impl Core {
 
     pub fn end_begun(&self, id: &str) -> Result<()> {
         self.lock().end_begun(self, id)
+    }
+
+    /// Another Mac is not connected any more, and what was begun for its chats goes with it. As long as it is, nothing goes: a chat
+    /// that is not told of may only lie in the archive over there.
+    pub fn end_begun_elsewhere(&self, is_gone: impl Fn(&str) -> bool) -> Result<()> {
+        let inner = self.lock();
+        let mut all = inner.begun()?;
+        all.retain(|one| one.chat_id.as_deref().is_some_and(|chat| is_elsewhere(chat) && is_gone(chat)));
+        all.iter().try_for_each(|one| inner.end_begun(self, &one.id))
     }
 
     /// A message or a chat has come of it. `key`: under this name it has waited here when it did not arrive the first time.

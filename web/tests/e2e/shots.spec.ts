@@ -4,6 +4,7 @@ import { spoken, word } from "../mock/language.ts";
 import { bigDiff, busy, manyProjects, world } from "../mock/world.ts";
 import { draftScenes } from "./draft-places.ts";
 import { pretendPhone } from "./face-steps.ts";
+import { macScenes } from "./mac-places.ts";
 import { phoneScenes } from "./phone-scenes.ts";
 import { expect, PORT, test } from "./setup.ts";
 import { aboveScenes } from "./shots-above.ts";
@@ -348,6 +349,7 @@ const scenes: Scene[] = [
   ...sessionScenes,
   ...libraryScenes,
   ...profileScenes,
+  ...macScenes,
   { name: "devices", path: "/settings/devices" },
   { name: "device-link", path: "/settings/devices?open=device-link" },
   {

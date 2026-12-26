@@ -30,6 +30,8 @@ import { BACK_TAB } from "@/lib/keys";
 import { commonMode, nextMode } from "@/lib/modes";
 import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
+import { AwayLine } from "@/macs/away-line";
+import { useMacOf } from "@/macs/everywhere";
 import { toOwnMessages } from "@/messages/acts";
 import { useWay } from "@/messages/looking";
 import { OtherVersion } from "@/messages/other-version";
@@ -112,9 +114,11 @@ export function Composer() {
   const offers = useFolderOffers();
   const files = useFiles(chat.id, voice.id, project && offers.take);
   const hasFiles = files.files.length > 0;
+  // What can be called there, and how its agents may go about it, is a matter of that Mac.
+  const mac = useMacOf(chat.id);
   const slash = useSlash({
     id: voice.id,
-    projectId: chat.projectId,
+    projectId: mac ? undefined : chat.projectId,
     providers: members.map(({ provider }) => provider),
     value: words,
     write,
@@ -208,7 +212,7 @@ export function Composer() {
   // With nobody chosen there is nobody to set, but the button stays: the chips next to it must not run from the finger.
   const subjects = to.length > 0 ? able : members;
   const mode = commonMode(subjects.map(modeOf));
-  const goRound = to.length > 0 ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined;
+  const goRound = to.length > 0 && !mac ? () => chooseMode(to, nextMode(mode), SETTLE) : undefined;
   useShortcut("mode", goRound);
   useShortcut("stop", atWork(chat).length > 0 ? () => stopAll(chat) : undefined);
   const stopsHere = useStopsHere(words === "" && !hasFiles && members.some(({ state }) => state !== "idle"));
@@ -274,16 +278,17 @@ export function Composer() {
             <Present year={year} isFree={isEdgeFree} hasCompanion={companion !== undefined} />
           </Extra>
         ) : null}
+        <AwayLine chat={chat} />
         {baked ? (
           <Suspense>
             <Baked {...baked} beside={companion ? edge : undefined} />
           </Suspense>
         ) : null}
         <OtherVersion isShown={way !== undefined} back={back} />
-        <RoomLine />
+        {mac ? null : <RoomLine />}
         <LeftRunning chatId={chat.id} />
         <SignedOut members={members} />
-        <BroughtCard chat={chat} onLeave={() => field()?.focus({ preventScroll: true })} />
+        {mac ? null : <BroughtCard chat={chat} onLeave={() => field()?.focus({ preventScroll: true })} />}
         {later.length > 0 ? (
           <p className="px-3.5 text-small text-muted-foreground md:px-4">{text.mode.later(later)}</p>
         ) : null}
@@ -326,22 +331,24 @@ export function Composer() {
                 autoComplete="off"
                 className={cn("px-3.5 pt-3 pb-2 md:px-4", words === "" && ROOM_FOR_SLASH)}
               />
-              <SlashButton slash={slash} isEmpty={words === ""} />
+              {mac ? null : <SlashButton slash={slash} isEmpty={words === ""} />}
             </div>
             <span id={hint} hidden>
-              {backTab ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}{" "}
+              {backTab && !mac ? text.mode.howToLeave : null} {next.isShown ? text.bubbles.howToReach : null}{" "}
               {line.isShown ? text.line.howToReach : null}
             </span>
             <VoiceBar voice={voice} className="flex items-center gap-1 p-2 pt-0 @max-md:gap-0.5">
               <ClipButton onFiles={files.take} />
-              <ModeButton
-                mode={mode}
-                onChoose={(next) => chooseMode(to, next)}
-                onEach={() => overlay.open("settings")}
-                disabled={to.length === 0}
-                crowded={several}
-                bounds={bounds}
-              />
+              {mac ? null : (
+                <ModeButton
+                  mode={mode}
+                  onChoose={(next) => chooseMode(to, next)}
+                  onEach={() => overlay.open("settings")}
+                  disabled={to.length === 0}
+                  crowded={several}
+                  bounds={bounds}
+                />
+              )}
               <ModeAnnouncer mode={mode} />
               {several ? (
                 <MemberChips to={to} checker={checker} onToggle={(id) => setRecipients(toggle(recipients, id, idsOf(members), checker))} />
@@ -354,7 +361,7 @@ export function Composer() {
               <VoiceButton voice={voice} />
               {stopsHere ? <StopHere chat={chat} className="@md:hidden" /> : null}
               {/* The clock says words and cannot hand over files */}
-              <WithContextMenu groups={[hasTwoWays ? [otherWay] : [], ready && !hasFiles ? [repeat] : []].filter((group) => group.length > 0)}>
+              <WithContextMenu groups={[hasTwoWays ? [otherWay] : [], ready && !hasFiles && !mac ? [repeat] : []].filter((group) => group.length > 0)}>
                 <Button
                   type="submit"
                   variant="primary"

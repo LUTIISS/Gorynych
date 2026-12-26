@@ -24,8 +24,12 @@ ciborium = "0.2"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hmac = "0.12"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 jiff = { workspace = true, features = ["serde"] }
 libc.workspace = true
+native-tls = "0.2"
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 rust-embed = "8"
 serde.workspace = true
@@ -33,10 +37,10 @@ serde_json.workspace = true
 sha2 = "0.10"
 gorynych-core.workspace = true
 tokio.workspace = true
+tokio-native-tls = "0.3"
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 
 [dev-dependencies]
-http-body-util = "0.1"
 rusqlite = "0.44"
 gorynych-stand-in = { path = "../../crates/stand-in" }
 tempfile.workspace = true

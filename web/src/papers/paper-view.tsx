@@ -13,6 +13,7 @@ import { TOUCH, useNow } from "@/lib/hooks";
 import { sizeText } from "@/lib/size";
 import { ago } from "@/lib/time";
 import { inApp, isAlone, isPaperAlone, openPaperWindow } from "@/lib/windows";
+import { isElsewhere } from "@/macs/mark";
 import { data } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { text } from "@/text";
@@ -185,7 +186,8 @@ function actionsFor(chatId: string, whose: string, path: string, sight: Sight | 
       { label: words.copyPath, icon: Copy, run: () => void copyWithWord(path) },
       ...(canMove ? [{ label: text.windows.open, icon: AppWindow, run: move }] : []),
     ],
-    inApp()
+    // On the screen of another Mac nobody would see it.
+    inApp() && !isElsewhere(chatId)
       ? [
           ...(isRead ? [{ label: words.inProgram, icon: SquareArrowOutUpRight, run: () => onMac(false) }] : []),
           { label: words.inFinder, icon: FolderSearch, run: () => onMac(true) },

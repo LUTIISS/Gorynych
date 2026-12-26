@@ -84,7 +84,7 @@ export class Guard {
   letIn(visit: Visit, method: string, path: string, stopsAsking = false): string {
     const wider =
       stopsAsking ||
-      (method === "POST" && ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring", "/api/profile/take"].includes(path)) ||
+      (method === "POST" && ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring", "/api/profile/take", "/api/macs"].includes(path)) ||
       (method === "DELETE" && path.startsWith("/api/accounts/"));
     const pass = this.pass(visit, wider);
     if (pass === "yes") {

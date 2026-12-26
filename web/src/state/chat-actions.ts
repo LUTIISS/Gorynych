@@ -7,6 +7,7 @@ import { placeOf, waiting, working } from "@/lib/chats";
 import { WIDE } from "@/lib/hooks";
 import { shortName } from "@/lib/names";
 import { chatAddress } from "@/lib/windows";
+import { newestIn } from "@/macs/everywhere";
 import { text } from "@/text";
 import { data, dropChat, putChat } from "./data";
 import { hideNotice, showNotice } from "./notice";
@@ -143,10 +144,9 @@ export async function eraseAll() {
 
 /** Everything there is until now counts as read, without opening it. What comes later is new again. */
 export async function lookAtAll(chats: Chat[]) {
-  const last = data.get().cursor;
-  if (last === null) return;
+  if (data.get().cursor === null) return;
   try {
-    await Promise.all(chats.map(({ id }) => look(id, last)));
+    await Promise.all(chats.map(({ id }) => look(id, newestIn(data.get(), id))));
   } catch (error) {
     showNotice(text.actions.failed(problemText(error)));
   }

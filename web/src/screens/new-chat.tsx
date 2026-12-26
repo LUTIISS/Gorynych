@@ -29,6 +29,8 @@ import { useOverlay } from "@/lib/overlay";
 import { typeInto } from "@/lib/type-into";
 import { useIsFirst } from "@/meeting/state";
 import { CopyChoice, useCopies } from "@/project/copy-choice";
+import { useOffer } from "@/pasted/act";
+import { PastedCard } from "@/pasted/pasted-card";
 import { readUsual } from "@/profile/brought";
 import { MemberChoice } from "@/screens/new-chat-members";
 import { SectionLabel } from "@/shell/chat-list";
@@ -128,6 +130,7 @@ function Form() {
     if (wanted) chooseProject(wanted);
   }, [wanted]);
 
+  const offer = useOffer(draft.words);
   const usual = useSetting("mode", readMode);
   const crew = useSetting("usual", readUsual);
   // Chats are read, not followed: they change all the time, and the form must not change under the hands.
@@ -308,6 +311,8 @@ function Form() {
         {first.list}
         <OtherDraft place={NEW} />
         {follow.line}
+        {/* An issue is what a chat may well begin with. Any other link means something else than a message */}
+        {offer && offer.kind !== "github" ? <PastedCard offer={offer} onDone={() => write("")} /> : null}
         <div className="relative @container rounded-2xl border bg-card transition-colors duration-150 focus-within:border-input">
           {slash.list}
           {offers.first && project ? <FolderOffer folder={offers.first} project={project} onDone={offers.done} /> : null}

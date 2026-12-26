@@ -24,7 +24,8 @@ What changes while it is looked at has a push that says "ask again", like `Push:
 5. **Who may ask.** Everybody who is connected, unless you say otherwise:
    - only on the Mac itself: `on_this_mac`;
    - only in a window of the app: `app(&server, &visitor)` and a `Wish`;
-   - it lets somebody or something new in: `opens_wider` in `apps/server/src/guard.rs`, then a face is asked for from outside.
+   - it lets somebody or something new in: `opens_wider` in `apps/server/src/guard.rs`, then a face is asked for from outside;
+   - another Mac of the person may not, until it stands on the list `MAY` in `apps/server/src/mac.rs`.
 6. **The page**: a function in `web/src/api/calls.ts`. Nothing else calls `request`.
 7. **The pretended Mac**: a case in `serve` of `web/tests/mock/core.ts`, or in the file there that plays this part.
 

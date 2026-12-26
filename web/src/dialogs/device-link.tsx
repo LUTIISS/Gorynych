@@ -54,12 +54,13 @@ function Choice({ onClose }: { onClose(): void }) {
   const canOpen = way !== undefined && way.step !== "missing";
   const kind = atHome && !canOpen ? "here" : wished;
   if (joined) {
-    const isDone = kind === "here";
+    // Another Mac has no face to show, so it is in at once.
+    const isDone = kind === "here" || joined.mac === true;
     return (
       <div role="status" className="flex flex-col items-start gap-4">
         <div>
           <p className="font-medium">{isDone ? words.joined(joined.name) : words.joining(joined.name)}</p>
-          <p className="mt-1 text-soft-foreground">{isDone ? words.joinedText : words.joiningText}</p>
+          <p className="mt-1 text-soft-foreground">{joined.mac ? text.macs.joinedText : isDone ? words.joinedText : words.joiningText}</p>
         </div>
         <Button variant="primary" onClick={onClose}>
           {text.common.ready}
@@ -198,6 +199,7 @@ function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMa
       <div className="text-small text-muted-foreground">
         <p className="tabular-nums">{words.validFor(countdown(left))}</p>
         {kind === "phone" ? <p>{text.fullAccess.short}</p> : null}
+        <p>{kind === "phone" ? text.macs.sameLink : text.macs.sameLinkHere}</p>
       </div>
       {kind === "phone" && now - link.since > LONG ? <NobodyComes /> : null}
     </>

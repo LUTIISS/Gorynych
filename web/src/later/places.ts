@@ -9,6 +9,7 @@ export { FoldersDialog } from "@/dialogs/folders";
 export { SignInDialog } from "@/dialogs/sign-in";
 export { LibraryScreen } from "@/library/library-screen";
 export { OverviewWindow } from "@/overview/window-screen";
+export { PastedWords } from "@/pasted/pasted-card";
 export { ProfileSaveDialog } from "@/profile/save-dialog";
 export { ProfileTakeDialog } from "@/profile/take-dialog";
 export { ProjectScreen } from "@/project/project-screen";

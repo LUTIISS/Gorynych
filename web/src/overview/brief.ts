@@ -3,6 +3,7 @@ import { problemText } from "@/api/request";
 import type { Brief, Chat, Yours } from "@/api/types";
 import { useMedia, useWhileSeen, WIDE } from "@/lib/hooks";
 import type { Status } from "@/lib/status";
+import { isElsewhere } from "@/macs/mark";
 import { shownLine } from "@/overview/lines";
 import { change, data, useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
@@ -62,7 +63,7 @@ export function yoursWords(yours: Yours | undefined): string | undefined {
  */
 export function useStandsOnPhone({ id, stands, yours }: Chat): string | undefined {
   const isPhone = !useMedia(WIDE);
-  const isWanted = useAgreed() && isPhone;
+  const isWanted = useAgreed() && isPhone && !isElsewhere(id);
   useWhileSeen(() => isWanted && void writeBriefs([id], true).catch(() => {}), HOUR, `${id} ${isWanted}`);
   return isWanted ? (yoursWords(yours) ?? (stands ? shownLine(stands) : undefined)) : undefined;
 }
@@ -111,7 +112,10 @@ export async function writeOf(chats: Chat[]) {
 const IN_SIGHT = 30;
 
 const idsOf = (chats: Chat[]) =>
-  chats.filter(({ archived, deletedAt }) => !archived && !deletedAt).slice(0, IN_SIGHT).map(({ id }) => id);
+  chats
+    .filter(({ id, archived, deletedAt }) => !archived && !deletedAt && !isElsewhere(id))
+    .slice(0, IN_SIGHT)
+    .map(({ id }) => id);
 
 /** Where many chats stand together: those that are seen get their line, if there is something new to say about them. */
 export function useLinesOf(chats: Chat[]) {

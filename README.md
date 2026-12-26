@@ -111,6 +111,13 @@ Every setting has one place, on a page that is named after what one wants to do.
 the list stands beside the page. The search over it knows both languages and the words people use when something annoys them: "no sound", "too
 small", "the Mac falls asleep". It leads to the very line, and Command K finds the same ones.
 
+## Several Macs
+
+A Mac mini in the cupboard, the Mac at work, another account of this one: “Phone and access”, “Other Macs” in the settings takes the link that a
+phone gets as well, and its chats stand in the same list, with the name of the Mac. You read and write there, answer questions and stop
+agents; the agents, subscriptions and files stay on their Mac. When it sleeps, its chats stay and say so. Either side ends it with one press.
+To reach another computer, turn on “Access from anywhere” there.
+
 ## If you delete the app
 
 The chats stay in the folder above, and a new installation finds them there. A cleaner deletes that folder as well, so there are copies:

@@ -3426,6 +3426,70 @@ const text = {
     joiningText: "Закончи на нём: осталось подтвердить, что это ты.",
   },
 
+  /** What a link leads to, wherever one pastes it. */
+  pasted: {
+    group: "Ссылка",
+    mac: {
+      title: "Подключить Mac по этой ссылке",
+      about: "Это ссылка другого Горыныча. Его чаты встанут в общий список, а агенты и подписки останутся там.",
+    },
+    chat: (title: string) => `Открыть чат «${title}»`,
+    noChat: {
+      title: "Подключить другой Mac",
+      about: "Это чат с Mac, который сюда не подключён. Подключи его, и чат откроется здесь.",
+    },
+    claude: {
+      title: "Скопировать команду",
+      about:
+        "Это сессия Claude Code на claude.ai. Запусти команду в терминале, в папке того же репозитория: Claude Code перенесёт разговор на этот Mac, и здесь он должен появиться среди чатов из терминала. Сессию с другого Mac (Remote Control) так не забрать: подключи сам тот Mac.",
+    },
+    teleportCopied: "Команда скопирована",
+    codex: {
+      title: "Открыть в браузере",
+      about: "Это задача Codex в облаке. Перенести её сюда Codex не умеет, но ветку с её работой можно продолжить в новом чате.",
+    },
+    github: (repo: string, number: number, isPull: boolean) => `Открыть ${isPull ? "пул-реквест" : "задачу"} ${repo} #${number}`,
+    githubText: "Откроется здесь, с текстом и обсуждением. Оттуда же можно начать чат.",
+  },
+
+  /** Other Gorynychs of the person, whose chats stand in this one. */
+  macs: {
+    title: "Другие Mac",
+    /** What people type when they look for it. */
+    find: ["второй Mac", "другой Mac", "Mac mini", "рабочий Mac", "чаты с другого Mac", "другая учётка", "удалённый Mac"],
+    lead: "Чаты другого Горыныча встанут здесь в общий список: рабочий Mac, Mac mini в шкафу, другая учётка этого же Mac. Агенты, подписки и файлы останутся там.",
+    field: "Ссылка с того Mac",
+    placeholder: "https://gorynych.example.ts.net/connect#…",
+    how: "На том Mac открой в настройках «Телефон и доступ», нажми «Подключить устройство» и скопируй ссылку сюда. Другому компьютеру нужен ещё «Доступ снаружи», другой учётке этого Mac не нужен.",
+    add: "Подключить Mac",
+    adding: "Знакомлюсь",
+    added: (name: string) => `Подключено: ${name}. Чаты уже в списке.`,
+    states: {
+      looking: "Ищу его",
+      here: "На связи",
+      away: "Спит или без сети",
+      awaySince: (when: string) => `Спит или без сети. Был на связи ${when}`,
+      strange: "Больше не пускает этот Mac",
+    },
+    chats: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")}`,
+    about: (name: string) => `Что сделать: ${name}`,
+    rename: "Назвать иначе",
+    name: "Название",
+    remove: "Отключить",
+    removeAsk: (name: string) => `Отключить «${name}»?`,
+    removeText: (name: string) => `Его чаты уйдут из этого списка. На самом ${name} всё останется как есть.`,
+    /** In a chat that lives there. */
+    awayLine: (name: string, when: string | undefined) =>
+      `${name} спит или без сети${when ? `, был на связи ${when}` : ""}. Что напишешь сейчас, подождёт его.`,
+    strangeLine: (name: string) => `${name} больше не пускает этот Mac. Подключить снова можно новой ссылкой, в настройках «Телефон и доступ».`,
+    /** On the other side: among the devices, and under the link. */
+    disconnectText: "Чаты с этого Mac там сразу пропадут. Подключить снова можно новой ссылкой.",
+    joinedText: "Чаты с этого Mac уже видны и там.",
+    seesChats: "Видит чаты и пишет в них",
+    sameLink: "Подойдёт и другому Mac с Горынычем: вставь её там в поиск.",
+    sameLinkHere: "Подойдёт и Горынычу в другой учётке этого Mac: вставь её там в поиск.",
+  },
+
   /** The way for a phone, on the page with the devices. */
   outside: {
     title: "Доступ снаружи",

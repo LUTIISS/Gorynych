@@ -17,9 +17,7 @@ use gorynych_core::{Core, Paths, language, log};
 use gorynych_core::{note, say, word};
 use gorynych_server::companion::{self, Around, Away, Chosen, Key, Shown, Speech, keys};
 use gorynych_server::news::{ASK, Can, Kind as Reason, News, Now, Watch, Word};
-use gorynych_server::{
-    Facts, Home, Server, Service, SlateWish, USUAL_PORT, Update, Wish as Asked, home_address, new_link,
-};
+use gorynych_server::{Facts, Home, Server, Service, SlateWish, Update, Wish as Asked, home_address, new_link};
 use objc2::MainThreadMarker;
 use objc2_foundation::NSString;
 use serde_json::{Map, Value};
@@ -87,6 +85,8 @@ enum Wish {
     Banner(String),
     /// A newer version of the app waits for its moment.
     Ready(Ready),
+    /// What was said to a chat of another Mac has not got there.
+    Failed(String),
     /// Whether to leave: the person has answered, or there was nothing to ask about.
     Leave(bool),
     /// To leave, and to end what agents have left running as well.
@@ -123,12 +123,7 @@ pub fn run(check: bool) -> ! {
 }
 
 async fn start(paths: &Paths, check: bool) -> Result<Service> {
-    // Another user of this Mac may have an app of their own at the usual port.
-    let usual = if check { None } else { Home::at(USUAL_PORT).await.ok() };
-    let home = match usual {
-        Some(home) => home,
-        None => Home::anywhere().await?,
-    };
+    let home = if check { Home::anywhere().await? } else { Home::usual().await? };
     Service::start(paths, home).await
 }
 
@@ -254,8 +249,8 @@ impl Desk {
                     self.open_again(target, core);
                     self.main.show();
                     self.later(&runtime, KEEP_EVERY, || Wish::Keep);
-                    self.watch(&runtime, core);
-                    self.watch_for_the_companion(&runtime, core);
+                    self.watch(&runtime, &service.server);
+                    self.watch_for_the_companion(&runtime, &service.server);
                     self.look_for_updates(&runtime, &service.server);
                 }
                 // The companion is a window as well, and nobody presses the icon in the Dock for him.
@@ -344,7 +339,21 @@ impl Desk {
                 Event::UserEvent(Wish::Out(out)) => self.call_back(out, core),
                 Event::UserEvent(Wish::Press(question)) => self.look_under(&question),
                 Event::UserEvent(Wish::Free(turn, is_free)) => self.grip.hear(turn, is_free),
+                Event::UserEvent(Wish::Reply(reply)) if reply.goes_there() => {
+                    let (server, wishes) = (service.server.clone(), self.wishes.clone());
+                    runtime.spawn(async move {
+                        let done = match reply {
+                            Reply::Allow { ask, yes } => server.answer_there(&ask, yes).await,
+                            Reply::Say { chat, text } => server.say_there(&chat, &text).await,
+                            Reply::Open(_) => Ok(()),
+                        };
+                        if let Err(problem) = done {
+                            let _ = wishes.send_event(Wish::Failed(format!("{problem:#}")));
+                        }
+                    });
+                }
                 Event::UserEvent(Wish::Reply(reply)) => self.reply(reply, core),
+                Event::UserEvent(Wish::Failed(problem)) => self.did_not_work(&problem),
                 Event::UserEvent(Wish::Banner(name)) => {
                     let news = self.companion.as_ref().and_then(|companion| companion.unheard(&name));
                     if let (Some(news), Some(notices)) = (news.filter(|news| !self.is_seen(&news.chat)), &self.notices)
@@ -424,14 +433,15 @@ impl Desk {
     }
 
     /// Follows everything that happens, for the notices.
-    fn watch(&mut self, runtime: &Runtime, core: &Core) {
+    fn watch(&mut self, runtime: &Runtime, server: &Server) {
+        let core = &server.core;
         let replies = self.wishes.clone();
         self.notices = Notices::new(move |reply| {
             let _ = replies.send_event(Wish::Reply(reply));
         });
         self.dress(theme_of(core.setting("theme").as_ref()));
         self.wear(name_of(core.setting("icon").as_ref()));
-        let Ok((first, mut pushes)) = core.subscribe(None) else { return };
+        let Ok((first, mut pushes)) = server.everything() else { return };
         let (wishes, mut watch) = (self.wishes.clone(), Watch::default());
         let mut spoken = language::now();
         runtime.spawn(async move {
@@ -462,13 +472,13 @@ impl Desk {
     }
 
     /// Follows it once more, for the companion.
-    fn watch_for_the_companion(&self, runtime: &Runtime, core: &Arc<Core>) {
+    fn watch_for_the_companion(&self, runtime: &Runtime, server: &Arc<Server>) {
         /// So often he looks at the clock: for the night, and for a limit that has begun anew.
         const CLOCK: Duration = Duration::from_secs(60);
-        let (core, wishes) = (core.clone(), self.wishes.clone());
+        let (server, wishes) = (server.clone(), self.wishes.clone());
         runtime.spawn(async move {
             // Whoever has missed something begins anew: he must not show what is not so.
-            'anew: while let Ok((first, mut pushes)) = core.subscribe(None) {
+            'anew: while let Ok((first, mut pushes)) = server.everything() {
                 let (mut around, mut told) = (Around::default(), None);
                 for push in first {
                     if let Push::Snapshot { state, .. } = &push {
@@ -663,9 +673,13 @@ impl Desk {
             Reply::Say { chat, text } => core.say_again(&chat, &text).map(drop),
         };
         if let Err(problem) = done {
-            alert::tell_over(self.main.native(), word!("Не получилось", "That did not work"), &format!("{problem:#}"));
-            self.main.show();
+            self.did_not_work(&format!("{problem:#}"));
         }
+    }
+
+    fn did_not_work(&self, problem: &str) {
+        alert::tell_over(self.main.native(), word!("Не получилось", "That did not work"), problem);
+        self.main.show();
     }
 
     fn a_companion(&self, data: &Path) -> Option<Companion> {
@@ -786,7 +800,10 @@ impl Desk {
             Key::Allow | Key::Deny => {
                 companion.take(&news.name);
                 let ask = news.name.strip_prefix(ASK).unwrap_or_default();
-                if let Err(problem) = core.answer(ask, key == Key::Allow, None, Default::default()) {
+                let reply = Reply::Allow { ask: ask.to_owned(), yes: key == Key::Allow };
+                if reply.goes_there() {
+                    let _ = self.wishes.send_event(Wish::Reply(reply));
+                } else if let Err(problem) = core.answer(ask, key == Key::Allow, None, Default::default()) {
                     let who = word!("Не получилось", "That did not work").to_owned();
                     companion.tell(News {
                         who,

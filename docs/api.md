@@ -17,7 +17,7 @@ another: [working together](#working-together), [conversations from a terminal](
   `localhost` any other local server would be given the key: there a page is sent on to the right name, and a link is
   refused.
 - At this door only programs of the account are let in under which the service runs, also with a right cookie: `other_account` (403), and
-  a page in plain words (`whose.rs`). It is found out once for each connection, and one that is refused is closed.
+  a page in plain words (`whose.rs`). Only a Gorynych of another account may knock, see "Other Macs". It is found out once for each connection, and one that is refused is closed.
 - The window of the app shows its key in `User-Agent`. It is not a device and is not in the list, and nobody asks it whose it is.
 - A request that changes something carries `Content-Type: application/json` and `X-Gorynych: 1`.
 - A refusal is `{ "code": string, "problem": string }`. `problem` is text for the person, in the language of the app. With the
@@ -1182,6 +1182,54 @@ He holds out a slate, the small card on which one gives him a task. It is a page
 chat. The app opens it in a window, changes its address when it is opened once more, and tells it with the event `gorynych:opened`. What
 it wants of the app goes through the service, `POST /api/app/slate`.
 
+## Other Macs
+
+One Gorynych in another: the Mac at work, or another account of this Mac. A page only speaks with its own service. That one comes in over
+there like a device does, holds a picture of the chats, and passes on what the person does with them (`apps/server/src/there.rs`; the
+other side is `mac.rs`). Agents, subscriptions and files stay where they are.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /api/macs` | `{ link }` | `OtherMac`. The link is one for a new device, made on that Mac |
+| `PATCH /api/macs/:id` | `{ name }` | `OtherMac` |
+| `DELETE /api/macs/:id` | | `{}`; everything of it goes here, and it takes this Mac off its list, now or when it is back |
+
+`{ type: "mac", mac }` comes right after every snapshot and whenever something about the whole has changed: `{ id, name, address, state,
+since?, rev, projects, roles, chats, live }`. `state` is `looking`, `here`, `away` with `since` (when it has last said something, if it ever
+has), or `strange`: it does not let this Mac in any more, and nothing of it is left here. A single change is `{ type: "there", mac, push }`,
+where `push` is `chat`, `chat_gone`, `event`, `live`, `live_tool`, `projects` or `roles` as for this Mac, and `{ type: "mac_gone", id }`
+ends it. Every id of its things begins with a mark, `~m3k9~`, and a request with such an id is passed on: the events of a chat, messages
+with files, `look`, `line`, answers to questions, `stop`, `again`, files, and everything under `/papers` but `open`. Anything else is
+`403 {"code":"stays_there"}`, and what that Mac says no to is `refused_there`, in its words and with its name. It counts its events by
+itself, so their `seq` are only good within its chats and never for `after`; when `rev` has grown it has begun anew, and what was read of it
+is asked for once more. `look` without a `seq` means everything there is, since a page may not have read that chat at all. While it is away
+a request is `503 {"code":"away"}`: the page takes that like a lost connection, so a message waits and goes by itself when that Mac is back
+soon. The end of the chats that were read last can still be read meanwhile, until this app is closed. The list of its chats is written down
+here, so they stand in it also after a restart while that Mac sleeps; what was said in them is not. What was begun for one of its chats
+waits on this Mac, where it was written, and is over when the message has gone there. Notices and the companion on the desktop speak of its
+chats as well, with the name of that Mac behind the title. A yes, a no or a few words that are said right there go to that Mac, and an alert
+says so when they have not got there.
+
+**How they know each other.** The page of the link is never opened, and its code is never said. Both Macs have it, so with
+`POST /api/mac/meet` (`{ name, key, nonce, proof }`) each shows the other that it has the code, by a sum over it and everything that has to
+come through as it is (HMAC-SHA-256), and each keeps the public key (P-256) of the other. Every connection after that begins with
+`POST /api/mac/hello` (`{ id, nonce }`): the one that is asked signs first, so another program at its port learns nothing but a number, and
+whoever is not on the list gets no signature at all. Then `POST /api/mac/enter` with a signature over its question brings a token, which only
+lives in the memory of both. Signatures and proofs name the address where the asked one is reached, so somebody in between who hands
+everything on gets no further. These three requests are open to anybody, and to a Gorynych of another account of this Mac also at the home
+door: its lines pass there with these three and with such a token, and with nothing else, whatever cookie they bring (`whose.rs`).
+
+A device that is a Mac (`Device.mac`) has no passkey and never passes for a face. It may do what `MAY` in `mac.rs` names, everything else is
+`403 {"code":"not_for_a_mac"}`. It hears `GET /api/mac/stream` instead of `/api/stream`, and that tells of chats that are not put away, of
+names of projects and roles, and of nothing else. Of a chat it hears no other versions ("Going back"): one goes back where the chat lives,
+and here its events are read anew when `turned` changes. `POST /api/mac/leave` takes it off the list.
+
+What comes from there may be the words of somebody who has taken that Mac over. It is read into our own shapes, within limits, and what does
+not fit is dropped: names, numbers, days that there are not (`marks.rs`, `way.rs`). One that talks without end has to wait, and rings no more
+than twenty times a minute. A picture is what begins like one, any other file is only handed over to be saved, and no redirect is followed.
+What a chat over there may look at is decided there; a page or a drawing gets the same lock here as one of our own ("Files that a chat speaks
+of"), whatever its headers say.
+
 ## Windows
 
 `/w/:id` is a chat alone, without the list and the sections, `/o/:id` the overview of a project, `/f/:chat/:file?at=PAGE` a
@@ -1303,7 +1351,7 @@ that the key belongs to. Every face brings a new cookie, so a copy of the old on
 - `make_key`: the link was good, and the key has to be made within 10 minutes.
 - `show_face`: nobody has used the page for an hour, or a day has passed since the face was last shown. It also comes as
   `403 {"code":"show_face"}` before a new link, a new project, conversations from a terminal, one or all of them or new ones by
-  themselves (they may bring new projects along), what opens a door in a profile, a new or removed subscription, and before an agent stops
+  themselves (they may bring new projects along), what opens a door in a profile, another Mac, a new or removed subscription, and before an agent stops
   asking (`mode: "full"` for a member, a new one, a new chat or as the usual one, unless it is the usual one already), when the face was
   shown more than 5 minutes ago.
   The page asks for the face and repeats the request.

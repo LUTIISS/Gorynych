@@ -58,6 +58,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | news | What is worth telling the person, in words and with a sound (`apps/server/src/news.rs`). In `lib.rs` beside it `News` is what the service itself pushes | «Уведомления», “Notifications” |
 | sent | What has become of a notice to a phone: when it went, and what the service has answered (`apps/server/src/sent.rs`) | «Прислать пробное», “Send a test” |
 | health | Who works, how much it holds, what has broken (`health.rs`) | «Состояние», “Status” |
+| there, mark | Another Gorynych whose chats stand in this one (`apps/server/src/there.rs`), and what its names begin with: `~m3k9~` (`marks.rs`) | «Другие Mac», “Other Macs” |
 | here | Whether the person has just come back, and what has ended meanwhile (`here.rs`) | |
 | chronicle, deed | What was done together, counted, as gingerbreads on a shelf (`chronicle.rs`) | «Летопись», “The Chronicle” |
 | habit, reply, bubble | What the person says again and again, what is made of it, and how it stands over the field (`habits.rs`, `replies.rs`, `web/src/bubbles`) | «Быстрые ответы», “Quick replies” |

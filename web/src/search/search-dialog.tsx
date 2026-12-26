@@ -23,7 +23,10 @@ import { marksOf, matches, withoutSigns } from "@/lib/words";
 import { findKept } from "@/library/find";
 import { useKnownSkills } from "@/library/shelf";
 import { skillAddress } from "@/library/where";
+import { useEveryProject } from "@/macs/everywhere";
 import { useAgreed, useStands } from "@/overview/brief";
+import { type Offer, useOffer } from "@/pasted/act";
+import { isSecret } from "@/pasted/read";
 import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
 import type { Arrived } from "@/settings/arrival";
@@ -95,6 +98,7 @@ type Item =
   | { kind: "skill"; skill: Kept }
   | { kind: "command"; command: Command }
   | { kind: "setting"; place: Place }
+  | { kind: "offer"; offer: Offer }
   | { kind: "hit"; hit: Hit; chat: Chat };
 
 function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogProps, "open">) {
@@ -103,10 +107,15 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
   const chats = useData((data) => data.chats);
   const projects = useData((data) => data.projects);
   const now = useNow();
-  const [words, setWords] = useWords(kept, onWords);
-  const { found, looking, tooShort, problem, again } = useConversation(words);
-  const empty = words.trim() === "";
+  const keep = useCallback((next: string) => onWords(isSecret(next) ? "" : next), [onWords]);
+  const [words, setWords] = useWords(kept, keep);
+  // A link is no word to look for: it says itself what it leads to. The code in one goes nowhere before somebody presses.
   const alone = isAlone();
+  const meant = useOffer(words);
+  // A window of one chat leads nowhere.
+  const offer = alone ? undefined : meant;
+  const { found, looking, tooShort, problem, again } = useConversation(offer ? "" : words);
+  const empty = words.trim() === "";
 
   const agreed = useAgreed();
   const byTitle = useMemo(() => {
@@ -149,11 +158,19 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
     const shown = findSettings(words, { isThere: (place) => isThere(place) && !isOwnPage(place.section) }).slice(0, BY_SETTING);
     return shown.map((place) => ({ kind: "setting", place }));
   }, [words, empty, alone, isThere]);
-  const items: Item[] = [...byTitle, ...byProject, ...bySkill, ...commands, ...bySetting, ...inside];
+  const offered: Item[] = offer ? [{ kind: "offer", offer }] : [];
+  const items = offered.length > 0 ? offered : [...byTitle, ...byProject, ...bySkill, ...commands, ...bySetting, ...inside];
 
   const take = useCallback(
     (item: Item | undefined, inWindow: boolean) => {
       if (!item) return;
+      if (item.kind === "offer") {
+        const { atOnce, run } = item.offer;
+        if (!atOnce) return onLeave(run);
+        run();
+        onClose();
+        return;
+      }
       if (item.kind === "project") {
         navigate(projectAddress(item.project.id), { replace: true });
         return;
@@ -244,24 +261,27 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
         className="scroller quiet-scrollbar min-h-0 flex-1 p-2 pb-safe-bottom -outline-offset-2 md:pb-2"
       >
         <ul {...choice.list} aria-label={text.search.title}>
-          <Group label={empty ? text.search.recent : text.search.chats} shown={byTitle.length > 0}>
+          <Group label={text.pasted.group} shown={offered.length > 0}>
+            {offered.map((item, place) => option(item, place, <OfferFound item={item} />))}
+          </Group>
+          <Group label={empty ? text.search.recent : text.search.chats} shown={byTitle.length > 0 && offered.length === 0}>
             {byTitle.map((item, place) => option(item, place, <ChatFound chat={item.chat} words={words} now={now} />))}
           </Group>
-          <Group label={text.search.projects} shown={byProject.length > 0}>
+          <Group label={text.search.projects} shown={byProject.length > 0 && offered.length === 0}>
             {byProject.map((item, place) =>
               option(item, byTitle.length + place, <ProjectFound item={item} words={words} />),
             )}
           </Group>
-          <Group label={text.library.title} shown={bySkill.length > 0}>
+          <Group label={text.library.title} shown={bySkill.length > 0 && offered.length === 0}>
             {bySkill.map((item, place) => option(item, first + place, <SkillFound item={item} words={words} />))}
           </Group>
-          <Group label={text.search.commands} shown={commands.length > 0}>
+          <Group label={text.search.commands} shown={commands.length > 0 && offered.length === 0}>
             {commands.map((item, place) => option(item, second + place, <CommandFound item={item} words={words} />))}
           </Group>
-          <Group label={text.setup.title} shown={bySetting.length > 0}>
+          <Group label={text.setup.title} shown={bySetting.length > 0 && offered.length === 0}>
             {bySetting.map((item, place) => option(item, third + place, <SettingFound item={item} words={words} />))}
           </Group>
-          <Group label={text.search.inside} shown={inside.length > 0} className={cn(looking && "opacity-60")}>
+          <Group label={text.search.inside} shown={inside.length > 0 && offered.length === 0} className={cn(looking && "opacity-60")}>
             {inside.map((item, place) => option(item, fourth + place, <HitFound item={item} now={now} />))}
           </Group>
         </ul>
@@ -315,6 +335,20 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
   );
 }
 
+function OfferFound({ item }: { item: Item }) {
+  if (item.kind !== "offer") return null;
+  const { icon: Icon, title, about } = item.offer;
+  return (
+    <>
+      <Icon aria-hidden="true" className="size-4.5 shrink-0 self-start text-muted-foreground" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span>{title}</span>
+        {about ? <span className="text-small text-pretty text-muted-foreground">{about}</span> : null}
+      </span>
+    </>
+  );
+}
+
 function Group({ label, shown, className, children }: { label: string; shown: boolean; className?: string; children: ReactNode }) {
   if (!shown) return null;
   return (
@@ -330,7 +364,7 @@ function Group({ label, shown, className, children }: { label: string; shown: bo
 }
 
 function ChatFound({ chat, words, now }: { chat: Chat; words: string; now: number }) {
-  const project = useData((data) => placeName(chat, data.projects));
+  const project = placeName(chat, useEveryProject());
   // The words it was found by are seen, also while somebody is at work there.
   const stands = useStands(chat, "quiet");
   return (

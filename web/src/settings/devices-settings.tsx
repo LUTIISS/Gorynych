@@ -11,6 +11,7 @@ import { useNow } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { useOverlay } from "@/lib/overlay";
 import { ago, day } from "@/lib/time";
+import { MacsSettings } from "@/macs/macs-settings";
 import { OutsideBlock } from "@/outside/outside-block";
 import { useOutside } from "@/outside/use-outside";
 import { Line } from "@/settings/parts";
@@ -72,6 +73,9 @@ export function DevicesSettings() {
           ))}
         </ul>
       )}
+      <Line id="macs" className="mt-4">
+        <MacsSettings />
+      </Line>
     </>
   );
 }
@@ -83,14 +87,15 @@ function iconOf(name: string): LucideIcon {
   return Laptop;
 }
 
-function leavingText({ current, name }: Device): string {
+function leavingText({ current, name, mac }: Device): string {
+  if (mac) return text.macs.disconnectText;
   if (current) return text.devices.disconnectSelfText;
   return /iphone|ipad/i.test(name) ? text.devices.disconnectPhoneText : text.devices.disconnectText;
 }
 
 function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGone(): void }) {
   const [leaving, setLeaving] = useState(false);
-  const Icon = iconOf(device.name);
+  const Icon = device.mac ? Laptop : iconOf(device.name);
   return (
     <li className="flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 py-2 ps-4 pe-2">
       <Icon className="size-5 shrink-0 text-muted-foreground" />
@@ -99,6 +104,7 @@ function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGon
           <span className="min-w-0 truncate font-medium">{device.name}</span>
           {device.current ? <Pill tone="primary">{text.devices.current}</Pill> : null}
         </p>
+        {device.mac ? <p className="text-small text-soft-foreground">{text.macs.seesChats}</p> : null}
         <p className="text-small text-muted-foreground tabular-nums">
           {device.current ? text.devices.seenNow : text.devices.seen(ago(device.seenAt, now))}
           <span className="ms-3 max-sm:hidden">{text.devices.since(day(device.createdAt, now))}</span>

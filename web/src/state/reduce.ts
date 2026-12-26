@@ -11,6 +11,7 @@ import type {
   Left,
   Live,
   Login,
+  OtherMac,
   Project,
   Push,
   Repeat,
@@ -22,6 +23,7 @@ import type {
   Update,
   Voice,
 } from "@/api/types";
+import { isElsewhere, macOf } from "@/macs/mark";
 import { notInLine, type Outgoing, undelivered } from "./outbox";
 
 /** The events of one chat the page holds: always an unbroken run that ends with the newest one. */
@@ -70,6 +72,8 @@ export interface Data {
   voice: Voice;
   /** Conversations that are open in a terminal right now. */
   terminal: Session[];
+  /** Other Macs. Their chats stand among those of this one, and carry a mark in their names (src/macs/mark.ts). */
+  macs: OtherMac[];
   /** Everything from the terminal is being added, or was. */
   bringing?: Bringing;
   /** Since somebody has asked for them, or something was done with them. */
@@ -120,6 +124,7 @@ export const emptyData: Data = {
   voice: { ready: false, size: 0 },
   terminal: [],
   left: [],
+  macs: [],
   devicesAsOf: 0,
   libraryAsOf: 0,
   trustAsOf: {},
@@ -160,6 +165,12 @@ export function applyPush(data: Data, push: Push): Applied {
       return whole({ ...data, begun: [...data.begun.filter(({ id }) => id !== push.begun.id), push.begun] });
     case "begun_gone":
       return whole({ ...data, begun: data.begun.filter(({ id }) => id !== push.id) });
+    case "mac":
+      return whole(withMac(data, push.mac));
+    case "mac_gone":
+      return whole(withoutMac(data, push.id));
+    case "there":
+      return applyFromThere(data, push);
     case "roles":
       return whole({ ...data, roles: push.roles });
     case "repeats":
@@ -227,9 +238,11 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     // Said only while there is little.
     room: undefined,
     ...push.state,
+    // Of the other Macs the service tells right after this.
+    chats: [...push.state.chats, ...data.chats.filter(({ id }) => isElsewhere(id))],
     ready: true,
-    live: Object.fromEntries(push.live.map((live) => [live.memberId, live])),
-    history: replaced ? {} : data.history,
+    live: Object.fromEntries([...push.live, ...Object.values(data.live).filter(({ chatId }) => isElsewhere(chatId))].map((live) => [live.memberId, live])),
+    history: replaced ? only(data.history, isElsewhere) : data.history,
     outbox: push.state.chats.reduce(notInLine, data.outbox),
     // On a reconnect the events between the cursor and `lastSeq` are still on their way.
     // Moving the cursor here would lose them if the connection broke again before they came.
@@ -242,6 +255,57 @@ function applySnapshot(data: Data, push: Extract<Push, { type: "snapshot" }>): D
     digestsAsOf: data.ready ? data.digestsAsOf + 1 : data.digestsAsOf,
     liveAsOf: push.lastSeq,
   };
+}
+
+function only<T>(all: Record<string, T>, wanted: (key: string) => boolean): Record<string, T> {
+  return Object.fromEntries(Object.entries(all).filter(([key]) => wanted(key)));
+}
+
+/** All that is held of another Mac, but not what the person has written and not sent. */
+function withoutMac(data: Data, macId: string): Data {
+  const isOurs = (id: string) => macOf(id) !== macId;
+  return {
+    ...data,
+    macs: data.macs.filter(({ id }) => id !== macId),
+    chats: data.chats.filter(({ id }) => isOurs(id)),
+    live: only(data.live, isOurs),
+    history: only(data.history, isOurs),
+    outbox: data.outbox.filter(({ chatId }) => isOurs(chatId)),
+  };
+}
+
+function withMac(data: Data, { chats, live, ...mac }: Extract<Push, { type: "mac" }>["mac"]): Data {
+  const before = data.macs.find(({ id }) => id === mac.id);
+  const isOurs = (id: string) => macOf(id) !== mac.id;
+  const place = before ? data.macs.map((other) => (other === before ? mac : other)) : [...data.macs, mac];
+  return {
+    ...data,
+    macs: place,
+    chats: [...data.chats.filter(({ id }) => isOurs(id)), ...chats],
+    live: { ...only(data.live, isOurs), ...Object.fromEntries(live.map((one) => [one.memberId, one])) },
+    // It counts its events by itself. When it has begun anew, what was read of its chats is asked for once more.
+    history: before && before.rev !== mac.rev ? only(data.history, isOurs) : data.history,
+    outbox: chats.reduce(notInLine, data.outbox),
+  };
+}
+
+function applyFromThere(data: Data, { mac, push }: Extract<Push, { type: "there" }>): Applied {
+  const change = (what: Partial<OtherMac>) =>
+    whole({ ...data, macs: data.macs.map((other) => (other.id === mac ? { ...other, ...what } : other)) });
+  switch (push.type) {
+    case "projects":
+      return change({ projects: push.projects });
+    case "roles":
+      return change({ roles: push.roles });
+    case "event": {
+      // It has numbers of its own, and ours say nothing about them.
+      const { cursor, liveAsOf } = data;
+      const applied = applyEvent({ ...data, cursor: null, liveAsOf: 0 }, push.event);
+      return whole({ ...applied, cursor, liveAsOf });
+    }
+    default:
+      return applyPush(data, push);
+  }
 }
 
 function applyEvent(data: Data, event: ChatEvent): Data {

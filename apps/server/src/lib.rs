@@ -11,6 +11,8 @@ mod folders;
 mod guard;
 mod journal;
 mod library;
+mod mac;
+mod marks;
 mod misses;
 pub mod news;
 mod outside;
@@ -24,7 +26,9 @@ pub mod push;
 mod sent;
 mod somebody;
 mod stream;
+mod there;
 mod trust;
+mod way;
 mod whose;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -42,6 +46,7 @@ use tokio::sync::{broadcast, oneshot};
 
 pub use guard::new_link;
 pub use outside::Outside;
+pub use there::{Everything, is_there};
 pub use whose::home_door;
 
 /// Where browsers on this Mac open the page. They send a cookie to every port of a name, so under plain `localhost` any
@@ -67,6 +72,10 @@ pub struct Server {
     place: RwLock<Option<Arc<face::Place>>>,
     way: outside::Way,
     questions: guard::Questions,
+    /// Other Macs that are in at this moment.
+    guests: mac::Guests,
+    /// Those where this one comes in.
+    others: there::Others,
     /// The key of the window of the app, as a hash.
     window: OnceLock<String>,
     /// Devices that have just been disconnected. Their open streams end.
@@ -170,6 +179,8 @@ impl Server {
             place,
             way: Default::default(),
             questions: Default::default(),
+            guests: Default::default(),
+            others: Default::default(),
             window: OnceLock::new(),
             cut: broadcast::channel(16).0,
             app: OnceLock::new(),
@@ -216,6 +227,16 @@ impl Server {
         place.map_or_else(|| home_address(self.port), |place| place.origin.clone())
     }
 
+    /// A device, or another Mac, is let in no more. Its open streams end.
+    fn disconnect(&self, device: &str) -> Result<()> {
+        for gone in self.core.remove_device(device)? {
+            self.guests.put_out(&gone);
+            let _ = self.cut.send(gone);
+        }
+        self.tell(News::Devices);
+        Ok(())
+    }
+
     fn tell(&self, news: News) {
         let _ = self.news.send(news);
     }
@@ -231,8 +252,10 @@ pub fn home_address(port: u16) -> String {
 }
 
 pub fn router(server: Arc<Server>, door: Door) -> Router {
-    let guarded = api::routes().route_layer(from_fn(journal::listen));
-    let guarded = guarded.route_layer(from_fn_with_state(server.clone(), guard::connected));
+    let guarded = api::routes()
+        .route_layer(from_fn(journal::listen))
+        .route_layer(from_fn_with_state(server.clone(), there::pass_on))
+        .route_layer(from_fn_with_state(server.clone(), guard::connected));
     let open = api::open_routes();
     Router::new()
         .nest("/api", guarded.merge(open).fallback(api::nothing_here))
@@ -267,6 +290,7 @@ impl Service {
         core.learn_by_the_clock();
         let server = Server::new(core, port, None);
         server.open_outside_again();
+        server.meet_again()?;
         push::follow(&server, push::Pace::default())?;
         for listener in home.listeners {
             tokio::spawn(axum::serve(listener, home_door(server.clone(), whose::is_of_this_account)).into_future());
@@ -295,6 +319,17 @@ impl Home {
             Err(_) => {}
         }
         Ok(Self { listeners, port })
+    }
+
+    /// The usual port, or one right after it: another account of this Mac may have an app of its own there. They stay close
+    /// together, so that one finds the other (`there.rs`).
+    pub async fn usual() -> Result<Self> {
+        for port in there::PORTS {
+            if let Ok(home) = Self::at(port).await {
+                return Ok(home);
+            }
+        }
+        Self::anywhere().await
     }
 
     /// Any port that is free.

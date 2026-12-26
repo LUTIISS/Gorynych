@@ -17,7 +17,7 @@ import {
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Chat, Repeat } from "@/api/types";
-import { ChoiceRow } from "@/choosing/choice-row";
+import { Bystander, ChoiceRow } from "@/choosing/choice-row";
 import { begin, reach, useChoosing, type Where } from "@/choosing/state";
 import { actionsFor, useChosen } from "@/choosing/use-chosen";
 import { BegunMark, useBegun } from "@/begun/begun-mark";
@@ -33,6 +33,7 @@ import { shortName } from "@/lib/names";
 import { byKeyboard } from "@/lib/opener";
 import type { Status } from "@/lib/status";
 import { shortAgo } from "@/lib/time";
+import { isElsewhere } from "@/macs/mark";
 import { openChatWindow } from "@/lib/windows";
 import { useStands } from "@/overview/brief";
 import { goBackToTerminal } from "@/sessions/to-terminal";
@@ -63,6 +64,11 @@ export function useChatMenu(chat: Chat, where?: Where): MenuGroups {
       ];
     }
     const inWindow = { label: text.windows.open, icon: AppWindow, run: () => openChatWindow(chat.id) };
+    const pinning = isPinned
+      ? { label: words.unpin, icon: PinOff, run: () => pinChat(chat.id, false) }
+      : { label: words.pin, icon: Pin, run: () => pinChat(chat.id, true) };
+    // Its name, its place and its end are decided on the Mac where it lives. Where it stands here is ours.
+    if (isElsewhere(chat.id)) return [[...(windows ? [inWindow] : []), pinning]];
     return [
       // From the archive nothing is said by itself, and by hand neither.
       chat.archived ? [] : runsOf(repeats.filter(({ chatId }) => chatId === chat.id)),
@@ -70,14 +76,7 @@ export function useChatMenu(chat: Chat, where?: Where): MenuGroups {
         ...(windows ? [inWindow] : []),
         { label: words.rename, icon: PencilLine, run: () => ask({ kind: "rename", chat }) },
         { label: text.move.menu, icon: FolderInput, run: () => ask({ kind: "move", chats: [chat] }) },
-        ...(chat.archived
-          ? []
-          : [
-              isPinned
-                ? { label: words.unpin, icon: PinOff, run: () => pinChat(chat.id, false) }
-                : { label: words.pin, icon: Pin, run: () => pinChat(chat.id, true) },
-              { label: text.clock.action, icon: AlarmClock, run: () => askToRepeat({ chatId: chat.id }) },
-            ]),
+        ...(chat.archived ? [] : [pinning, { label: text.clock.action, icon: AlarmClock, run: () => askToRepeat({ chatId: chat.id }) }]),
         chat.archived
           ? { label: words.unarchive, icon: ArchiveRestore, run: () => void archive(chat, false) }
           : { label: words.archive, icon: Archive, run: () => void archive(chat, true) },
@@ -128,14 +127,15 @@ function useRowMenu(chat: Chat, where: Where) {
   const menu = useMemo(() => (isOneOfThem ? [actionsFor(chosen)] : own), [isOneOfThem, chosen, own]);
   /** Whatever is dragged takes the others along. */
   const taken = isOneOfThem ? choosing.ids : [chat.id];
+  const isThere = isElsewhere(chat.id);
   // Under a finger a long press opens the menu, and a row that can be dragged would be lifted instead.
-  const isDraggable = !useMedia(TOUCH);
-  return { choosing, menu, taken, isDraggable };
+  const isDraggable = !useMedia(TOUCH) && !isThere;
+  return { choosing, menu, taken, isDraggable, isThere };
 }
 
 /** With Shift nobody opens a chat: they choose from one to the other. */
 const withShift = (where: Where, chatId: string) => (event: MouseEvent) => {
-  if (!event.shiftKey) return;
+  if (!event.shiftKey || isElsewhere(chatId)) return;
   event.preventDefault();
   reach(where, event.currentTarget, chatId);
 };
@@ -221,7 +221,7 @@ function useNews(chat: Chat, stands: string | undefined): string | undefined {
  */
 export function DenseChatRow({ chat, now, project, isNews, byClock }: ChatRowProps) {
   const [active] = useRoute(`/chat/${chat.id}`);
-  const { choosing, menu, taken, isDraggable } = useRowMenu(chat, "sidebar");
+  const { choosing, menu, taken, isDraggable, isThere } = useRowMenu(chat, "sidebar");
   const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
   const stands = useStands(chat, status);
@@ -266,7 +266,9 @@ export function DenseChatRow({ chat, now, project, isNews, byClock }: ChatRowPro
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} draggable={isDraggable} onDragStart={(event) => takeChats(event, taken)} className={cn(chatRow, "scroll-mt-10 scroll-mb-10")}>
-        {choosing ? (
+        {choosing && isThere ? (
+          <Bystander className={line}>{words}</Bystander>
+        ) : choosing ? (
           <ChoiceRow where="sidebar" choosing={choosing} chatId={chat.id} className={line}>
             {words}
           </ChoiceRow>
@@ -305,7 +307,7 @@ function Unseen({ chat, status }: { chat: Chat; status: Status }) {
 
 /** On a page of its own: where the chat stands or who is in it, and when something last happened there. */
 export function ChatRow({ chat, now, project, isNews, byClock }: ChatRowProps) {
-  const { choosing, menu, taken, isDraggable } = useRowMenu(chat, "page");
+  const { choosing, menu, taken, isDraggable, isThere } = useRowMenu(chat, "page");
   const status = useStatus(chat);
   const kept = useKeptFocus(chat.id);
   const stands = useStands(chat, status);
@@ -359,7 +361,9 @@ export function ChatRow({ chat, now, project, isNews, byClock }: ChatRowProps) {
   return (
     <WithContextMenu groups={menu}>
       <div {...kept} draggable={isDraggable && choosing !== null} onDragStart={(event) => takeChats(event, taken)} className={chatRow}>
-        {choosing ? (
+        {choosing && isThere ? (
+          <Bystander className="flex min-w-0 flex-1 gap-2.5 px-2 py-2">{words}</Bystander>
+        ) : choosing ? (
           <ChoiceRow where="page" choosing={choosing} chatId={chat.id} className="flex min-w-0 flex-1 gap-2.5 rounded-lg px-2 py-2">
             {words}
           </ChoiceRow>

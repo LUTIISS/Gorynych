@@ -182,6 +182,9 @@ flowchart LR
 - **News** to a closed page are sealed for the phone and handed to its push service, which sees whom to wake and not what for (`push.rs`).
   What has become of each is kept for a week (`sent.rs`). A chat that lies open on the Mac counts as read only when somebody is there
   (`somebody.rs`), or the phone would hear nothing of the very chat that was left open.
+- **Another Mac** of the person, or another account of this one, comes in with a pair of keys instead of a face (`mac.rs`), and may only do what
+  stands on the list `MAY`. The service that comes in (`there.rs`) holds a picture of the chats over there. Their ids carry a mark (`marks.rs`),
+  and a request with such an id is passed on. The page never speaks with that Mac itself.
 
 ## Around it
 

@@ -17,6 +17,9 @@ import { useNow } from "@/lib/hooks";
 import { showCombo } from "@/lib/keys";
 import { useOverlay } from "@/lib/overlay";
 import { inApp, openChatWindow, projectAddress, worktreesAddress } from "@/lib/windows";
+import { useMacOf } from "@/macs/everywhere";
+import { MacSign } from "@/macs/mac-sign";
+import { isElsewhere } from "@/macs/mark";
 import { arrange } from "@/overview/arrangement";
 import { useStandsOnPhone } from "@/overview/brief";
 import { OverviewButton } from "@/overview/button";
@@ -55,6 +58,7 @@ interface ChatScreenProps {
 export function ChatScreen({ id, alone = false }: ChatScreenProps) {
   const chat = useData((data) => data.chats.find((other) => other.id === id));
   const ready = useData((data) => data.ready);
+  const mac = useMacOf(id);
   const back = alone ? undefined : "/";
 
   if (!chat && ready) {
@@ -73,7 +77,7 @@ export function ChatScreen({ id, alone = false }: ChatScreenProps) {
             canClose ? <Button onClick={() => window.close()}>{text.windows.close}</Button> : inApp() && alone ? null : toChats
           }
         >
-          {text.chat.missingText}
+          {mac?.state === "strange" ? <span className="wrap-anywhere">{text.macs.strangeLine(mac.name)}</span> : text.chat.missingText}
         </Message>
       </Screen>
     );
@@ -135,13 +139,17 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
     if (missing) void openHistory(chat.id);
   }, [chat.id, missing]);
   useEffect(() => () => leaveHistory(chat.id), [chat.id]);
-  useEffect(() => follow({ projectId: chat.projectId, at: chat.folder }), [chat.projectId, chat.folder]);
+  useEffect(() => {
+    // The files of another Mac are not gone through here.
+    if (!isElsewhere(chat.projectId)) follow({ projectId: chat.projectId, at: chat.folder });
+  }, [chat.projectId, chat.folder]);
 
-  // The connection is back: what could not be loaded without it can be now.
+  // The connection is back, or the Mac on which this chat lives: what could not be loaded without it can be now.
+  const itsMac = useMacOf(chat.id)?.state;
   useEffect(() => {
     if (failed && !lost) void openHistory(chat.id);
     // Only when the connection changes: a refusal from the Mac must not turn into a loop.
-  }, [lost]);
+  }, [lost, itsMac]);
 
   // The person has gone back in the chat, maybe on another device. It is read again as often as that happens.
   const isOld = useData((data) => isOutdated(data, chat.id)) && history?.loaded === true;
@@ -169,7 +177,7 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
     // Once for every wish, not every time the chat goes on.
   }, [wanted, arrived]);
 
-  useShortcut("archive", chat.deletedAt ? undefined : () => void archive(chat, !chat.archived));
+  useShortcut("archive", chat.deletedAt || isElsewhere(chat.id) ? undefined : () => void archive(chat, !chat.archived));
 
   const findBar = useFinding(chat.id);
 
@@ -259,6 +267,7 @@ const quietLink = "rounded-sm hover:text-foreground hover:underline pointer-coar
 
 function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: number | undefined }) {
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
+  const mac = useMacOf(chat.id);
   const overlay = useOverlay();
   const keysOf = useKeysOf();
   const stands = useStandsOnPhone(chat);
@@ -283,7 +292,9 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
                   {project.name}
                 </Link>
               ) : (
-                <span title={chat.place}>{project?.name ?? placeName(chat, []) ?? text.chats.noProject}</span>
+                <span title={chat.place}>
+                  {project?.name ?? mac?.projects.find(({ id }) => id === chat.projectId)?.name ?? placeName(chat, []) ?? text.chats.noProject}
+                </span>
               )}
               {copy ? ", " : null}
               {copy && project && !alone ? (
@@ -296,6 +307,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
             </span>
           )}
           {project ? <KnownButton project={project} /> : null}
+          {mac ? <MacSign mac={mac} className="ms-2" /> : null}
         </span>
       }
       actions={
@@ -310,7 +322,8 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
               <AppWindow />
             </HeaderButton>
           )}
-          {chat.deletedAt ? null : (
+          {/* Who is in it is decided on its own Mac */}
+          {chat.deletedAt || mac ? null : (
             <HeaderButton label={text.chat.settings} onClick={() => overlay.open("settings")}>
               <span className="flex items-center gap-1 max-md:hidden">
                 {chat.members.map((member) => (
@@ -321,7 +334,7 @@ function ChatHeader({ chat, alone, asks }: { chat: Chat; alone: boolean; asks: n
             </HeaderButton>
           )}
           <PapersButton chatId={chat.id} />
-          <OverviewButton />
+          {mac ? null : <OverviewButton />}
         </div>
       }
     />

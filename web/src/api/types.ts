@@ -49,7 +49,35 @@ export interface Project {
   sources?: string[];
   /** Those of the folders for all projects that its agents are not told about. */
   unwanted?: string[];
+  /** It lives on another Mac, and only its name is known here. Put there by the page (src/macs/everywhere.ts). */
+  mac?: OtherMac;
 }
+
+/** A project or a role of another Mac, without its folder or its words. */
+export interface Named {
+  id: string;
+  name: string;
+}
+
+/** Another Gorynych whose chats stand here as well. Every id of its things begins with `~ID~`. */
+export interface OtherMac {
+  id: string;
+  name: string;
+  address: string;
+  /** "strange": it does not let this Mac in any more, and nothing of it is left here. */
+  state: "looking" | "here" | "away" | "strange";
+  /** With "away": when it has last said something. Missing when that was never. */
+  since?: string;
+  /** Grows when what was read of its chats does not count any more. */
+  rev: number;
+  projects: Named[];
+  roles: Named[];
+}
+
+/** One thing that has changed on another Mac. The same words as for this one. */
+export type PushFromThere = Extract<Push, { type: "chat" | "chat_gone" | "event" | "live" | "live_tool" }>
+  | { type: "projects"; projects: Named[] }
+  | { type: "roles"; roles: Named[] };
 
 /** How a folder with context is at this moment. */
 export interface ContextFolder {
@@ -792,6 +820,8 @@ export interface Device {
   createdAt: string;
   seenAt: string;
   current: boolean;
+  /** Another Gorynych that comes in here, and no browser. */
+  mac?: true;
 }
 
 // The way from outside. See "From outside" and "Notices" in docs/api.md.
@@ -1094,6 +1124,10 @@ export type Push =
   | { type: "begun"; begun: Begun }
   /** It was sent, emptied or thrown away. */
   | { type: "begun_gone"; id: string }
+  /** Everything about another Mac. It takes the place of what was held of it. */
+  | { type: "mac"; mac: OtherMac & { chats: Chat[]; live: Live[] } }
+  | { type: "mac_gone"; id: string }
+  | { type: "there"; mac: string; push: PushFromThere }
   /** All of them, after a change. */
   | { type: "roles"; roles: Role[] }
   | { type: "repeats"; repeats: Repeat[] }

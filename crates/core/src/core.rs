@@ -1933,6 +1933,25 @@ impl Core {
         Ok(true)
     }
 
+    /// The hashes of the codes that still open the door.
+    pub fn open_links(&self) -> Result<Vec<String>> {
+        self.lock().store.open_links()
+    }
+
+    /// Another Gorynych instead of a browser. It is known by its key from then on. `None` when the code was no good.
+    pub fn connect_mac(&self, code_hash: &str, name: &str, key: &[u8]) -> Result<Option<String>> {
+        let inner = self.lock();
+        if !inner.store.use_link(code_hash)? {
+            return Ok(None);
+        }
+        inner.store.add_mac(&Uuid::new_v4().to_string(), &device_name(name), key).map(Some)
+    }
+
+    /// The key of another Gorynych, for as long as it is let in here.
+    pub fn mac_of(&self, device: &str) -> Result<Option<Vec<u8>>> {
+        self.lock().store.mac_of(device)
+    }
+
     /// Another browser of the same person: the key was shown, so no link is needed.
     pub fn connect_with_passkey(&self, passkey: &str, name: &str, token_hash: &str) -> Result<()> {
         let id = Uuid::new_v4().to_string();
@@ -1974,6 +1993,7 @@ impl Core {
                 name: row.name,
                 created_at: row.created,
                 seen_at: row.seen,
+                mac: row.mac,
             })
             .collect())
     }
@@ -1997,6 +2017,10 @@ impl Core {
 
     pub fn keep_own(&self, name: &str, value: &[u8]) -> Result<()> {
         self.lock().store.keep_own(name, value)
+    }
+
+    pub fn forget_own(&self, name: &str) -> Result<()> {
+        self.lock().store.forget_own(name)
     }
 }
 

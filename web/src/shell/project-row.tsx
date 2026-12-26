@@ -16,7 +16,7 @@ import { type DragEvent, type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import type { Chat, Project, Session } from "@/api/types";
 import { AllButton } from "@/choosing/choosing-bar";
-import { areIn, press, useChoosing } from "@/choosing/state";
+import { areIn, choosable, press, useChoosing } from "@/choosing/state";
 import { StatusSlot } from "@/components/chat-status";
 import { Button } from "@/components/ui/button";
 import { type MenuGroups, MoreButton, WithContextMenu } from "@/components/ui/menu";
@@ -25,6 +25,7 @@ import { cn } from "@/lib/cn";
 import { useOverlay } from "@/lib/overlay";
 import type { Status } from "@/lib/status";
 import { inApp, projectAddress, sessionsAddress, sortingAddress } from "@/lib/windows";
+import { MacSign } from "@/macs/mac-sign";
 import { reveal } from "@/project/actions";
 import { settingsAddress } from "@/settings/map";
 import { TerminalSign } from "@/sessions/terminal-sign";
@@ -45,12 +46,18 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
   return useMemo(() => {
     if (!project) return [];
     const words = text.projects;
+    const inList = pinned
+      ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
+      : { label: words.pin, icon: Pin, run: () => pin(project.id, true) };
     // Also a project that has left the list, while its chats are still here.
     const everybody = () => {
       const { projects, chats, repeats } = data.get();
       const used = chats.filter((chat) => placeOf(chat) === "chats").map(({ projectId }) => projectId);
       return [...new Set([...projects.map(({ id }) => id), ...used, ...(repeats.some(({ on }) => on) ? [CLOCK] : [])])];
     };
+    const foldThem = { label: words.foldOthers, icon: FoldVertical, run: () => foldOthers(project.id, everybody()) };
+    // Everything else about it is done on that Mac.
+    if (project.mac) return [[inList, foldThem]];
     return [
       [
         { label: text.nav.newChat, icon: MessageSquarePlus, run: () => navigate(newChatIn(project.id)) },
@@ -59,11 +66,9 @@ function useProjectMenu(project: Project | undefined, pinned: boolean): MenuGrou
         { label: text.context.connectLong, icon: NotebookText, run: () => open("folders", project.id) },
         // Only where different things lie in one folder.
         ...(isShelf ? [{ label: text.sorting.title, icon: FolderInput, run: () => navigate(sortingAddress(project.id)) }] : []),
-        pinned
-          ? { label: words.unpin, icon: PinOff, run: () => pin(project.id, false) }
-          : { label: words.pin, icon: Pin, run: () => pin(project.id, true) },
+        inList,
         ...(inApp() ? [{ label: words.reveal, icon: FolderSearch, run: () => void reveal(project.id) }] : []),
-        { label: words.foldOthers, icon: FoldVertical, run: () => foldOthers(project.id, everybody()) },
+        foldThem,
       ],
       [{ label: words.removeFromList, icon: FolderX, run: () => ask({ kind: "project", project }) }],
     ];
@@ -91,11 +96,14 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
   const [, open] = useRoute("/project/:id");
   const isOpen = open?.id === projectId;
   const name = project?.name ?? text.chats.noProject;
+  // One that has left the list has none here, and neither has one on another Mac.
+  const hasPage = project !== undefined && !project.mac;
   const row = (
     <>
-      <span className="min-w-0 truncate" title={project ? text.projects.pageOf(name) : name}>
+      <span className="min-w-0 truncate" title={hasPage ? text.projects.pageOf(name) : name}>
         {name}
       </span>
+      {project?.mac ? <MacSign mac={project.mac} /> : null}
       {pinned ? (
         <>
           <Pin aria-hidden="true" className="size-3 shrink-0" />
@@ -106,10 +114,10 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
     </>
   );
   const nameStyle = groupName(dense);
-  const { isOver, ...dropping } = useDrop(project);
+  const { isOver, ...dropping } = useDrop(project?.mac ? undefined : project);
   const where = dense ? "sidebar" : "page";
   const choosing = useChoosing(where);
-  const own = chats.map(({ id }) => id);
+  const own = choosable(chats.map(({ id }) => id));
   const chooseAll = () => {
     press(where, own);
     // Nobody is chosen without being seen.
@@ -132,7 +140,7 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
           <span className="w-7.5 shrink-0" />
         )}
         <h2 className="flex min-w-0 flex-1">
-          {project ? (
+          {hasPage ? (
             <Link
               href={projectAddress(projectId)}
               aria-current={isOpen ? "page" : undefined}
@@ -142,12 +150,11 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
               {row}
             </Link>
           ) : (
-            // It has left the list, and there is no page of it.
             <span className={nameStyle}>{row}</span>
           )}
         </h2>
         {choosing ? (
-          chats.length > 0 ? (
+          own.length > 0 ? (
             <AllButton
               label={text.choosing.allOf(name)}
               isOn={areIn(choosing.ids, own)}
@@ -157,11 +164,13 @@ export function ProjectRow({ group, folded, controls, status, dense }: ProjectRo
           ) : null
         ) : project ? (
           <Side>
-            <Button asChild variant="ghost" size="icon" className={cn("[&_svg]:size-4", dense && "size-7 pointer-coarse:hidden")}>
-              <Link href={newChatIn(projectId)} aria-label={text.nav.newChatIn(name)} title={text.nav.newChatIn(name)}>
-                <Plus />
-              </Link>
-            </Button>
+            {project.mac ? null : (
+              <Button asChild variant="ghost" size="icon" className={cn("[&_svg]:size-4", dense && "size-7 pointer-coarse:hidden")}>
+                <Link href={newChatIn(projectId)} aria-label={text.nav.newChatIn(name)} title={text.nav.newChatIn(name)}>
+                  <Plus />
+                </Link>
+              </Button>
+            )}
             <MoreButton
               label={text.projects.actions(name)}
               groups={menu}

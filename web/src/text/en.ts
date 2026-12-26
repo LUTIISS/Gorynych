@@ -3072,6 +3072,65 @@ export const en: Words = {
       joiningText: "Finish on that device: all that is left is to confirm that it is you.",
     },
 
+    pasted: {
+      group: "Link",
+      mac: {
+        title: "Connect the Mac of this link",
+        about: "This is a link of another Gorynych. Its chats join your list, its agents and subscriptions stay there.",
+      },
+      chat: (title) => `Open the chat “${title}”`,
+      noChat: {
+        title: "Connect another Mac",
+        about: "This chat is on a Mac that is not connected here. Connect it, and the chat opens here.",
+      },
+      claude: {
+        title: "Copy the command",
+        about:
+          "This is a session of Claude Code at claude.ai. Run the command in a terminal, in the folder of the same repository: Claude Code brings the conversation to this Mac, and it should appear here among those from the terminal. One from another Mac (Remote Control) cannot be taken over like this: connect that Mac itself.",
+      },
+      teleportCopied: "The command is copied",
+      codex: {
+        title: "Open in the browser",
+        about: "This is a task of Codex in the cloud. Codex cannot bring it over, but you can go on with its branch in a new chat.",
+      },
+      github: (repo, number, isPull) => `Open ${isPull ? "pull request" : "issue"} ${repo} #${number}`,
+      githubText: "It opens here, with its text and what was said about it. You can begin a chat from there.",
+    },
+
+    macs: {
+      title: "Other Macs",
+      find: ["second Mac", "another Mac", "Mac mini", "Mac at work", "chats of another Mac", "other account", "remote Mac"],
+      lead: "The chats of another Gorynych stand here in one list with yours: the Mac at work, a Mac mini in the cupboard, another account of this Mac. Its agents, subscriptions and files stay there.",
+      field: "Link from that Mac",
+      placeholder: "https://gorynych.example.ts.net/connect#…",
+      how: "On that Mac open “Phone and access” in the settings, press “Connect a device” and copy the link here. Another computer needs “Access from anywhere” as well, another account of this Mac does not.",
+      add: "Connect the Mac",
+      adding: "Getting acquainted",
+      added: (name) => `Connected: ${name}. Its chats are in the list.`,
+      states: {
+        looking: "Looking for it",
+        here: "Connected",
+        away: "Asleep or offline",
+        awaySince: (when) => `Asleep or offline. Last seen ${when}`,
+        strange: "Does not let this Mac in any more",
+      },
+      chats: (n) => count(n, "chat"),
+      about: (name) => `What to do with ${name}`,
+      rename: "Rename",
+      name: "Name",
+      remove: "Disconnect",
+      removeAsk: (name) => `Disconnect “${name}”?`,
+      removeText: (name) => `Its chats leave this list. On ${name} itself nothing changes.`,
+      awayLine: (name, when) =>
+        `${name} is asleep or offline${when ? `, last seen ${when}` : ""}. What you write now waits for it.`,
+      strangeLine: (name) => `${name} does not let this Mac in any more. You can connect it again with a new link, under “Phone and access” in the settings.`,
+      disconnectText: "The chats of this Mac disappear there at once. You can connect it again with a new link.",
+      joinedText: "The chats of this Mac are there already.",
+      seesChats: "Sees the chats and writes in them",
+      sameLink: "It works for another Mac with Gorynych too: paste it into the search there.",
+      sameLinkHere: "It works for Gorynych in another account of this Mac too: paste it into the search there.",
+    },
+
     outside: {
       title: "Access from anywhere",
       beta: "Beta",

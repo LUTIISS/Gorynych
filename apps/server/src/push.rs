@@ -73,8 +73,13 @@ pub fn check(to: &PushTo) -> Result<()> {
 }
 
 /// Ours, made once: the phone takes news only from the one it has said yes to.
-fn own_key(server: &Server) -> Result<SigningKey> {
-    if let Some(kept) = server.core.own(KEY)? {
+fn our_key(server: &Server) -> Result<SigningKey> {
+    own_key(server, KEY)
+}
+
+/// One of ours, under its name among what the service keeps for itself. It is made when somebody needs it for the first time.
+pub fn own_key(server: &Server, name: &str) -> Result<SigningKey> {
+    if let Some(kept) = server.core.own(name)? {
         return SigningKey::from_slice(&kept).context("our key is broken");
     }
     let mut bytes = [0u8; 32];
@@ -82,7 +87,7 @@ fn own_key(server: &Server) -> Result<SigningKey> {
         getrandom::fill(&mut bytes).expect("the system has no random numbers");
         // Almost any number is a key.
         if let Ok(key) = SigningKey::from_slice(&bytes) {
-            server.core.keep_own(KEY, &bytes)?;
+            server.core.keep_own(name, &bytes)?;
             return Ok(key);
         }
     }
@@ -93,12 +98,12 @@ fn open_part(key: &SigningKey) -> String {
 }
 
 pub fn public_key(server: &Server) -> Result<String> {
-    Ok(open_part(&own_key(server)?))
+    Ok(open_part(&our_key(server)?))
 }
 
 /// Tells the open pages at once and the phones after a while what happens, until the core is gone.
 pub fn follow(server: &Arc<Server>, pace: Pace) -> Result<()> {
-    let (first, mut pushes) = server.core.subscribe(None)?;
+    let (first, mut pushes) = server.everything()?;
     let server = Arc::downgrade(server);
     tokio::spawn(async move {
         let mut watch = Watch::default();
@@ -312,7 +317,7 @@ async fn knock(server: &Arc<Server>, to: &PushTo, letter: &Letter) -> Result<(u1
     let from =
         server.place().map_or_else(|| "https://github.com/LUTIISS/Gorynych".into(), |place| place.origin.clone());
     let now = jiff::Timestamp::now().as_second();
-    let pass = pass(&own_key(server)?, &to.endpoint, &from, now)?;
+    let pass = pass(&our_key(server)?, &to.endpoint, &from, now)?;
     let words = vec![
         ("authorization", pass),
         ("content-encoding", "aes128gcm".into()),

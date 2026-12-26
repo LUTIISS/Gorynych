@@ -59,7 +59,7 @@ const KINDS: [(&str, &str); 4] =
     [("image/png", "png"), ("image/jpeg", "jpg"), ("image/gif", "gif"), ("image/webp", "webp")];
 
 /// By the first bytes: a name can say anything.
-pub(crate) fn media(bytes: &[u8]) -> Option<&'static str> {
+pub fn media(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
@@ -263,6 +263,11 @@ impl Core {
             std::fs::File::open(&path).ok().context(word!("Такого файла больше нет", "This file is gone"))?;
         let read = std::io::Read::read(&mut open, &mut first)?;
         Ok(Kept { path, name: file.name, media: media(&first[..read]) })
+    }
+
+    /// One that has not been sent yet, as the page knows it.
+    pub fn attachment(&self, id: &str) -> Result<Attachment> {
+        Ok(self.files().about(id)?.file)
     }
 
     /// Before anything is made of a message: whether it can have these files.

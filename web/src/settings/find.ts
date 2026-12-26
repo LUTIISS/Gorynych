@@ -96,6 +96,7 @@ export const places: readonly Place[] = [
   { section: "devices", line: "link", name: ({ devices }) => devices.add },
   { section: "devices", line: "outside", name: ({ outside }) => outside.title, says: ({ outside }) => outside.offer },
   { section: "devices", line: "awake", name: ({ outside }) => outside.awake, says: ({ outside }) => outside.awakeHint },
+  { section: "devices", line: "macs", name: ({ macs }) => macs.title, says: ({ macs }) => macs.lead, find: ({ macs }) => macs.find },
   page("terminal"),
   { section: "terminal", line: "new-ones", name: ({ bringing }) => bringing.byThemselves, says: ({ bringing }) => bringing.byThemselvesText },
   page("copies"),

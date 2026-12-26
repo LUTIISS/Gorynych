@@ -4,6 +4,7 @@ import type { Attachment, Begun, FilesWish } from "@/api/types";
 import { allThere, forgetOnMac, way } from "@/files/files";
 import { NOTHING } from "@/files/way";
 import { newKey } from "@/lib/key";
+import { newestIn } from "@/macs/everywhere";
 import { text as words } from "@/text";
 import { onTheWayToLine } from "@/waiting/waiting";
 import { boundsSettled } from "./bounds";
@@ -69,7 +70,7 @@ export function sendMessage(
     returns,
     files,
     status: turnOf(chatId, files),
-    after: data.get().cursor ?? 0,
+    after: newestIn(data.get(), chatId) ?? 0,
   };
   change(({ outbox }) => ({ outbox: [...outbox, message] }));
   return send(message);
@@ -312,21 +313,27 @@ function waitForPerson({ id: key, chatId, words: text, files = [], choice, devic
     status: "failed",
     problem,
     kept: true,
-    after: data.get().cursor ?? 0,
+    after: newestIn(data.get(), chatId) ?? 0,
   };
   change(({ outbox }) => ({ outbox: [...outbox, message] }));
 }
 
 let heard: readonly Begun[] = [];
 let asOf = data.get().digestsAsOf;
+let others = data.get().macs;
 
 data.subscribe(() => {
-  const { ready, begun, outbox, digestsAsOf } = data.get();
+  const { ready, begun, outbox, digestsAsOf, macs } = data.get();
   // The first word after every break is how everything is.
   if (digestsAsOf !== asOf) {
     asOf = digestsAsOf;
     lookAnew();
     for (const { key, status, kept } of outbox) if (status === "failed" && !kept) void leaveOnMac(key);
+  }
+  // Another Mac is back, maybe, and something waits for it.
+  if (macs !== others) {
+    others = macs;
+    lookAnew();
   }
   if (!ready || begun === heard) return;
   const gone = heard.filter(({ id }) => !begun.some((one) => one.id === id));

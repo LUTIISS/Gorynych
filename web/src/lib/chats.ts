@@ -1,6 +1,7 @@
 import type { Account, Away, Chat, Check, Member, Mode, Project, Role, Session, Usual } from "@/api/types";
 import { locale } from "@/lib/language";
 import { matches } from "@/lib/words";
+import { isElsewhere } from "@/macs/mark";
 import { inOrder, keyOf, whereOf } from "@/sessions/sessions";
 import { withRole } from "@/together/roles";
 
@@ -24,6 +25,7 @@ export function daysLeft(deletedAt: string, now: number): number {
 /** The name of its project. One that is not in the list has at least a folder, and that of the person has no name. */
 export function placeName({ projectId, place }: Chat, projects: Project[]): string | undefined {
   const project = projects.find(({ id }) => id === projectId);
+  if (project?.mac) return `${project.name}, ${project.mac.name}`;
   if (project || !place) return project?.name;
   const where = whereOf({ folder: place });
   return where.split("/").at(-1) || where;
@@ -120,7 +122,8 @@ export function arrange(
     .toSorted((one, other) => times!.get(one.id)! - times!.get(other.id)!);
   const elsewhere = new Set([...taken, ...byClock]);
   const ordered = inOrder(terminal);
-  const others = projects.toSorted(byName).map(({ id }) => id);
+  // A project of another Mac stands here for its chats. Without any it is only a name.
+  const others = projects.filter(({ mac }) => !mac).toSorted(byName).map(({ id }) => id);
   const inTerminal = others.filter((id) => ordered.some(({ projectId }) => projectId === id));
   const ids = new Set([...live.map(({ projectId }) => projectId), ...inTerminal, ...others]);
   const groups = [...ids].flatMap((projectId): Group[] => {
@@ -281,7 +284,8 @@ interface Known {
  * task: somebody who has planned once is not a planner for good.
  */
 export function suggest({ chats, projects, accounts, roles, usual = [] }: Known, mode: Mode, wanted?: string): Suggestion {
-  const sorted = chats.filter((chat) => placeOf(chat) !== "trash").toSorted(newestFirst);
+  // What goes on on another Mac says nothing about whom to take here.
+  const sorted = chats.filter((chat) => placeOf(chat) !== "trash" && !isElsewhere(chat.id)).toSorted(newestFirst);
   const exists = (projectId: string | undefined) => projects.some(({ id }) => id === projectId);
   const lastProject = sorted.find(({ projectId }) => exists(projectId))?.projectId;
   const onlyProject = projects.length === 1 ? projects[0]!.id : undefined;

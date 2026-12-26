@@ -23,6 +23,7 @@ import { cn } from "@/lib/cn";
 import { copyWithWord } from "@/lib/copy";
 import { newKey } from "@/lib/key";
 import { useOverlay } from "@/lib/overlay";
+import { isElsewhere } from "@/macs/mark";
 import { data } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import type { Outgoing } from "@/state/outbox";
@@ -67,10 +68,10 @@ function useRoundCopy(round: Round): MenuAction[] {
   return [{ label, icon: MessagesSquare, run: () => void copyWithWord(wholeRound(round, name)) }];
 }
 
-/** Nothing is said into a chat that lies in the trash, or that has nobody in it. */
+/** Nothing is said into a chat that lies in the trash, or that has nobody in it. One goes back in a chat on the Mac where it lives. */
 const useCanSay = () => {
   const { chat } = usePeople();
-  return !chat.deletedAt && chat.members.length > 0;
+  return !chat.deletedAt && chat.members.length > 0 && !isElsewhere(chat.id);
 };
 
 /**

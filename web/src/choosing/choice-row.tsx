@@ -36,3 +36,15 @@ export function ChoiceRow({ where, choosing: { ids, last }, chatId, className, c
     </button>
   );
 }
+
+/** A chat of another Mac keeps its place in the list meanwhile. What is done with many at once is done on the Mac where they live. */
+export function Bystander({ className, children }: Pick<ChoiceRowProps, "className" | "children">) {
+  return (
+    <div className={cn("opacity-50", className)}>
+      <span className="invisible flex h-(--text-small--line-height) items-center">
+        <TickSign on={false} />
+      </span>
+      {children}
+    </div>
+  );
+}

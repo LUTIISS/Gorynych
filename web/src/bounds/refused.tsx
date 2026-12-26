@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { menuItem, menuPanel } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
 import { keepOff } from "@/lib/windows";
+import { isElsewhere } from "@/macs/mark";
 import { useWay } from "@/messages/looking";
 import { whatOf } from "@/thread/actions";
 import { usePeople } from "@/thread/people";
@@ -38,8 +39,8 @@ export function Refused({ refusal, memberId = "", times, done }: RefusedProps) {
   const { tool, title, detail, beyond } = refusal;
   const what = COMMANDS.includes(tool) && title ? title : whatOf(refusal);
   const Icon = done ? Check : Fence;
-  // In another version of the chat nobody goes on with it.
-  const isHere = useWay(chat.id) === undefined && !chat.deletedAt;
+  // In another version of the chat nobody goes on with it. And the boundaries of a chat are moved on the Mac where it lives.
+  const isHere = useWay(chat.id) === undefined && !chat.deletedAt && !isElsewhere(chat.id);
   // What nobody could read is written anew by the agent, so there is nothing to allow.
   const canBeAllowed = !done && !beyond.includes("unclear") && isHere && member(memberId) !== undefined;
 

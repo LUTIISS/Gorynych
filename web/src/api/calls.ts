@@ -53,6 +53,7 @@ import type {
   Note,
   OldVersion,
   OpenedSkill,
+  OtherMac,
   Outside,
   Paper,
   PaperInside,
@@ -177,11 +178,11 @@ export interface ChatChange {
 export const changeChat = (chatId: string, change: ChatChange) =>
   request<Chat>("PATCH", `/api/chats/${id(chatId)}`, { body: change });
 
-/** The person has seen everything up to this event. */
 /** Somebody does something on this page. The answer says when nobody was here, if the person has just come back from hours. */
 export const here = () => request<Partial<Away>>("POST", "/api/here", { body: {} });
 
-export const look = (chatId: string, seq: number) =>
+/** The person has seen everything up to this event. Of a chat on another Mac everything there is, when none is named. */
+export const look = (chatId: string, seq: number | undefined) =>
   request("POST", `/api/chats/${id(chatId)}/look`, { body: { seq } });
 
 /** For good. Only what lies in the trash can be erased. */
@@ -304,6 +305,11 @@ export const keepRole = ({ id: roleId, ...role }: Role) => request<Role>("PUT", 
 
 /** Whoever plays it plays no part any more. */
 export const dropRole = (roleId: string) => request("DELETE", `/api/roles/${id(roleId)}`);
+
+/** The link of a new device, which was made on that Mac. */
+export const addMac = (link: string) => request<OtherMac>("POST", "/api/macs", { body: { link }, timeout: 45_000 });
+export const renameMac = (macId: string, name: string) => request<OtherMac>("PATCH", `/api/macs/${id(macId)}`, { body: { name } });
+export const forgetMac = (macId: string) => request<unknown>("DELETE", `/api/macs/${id(macId)}`);
 
 /** The first time it takes up to 8 seconds: a program is asked what it can. */
 export const readSkills = (projectId: string) => request<Skill[]>("GET", `/api/projects/${id(projectId)}/skills`);

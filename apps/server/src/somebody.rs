@@ -64,7 +64,7 @@ impl Server {
     /// has not moved until then.
     pub(crate) fn lies_open(self: &Arc<Self>, chat: String, seq: i64) -> anyhow::Result<()> {
         if self.somebody.is_here() {
-            return self.core.saw(&chat, seq);
+            return self.saw(chat, seq);
         }
         let mut unread = self.somebody.unread();
         let waits = !unread.is_empty();
@@ -81,7 +81,7 @@ impl Server {
                         continue;
                     }
                     for (chat, seq) in std::mem::take(&mut *server.somebody.unread()) {
-                        if let Err(problem) = server.core.saw(&chat, seq) {
+                        if let Err(problem) = server.saw(chat, seq) {
                             note!("a chat that lies open was not taken for read: {problem:#}");
                         }
                     }

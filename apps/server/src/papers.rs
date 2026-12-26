@@ -145,14 +145,18 @@ async fn locked(
     Path(id): Path<String>,
     Query(which): Query<Which>,
 ) -> Result<Response, Refused> {
-    let page = server.core.locked_page(side.of(&id), &which.path).await?;
+    Ok(in_a_frame(server.core.locked_page(side.of(&id), &which.path).await?))
+}
+
+/// Whatever stands in it, and whoever has written it.
+pub fn in_a_frame(page: impl IntoResponse) -> Response {
     let headers = [
         (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
         (header::CONTENT_SECURITY_POLICY, LOCKED_PAGE),
         (header::X_DNS_PREFETCH_CONTROL, HeaderValue::from_static("off")),
         (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
     ];
-    Ok((headers, page).into_response())
+    (headers, page).into_response()
 }
 
 #[derive(Deserialize)]
@@ -178,14 +182,23 @@ async fn page(
     Path(id): Path<String>,
     Query(asked): Query<Drawing>,
 ) -> Result<Response, Refused> {
-    let drawn = server.core.draw_paper(side.of(&id), &asked.path, asked.page, asked.width).await?;
-    let kind = if drawn.starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" };
+    Ok(as_drawing(server.core.draw_paper(side.of(&id), &asked.path, asked.page, asked.width).await?))
+}
+
+pub fn as_drawing(drawn: impl AsRef<[u8]> + IntoResponse) -> Response {
+    let kind = if drawn.as_ref().starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" };
     let headers = [
         (header::CONTENT_TYPE, HeaderValue::from_static(kind)),
         (header::CONTENT_SECURITY_POLICY, LOCKED),
         (header::CACHE_CONTROL, FOR_AN_HOUR),
     ];
-    Ok((headers, drawn).into_response())
+    (headers, drawn).into_response()
+}
+
+/// The same for a file as it is. What is not shown is handed over to be saved.
+pub fn lock(headers: &mut HeaderMap, is_shown: bool) {
+    headers.insert(header::CONTENT_SECURITY_POLICY, LOCKED);
+    headers.insert(header::CACHE_CONTROL, if is_shown { FOR_AN_HOUR } else { HeaderValue::from_static("no-store") });
 }
 
 #[derive(Deserialize)]
@@ -216,11 +229,7 @@ async fn file(
     headers.insert(header::CONTENT_DISPOSITION, if media.is_some() { shown(&name) } else { attached(&name) }?);
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(to - from));
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    headers.insert(header::CONTENT_SECURITY_POLICY, LOCKED);
-    headers.insert(
-        header::CACHE_CONTROL,
-        if media.is_some() { FOR_AN_HOUR } else { HeaderValue::from_static("no-store") },
-    );
+    lock(headers, media.is_some());
     if part.is_some() {
         let said = format!("bytes {from}-{}/{size}", to - 1);
         headers.insert(header::CONTENT_RANGE, HeaderValue::from_str(&said)?);

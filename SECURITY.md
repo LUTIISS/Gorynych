@@ -7,6 +7,7 @@ Say what one has to do and what happens then. The newest version is the one that
 What protects it is described in [docs/api.md](docs/api.md), "From outside": no port is open, a link connects one device once
 and for five minutes, from outside a face is needed as well, and pages keep no key. What agents write is foreign text and never
 becomes a command or a part of the page. On the Mac itself only programs of the same account get in (`apps/server/src/whose.rs`).
-What a folder brings along, hooks and servers, starts only after a yes (`crates/core/src/trust.rs`). Questions before dangerous
-commands (`crates/core/src/risk.rs`) and boundaries (`crates/core/src/gate.rs`) are a help against mistakes and not a wall: an agent
-works with the rights of the person.
+Another Gorynych that is let in has a key of its own and a short list of what it may do (`apps/server/src/mac.rs`), and what it says is
+foreign text as well. What a folder brings along, hooks and servers, starts only after a yes (`crates/core/src/trust.rs`). Questions
+before dangerous commands (`crates/core/src/risk.rs`) and boundaries (`crates/core/src/gate.rs`) are a help against mistakes and not a
+wall: an agent works with the rights of the person.

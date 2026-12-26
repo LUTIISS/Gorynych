@@ -13,6 +13,7 @@ import { lately } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { SPACIOUS, useMedia, useNow, WIDE } from "@/lib/hooks";
 import { projectAddress } from "@/lib/windows";
+import { ownChats } from "@/macs/everywhere";
 import { useLinesOf } from "@/overview/brief";
 import { useBeginChat } from "@/project/begin-chat";
 import { takeWords } from "@/project/task-line";
@@ -66,7 +67,7 @@ export function BoardScreen() {
   const byProject = !isTeam && wide && get("by") === "project";
   const projects = useData((data) => data.projects);
   const accounts = useData((data) => data.accounts);
-  const chats = useData((data) => data.chats);
+  const chats = useData(ownChats);
   const tasks = useBoardTasks(projects, chats, projectId, !isTeam);
   const team = useTeam(isTeam);
   const isEmpty = chats.length === 0 && tasks.cards.length === 0;
@@ -171,7 +172,7 @@ const stages: readonly Stage[] = ["queue", "done"];
 const byWeight: readonly Column[] = ["needs", "review", "work", "queue", "done"];
 
 function Board({ filters, tasks, byProject, wide }: BoardProps) {
-  const chats = useData((data) => data.chats);
+  const chats = useData(ownChats);
   const projects = useData((data) => data.projects);
   const cards = useMemo(() => cardsOf(chats, tasks.cards, filters), [chats, tasks.cards, filters]);
   useLinesOf(columns.flatMap((column) => cards.chats[column]));

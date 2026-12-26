@@ -25,7 +25,10 @@ import {
 } from "@/lib/chats";
 import { cn } from "@/lib/cn";
 import { ROOMY, useMedia, useNow, WIDE } from "@/lib/hooks";
+import { later } from "@/lib/later";
 import { useOverlay } from "@/lib/overlay";
+import { useEveryProject } from "@/macs/everywhere";
+import { isSecret, readPasted } from "@/pasted/read";
 import { NewsOffer } from "@/news/news-offer";
 import { useLinesOf } from "@/overview/brief";
 import { BringRow } from "@/sessions/bring/bring-row";
@@ -39,6 +42,8 @@ import { Welcome } from "@/shell/welcome";
 import { ask, restore } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { text } from "@/text";
+
+const PastedWords = later(() => import("@/later/places").then((file) => file.PastedWords));
 
 const places: { place: Place; label: string }[] = [
   { place: "chats", label: text.chats.title },
@@ -56,8 +61,9 @@ export function ChatsScreen() {
   const roomy = useMedia(ROOMY);
   const { get, set } = useAddress();
   const place = places.find((one) => one.place === get("tab"))?.place ?? "chats";
-  const keepWords = useCallback((q: string) => set({ q }), [set]);
+  const keepWords = useCallback((q: string) => set({ q: isSecret(q) ? undefined : q }), [set]);
   const [words, setWords] = useWords(get("q") ?? "", keepWords);
+  const isLink = readPasted(words) !== undefined;
   const filters: Filters = {
     words,
     projectId: get("project"),
@@ -132,14 +138,18 @@ export function ChatsScreen() {
             )}
           </ListHead>
           <Tabs.Content value={place} tabIndex={-1} className="pt-1 outline-none">
-            <Found
-              place={place}
-              chats={chats.filter((chat) => isIn(chat, place))}
-              terminal={place === "chats" ? terminal : NONE}
-              filters={filters}
-              filtered={filtered}
-              onReset={reset}
-            />
+            {isLink ? (
+              <PastedWords words={words} onDone={() => setWords("")} />
+            ) : (
+              <Found
+                place={place}
+                chats={chats.filter((chat) => isIn(chat, place))}
+                terminal={place === "chats" ? terminal : NONE}
+                filters={filters}
+                filtered={filtered}
+                onReset={reset}
+              />
+            )}
           </Tabs.Content>
         </Tabs.Root>
       )}
@@ -213,7 +223,7 @@ interface FoundProps {
 }
 
 function Found({ place, chats, terminal, filters, filtered, onReset }: FoundProps) {
-  const projects = useData((data) => data.projects);
+  const projects = useEveryProject();
   const overlay = useOverlay();
   const now = useNow();
   const repeats = useData((data) => data.repeats);
