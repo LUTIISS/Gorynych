@@ -233,6 +233,8 @@ async fn what_others_have_written_into_the_same_folder_is_named_and_stays() {
     here.ask("пиши: both.txt theirs").await;
     here.ask_in(&other, &format!("пиши: lines.txt {}", "ONE\n2\n3\n4\nFIVE\n".replace('\n', "\\n"))).await;
     here.ask_in(&other, "пиши: other.txt x").await;
+    // No person is that fast, and the disks of Linux have a clock that is some milliseconds behind.
+    tokio::time::sleep(Duration::from_millis(50)).await;
     here.write("both.txt", "theirs and mine");
     here.write("mine.txt", "x");
 
