@@ -97,3 +97,21 @@ export function leaveHistory(chatId: string) {
   const first = (at === -1 ? held.events.length : at) - PAGE;
   if (first > 0) put(chatId, (history) => ({ ...history, events: history.events.slice(first), more: true }));
 }
+
+/** An open chat may hold so many events before it lets go of its beginning. */
+const MOST = 5 * PAGE;
+
+/**
+ * A chat may stay open for days while agents write in it. Everything that has come since would stay drawn: a thousand answers are half a
+ * gigabyte, and all of them are looked at with every new event. So for whoever is at its end the chat is again as it was when it was
+ * opened: the last pages, and the rest comes back when somebody goes up to it. `needed`: the first event that must stay in any case,
+ * because somebody still works at it or waits for an answer to it.
+ */
+export function leaveBeginning(chatId: string, needed = Number.POSITIVE_INFINITY) {
+  const held = data.get().history[chatId];
+  if (!held?.loaded || held.status !== "idle" || held.events.length <= MOST) return;
+  const last = held.events.length - 2 * PAGE;
+  // With a message at its beginning: an answer without its question would look like one that has lost it.
+  const first = held.events.findLastIndex(({ seq, body }, place) => place <= last && seq <= needed && ["user", "relay"].includes(body.kind));
+  if (first > 0) put(chatId, (history) => ({ ...history, events: history.events.slice(first), more: true }));
+}

@@ -15,7 +15,7 @@ import { leaveLook, useShown } from "@/messages/looking";
 import { YoursLine } from "@/overview/yours";
 import { BelongsLine } from "@/sorting/belongs-line";
 import { useFreshNames } from "@/papers/named";
-import { loadOlder } from "@/state/history";
+import { leaveBeginning, loadOlder } from "@/state/history";
 import { keepPlace, type Place, placeIn } from "@/state/places";
 import type { Outgoing } from "@/state/outbox";
 import { answered, atEnd, cameBack } from "@/state/reading";
@@ -213,6 +213,12 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   useReading(chat, isOther ? undefined : last, !away);
   useFreshNames(chat.id, events);
   useEffect(() => atEnd.set(isAtEnd), [isAtEnd]);
+  // Nobody sees it go, and nothing has to be drawn of it any more. In another version there is nothing that grows.
+  const atWork = chat.members.flatMap(({ id, state }) => (state === "idle" ? [] : [whole.at[id], ...(whole.queue[id] ?? [])]));
+  const needed = Math.min(...atWork.flatMap((round) => round?.question?.seq ?? []), ...asks.map(({ seq }) => seq));
+  useEffect(() => {
+    if (isAtEnd && !isOther) leaveBeginning(chat.id, needed);
+  }, [chat.id, isAtEnd, isOther, last, needed]);
 
   const empty = events.length === 0 && outgoing.length === 0;
   const alone = chat.members.length === 1;
