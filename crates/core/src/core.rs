@@ -748,7 +748,7 @@ impl Core {
         self.wake_who_waits()
     }
 
-    fn going_on(&self) -> MutexGuard<'_, HashMap<String, Between>> {
+    pub(crate) fn going_on(&self) -> MutexGuard<'_, HashMap<String, Between>> {
         self.going_on.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
@@ -1473,10 +1473,16 @@ impl Core {
     }
 
     pub fn stop(self: &Arc<Self>, member: &str) -> Result<()> {
-        self.lock().store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
-        let has_not_begun = self.going_on().remove(member).is_some();
+        let has_not_begun = {
+            let inner = self.lock();
+            inner.store.member(member)?.context(word!("Такого участника нет", "There is no such member"))?;
+            // Under the lock, as where it begins (`begin_or_go_on`): only one of both finds it there.
+            self.going_on().remove(member).is_some()
+        };
         if has_not_begun {
             self.finish(member, TurnStatus::Stopped, None, None, None);
+            // What was said after it is answered, as after any other stop.
+            self.order(member, Order::Wake);
         } else {
             self.order(member, Order::Stop);
         }
@@ -1654,7 +1660,8 @@ impl Core {
         let settings = member::Settings { model: member.model, mode: member.mode };
         // A command alone tells nothing, and then it is told with the next message.
         let back = member.back.filter(|_| told.is_some());
-        Some(Next { seq: next.seq, text, files: files_of(next.body), settings, told, session: member.session, back })
+        let (seq, session, files) = (next.seq, member.session, files_of(next.body));
+        Some(Next { seq, text, files, settings, told, session, back, goes_on: false })
     }
 
     /// What to say for an answer that has broken off. Where nothing had been done, the same message once more. Otherwise
@@ -1682,7 +1689,7 @@ impl Core {
             let back = back.filter(|_| told.is_some());
             let words = [news, back.as_deref().and_then(talk::Back::read), Some(talk::GO_ON.into())];
             let text = words.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
-            return Some(Next { seq, text, files: Vec::new(), settings, told, session, back });
+            return Some(Next { seq, text, files: Vec::new(), settings, told, session, back, goes_on: with_the_app });
         }
         if with_the_app {
             let before = inner.store.given_before(&member, seq).ok()?;
@@ -1691,7 +1698,7 @@ impl Core {
         let (text, told) = self.words_for(&inner, &member, &message, member.session.is_none(), &around).ok()?;
         let text = if has_begun { format!("{text}\n\n{}", talk::GO_ON) } else { text };
         let back = back.filter(|_| told.is_some());
-        Some(Next { seq, text, files: files_of(message.body), settings, told, session, back })
+        Some(Next { seq, text, files: files_of(message.body), settings, told, session, back, goes_on: with_the_app })
     }
 
     /// Without the lock: a drive that sleeps takes its time, and nobody else should wait for it.
@@ -1950,9 +1957,25 @@ impl Core {
         told: Option<&Option<String>>,
         state: MemberState,
     ) -> bool {
+        self.begin_or_go_on(id, seq, told, state, false)
+    }
+
+    /// `goes_on`: by itself, after a start of the app.
+    pub(crate) fn begin_or_go_on(
+        self: &Arc<Self>,
+        id: &str,
+        seq: i64,
+        told: Option<&Option<String>>,
+        state: MemberState,
+        goes_on: bool,
+    ) -> bool {
         let mut inner = self.lock();
         // Between the reading of a message and this moment the person may have gone back from it.
         if seq > 0 && !inner.store.is_heard_by(id, seq).unwrap_or(false) {
+            return false;
+        }
+        // Or has stopped it before its turn had come.
+        if goes_on && !self.going_on().contains_key(id) {
             return false;
         }
         if let Err(error) = inner.store.begin(id, seq, told) {

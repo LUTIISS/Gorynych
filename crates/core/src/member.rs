@@ -59,6 +59,8 @@ pub struct Next {
     pub session: Option<String>,
     /// That the person has gone back, if this message tells it.
     pub back: Option<String>,
+    /// It was broken off with the app and is taken up by itself.
+    pub goes_on: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -313,7 +315,8 @@ impl Work {
     }
 
     /// `is_new`: not one that it has begun with before.
-    fn take(&mut self, Next { seq, text, files, settings, told, session, back }: Next, is_new: bool) -> bool {
+    fn take(&mut self, next: Next, is_new: bool) -> bool {
+        let Next { seq, text, files, settings, told, session, back, goes_on } = next;
         self.chosen = settings.mode;
         // Read together with the message, so settings that were changed before it was sent always count for it.
         let is_outgrown = std::mem::take(&mut self.outgrown) || self.core.is_taken_over(&self.id);
@@ -326,7 +329,7 @@ impl Work {
         let state = if self.agent.is_some() { MemberState::Working } else { MemberState::Starting };
         self.core.note_if_behind(&self.id);
         // What cannot be marked as taken would be taken again and again.
-        if !self.core.begin(&self.id, seq, told.as_ref(), state) {
+        if !self.core.begin_or_go_on(&self.id, seq, told.as_ref(), state, goes_on) {
             return false;
         }
         self.busy = true;

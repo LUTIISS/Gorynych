@@ -210,6 +210,9 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::Said;
+    use crate::core::steps::chat_of;
+    use crate::model::{Body, ChatEvent, Push, TurnStatus};
 
     #[test]
     fn what_was_between_two_runs_is_read_from_the_last_sign_and_the_clock_of_the_mac() {
@@ -242,5 +245,30 @@ mod tests {
         for between in [Between::Renewed, Between::Restarted, Between::Sudden] {
             assert!(between.in_words(true).contains("Продолжаю") && between.in_words(false).contains("оборвался"));
         }
+    }
+
+    /// Its turn comes in this very moment: to look around in a folder before that takes seconds on a drive that sleeps.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_answer_that_was_stopped_before_its_turn_had_come_does_not_go_on_and_what_was_said_after_it_is_answered()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, chat) = chat_of(&dir, &["claude/own"]);
+        let id = &chat.members[0].id;
+        let mut heard = core.subscribe(None).unwrap().1;
+        let mut ended = async || loop {
+            let push = tokio::time::timeout(Duration::from_secs(15), heard.recv()).await.unwrap().unwrap();
+            if let Push::Event { event: ChatEvent { body: Body::Turn { status, .. }, .. } } = &*push {
+                break *status;
+            }
+        };
+        let Said::Seq(first) = core.say(&chat.id, "раз", std::slice::from_ref(id)).unwrap() else { panic!() };
+        assert_eq!(ended().await, TurnStatus::Done);
+        core.going_on().insert(id.clone(), Between::Sudden);
+        let to = vec![id.clone()];
+        let after = Body::User { text: "два".into(), to, files: Vec::new(), repeated: false, offered: false };
+        core.lock().store.add_event(&chat.id, None, &after).unwrap();
+        core.stop(id).unwrap();
+        assert!(!core.begin_or_go_on(id, first, None, MemberState::Starting, true), "nothing can stop it any more");
+        assert_eq!([ended().await, ended().await], [TurnStatus::Stopped, TurnStatus::Done]);
     }
 }
