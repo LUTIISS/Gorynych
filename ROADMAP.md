@@ -4,13 +4,12 @@ In the order in which it is likely to come. What is done stands in the [releases
 
 ## Being built
 
-- [ ] A companion on the desktop that says what goes on and takes a task
-- [ ] Files that go back together with a message: how the project was before each one, and names before anything returns
-- [ ] A page that needs less of the machine, also with hundreds of chats
+- [ ] A password for coming in from outside beside the face, and a way back in for whoever has lost both
+- [ ] A second look at everything that is there: what is slow, what is double, what breaks when nobody looks
 
 ## Being drawn
 
-- [ ] A password for coming in from outside beside the face, and a way back in for whoever has lost both
+- [ ] Jira, GitLab and other services of a team, for the agents and beside the tasks of GitHub
 - [ ] A mode for whoever wants to see the code
 - [ ] Sessions in the cloud, of Claude Code and Codex, in the same list
 - [ ] A new chat on another Mac, and the overviews of its chats

@@ -23,6 +23,10 @@ this app is about.
 - **From the terminal and back.** Conversations that you have begun with `claude`, `codex` or `agy` are found and go on here, with
   everything that was said.
 - **On your iPhone, without an app and without a VPN there.** A link, your face, and you can answer from anywhere.
+- **Your other Macs in the same list.** The chats of a Mac mini in the cupboard or of another account are read, written in and allowed from
+  here. Its agents, sign-ins and files stay there.
+- **A companion on your desktop.** He stands on the Dock, shows how all chats are doing, takes a task from any program and lets you say yes
+  to an agent without opening the window. He is off until you let him out.
 - **What they make opens in the chat.** Point at the name of a deck, a PDF, a picture, a table or a text in an answer and leaf
   through it, press it and it opens beside the conversation, on the phone as well. When an agent writes it anew, you see it anew.
 - **What is done, what is next.** An overview of each chat and each project, a board of all chats, issues and pull requests,
