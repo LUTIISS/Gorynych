@@ -10,9 +10,12 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use block2::RcBlock;
 use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class};
 use objc2_app_kit::{NSApplication, NSPanel, NSView, NSWindowCollectionBehavior, NSWindowDidResignKeyNotification};
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSOperationQueue, NSPoint, NSRect, NSSize};
+use objc2_foundation::{
+    NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue, NSPoint, NSRect, NSSize,
+};
 use wry::raw_window_handle::{AppKitWindowHandle, HandleError, HasWindowHandle, WindowHandle};
 use wry::{
     NewWindowResponse, PermissionKind, PermissionResponse, WebView, WebViewBuilder, WebViewBuilderExtDarwin as _,
@@ -54,6 +57,38 @@ define_class!(
     }
 );
 
+/// Hears of something for as long as it is held. macOS keeps whoever listens until it is told that they are gone, and what is made in
+/// their place at the same address would be heard by both.
+struct Listener(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+
+impl Listener {
+    /// `queue`: where it is told. Without one that is where it happens.
+    fn new(
+        name: &NSNotificationName,
+        of: &AnyObject,
+        queue: Option<&NSOperationQueue>,
+        heard: impl Fn() + 'static,
+    ) -> Self {
+        let heard = RcBlock::new(move |_: NonNull<NSNotification>| heard());
+        // SAFETY: the block needs nothing of whoever it is told about, and it is called where the caller has said.
+        Self(unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(name),
+                Some(of),
+                queue,
+                &heard,
+            )
+        })
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        // SAFETY: it is what the same center has given for it.
+        unsafe { NSNotificationCenter::defaultCenter().removeObserver(self.0.as_ref()) };
+    }
+}
+
 /// wry wants to know which view the page stands in.
 struct Inside(NonNull<c_void>);
 
@@ -70,6 +105,8 @@ pub struct Slate {
     /// When it was closed. Without that it is open.
     closed: Option<Instant>,
     left: Rc<dyn Fn(Left)>,
+    /// Hears when another window gets the keyboard.
+    _behind: Listener,
 }
 
 impl Slate {
@@ -118,19 +155,11 @@ impl Slate {
             .with_on_web_content_process_terminate_handler(move || gone(Left::Gone))
             .build(&Inside(NonNull::from(&*view).cast()))?;
         let behind = left.clone();
-        let heard = RcBlock::new(move |_: NonNull<NSNotification>| behind(Left::Behind));
-        // SAFETY: a name that the system gives, and the block is only called on the main queue.
-        let token = unsafe {
-            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
-                Some(NSWindowDidResignKeyNotification),
-                Some(panel.as_ref()),
-                Some(&NSOperationQueue::mainQueue()),
-                &heard,
-            )
-        };
-        // Whoever listens to a window that is gone hears nothing.
-        std::mem::forget(token);
-        Ok(Self { page, panel, closed: Some(Instant::now()), left })
+        let queue = NSOperationQueue::mainQueue();
+        // SAFETY: a name that the system gives.
+        let name = unsafe { NSWindowDidResignKeyNotification };
+        let behind = Listener::new(name, panel.as_ref(), Some(&queue), move || behind(Left::Behind));
+        Ok(Self { page, panel, closed: Some(Instant::now()), left, _behind: behind })
     }
 
     pub fn is_open(&self) -> bool {
@@ -211,7 +240,30 @@ fn address(chat: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
+    use objc2_foundation::NSString;
+
     use super::*;
+
+    #[test]
+    fn whoever_has_listened_to_a_slate_that_is_gone_hears_nothing_of_the_next_one() {
+        let (window, other) = (NSString::from_str("a window"), NSString::from_str("another one"));
+        let name = NSString::from_str("gorynych-test-of-the-slate");
+        let tell = |of: &NSString| unsafe {
+            NSNotificationCenter::defaultCenter().postNotificationName_object(&name, Some(of));
+        };
+        let heard = Rc::new(Cell::new(0));
+        let count = heard.clone();
+        let listener = Listener::new(&name, &window, None, move || count.set(count.get() + 1));
+        tell(&window);
+        tell(&other);
+        assert_eq!(heard.get(), 1, "it hears of its own window only");
+        drop(listener);
+        tell(&window);
+        assert_eq!(heard.get(), 1);
+        assert_eq!(Rc::strong_count(&heard), 1, "and nothing of it is kept");
+    }
 
     #[test]
     fn only_the_id_of_a_chat_comes_into_the_address() {
