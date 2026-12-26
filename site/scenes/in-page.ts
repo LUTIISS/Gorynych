@@ -186,7 +186,15 @@ export function installFreezer() {
     text = dark(text);
     const isUsed = (name: string) => text.includes(`var(${name}`) || text.includes(`${name}:`);
     const known = getComputedStyle(root);
-    const values = [...names].filter(isUsed).map((name) => `${name}:${dark(known.getPropertyValue(name).trim())}`);
+    // `initial` and a gap both read as nothing, and between the two stands whether a colour of the day or of the night counts.
+    const probe = document.body.appendChild(document.createElement("i"));
+    const isUnset = (name: string) => {
+      probe.style.setProperty("--probe", `var(${name}, nowhere)`);
+      return getComputedStyle(probe).getPropertyValue("--probe").trim() === "nowhere";
+    };
+    const valueOf = (name: string) => dark(known.getPropertyValue(name).trim()) || (isUnset(name) ? "initial" : " ");
+    const values = [...names].filter(isUsed).map((name) => `${name}:${valueOf(name)}`);
+    probe.remove();
     const marked = [...document.styleSheets]
       .flatMap((sheet) => [...sheet.cssRules])
       .filter((rule) => rule instanceof CSSPropertyRule && isUsed(rule.name)) as CSSPropertyRule[];

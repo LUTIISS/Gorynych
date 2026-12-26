@@ -178,7 +178,7 @@ const ru = {
       ["Чужой проект сначала спросит", "Его хуки, серверы и служебные команды ждут твоего «да»."],
       ["Оборвалось? Продолжит сам", "После обновления или перезагрузки Mac агент берётся за ответ с того же места."],
       ["Итог задачи", "Что вышло, что проверить и что решить. Отметь строку или скажи, что не так."],
-      ["Состояние", `Страница о том, как себя чувствует сам ${product.name}: кто работает, сколько занимает места и что ломалось за неделю.`],
+      ["Зайти с чужого компьютера", "Набери там буквы, которые покажет телефон. Через час компьютер всё забудет."],
     ],
   },
   oven: {
@@ -258,6 +258,12 @@ const ru = {
         ask: "Как открыть его на iPhone?",
         answer:
           "На Mac включи «Доступ снаружи», один раз понадобится бесплатный аккаунт Tailscale. Потом наведи камеру iPhone на код и подтверди вход лицом. Ни приложения, ни VPN на телефон ставить не нужно, и портов наружу Mac не открывает. Это бета: кто войдёт с телефона, работает на всём Mac со всем, что можно агентам.",
+      },
+      {
+        id: "lost",
+        ask: "А если телефон потеряется?",
+        answer:
+          `Отключи его в разделе «Телефон и доступ», и на нём всё закроется сразу. Mac далеко? Открой свой адрес на любом компьютере, введи пароль и один из восьми кодов восстановления: ${product.name} впустит на час и первым делом спросит, что потерялось. Пароль и коды задаются на Mac заранее, а коды держи на бумаге, не в телефоне.`,
       },
       {
         id: "macs",
@@ -477,7 +483,7 @@ const en: Words = {
       ["A foreign project asks first", "Its hooks, servers and helper commands wait for your yes."],
       ["Broken off? It goes on by itself", "After an update or a restart of the Mac the agent takes up the answer from the same place."],
       ["What a task has brought", "What came of it, what to check and what to decide. Tick a line, or say what is wrong with it."],
-      ["Status", `How ${product.latin} itself is doing: who is at work, how much room it takes and what broke in the last week.`],
+      ["In from a computer that is not yours", "Type the letters there that your phone shows. In an hour the computer has forgotten everything."],
     ],
   },
   oven: {
@@ -557,6 +563,12 @@ const en: Words = {
         ask: "How do I open it on my iPhone?",
         answer:
           "Turn on “Access from anywhere” on the Mac, which needs a free Tailscale account once. Then point the camera of the iPhone at the code and confirm with your face. There is no app and no VPN to install on the phone, and the Mac opens no ports. This is a beta: whoever gets in from the phone works on the whole Mac, with everything the agents may do.",
+      },
+      {
+        id: "lost",
+        ask: "What if I lose my phone?",
+        answer:
+          `Disconnect it under “Phone and access”, and everything on it closes at once. The Mac is far away? Open your address on any computer and type your password and one of the eight recovery codes: ${product.latin} lets you in for an hour, and the first thing it asks is what was lost. You set the password and the codes on the Mac beforehand. Keep the codes on paper and not in the phone.`,
       },
       {
         id: "macs",
