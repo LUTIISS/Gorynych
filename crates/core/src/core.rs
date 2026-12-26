@@ -217,6 +217,9 @@ pub struct Core {
     /// The pages that are open, by a name they have given themselves, and whether each can be seen.
     pages: Mutex<HashMap<String, Page>>,
     pub(crate) trust_told: trust::Told,
+    /// How often somebody has had the lock.
+    #[cfg(test)]
+    taken: AtomicU64,
 }
 
 struct Page {
@@ -449,6 +452,8 @@ impl Core {
             suggests: AtomicBool::new(false),
             pages: Mutex::default(),
             trust_told: Mutex::default(),
+            #[cfg(test)]
+            taken: AtomicU64::default(),
         });
         core.begin_to_ask()?;
         core.recover()?;
@@ -461,6 +466,8 @@ impl Core {
         // A panic elsewhere must not silence every chat.
         let inner = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         log::waited(began.elapsed(), std::panic::Location::caller());
+        #[cfg(test)]
+        self.taken.fetch_add(1, Ordering::Relaxed);
         inner
     }
 
@@ -1831,24 +1838,16 @@ impl Core {
         // After an answer that had broken off the line stood still for the others too.
         let chat = inner.store.member(id).ok().flatten().map(|member| member.chat);
         let woken = chat.map_or(Ok(Vec::new()), |chat| inner.advance(self, &chat, false)).unwrap_or_default();
+        // Under the same lock: its queue is empty already, and whoever was told of the chat between the two saw one in which nobody works.
+        inner.now_does(self, id, state);
         drop(inner);
-        self.set_state(id, state);
         woken.iter().for_each(|id| self.order(id, Order::Wake));
         self.give_a_sign();
         true
     }
 
     pub(crate) fn set_state(&self, id: &str, state: MemberState) {
-        let mut inner = self.lock();
-        let Ok(Some(row)) = inner.store.member(id) else { return };
-        let now = inner.live.entry(id.to_owned()).or_default();
-        now.chat.clone_from(&row.chat);
-        now.state = state;
-        now.heard = Some(Instant::now());
-        now.quiet = (state == MemberState::Idle).then(|| now.quiet.unwrap_or_else(Instant::now));
-        if let Ok(chat) = inner.chat(&row.chat) {
-            self.send(Push::Chat { chat });
-        }
+        self.lock().now_does(self, id, state);
     }
 
     pub(crate) fn set_session(&self, id: &str, session: Option<&str>) {
@@ -2316,6 +2315,18 @@ impl Inner {
         })
     }
 
+    fn now_does(&mut self, core: &Core, id: &str, state: MemberState) {
+        let Ok(Some(row)) = self.store.member(id) else { return };
+        let now = self.live.entry(id.to_owned()).or_default();
+        now.chat.clone_from(&row.chat);
+        now.state = state;
+        now.heard = Some(Instant::now());
+        now.quiet = (state == MemberState::Idle).then(|| now.quiet.unwrap_or_else(Instant::now));
+        if let Ok(chat) = self.chat(&row.chat) {
+            core.send(Push::Chat { chat });
+        }
+    }
+
     pub(crate) fn push_chat_of(&self, core: &Core, member: &str) {
         if let Ok(Some(row)) = self.store.member(member)
             && let Ok(chat) = self.chat(&row.chat)
@@ -2494,5 +2505,44 @@ mod names {
         assert_eq!(store_in(&before), before.join("shtab.db"));
         std::fs::create_dir(all.path().join("Gorynych")).unwrap();
         assert_eq!(folder_in(all.path()), all.path().join("Gorynych"));
+    }
+}
+
+/// What belongs together is done under one taking of the lock. Between two of them somebody else may look, on a busy Mac above all.
+#[cfg(test)]
+mod one_lock {
+    use super::*;
+
+    /// A chat with one member, and the number of a message that waits for it.
+    fn with_a_message(data: &Path) -> (Arc<Core>, i64) {
+        let core = Core::open(&Paths::new(data.to_owned())).unwrap();
+        let inner = core.lock();
+        inner.store.add_project("p", "сайт", "/tmp/x").unwrap();
+        inner.store.add_chat("c", "p", "Шапка", None).unwrap();
+        let account = AccountRef::parse("claude/own").unwrap();
+        inner.store.add_member("m", "c", &account, None, Mode::Ask, 0).unwrap();
+        let (text, to) = ("привет".into(), vec!["m".into()]);
+        let said = Body::User { text, to, files: Vec::new(), repeated: false, offered: false };
+        let seq = inner.store.add_event("c", None, &said).unwrap().seq;
+        drop(inner);
+        (core, seq)
+    }
+
+    /// How often the lock is taken for it.
+    fn taken(core: &Core, act: impl FnOnce()) -> u64 {
+        let before = core.taken.load(Ordering::Relaxed);
+        act();
+        core.taken.load(Ordering::Relaxed) - before
+    }
+
+    #[tokio::test]
+    async fn a_member_that_has_taken_a_message_is_at_work_from_that_moment_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, seq) = with_a_message(dir.path());
+        let member = || core.chat("c").unwrap().members.remove(0);
+        assert_eq!((member().queued, member().state), (1, MemberState::Idle));
+        let taken = taken(&core, || assert!(core.begin("m", seq, None, MemberState::Working)));
+        assert_eq!(taken, 1, "whoever looks in between sees nobody at work and nothing that waits");
+        assert_eq!((member().queued, member().state), (0, MemberState::Working));
     }
 }
