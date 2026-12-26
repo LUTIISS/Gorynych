@@ -21,10 +21,13 @@ use crate::sorting::Deed;
 use crate::{let_in, note, say, word};
 
 pub mod copy;
+mod patient;
 mod smaller;
 
+use patient::{PATIENCE, Patient};
+
 pub struct Store {
-    db: Connection,
+    db: Patient,
     /// What agents have said while there was no room on the disk, with the numbers that it will have.
     owed: RefCell<Vec<ChatEvent>>,
     /// Who has finished meanwhile.
@@ -440,11 +443,6 @@ fn missed() -> String {
     format!("{EVENT} WHERE seq > ? AND EXISTS (SELECT 1 FROM chat WHERE id = event.chat) ORDER BY seq LIMIT ?")
 }
 
-/// How long the core waits for somebody else who writes into its file, like `gorynych link`. Everybody waits with it, for its lock.
-const PATIENCE: Duration = Duration::from_secs(1);
-/// As soon as that was too long once, what agents say waits in memory, and until it is written down nobody waits anew with every word.
-const BRIEFLY: Duration = Duration::from_millis(20);
-
 /// Words as they are written in the table.
 fn as_stored(words: &str) -> Result<String> {
     Ok(serde_json::to_string(words)?.trim_matches('"').to_owned())
@@ -476,7 +474,7 @@ impl Store {
                 "This data was written by a newer Gorynych. Update the app"
             ));
         }
-        let mut store = Self { db, owed: RefCell::default(), rested: RefCell::default() };
+        let mut store = Self { db: Patient::new(db), owed: RefCell::default(), rested: RefCell::default() };
         if version < VERSION {
             store.renew(version, path)?;
         }
@@ -489,7 +487,7 @@ impl Store {
             Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
         db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(note_what_is_slow))?;
         db.busy_timeout(PATIENCE)?;
-        Ok(Self { db, owed: RefCell::default(), rested: RefCell::default() })
+        Ok(Self { db: Patient::new(db), owed: RefCell::default(), rested: RefCell::default() })
     }
 
     fn renew(&mut self, from: i64, path: &Path) -> Result<()> {
@@ -1346,7 +1344,6 @@ impl Store {
     pub fn keep_event(&self, chat: &str, member: Option<&str>, body: &Body) -> ChatEvent {
         self.add_event(chat, member, body).unwrap_or_else(|problem| {
             note!("an event waits to be stored: {problem:#}");
-            let _ = self.waits(BRIEFLY);
             let (chat_id, member_id) = (chat.to_owned(), member.map(str::to_owned));
             let event = ChatEvent { seq: self.next_seq(), chat_id, member_id, at: now(), body: body.clone() };
             self.owed.borrow_mut().push(event.clone());
@@ -1376,7 +1373,7 @@ impl Store {
             self.set_busy(&id, false)?;
             self.rested.borrow_mut().remove(&id);
         }
-        self.waits(PATIENCE)
+        Ok(())
     }
 
     /// For somebody else who writes into the same file.
@@ -2264,16 +2261,20 @@ mod tests {
         store.add_chat("c", "p", "Шапка", None).unwrap();
         let other = Connection::open(&path).unwrap();
         other.execute_batch("BEGIN IMMEDIATE").unwrap();
-        let began = std::time::Instant::now();
+        let waits = || store.db.pragma_query_value::<i64, _>(None, "busy_timeout", |row| row.get(0)).unwrap();
+        let first = waits();
+        // With each request of a page it is noted that this device was there.
+        assert!(store.seen_device("phone").is_err());
+        assert!(first > 0 && waits() == 0, "{} ms for each of them, and everybody waits along", waits());
         let said = |n: usize| store.keep_event("c", Some("m"), &Body::Answer { text: format!("слово {n}") }).seq;
         let kept: Vec<i64> = (0..8).map(said).collect();
-        assert!(began.elapsed() < PATIENCE * 4, "{:?} for eight words, and everybody waits", began.elapsed());
         let problem = store.add_event("c", None, &Body::Note { text: "и я".into() }).unwrap_err();
         assert!(crate::room::in_words(&problem).contains("другой программ"), "{problem:#}");
         other.execute_batch("ROLLBACK").unwrap();
         store.add_event("c", None, &Body::Note { text: "и я".into() }).unwrap();
         let there: Vec<i64> = store.page("c", i64::MAX, 100).unwrap().iter().map(|event| event.seq).collect();
         assert_eq!((&there[..8], there.len(), store.owes()), (&kept[..], 9, 0));
+        assert_eq!(waits(), first, "the next one is waited for again");
     }
 
     #[test]
