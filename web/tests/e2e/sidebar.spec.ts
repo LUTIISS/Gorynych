@@ -3,7 +3,7 @@ import type { Chat } from "../../src/api/types.ts";
 import type { MockCore } from "../mock/core.ts";
 import { chat, earlier, manyProjects } from "../mock/world.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf } from "./steps.ts";
+import { boxOf, messageBox } from "./steps.ts";
 
 const side = (page: Page) => page.getByRole("complementary");
 const rows = (page: Page) => side(page).locator("[data-chat]");
@@ -190,6 +190,25 @@ test("many projects have a field that narrows them, and one without chats leads 
   await side(page).getByRole("link", { name: "Новый чат в проекте Ёлка" }).click();
   await expect(page).toHaveURL(new RegExp("/new\\?project="));
   await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("Ёлка");
+});
+
+test("whoever types into the list while the chat is still coming goes on typing there", async ({ page, core }) => {
+  core.state.projects.push(...manyProjects());
+  const field = side(page).getByRole("searchbox", { name: "Проект или чат" });
+  let comes = () => {};
+  const isWanted = new Promise<void>((done) => (comes = done));
+  await page.route("**/assets/chat-*.js", async (route) => {
+    await isWanted;
+    await route.continue();
+  });
+  await page.goto(`${core.url}/chat/safari`);
+  await field.click();
+  await page.keyboard.type("ви");
+  comes();
+  await expect(messageBox(page)).toBeVisible();
+  await page.keyboard.type("део");
+  await expect(field).toHaveValue("видео");
+  await expect(rows(page)).toHaveText([/Загрузка видео/]);
 });
 
 test("on the page of all chats one field looks through them, and no row runs from the pointer when the other comes back", async ({ page, core }) => {

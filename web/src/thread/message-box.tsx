@@ -1,5 +1,6 @@
 import { type ComponentProps, type KeyboardEvent, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
+import { isInField } from "@/lib/focus";
 import { TOUCH, WIDE } from "@/lib/hooks";
 import { sendsMessage } from "@/lib/keys";
 import { isKeyboardOnScreen } from "@/lib/viewport";
@@ -45,7 +46,8 @@ export function MessageBox({
 
   // Focus opens the keyboard on a touch screen and hides half of the chat, so there it is left to the person.
   useLayoutEffect(() => {
-    if (!waits && !matchMedia(TOUCH).matches) box.current?.focus();
+    // The chat may come a moment later than the rest of the page, and somebody types elsewhere already.
+    if (!waits && !matchMedia(TOUCH).matches && !isInField(document.activeElement)) box.current?.focus();
     // Only when the chat opens.
   }, []);
   useStrayKeys(box, () => onSubmit(false));
