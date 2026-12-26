@@ -48,6 +48,14 @@ test("the windows after the film come when somebody is near them, and until then
   expect(asked.filter((path) => path.endsWith(".js") && path.includes("rooms"))).toHaveLength(1);
 });
 
+test("whoever lands in the middle of the page, by a link or with a step back, finds the windows there", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForTimeout(300);
+  // Not one step on the way: nobody has been near the first of them.
+  await page.evaluate(() => scrollTo({ top: document.querySelector("#news")!.getBoundingClientRect().top + scrollY, behavior: "instant" }));
+  await expect(page.locator("[data-news=desk] .room")).toBeAttached();
+});
+
 /** What Chrome says about something that has moved without anybody asking for it. */
 interface Jump extends PerformanceEntry {
   value: number;

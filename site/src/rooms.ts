@@ -101,8 +101,8 @@ const phoneNews =
     return { wide: own, high: high / (wide / own), scale: wide / own };
   };
 
-/** Calls once, some time before the element can be seen. */
-function near(element: Element, then: () => void) {
+/** Calls once, some time before one of these can be seen. */
+function near(elements: Element[], then: () => void) {
   const observer = new IntersectionObserver(
     (entries) => {
       if (!entries.some(({ isIntersecting }) => isIntersecting)) return;
@@ -111,7 +111,7 @@ function near(element: Element, then: () => void) {
     },
     { rootMargin: "120% 0px" },
   );
-  observer.observe(element);
+  for (const element of elements) observer.observe(element);
 }
 
 /** Changes the clothes of the page and of all windows in it. Nothing about it is kept: who comes back finds everything as it was. */
@@ -348,7 +348,8 @@ export function furnish() {
     script.onerror = () => page.classList.remove("able");
     document.body.append(script);
   };
-  near(looks, () => {
+  // Whoever comes back to the middle of the page, or follows a link there, never passes by the first of them.
+  near([looks, find(document, ".fresh")], () => {
     load();
     // Whoever turns the tablet gets the windows for that side.
     wide.addEventListener("change", load);
