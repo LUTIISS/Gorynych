@@ -209,6 +209,11 @@ fn changed_at(about: &std::fs::Metadata, last: SystemTime) -> Option<SystemTime>
 pub(super) fn read(folder: &Path, path: &str, known: Option<&Row>) -> Result<Option<(Row, Option<Vec<u8>>)>> {
     let bare = |row| Ok(Some((row, None)));
     let whole = folder.join(path);
+    // A folder on the way to it may be a link by now, and then what stands there is a file of somewhere else.
+    let is_link = |above: &Path| folder.join(above).symlink_metadata().is_ok_and(|about| about.is_symlink());
+    if Path::new(path).ancestors().skip(1).any(is_link) {
+        return bare(Row { stand: Stand::Nothing, outside: String::new() });
+    }
     let about = match whole.symlink_metadata() {
         Ok(about) => about,
         // A folder on the way to it may have become a file.
@@ -487,9 +492,12 @@ async fn committed(folder: &Path, head: &str, paths: &[String], pieces: &mut Pie
         found.insert(way, stand);
         Ok(())
     };
+    // Here a path begins at the top of the repository, wherever git is asked, and what stands there under the same name has other rules.
+    let start = if alone.is_empty() { String::new() } else { ask_git(folder, &["rev-parse", "--show-prefix"]).await? };
+    let start = start.trim_end_matches('\n');
     // Lines that end otherwise in the folder than in git. There are never many of them.
     for (way, id, runs) in alone {
-        let said = git(folder, &["cat-file", "--filters", &format!("--path={way}"), &id]).await?;
+        let said = git(folder, &["cat-file", "--filters", &format!("--path={start}{way}"), &id]).await?;
         if !said.status.success() {
             bail!("git does not know a file any more");
         }
@@ -733,6 +741,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_stands_behind_a_folder_that_has_become_a_link_is_not_read() {
+        let here = Folder::new(&[("a.txt", "one")]);
+        here.write("src/notes.txt", "mine");
+        let first = look(&here.path, None).await.unwrap();
+        let elsewhere = here.path.parent().unwrap().join("elsewhere");
+        std::fs::create_dir(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("notes.txt"), "of somebody else").unwrap();
+        std::fs::remove_dir_all(here.path.join("src")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, here.path.join("src")).unwrap();
+        let second = here.look(&first).await;
+        assert_eq!(told(&second, &[&first]), ["src: nothing, Link", r#"src/notes.txt: "mine", nothing"#]);
+    }
+
+    #[tokio::test]
     async fn a_file_that_was_moved_is_gone_there_and_new_here() {
         let here = Folder::new(&[("a.txt", "one")]);
         std::thread::sleep(Duration::from_millis(20));
@@ -777,6 +799,25 @@ mod tests {
             told(&second, &[&first]),
             [r#"face.psd: Filter, "another picture""#, r#"run.bat: "echo\r\n", "exit\r\n""#]
         );
+    }
+
+    /// The rules for `web/a.txt` are asked for, and not those for a file with the same name beside `web`: that one may name a program.
+    #[tokio::test]
+    async fn in_a_folder_of_a_repository_a_file_is_handed_out_by_its_own_rules_and_no_program_is_run() {
+        let here = Folder::new(&[
+            (".gitattributes", "/a.txt filter=mine\n"),
+            ("a.txt", "beside it"),
+            ("web/.gitattributes", "a.txt text eol=crlf\n"),
+            ("web/a.txt", "one\r\n"),
+        ]);
+        let caught = here.path.join(".git/caught");
+        here.git(&["config", "filter.mine.smudge", &format!("touch '{}'; cat", caught.display())]);
+        let web = here.path.join("web");
+        let first = look(&web, None).await.unwrap();
+        here.write("web/a.txt", "two\r\n");
+        let second = look(&web, Some(first.now.clone())).await.unwrap();
+        assert!(!caught.exists(), "a program that the folder names has run");
+        assert_eq!(told(&second, &[&first]), [r#"a.txt: "one\r\n", "two\r\n""#]);
     }
 
     #[tokio::test]

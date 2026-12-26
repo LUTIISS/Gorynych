@@ -16,6 +16,7 @@ jiff.workspace = true
 libc.workspace = true
 memchr = "2"
 rusqlite = { version = "0.44", features = ["bundled", "trace"] }
+rustix = { version = "1", features = ["fs"] }
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
