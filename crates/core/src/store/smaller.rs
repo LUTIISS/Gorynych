@@ -64,19 +64,19 @@ mod tests {
 
     /// Forty chats, each with a hundred kilobytes.
     fn fill(store: &Store) {
-        store.add_project("p", "сайт", "/tmp/x").unwrap();
+        store.write(|to| to.add_project("p", "сайт", "/tmp/x")).unwrap();
         for chat in 0..40 {
-            store.add_chat(&format!("c{chat}"), "p", "Шапка", None).unwrap();
+            store.write(|to| to.add_chat(&format!("c{chat}"), "p", "Шапка", None)).unwrap();
             for n in 0..50 {
                 let said = Body::Note { text: format!("{n} {}", "x".repeat(2000)) };
-                store.add_event(&format!("c{chat}"), None, &said).unwrap();
+                store.write(|to| to.add_event(&format!("c{chat}"), None, &said)).unwrap();
             }
         }
         store.settle().unwrap();
     }
 
     fn erase_most(store: &mut Store) {
-        (0..36).for_each(|chat| store.erase_chat(&format!("c{chat}")).unwrap());
+        (0..36).for_each(|chat| store.write(|to| to.erase_chat(&format!("c{chat}"))).unwrap());
         while store.give_back().unwrap() {}
         store.settle().unwrap();
     }
@@ -104,7 +104,7 @@ mod tests {
         assert!(!store.can_shrink().unwrap());
         fill(&store);
         for key in ["a", "b", "c"] {
-            store.remember(key, "1").unwrap();
+            store.write(|to| to.remember(key, "1")).unwrap();
         }
         store.db.execute("DELETE FROM done WHERE key = 'b'", []).unwrap();
         // Some orders are kept in these numbers alone.

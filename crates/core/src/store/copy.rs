@@ -10,7 +10,7 @@ use rusqlite::{Connection, OptionalExtension as _, params};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-use super::{INDEX, Knows, Store, fold, words_of};
+use super::{INDEX, Knows, Store, Writing, fold, words_of};
 use crate::bounds::{self, Place};
 use crate::brief::Brief;
 use crate::digest::Lists as _;
@@ -162,14 +162,16 @@ impl Store {
             ORDER BY updated DESC";
         self.all(sql, [], |row| row.get(0))
     }
+}
 
+impl Writing<'_> {
     /// Everything around the chats. Somebody who has nothing yet gets all of it. Otherwise what is here stays as it is, and only
     /// what the chats that come back need comes with them.
     /// Says whether something was left out that would let agents go further: that is asked about in a profile, one by one, and a copy may be
     /// made by anybody as well.
     pub fn take_surroundings(&self, is_empty: bool) -> Result<bool> {
         const NEW: &str = "SELECT id FROM copy.chat WHERE deleted IS NULL AND id NOT IN (SELECT id FROM main.chat)";
-        self.all_or_nothing(|| {
+        self.whole(|| {
             self.db.execute_batch(
                 "DROP TABLE IF EXISTS temp.overview;
                  CREATE TEMP TABLE comes AS SELECT id FROM copy.project c
@@ -289,7 +291,7 @@ impl Store {
     pub fn take_chat(&self, id: &str) -> Result<()> {
         // What waits for room has been promised the next numbers.
         self.write_owed()?;
-        self.all_or_nothing(|| {
+        self.whole(|| {
             let db = &self.db;
             // The same folder may be another project here.
             db.execute(

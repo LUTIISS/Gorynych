@@ -8,7 +8,7 @@ edited.
 A new version of the tables cannot be opened by the app before it, so nobody goes back after an update. Look first whether it fits into what
 is there:
 
-- one value that the core keeps for itself: `Store::own` and `Store::keep_own`, under a name (`chronicle`, `bounds/everywhere`);
+- one value that the core keeps for itself: `Store::own` and `Writing::keep_own`, under a name (`chronicle`, `bounds/everywhere`);
 - something that the person chooses: a [setting](setting.md);
 - a field of an event: `body` is JSON, a new field needs a `default` and no step.
 
@@ -23,8 +23,10 @@ is there:
    runs in one transaction, new data go the same way as old ones, and a copy `before-version-N.db` is made first. A column has a `DEFAULT`
    or may be missing: old rows have nothing to say about it. What has to be filled in from them is filled in there, as the index of the
    search is in the second step.
-4. **Reading and writing it**: the lists of columns (`CHAT`, `MEMBER`, `LINE`), the functions that read a row, the struct.
-5. **Erasing**: `Store::erase_chat` names every table that has something of a chat.
+4. **Reading and writing it**: the file of its subject in `crates/core/src/store`. There are the lists of columns (`CHAT`, `MEMBER`, `LINE`), the functions
+   that read a row, the struct. What only looks goes into `impl Store`, and what changes something into `impl Writing`: whoever calls that has come through
+   `store.write(|to| ...)`, where several things are written together or not at all.
+5. **Erasing**: `Writing::erase_chat` names every table that has something of a chat.
 6. **Copies**: `COPIED` in `crates/core/src/store/copy.rs`. A table that is not named stays out, so decide it: what opens a door never goes
    in. Then `PATHS` when there is a path in it, `take_chat` for the columns, and the numbers of events, which are other ones after a chat
    came back.

@@ -55,10 +55,10 @@ and `web/src/text`.
 | files that go back with a message or alone, and whose a change is | `before.rs`, `crates/core/src/before` | `web/src/before` | `before::`, `--test before`, `before.test.ts`, `before.spec.ts` |
 | one who checks the others, roles, the schedule | `relay.rs`, `roles.rs`, `repeats.rs` | `web/src/together`, `web/src/clock` | `--test together`, `roles.spec.ts`, `clock.spec.ts` |
 | what goes on after a crash, a stop or an update | `ends.rs`, `recover` in `core.rs` | `web/src/thread/again.tsx` | `--test again` |
-| the tables | `store.rs`, `store/copy.rs` | | the tests in `store.rs`, `--test copies` |
+| the tables, and everything that is written into them | `store.rs`, `crates/core/src/store` | | the tests in `store.rs`, `--test copies` |
 | subscriptions, signing in, limits | `accounts.rs`, `login.rs`, `checks.rs` | `accounts.tsx`, `web/src/limits` | `--test accounts`, `accounts.spec.ts` |
 | folders with calls, plans and notes | `context.rs`, `notes.rs` | `web/src/context` | `--test context`, `context.spec.ts` |
-| the lists of chats, and many of them at once | `store.rs`, `tidy` in `core.rs` | `sidebar.tsx`, `web/src/screens/chats.tsx`, `web/src/choosing` | `sidebar.spec.ts`, `all-chats.spec.ts`, `choosing.spec.ts` |
+| the lists of chats, and many of them at once | `store/chats.rs`, `tidy` in `core.rs` | `sidebar.tsx`, `web/src/screens/chats.tsx`, `web/src/choosing` | `sidebar.spec.ts`, `all-chats.spec.ts`, `choosing.spec.ts` |
 | conversations from a terminal | `sessions.rs`, `transcript.rs`, `elsewhere.rs`, `bring.rs`, `unanswered.rs` | `web/src/sessions` | `--test sessions`, `--test elsewhere`, `--test bring`, `--test edges`, `sessions.spec.ts` |
 | files that a chat speaks of | `names.rs`, `papers.rs`, `ground.rs`, `made.rs`, `drawer.rs`, `office.rs`, `crates/draw` | `web/src/papers` | `--test papers`, `cargo test -p gorynych-draw`, `papers.spec.ts` |
 | the tree of files, working copies, what has changed | `folder.rs`, `trees.rs`, `worktrees.rs`, `changes.rs` | `web/src/tree`, `web/src/worktrees` | `--test folder`, `--test worktrees`, `--test changes` |
@@ -71,7 +71,7 @@ and `web/src/text`.
 | the library of skills | `library.rs` | `web/src/library` | `--test library`, `library.spec.ts` |
 | speech | `voice.rs`, `speaking.rs`, `dictation.rs`, `ear.rs`, `small.rs`, `helpers/ear` | `web/src/voice` | `--test voice`, `voice.spec.ts` |
 | copies, the profile, chats as files | `copies.rs`, `store/copy.rs`, `profile.rs`, `export.rs` | `web/src/copies`, `web/src/profile` | `--test copies`, `--test profile` |
-| the search | `search.rs`, `find` in `store.rs` | `web/src/search`, `find-bar.tsx` | `search.spec.ts` |
+| the search | `search.rs`, `find` in `store/chats.rs` | `web/src/search`, `find-bar.tsx` | `search.spec.ts` |
 | who may come in, and the way from outside | `guard.rs`, `whose.rs`, `face.rs`, `outside.rs` in `apps/server/src`; `helpers/tunnel` | `web/src/face`, `web/src/way`, `web/src/outside` | `cargo test -p gorynych`, `go test ./...`, `pnpm whole` |
 | the password, the codes, guests, and a word about whoever comes in | `entrance.rs`, `book.rs`, `knocks.rs`, `password.rs`, `visits.rs` in `apps/server/src`; `apps/mac/src/owner.rs` | `web/src/entrance` | `cargo test -p gorynych --test entrance`, `entrance.spec.ts` |
 | news on a phone and in the corner of the screen, and what they sound like | `news.rs`, `push.rs`, `sent.rs`, `somebody.rs` in `apps/server/src`; `apps/mac/src/notices.rs`; `packaging/sounds` | `web/src/news`, `web/public/sw.js` | `cargo test -p gorynych --test push`, `news.spec.ts`, `sounds.spec.ts` |

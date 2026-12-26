@@ -97,8 +97,8 @@ Mended where it was found, and up to 0.15.1 it was so in five other places: a me
 stood in a file and in no chat, half of a working copy kept its name. *Now:* every request that changes something goes on to its end
 (`to_its_end` in `apps/server/src/api.rs`), and `GET` changes nothing.
 
-**It was in the file, and nobody was told.** The step after it had found no room, and the page sent the message once more. *Now:* what belongs
-together is one write (`all_or_nothing`), and what is only noted does not keep the news from anybody.
+**It was in the file, and nobody was told.** The step after it had found no room, and the page sent the message once more. *Now:* nobody writes
+without saying what belongs together (`Store::write`), and what is only noted does not keep the news from anybody.
 
 ## The programs of the agents
 

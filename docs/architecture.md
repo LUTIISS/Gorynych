@@ -62,7 +62,7 @@ sequenceDiagram
    connected (`connected`). From here on whatever changes something goes on to its end, also when the page is gone (`to_its_end`). Then `say` in
    `apps/server/src/api.rs` calls `Core::say_once`.
 3. **The core** (`Core::say_as` in `core.rs`) first takes in what was said in a terminal meanwhile (`catch_up`). Then, under the lock: whoever
-   it is for is busy, and it waits in the line (`line.rs`), or it becomes an event (`Store::add_event`), is pushed, and the members are woken.
+   it is for is busy, and it waits in the line (`line.rs`), or it becomes an event (`Writing::add_event`), is pushed, and the members are woken.
 4. **The work of a member** (`Work` in `member.rs`) is a task of its own, so nobody waits for a slow one. `Core::next_message` gives the oldest
    message that this member has not heard, with everything its conversation does not know yet: its part, the folders with context, how far it
    may go, what the others have said (`words_for`, `talk.rs`, `roles.rs`, `bounds.rs`). `Core::begin` marks it as taken before it is said.
@@ -115,7 +115,8 @@ numbers for all chats, never given out twice. What is not finished yet has no nu
 
 ## The store
 
-One SQLite file (`store.rs`), `gorynych.db`, or `shtab.db` for whoever has the app since that name. The programs keep their own side of every
+One SQLite file, `gorynych.db`, or `shtab.db` for whoever has the app since that name. `store.rs` has its tables and its one door (`Store::write`), `store/` a file
+for each subject: what only reads belongs to `Store`, what writes to `Writing`, which nobody has who has not come through the door. The programs keep their own side of every
 conversation in their folders; the events here are what the person sees.
 
 - **The version** is `user_version` and `VERSION`. New data and old data go the same way: each step from the one before (`FIRST`, `SECOND` and so on),
