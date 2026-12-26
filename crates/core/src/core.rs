@@ -2651,6 +2651,66 @@ mod tests {
     }
 }
 
+/// What a member does step by step is done here by the test, so it can choose the moment between two of them.
+#[cfg(test)]
+pub(crate) mod steps {
+    use super::*;
+
+    pub(crate) fn chat_of(dir: &tempfile::TempDir, accounts: &[&str]) -> (Arc<Core>, Chat) {
+        gorynych_stand_in::install();
+        let core = Core::open(&Paths::new(dir.path().join("data"))).unwrap();
+        let project = core.add_project(dir.path().to_str().unwrap()).unwrap().id;
+        let member = |account: &&str| NewMember {
+            account_id: account.to_string(),
+            model: None,
+            mode: Mode::default(),
+            role: None,
+        };
+        let members: Vec<NewMember> = accounts.iter().map(member).collect();
+        let chat = core.create_chat(&project, &members, None).unwrap();
+        (core, chat)
+    }
+
+    #[tokio::test]
+    async fn the_mac_is_kept_awake_until_the_last_answer_is_over_and_no_longer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, chat) = chat_of(&dir, &["claude/own", "codex/own"]);
+        let [first, second] = [0, 1].map(|place| chat.members[place].id.as_str());
+        let is_awake = || core.lock().awake.is_somebody_at_work();
+        assert!(!is_awake());
+        for id in [first, second] {
+            assert!(core.begin(id, 0, None, MemberState::Working));
+        }
+        core.finish(first, TurnStatus::Done, None, None, None);
+        assert!(is_awake(), "the other one still writes");
+        core.finish(second, TurnStatus::Failed, None, None, None);
+        assert!(!is_awake(), "nobody works, and the battery would be empty by the evening");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn nobody_begins_with_a_message_that_the_person_has_gone_back_from_a_moment_ago() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, chat) = chat_of(&dir, &["claude/own"]);
+        let id = &chat.members[0].id;
+        let mut heard = core.subscribe(None).unwrap().1;
+        let mut answered = async || {
+            let ends = |push: &Push| matches!(push, Push::Event { event } if matches!(event.body, Body::Turn { .. }));
+            while !ends(&tokio::time::timeout(Duration::from_secs(15), heard.recv()).await.unwrap().unwrap()) {}
+        };
+        let Said::Seq(first) = core.say(&chat.id, "раз", std::slice::from_ref(id)).unwrap() else { panic!() };
+        answered().await;
+        let (text, to) = ("два".into(), vec![id.clone()]);
+        let other = NewMessage { key: "other".into(), text, to, instead: Some(first), ..NewMessage::default() };
+        core.say_there(&chat.id, &other).await.unwrap();
+        answered().await;
+        let before = core.events(&chat.id, None, 100).unwrap().0;
+        // It had read the first one, and comes to begin with it only now.
+        assert!(!core.begin(id, first, None, MemberState::Working), "it answers what is not in the chat any more");
+        assert!(!core.lock().awake.is_somebody_at_work());
+        assert_eq!(core.events(&chat.id, None, 100).unwrap().0, before);
+    }
+}
+
 #[cfg(test)]
 mod names {
     use super::*;
