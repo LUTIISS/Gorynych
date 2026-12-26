@@ -1089,14 +1089,29 @@ impl Core {
         self.tidy_files(|chat| inner.store.chat(chat).map_or(true, |chat| chat.is_some()), &begun);
     }
 
+    /// May take seconds.
     pub fn empty_trash(self: &Arc<Self>) -> Result<()> {
-        let mut inner = self.lock();
-        for id in inner.store.trash(None)? {
-            inner.erase(self, &id)?;
-        }
-        self.forget_files(&inner);
-        drop(inner);
+        self.erase_those_from(None)?;
+        self.forget_files(&self.lock());
         self.tidy_before();
+        Ok(())
+    }
+
+    /// Those that were thrown away before a moment, or all. Each for itself: three hundred at once held the lock for up to seven seconds, and
+    /// no agent and no page could do anything.
+    fn erase_those_from(&self, before: Option<&str>) -> Result<()> {
+        let gone = self.lock().store.trash(before)?;
+        for id in gone {
+            let mut inner = self.lock();
+            let began = Instant::now();
+            // Meanwhile somebody may have taken it out again.
+            if inner.store.chat(&id)?.is_some_and(|chat| chat.deleted.is_some()) {
+                inner.erase(self, &id)?;
+            }
+            drop(inner);
+            // The lock goes to the first who asks, and whoever waits for it has to wake up before that. So it rests as long as it has worked.
+            std::thread::sleep(began.elapsed().min(Duration::from_millis(50)));
+        }
         Ok(())
     }
 
@@ -1105,7 +1120,8 @@ impl Core {
         let core = Arc::downgrade(self);
         tokio::spawn(async move {
             while let Some(core) = core.upgrade() {
-                if let Err(problem) = core.tidy() {
+                let tidies = core.clone();
+                if let Ok(Err(problem)) = tokio::task::spawn_blocking(move || tidies.tidy()).await {
                     note!("the trash was not emptied: {problem:#}");
                 }
                 core.tidy_before();
@@ -1117,10 +1133,8 @@ impl Core {
 
     fn tidy(&self) -> Result<()> {
         let before = (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24 * DAYS_IN_THE_TRASH)).to_string();
-        let mut inner = self.lock();
-        for id in inner.store.trash(Some(&before))? {
-            inner.erase(self, &id)?;
-        }
+        self.erase_those_from(Some(&before))?;
+        let inner = self.lock();
         self.sweep_line(&inner)?;
         self.forget_files(&inner);
         Ok(())

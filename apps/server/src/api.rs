@@ -554,7 +554,7 @@ async fn erase_chat(State(server): Shared, Path(id): Path<String>) -> Answer<Val
 }
 
 async fn empty_trash(State(server): Shared) -> Answer<Value> {
-    server.core.empty_trash()?;
+    tokio::task::spawn_blocking(move || server.core.empty_trash()).await??;
     Ok(done())
 }
 

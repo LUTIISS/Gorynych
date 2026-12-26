@@ -787,6 +787,42 @@ async fn the_trash_empties_itself_after_a_month() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn nobody_waits_until_the_whole_trash_is_empty() {
+    let desk = Desk::new().await;
+    let keep = desk.chat(&["claude/own"]);
+    let project = desk.core.state().unwrap().projects[0].id.clone();
+    {
+        // Three hundred answers in each of sixty chats that were thrown away.
+        let mut db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(5)).unwrap();
+        let all = db.transaction().unwrap();
+        for chat in 0..60 {
+            let row = "INSERT INTO chat(id, project, title, created, updated, deleted) VALUES('c' || ?1, ?2, '', '', '', '2026-12-01')";
+            all.execute(row, rusqlite::params![chat, project]).unwrap();
+            for n in 0..300 {
+                let body = format!("{{\"kind\":\"answer\",\"text\":\"слово {n} и ещё {chat}\"}}");
+                let row = "INSERT INTO event(chat, at, kind, body) VALUES('c' || ?, '', 'answer', ?)";
+                all.execute(row, rusqlite::params![chat, body]).unwrap();
+                let row = "INSERT INTO words(rowid, text, chat) VALUES(last_insert_rowid(), ?, 'c' || ?)";
+                all.execute(row, rusqlite::params![body, chat]).unwrap();
+            }
+        }
+        all.commit().unwrap();
+    }
+    let (began, core) = (std::time::Instant::now(), desk.core.clone());
+    let empties = std::thread::spawn(move || core.empty_trash().unwrap());
+    let mut longest = Duration::ZERO;
+    while !empties.is_finished() {
+        let asked = std::time::Instant::now();
+        desk.core.chat(&keep.id).unwrap();
+        longest = longest.max(asked.elapsed());
+    }
+    let whole = began.elapsed();
+    assert_eq!(desk.core.state().unwrap().chats.len(), 1);
+    assert!(longest * 4 < whole, "somebody has waited for {longest:?} of {whole:?}");
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_was_said_is_found_by_its_words() {
     let mut desk = Desk::new().await;
     let [tree, other] = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];
