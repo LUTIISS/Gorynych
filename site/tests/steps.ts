@@ -152,3 +152,11 @@ export function complaints(page: Page): string[] {
   });
   return all;
 }
+
+/** What the keyboard has come to, also inside of a window: its name, or its words. */
+export const reached = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    let at = document.activeElement;
+    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+    return (at?.getAttribute("aria-label") ?? at?.textContent ?? "").replace(/\s+/g, " ").trim();
+  });

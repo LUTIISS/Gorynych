@@ -6,7 +6,8 @@ import { fontFaces, writeFonts } from "./build/fonts.ts";
 import { grain, mottle } from "./build/grain.ts";
 import { cut, inside } from "./build/html.ts";
 import { folderOf, missing, nameIn, page, robots, sitemap } from "./src/page.ts";
-import { news, sounds } from "./src/looks.ts";
+import { desk } from "./src/desk-page.ts";
+import { news, type Sign, sounds } from "./src/looks.ts";
 import { product } from "./src/product.ts";
 import type { RoomPack } from "./src/rooms.ts";
 import { scores } from "./src/scores.ts";
@@ -93,6 +94,9 @@ await mkdir(out, { recursive: true });
 const rooms = (path: string) => source(`scenes/frozen/rooms/${path}`);
 const figures = JSON.parse(await rooms("figures.json")) as Record<string, Record<string, string>>;
 const figureStyles = await rooms("figures.css");
+const signs = JSON.parse(await rooms("signs.json")) as Record<Sign, string>;
+/** What the companion says looks the same in the window and out of it. */
+const balloon = tight(await source("src/balloon.css"));
 const colours = await rooms("palettes.css");
 /** What the figures are made of, for the page as it comes. */
 const inks = /(?<=^:root\{)[^}]+/.exec(colours)![0];
@@ -118,8 +122,12 @@ async function roomsOf(language: Language, size: "wide" | "phone"): Promise<Room
     news: {
       // The same as those of the chat, unless these windows are of another size.
       styles: size === "wide" ? undefined : styles + own,
-      html: Object.fromEntries(await Promise.all(news.map(async (name) => [name, await taken(`${size}-${name}`)]))) as RoomPack["news"]["html"],
+      desk: balloon + tight(await source("src/desk.css")),
+      html: Object.fromEntries(
+        await Promise.all(news.map(async (name) => [name, name === "desk" ? desk(texts[language], { mark, signs, slate: await taken("wide-slate") }) : await taken(`${size}-${name}`)])),
+      ) as RoomPack["news"]["html"],
     },
+    out: { ...texts[language].out, download: texts[language].download },
   };
 }
 
@@ -157,13 +165,13 @@ for (const { language, wide, phone, rooms } of windows) {
     await cp(join(here, kept), join(folder, name)).catch(() => console.warn(`${kept} is missing: pnpm stills`));
   }
 }
-await writeFile(join(out, "404.html"), missing({ styles: fontFaces(fonts) + css }));
+await writeFile(join(out, "404.html"), missing({ styles: fontFaces(fonts) + css + tight(await source("src/missing.css")) }));
 await writeFile(join(out, "sitemap.xml"), sitemap());
 await writeFile(join(out, "robots.txt"), robots());
 await writeFile(join(out, "CNAME"), new URL(product.address).hostname);
 await writeFile(join(out, "site.js"), await script("src/main.ts"));
 // Nobody needs it for the first screen, so it is a file of its own.
-await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")))}`);
+await writeFile(join(out, "rooms.css"), `:root{${inks}}${figureStyles}${tight((await source("src/rooms.css")) + (await source("src/deeds.css")) + (await source("src/end.css")) + (await source("src/out.css")))}${balloon}`);
 await writeFile(join(out, "grain.png"), grain());
 await writeFile(join(out, "mottle.png"), mottle());
 await cp(join(app, "web/public/icons/icon.svg"), join(out, "icon.svg"));

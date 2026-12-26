@@ -58,6 +58,29 @@ that they come from (`web`):
 - Podkova, https://github.com/cyrealtype/Podkova, Copyright 2011 The Podkova Project Authors: what is pressed into the backs of the
   gingerbreads in the chronicle (`web/src/chronicle/thing/photos`), only the letters that are needed there.
 
+## Signs
+
+Lucide, https://github.com/lucide-icons/lucide: the signs of the app, in its windows on the site, and on the Dock around the companion there.
+Some of them come from Feather, MIT license, Copyright (c) 2013-present Cole Bemis.
+
+```
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
 ## Photographs
 
 The gingerbreads of the chronicle are lit by a room and lie on a table that exist: "Church Museum Table" and "Wood Table Worn" from

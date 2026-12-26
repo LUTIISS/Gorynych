@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import type { MockCore } from "../../web/tests/mock/core.ts";
 import { type Language, speak, word } from "../../web/tests/mock/language.ts";
-import { heroes } from "../src/looks.ts";
+import { heroes, signs } from "../src/looks.ts";
 import { both, drawAgain, faces, nameIn, openApp, type View } from "./camera.ts";
-import { figuresOf, stylesOfFigures } from "./figures.ts";
+import { figuresOf, signsOf, stylesOfFigures } from "./figures.ts";
 import { installFreezer, type Kept } from "./in-page.ts";
-import { heldBack, onTheGround, reworded, runOut, strangeProject, wentOn, work } from "./later.ts";
+import { byTheClock, heldBack, onAnotherMac, runOut, wentTooFar, work } from "./later.ts";
 import { keepDrawings, palettes, stylesOfPalettes } from "./palettes.ts";
 import { difference } from "./pictures.ts";
 import { type Moment, tell } from "./world.ts";
@@ -35,6 +35,10 @@ interface Scene {
   view: View;
   /** The places in it that the page has to find again. */
   parts: Record<string, string>;
+  /** What to take. An open menu lies outside of the page, and of the slate only the card is wanted. */
+  root?: "body" | "main";
+  /** Only the last message of a long conversation with its answer, read from the beginning. */
+  isLast?: boolean;
   /** Somebody stands on the field, and one can choose who. */
   hasCompanion?: boolean;
   /** With everything that stands at the left of a window. */
@@ -50,36 +54,73 @@ const phone = { width: 390, height: 720, light: true, phone: true };
 const talk = { talk: ".scroller.unanchored" };
 const parts = { ...talk, dock: "main > div > div:last-child", companion: "[data-companion]" };
 
-/** The files instead of the chats, with some of the folders open. */
-async function openFiles(page: Page) {
-  const face = page.getByRole("radiogroup", { name: word("Что показать", "What to show") }).getByRole("radio", { name: word("Файлы", "Files") });
-  const elsewhere = page.getByRole("button", { name: word("Показать другую папку", "Show another folder") });
-  await face.or(elsewhere).first().waitFor();
-  if (await face.isVisible()) await face.check();
+/** The last message becomes a field, with the mouse from its corner and with a finger from its menu, and its files are to go back. */
+async function sayAnew(page: Page) {
+  const message = page.getByRole("article", { name: word("Твоё сообщение", "Your message") }).last();
+  const change = message.getByRole("button", { name: word("Изменить сообщение", "Edit your message") });
+  await message.hover();
+  if (await change.isVisible()) await change.click();
   else {
-    // On a phone no chat is open beside them, so it begins with the folder of the project and not with that copy.
-    await elsewhere.click();
-    await page.getByRole("button", { name: /^keep-the-cart/ }).click();
+    await message.getByRole("button", { name: word("Действия с сообщением", "Actions: your message") }).click();
+    await page.getByRole("menuitem", { name: word("Изменить", "Edit"), exact: true }).click();
   }
-  const tree = page.getByRole("tree");
-  for (const name of [/^src/, /^tests/]) await tree.getByRole("treeitem", { name }).click();
-  await tree.getByRole("treeitem", { name: /^cart\.test/ }).waitFor();
+  const field = page.getByRole("textbox", { name: word("Новый текст сообщения", "New text of the message") });
+  await field.fill(word("То же самое, но без нового файла.", "The same, but without a new file."));
+  await page.getByRole("checkbox", { name: word("Вернуть файлы, какими они были до этого сообщения", "Put files back to how they were before this message") }).check();
+  await page.getByRole("button", { name: word("Вернуть 3 файла и отправить", "Put back 3 files and send") }).waitFor();
 }
+
+/** Where a chat that goes by the clock is run at once. On a phone the first one has more room for its menu below it. */
+async function openItsMenu(page: Page) {
+  const isPhone = page.viewportSize()!.width === phone.width;
+  const row = page.locator(`[data-chat="${isPhone ? "orders" : "health"}"]`).first();
+  await row.hover();
+  await row.getByRole("button").last().click();
+  await page.getByRole("menuitem", { name: word("Запустить сейчас", "Run now") }).waitFor();
+}
+
+/** A phone has less room, and with the chats of this Mac folded away those of the other one are seen as well. */
+async function foldAway(page: Page) {
+  if (page.viewportSize()!.width === phone.width) await page.getByRole("button", { name: word("Чаты: Магазин", "Chats: Shop") }).click();
+}
+
+/** A task on the slate that the companion on the desktop holds out. */
+const writeTask = (page: Page) =>
+  page.getByRole("textbox", { name: word("Что сделать?", "What should be done?") }).fill(word("Собери страницу доставки: сроки, цены, карта", "Build the page about delivery: times, prices, a map"));
 
 const scenes = (): Scene[] => [
   { name: "chat", size: "wide", moment: "allowed", view: { path: chat, ...wide }, parts, hasCompanion: true },
   { name: "works", size: "wide", moment: "allowed", view: { path: chat, ...wide }, parts, hasCompanion: true, act: async (_, core) => work(core) },
   { name: "needed", size: "wide", moment: "waits", view: { path: chat, ...wide }, parts: { ...parts, allow: "[data-open-ask] button.bg-primary" }, hasCompanion: true },
   { name: "spent", size: "wide", moment: "allowed", view: { path: chat, ...wide }, parts, hasCompanion: true, act: async (_, core) => runOut(core) },
+  // Its window is as large as the app opens it on the desktop.
+  { name: "slate", size: "wide", moment: "waits", view: { path: "/slate", width: 440, height: 560, light: true }, parts: {}, root: "main", act: writeTask },
   ...(["wide", "phone"] as const).flatMap((size): Scene[] => {
     const view = size === "wide" ? wide : phone;
     const usual = { size, moment: "allowed", view: { path: chat, ...view }, parts: talk } as const;
     return [
-      { ...usual, name: "files", ...(size === "phone" && { view: { path: "/files", ...view }, parts: {} }), hasSide: true, before: onTheGround, act: openFiles },
-      { ...usual, name: "ways", before: reworded },
+      { ...usual, name: "back", parts: {}, isLast: true, before: wentTooFar, act: sayAnew },
+      {
+        ...usual,
+        name: "macs",
+        view: size === "wide" ? { path: "/chat/~mini~images", ...view, height: 860 } : { path: "/chats", ...view },
+        parts: size === "wide" ? talk : {},
+        hasSide: true,
+        before: onAnotherMac,
+        act: foldAway,
+      },
+      {
+        ...usual,
+        name: "now",
+        // High enough for the list to be seen from its beginning.
+        view: size === "wide" ? { path: "/chat/health", ...view, height: 860 } : { path: "/chats", ...view },
+        parts: {},
+        root: "body",
+        hasSide: true,
+        before: byTheClock,
+        act: openItsMenu,
+      },
       { ...usual, name: "bounds", before: heldBack },
-      { ...usual, name: "trust", view: { path: "/chat/theme", ...view }, before: strangeProject },
-      { ...usual, name: "goon", before: wentOn },
     ];
   }),
 ];
@@ -110,14 +151,14 @@ async function open(browser: Browser, scene: Scene) {
 }
 
 /** Only what can be seen of a long conversation, and a little more. */
-const shorten = (page: Page) =>
-  page.evaluate(() => {
+const shorten = (page: Page, isLast = false) =>
+  page.evaluate((isLast) => {
     const talk = document.querySelector<HTMLElement>(".scroller.unanchored");
     const rounds = talk?.querySelectorAll(":scope > div:nth-child(2) > *");
     if (!talk || !rounds) return;
-    [...rounds].slice(0, -2).forEach((one) => one.remove());
-    talk.scrollTop = talk.scrollHeight;
-  });
+    [...rounds].slice(0, isLast ? -1 : -2).forEach((one) => one.remove());
+    talk.scrollTop = isLast ? 0 : talk.scrollHeight;
+  }, isLast);
 
 const file = (size: Size, name: string) => `${size}-${name}.html`;
 const type = await faces();
@@ -132,6 +173,7 @@ if (only.length === 0) await rm(MEMORY, { recursive: true }).then(() => mkdir(ME
 const figures = await figuresOf(heroes);
 await writeFile(join(OUT, "figures.json"), JSON.stringify(figures));
 await writeFile(join(OUT, "figures.css"), await stylesOfFigures(figures));
+await writeFile(join(OUT, "signs.json"), JSON.stringify(await signsOf(signs)));
 const colours = await stylesOfPalettes();
 await writeFile(join(OUT, "palettes.css"), colours);
 await rm(join(OUT, "drawings"), { recursive: true, force: true });
@@ -163,10 +205,10 @@ for (const language of ["ru", "en"] as Language[]) {
       if (!opened) continue;
       const { page, core } = opened;
       await page.evaluate(`(${installFreezer.toString()})()`);
-      await shorten(page);
+      await shorten(page, scene.isLast);
       await page.waitForTimeout(200);
       const real = await page.screenshot({ animations: "disabled" });
-      const one = await page.evaluate((wish) => window.freezer.take(wish), { root: "#root", parts: scene.parts, name: appName });
+      const one = await page.evaluate((wish) => window.freezer.take(wish), { root: scene.root ?? "#root", parts: scene.parts, name: appName });
       // Folders have the name of the app in Latin letters, in every language.
       const html = one.html.replaceAll(LATIN, "%latin%");
       known[scene.name] = one.kept;
@@ -206,7 +248,8 @@ for (const language of ["ru", "en"] as Language[]) {
       const page = await drawAgain(browser, { width, height, html: html.replaceAll("%name%", appName).replaceAll("%latin%", LATIN), styles, type, around, attributes });
       const again = await page.screenshot({ animations: "disabled" });
       const share = await difference(page, real, again);
-      if (share > 0.02) broken.push(`${language} ${size} ${scene.name} differs by ${(share * 100).toFixed(1)} %`);
+      // The slate stands at the lower edge of its window, and alone at the upper one. There an eye has to compare the two.
+      if (scene.root !== "main" && share > 0.02) broken.push(`${language} ${size} ${scene.name} differs by ${(share * 100).toFixed(1)} %`);
       await writeFile(join(SHOTS, `room-${language}-${size}-${scene.name}-real.png`), real);
       await writeFile(join(SHOTS, `room-${language}-${size}-${scene.name}-frozen.png`), again);
       console.log(`${language} ${size} ${scene.name}, ${(share * 100).toFixed(2)} % differs`);

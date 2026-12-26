@@ -5,11 +5,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 
-/** The companions as the app draws them, by its own code and without a browser. */
+/** The companions and the small signs as the app draws them, by its own code and without a browser. */
 
 const WEB = join(import.meta.dirname, "../../web");
 
-export const poses = ["works", "needed", "done", "sleeps", "spent"] as const;
+export const poses = ["works", "needed", "done", "sleeps", "spent", "sits", "rests"] as const;
 export type Pose = (typeof poses)[number];
 export type Figures = Record<string, Record<Pose, string>>;
 
@@ -27,12 +27,13 @@ const entry = (who: readonly string[]) => `
   ]));
 `;
 
-export async function figuresOf(who: readonly string[]): Promise<Figures> {
+/** Runs a piece of the app here, and gives what it calls by that name. */
+async function madeBy<T>(contents: string, name: string): Promise<T> {
   const folder = await mkdtemp(join(tmpdir(), "figures-"));
   try {
-    const out = join(folder, "figures.mjs");
+    const out = join(folder, "made.mjs");
     const { outputFiles } = await build({
-      stdin: { contents: entry(who), resolveDir: WEB, loader: "tsx" },
+      stdin: { contents, resolveDir: WEB, loader: "tsx" },
       bundle: true,
       write: false,
       format: "esm",
@@ -43,12 +44,25 @@ export async function figuresOf(who: readonly string[]): Promise<Figures> {
       banner: { js: `import { createRequire } from "node:module"; const require = createRequire(import.meta.url);` },
     });
     await writeFile(out, outputFiles[0]!.contents);
-    const { figures } = (await import(pathToFileURL(out).href)) as { figures: Figures };
-    return figures;
+    return ((await import(pathToFileURL(out).href)) as Record<string, T>)[name]!;
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
 }
+
+export const figuresOf = (who: readonly string[]) => madeBy<Figures>(entry(who), "figures");
+
+/** The same signs that the app has, for the desktop around the companion. */
+export const signsOf = (names: readonly string[]) =>
+  madeBy<Record<string, string>>(
+    `
+  import { renderToStaticMarkup } from "react-dom/server";
+  import { createElement } from "react";
+  import * as all from "lucide-react";
+  export const signs = Object.fromEntries(${JSON.stringify(names)}.map((name) => [name, renderToStaticMarkup(createElement(all[name]))]));
+`,
+    "signs",
+  );
 
 /** How their parts move and what colours some of them have by name, in the words of the app. */
 export async function stylesOfFigures(figures: Figures): Promise<string> {

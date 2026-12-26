@@ -112,19 +112,61 @@ const ru = {
     words: "Последние пять противней. Всё уже можно скачать.",
     list: "Что нового",
     items: {
-      files: ["Файлы рядом с чатами", "Проект деревом сбоку, и каждая рабочая копия тоже. У правки видно, кто её сделал и в каком чате."],
-      ways: ["Сказанное можно переделать", "Измени сообщение, отправь его ещё раз или отдай другой голове. Прежний ответ никуда не денется."],
+      desk: [
+        "Спутник на рабочем столе",
+        "Выпусти его, и он встанет на Док, поверх окон. Молчит, пока ничего не изменится. Дай ему задачу, не уходя из другой программы. Что можно отменить, разрешается прямо там, за остальным он ведёт в чат.",
+      ],
+      back: [
+        "Файлы вернутся вместе с сообщением",
+        "Меняешь сообщение, и проект может стать таким, каким был до него. Сначала список, потом твоё «да». Чужие правки останутся, а одно нажатие отменит возврат.",
+      ],
+      macs: [
+        "Чаты другого Mac в том же списке",
+        "Рабочий Mac, Mac mini в шкафу или другая учётка: вставь ссылку оттуда, и чаты здесь. Пиши, разрешай и останавливай, а агенты, подписки и файлы останутся там. Другому компьютеру нужен доступ снаружи.",
+      ],
+      now: [
+        "По расписанию, но прямо сейчас",
+        "Утренняя проверка нужна днём? Запусти её одним нажатием. Чаты с расписанием стоят отдельно, а любой другой можно закрепить сверху.",
+      ],
       bounds: [
         "Границы для агента",
         `Черту проводишь ты. Дальше ${product.name} его не пустит: команду за черту он остановит и покажет тебе. Не видно ему одного: что программа делает внутри себя. В Antigravity он не остановит то, что ты сам разрешил там навсегда.`,
       ],
-      trust: ["Чужой проект сначала спросит", "Хуки, серверы и служебные команды из чужой папки запустятся только после твоего «да». А пока агенты работают без них."],
-      goon: [
-        "Оборвалось? Продолжит сам",
-        `${product.name} обновился или Mac перезагрузился посреди ответа, и агент берётся за него с того же места. После лимита очередь пойдёт сама, хватит одного нажатия.`,
-      ],
     },
     all: "Все выпуски на GitHub",
+  },
+  /** Around the companion on the desktop. What he says and what stands on his keys are the words of the app. */
+  desk: {
+    menu: ["Макет", "Файл", "Правка", "Объект", "Вид", "Окно"],
+    time: "Чт 24 дек. 14:39",
+    program: "Магазин, главная",
+    layers: "Слои",
+    layer: ["Главная", "Шапка", "Логотип", "Корзина", "Кружка недели", "Фото", "Название", "Каталог"],
+    shop: "Глина и дым",
+    ways: ["Каталог", "Доставка"],
+    mug: "Кружка, которая помнит печь",
+    more: "Обжигаем дровами, поэтому двух одинаковых нет.",
+    choose: "Выбрать кружку",
+    chat: "Корзина теряет товары",
+    asks: "Claude просит разрешения",
+    command: "git push -u origin guest-cart",
+    over: "Claude закончил",
+    allow: "Разрешить",
+    deny: "Отказать",
+    open: "Открыть",
+    goOn: "Дальше",
+    close: "Закрыть",
+    he: "Спутник: дать задачу",
+  },
+  /** The companion on this page (out.ts). */
+  out: {
+    let: "Выпустить на страницу",
+    label: "Спутник",
+    hide: "Спрятать спутника",
+    hello: ["Спутник", "вышел из окна", "На рабочем столе он стоит так же: поверх всего и молча, пока ничего не изменится."],
+    end: ["Страница", "нужен ты", "Дочитано до конца. Дальше без тебя никак."],
+    goOn: "Дальше",
+    later: "Потом",
   },
   tea: {
     title: "И к чаю",
@@ -132,8 +174,11 @@ const ru = {
     listen: "Послушать",
     tunes: { strum: "Гусли", bell: "Колокол", pot: "Горшок" },
     items: [
-      ["Состояние", `Страница о том, как себя чувствует сам ${product.name}: кто работает, сколько занимает места и что ломалось за неделю.`],
+      ["Файлы рядом с чатами", "Проект деревом сбоку, и видно, кто сделал правку и в каком чате."],
+      ["Чужой проект сначала спросит", "Его хуки, серверы и служебные команды ждут твоего «да»."],
+      ["Оборвалось? Продолжит сам", "После обновления или перезагрузки Mac агент берётся за ответ с того же места."],
       ["Итог задачи", "Что вышло, что проверить и что решить. Отметь строку или скажи, что не так."],
+      ["Состояние", `Страница о том, как себя чувствует сам ${product.name}: кто работает, сколько занимает места и что ломалось за неделю.`],
     ],
   },
   oven: {
@@ -147,11 +192,7 @@ const ru = {
       ],
     ],
     soon: "Скоро",
-    soonItems: [
-      ["Спутник на рабочем столе", "Берёт задачи, а сказать агенту «да» можно, не открывая окно."],
-      ["Файлы вернутся вместе с сообщением", "Изменишь сообщение, и проект станет таким, каким был до него. Сначала список, потом твоё «да»."],
-      ["Другие Mac", "Чаты с рабочего и домашнего в одном списке."],
-    ],
+    soonItems: [["Windows и Linux", "Ядро и страница к Mac не привязаны. Окно, обновления и правила для команд печём заново."]],
   },
 
   full: "Исходный код на GitHub",
@@ -219,10 +260,16 @@ const ru = {
           "На Mac включи «Доступ снаружи», один раз понадобится бесплатный аккаунт Tailscale. Потом наведи камеру iPhone на код и подтверди вход лицом. Ни приложения, ни VPN на телефон ставить не нужно, и портов наружу Mac не открывает. Это бета: кто войдёт с телефона, работает на всём Mac со всем, что можно агентам.",
       },
       {
+        id: "macs",
+        ask: "У меня два Mac. Можно видеть чаты обоих в одном окне?",
+        answer:
+          "Да. На втором открой в настройках «Телефон и доступ», нажми «Подключить устройство» и скопируй ссылку, а на первом вставь её в поиск. Читать, писать, разрешать и останавливать можно отсюда, а агенты, подписки и файлы останутся на том Mac. Другому компьютеру нужен ещё «Доступ снаружи», другой учётке этого же Mac не нужен.",
+      },
+      {
         id: "safe",
         ask: "Агент может что-нибудь сломать?",
         answer:
-          `Правки, тесты и коммиты идут сами. Перед тем, что нельзя отменить или что уходит с Mac, агент спросит: push, публикация, удаление за пределами проекта. Черту можно провести и раньше, в «Границах». Дальше ${product.name} его не пустит: команду за черту он остановит и покажет тебе. Не видно ему одного: что программа делает внутри себя. В Antigravity он не остановит то, что ты сам разрешил там навсегда. Это защита от ошибок, а не стена.`,
+          `Правки, тесты и коммиты идут сами, а файлы можно вернуть такими, какими они были до сообщения. Перед тем, что нельзя отменить или что уходит с Mac, агент спросит: push, публикация, удаление за пределами проекта. Черту можно провести и раньше, в «Границах». Дальше ${product.name} его не пустит: команду за черту он остановит и покажет тебе. Не видно ему одного: что программа делает внутри себя. В Antigravity он не остановит то, что ты сам разрешил там навсегда. Это защита от ошибок, а не стена.`,
       },
       {
         id: "skills",
@@ -366,19 +413,59 @@ const en: Words = {
     words: "The last five trays, all ready for download.",
     list: "What is new",
     items: {
-      files: ["Files beside the chats", "The project as a tree at the side, and every working copy too. A change says who made it, and in which chat."],
-      ways: ["Say it differently", "Change a message, send it again or give it to another head. The earlier answer stays at hand."],
+      desk: [
+        "A companion on the desktop",
+        "Let him out, and he stands on the Dock, over the windows, silent until something has changed. Give him a task without leaving the program you are in. What can be undone is allowed right there, for everything else he leads into the chat.",
+      ],
+      back: [
+        "Files go back with a message",
+        "Change a message, and the project can be as it was before it. First the list, then your yes. What others have changed stays, and one press takes it all back.",
+      ],
+      macs: [
+        "Chats of another Mac in the same list",
+        "The Mac at work, a Mac mini in the cupboard or another account: paste a link from there, and its chats are here. Write, allow and stop, while agents, subscriptions and files stay there. Another computer needs access from anywhere.",
+      ],
+      now: [
+        "On a schedule, and right now",
+        "The morning check is needed at noon? One press runs it. Chats with a schedule stand apart, and any other one can be pinned above them.",
+      ],
       bounds: [
         "Boundaries for an agent",
         `You draw the line. ${product.latin} lets no agent past it: a command that goes too far is stopped and shown to you. One thing it cannot see: what a program does inside itself. In Antigravity it does not stop what you have allowed there for good.`,
       ],
-      trust: ["A foreign project asks first", "Hooks, servers and helper commands from somebody else’s folder run only after your yes. Meanwhile the agents work without them."],
-      goon: [
-        "Broken off? It goes on by itself",
-        `${product.latin} was updated or the Mac restarted in the middle of an answer, and the agent takes it up from the same place. After a limit one press is enough, and the line goes on when it is back.`,
-      ],
     },
     all: "All releases on GitHub",
+  },
+  desk: {
+    menu: ["Draft", "File", "Edit", "Object", "View", "Window"],
+    time: "Thu Dec 24 2:39 PM",
+    program: "Shop, home page",
+    layers: "Layers",
+    layer: ["Home", "Header", "Logo", "Cart", "Weekly mug", "Photo", "Title", "Catalog"],
+    shop: "Clay & Smoke",
+    ways: ["Catalog", "Delivery"],
+    mug: "A mug that remembers its kiln",
+    more: "We fire with wood, so no two are alike.",
+    choose: "Choose a mug",
+    chat: "The cart loses items",
+    asks: "Claude asks for permission",
+    command: "git push -u origin guest-cart",
+    over: "Claude has finished",
+    allow: "Allow",
+    deny: "Deny",
+    open: "Open",
+    goOn: "Go on",
+    close: "Close",
+    he: "The companion: give him a task",
+  },
+  out: {
+    let: "Let him out onto this page",
+    label: "The companion",
+    hide: "Hide the companion",
+    hello: ["The companion", "he is out", "On the desktop he stands like this: over everything, and silent until something has changed."],
+    end: ["The page", "you are needed", "You have read it to its end. From here on it does not go without you."],
+    goOn: "Go on",
+    later: "Later",
   },
   tea: {
     title: "And with the tea",
@@ -386,8 +473,11 @@ const en: Words = {
     listen: "Listen",
     tunes: { strum: "Gusli", bell: "Bell", pot: "Clay pot" },
     items: [
-      ["Status", `How ${product.latin} itself is doing: who is at work, how much room it takes and what broke in the last week.`],
+      ["Files beside the chats", "The project as a tree at the side, and you see who made a change and in which chat."],
+      ["A foreign project asks first", "Its hooks, servers and helper commands wait for your yes."],
+      ["Broken off? It goes on by itself", "After an update or a restart of the Mac the agent takes up the answer from the same place."],
       ["What a task has brought", "What came of it, what to check and what to decide. Tick a line, or say what is wrong with it."],
+      ["Status", `How ${product.latin} itself is doing: who is at work, how much room it takes and what broke in the last week.`],
     ],
   },
   oven: {
@@ -401,11 +491,7 @@ const en: Words = {
       ],
     ],
     soon: "Soon",
-    soonItems: [
-      ["A companion on the desktop", "Takes tasks, and you can say yes to an agent without opening the window."],
-      ["Files that go back with a message", "Change a message, and the project is as it was before it. First the list, then your yes."],
-      ["Other Macs", "Chats from work and from home in one list."],
-    ],
+    soonItems: [["Windows and Linux", "The core and the page are not tied to the Mac. The window, the updates and the rules for commands are baked anew."]],
   },
 
   full: "Source code on GitHub",
@@ -473,10 +559,16 @@ const en: Words = {
           "Turn on “Access from anywhere” on the Mac, which needs a free Tailscale account once. Then point the camera of the iPhone at the code and confirm with your face. There is no app and no VPN to install on the phone, and the Mac opens no ports. This is a beta: whoever gets in from the phone works on the whole Mac, with everything the agents may do.",
       },
       {
+        id: "macs",
+        ask: "I have two Macs. Can I see the chats of both in one window?",
+        answer:
+          "Yes. On the second one open “Phone and access” in the settings, press “Connect a device” and copy the link. On the first one paste it into the search. You read, write, allow and stop from here, and the agents, subscriptions and files stay on that Mac. Another computer also needs “Access from anywhere”, another account of this Mac does not.",
+      },
+      {
         id: "safe",
         ask: "Can an agent break something?",
         answer:
-          `Edits, tests and commits go on by themselves. An agent asks before what cannot be undone or leaves your Mac: a push, a publish, a deletion outside of the project. You can draw the line earlier, in “Boundaries”. ${product.latin} lets no agent past it: a command that goes too far is stopped and shown to you. One thing it cannot see: what a program does inside itself. In Antigravity it does not stop what you have allowed there for good. This helps against mistakes and is no wall.`,
+          `Edits, tests and commits go on by themselves, and files can be put back to how they were before a message. An agent asks before what cannot be undone or leaves your Mac: a push, a publish, a deletion outside of the project. You can draw the line earlier, in “Boundaries”. ${product.latin} lets no agent past it: a command that goes too far is stopped and shown to you. One thing it cannot see: what a program does inside itself. In Antigravity it does not stop what you have allowed there for good. This helps against mistakes and is no wall.`,
       },
       {
         id: "skills",

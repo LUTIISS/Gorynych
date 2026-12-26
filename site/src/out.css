@@ -1,0 +1,107 @@
+/* The companion at the lower edge of the browser. In a corner without a Dock he stands 24 points from the side, as on a Mac */
+
+.out {
+  position: fixed;
+  z-index: 8;
+  right: 24px;
+  bottom: 0;
+  width: 100px;
+}
+
+.out .body {
+  position: relative;
+  height: 92px;
+  transform: translateY(105%);
+  transition: transform 0.55s cubic-bezier(0.2, 1.25, 0.35, 1);
+}
+
+/* Only the upper half of whoever it is, and the letter */
+.out[data-state="peeks"] .body {
+  transform: translateY(var(--down, 50%));
+}
+
+.out[data-state="stands"] .body {
+  transform: none;
+}
+
+.him {
+  position: absolute;
+  right: -20.8px;
+  bottom: 0;
+  width: 132.2px;
+  height: 92px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.him svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform: scaleX(-1);
+  transform-origin: 61.4px 50%;
+  pointer-events: none;
+}
+
+.out .balloon {
+  right: 0;
+  bottom: 98px;
+  max-width: min(320px, calc(100vw - 48px));
+}
+
+.balloon .more {
+  margin-top: 6px;
+  color: var(--foreground);
+  font-size: 12.5px;
+  text-wrap: pretty;
+}
+
+.out .cross {
+  top: 2px;
+  right: -6px;
+  left: auto;
+}
+
+.out[data-state="stands"] .body:hover .cross {
+  opacity: 1;
+}
+
+/* A finger does not hover, and needs more room than a mouse */
+@media (hover: none) {
+  .out[data-state="stands"] .cross {
+    top: -8px;
+    right: -14px;
+    width: 32px;
+    height: 32px;
+    opacity: 1;
+  }
+
+  .out .balloon {
+    bottom: 112px;
+  }
+
+  .out .keys > * {
+    height: 44px;
+  }
+}
+
+.let-out {
+  min-height: 2.75rem;
+  margin-top: 0.75rem;
+  padding: 0 1rem;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--seam);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9375rem;
+  cursor: pointer;
+}
+
+.let-out:hover {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}

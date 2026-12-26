@@ -143,7 +143,7 @@ export function installFreezer() {
       if (one instanceof HTMLInputElement) one.toggleAttribute("checked", one.checked);
     }
     const copy = from.cloneNode(true) as HTMLElement;
-    for (const one of copy.querySelectorAll("script, .sr-only, [hidden], [role=status]:empty")) one.remove();
+    for (const one of copy.querySelectorAll("script, link, .sr-only, [hidden], [role=status]:empty")) one.remove();
     for (const one of [copy, ...copy.querySelectorAll("*")]) {
       for (const { name } of [...one.attributes]) if (!isDrawn(name) && !attributes.has(name)) one.removeAttribute(name);
       const left = [...one.classList].filter((name) => classes.has(name));

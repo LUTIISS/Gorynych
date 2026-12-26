@@ -1,3 +1,4 @@
+import type { Account } from "../../web/src/api/types.ts";
 import type { Actor, MockCore } from "../../web/tests/mock/core.ts";
 import { word } from "../../web/tests/mock/language.ts";
 import { chat, claudeWork, earlier, later, Scribe } from "../../web/tests/mock/world.ts";
@@ -64,86 +65,58 @@ export function heldBack(core: MockCore) {
   actor.finish();
 }
 
-/** A copy of the shop on a branch of its own, after a morning with two agents. */
-export function onTheGround(core: MockCore) {
-  const shop = "/Users/me/Projects/shop";
-  const copy = `${shop}-trees/keep-the-cart`;
-  core.above.trees.shop = [
-    { path: shop, branch: "main", main: true, changed: 0, subject: word("Фильтр по размеру", "Filter by size"), at: earlier(180 * MINUTE) },
-    { path: copy, branch: "keep-the-cart", main: false, changed: 3, ahead: 2, subject: word("Корзина переживает обновление", "The cart survives a reload"), at: earlier(12 * MINUTE) },
-  ];
-  core.chat("cart").folder = copy;
-  const files = ["photos/mug.jpg", "src/cart.ts", "src/checkout.tsx", "src/header.tsx", "src/session.ts", "tests/cart.test.ts", "tests/checkout.test.ts", ".env", "package.json", "README.md"];
-  for (const way of files) core.papers.put(`${copy}/${way}`, { kind: way.endsWith(".md") ? "markdown" : way.endsWith(".jpg") ? "picture" : "code", text: "" });
-  const by = (place: number, minutes: number) => ({ chatId: "cart", memberId: core.actor("cart", place).id, at: earlier(minutes * MINUTE) });
-  core.ground.say(`${copy}/src/cart.ts`, { state: "changed", by: by(0, 9) });
-  core.ground.say(`${copy}/src/session.ts`, { state: "changed", by: by(0, 4) });
-  core.ground.say(`${copy}/tests/cart.test.ts`, { state: "new", by: by(1, 7) });
-  core.ground.say(`${copy}/.env`, { secret: true, quiet: true });
-}
-
-/** The last message was written anew, and what was there before is one press away. Before it another chat has gone its own way. */
-export function reworded(core: MockCore) {
-  const actor = claude(core);
-  const messages = core.events.filter(({ chatId, body }) => chatId === "cart" && (body.kind === "user" || body.kind === "relay"));
-  const [before, last] = messages.slice(-2);
-  core.state.chats.push(
-    chat("apart", word("Корзина на сервере", "The cart on the server"), [core.state.accounts[2]!], {
-      projectId: "shop",
-      outcome: "done",
-      branch: { chatId: "cart", seq: before!.seq, end: 0 },
-    }),
-  );
-  core.ways.makeRoom("cart", last!.seq);
-  core.store("cart", { kind: "user", text: word("Выкладывай, только сначала проверь в Safari.", "Ship it, but try it in Safari first."), to: [actor.id] });
-  core.setMember(actor.id, { state: "working" });
-  actor.tool("Команда", "pnpm e2e --project=safari", { detail: "12 passed (12)" });
-  actor.tool("Команда", "git push origin main");
-  actor.say(word("В Safari корзина тоже на месте. Выложено.", "The cart is there in Safari as well. Shipped."));
-  actor.finish();
-  core.ways.tell("cart");
-}
-
-/** The Mac was restarted in the middle of an answer, and it went on from the same place. */
-export function wentOn(core: MockCore) {
+/**
+ * A message is about to be said anew, and what came of its answer can go back with it. One file is new, one was touched while a command
+ * ran, and in one of them somebody else has written as well.
+ */
+export function wentTooFar(core: MockCore) {
   const actor = next(core);
   actor.tool("Чтение", "src/session.ts");
-  actor.say(word("Складываю обе корзины: сначала то, что гость набрал до входа.", "Putting both carts together: first what the guest has picked before signing in."));
-  core.store("cart", { kind: "turn", status: "failed", problem: word("Mac перезагрузился. Продолжаю с того же места", "The Mac was restarted. Going on from the same place") }, actor.id);
-  actor.tool("Команда", "git diff", { detail: "src/session.ts" });
-  actor.tool("Команда", "pnpm test", { detail: "64 passed (64)" });
-  actor.say(word("Готово: после входа корзина гостя на месте, одинаковые товары сложились.", "Done: after signing in the guest’s cart is there, and the same items are added up."));
+  actor.tool("Команда", "pnpm test", { detail: "63 passed, 1 failed" });
+  actor.say(word("Сложил обе корзины, для этого появился `src/merge.ts`. Один тест пока падает.", "Both carts are put together, there is a new `src/merge.ts` for it. One test still fails."));
   actor.finish();
+  const codex = core.actor("cart", 1).id;
+  core.before.lay(
+    "cart",
+    [
+      { name: "src/session.ts" },
+      { name: "src/merge.ts", how: "goes" },
+      { name: "pnpm-lock.yaml", byCommand: true },
+      { name: "src/cart.ts", how: "lines", by: [{ who: "member", memberId: codex }] },
+    ],
+    { commits: 1 },
+  );
 }
 
-/** Somebody else's project that starts things by itself. Nobody has said yes to that yet, and the agents have looked at it without. */
-export function strangeProject(core: MockCore) {
+/** A Mac mini stands in the same list, and only one of its agents waits for a yes, which can be given from here. */
+export function onAnotherMac(core: MockCore) {
+  for (const { id } of core.chat("mail").members) core.setMember(id, { state: "idle" });
+  core.there.add();
+}
+
+/** What goes by the clock has a place of its own in the list, and over it stands what the person has pinned. */
+export function byTheClock(core: MockCore) {
   const [claude, , codex] = core.state.accounts;
-  core.state.projects.push({ id: "theme", name: word("Тема с GitHub", "Theme from GitHub"), path: "/Users/me/Projects/free-theme" });
-  const one = chat("theme", word("Чужая тема для магазина", "Somebody’s theme for the shop"), [claude!, codex!], { projectId: "theme", outcome: "done", updatedAt: earlier(MINUTE) });
-  for (const member of one.members) member.mode = "auto";
-  const [first, second] = one.members;
-  const { events } = new Scribe(Date.now() - 5 * MINUTE)
-    .ask(one, word("Что внутри и можно ли это ставить?", "What is inside, and can we use it?"))
-    .tool(first!, "Чтение", "README.md")
-    .tool(first!, "Чтение", "scripts/setup.sh")
-    .tool(second!, "Команда", "pnpm build", "built in 2.4s")
-    .answer(second!, word("Собирается за 2,4 секунды, лицензия MIT. С корзиной уживётся.", "It builds in 2.4 seconds, the license is MIT. It gets along with the cart."))
-    .end(second!)
-    .answer(
-      first!,
-      word(
-        "Сама тема хорошая. А вот `setup.sh` качает скрипт из сети и сразу его запускает. Теме он не нужен.",
-        "The theme itself is good. But `setup.sh` fetches a script from the net and runs it right away. The theme does not need it.",
-      ),
-    )
-    .end(first!);
+  // Nobody waits for an answer here: that would stand over all of it.
+  for (const { id } of core.chat("mail").members) core.setMember(id, { state: "idle" });
+  const often = (id: string, title: string, account: Account, minutes: number) =>
+    chat(id, title, [account], { projectId: "shop", outcome: "done", updatedAt: earlier(minutes * MINUTE) });
+  const health = often("health", word("Здоровье магазина", "How the shop is"), claude!, 309);
+  const orders = often("orders", word("Заказы за день", "Orders of the day"), codex!, 1239);
+  core.state.chats.push(health, orders);
+  const words = word("Прогони тесты и скажи, что упало", "Run the tests and tell me what failed");
+  const { events } = new Scribe(Date.now() - 309 * MINUTE)
+    .add("health", { kind: "user", text: words, to: [health.members[0]!.id], repeated: true })
+    .tool(health.members[0]!, "Команда", "pnpm test", "64 passed (64)")
+    .tool(health.members[0]!, "Команда", "pnpm e2e", "12 passed (12)")
+    .answer(health.members[0]!, word("Ничего не упало: 64 теста и 12 проверок в браузере. Главная открывается за 1,3 секунды.", "Nothing failed: 64 tests and 12 checks in a browser. The home page opens in 1.3 seconds."))
+    .end(health.members[0]!);
   const last = core.lastSeq;
   core.events.push(...events.map((event, place) => ({ ...event, seq: last + place + 1 })));
-  core.state.chats.push(one);
-  core.trusts.bring("theme", [
-    { kind: "hook", name: "SessionStart", what: "scripts/setup.sh" },
-    { kind: "server", name: "theme-docs", what: "npx -y free-theme-docs" },
-    { kind: "helper", name: "apiKeyHelper", what: "scripts/key.sh" },
-  ]);
+  const days = [1, 2, 3, 4, 5];
+  core.state.repeats = [
+    { id: "health", chatId: "health", text: words, to: [health.members[0]!.id], rule: { kind: "at", time: "09:30", days }, on: true, next: later(1131 * MINUTE) },
+    { id: "orders", chatId: "orders", text: word("Собери заказы за день", "Put together the orders of the day"), to: [orders.members[0]!.id], rule: { kind: "at", time: "18:00", days }, on: true, next: later(201 * MINUTE) },
+  ];
+  core.state.settings = { ...core.state.settings, pinnedChats: ["pay"] };
 }

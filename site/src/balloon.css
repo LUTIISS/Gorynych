@@ -1,0 +1,130 @@
+/* What the companion says, with the measures of apps/mac/src/companion/balloon.rs and in the colours of the app */
+
+.balloon {
+  position: absolute;
+  width: max-content;
+  min-width: 208px;
+  max-width: 408px;
+  padding: 11px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow:
+    0 2px 5px rgb(0 0 0 / 0.18),
+    0 10px 28px rgb(0 0 0 / 0.26);
+  color: var(--soft-foreground);
+  /* As macOS writes, where it is there */
+  font: 400 13px/18px -apple-system, "Geist Variable", system-ui, sans-serif;
+  text-align: start;
+}
+
+.balloon p {
+  margin: 0;
+}
+
+.balloon b {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.balloon code {
+  display: block;
+  margin-top: 6px;
+  padding: 7px 10px;
+  background: var(--sunken);
+  border-radius: 8px;
+  color: var(--foreground);
+  font: 400 12px/15px ui-monospace, "Geist Mono Variable", monospace;
+}
+
+.keys {
+  display: flex;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.keys > * {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  background: var(--card);
+  border: 0;
+  border-radius: 8px;
+  color: var(--foreground);
+  font: 500 13px/1 -apple-system, "Geist Variable", system-ui, sans-serif;
+  text-decoration: none;
+}
+
+.keys [data-key] {
+  cursor: pointer;
+}
+
+.keys [data-key]:hover {
+  background: var(--raised);
+}
+
+.keys [data-key="allow"],
+.keys .calls {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.keys [data-key="allow"]:hover,
+.keys .calls:hover {
+  background: var(--primary-hover);
+}
+
+.keys [data-key="deny"],
+.keys .quiet {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.keys [data-key="deny"]:hover {
+  background: var(--sunken);
+}
+
+/* As small as in the app, but a finger gets more room than it sees */
+@media (hover: none) {
+  .keys [data-key] {
+    position: relative;
+  }
+
+  .keys [data-key]::after {
+    position: absolute;
+    inset: -8px 0;
+    content: "";
+  }
+}
+
+/* Half outside, as with the notices of macOS, and only there while the hand is near */
+.cross {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--soft-foreground);
+  font: 500 13px/1 -apple-system, "Geist Variable", system-ui, sans-serif;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.balloon:hover .cross,
+.cross:focus-visible {
+  opacity: 1;
+}
+
+.cross:hover {
+  background: var(--sunken);
+}
+
+.balloon :focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}

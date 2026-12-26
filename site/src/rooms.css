@@ -335,6 +335,37 @@
 
 /* What is new: beside each other on a phone, one window for all of them where there is room */
 
+/* The desktop around the companion in the evening (desk.css). Nothing on these hills is anybody's picture */
+.fresh {
+  --dawn: #20201f;
+  --mist: #35302b;
+  --hill-1: #2f322c;
+  --hill-2: #262b26;
+  --hill-3: #1d231f;
+  --hill-4: #161b18;
+  --dock: rgb(22 22 22 / 0.62);
+  --edge: rgb(255 255 255 / 0.13);
+  --chrome: #232221;
+  --canvas: #1b1a19;
+  --paper: #2a2826;
+  --pen: #e8e2d8;
+}
+
+.fresh[data-time="day"] {
+  --dawn: #ece6dc;
+  --mist: #dfd3c4;
+  --hill-1: #c3c8b4;
+  --hill-2: #a3b09a;
+  --hill-3: #82967f;
+  --hill-4: #667d69;
+  --dock: rgb(255 255 255 / 0.55);
+  --edge: rgb(40 34 26 / 0.14);
+  --chrome: #f6f3ee;
+  --canvas: #e6e2da;
+  --paper: #fbf8f2;
+  --pen: #33302b;
+}
+
 .fresh {
   display: flex;
   gap: 0.875rem;
@@ -625,7 +656,7 @@
   }
 
   /* One of them is open, and its window stands beside it. Without scripts all of them are */
-  .able .fresh li:not(.shown) p {
+  .able .fresh li:not(.shown) :is(p, .let-out) {
     display: none;
   }
 

@@ -3,7 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { companions, deeds, heroes, looks, moods, news, sounds } from "../src/looks.ts";
 import { folderOf } from "../src/page.ts";
 import { type Language, languages, texts } from "../src/text.ts";
-import { complaints, expectSeen } from "./steps.ts";
+import { complaints, expectSeen, reached } from "./steps.ts";
 
 // What comes after the film: the window in every theme, what is new, and what is still in the oven.
 
@@ -200,7 +200,7 @@ test("everybody in the wardrobe comes in turn, does what the others do, and the 
 test("the yes that Claude waits for in the window can really be given, also with the keyboard", async ({ page, isMobile }) => {
   await still(page);
   await come(page);
-  const allow = page.getByRole("button", { name: "Разрешить", exact: true });
+  const allow = page.locator("#looks").getByRole("button", { name: "Разрешить", exact: true });
   await expect(allow).toHaveCount(0);
   await mood(page, "needed").click();
   await allow.click();
@@ -221,12 +221,13 @@ test("what is new is read on the page and seen in a window: one for all where th
   await come(page);
   await page.locator("#news").scrollIntoViewIfNeeded();
   const item = (name: (typeof news)[number]) => page.locator(`[data-news=${name}]`);
-  const shows = { files: "cart.test.ts", ways: "2 из 2", bounds: "Границы запрещают трогать main", trust: "Пока работаем без них", goon: "Продолжаю с того же места" };
+  const shows = { desk: "Claude просит разрешения", back: "Вернуть 3 файла и отправить", macs: "Mac mini", now: "Запустить сейчас", bounds: "Границы запрещают трогать main" };
   for (const name of news) {
     const [title, more] = text.news.items[name] as [string, string];
     await expect(item(name)).toContainText(plain(more));
     await item(name).getByRole("heading", { name: title }).scrollIntoViewIfNeeded();
-    if (isMobile) await expect(item(name).getByRole("button")).toHaveCount(0);
+    // Only the companion can be answered in his window (desk.spec.ts).
+    if (isMobile) await expect(item(name).locator(".piece").getByRole("button")).toHaveCount(0);
     else {
       await item(name).getByRole("button", { name: title }).click();
       await expect(page.locator(".fresh .pane").filter({ visible: true })).toHaveCount(1);
@@ -239,14 +240,15 @@ test("what is new is read on the page and seen in a window: one for all where th
   await expect(page.getByRole("link", { name: text.news.all })).toHaveAttribute("href", /\/releases$/);
 });
 
-test("the keyboard reaches everything that can be pressed there, and nothing inside of the windows", async ({ page, browserName, isMobile }) => {
+test("the keyboard reaches everything that can be pressed there, and in the windows only the companion", async ({ page, browserName, isMobile }) => {
   test.skip(browserName === "webkit" || isMobile, "Safari goes to buttons only when the person has asked for it");
   await still(page);
   await come(page);
   await theme(page, "graphite").focus();
   const way: string[] = [];
-  for (let press = 0; press < 19 + deeds.length; press += 1) {
-    way.push(await page.evaluate(() => (document.activeElement as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
+  const onTheDesk = [text.desk.allow, text.desk.deny, text.desk.close, text.desk.he];
+  for (let press = 0; press < 14 + deeds.length + news.length + onTheDesk.length; press += 1) {
+    way.push(await reached(page));
     await page.keyboard.press("Tab");
   }
   const { looks: words } = text;
@@ -257,7 +259,7 @@ test("the keyboard reaches everything that can be pressed there, and nothing ins
     words.next,
     ...moods.map((name) => words.moods[name]),
     ...deeds.map((name) => text.deeds.names[name]),
-    ...news.map((name) => (text.news.items[name] as [string, string])[0]),
+    ...news.flatMap((name) => [(text.news.items[name] as [string, string])[0], ...(name === "desk" ? onTheDesk : [])]),
   ]);
   await theme(page, "village").focus();
   await page.keyboard.press("Enter");
@@ -323,10 +325,8 @@ test("nothing goes past the edge there, from the narrowest phone to a wide scree
 test("everything that can be pressed there is large enough for a finger", async ({ page, isMobile }) => {
   test.skip(!isMobile);
   await come(page);
-  const small = await page.locator(":is(.wardrobe, .moods, .fresh) button, .all").evaluateAll((all) =>
+  const small = await page.locator(":is(.wardrobe, .moods, .piece) button, .all").evaluateAll((all) =>
     all.flatMap((one) => {
-      // What is in the windows is a picture of the app, and nothing there can be pressed.
-      if (one.getRootNode() !== document) return [];
       const { width, height } = one.getBoundingClientRect();
       return width < 44 || height < 44 ? [`${one.textContent!.trim()} ${Math.round(width)}x${Math.round(height)}`] : [];
     }),
@@ -353,11 +353,12 @@ test("whoever turns a tablet gets the windows for that side, and keeps the theme
   await page.setViewportSize({ width: 834, height: 1112 });
   await come(page);
   await theme(page, "lake").click();
-  await expect(page.locator(".fresh").getByRole("button")).toHaveCount(0);
-  const wide = () => page.locator("[data-news=ways] .room").evaluate((host) => (host as HTMLElement).style.width);
+  const titles = page.locator(".fresh h3").getByRole("button");
+  await expect(titles).toHaveCount(0);
+  const wide = () => page.locator("[data-news=back] .room").evaluate((host) => (host as HTMLElement).style.width);
   expect(await wide()).toBe("390px");
   await page.setViewportSize({ width: 1112, height: 834 });
-  await expect(page.locator(".fresh").getByRole("button")).toHaveCount(news.length);
+  await expect(titles).toHaveCount(news.length);
   await expect.poll(wide).toBe("940px");
   await expect(page.locator("html")).toHaveAttribute("data-wears", "lake");
   await expect(page.locator("#looks .room")).toHaveCount(1);

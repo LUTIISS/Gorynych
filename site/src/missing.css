@@ -1,0 +1,52 @@
+/* Nothing is here any more, and one of them knows why. They come out of the lower edge of the browser */
+
+.missing {
+  display: grid;
+  gap: 1.75rem;
+  align-content: start;
+  justify-items: start;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: max(3rem, 12svh) max(1.25rem, 9vw) min(66vw, 46svh);
+  overflow: clip;
+  position: relative;
+}
+
+.culprit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: min(63vw, 44svh);
+}
+
+@media (min-width: 900px) {
+  .missing {
+    align-content: center;
+    padding-block: 2rem;
+  }
+
+  .culprit {
+    right: 4vw;
+    width: 50vw;
+    height: min(32vw, 74svh);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .puff {
+    animation: hover 2.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes hover {
+  to {
+    transform: translate(1.2px, -2.4px);
+  }
+}
+
+.missing .quiet-link {
+  margin-top: 0.5rem;
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}

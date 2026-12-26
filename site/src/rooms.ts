@@ -1,5 +1,7 @@
+import { Desk, type Figures } from "./desk.ts";
 import { find } from "./dress.ts";
 import { companions, FIRST, type Hero, heroes, type Look, type Mood, type News } from "./looks.ts";
+import { Out, type OutWords } from "./out.ts";
 import { seal } from "./screen.ts";
 
 /** What the build has put together for this side of the page: the rooms, their styles, and who lives in them. */
@@ -7,10 +9,11 @@ export interface RoomPack {
   /** Colours of every theme, and everybody in the wardrobe: their names, and how they look in what they do. */
   palettes: string;
   names: Record<Hero, string>;
-  figures: Record<Hero, Record<Mood, string>>;
+  figures: Figures;
   chat: { styles: string; html: string; moods: Record<"works" | "needed" | "spent", Record<"talk" | "dock", string>> };
-  /** Without styles they have those of the chat. */
-  news: { styles?: string; html: Record<News, string> };
+  /** Without styles they have those of the chat. The desktop has some of its own, and on it lies a part of the app from the Mac. */
+  news: { styles?: string; desk: string; html: Record<News, string> };
+  out: OutWords;
 }
 
 declare global {
@@ -86,12 +89,17 @@ const chatPlace: Placing = (wide, high) => {
 const wideNews =
   (name: News): Placing =>
   (wide, high) => {
-    const own = name === "files" ? 1040 : 940;
+    const own = { desk: 848, back: 940, macs: 1040, now: 1040, bounds: 940 }[name];
     const scale = (848 / own) * clamp(0.66, wide / 848, 1.25);
     return { wide: own, high: high / scale, scale };
   };
-/** The app on a phone, a little smaller than it is. */
-const phoneNews: Placing = (wide, high) => ({ wide: 390, high: high / (wide / 390), scale: wide / 390 });
+/** The app on a phone, a little smaller than it is, or the corner of a desktop. */
+const phoneNews =
+  (name: News): Placing =>
+  (wide, high) => {
+    const own = name === "desk" ? 400 : 390;
+    return { wide: own, high: high / (wide / own), scale: wide / own };
+  };
 
 /** Calls once, some time before the element can be seen. */
 function near(element: Element, then: () => void) {
@@ -113,13 +121,14 @@ class Wardrobe {
   private readonly swatches = [...document.querySelectorAll<HTMLButtonElement>("[data-look]")];
   private readonly hours = [...document.querySelectorAll<HTMLButtonElement>("[data-hour]")];
   private readonly pane = find(document, "#looks .pane");
-  /** What is new wears what the page wears, and at first the page has none of the themes. */
-  private readonly fresh = find(document, ".fresh");
+  /** What is new wears what the page wears, and so does whoever is out on it. At first the page has none of the themes. */
+  private readonly others: HTMLElement[];
   private readonly onChange: (look: Look) => void;
   private shown: Look = FIRST;
   private spreading: ViewTransition | undefined;
 
-  constructor(onChange: (look: Look) => void) {
+  constructor(others: HTMLElement[], onChange: (look: Look) => void) {
+    this.others = others;
     this.onChange = onChange;
     for (const button of this.swatches) button.addEventListener("click", () => this.wear(button, button.dataset.look as Look, this.hour));
     for (const button of this.hours) button.addEventListener("click", () => this.wear(button, this.shown, button.dataset.hour as Hour));
@@ -158,7 +167,7 @@ class Wardrobe {
       delete page.dataset.time;
     } else put(page, this.look);
     put(this.pane, this.shown);
-    put(this.fresh, this.look);
+    for (const one of this.others) put(one, this.look);
     for (const button of this.swatches) {
       put(find(button, ".small"), button.dataset.look as Look);
       button.ariaPressed = String(button.dataset.look === this.shown);
@@ -181,14 +190,15 @@ class Life {
   private mood: Mood = "works";
   private who: Hero = companions[FIRST];
 
-  constructor(pack: RoomPack) {
+  /** `meet`: somebody else is wanted, here and on the desktop. */
+  constructor(pack: RoomPack, meet: (who: Hero) => void) {
     this.pack = pack;
     const { styles, html } = pack.chat;
     this.room = new Room(find(document, "#looks .pane"), styles, html, chatPlace);
     const own = (part: "talk" | "dock") => find(this.room.root, `[data-part=${part}]`).outerHTML;
     this.rest = { talk: own("talk"), dock: own("dock") };
     for (const button of this.buttons) button.addEventListener("click", () => this.become(button.dataset.mood as Mood));
-    find(document, "[data-next]").addEventListener("click", () => this.meet(heroes[(heroes.indexOf(this.who) + 1) % heroes.length]!));
+    find(document, "[data-next]").addEventListener("click", () => meet(heroes[(heroes.indexOf(this.who) + 1) % heroes.length]!));
     this.become(this.mood);
   }
 
@@ -242,11 +252,14 @@ function canBeMoved(list: HTMLElement, isSo: boolean) {
  * The windows of what is new. Where there is room they take turns in one place, and a press on the words brings the one that belongs to
  * them. On a phone they lie beside each other, and there is nothing to press.
  */
-function showNews({ chat, news: { styles = chat.styles, html } }: RoomPack, isWide: boolean) {
+function showNews({ chat, figures, news: { styles = chat.styles, desk: onTheDesk, html } }: RoomPack, isWide: boolean, who: () => Hero, isOut: () => boolean) {
   const list = find(document, ".fresh");
+  let desk: Desk | undefined;
   const items = [...list.querySelectorAll<HTMLElement>("[data-news]")];
   canBeMoved(list, !isWide);
   const show = (one: HTMLElement) => {
+    // Whoever comes back to the desktop finds it as it was.
+    if (one.dataset.news === "desk" && !one.classList.contains("shown")) desk?.begin();
     for (const item of items) {
       item.classList.toggle("shown", item === one);
       item.querySelector("button")?.setAttribute("aria-expanded", String(item === one));
@@ -257,7 +270,15 @@ function showNews({ chat, news: { styles = chat.styles, html } }: RoomPack, isWi
     const pane = find(item, ".pane");
     pane.replaceChildren();
     // One after the other, so that whoever scrolls at this moment does not feel it.
-    setTimeout(() => new Room(pane, styles, html[name], isWide ? wideNews(name) : phoneNews), place * 60);
+    setTimeout(() => {
+      const placing = isWide ? wideNews(name) : phoneNews(name);
+      if (name !== "desk") return void new Room(pane, styles, html[name], placing);
+      // On a phone as well it is a part of the Mac.
+      const { host, root } = new Room(pane, chat.styles + onTheDesk, html[name], placing);
+      seal(host, false);
+      desk = new Desk(root, figures, who(), isStill());
+      desk.leave(isOut());
+    }, place * 60);
     const title = find(item, "h3");
     const words = title.textContent!;
     const button = document.createElement("button");
@@ -267,6 +288,7 @@ function showNews({ chat, news: { styles = chat.styles, html } }: RoomPack, isWi
     item.onclick = isWide ? () => show(item) : null;
   }
   show(items[0]!);
+  return () => desk;
 }
 
 /** Nothing moves where nobody looks: a page that is only open does not cost a battery anything (`--moves` in rooms.css). */
@@ -285,17 +307,37 @@ export function furnish() {
   // As in rooms.css: from there on what is new has a list beside one large window.
   const wide = matchMedia("(min-width: 1000px)");
   canBeMoved(find(document, ".fresh"), !wide.matches);
+  /** Who stands on the field of the chat and who stands on the desktop is one and the same. */
+  let who = companions[FIRST];
+  let isOut = false;
+  let desk: () => Desk | undefined;
   let isFurnished = false;
   globalThis.rooms = (pack) => {
-    showNews(pack, wide.matches);
+    desk = showNews(pack, wide.matches, () => who, () => isOut);
     if (isFurnished) return;
     isFurnished = true;
+    const fresh = find(document, ".fresh");
+    // For whoever wants no motion he stays in his window.
+    const goes = (isGone: boolean) => {
+      isOut = isGone;
+      desk()?.leave(isOut);
+    };
+    const out = isStill() ? undefined : new Out(pack.figures, pack.out, who, find(document, ".apart"), goes);
+    const letOut = find<HTMLButtonElement>(document, ".let-out");
+    letOut.hidden = !out;
+    letOut.addEventListener("click", () => out?.come());
     const style = document.createElement("style");
     // Names of files in a colour count from the page, wherever that colour is used.
     style.textContent = pack.palettes.replace(/url\("([^":]+)"\)/g, (_, path: string) => `url("${new URL(path, document.baseURI)}")`);
     document.head.append(style);
-    const life = new Life(pack);
-    new Wardrobe((look) => life.meet(companions[look]));
+    const meet = (next: Hero) => {
+      who = next;
+      life.meet(who);
+      desk()?.meet(who);
+      out?.meet(who);
+    };
+    const life = new Life(pack, meet);
+    new Wardrobe(out ? [fresh, out.element] : [fresh], (look) => meet(companions[look]));
     for (const one of looks.querySelectorAll("[hidden]")) one.removeAttribute("hidden");
     looks.querySelector(".before")?.remove();
   };

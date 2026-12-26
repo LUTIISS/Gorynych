@@ -70,7 +70,8 @@ export async function openApp(browser: Browser, view: View, tell: (core: MockCor
     throw new Error(`${view.path}: ${error.message}`);
   });
   await page.goto((view.outside ? core.phoneUrl : core.url) + view.path);
-  await page.getByRole("heading").first().waitFor();
+  // The slate of the companion has no heading, only a field.
+  await page.getByRole("heading").or(page.getByRole("textbox")).first().waitFor();
   await page.waitForTimeout(400);
   return { page, core };
 }

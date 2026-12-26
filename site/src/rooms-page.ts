@@ -63,7 +63,7 @@ ${moods.map((mood) => `<button type="button" data-mood="${mood}" aria-pressed="$
 </section>`;
 };
 
-const newsOf = ({ news: words }: Words, escape: Escape) => `<section class="room-part" id="news" aria-labelledby="news-title">
+const newsOf = ({ news: words, out }: Words, escape: Escape) => `<section class="room-part" id="news" aria-labelledby="news-title">
 <div class="intro">
 ${heading("news", words.title, escape)}
 <p class="lead">${escape(words.words)}</p>
@@ -75,7 +75,7 @@ ${news
     return `<li${place === 0 ? ' class="shown"' : ""} data-news="${name}">
 <div class="piece">
 <h3>${escape(title)}</h3>
-<p>${escape(more)}</p>
+<p>${escape(more)}</p>${name === "desk" ? `\n<button type="button" class="let-out" hidden>${escape(out.let)}</button>` : ""}
 </div>
 ${pane()}
 </li>`;

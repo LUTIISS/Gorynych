@@ -10,7 +10,7 @@ import { deeds, looks, moods, sounds } from "../src/looks.ts";
 import { folderOf } from "../src/page.ts";
 import { product } from "../src/product.ts";
 import { type Language, languages, type SceneName, sceneNames, texts } from "../src/text.ts";
-import { complaints, expectSeen, heads, isSeen, open, screens, watchHeads } from "./steps.ts";
+import { complaints, expectSeen, heads, isSeen, open, reached, screens, watchHeads } from "./steps.ts";
 
 const site = join(import.meta.dirname, "..");
 const text = texts.ru;
@@ -243,20 +243,14 @@ test("the Tab key leads from the download over the prepared questions to the end
     text.looks.next,
     ...moods.map((name) => text.looks.moods[name]),
     ...deeds.map((name) => text.deeds.names[name]),
-    ...Object.values(text.news.items).map(([title]) => title!),
+    ...Object.entries(text.news.items).flatMap(([name, [title]]) => [title!, ...(name === "desk" ? [text.out.let, text.desk.allow, text.desk.deny, text.desk.close, text.desk.he] : [])]),
     text.news.all,
     ...sounds.map((name) => text.tea.tunes[name]),
   ];
   const way: string[] = [];
   for (let press = 0; press < 10 + rooms.length + text.asked.questions.length; press += 1) {
     await page.keyboard.press("Tab");
-    way.push(
-      await page.evaluate(() => {
-        let at = document.activeElement;
-        while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-        return at?.textContent?.replace(/\s+/g, " ").trim() ?? "";
-      }),
-    );
+    way.push(await reached(page));
   }
   expect(way).toEqual([
     text.skip,
