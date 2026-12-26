@@ -139,7 +139,8 @@ pub fn follow(server: &Arc<Server>, pace: Pace) -> Result<()> {
                                 bell.rings(sound, Instant::now())
                             };
                             news.quiet = news.quiet || !news.sound.is_some_and(rings);
-                            tell(&server, &news, says_more, Some(count.max(1)), None, pace).await;
+                            let Ok(phones) = server.core.pushes() else { return };
+                            tell(&server, phones, &news, says_more, Some(count.max(1)), pace).await;
                         });
                         if let Some(older) = waiting.insert(name, task.abort_handle()) {
                             older.abort();
@@ -166,21 +167,19 @@ struct Letter {
 /// `says_more`: only about what was told already.
 async fn tell(
     server: &Arc<Server>,
+    phones: Vec<(String, PushTo)>,
     news: &News,
     says_more: bool,
     count: Option<usize>,
-    except: Option<&str>,
     pace: Pace,
 ) {
-    let Ok(phones) = server.core.pushes() else { return };
-    let phones = phones.into_iter().filter(|(device, _)| Some(device.as_str()) != except);
     let origin = server.place().map(|place| place.origin.clone());
     let said = in_words(news, count, origin.as_deref()).to_string();
     let urgency = if says_more { "normal" } else { "high" };
     let letter = Arc::new(Letter { name: news.name.clone(), said, urgency });
     // Each for itself: one that does not get through makes nobody else wait. All of them end with this one.
     let mut all = JoinSet::new();
-    for (device, to) in phones.filter(|(_, to)| !says_more || takes_the_place(&to.endpoint)) {
+    for (device, to) in phones.into_iter().filter(|(_, to)| !says_more || takes_the_place(&to.endpoint)) {
         let (server, letter) = (server.clone(), letter.clone());
         all.spawn(async move {
             for pause in [Duration::ZERO].into_iter().chain(pace.again) {
@@ -238,13 +237,13 @@ pub async fn try_it(server: &Arc<Server>, device: &str) -> Result<Sent> {
 }
 
 /// Words about the door, to every phone but the one that they are about. They do not wait whether somebody sees them on the Mac first, and
-/// they leave the number on the icon alone: it counts chats.
+/// they leave the number on the icon alone: it counts chats. A phone that comes a moment later hears nothing of what was before it.
 pub fn tell_at_once(server: &Arc<Server>, mut news: News, except: Option<&str>) {
-    let (server, except) = (server.clone(), except.map(str::to_owned));
+    let Ok(mut phones) = server.core.pushes() else { return };
+    phones.retain(|(device, _)| Some(device.as_str()) != except);
+    let server = server.clone();
     news.quiet = news.quiet || news.sound.is_none();
-    tokio::spawn(async move {
-        tell(&server, &news, false, None, except.as_deref(), Pace::default()).await;
-    });
+    tokio::spawn(async move { tell(&server, phones, &news, false, None, Pace::default()).await });
 }
 
 const TRY: &str = "try";
