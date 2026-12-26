@@ -239,7 +239,7 @@ impl Updates {
         // What the list of an archive says is not always what is in it, and beside the app will lie its data for the try.
         let mut lies_there = std::fs::read_dir(&making)?.flatten().map(|one| one.file_name());
         ensure!(
-            lies_there.all(|one| one == *name || one == "build.zip"),
+            lies_there.all(|one| one == *name || one == "build.zip") && !has_links(&making)?,
             word!("В сборке лишнее", "There is something in the build that does not belong there")
         );
         let new = making.join(&name);
@@ -419,6 +419,19 @@ fn name_in(build: &Path) -> Result<String> {
         word!("В сборке лишнее", "There is something in the build that does not belong there")
     );
     Ok(app.to_owned())
+}
+
+/// The list of an archive names a link only when it was made on Unix, or says so. `ditto` makes one in any case, and whoever looks at the app
+/// behind it would look at another one.
+fn has_links(folder: &Path) -> Result<bool> {
+    for one in std::fs::read_dir(folder)? {
+        let one = one?;
+        let kind = one.file_type()?;
+        if kind.is_symlink() || (kind.is_dir() && has_links(&one.path())?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Both have to be signed with the same certificate, and nothing in the new one may have been changed since. Gives true when
@@ -785,6 +798,29 @@ mod tests {
         let _ = updates.prepare(&build);
         let there = bench.join("making").join(&real).exists();
         assert!(refused || !there, "the archive has filled the folder that becomes GORYNYCH_DATA");
+    }
+
+    #[test]
+    fn a_link_is_refused_also_when_the_list_of_the_archive_keeps_silent_about_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let [made, bench] = ["made", "bench"].map(|name| dir.path().join(name));
+        std::fs::create_dir(&made).unwrap();
+        std::os::unix::fs::symlink("/Applications", app(&made, "0.3.0", true).join("Contents/out")).unwrap();
+        let build = dir.path().join("Gorynych-0.3.0.zip");
+        pack(&made, &build);
+        assert!(name_in(&build).is_err(), "the list says it");
+        let mut bytes = std::fs::read(&build).unwrap();
+        for at in 0..bytes.len() - 5 {
+            // In the list each entry begins like this, and its sixth byte is the system on which it was made.
+            if bytes[at..].starts_with(b"PK\x01\x02") {
+                bytes[at + 5] = 0;
+            }
+        }
+        std::fs::write(&build, bytes).unwrap();
+        assert!(name_in(&build).is_ok(), "and now it does not");
+        let updates = updates_of(&app(dir.path(), "0.2.0", true), &dir.path().join("shelf"), &bench);
+        let refused = updates.prepare(&build).err().unwrap().to_string();
+        assert!(refused.contains("лишнее"), "it came as far as the signature: {refused}");
     }
 
     #[test]
