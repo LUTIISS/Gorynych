@@ -9,6 +9,7 @@ use common::{Desk, PATIENCE};
 use gorynych_core::model::Push;
 use gorynych_core::{Piece, Source, Taken};
 use gorynych_stand_in::sound::{say, silence, text};
+use tokio::io::AsyncWriteExt as _;
 use tokio::test;
 
 /// What the model of the tests consists of.
@@ -30,7 +31,7 @@ impl Desk {
         let file = self.folder.join("model");
         std::fs::write(&file, MODEL).unwrap();
         let path = file.to_str().unwrap().replace(' ', "%20");
-        Source { url: format!("file://{path}"), checksum: checksum.into() }
+        Source { url: format!("file://{path}"), checksum: checksum.into(), ..Source::default() }
     }
 
     async fn fetched(&mut self) -> Option<String> {
@@ -90,7 +91,7 @@ async fn the_model_is_fetched_once_and_a_wrong_one_is_thrown_away() {
     assert_eq!(desk.core.fetch_model(desk.source("something else")).fetched, Some(0));
     assert!(desk.fetched().await.unwrap().contains("с ошибкой"));
     assert!(!desk.core.voice().ready);
-    desk.core.fetch_model(Source { url: "file:///nowhere".into(), checksum: CHECKSUM.into() });
+    desk.core.fetch_model(Source { url: "file:///nowhere".into(), ..desk.source(CHECKSUM) });
     assert!(desk.fetched().await.unwrap().contains("не скачалась"));
     desk.core.fetch_model(desk.source(CHECKSUM));
     assert_eq!(desk.fetched().await, None);
@@ -99,6 +100,29 @@ async fn the_model_is_fetched_once_and_a_wrong_one_is_thrown_away() {
     assert_eq!(desk.core.fetch_model(desk.source("something else")).fetched, None);
     desk.restart();
     assert!(desk.core.voice().ready);
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_model_that_stops_coming_and_one_that_cannot_be_written_are_told_apart() {
+    let mut desk = Desk::new().await;
+    // It begins, and then nobody says anything any more.
+    let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/model", door.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut line, _) = door.accept().await.unwrap();
+        line.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 7\r\n\r\nwei").await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    desk.core.fetch_model(Source { url, silence: 1, tries: 0, ..desk.source(CHECKSUM) });
+    let problem = desk.fetched().await.unwrap();
+    assert!(problem.contains("интернет"), "{problem}");
+    // Nothing can be written there, as on a full disk.
+    let part = desk.models().join("ggml-large-v3-turbo-q5_0.bin.part");
+    std::fs::remove_file(&part).unwrap();
+    std::fs::create_dir(&part).unwrap();
+    desk.core.fetch_model(desk.source(CHECKSUM));
+    let problem = desk.fetched().await.unwrap();
+    assert!(problem.contains("на диск"), "{problem}");
 }
 
 #[test(flavor = "multi_thread")]

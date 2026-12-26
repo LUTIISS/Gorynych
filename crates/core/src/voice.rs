@@ -69,6 +69,9 @@ pub struct Voice {
 pub struct Source {
     pub url: String,
     pub checksum: String,
+    /// For so many seconds nothing may come, and then it is asked for once more, so many times.
+    pub silence: u32,
+    pub tries: u32,
 }
 
 impl Default for Source {
@@ -77,6 +80,8 @@ impl Default for Source {
         Self {
             url: format!("{place}/{MODEL}"),
             checksum: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2".into(),
+            silence: 60,
+            tries: 5,
         }
     }
 }
@@ -330,8 +335,11 @@ impl Core {
         tokio::fs::create_dir_all(&folder).await?;
         let part = folder.join(format!("{MODEL}.part"));
         let mut run = tokio::process::Command::new("/usr/bin/curl");
+        let (silence, tries) = (from.silence.to_string(), from.tries.to_string());
+        // A line that is dead and looks alive would stand at the same number until the app is closed.
+        run.args(["-fsSL", "--connect-timeout", &silence, "--speed-time", &silence, "--speed-limit", "1000"]);
         // It goes on where it was broken off.
-        run.args(["-fsSL", "--retry", "5", "-C", "-", "-o"]).arg(&part).arg(&from.url);
+        run.args(["--retry", &tries, "-C", "-", "-o"]).arg(&part).arg(&from.url);
         run.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
         let mut child =
             run.spawn().context(word!("Не удалось начать загрузку", "The download could not be started"))?;
@@ -348,6 +356,15 @@ impl Core {
                 self.send(Push::Voice { voice: self.voice() });
             }
         };
+        /// What curl ends with when it cannot write.
+        const NOT_WRITTEN: i32 = 23;
+        ensure!(
+            status.code() != Some(NOT_WRITTEN),
+            word!(
+                "Модель не записалась на диск. Проверь, есть ли на нём место, и попробуй ещё раз",
+                "The model could not be written to the disk. See whether it has room, and try again"
+            )
+        );
         ensure!(
             status.success(),
             word!(
