@@ -81,8 +81,8 @@ impl Sheet {
             .with_url(format!("{origin}{}", kind.path))
             .with_background_color(ground(window.theme()))
             .with_devtools(cfg!(debug_assertions))
-            // Two fingers on the trackpad, as in every browser. The page keeps its steps in the history.
-            .with_back_forward_navigation_gestures(true)
+            // Two fingers on the trackpad lead back and forward all the same, the page does that (`two-fingers.ts`). Whoever asks WebKit for
+            // it has a picture of the window kept for every step, 40 to 50 MB each, and it throws the old ones away only after gigabytes.
             // To speak instead of typing. macOS itself asks the person, once.
             .with_permission_handler(|what| match what {
                 PermissionKind::Microphone => PermissionResponse::Allow,

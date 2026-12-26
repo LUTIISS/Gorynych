@@ -947,6 +947,42 @@
   }
 }
 
+/* Two fingers to the side, while they are on the way: where they lead, and whether they are there yet (src/shell/two-fingers.ts). */
+.two-fingers {
+  --share: 0;
+  --from: calc((var(--share) - 1) * 3rem + 0.75rem);
+  position: fixed;
+  top: 50%;
+  z-index: 60;
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-top: -1.25rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--muted-foreground);
+  opacity: var(--share);
+  pointer-events: none;
+
+  &[data-way="back"] {
+    left: 0;
+    transform: translateX(var(--from));
+  }
+
+  &[data-way="forward"] {
+    right: 0;
+    transform: translateX(calc(-1 * var(--from))) scaleX(-1);
+  }
+
+  &[data-far] {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+}
+
 /* Recovery codes on paper (src/entrance/paper.tsx): of the whole page the printer gets this alone, black on white. */
 [data-printed] {
   display: none;
