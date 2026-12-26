@@ -309,6 +309,8 @@ struct Around {
     known: Vec<context::Known>,
     /// Its program works without what the project brings.
     is_closed: bool,
+    /// Missing when the message calls none.
+    skills: Option<Vec<skills::Skill>>,
 }
 
 /// What a chat begins with, beside those who are in it.
@@ -1499,9 +1501,8 @@ impl Core {
             let next = inner.store.queue(&member).ok()?.into_iter().next()?;
             Some((member, next))
         };
-        is_there(&self.lock())?;
-        // Without the lock: a drive that sleeps takes its time, and nobody else should wait for it.
-        let around = self.look_around(id);
+        let (_, next) = is_there(&self.lock())?;
+        let around = self.look_around(id, &next);
         let inner = self.lock();
         let (member, next) = is_there(&inner)?;
         // Without a conversation there is nothing that it could remember.
@@ -1516,10 +1517,15 @@ impl Core {
     /// the conversation remembers what there was, and hears only that it can go on. `with_the_app`: nobody knows whether its
     /// program has heard the message at all before both were gone.
     pub(crate) fn broken_off(&self, id: &str, with_the_app: bool) -> Option<Next> {
-        let around = self.look_around(id);
+        let what = |inner: &Inner| {
+            let member = inner.store.member(id).ok()??;
+            let (message, has_begun) = inner.broken_off(&member).ok()??;
+            Some((member, message, has_begun))
+        };
+        let (_, message, _) = what(&self.lock())?;
+        let around = self.look_around(id, &message);
         let inner = self.lock();
-        let mut member = inner.store.member(id).ok()??;
-        let (message, has_begun) = inner.broken_off(&member).ok()??;
+        let (mut member, message, has_begun) = what(&inner)?;
         let settings = member::Settings { model: member.model.clone(), mode: member.mode };
         let (seq, session, back) = (message.seq, member.session.clone(), member.back.clone());
         if has_begun && session.is_some() {
@@ -1545,9 +1551,15 @@ impl Core {
     }
 
     /// Without the lock: a drive that sleeps takes its time, and nobody else should wait for it.
-    fn look_around(&self, member: &str) -> Around {
+    fn look_around(&self, member: &str, message: &ChatEvent) -> Around {
         let is_closed = self.trust_for(member).map_or(true, |trust| trust.is_closed);
-        Around { known: self.look_for(member), is_closed }
+        let folder = || {
+            let inner = self.lock();
+            inner.store.folder_of(&inner.store.member(member).ok()??.chat).ok()?
+        };
+        let is_call = matches!(&message.body, Body::User { text, .. } if skills::split(text).is_some());
+        let skills = is_call.then(folder).flatten().map(|folder| self.skills_now(Path::new(&folder)));
+        Around { known: self.look_for(member), is_closed, skills }
     }
 
     /// The message with everything that this conversation does not know yet: its part, and what the others have said.
@@ -1585,8 +1597,12 @@ impl Core {
         };
         let is_call = is_of_the_person && skills::split(text).is_some();
         let called = is_call.then(|| {
-            let folder = inner.store.folder_of(&member.chat).ok().flatten().unwrap_or_default();
-            skills::call(text, member.account.provider, &self.skills_now(Path::new(&folder)), around.is_closed)
+            let known = around.skills.clone().unwrap_or_else(|| {
+                // Another message has come to the front since somebody looked, and it is this one that calls.
+                let folder = inner.store.folder_of(&member.chat).ok().flatten().unwrap_or_default();
+                self.skills_now(Path::new(&folder))
+            });
+            skills::call(text, member.account.provider, &known, around.is_closed)
         });
         let words = match called.flatten() {
             Some(Called::Bare) => return Ok((text.clone(), None)),
@@ -1630,10 +1646,16 @@ impl Core {
 
     /// The same message for a new conversation that has to be told everything.
     pub(crate) fn whole_story(&self, id: &str, seq: i64, back: Option<String>) -> Option<(String, Vec<Attachment>)> {
-        let around = self.look_around(id);
+        let what = |inner: &Inner| {
+            let member = inner.store.member(id).ok()??;
+            let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
+            Some((member, said))
+        };
+        let (_, said) = what(&self.lock())?;
+        let around = self.look_around(id, &said);
         let inner = self.lock();
-        let member = MemberRow { back, ..inner.store.member(id).ok()?? };
-        let said = inner.store.between(&member.chat, seq - 1, seq + 1).ok()?.into_iter().next()?;
+        let (member, said) = what(&inner)?;
+        let member = MemberRow { back, ..member };
         let mut text = self.words_for(&inner, &member, &said, true, &around).ok()?.0;
         if inner.store.done_since(&member, seq).ok()?.0 {
             text = format!("{text}\n\n{}", talk::GO_ON);
