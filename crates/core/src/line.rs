@@ -91,8 +91,11 @@ impl Inner {
             Some(seq) => seq,
             None => {
                 let row = self.store.waiting(name)?.context("it is not in the line")?;
-                let event = self.store.add_event(&chat, None, &row.body)?;
-                self.store.leave_line(name)?;
+                let event = self.store.all_or_nothing(|| {
+                    let event = self.store.add_event(&chat, None, &row.body)?;
+                    self.store.leave_line(name)?;
+                    Ok(event)
+                })?;
                 let seq = event.seq;
                 core.send(Push::Event { event });
                 if let Some(given) = self.given.get_mut(name) {
@@ -220,15 +223,19 @@ impl Inner {
             }
             anyway = false;
             let body = together(&rows);
-            let event = self.store.add_event(chat, None, &body)?;
+            // In the chat and still in the line it would be said twice, and until then nobody would be told of it.
+            let event = self.store.all_or_nothing(|| {
+                let event = self.store.add_event(chat, None, &body)?;
+                rows.iter().try_for_each(|row| self.store.leave_line(&row.id))?;
+                self.store.set_goes_on(chat, None)?;
+                Ok(event)
+            })?;
             for row in &rows {
-                self.store.leave_line(&row.id)?;
                 self.refused.remove(&row.id);
                 if let Some(given) = self.given.get_mut(&row.id) {
                     given.seq = Some(event.seq);
                 }
             }
-            self.store.set_goes_on(chat, None)?;
             core.send(Push::Event { event });
             if let Body::User { to, .. } = body {
                 woken.extend(to);

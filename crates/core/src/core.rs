@@ -1220,8 +1220,9 @@ impl Core {
             } else {
                 let event = inner.store.add_event(chat, None, &body)?;
                 let seq = event.seq;
-                if has_read {
-                    inner.store.look(chat, seq)?;
+                // It is said. Whatever goes wrong from here on is no reason to keep it from everybody and to let the page send it again.
+                if has_read && let Err(problem) = inner.store.look(chat, seq) {
+                    note!("it was not noted that a chat was read: {problem:#}");
                 }
                 if let How::Allowed(acts) = how {
                     inner.allow_once(&message.to, seq, &acts);
@@ -1229,7 +1230,9 @@ impl Core {
                 self.send(Push::Event { event });
                 Said::Seq(seq)
             };
-            self.send(Push::Chat { chat: inner.chat(chat)? });
+            if let Ok(chat) = inner.chat(chat) {
+                self.send(Push::Chat { chat });
+            }
             said
         };
         if matches!(said, Said::Seq(_)) {

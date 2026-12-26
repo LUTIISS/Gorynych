@@ -162,6 +162,49 @@ async fn a_command_ends_with_the_app_also_when_its_agent_does_not_let_go_of_it()
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_message_that_waited_comes_into_the_chat_once_also_when_the_disk_fills_up_at_that_moment() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let me = chat.members[0].id.clone();
+    desk.say(&chat, "медленно 5");
+    assert!(matches!(desk.say(&chat, "который раз"), Said::Waits(_)));
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(Duration::from_secs(5)).unwrap();
+    let stored = || {
+        let sql = "SELECT count(*) FROM event WHERE kind = 'user' AND body LIKE '%который раз%'";
+        disk.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    // The last room there was went to the message, and none is left to take it off the line.
+    disk.execute_batch("CREATE TRIGGER full BEFORE DELETE ON line BEGIN SELECT RAISE(ABORT, 'no room'); END;").unwrap();
+    desk.turns(&[&me]).await;
+    for _ in 0..3 {
+        let _ = desk.core.go_on_with_line(&chat.id, false);
+    }
+    assert_eq!(stored(), 0, "it is in the chat and in the line, and nobody was told of it");
+    disk.execute_batch("DROP TRIGGER full").unwrap();
+    desk.core.go_on_with_line(&chat.id, false).unwrap();
+    desk.turns(&[&me]).await;
+    assert_eq!((stored(), desk.said(&chat, &me).pop().unwrap()), (1, "раз 2".into()));
+}
+
+#[test(flavor = "multi_thread")]
+async fn a_message_that_is_written_down_is_answered_whatever_else_there_is_no_room_for() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let me = chat.members[0].id.clone();
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(Duration::from_secs(5)).unwrap();
+    disk.execute_batch(
+        "CREATE TRIGGER full BEFORE UPDATE OF looked ON chat BEGIN SELECT RAISE(ABORT, 'no room'); END;",
+    )
+    .unwrap();
+    let said = desk.core.say(&chat.id, "который раз", std::slice::from_ref(&me));
+    let stored = desk.core.events(&chat.id, None, 100).unwrap().0.len();
+    assert!(said.is_ok(), "{stored} is in the chat, nobody was told, and the page sends it again: {said:?}");
+    assert_eq!(desk.turns(&[&me]).await, [(TurnStatus::Done, None)]);
+}
+
+#[test(flavor = "multi_thread")]
 async fn on_a_full_disk_a_message_is_not_given_to_the_agent_again_and_again() {
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);
