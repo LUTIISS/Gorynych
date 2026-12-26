@@ -201,7 +201,8 @@ async fn the_real_docker_is_understood() {
     let programs = gorynych_stand_in::install();
     std::fs::remove_file(programs.join("docker")).unwrap();
     std::os::unix::fs::symlink("/usr/bin/docker", programs.join("docker")).unwrap();
-    let file = "services:\n  web:\n    image: busybox:1.37\n    command: httpd -f -p 80\n    ports: ['127.0.0.1:18080:80']\n  job:\n    image: busybox:1.37\n    command: sh -c 'echo one; sleep 0.2; echo two >&2; sleep 0.2; echo three'\n";
+    // The folder has a Russian name, and out of that Docker can make none.
+    let file = "name: shop\nservices:\n  web:\n    image: busybox:1.37\n    command: httpd -f -p 80\n    ports: ['127.0.0.1:18080:80']\n  job:\n    image: busybox:1.37\n    command: sh -c 'echo one; sleep 0.2; echo two >&2; sleep 0.2; echo three'\n";
     std::fs::write(desk.folder.join("compose.yaml"), file).unwrap();
     let compose = |words: &[&str]| {
         let end =
