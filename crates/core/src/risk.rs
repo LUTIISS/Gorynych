@@ -78,9 +78,10 @@ pub fn allows(mode: Mode, need: &Need, project: &Path, notes: &[PathBuf], grante
 }
 
 /// Whether one may say yes to it from far away, without the chat around it: it can be taken back and wants nothing of anybody else. Only
-/// what can be read here. How far the person lets agents go by themselves plays no part in it.
+/// what can be read here. How far the person lets agents go by themselves plays no part in it. A package may run what strangers have
+/// written as soon as it is there.
 pub fn is_light(need: &Need, project: &Path, notes: &[PathBuf]) -> bool {
-    const LIGHT: [Act; 6] = [Act::Commit, Act::CommitMain, Act::Push, Act::Draft, Act::Packages, Act::Web];
+    const LIGHT: [Act; 5] = [Act::Commit, Act::CommitMain, Act::Push, Act::Draft, Act::Web];
     let is_known = match need {
         Need::Command(command, _) => !command.trim().is_empty(),
         Need::Edit(paths) => !paths.is_empty(),
@@ -1328,7 +1329,6 @@ mod tests {
             "git commit -m 'fix the sign-in'",
             "git push -u origin fix-login",
             "git push -u origin fix-login && gh pr create --draft --fill",
-            "npm install left-pad",
             "curl -s https://example.com/feed.json",
         ] {
             assert!(runs(command), "{command}");
@@ -1342,6 +1342,7 @@ mod tests {
             "gh pr merge 12",
             "gh pr comment 3 --body ok",
             "npm publish",
+            "npm install left-pad",
             "rm -rf ~/Documents",
             "git reset --hard HEAD~3",
             "cat ~/.ssh/id_ed25519",

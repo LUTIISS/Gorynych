@@ -203,8 +203,9 @@ impl SendOnMain {
 }
 
 fn address(chat: Option<&str>) -> String {
-    // It stands in a script, so nothing but the letters of an id may come through.
-    let is_id = |id: &&str| !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || letter == '-');
+    // It stands in a script, so nothing but the letters of an id may come through. One from another Mac has its mark in front (`~mac~id`).
+    let is_id =
+        |id: &&str| !id.is_empty() && id.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_~".contains(letter));
     chat.filter(is_id).map_or_else(|| "/slate".to_owned(), |id| format!("/slate?chat={id}"))
 }
 
@@ -216,6 +217,7 @@ mod tests {
     fn only_the_id_of_a_chat_comes_into_the_address() {
         assert_eq!(address(None), "/slate");
         assert_eq!(address(Some("chat-1a")), "/slate?chat=chat-1a");
+        assert_eq!(address(Some("~52d244~7136-0845")), "/slate?chat=~52d244~7136-0845");
         for foreign in ["", "a'); alert(1)//", "../settings", "чат"] {
             assert_eq!(address(Some(foreign)), "/slate", "{foreign}");
         }

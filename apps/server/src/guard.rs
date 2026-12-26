@@ -140,6 +140,11 @@ pub async fn from_our_page(
         );
     }
     let page = !request.uri().path().starts_with("/api");
+    // What another Mac may ask for is a list of requests (`MAY` in mac.rs), and no page is one of them: there stands every chat, also one
+    // that was put away, and the log (`plain.rs`).
+    if page && server.guests.who(headers).is_some() {
+        return mac::not_from_there();
+    }
     if door == Door::Home && name != NAME && page && !is_window(&server, headers) {
         let path = request.uri().path_and_query().map_or("/", |path| path.as_str());
         return Redirect::temporary(&format!("{}{path}", crate::home_address(server.port))).into_response();
@@ -304,7 +309,8 @@ pub async fn connected(
         other => return not_let_in(&other),
     };
     let headers = request.headers().clone();
-    if is_a_mac && !mac::may(request.method(), request.uri().path()) {
+    let path = request.uri().path();
+    if is_a_mac && !(mac::may(request.method(), path) && mac::is_about_a_told_one(&server, path)) {
         return mac::not_from_there();
     }
     let _ = server.core.seen_device(&device);

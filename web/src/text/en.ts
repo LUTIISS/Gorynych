@@ -3126,7 +3126,7 @@ export const en: Words = {
       strangeLine: (name) => `${name} does not let this Mac in any more. You can connect it again with a new link, under “Phone and access” in the settings.`,
       disconnectText: "The chats of this Mac disappear there at once. You can connect it again with a new link.",
       joinedText: "The chats of this Mac are there already.",
-      seesChats: "Sees the chats and writes in them",
+      seesChats: "Sees the chats and their files, writes to the agents, and can allow them whatever can be allowed here",
       sameLink: "It works for another Mac with Gorynych too: paste it into the search there.",
       sameLinkHere: "It works for Gorynych in another account of this Mac too: paste it into the search there.",
     },

@@ -202,8 +202,10 @@ only hashes, and a disconnected device is cut off at once.
 
 **Another Mac is a guest with a short list, and no second home.** The service comes in there with a key of its own and hands on what the person
 does in its chats; the page speaks with its own service only (`apps/server/src/there.rs`). What it may do there is written down in one place,
-`MAY` in `mac.rs`: talk, answer, stop, look at files of a chat. Nothing on that list opens a door, because the Mac at the other end may have been
-taken over, and for the same reason everything that comes from there is read as foreign. *Not:* a frame with the page of the other Mac, which
+`MAY` in `mac.rs`: talk, answer, stop, look at files of a chat. Nothing on that list lets anybody new in, because the Mac at the other end may
+have been taken over, and for the same reason everything that comes from there is read as foreign. But whoever talks to the agents and says yes
+for them can do what they can, and that is what the person reads beside it in the list of devices. It gets no page of this Mac, and nothing of a
+chat that was put away. *Not:* a frame with the page of the other Mac, which
 would be a foreign page inside of ours; the cookie of a phone, which could do everything; one history for all Macs, which needs somebody in
 between.
 

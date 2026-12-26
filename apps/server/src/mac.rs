@@ -77,6 +77,13 @@ pub fn comes_by_itself(server: &Server, path: &str, headers: &HeaderMap) -> bool
     TO_COME_IN.contains(&path) || server.guests.who(headers).is_some()
 }
 
+/// Whether this Mac tells of the chat that a request is about. One that was put away has gone from the list over there, and whoever still
+/// knows its name gets nothing of it.
+pub fn is_about_a_told_one(server: &Server, path: &str) -> bool {
+    let chat = path.trim_start_matches("/api").strip_prefix("/chats/").and_then(|rest| rest.split('/').next());
+    chat.and_then(|id| server.core.chat(id).ok()).is_none_or(|chat| is_told(&chat))
+}
+
 pub fn may(method: &Method, path: &str) -> bool {
     let path: Vec<&str> = path.trim_start_matches("/api").split('/').collect();
     let fits = |wanted: &str| {

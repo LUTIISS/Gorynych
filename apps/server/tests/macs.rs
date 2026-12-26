@@ -580,6 +580,36 @@ async fn a_mac_that_somebody_has_taken_over_gets_no_further_than_the_chats() {
     );
 }
 
+/// What stands in the pages is on no list of its own: every chat there is, also those that were put away, and the log.
+#[test(flavor = "multi_thread")]
+async fn a_mac_gets_no_page_and_with_it_nothing_of_what_was_put_away() {
+    let mac = Mac::new().await;
+    let (away, member) = mac.chat("Личное");
+    mac.core().say(&away, "Никому не говори", std::slice::from_ref(&member.id)).unwrap();
+    let put_away = ChatChange { archived: Some(true), ..ChatChange::default() };
+    mac.core().change_chat(&away, &put_away).unwrap();
+    let taken = Taken::comes_in(&mac).await;
+    let of_the_chat = [format!("/state/chat/{away}"), format!("/state/chat/{away}/markdown")];
+    for path in ["/state", "/state/log", "/", "/slate"].into_iter().chain(of_the_chat.iter().map(String::as_str)) {
+        let said = taken.asks(Method::GET, path, Value::Null).await;
+        let words = String::from_utf8_lossy(&said.bytes).into_owned();
+        let told = ["Личное", "Никому не говори", &away].into_iter().filter(|word| words.contains(word));
+        assert_eq!((said.status, told.collect::<Vec<_>>()), (StatusCode::FORBIDDEN, vec![]), "{path}");
+    }
+    // Whoever knows its name from before gets nothing of it either, and cannot write in it.
+    let events = format!("/api/chats/{away}/events");
+    assert_eq!(taken.asks(Method::GET, &events, Value::Null).await.status, StatusCode::FORBIDDEN);
+    let said = json!({ "key": "k", "text": "x", "to": [member.id] });
+    let said = taken.asks(Method::POST, &format!("/api/chats/{away}/messages"), said).await;
+    assert_eq!(said.status, StatusCode::FORBIDDEN, "{}", said.json());
+    let back = ChatChange { archived: Some(false), ..ChatChange::default() };
+    mac.core().change_chat(&away, &back).unwrap();
+    assert_eq!(taken.asks(Method::GET, &events, Value::Null).await.status, StatusCode::OK);
+    // Whoever is at home here still gets them.
+    let page = mac.send(Method::GET, "/state", Value::Null).await;
+    assert!(page.status.is_success() && String::from_utf8_lossy(&page.bytes).contains("Личное"));
+}
+
 #[test(flavor = "multi_thread")]
 async fn it_is_taken_back_on_either_side_with_one_press() {
     let (here, there) = (Mac::new().await, Mac::new().await);
@@ -699,6 +729,28 @@ async fn one_that_was_away_when_it_was_disconnected_hears_of_it_when_it_is_back(
 }
 
 /// The Gorynych of another account of this Mac: macOS says that its lines are none of ours (`whose.rs`).
+#[test(flavor = "multi_thread")]
+async fn one_that_was_disconnected_while_it_was_away_and_connected_once_more_stays() {
+    let (here, mut there) = (Mac::new().await, Mac::new().await);
+    let mut ear = here.hears().await;
+    let id = here.takes_in(&there).await;
+    ear.mac("here").await;
+    there.closes();
+    ear.mac("away").await;
+    let gone = here.send(Method::DELETE, &format!("/api/macs/{id}"), Value::Null).await;
+    assert_eq!(gone.status, StatusCode::OK);
+    let waits = || here.core().own("macs that do not know yet").unwrap().is_some_and(|kept| kept != b"[]");
+    // It is said at once, after one second and after three, and then not before the eighth.
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    assert!(waits(), "nobody has heard the goodbye");
+    there.opens_again().await;
+    here.takes_in(&there).await;
+    ear.mac("here").await;
+    assert!(!waits(), "and it is said no more");
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert_eq!(there.core().devices("").unwrap().iter().filter(|one| one.mac).count(), 1, "it was sent away again");
+}
+
 #[test(flavor = "multi_thread")]
 async fn one_of_another_account_comes_in_by_its_key_and_nothing_else_of_that_account_does() {
     let (here, there) = (Mac::new().await, Mac::new().await);

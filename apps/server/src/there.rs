@@ -756,6 +756,8 @@ impl Server {
         let met: Met = way.ask_a_stranger("/api/mac/meet", &meet).await.map_err(too_old)?;
         let is_it = mac::is_proven(Side::There, &code, &at, &[&nonce, &met.key, &met.id, &met.name], &met.proof);
         ensure!(is_it, somebody_else());
+        // It was disconnected while it was away, and has not heard so yet. Now that would send this Mac away again.
+        self.keep_left(|all| all.retain(|one| one.known.key != met.key))?;
         let is_known = locked(&self.others.all).iter().find(|other| locked(&other.known).key == met.key).cloned();
         if let Some(again) = is_known {
             // Connected once more, maybe because it had taken us off its list. How the person has called it stays, and what was
@@ -799,11 +801,14 @@ impl Server {
     }
 }
 
-/// Until it has heard it, or does not know this Mac any more anyway.
+/// Until it has heard it, or does not know this Mac any more anyway, or was connected once more meanwhile.
 async fn say_goodbye(server: Weak<Server>, left: Left) {
     let other = Other::new(left.known.clone());
     for tries in 0.. {
         let Some(at_work) = server.upgrade() else { return };
+        if at_work.left().is_ok_and(|all| !all.contains(&left)) {
+            return;
+        }
         if other.leave(&at_work).await || Timestamp::now().duration_since(left.since) > WAITS_FOR_THEM {
             if let Err(problem) = at_work.keep_left(|all| all.retain(|one| *one != left)) {
                 note!("a goodbye was not forgotten: {problem:#}");
