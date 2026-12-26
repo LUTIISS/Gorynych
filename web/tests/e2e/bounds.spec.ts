@@ -159,7 +159,7 @@ test("the settings have what holds everywhere, and the projects that differ", as
 
   // The menu of a project leads there as well, and so do the settings of a chat.
   await page.goto(`${core.url}/project/gorynych`);
-  await page.getByRole("button", { name: "Действия с проектом gorynych" }).last().click();
+  await page.getByRole("main").getByRole("button", { name: "Действия с проектом gorynych" }).click();
   await page.getByRole("menuitem", { name: "Границы" }).click();
   await expect(panel(page).getByText("Для чатов проекта gorynych, где не задано другое.")).toBeVisible();
   await page.goto(`${core.url}/chat/video?open=settings`);

@@ -33,7 +33,10 @@ async function pasteIntoNewChat(page: Page) {
   await expect(page.getByText(word("Это сессия Claude Code", "This is a session of Claude Code"))).toBeVisible();
 }
 
-/** Another Mac, for the checks that go through all pages. It goes again with the last place: the others know nothing of it. */
+/**
+ * Another Mac, for the checks that go through all pages. It goes again with the last place: the others know nothing of it. Each brings what
+ * it needs in `act`, because in large letters nobody calls `before`.
+ */
 export const macPlaces = (): Place[] => [
   {
     name: "a link in the search",
@@ -84,12 +87,11 @@ export const macPlaces = (): Place[] => [
   },
   {
     name: "a chat of a Mac that does not let this one in any more",
-    path: "/chat/~mini~draft",
-    before(core) {
+    path: "/settings/devices",
+    act: async (page, core) => {
       core.there.macs.splice(0);
       core.there.add(longWord(), { state: "strange" });
-    },
-    act: async (page, core) => {
+      await page.goto(`${core.url}/chat/~mini~draft`);
       await expect(page.getByRole("main")).toContainText(word("больше не пускает этот Mac", "does not let this Mac in any more"));
       // For the places after this one there is no other Mac.
       core.there.macs.splice(0);

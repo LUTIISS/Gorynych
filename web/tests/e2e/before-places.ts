@@ -1,9 +1,9 @@
 import { word } from "../mock/language.ts";
 import type { Place } from "./above-places.ts";
 import { filesDialog, layMany, wantsFiles, wantsFilesOfWay } from "./before-steps.ts";
-import { act, arrows, change, changeField, openActs } from "./message-steps.ts";
+import { act, arrows, change, changeField, openActs, sendChange } from "./message-steps.ts";
 import { expect } from "./setup.ts";
-import { messages, sendButton } from "./steps.ts";
+import { messages } from "./steps.ts";
 
 /** Everywhere where files go back, for the checks that go through all pages. */
 export const beforePlaces = (): Place[] => [
@@ -50,7 +50,7 @@ export const beforePlaces = (): Place[] => [
     async act(page) {
       await change(page);
       await changeField(page).fill(word("Лучше наоборот", "Better the other way round"));
-      await sendButton(page).first().click();
+      await sendChange(page).click();
       const versions = arrows(page, word("Варианты сообщения", "Versions of the message"));
       await versions.getByRole("button", { name: word("Предыдущий вариант", "Previous version") }).click();
       await expect(wantsFilesOfWay(page)).toBeVisible();

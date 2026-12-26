@@ -56,5 +56,8 @@ export async function change(page: Page, message = messages(page).last()) {
 
 export const changeField = (page: Page) => page.getByRole("textbox", { name: word("Новый текст сообщения", "New text of the message") });
 
+/** It says what will happen, and that is another word while somebody is at work or files go back. */
+export const sendChange = (page: Page) => page.locator("form[data-changing] [type=submit]");
+
 /** Between the versions of something. */
 export const arrows = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
