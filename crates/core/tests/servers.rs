@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use common::Desk;
 use gorynych_core::containers::{Docker, Turn};
+#[cfg(target_os = "macos")]
 use serde_json::json;
 use tokio::test;
 
