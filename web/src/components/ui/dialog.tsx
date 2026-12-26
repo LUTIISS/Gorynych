@@ -5,6 +5,7 @@ import { problemText } from "@/api/request";
 import { Button } from "@/components/ui/button";
 import { isAtBeginning, usePullDown } from "@/components/ui/pull-down";
 import { cn } from "@/lib/cn";
+import { noteStart } from "@/lib/focus";
 import { currentOpener } from "@/lib/opener";
 import { letNoticeBe } from "@/state/notice";
 import { text } from "@/text";
@@ -30,7 +31,9 @@ export function useFocusReturn() {
   const [opener] = useState(currentOpener);
   return (event: Event) => {
     event.preventDefault();
-    if (document.activeElement === document.body) opener?.focus();
+    if (document.activeElement !== document.body) return;
+    opener?.focus();
+    noteStart();
   };
 }
 

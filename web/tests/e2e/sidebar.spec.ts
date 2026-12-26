@@ -192,15 +192,37 @@ test("many projects have a field that narrows them, and one without chats leads 
   await expect(page.getByRole("combobox", { name: "Проект" })).toHaveText("Ёлка");
 });
 
-test("whoever types into the list while the chat is still coming goes on typing there", async ({ page, core }) => {
-  core.state.projects.push(...manyProjects());
-  const field = side(page).getByRole("searchbox", { name: "Проект или чат" });
+/** The chat comes only when it is told to. */
+async function lateChat(page: Page) {
   let comes = () => {};
   const isWanted = new Promise<void>((done) => (comes = done));
   await page.route("**/assets/chat-*.js", async (route) => {
     await isWanted;
     await route.continue();
   });
+  return comes;
+}
+
+test("whoever goes through the list with the keys while the chat is still coming stays there, and a chat that was chosen has its field", async ({ page, core }) => {
+  const comes = await lateChat(page);
+  await page.goto(`${core.url}/chat/safari`);
+  const find = side(page).getByRole("button", { name: "Найти" });
+  await expect(rows(page).first()).toBeVisible();
+  await find.focus();
+  comes();
+  await expect(messageBox(page)).toBeVisible();
+  await expect(find).toBeFocused();
+  const video = side(page).getByRole("link", { name: /Загрузка видео/ });
+  await video.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`${core.url}/chat/video`);
+  await expect(messageBox(page)).toBeFocused();
+});
+
+test("whoever types into the list while the chat is still coming goes on typing there", async ({ page, core }) => {
+  core.state.projects.push(...manyProjects());
+  const field = side(page).getByRole("searchbox", { name: "Проект или чат" });
+  const comes = await lateChat(page);
   await page.goto(`${core.url}/chat/safari`);
   await field.click();
   await page.keyboard.type("ви");

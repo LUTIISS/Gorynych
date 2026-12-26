@@ -23,6 +23,7 @@ import { ClipButton } from "@/files/clip-button";
 import { useFiles } from "@/files/use-files";
 import { waiting } from "@/lib/chats";
 import { cn } from "@/lib/cn";
+import { hasGoneOn } from "@/lib/focus";
 import { TOUCH, useMedia, WIDE } from "@/lib/hooks";
 import { readMeeting } from "@/meeting/state";
 import { readPresent, seasonOf, stageOf } from "@/present/season";
@@ -325,7 +326,7 @@ export function Composer() {
                 }}
                 onKey={onKey}
                 onSubmit={(withCommand) => send(undefined, withCommand)}
-                waits={at !== null || (isCalled && waiting(chat).length > 0)}
+                waits={at !== null || (isCalled && waiting(chat).length > 0) || hasGoneOn()}
                 onShiftTab={backTab ? goRound : undefined}
                 enterKeyHint="enter"
                 autoComplete="off"

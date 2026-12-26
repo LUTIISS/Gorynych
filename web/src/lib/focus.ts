@@ -5,6 +5,9 @@ export const isInField = (target: EventTarget | null) => target instanceof Eleme
 /** What the mouse has brought the focus to. */
 let quiet: Element | null = null;
 
+/** Where the focus was when somebody went to the page that is open now, or where a dialog over it has laid it back. */
+let start: Element | null = null;
+
 /** The part of the page that was pressed last, when it is one that can be turned. */
 let part: Element | null = null;
 
@@ -30,11 +33,30 @@ export function watchFocus() {
     part = target instanceof Element ? turnedAt(target) : null;
   };
   document.addEventListener("pointerdown", press, { capture: true });
+  // The router tells of every step under these names. A dialog is a step as well, and leaves the page where it is.
+  let page = window.location.pathname;
+  const goOn = () => {
+    if (window.location.pathname === page) return;
+    page = window.location.pathname;
+    noteStart();
+  };
+  for (const step of ["pushState", "replaceState", "popstate"]) window.addEventListener(step, goOn);
   // Outside of a field WebKit takes this key for the way back, and whoever has only wanted to delete a letter is on another
   // page. On the window, so that everybody else has heard of the key before.
   window.addEventListener("keydown", (event) => {
     if (event.key === "Backspace" && !isInField(event.target)) event.preventDefault();
   });
+}
+
+export const noteStart = () => void (start = document.activeElement);
+
+/**
+ * Whether the person has gone somewhere on this page already. A chat may come a good while after the list beside it, and whoever stands there
+ * on a button or writes into the search must not find themselves in another field.
+ */
+export function hasGoneOn(): boolean {
+  const { activeElement: focused } = document;
+  return focused !== null && focused !== document.body && focused !== start;
 }
 
 /**

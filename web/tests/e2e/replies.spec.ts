@@ -136,6 +136,8 @@ test("nothing moves in the row when the proposal of the program comes later", as
   await page.goto(`${core.url}/chat/safari`);
   await send(page, "Почини подложку");
   const [claude, codex] = [core.actor("safari", 0), core.actor("safari", 1)];
+  // Only whoever has seen it at work waits for its proposal.
+  await expect(page.getByRole("button", { name: /^Остановить/ }).first()).toBeVisible();
   codex.finish();
   claude.say("Готово.");
   claude.finish();
