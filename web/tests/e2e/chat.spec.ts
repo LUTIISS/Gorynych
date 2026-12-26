@@ -386,6 +386,21 @@ test("a chat can be renamed, its members changed, and the chat put into the arch
   await expect(page.getByText("Бывший участник")).toHaveCount(0);
 });
 
+test("an archived chat does not come back to the front when the browser is slower than the Mac", async ({ page, core, isMobile }) => {
+  // The dialog is a step in the history, and closing it a step back.
+  await page.addInitScript(() => {
+    const back = history.back.bind(history);
+    history.back = () => void setTimeout(back, 400);
+  });
+  await page.goto(`${core.url}/chat/safari`);
+  await page.getByRole("button", { name: "Участники и настройки" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "В архив" }).click();
+  await expect(page.getByText("в архиве")).toBeVisible();
+  await expect(page).toHaveURL(isMobile ? `${core.url}/` : /\/chat\/(?!safari)/);
+  await page.waitForTimeout(600);
+  await expect(page).toHaveURL(isMobile ? `${core.url}/` : /\/chat\/(?!safari)/);
+});
+
 test("a new name of a chat is kept however one leaves the field, and Escape takes it back first", async ({ page, core }) => {
   const title = page.getByRole("heading", { level: 1, includeHidden: true }).first();
   const asked = () => core.sent("PATCH /api/chats/safari").length;

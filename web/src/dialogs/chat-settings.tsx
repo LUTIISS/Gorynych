@@ -36,12 +36,13 @@ export function ChatSettingsDialog({ open, chatId, onClose }: ChatSettingsDialog
   const chat = useData((data) => data.chats.find(({ id }) => id === chatId));
   return (
     <Dialog open={open && chat !== undefined} onClose={onClose} title={text.settings.title} roomy>
-      {chat ? <ChatSettings chat={chat} onClose={onClose} /> : null}
+      {chat ? <ChatSettings chat={chat} /> : null}
     </Dialog>
   );
 }
 
-function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
+function ChatSettings({ chat }: { chat: Chat }) {
+  const { leave } = useOverlay();
   const accounts = useData((data) => data.accounts);
   const project = useData((data) => data.projects.find(({ id }) => id === chat.projectId));
   const [problem, setProblem] = useState<string>();
@@ -73,11 +74,9 @@ function ChatSettings({ chat, onClose }: { chat: Chat; onClose(): void }) {
   const [check, setCheck] = useCheck(chat, attempt);
   const canCheck = chat.members.length > 1;
 
-  // What follows is told in a notice with a way back, and it would lie under this dialog.
-  const leaveAnd = (act: () => Promise<void>) => () => {
-    onClose();
-    void act();
-  };
+  // What follows is told in a notice with a way back, and it would lie under this dialog. It also leads to another page, and not before the
+  // dialog is out of the history: a phone may take longer for that step back than the Mac for its answer.
+  const leaveAnd = (act: () => Promise<void>) => () => leave(() => void act());
 
   return (
     <div className="flex flex-col gap-6">
