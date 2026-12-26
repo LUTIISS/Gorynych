@@ -57,6 +57,31 @@ fn history(skill: &Opened) -> Vec<(By, u32, u32)> {
     skill.versions.iter().map(|version| (version.by, version.added, version.removed)).collect()
 }
 
+/// macOS does not let anybody see it for a moment, or it lies on a drive that is away.
+#[test(flavor = "multi_thread")]
+async fn a_shelf_that_nobody_can_look_at_has_not_lost_its_skills() {
+    let desk = Desk::new().await;
+    desk.write(".claude/skills/tidy/SKILL.md", &text("tidy", "Раз"));
+    let is_gone = || desk.skill("yours:tidy").gone;
+    assert!(!is_gone());
+    let shelf = desk.home().join(".claude/skills");
+    let lets_see = |mode| std::fs::set_permissions(&shelf, std::fs::Permissions::from_mode(mode)).unwrap();
+    lets_see(0o000);
+    let was_gone = is_gone();
+    lets_see(0o755);
+    assert!(!was_gone, "all of them stand among the deleted ones, and a press would lay them down anew");
+    let drive = desk.home().join("drive");
+    std::fs::create_dir(&drive).unwrap();
+    std::fs::rename(&shelf, drive.join("skills")).unwrap();
+    symlink(drive.join("skills"), &shelf).unwrap();
+    assert!(!is_gone());
+    std::fs::rename(&drive, desk.home().join("away")).unwrap();
+    assert!(!is_gone(), "the drive is only away");
+    // Whoever takes the shelf away means it.
+    std::fs::remove_file(&shelf).unwrap();
+    assert!(is_gone());
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_skill_is_one_wherever_it_lies() {
     let desk = Desk::new().await;

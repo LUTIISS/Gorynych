@@ -393,6 +393,50 @@ async fn what_one_does_not_see_is_said_or_does_not_come() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn without_room_for_the_way_back_nothing_comes_and_the_file_stays_open() {
+    let desk = somebody().await;
+    let packed = desk.core.profile_file(&BTreeSet::new()).unwrap();
+    let mac = NewMac::new();
+    let inside = mac.core.look_into_profile(&packed).unwrap();
+    let db = rusqlite::Connection::open(mac.dir.path().join("data/gorynych.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER full BEFORE INSERT ON own WHEN NEW.name = 'profile before' BEGIN SELECT RAISE(ABORT, 'no room'); END;",
+    )
+    .unwrap();
+    assert!(mac.core.take_profile(&all(&inside)).is_err());
+    assert_eq!(
+        mac.core.state().unwrap().settings.get("theme"),
+        None,
+        "all of it has come, and it was said that it has not"
+    );
+    db.execute_batch("DROP TRIGGER full").unwrap();
+    assert!(mac.core.take_profile(&all(&inside)).unwrap().problems.is_empty());
+    assert_eq!(mac.core.state().unwrap().settings["theme"], "dark");
+    mac.core.put_profile_back().unwrap();
+    assert_eq!(mac.core.state().unwrap().settings.get("theme"), None);
+}
+
+/// Its history has no room. Then the skill does not lie there either: nobody would take it away again with the rest.
+#[test(flavor = "multi_thread")]
+async fn a_skill_whose_history_cannot_be_kept_is_told_of_and_does_not_lie_there() {
+    let desk = somebody().await;
+    let packed = desk.core.profile_file(&BTreeSet::new()).unwrap();
+    let mac = NewMac::new();
+    let inside = mac.core.look_into_profile(&packed).unwrap();
+    mac.core.library().unwrap();
+    let db = rusqlite::Connection::open(mac.dir.path().join("data/library.db")).unwrap();
+    db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    db.execute_batch("CREATE TRIGGER full BEFORE INSERT ON version BEGIN SELECT RAISE(ABORT, 'no room'); END;")
+        .unwrap();
+    let taken = mac.core.take_profile(&all(&inside)).unwrap();
+    assert_eq!((taken.problems.len(), taken.parts.get(&Part::Skills)), (3, None), "{taken:?}");
+    db.execute_batch("DROP TRIGGER full").unwrap();
+    assert!(!mac.home().join(".claude/commands/ship.md").exists());
+    assert!(mac.core.library().unwrap().skills.iter().all(|skill| skill.gone));
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_has_come_before_it_broke_off_goes_again_as_well() {
     let desk = somebody().await;
     let packed = desk.core.profile_file(&BTreeSet::new()).unwrap();

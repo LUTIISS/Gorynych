@@ -26,7 +26,7 @@ use crate::model::{Body, Mode, Role, Rule};
 use crate::provider::Provider;
 use crate::replies::{Phrase, Reply};
 use crate::store::{self, Store};
-use crate::{keys, language, library, note, roles, skills, word};
+use crate::{keys, language, library, note, roles, room, say, skills, word};
 
 /// Grows when an older app could not make sense of the file any more.
 const FORMAT: u32 = 1;
@@ -863,17 +863,25 @@ impl Core {
 
     /// Takes over what was chosen. How it was is kept, so that all of it can be put back with one press.
     pub fn take_profile(self: &Arc<Self>, take: &Take) -> Result<Taken> {
-        let waiting = self
-            .waits()
-            .remove(&take.id)
-            .filter(|one| one.since.elapsed() < WAITS)
-            .context(word!("Файл уже закрыт. Выбери его ещё раз", "The file is closed by now. Choose it once more"))?;
+        let is_closed =
+            || word!("Файл уже закрыт. Выбери его ещё раз", "The file is closed by now. Choose it once more");
+        ensure!(self.waits().get(&take.id).is_some_and(|one| one.since.elapsed() < WAITS), is_closed());
+        // What came the last time is settled with this one. And without room for the way back nothing comes at all.
+        self.lock().store.keep_own(BEFORE, &serde_json::to_vec(&Before::default())?)?;
+        let waiting = self.waits().remove(&take.id).with_context(is_closed)?;
         let mut before = Before { taken: Taken { at: store::now(), ..Taken::default() }, ..Before::default() };
         let done = self.take_over(&waiting, take, &mut before);
         before.taken.parts.retain(|_, many| *many > 0);
         // Also when it has broken off in the middle: what has come until then can go again.
-        if !before.is_empty() {
-            self.lock().store.keep_own(BEFORE, &serde_json::to_vec(&before)?)?;
+        if !before.is_empty()
+            && let Err(why) = self.lock().store.keep_own(BEFORE, &serde_json::to_vec(&before)?)
+        {
+            // It is all here, and whoever reads that it is not would take the file once more.
+            before.taken.problems.push(say!(
+                "Вернуть как было уже не получится: {}",
+                "It cannot be put back as it was: {}",
+                room::in_words(&why)
+            ));
         }
         done.map(|()| before.taken)
     }
@@ -943,7 +951,7 @@ impl Core {
 
     fn before(&self) -> Result<Option<Before>> {
         let kept = self.lock().store.own(BEFORE)?;
-        Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()))
+        Ok(kept.and_then(|kept| serde_json::from_slice(&kept).ok()).filter(|before: &Before| !before.is_empty()))
     }
 
     /// Everything that the last one has brought goes again, as far as the person has not changed it since.

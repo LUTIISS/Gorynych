@@ -4,6 +4,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::io::ErrorKind;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -353,7 +354,7 @@ fn read(place: &Path) -> Option<(Files, SystemTime)> {
     let mut files = Files::from([(MAIN.to_owned(), main)]);
     let mut folders = if is_command(place) { Vec::new() } else { vec![(String::new(), root.clone())] };
     while let Some((inside, folder)) = folders.pop() {
-        for (name, path) in entries(&folder) {
+        for (name, path) in entries(&folder).unwrap_or_default() {
             let own = if inside.is_empty() { name.clone() } else { format!("{inside}/{name}") };
             if BUILT.contains(&name.as_str()) || files.len() >= MOST_FILES {
                 continue;
@@ -388,13 +389,22 @@ fn small(file: &Path) -> Option<Content> {
     Some(Content { bytes, runs: about.permissions().mode() & 0o111 != 0 })
 }
 
-/// Always in the same order. The name in our spelling, and the path as it is.
-fn entries(folder: &Path) -> Vec<(String, PathBuf)> {
-    let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+/// Always in the same order. The name in our spelling, and the path as it is. `None` when it cannot be known what lies there: the shelf is on
+/// a drive that is away, or macOS does not let anybody see it.
+fn entries(folder: &Path) -> Option<Vec<(String, PathBuf)>> {
+    let leads_nowhere = |path: &Path| path.is_symlink() && !path.exists();
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        // Most of them were never made.
+        Err(problem) if problem.kind() == ErrorKind::NotFound && !folder.ancestors().any(leads_nowhere) => {
+            return Some(Vec::new());
+        }
+        Err(_) => return None,
+    };
     let mut entries: Vec<_> =
-        entries.filter_map(|entry| Some((spelled(entry.file_name().to_str()?), entry.path()))).collect();
+        entries.flatten().filter_map(|entry| Some((spelled(entry.file_name().to_str()?), entry.path()))).collect();
     entries.sort();
-    entries
+    Some(entries)
 }
 
 fn id_of(project: Option<&str>, folder: &str) -> String {
@@ -406,16 +416,20 @@ fn id_of(project: Option<&str>, folder: &str) -> String {
 struct Seen {
     skills: Vec<Found>,
     unread: HashSet<String>,
+    /// Every shelf has said what lies on it.
+    is_all: bool,
 }
 
 /// `project`: its id and its folder. What is only linked into a project from outside is not its own.
 fn look_at(shelves: &[Shelf], project: Option<(&str, &Path)>) -> Seen {
     let mut found: BTreeMap<String, Found> = BTreeMap::new();
-    let mut unread = HashSet::new();
+    let (mut unread, mut is_all) = (HashSet::new(), true);
     let within = project.and_then(|(_, folder)| folder.canonicalize().ok());
     let project = project.map(|(id, _)| id);
     for shelf in shelves {
-        for (folder, path) in entries(&shelf.folder) {
+        let lies_there = entries(&shelf.folder);
+        is_all &= lies_there.is_some();
+        for (folder, path) in lies_there.unwrap_or_default() {
             if folder.starts_with('.') || is_command(&path) != shelf.of_commands {
                 continue;
             }
@@ -445,7 +459,7 @@ fn look_at(shelves: &[Shelf], project: Option<(&str, &Path)>) -> Seen {
             }
         }
     }
-    Seen { skills: found.into_values().collect(), unread }
+    Seen { skills: found.into_values().collect(), unread, is_all }
 }
 
 // Changing what lies there
@@ -525,7 +539,10 @@ fn is_free(root: &Path, path: &str, of_it: &HashSet<(u64, u64)>) -> Result<()> {
     // A folder where a file has to be goes only with nothing unknown in it.
     let mut folders = if to.is_dir() { vec![to] } else { Vec::new() };
     while let Some(folder) = folders.pop() {
-        for (_, inside) in entries(&folder) {
+        let all = entries(&folder);
+        // As long as nobody can look into it, it is not known to be empty.
+        let all = all.with_context(|| say!("В папку {} не заглянуть", "Nobody can look into {}", folder.display()))?;
+        for (_, inside) in all {
             if inside.is_dir() && !inside.is_symlink() {
                 folders.push(inside);
             } else {
@@ -1022,8 +1039,9 @@ impl Core {
 
     /// Everything as it is now, with a version for whatever has changed since the last look.
     fn look_at_skills(&self, archive: &Archive, mine: Mine) -> Result<Vec<Found>> {
-        let Seen { skills: mut found, mut unread } = look_at(&shelves_of_the_person(self.home()), None);
-        let mut seen = HashSet::from([None]);
+        let Seen { skills: mut found, mut unread, is_all } = look_at(&shelves_of_the_person(self.home()), None);
+        // Whose shelves were all seen: only of those anything can be gone.
+        let mut seen: HashSet<Option<String>> = is_all.then_some(None).into_iter().collect();
         // Not while the store is held: a disk that sleeps takes seconds to answer, and no chat should wait for it.
         let projects = self.lock().store.projects()?;
         for project in projects {
@@ -1033,7 +1051,7 @@ impl Core {
                 let its = look_at(&shelves_of_a_project(folder), Some((&project.id, folder)));
                 found.extend(its.skills);
                 unread.extend(its.unread);
-                seen.insert(Some(project.id));
+                seen.extend(its.is_all.then_some(Some(project.id)));
             }
         }
         let all = archive.db.unchecked_transaction()?;
@@ -1440,6 +1458,8 @@ impl Core {
         packed.write_history(&id, &beside)?;
         self.at_the_shelves(|archive| {
             let found = self.look_at_skills(archive, None)?;
+            // First what needs the most room, and what nobody sees: without any nothing of it lies on a shelf.
+            archive.join_with(&beside)?;
             match the(&found, &id) {
                 Ok(skill) => skill.together().try_for_each(|spot| lay_down(&files, &spot.path))?,
                 Err(_) => {
@@ -1462,7 +1482,6 @@ impl Core {
                     places[1..].iter().try_for_each(|other| link(first, other))?;
                 }
             }
-            archive.join_with(&beside)?;
             self.look_at_skills(archive, Some((&id, By::You, Some(note))))?;
             let last = archive.last(&id, None, i64::MAX)?.context("a skill without a version")?;
             Ok((id, last.to_string()))
