@@ -41,32 +41,102 @@ impl Need {
         if let Self::Tool(name) = self { Some(name) } else { None }
     }
 
-    /// A tool of a connected server says only by its name what it does: `get_file`, `searchIssues`, `notion-fetch`.
+    /// A tool of a connected server says only by its name what it does: `get_file`, `searchIssues`, `notion-fetch`. The first word does
+    /// something and the rest says with what, so `delete_list` is no list. Whatever is not known here as a look is asked about, and can be
+    /// allowed for good.
     pub fn of_a_server(server: &str, tool: &str) -> Self {
         const LOOKS: &[&str] = &[
             "check", "count", "describe", "explain", "fetch", "find", "get", "inspect", "list", "lookup", "preview",
-            "query", "read", "resolve", "search", "show", "validate", "view",
+            "read", "search", "show", "validate", "view",
         ];
+        // They look as well, and nothing else that begins like them does for certain: a query can change what is in a database, and a
+        // question that is resolved is so for everybody.
+        const KNOWN: &[&str] = &["query docs", "resolve library id"];
+        // Both at once: `get_or_create_contact`, `find_and_replace`, `check_out`.
+        const DOES: &[&str] = &[
+            "add",
+            "append",
+            "apply",
+            "approve",
+            "archive",
+            "assign",
+            "clear",
+            "close",
+            "copy",
+            "create",
+            "delete",
+            "destroy",
+            "drop",
+            "duplicate",
+            "edit",
+            "execute",
+            "insert",
+            "invite",
+            "make",
+            "merge",
+            "modify",
+            "move",
+            "out",
+            "patch",
+            "publish",
+            "purge",
+            "put",
+            "remove",
+            "rename",
+            "replace",
+            "restore",
+            "run",
+            "save",
+            "send",
+            "set",
+            "submit",
+            "sync",
+            "trash",
+            "update",
+            "upload",
+            "upsert",
+            "write",
+        ];
+        // What may stand in front of the word and says only whose tool it is, beside the name of the server.
+        const OWNERS: &[&str] = &["api", "confluence", "gitlab", "jira", "mcp"];
         // A browser of their own, in which nobody is signed in.
         const BROWSERS: &[&str] = &["playwright", "puppeteer"];
-        let mut words = vec![String::new()];
-        for letter in tool.chars() {
-            if !letter.is_alphanumeric() || letter.is_uppercase() {
-                words.push(String::new());
-            }
-            if letter.is_alphanumeric() {
-                words.last_mut().expect("there is always one").extend(letter.to_lowercase());
-            }
-        }
-        words.retain(|word| !word.is_empty());
-        let is_look = words.iter().take(2).any(|word| LOOKS.contains(&word.as_str()));
-        let is_browser = BROWSERS.iter().any(|name| server.to_lowercase().contains(name));
+        let words = words_of(tool);
+        let whose = server.to_lowercase();
+        let is_one = |list: &[&str], word: &String| list.contains(&word.as_str());
+        let is_owner = |word: &&String| {
+            !is_one(LOOKS, word) && !is_one(DOES, word) && (is_one(OWNERS, word) || whose.contains(word.as_str()))
+        };
+        let from = words.iter().take_while(is_owner).count();
+        let own = &words[from..];
+        let is_look = KNOWN.contains(&own.join(" ").as_str())
+            || own.first().is_some_and(|word| is_one(LOOKS, word)) && !words.iter().any(|word| is_one(DOES, word));
+        let is_browser = BROWSERS.iter().any(|name| whose.contains(name));
         match (is_look || is_browser, server.is_empty() || tool.is_empty()) {
             (true, _) => Self::Look,
             (_, true) => Self::Other,
             _ => Self::Tool(format!("{server}/{tool}")),
         }
     }
+}
+
+/// `get_file`, `searchIssues`, `API-get-user`, `parseURLToDelete`: in small letters and one by one.
+fn words_of(name: &str) -> Vec<String> {
+    let letters: Vec<char> = name.chars().collect();
+    let mut words = vec![String::new()];
+    for (at, letter) in letters.iter().enumerate() {
+        let before = at.checked_sub(1).map(|at| letters[at]);
+        let begins = letter.is_uppercase()
+            && (!before.is_some_and(char::is_uppercase) || letters.get(at + 1).is_some_and(|next| next.is_lowercase()));
+        if !letter.is_alphanumeric() || begins {
+            words.push(String::new());
+        }
+        if letter.is_alphanumeric() {
+            words.last_mut().expect("there is always one").extend(letter.to_lowercase());
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
 }
 
 /// Whether the mode says yes for the person. `notes` are folders with context (context.rs): they are the person's own, and
@@ -1470,9 +1540,34 @@ mod tests {
             ("mail", "send", false),
             ("claude-in-chrome", "computer", false),
             ("x", "", false),
+            // What it does comes first, and what it does it to may be called like a look.
+            ("trello", "delete_list", false),
+            ("clickup", "create_list", false),
+            ("airtable", "updateView", false),
+            ("github", "rerun_check", false),
+            ("metabase", "execute_query", false),
+            ("atlassian", "jira_get_issue", true),
+            ("atlassian", "jira_create_issue", false),
+            ("mcp-atlassian", "confluence_search", true),
+            ("claude_ai_Notion", "notion-search", true),
+            ("notion", "API-get-user", true),
+            // Both at once.
+            ("crm", "get_or_create_contact", false),
+            ("crm", "getURLAndDelete", false),
+            ("crm", "getURL", true),
+            ("docs", "find_and_replace", false),
+            ("perforce", "check_out", false),
+            // A request to a database can change it, and a question is resolved for everybody.
+            ("postgres", "query", false),
+            ("context7", "query-docs", true),
+            ("context7", "resolve-library-id", true),
+            ("github", "resolve_review_thread", false),
         ] {
             assert_eq!(Need::of_a_server(server, tool) == Need::Look, is_look, "{server} {tool}");
         }
+        let place = Path::new("/p");
+        let is_lost = acts(&Need::of_a_server("trello", "delete_list"), place, &[]).contains(&Act::Lose);
+        assert!(is_lost, "a boundary has to see it as well");
         assert_eq!(Need::of_a_server("figma", "use_figma").lasting(), Some("figma/use_figma"));
         assert_eq!(Need::of_a_server("x", "").lasting(), None, "what has no name cannot be allowed for good");
     }
