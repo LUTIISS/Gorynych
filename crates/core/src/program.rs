@@ -13,7 +13,7 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
 use crate::word;
 
@@ -197,7 +197,8 @@ pub struct Program {
     child: Child,
     group: i32,
     input: Option<mpsc::UnboundedSender<String>>,
-    lines: mpsc::Receiver<String>,
+    /// Each with the room that it takes until somebody has read it.
+    lines: mpsc::Receiver<(String, Option<OwnedSemaphorePermit>)>,
     marks: mpsc::UnboundedSender<()>,
     errors: Arc<Mutex<VecDeque<String>>>,
     /// Done once the error output has been read to its end.
@@ -205,7 +206,12 @@ pub struct Program {
 }
 
 impl Program {
-    pub fn start(mut run: Command) -> Result<Self> {
+    pub fn start(run: Command) -> Result<Self> {
+        Self::start_with(run, LONGEST_LINE)
+    }
+
+    /// `most`: so many bytes may wait to be read.
+    fn start_with(mut run: Command, most: usize) -> Result<Self> {
         run.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child =
             run.spawn().context(word!("Не удалось запустить программу", "The program could not be started"))?;
@@ -219,7 +225,9 @@ impl Program {
                 }
             }
         });
+        // Whoever writes faster than it is read has to wait, by the number of lines and by all that is in them.
         let (line, lines) = mpsc::channel(256);
+        let room = Arc::new(Semaphore::new(most));
         let (marks, mut marked) = mpsc::unbounded_channel();
         let mut stdout = BufReader::new(child.stdout.take().context("no output")?);
         tokio::spawn(async move {
@@ -232,13 +240,18 @@ impl Program {
                             biased;
                             read = &mut read => break read,
                             // Its turn comes only when nothing lies there to be read.
-                            Some(()) = marked.recv() => if line.send(String::new()).await.is_err() { return },
+                            Some(()) = marked.recv() => if line.send((String::new(), None)).await.is_err() { return },
                         }
                     }
                 };
                 let Some(is_whole) = read else { return };
                 let text = String::from_utf8_lossy(&buffer).trim().to_owned();
-                if is_whole && !text.is_empty() && line.send(text).await.is_err() {
+                if !is_whole || text.is_empty() {
+                    continue;
+                }
+                let size = u32::try_from(text.len().min(most)).unwrap_or(u32::MAX);
+                let Ok(takes) = room.clone().acquire_many_owned(size).await else { return };
+                if line.send((text, Some(takes))).await.is_err() {
                     return;
                 }
             }
@@ -278,7 +291,7 @@ impl Program {
 
     /// `None` once the program has nothing more to say.
     pub async fn line(&mut self) -> Option<String> {
-        self.lines.recv().await
+        self.lines.recv().await.map(|(line, _)| line)
     }
 
     /// An empty line comes as soon as everything has been read that the program has said until now. By itself it never brings one.
@@ -427,6 +440,33 @@ mod tests {
     use std::time::Duration;
 
     use super::{Program, ask, command, letters, next_line, works};
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_program_that_writes_faster_than_it_is_read_has_to_wait() {
+        const LINE: usize = 30_001;
+        let dir = tempfile::tempdir().unwrap();
+        let mut run = command(Path::new("/usr/bin/awk"));
+        // Two hundred lines, and beside each of them a word that it is written.
+        let words = "BEGIN { for (n = 0; n < 200; n++) { printf \"x%30000s\\n\", \"x\"; fflush(); print n > \"written\"; fflush(\"written\") } }";
+        run.arg(words).current_dir(dir.path());
+        // There is room for three of them.
+        let mut program = Program::start_with(run, 3 * LINE).unwrap();
+        let written = || std::fs::read_to_string(dir.path().join("written")).unwrap_or_default().lines().count();
+        // Until it has come to an end, or to a stand.
+        let (mut before, mut still) = (0, 0);
+        while before < 200 && (before == 0 || still < 20) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let now = written();
+            still = if now == before { still + 1 } else { 0 };
+            before = now;
+        }
+        assert!(before < 20, "{before} lines lie in memory, and nobody has read one");
+        let mut read = 0;
+        while program.line().await.is_some() {
+            read += 1;
+        }
+        assert_eq!((read, written()), (200, 200), "and nothing of it is lost");
+    }
 
     #[tokio::test]
     async fn a_line_without_an_end_takes_no_more_room_than_the_longest_one() {

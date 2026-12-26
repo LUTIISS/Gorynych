@@ -15,6 +15,7 @@ use crate::agent::{self, Agent, In, Message, Out};
 use crate::before::Sign;
 use crate::bounds::Fence;
 use crate::core::Core;
+use crate::drive;
 use crate::model::{Answers, Attachment, Body, LiveTool, MemberState, Mode, TurnStatus};
 use crate::risk::{self, Act, Acts, Need};
 use crate::tools;
@@ -224,7 +225,7 @@ impl Work {
     /// What lies in the folder now and what was answered about it is what the running program was started with. When that cannot be told
     /// it is not: the next start says why.
     fn is_trusted_as_before(&self) -> bool {
-        self.core.trust_for(&self.id).is_ok_and(|trust| trust == self.trust)
+        drive::may_sleep(|| self.core.trust_for(&self.id)).is_ok_and(|trust| trust == self.trust)
     }
 
     /// Into the answer that is being written. When that has come to its end a moment ago the message is said as usual. It also waits for

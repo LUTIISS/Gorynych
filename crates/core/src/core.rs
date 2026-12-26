@@ -23,6 +23,7 @@ use crate::changes;
 use crate::chronicle;
 use crate::context;
 use crate::copies;
+use crate::drive;
 use crate::ear::Ear;
 use crate::ends::{self, Between, Leaving};
 use crate::folder;
@@ -1638,6 +1639,10 @@ impl Core {
 
     /// Without the lock: a drive that sleeps takes its time, and nobody else should wait for it.
     fn look_around(&self, member: &str, message: &ChatEvent) -> Around {
+        drive::may_sleep(|| self.looked_around(member, message))
+    }
+
+    fn looked_around(&self, member: &str, message: &ChatEvent) -> Around {
         let is_closed = self.trust_for(member).map_or(true, |trust| trust.is_closed);
         let folder = || {
             let inner = self.lock();
@@ -1750,6 +1755,10 @@ impl Core {
     }
 
     pub(crate) fn launch(&self, id: &str) -> Result<Launch> {
+        drive::may_sleep(|| self.launch_from(id))
+    }
+
+    fn launch_from(&self, id: &str) -> Result<Launch> {
         let (member, folder, more) = {
             let inner = self.lock();
             let member = inner.store.member(id)?.context(word!("Такого участника нет", "There is no such member"))?;
