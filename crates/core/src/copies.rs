@@ -595,16 +595,17 @@ impl Core {
     pub fn keep_copies(self: &Arc<Self>) {
         let core = Arc::downgrade(self);
         tokio::spawn(async move {
-            let mut pause = FIRST_LOOK;
+            let (mut pause, mut is_kept) = (FIRST_LOOK, false);
             loop {
                 tokio::time::sleep(pause).await;
                 pause = LOOK_EVERY;
                 let Some(core) = core.upgrade() else { return };
                 match core.copy_if_due(&now()).await {
-                    // With a copy beside it, and nobody at work.
-                    Ok(true) => core.make_store_anew_if_need_be().await,
-                    Ok(false) => {}
+                    Ok(is_new) => is_kept |= is_new,
                     Err(problem) => note!("there is no copy of today: {problem:#}"),
+                }
+                if is_kept {
+                    core.make_store_anew_if_need_be().await;
                 }
             }
         });
@@ -625,6 +626,10 @@ impl Core {
 
     /// Whether it was done. `left`: on the disk, in bytes.
     fn make_store_anew(&self, left: u64) -> Result<bool> {
+        // The first look comes when the app has just been opened, and somebody may be reading.
+        if self.somebody_looks() {
+            return Ok(false);
+        }
         let inner = self.lock();
         if inner.store.can_shrink()? || !inner.is_quiet(Timestamp::now() - QUIET)? {
             return Ok(false);
@@ -872,6 +877,9 @@ mod tests {
         assert!(!core.make_store_anew(MUCH).unwrap() && !can(), "somebody was here a moment ago");
         before.execute("UPDATE chat SET updated = '2026-01-01T00:00:00.000Z'", []).unwrap();
         assert!(!core.make_store_anew(room::LITTLE).unwrap() && !can(), "the disk is nearly full");
+        let looks = core.page_opens(None, true);
+        assert!(!core.make_store_anew(MUCH).unwrap() && !can(), "everything would stand still, and somebody looks");
+        drop(looks);
         assert!(core.make_store_anew(MUCH).unwrap() && can());
         assert!(!core.make_store_anew(MUCH).unwrap(), "once is enough");
         assert!(core.chat("c").is_ok());
