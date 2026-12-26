@@ -227,7 +227,10 @@ export function OutgoingQuestion({ message }: { message: Outgoing }) {
 
 /** It stands at the end of the chat, and belongs to another place of it. */
 function WhatFor({ message: { chatId, instead, way: version } }: { message: Outgoing }) {
-  const old = useData(({ history }) => history[chatId]?.events.find(({ seq }) => seq === instead));
+  const old = useData(({ history }) => {
+    const { events = [], far } = history[chatId] ?? {};
+    return [...(far?.events ?? []), ...events].find(({ seq }) => seq === instead);
+  });
   const shown = useWay(chatId);
   if (instead !== undefined) {
     const said = old?.body.kind === "user" ? old.body.text.trim() : "";

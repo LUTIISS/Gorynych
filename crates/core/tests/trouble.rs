@@ -552,6 +552,43 @@ async fn a_page_that_was_away_for_long_gets_everything() {
     assert!(matches!(first.as_slice(), [Push::Snapshot { last_seq: 600, anew: true, .. }]), "{}", first.len());
 }
 
+/// The search leads there, and the page needs neither all that was said since nor a request for each piece of it.
+#[test(flavor = "multi_thread")]
+async fn a_message_far_up_in_a_chat_comes_with_what_stands_around_it() {
+    let desk = Desk::new().await;
+    let (chat, other) = (desk.chat(&["claude/own"]), desk.chat(&["claude/own"]));
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    // Every third one is said in the other chat, so the numbers of this one have gaps.
+    db.execute(
+        "INSERT INTO event(chat, at, kind, body)
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150)
+         SELECT iif(i % 3 = 0, ?1, ?2), '2026-12-23T20:00:00Z', 'note', json_object('kind', 'note', 'text', '' || i) FROM n",
+        [&other.id, &chat.id],
+    )
+    .unwrap();
+    let seqs = |events: &[ChatEvent]| events.iter().map(|event| event.seq).collect::<Vec<_>>();
+    let all = seqs(&desk.core.events(&chat.id, None, 500).unwrap().0);
+    assert_eq!(all.len(), 100);
+    let around = |seq: i64| {
+        let found = desk.core.events_around(&chat.id, seq, 20).unwrap();
+        (seqs(&found.events), found.more, found.later)
+    };
+    assert_eq!(around(all[40]), (all[30..50].to_vec(), true, Some(true)));
+    assert_eq!(around(all[41] + 1), (all[32..52].to_vec(), true, Some(true)), "one that has gone from the chat");
+    assert_eq!(around(all[3]), (all[..13].to_vec(), false, Some(true)));
+    assert_eq!(around(all[99]), (all[89..].to_vec(), true, Some(false)));
+
+    // From there one reads on, down to the end.
+    let next = |seq: i64, limit: usize| {
+        let found = desk.core.events_after(&chat.id, seq, limit).unwrap();
+        (seqs(&found.events), found.more, found.later)
+    };
+    assert_eq!(next(all[49], 25), (all[50..75].to_vec(), true, Some(true)));
+    assert_eq!(next(all[74], 25), (all[75..].to_vec(), true, Some(false)));
+    assert_eq!(next(all[99], 25), (vec![], true, Some(false)));
+}
+
 #[test(flavor = "multi_thread")]
 async fn work_left_in_the_background_is_not_cut_off_by_the_quiet() {
     let mut desk = Desk::with_patience(Duration::from_millis(400)).await;

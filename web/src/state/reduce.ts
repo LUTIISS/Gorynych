@@ -26,6 +26,16 @@ import type {
 import { isElsewhere, macOf } from "@/macs/mark";
 import { notInLine, type Outgoing, undelivered } from "./outbox";
 
+/** A passage from far up in a chat, for as long as somebody looks at it. What stands between it and the newest events the page does not have. */
+export interface Far {
+  /** The event that was looked for. */
+  around: number;
+  /** None until the first answer has come. */
+  events: ChatEvent[];
+  more: boolean;
+  status: History["status"];
+}
+
 /** The events of one chat the page holds: always an unbroken run that ends with the newest one. */
 export interface History {
   events: ChatEvent[];
@@ -38,6 +48,7 @@ export interface History {
   turned?: number;
   /** What has come since. It follows on what is still to be read, and not on these. */
   late?: ChatEvent[];
+  far?: Far;
 }
 
 const turnedOf = ({ chats }: Data, chatId: string) => chats.find(({ id }) => id === chatId)?.turned ?? 0;

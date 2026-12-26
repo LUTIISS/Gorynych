@@ -55,7 +55,8 @@ interface Shown {
 export function useShown(chat: Chat | undefined): Shown {
   const history = useData((data) => (chat ? data.history[chat.id] : undefined));
   const look = useStore(looks, (all) => (chat ? all[chat.id] : undefined));
-  const events = history?.events ?? none;
+  // Whoever looks at a passage far up sees that, and another version of a message in it.
+  const events = history?.far?.events ?? history?.events ?? none;
   const turned = history?.turned ?? 0;
   const versions = chat?.versions ?? one;
   return useMemo(() => {

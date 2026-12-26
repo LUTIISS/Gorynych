@@ -2206,6 +2206,7 @@ const text = {
     emptyText: "Напиши первое сообщение. Ответят все, кто отмечен внизу.",
     emptyTextOne: (name: string) => `Напиши первое сообщение, ответит ${name}.`,
     olderFailed: "Более ранние сообщения не загрузились.",
+    laterFailed: "Следующие сообщения не загрузились.",
     yourMessage: "Твоё сообщение",
     /** Under the first lines of a long one. */
     whole: (lines: number) => (lines > 1 ? `Показать целиком, ${lines} ${plural(lines, "строка", "строки", "строк")}` : "Показать целиком"),

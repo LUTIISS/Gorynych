@@ -44,17 +44,18 @@ function reach(parts: Part[], place: number, step: 1 | -1, weight: number): numb
   return at;
 }
 
-function rangeOf(parts: Part[], first: number, last: number): Range {
+/** `hasEnd`: the last of them is the last of the chat. A passage from far up ends where something is missing, and nothing grows there. */
+function rangeOf(parts: Part[], first: number, last: number, hasEnd = true): Range {
   return {
     from: first <= 0 ? EVERYTHING.from : startOf(parts[first]!),
-    to: last >= parts.length - 1 ? EVERYTHING.to : startOf(parts[last]!),
+    to: hasEnd && last >= parts.length - 1 ? EVERYTHING.to : startOf(parts[last]!),
   };
 }
 
 /** The part with an event and about so much on both sides of it. */
-export function rangeAround(parts: Part[], seq: number, weight: number): Range {
+export function rangeAround(parts: Part[], seq: number, weight: number, hasEnd = true): Range {
   const place = placeOf(parts, seq);
-  return rangeOf(parts, reach(parts, place, -1, weight), reach(parts, place, 1, weight));
+  return rangeOf(parts, reach(parts, place, -1, weight), reach(parts, place, 1, weight), hasEnd);
 }
 
 /** The end of the chat, with about so much before it. */
@@ -63,12 +64,12 @@ export function rangeOfEnd(parts: Part[], weight: number): Range {
 }
 
 /** The same parts and more on one side. */
-export function widen(parts: Part[], range: Range, side: "from" | "to", weight: number): Range {
+export function widen(parts: Part[], range: Range, side: "from" | "to", weight: number, hasEnd = true): Range {
   const drawn = parts.flatMap((part, place) => (isIn(part, range) ? [place] : []));
   const [first = 0, last = 0] = [drawn[0], drawn.at(-1)];
   return side === "from"
     ? { ...range, from: rangeOf(parts, reach(parts, first, -1, weight), last).from }
-    : { ...range, to: rangeOf(parts, first, reach(parts, last, 1, weight)).to };
+    : { ...range, to: rangeOf(parts, first, reach(parts, last, 1, weight), hasEnd).to };
 }
 
 export function isIn(part: Part, { from, to }: Range): boolean {

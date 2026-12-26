@@ -1596,6 +1596,15 @@ impl Store {
         Ok(found.split_off(found.len().saturating_sub(most)))
     }
 
+    /// The first events of a chat after this one.
+    pub fn next(&self, chat: &str, after: i64, most: usize) -> Result<Vec<ChatEvent>> {
+        let sql = format!("{EVENT} WHERE chat = ? AND seq > ? ORDER BY seq LIMIT ?");
+        let found = self.all(&sql, params![chat, after, most as i64], event)?;
+        let mut found = self.with_owed(found, |owed| owed.chat_id == chat && owed.seq > after);
+        found.truncate(most);
+        Ok(found)
+    }
+
     pub fn between(&self, chat: &str, after: i64, before: i64) -> Result<Vec<ChatEvent>> {
         let sql = format!("{EVENT} WHERE chat = ? AND seq > ? AND seq < ? ORDER BY seq");
         let found = self.all(&sql, params![chat, after, before], event)?;

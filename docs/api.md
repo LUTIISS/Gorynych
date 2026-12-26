@@ -206,7 +206,7 @@ and is written anew from what stands there now.
 | --- | --- |
 | `GET /api/hello` | `{ connected: boolean, needs: null \| "make_key" \| "show_face" \| "link_or_face", guest? }`, see "From outside" and "The entrance" |
 | `GET /api/state` | `State` |
-| `GET /api/chats/:id/events?before=SEQ&limit=100` | `{ events: ChatEvent[], more: boolean }`, oldest first |
+| `GET /api/chats/:id/events?limit=100` | `Passage`: the last events of a chat. With `before=SEQ` those before an event, with `after=SEQ` those after it, and with `around=SEQ` one half before it and the other from there on, see "A place far up in a chat" |
 | `GET /api/chats/:id/ways/:way` | `View`, see "Going back"; changes nothing |
 | `GET /api/folders?path=PATH` | `FolderList`; without `path`, the home folder, with the drives of the Mac at the end. `path` may be written as in a terminal: `~/site`, `Мои\ проекты`, or relative to the home folder |
 | `GET /api/folders/find?q=WORDS` | `FolderList` with up to 40 folders whose names have all the words, projects with git first. `path` is the home folder. Takes up to 1.5 seconds |
@@ -261,6 +261,16 @@ five of them:
 
 Up to 0.13 neither `about` nor `whole` was kept, and of a picture from a terminal only the word that there was one. Such a chat gets
 all of that from the file of its conversation when it is opened for the first time, as long as Claude Code still has that file.
+
+### A place far up in a chat
+
+`Passage` is `{ events, more, later? }`, the oldest event first and at most 500 of them: `more` says that there are older ones, and `later`
+that there are newer ones, which is said only with `around` and `after`. What the search has found may be tens of thousands of events above
+the end. The page then asks for what is `around` that one, shows it apart from the end that it holds, and reads on with `before` and `after`
+until both have met. An event that has gone from the chat still has its surroundings.
+
+A chat on another Mac is asked for in the same way. When the Gorynych there is older than this, it does not know these two words and gives
+the end of the chat, without `later`. Then the page goes up step by step with `before`, as it did up to 0.15.
 
 ## Live
 

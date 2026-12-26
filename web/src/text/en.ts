@@ -1957,6 +1957,7 @@ export const en: Words = {
       emptyText: "Write the first message. Everybody selected below will answer.",
       emptyTextOne: (name) => `Write the first message, ${name} will answer.`,
       olderFailed: "Earlier messages did not load.",
+      laterFailed: "The next messages did not load.",
       yourMessage: "Your message",
       whole: (lines) => (lines > 1 ? `Show all ${lines} lines` : "Show all of it"),
       lessOfIt: "Show less",

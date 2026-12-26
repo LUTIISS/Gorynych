@@ -796,6 +796,15 @@ export interface Spot {
   folder: string;
 }
 
+/** Events of a chat one after another, the oldest first. */
+export interface Passage {
+  events: ChatEvent[];
+  /** There are older ones before them. */
+  more: boolean;
+  /** There are newer ones after them. Said only of a passage from the middle, which begins `around` or `after` an event. */
+  later?: boolean;
+}
+
 export interface ChatEvent {
   seq: number;
   chatId: string;

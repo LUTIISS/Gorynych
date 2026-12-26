@@ -377,6 +377,8 @@ const LONGEST_MESSAGE: usize = 200_000;
 const MOST_MISSED: usize = 500;
 /// A few of them may be long, and they are held in memory for each page that comes back, until it has read them.
 const MOST_BYTES: usize = 4_000_000;
+/// So many events of a chat go into one answer.
+const MOST_READ: usize = 500;
 const DAYS_IN_THE_TRASH: i64 = 30;
 
 impl Core {
@@ -820,13 +822,31 @@ impl Core {
     }
 
     pub fn events(&self, chat: &str, before: Option<i64>, limit: usize) -> Result<(Vec<ChatEvent>, bool)> {
-        let limit = limit.clamp(1, 500);
+        let limit = limit.clamp(1, MOST_READ);
         let mut events = self.lock().store.page(chat, before.unwrap_or(i64::MAX), limit + 1)?;
         let more = events.len() > limit;
         if more {
             events.remove(0);
         }
         Ok((events, more))
+    }
+
+    /// What stands around an event, one half before it and the other from there on. Whoever looks for a message far up needs only that, and all
+    /// there is between it and the end would be dozens of requests.
+    pub fn events_around(&self, chat: &str, seq: i64, limit: usize) -> Result<Passage> {
+        let half = limit.clamp(2, MOST_READ) / 2;
+        let (mut events, more) = self.events(chat, Some(seq), half)?;
+        let from_there = self.events_after(chat, seq - 1, half)?;
+        events.extend(from_there.events);
+        Ok(Passage { events, more, later: from_there.later })
+    }
+
+    pub fn events_after(&self, chat: &str, seq: i64, limit: usize) -> Result<Passage> {
+        let limit = limit.clamp(1, MOST_READ);
+        let mut events = self.lock().store.next(chat, seq, limit + 1)?;
+        let later = events.len() > limit;
+        events.truncate(limit);
+        Ok(Passage { events, more: true, later: Some(later) })
     }
 
     // Projects

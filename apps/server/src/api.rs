@@ -28,8 +28,8 @@ use gorynych_core::library::Changed;
 use gorynych_core::line::LineChange;
 use gorynych_core::log;
 use gorynych_core::model::{
-    Answers, Begun, Chat, ChatChange, Device, Found, Login, Mode, NewMember, NewMessage, Project, Repeat, Role, Rule,
-    Spent, View,
+    Answers, Begun, Chat, ChatChange, Device, Found, Login, Mode, NewMember, NewMessage, Passage, Project, Repeat,
+    Role, Rule, Spent, View,
 };
 use gorynych_core::notes::NoteRow;
 use gorynych_core::papers::Why;
@@ -285,10 +285,20 @@ async fn state(State(server): Shared) -> Answer<gorynych_core::model::State> {
 #[derive(Deserialize)]
 struct Page {
     before: Option<i64>,
+    around: Option<i64>,
+    after: Option<i64>,
     limit: Option<usize>,
 }
 
-async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Query<Page>) -> Answer<Value> {
+async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Query<Page>) -> Answer<Passage> {
+    let limit = page.limit.unwrap_or(100);
+    // From the middle of a chat that is open already.
+    if let Some(seq) = page.around {
+        return Ok(Json(server.core.events_around(&id, seq, limit)?));
+    }
+    if let Some(seq) = page.after {
+        return Ok(Json(server.core.events_after(&id, seq, limit)?));
+    }
     if page.before.is_none() {
         // The first time this takes a moment, and never again.
         let (core, chat) = (server.core.clone(), id.clone());
@@ -296,7 +306,7 @@ async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Quer
             note!("the words of an agent about its commands did not come: {problem:#}");
         }
     }
-    let (events, more) = server.core.events(&id, page.before, page.limit.unwrap_or(100))?;
+    let (events, more) = server.core.events(&id, page.before, limit)?;
     if page.before.is_none() {
         // Somebody opens the chat. What was said in a terminal meanwhile comes a moment later, like everything new.
         let core = server.core.clone();
@@ -308,7 +318,7 @@ async fn events(State(server): Shared, Path(id): Path<String>, Query(page): Quer
             }
         });
     }
-    Ok(Json(json!({ "events": events, "more": more })))
+    Ok(Json(Passage { events, more, later: None }))
 }
 
 /// The stored answer of a request that must not be done twice is already JSON.

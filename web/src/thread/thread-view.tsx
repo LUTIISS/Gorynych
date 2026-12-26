@@ -1,6 +1,6 @@
 import { ArrowDown, MessageCircleQuestionMark } from "lucide-react";
 import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Chat, EventBody, Versions } from "@/api/types";
+import type { Chat, ChatEvent, EventBody, Versions } from "@/api/types";
 import { ReturnedLine } from "@/before/returned-line";
 import { Broken, Extra } from "@/components/broken";
 import { Message } from "@/components/states";
@@ -14,15 +14,15 @@ import { leaveLook, useShown } from "@/messages/looking";
 import { YoursLine } from "@/overview/yours";
 import { BelongsLine } from "@/sorting/belongs-line";
 import { useFreshNames } from "@/papers/named";
-import { leaveBeginning, loadOlder } from "@/state/history";
-import { keepPlace, type Place, placeIn } from "@/state/places";
+import { leaveBeginning, leaveFar, loadLater, loadOlder } from "@/state/history";
+import { keepPlace, type Place } from "@/state/places";
 import type { Outgoing } from "@/state/outbox";
 import { answered, atEnd, cameBack } from "@/state/reading";
 import type { History } from "@/state/reduce";
 import { createStore, sameInWords } from "@/state/store";
 import { AgainAll } from "@/thread/again";
 import { Announcer } from "@/thread/announcer";
-import { useAsksByKeys, useIsCalled } from "@/thread/asks-by-keys";
+import { useAsksByKeys, useKeptPlace } from "@/thread/asks-by-keys";
 import { DeedLine } from "@/thread/deed";
 import { GUTTER } from "@/thread/dock";
 import { LaneView } from "@/thread/lane";
@@ -30,7 +30,7 @@ import { type Living, LivingContext } from "@/thread/living";
 import { atRest, PeopleOfChat, usePeople } from "@/thread/people";
 import { plainWords, Unshown } from "@/thread/plain";
 import { OutgoingQuestion, SentQuestion } from "@/thread/question";
-import { EVERYTHING, isIn, partWith, pieceWith, rangeAround, rangeOfEnd, seqOf, startOf, widen } from "@/thread/range";
+import { EVERYTHING, isIn as isDrawn, partWith, pieceWith, rangeAround, rangeOfEnd, seqOf, startOf, widen } from "@/thread/range";
 import { type AskDone, answersToAsks, asksIn, createThreads, openAsks, OVER, type Round, type Thread } from "@/thread/rounds";
 import { useReading } from "@/thread/use-reading";
 import { useThreadScroll } from "@/thread/use-thread-scroll";
@@ -80,54 +80,69 @@ function useSame<T>(value: T): T {
   return same(value);
 }
 
+const NOTHING: ChatEvent[] = [];
+
+function useThread(events: ChatEvent[], several: ReadonlySet<number>): Thread {
+  const [threadOf] = useState(createThreads);
+  return useMemo(() => threadOf(events, several), [threadOf, events, several]);
+}
+
 export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const { name } = usePeople();
-  const { more, status } = history;
+  const { far } = history;
+  const { more, status } = far ?? history;
   const { events, way, ...shown } = useShown(chat);
   const versions = useSame(shown.versions);
   const today = useToday();
   // Those that will have to wait stand over the field.
   const { inChat: outgoing, inLine } = useOutgoing(chat);
-  const [threadOf] = useState(createThreads);
-  const whole = useMemo(() => {
-    const several = new Set(versions.flatMap(({ seq, memberId }) => (memberId ? [] : [seq])));
-    return threadOf(events, several);
-  }, [threadOf, events, versions]);
+  const several = useMemo(() => new Set(versions.flatMap(({ seq, memberId }) => (memberId ? [] : [seq]))), [versions]);
+  const whole = useThread(events, several);
   // One that takes the place of an earlier message is on its way: what is put aside by it is gone from here at once.
   const instead = outgoing.find((message) => message.instead !== undefined && message.status !== "failed")?.instead;
   const thread = useMemo(() => {
     if (instead === undefined) return whole;
     return { ...whole, parts: whole.parts.filter((part) => startOf(part) < instead || isOfAll(part)) };
   }, [whole, instead]);
+  const { parts } = thread;
+  const isOther = way !== undefined;
+  /** A passage from far up is on the screen. Whoever is at work is so further down, and so is the last word of everybody. */
+  const isFar = far !== undefined && !isOther;
+  const isIn = (seq: number | undefined) => seq !== undefined && seq <= (events.at(-1)?.seq ?? 0);
+  /** And it does not go on to the end of the chat. A message that takes the place of one in it is that end by itself. */
+  const isApart = isFar && !isIn(instead);
+  const threadOfEnd = useThread(isFar ? history.events : NOTHING, several);
+  const end = isFar ? threadOfEnd : thread;
   const answers = useMemo(() => answersToAsks(events), [events]);
-  const asks = useMemo(() => (way === undefined ? openAsks(events, waitingIds(chat)) : []), [events, chat, way]);
+  const asks = useMemo(() => (isOther ? [] : openAsks(history.events, waitingIds(chat))), [history.events, chat, isOther]);
   const branches = useBranches(chat.id);
   // The last of what this chat has from another one.
-  const common = chat.branch && thread.parts.findLast((part) => startOf(part) <= chat.branch!.end);
-  const lastOwn = thread.parts.findLast((part) => part.type === "round" && part.question?.body.kind === "user");
-  const lastReturn = useMemo(() => events.findLast(({ body }) => body.kind === "returned")?.seq, [events]);
-  const { parts } = thread;
+  const lastCommon = chat.branch ? parts.findLast((part) => startOf(part) <= chat.branch!.end) : undefined;
+  const common = isApart && lastCommon === parts.at(-1) ? undefined : lastCommon;
+  const lastOwn = parts.findLast((part) => part.type === "round" && part.question?.body.kind === "user");
+  const lastReturn = useMemo(() => (isFar ? history.events : events).findLast(({ body }) => body.kind === "returned")?.seq, [isFar, history.events, events]);
   const resting = useSame(useMemo(() => atRest(chat), [chat]));
   // In another version nobody is at work: whoever is, is so in the one that counts.
-  const here = way === undefined ? chat : resting;
+  const here = isOther ? resting : chat;
   // Where somebody is at work, or will be next, or asks something, and the last part of all. The others are over, and nothing that is said about
   // the chat is news to them.
   const alive = useMemo(() => {
-    const at = chat.members.flatMap(({ id }) => [thread.at[id], ...(thread.queue[id] ?? [])]);
-    return new Set([...at, ...asks.map(({ seq }) => partWith(thread.parts, seq)), thread.parts.at(-1)]);
-  }, [chat.members, thread, asks]);
-  const [living] = useState(() => createStore<Living>({ chat: here, thread }));
-  useLayoutEffect(() => living.set({ chat: here, thread }), [living, here, thread]);
+    const at = chat.members.flatMap(({ id }) => [end.at[id], ...(end.queue[id] ?? [])]);
+    return new Set([...at, ...asks.map(({ seq }) => partWith(end.parts, seq)), end.parts.at(-1)]);
+  }, [chat.members, end, asks]);
+  /** All that the page has of it: from a message far up one stops whoever works at the last one. */
+  const known = useMemo(() => (isFar ? { ...end, parts: [...parts, ...end.parts] } : thread), [isFar, end, parts, thread]);
+  const [living] = useState(() => createStore<Living>({ chat: here, thread: known }));
+  useLayoutEffect(() => living.set({ chat: here, thread: known }), [living, here, known]);
 
   // Whoever was reading above comes back to that place. A message that the chat is opened at goes before it.
-  const isCalled = useIsCalled();
-  const [kept] = useState(() => (goal || (isCalled && waitingIds(chat).size > 0) ? undefined : placeIn(chat.id)));
+  const place = useKeptPlace(chat);
+  const [kept] = useState(goal ? undefined : place);
   const begins = goal?.seq ?? kept?.seq;
   // A chat is drawn as a whole, until a place far up is wanted: thousands of events would hold a phone for seconds.
-  const [range, setRange] = useState(() => (begins === undefined ? EVERYTHING : rangeAround(parts, begins, AROUND)));
-  const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isIn(part, range))), [parts, range]);
-  const complete = range.to === EVERYTHING.to;
-  const isOther = way !== undefined;
+  const [range, setRange] = useState(() => (begins === undefined ? EVERYTHING : rangeAround(parts, begins, AROUND, !isApart)));
+  const drawn = useMemo(() => (range === EVERYTHING ? parts : parts.filter((part) => isDrawn(part, range))), [parts, range]);
+  const complete = range.to === EVERYTHING.to && !isApart;
   const last = history.events.at(-1)?.seq;
   const { view, content, below, away, hasGrown, isAtEnd, hiddenAsks, toEnd, toAsk, toPiece, toPlace } = useThreadScroll({
     complete,
@@ -146,22 +161,25 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
 
   // Where to go once what has to be there is drawn.
   const next = useRef<{ piece: string; words: string; stays?: boolean } | { ask: string } | { back: Place } | "end" | null>(kept ? { back: kept } : null);
-  const known = useRef({ parts, answers, asks });
+  const now = useRef({ parts, answers, end, isApart });
   useLayoutEffect(() => {
-    known.current = { parts, answers, asks };
+    now.current = { parts, answers, end, isApart };
   });
 
   const goTo = useCallback(({ seq, words, stays }: Goal) => {
-    const { parts, answers } = known.current;
+    const { parts, answers, isApart } = now.current;
     const piece = pieceWith(parts, seq, answers);
     if (!piece) return;
     next.current = { piece, words, stays };
     // Drawn anew even when it is there already: then the effect below runs in any case.
-    setRange(rangeAround(parts, seq, AROUND));
+    setRange(rangeAround(parts, seq, AROUND, !isApart));
   }, []);
 
+  // One goes there once, also when the page has let go of that message meanwhile and has read it again.
+  const went = useRef<Goal>(undefined);
   useLayoutEffect(() => {
-    if (!goal) return;
+    if (!goal || goal === went.current) return;
+    went.current = goal;
     // It was found in the chat as it is now.
     leaveLook(chat.id);
     goTo(goal);
@@ -169,11 +187,11 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   useEffect(() => () => leaveLook(chat.id), [chat.id]);
 
   const goToEnd = useCallback(() => {
+    const { end, parts, isApart } = now.current;
     next.current = "end";
-    setRange((range) =>
-      range.to === EVERYTHING.to ? { ...range } : rangeOfEnd(known.current.parts, AROUND),
-    );
-  }, []);
+    if (isApart) leaveFar(chat.id);
+    setRange((range) => (range.to === EVERYTHING.to && !isApart ? { ...range } : rangeOfEnd(isApart ? end.parts : parts, AROUND)));
+  }, [chat.id]);
 
   useLayoutEffect(() => {
     const wanted = next.current;
@@ -182,7 +200,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
     if (wanted === "end") toEnd();
     else if ("ask" in wanted) toAsk(wanted.ask);
     else if ("back" in wanted) {
-      const { parts, answers } = known.current;
+      const { parts, answers } = now.current;
       const name = pieceWith(parts, wanted.back.seq, answers);
       if (!name || !toPlace(name, wanted.back)) goToEnd();
     } else toPiece(wanted.piece, wanted.words, wanted.stays);
@@ -193,11 +211,19 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
     next.current = null;
     if (toAsk(body.id)) return;
     next.current = { ask: body.id };
-    setRange(rangeAround(parts, seq, AROUND));
+    if (isApart) leaveFar(chat.id);
+    setRange(rangeAround(end.parts, seq, AROUND));
   };
 
   // Whoever has said something wants to see what comes of it, wherever they were reading.
   useSent(outgoing, inLine, goToEnd);
+  // Sent from far up in place of a message there, and it has not arrived: it stands at the end of the chat now, with the reason.
+  const isUnsent = isApart && outgoing.some((message) => message.status === "failed" && isIn(message.instead));
+  const wasUnsent = useRef(isUnsent);
+  useLayoutEffect(() => {
+    if (isUnsent && !wasUnsent.current) goToEnd();
+    wasUnsent.current = isUnsent;
+  }, [isUnsent, goToEnd]);
   useEffect(() => answered.subscribe(goToEnd), [goToEnd]);
   useEffect(
     () =>
@@ -209,8 +235,9 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   );
   useAsksByKeys(asks, goToAsk);
 
-  const widenBy = (side: "from" | "to") => setRange((range) => widen(known.current.parts, range, side, AROUND));
+  const widenBy = (side: "from" | "to") => setRange((range) => widen(now.current.parts, range, side, AROUND, !now.current.isApart));
   const hasAbove = range.from !== EVERYTHING.from;
+  const hasBelow = !isApart || drawn.at(-1) !== parts.at(-1);
   const top = useEdge(view, {
     // A page may add less height than the view has: many actions fold into one line. So the edge is looked at again.
     again: drawn[0] ? startOf(drawn[0]) : 0,
@@ -219,8 +246,8 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   });
   const bottom = useEdge(view, {
     again: drawn.length > 0 ? startOf(drawn.at(-1)!) : 0,
-    waits: !complete,
-    onNear: () => widenBy("to"),
+    waits: !complete && (hasBelow || status === "idle"),
+    onNear: () => (hasBelow ? widenBy("to") : void loadLater(chat.id)),
   });
   useAskAbove(chat, history, asks);
   // The newest of the chat is not seen by whoever looks at another version of it.
@@ -242,7 +269,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
       <div ref={view} className={cn("scroller unanchored quiet-scrollbar isolate min-h-0 flex-1", GUTTER)}>
         <div ref={top} />
         <div ref={content} className={cn("mx-auto flex w-full flex-col gap-6 pt-3 pb-16 md:pt-6", threadWidth(chat))}>
-          {more || hasAbove ? <Older status={status} onRetry={() => void loadOlder(chat.id)} /> : null}
+          {more || hasAbove ? <Beyond status={status} failed={text.chat.olderFailed} onRetry={() => void loadOlder(chat.id)} /> : null}
           {empty ? (
             <Message title={text.chat.empty} className="px-3.5 pt-6 md:px-4">
               {alone ? text.chat.emptyTextOne(name(chat.members[0]!.id)) : text.chat.emptyText}
@@ -269,6 +296,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
               />
             ))}
           </LivingContext>
+          {hasBelow ? null : <Beyond status={status} failed={text.chat.laterFailed} onRetry={() => void loadLater(chat.id)} />}
           {complete && !isOther && outgoing.length === 0 ? <YoursLine chat={chat} /> : null}
           {complete && !isOther && outgoing.length === 0 ? (
             <Extra where="belongs">
@@ -462,8 +490,9 @@ function useEdge(view: RefObject<HTMLDivElement | null>, { again, waits, onNear 
  * A member may wait for an answer to something that is further up than what has been loaded. Without going there the
  * chat would say "waiting" and show no question.
  */
-function useAskAbove(chat: Chat, { more, status }: History, asks: ReturnType<typeof openAsks>) {
-  const waits = more && status === "idle";
+function useAskAbove(chat: Chat, { more, status, far }: History, asks: ReturnType<typeof openAsks>) {
+  // What is loaded while somebody looks at something far up belongs to that, and the ask is looked for when they are back.
+  const waits = more && status === "idle" && !far;
   useEffect(() => {
     if (!waits) return;
     const asking = new Set(asks.map(({ memberId }) => memberId));
@@ -472,15 +501,15 @@ function useAskAbove(chat: Chat, { more, status }: History, asks: ReturnType<typ
   }, [chat, asks, waits]);
 }
 
-/** Holds the place of what is above. It is loaded long before the person gets here. */
-function Older({ status, onRetry }: { status: History["status"]; onRetry(): void }) {
+/** Holds the place of what is above, and under a passage from far up of what comes after it. It is loaded long before the person gets here. */
+function Beyond({ status, failed, onRetry }: { status: History["status"]; failed: string; onRetry(): void }) {
   if (status !== "failed") {
     const words = status === "loading" ? { role: "status", "aria-label": text.common.loading } : undefined;
     return <div {...words} className="skeleton h-11 shrink-0" />;
   }
   return (
     <div className="flex flex-wrap items-center gap-3 px-3.5 text-small text-soft-foreground md:px-4">
-      <p role="alert">{text.chat.olderFailed}</p>
+      <p role="alert">{failed}</p>
       <Button size="compact" onClick={onRetry}>
         {text.common.retry}
       </Button>

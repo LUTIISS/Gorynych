@@ -1,8 +1,8 @@
 import { AppWindow, Archive, SlidersHorizontal, Undo2 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearchParams } from "wouter";
 import { useHistoryState } from "wouter/use-browser-location";
-import type { Chat, Project } from "@/api/types";
+import type { Chat, ChatEvent, Project } from "@/api/types";
 import { RepeatButton } from "@/clock/repeat-mark";
 import { Broken, CopyDetails } from "@/components/broken";
 import { ProviderMark } from "@/components/provider-mark";
@@ -29,12 +29,13 @@ import { Screen, ScreenHeader } from "@/shell/screen";
 import { archive, restore, titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { isOutdated } from "@/state/reduce";
-import { LEAP, leaveHistory, loadOlder, openHistory, readAnew } from "@/state/history";
+import { goFar, leaveFar, leaveHistory, openHistory, reaches, readAnew } from "@/state/history";
 import { showNotice } from "@/state/notice";
-import { placeIn } from "@/state/places";
+import type { Place } from "@/state/places";
 import { useSession } from "@/state/session";
 import { useKeysOf, useShortcut } from "@/state/shortcuts";
 import type { Trouble } from "@/state/trouble";
+import { useKeptPlace } from "@/thread/asks-by-keys";
 import { Composer } from "@/thread/composer";
 import { Dock, GUTTER } from "@/thread/dock";
 import { FindBar, type Jump } from "@/thread/find-bar";
@@ -160,22 +161,35 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
   const wanted = useGoal();
   // Whoever was led to a message and has left it is not led there again when the chat is drawn anew, after a long break.
   const [left, setLeft] = useState<Goal>();
-  const goesTo = wanted !== left ? wanted?.seq : undefined;
-  const begins = goesTo ?? placeIn(chat.id)?.seq;
-  const oldest = history?.events[0]?.seq;
-  const tooFar = begins !== undefined && history?.loaded && history.more && oldest !== undefined && oldest > begins;
-  const stuck = tooFar && history.status === "failed";
+  const goal = wanted !== left ? wanted : undefined;
+  /** Where one was led to in the chat as it stands on the screen. From there one reads as one likes, until another message is wanted. */
+  const [reached, setReached] = useState<Goal | Place | "end">();
+  const kept = useKeptPlace(chat);
+  const wish = goal && goal !== reached ? goal : reached ? undefined : kept;
+  const isLoaded = history?.loaded === true;
+  const tooFar = isLoaded && wish !== undefined && !reaches(history, wish.seq);
+  if (isLoaded && !tooFar && (wish || !reached)) setReached(wish ?? "end");
+  const far = history?.far;
+  const isAsked = far !== undefined && far.around === wish?.seq && far.events.length === 0;
+  const stuck = tooFar && (history.status === "failed" || (isAsked && far.status === "failed"));
   useEffect(() => {
-    if (tooFar && history?.status === "idle") void loadOlder(chat.id, LEAP);
-  }, [chat.id, tooFar, history?.status]);
+    if (tooFar && history.status === "idle" && !isAsked) void goFar(chat.id, wish.seq);
+  }, [chat.id, tooFar, wish?.seq, history?.status, isAsked]);
 
-  // Everything back to that place is here. If the message itself is not, there is nothing to go to.
-  const arrived = wanted !== undefined && history?.loaded && !tooFar;
-  const isThere = arrived && history.events.some(({ seq }) => seq === wanted.seq);
+  // What stands around that message is here. If it is not among that, there is nothing to go to.
+  const arrived = goal !== undefined && isLoaded && !tooFar;
+  const has = (events: ChatEvent[] = []) => arrived && events.some(({ seq }) => seq === goal.seq);
+  const isInFar = has(far?.events);
+  const isThere = isInFar || has(history?.events);
   useEffect(() => {
     if (arrived && !isThere) showNotice(text.chat.placeGone);
     // Once for every wish, not every time the chat goes on.
-  }, [wanted, arrived]);
+  }, [goal, arrived]);
+  // What is wanted now stands at the end of the chat, and the page still shows a passage far above it.
+  const isBehind = arrived && far !== undefined && !isInFar;
+  useLayoutEffect(() => {
+    if (isBehind) leaveFar(chat.id);
+  }, [chat.id, isBehind]);
 
   useShortcut("archive", chat.deletedAt || isElsewhere(chat.id) ? undefined : () => void archive(chat, !chat.archived));
 
@@ -191,7 +205,7 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
         <div className="scroller min-h-0 flex-1 px-5 md:px-10">
           <Failure
             title={text.chat.loadFailed}
-            onRetry={() => void (stuck ? loadOlder(chat.id, LEAP) : openHistory(chat.id))}
+            onRetry={() => void (stuck ? goFar(chat.id, wish!.seq) : openHistory(chat.id))}
             className={cn("mx-auto pt-8", threadWidth(chat))}
           />
         </div>
@@ -203,8 +217,11 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
           <ThreadView
             chat={chat}
             history={history}
-            goal={isThere && wanted !== left ? wanted : undefined}
-            onGone={() => setLeft(wanted)}
+            goal={isThere && !isBehind ? goal : undefined}
+            onGone={() => {
+              setLeft(wanted);
+              setReached(undefined);
+            }}
           />
         </Broken>
       ) : (

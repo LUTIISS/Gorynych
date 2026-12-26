@@ -5,7 +5,7 @@ import { Message } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { waitingIds } from "@/lib/chats";
 import { cn } from "@/lib/cn";
-import { loadOlder } from "@/state/history";
+import { leaveFar, loadOlder } from "@/state/history";
 import type { History } from "@/state/reduce";
 import type { Trouble } from "@/state/trouble";
 import { AskCard } from "@/thread/ask-card";
@@ -69,6 +69,8 @@ export function PlainThread({ chat, history, trouble, onAgain }: PlainThreadProp
   useEffect(() => {
     if (box.current && wasNear.current) box.current.scrollTop = box.current.scrollHeight;
   }, [last]);
+  // It begins at the end, also when something far up has broken it.
+  useEffect(() => leaveFar(chat.id), [chat.id]);
   const onScroll = () => {
     const { scrollTop, scrollHeight, clientHeight } = box.current!;
     wasNear.current = scrollHeight - scrollTop - clientHeight < 200;

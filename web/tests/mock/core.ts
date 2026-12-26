@@ -940,10 +940,19 @@ export class MockCore {
       case "GET chronicle":
         return this.state.settings.chronicle === "off" ? { done: [], near: [] } : this.chronicle;
       case "GET chats/:id/events": {
-        const before = Number(url.searchParams.get("before") ?? Number.POSITIVE_INFINITY);
+        const from = (name: string) => (url.searchParams.has(name) ? Number(url.searchParams.get(name)) : undefined);
         const limit = Number(url.searchParams.get("limit") ?? 100);
-        const all = this.events.filter((event) => event.chatId === id && event.seq < before);
-        return { events: all.slice(-limit), more: all.length > limit };
+        const its = this.events.filter((event) => event.chatId === id);
+        const [around, after] = [from("around"), from("after")];
+        if (around === undefined && after === undefined) {
+          const all = its.filter(({ seq }) => seq < (from("before") ?? Number.POSITIVE_INFINITY));
+          return { events: all.slice(-limit), more: all.length > limit };
+        }
+        const older = around === undefined ? [] : its.filter(({ seq }) => seq < around);
+        const newer = its.filter(({ seq }) => (around === undefined ? seq > after! : seq >= around));
+        const each = around === undefined ? limit : Math.floor(limit / 2);
+        const events = [...older.slice(-each), ...newer.slice(0, each)];
+        return { events, more: around === undefined || older.length > each, later: newer.length > each };
       }
       case "POST chats": {
         const made = this.once(body.key, () => {

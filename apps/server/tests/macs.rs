@@ -270,6 +270,11 @@ async fn the_chats_of_another_mac_stand_here_and_one_talks_in_them_as_if_they_we
     assert_eq!((&answer["chatId"], &answer["memberId"]), (&json!(of_there(&chat)), &json!(of_there(&member.id))));
     let read = here.get(&format!("/api/chats/{}/events", of_there(&chat))).await;
     assert_eq!(words(&read), ["Привет", "Ты сказал: Привет"]);
+    // A place in the middle of it is asked for there, and not taken for its end.
+    let from = |how: &str| format!("/api/chats/{}/events?limit=2&{how}={}", of_there(&chat), answer["seq"]);
+    let (around, after) = (here.get(&from("around")).await, here.get(&from("after")).await);
+    assert_eq!((&around["events"][1], &around["later"]), (&answer, &json!(true)));
+    assert_eq!((&after["events"][0]["body"]["kind"], &after["later"]), (&json!("turn"), &json!(false)));
     assert_eq!(here.core().state().unwrap().chats.len(), 0, "it stays over there");
 
     // One that comes later is told as well.

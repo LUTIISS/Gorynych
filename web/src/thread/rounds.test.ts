@@ -397,10 +397,12 @@ describe("a thread that grows", () => {
     expect(now).not.toBe(before);
   });
 
-  it("is made of new rounds when they were read anew, because the words may be others", () => {
+  it("has another round when other words stand under the same number: a chat may be read anew", () => {
     const threadOf = createThreads();
     const [before] = threadOf(first).parts;
-    expect(threadOf(first.map((event) => ({ ...event }))).parts[0]).not.toBe(before);
+    const anew = first.map((event, place) => (place === 1 ? { ...event, body: { kind: "answer" as const, text: "иначе" } } : event));
+    expect(read({ ...createThreads()(anew) })[0]).toEqual(["Раз", { a: ["иначе", "done"], b: ["первое", "done"] }]);
+    expect(threadOf(anew).parts[0]).not.toBe(before);
   });
 
   it("tells what was asked and what was refused in each part", () => {

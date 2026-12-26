@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{patch, post};
 use axum::{Json, Router};
-use gorynych_core::model::{Attachment, Body, Chat, ChatEvent, Extent, Live, LiveTool, MemberState, Push};
+use gorynych_core::model::{Attachment, Body, Chat, ChatEvent, Extent, Live, LiveTool, MemberState, Passage, Push};
 use gorynych_core::{kind_of_picture, note, say, word};
 use http_body_util::BodyExt as _;
 use jiff::{SignedDuration, Timestamp};
@@ -1327,12 +1327,8 @@ struct Events {
     #[serde(deserialize_with = "mac::readable")]
     events: Vec<ChatEvent>,
     more: bool,
-}
-
-#[derive(Default, Deserialize)]
-struct Page {
-    before: Option<i64>,
-    limit: Option<usize>,
+    /// Missing from a Mac whose Gorynych is older and gives only the end of a chat.
+    later: Option<bool>,
 }
 
 /// What a page wants there.
@@ -1363,20 +1359,20 @@ async fn hand_over(
     };
     match (method, parts) {
         (&Method::GET, ["chats", chat, "events"]) => {
-            let Page { before, limit } = query.map(page).unwrap_or_default();
-            let limit = limit.unwrap_or(100).min(500);
+            let limit = number(query, "limit").unwrap_or(100).clamp(1, 500);
+            let from = ["before", "around", "after"].iter().find_map(|name| Some((name, number(query, name)?)));
             let path = format!("/api/chats/{}/events?limit={limit}", off(chat)?);
-            let path = before.map_or(path.clone(), |before| format!("{path}&before={before}"));
+            let path = from.map_or(path.clone(), |(name, seq)| format!("{path}&{name}={seq}"));
             match other.ask::<Events>(server, Method::GET, &path, &Value::Null).await {
-                Ok(Events { events, more }) => {
+                Ok(Events { events, more, later }) => {
                     let events: Vec<_> = events.into_iter().filter_map(|event| other.mark.event(event)).collect();
-                    if before.is_none() {
+                    if from.is_none() {
                         locked(&other.picture).keep(chat, &events);
                     }
-                    Ok(Json(json!({ "events": events, "more": more })).into_response())
+                    Ok(Json(Passage { events, more, later }).into_response())
                 }
                 // What was read last can still be read while it sleeps.
-                Err(why) if before.is_none() && why.is::<Away>() => {
+                Err(why) if from.is_none() && why.is::<Away>() => {
                     let picture = locked(&other.picture);
                     let read = picture.read.iter().find(|read| read.chat == **chat).ok_or(why)?;
                     Ok(Json(json!({ "events": read.events, "more": false })).into_response())
@@ -1481,9 +1477,8 @@ fn with_query(parts: &[&str], query: Option<&str>) -> String {
     query.map_or(path.clone(), |query| format!("{path}?{query}"))
 }
 
-fn page(query: &str) -> Page {
-    let of = |name: &str| query.split('&').find_map(|part| part.strip_prefix(name)?.strip_prefix('='));
-    Page { before: of("before").and_then(|n| n.parse().ok()), limit: of("limit").and_then(|n| n.parse().ok()) }
+fn number(query: Option<&str>, name: &str) -> Option<i64> {
+    query?.split('&').find_map(|part| part.strip_prefix(name)?.strip_prefix('='))?.parse().ok()
 }
 
 /// Names in a list lose their mark. All of them have to be of this very Mac.

@@ -263,6 +263,18 @@ pub struct Versions {
     pub ways: Vec<Option<String>>,
 }
 
+/// Events of a chat one after another, the oldest first.
+#[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Passage {
+    pub events: Vec<ChatEvent>,
+    /// There are older ones before them.
+    pub more: bool,
+    /// There are newer ones after them. Said only of a passage from the middle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub later: Option<bool>,
+}
+
 /// A chat as it is in another version: everything from an event on, in place of what the chat has from there.
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

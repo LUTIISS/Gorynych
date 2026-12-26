@@ -75,7 +75,8 @@ sequenceDiagram
 8. **The stream** (`apps/server/src/stream.rs`) hands every `Push` to every open page as Server-Sent Events.
 9. **The page** puts each into one store by pure functions (`applyPush` in `web/src/state/reduce.ts`). `buildThread`
    (`web/src/thread/rounds.ts`) makes rounds and lanes of the events, `LaneView` draws an answer, and `Now` in the same file what is being
-   written, ten times a second at most.
+   written, ten times a second at most. A round in which nothing has changed stays the same object (`createThreads`), and is not drawn again
+   (`Part` in `thread-view.tsx`): so an event costs the same in a long chat as in a short one.
 10. **The end** is `Out::Turn`, and `Core::finish` does what follows from it under one lock: the event, where the conversation stands now, the
     word to whoever checks the others (`relay.rs`), and the next of the line (`Inner::advance`).
 

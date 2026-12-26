@@ -14,7 +14,6 @@ import type {
   BringWish,
   Changes,
   Chat,
-  ChatEvent,
   Check,
   Chronicle,
   ContextFolder,
@@ -62,6 +61,7 @@ import type {
   PaperOfChat,
   PaperTable,
   PaperText,
+  Passage,
   Pauses,
   PhoneNews,
   Profile,
@@ -149,11 +149,9 @@ export const tryNews = (device?: string) => request<Sent>("POST", "/api/push/try
 
 export const readNewsOfPhones = () => request<PhoneNews[]>("GET", "/api/push/phones");
 
-export const readEvents = (chatId: string, limit: number, before?: number) =>
-  request<{ events: ChatEvent[]; more: boolean }>(
-    "GET",
-    `/api/chats/${id(chatId)}/events?limit=${limit}${before === undefined ? "" : `&before=${before}`}`,
-  );
+/** `from`: an event, and which part of the chat is wanted. Without it that is the end. */
+export const readEvents = (chatId: string, limit: number, from?: readonly [part: "before" | "around" | "after", seq: number]) =>
+  request<Passage>("GET", `/api/chats/${id(chatId)}/events?limit=${limit}${from ? `&${from.join("=")}` : ""}`);
 
 export interface NewChat {
   key: string;

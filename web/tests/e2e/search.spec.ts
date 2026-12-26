@@ -217,13 +217,13 @@ async function middleOf(page: Page, words: string) {
   return (piece.y + piece.height / 2 - view.y) / view.height;
 }
 
-test("a message far up is loaded in large steps and stands in the middle, and only what is around it is drawn", async ({
+test("a message far up is loaded with what stands around it and is in the middle, and only that is drawn", async ({
   page,
   long,
 }) => {
   await page.goto(`${long.url}/chat/long`);
   await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeInViewport();
-  const letGo = long.hold("before=");
+  const letGo = long.hold("around=");
   await page.keyboard.press(`${await commandKey(page)}+k`);
   await field(page).fill("вопрос 20");
   // "Вопрос 120" has these words too, but the newest come first, and there is no "200".
@@ -236,11 +236,8 @@ test("a message far up is loaded in large steps and stands in the middle, and on
   const place = await middleOf(page, "Вопрос 20");
   expect(place).toBeGreaterThan(0.4);
   expect(place).toBeLessThan(0.6);
-  // The page of the opening, and one large step for all the rest.
-  expect(long.sent("/events").map(({ path }) => new URL(path, long.url).search)).toEqual([
-    "?limit=100",
-    expect.stringMatching(/^\?limit=500&before=\d+$/),
-  ]);
+  // The page of the opening, and one for that place.
+  expect(long.sent("/events").map(({ path }) => new URL(path, long.url).search)).toEqual(["?limit=100", "?limit=300&around=58"]);
   expect(await messages(page).count()).toBeLessThan(ROUNDS);
   await expect(page.getByRole("button", { name: "Вниз" })).toBeVisible();
 
@@ -307,7 +304,7 @@ test("a message that is not there is told about, and the chat opens at its end",
 
 test("a place that could not be loaded can be asked for again", async ({ page, long }) => {
   long.failures.push({ request: "GET /api/chats/long/events", how: "refuse", problem: "Не сейчас", times: 0 });
-  await page.route("**/events?*before=*", (route) => route.abort(), { times: 3 });
+  await page.route("**/events?*around=*", (route) => route.abort(), { times: 3 });
   await page.goto(`${long.url}/chat/long?at=58`);
   await expect(page.getByText("Чат не загрузился")).toBeVisible();
   await page.unrouteAll();

@@ -37,6 +37,15 @@ describe("drawing a part of a long chat", () => {
     expect(rangeOfEnd(parts, 10).to).toBe(EVERYTHING.to);
   });
 
+  it("has no open edge under a passage from far up, because what comes next is not there", () => {
+    const at = rangeAround(parts, 99, 10, false);
+    expect(at).toEqual({ from: startOf(parts[17]!), to: startOf(parts[19]!) });
+    expect(widen(parts, at, "to", 10, false).to).toBe(startOf(parts[19]!));
+    // The next pages have come, and the last of them is the end of the chat.
+    expect(drawn(widen(chat(24).parts, at, "to", 10), chat(24).parts)).toEqual([17, 18, 19, 20, 21]);
+    expect(widen(chat(20).parts, at, "to", 10).to).toBe(EVERYTHING.to);
+  });
+
   it("grows on one side until it meets the edge", () => {
     const middle = rangeAround(parts, 54, 5);
     expect(drawn(middle)).toEqual([9, 10, 11]);

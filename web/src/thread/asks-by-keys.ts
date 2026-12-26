@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useHistoryState } from "wouter/use-browser-location";
+import type { Chat } from "@/api/types";
+import { waitingIds } from "@/lib/chats";
+import { type Place, placeIn } from "@/state/places";
 import { answered } from "@/state/reading";
 import { createStore } from "@/state/store";
 import type { openAsks } from "@/thread/rounds";
@@ -12,6 +15,12 @@ export interface Called {
 }
 
 export const useIsCalled = () => useHistoryState<Called | null>()?.ask === true;
+
+/** Where somebody was reading in this chat. Whoever is called to an ask goes there instead. */
+export function useKeptPlace(chat: Chat): Place | undefined {
+  const isCalled = useIsCalled();
+  return isCalled && waitingIds(chat).size > 0 ? undefined : placeIn(chat.id);
+}
 
 /** Goes on to the next open ask of the chat in front. False when there is none, or when the last of them has the focus already. */
 export const nextAskHere = createStore<(() => boolean) | null>(null);
