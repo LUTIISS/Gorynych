@@ -45,6 +45,8 @@ const MOST_DEEDS: usize = 2000;
 const MOST_NAMES: usize = 200;
 /// Of so many files the lines of several are told apart. That is a program for each of them, and nobody reads more one by one.
 const MOST_APART: usize = 40;
+/// Several members begin with the same message, some only when their turn comes. After so many later ones nobody does any more, and the app runs for weeks.
+const MOST_BEGUN: usize = 1000;
 /// A folder with too much in it is left alone for so long.
 const REST: Duration = Duration::from_secs(10 * 60);
 
@@ -74,13 +76,26 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) struct Before {
     kept: Mutex<Option<Kept>>,
     places: Mutex<HashMap<PathBuf, Arc<Place>>>,
-    /// The messages that were begun since the app runs.
-    begun: Mutex<HashMap<i64, Sign>>,
+    /// The messages that were begun lately.
+    begun: Mutex<BTreeMap<i64, Sign>>,
 }
 
 impl Before {
     fn place(&self, folder: &Path) -> Arc<Place> {
         lock(&self.places).entry(folder.to_owned()).or_default().clone()
+    }
+
+    /// The sign of a message, and whether nobody has begun with it before.
+    fn begins(&self, seq: i64) -> (Sign, bool) {
+        let mut begun = lock(&self.begun);
+        if let Some(sign) = begun.get(&seq) {
+            return (sign.clone(), false);
+        }
+        let sign = begun.entry(seq).or_default().clone();
+        if begun.len() > MOST_BEGUN {
+            begun.pop_first();
+        }
+        (sign, true)
     }
 
     /// Whoever works in a folder may be seen in another one that lies above it or in it.
@@ -492,14 +507,10 @@ impl Core {
     /// to set the sign first: when nobody has seen the files until then it is too late to say how they were.
     pub(crate) fn look_before(self: &Arc<Self>, member: &str, seq: i64) -> Option<Sign> {
         let chat = self.chat_of_files(member)?;
-        let late = {
-            let mut begun = lock(&self.before.begun);
-            // Several members begin with the same message.
-            if let Some(sign) = begun.get(&seq) {
-                return Some(sign.clone());
-            }
-            begun.entry(seq).or_default().clone()
-        };
+        let (late, is_first) = self.before.begins(seq);
+        if !is_first {
+            return Some(late);
+        }
         let (core, sign) = (self.clone(), late.clone());
         tokio::spawn(async move { core.look_quietly(&chat, seq, Why::Before, Some(sign)).await });
         Some(late)
@@ -922,6 +933,17 @@ async fn commits_since(folder: &Path, moment: &Moment) -> Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn of_all_the_messages_that_were_begun_only_the_last_ones_are_remembered() {
+        let before = Before::default();
+        let (first, _) = before.begins(1);
+        let (again, is_first) = before.begins(1);
+        assert!(Arc::ptr_eq(&first, &again) && !is_first, "a second member begins with it");
+        assert!((2..5_000).all(|seq| before.begins(seq).1));
+        assert_eq!(lock(&before.begun).len(), MOST_BEGUN);
+        assert!(!before.begins(4_000).1, "and that one is still among them");
+    }
 
     #[test]
     fn who_works_in_one_folder_is_seen_in_those_around_it_but_not_across_a_repository_of_its_own() {
