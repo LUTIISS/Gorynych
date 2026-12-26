@@ -8,9 +8,9 @@ use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
 
@@ -161,9 +161,35 @@ fn letters(set: impl Fn(&str) -> bool) -> Option<(&'static str, &'static str)> {
 
 /// One line of a tool's result can hold a picture. More than this is not a message any more.
 const LONGEST_LINE: usize = 64 * 1024 * 1024;
+/// Of a complaint so much is read. What only counts up in one line, as builds do, never ends it.
+const LONGEST_COMPLAINT: usize = 64 * 1024;
 
 /// How long a program has to end after it was told to.
 pub const ENDING: Duration = Duration::from_secs(3);
+
+/// Reads one line, and of a longer one than `most` only the beginning: whoever never ends a line must not fill the memory of this
+/// Mac with it. Says whether all of it is there, and nothing when there is no more.
+async fn next_line(from: &mut (impl AsyncBufRead + Unpin), line: &mut Vec<u8>, most: usize) -> Option<bool> {
+    line.clear();
+    line.shrink_to(1 << 20);
+    let (mut has_begun, mut is_whole) = (false, true);
+    loop {
+        let piece = from.fill_buf().await.unwrap_or_default();
+        if piece.is_empty() {
+            return has_begun.then_some(is_whole);
+        }
+        has_begun = true;
+        let end = memchr::memchr(b'\n', piece);
+        let many = end.map_or(piece.len(), |end| end + 1);
+        let fits = many.min(most.saturating_sub(line.len()));
+        line.extend_from_slice(&piece[..fits]);
+        is_whole &= fits == many;
+        from.consume(many);
+        if end.is_some() {
+            return Some(is_whole);
+        }
+    }
+}
 
 /// A running program that reads and writes one JSON message per line.
 pub struct Program {
@@ -195,15 +221,11 @@ impl Program {
         let mut stdout = BufReader::new(child.stdout.take().context("no output")?);
         tokio::spawn(async move {
             let mut buffer = Vec::new();
-            while stdout.read_until(b'\n', &mut buffer).await.is_ok_and(|n| n > 0) {
-                if buffer.len() <= LONGEST_LINE {
-                    let text = String::from_utf8_lossy(&buffer).trim().to_owned();
-                    if !text.is_empty() && line.send(text).await.is_err() {
-                        break;
-                    }
+            while let Some(is_whole) = next_line(&mut stdout, &mut buffer, LONGEST_LINE).await {
+                let text = String::from_utf8_lossy(&buffer).trim().to_owned();
+                if is_whole && !text.is_empty() && line.send(text).await.is_err() {
+                    break;
                 }
-                buffer.clear();
-                buffer.shrink_to(1 << 20);
             }
         });
         let errors = Arc::new(Mutex::new(VecDeque::new()));
@@ -212,13 +234,12 @@ impl Program {
         let errors_read = tokio::spawn(async move {
             // As bytes: a program may print anything here, and one that finds its error output closed may die of it.
             let mut line = Vec::new();
-            while stderr.read_until(b'\n', &mut line).await.is_ok_and(|n| n > 0) {
+            while next_line(&mut stderr, &mut line, LONGEST_COMPLAINT).await.is_some() {
                 let mut kept = kept.lock().unwrap();
                 kept.push_back(String::from_utf8_lossy(&line).trim_end().chars().take(2000).collect());
                 if kept.len() > 12 {
                     kept.pop_front();
                 }
-                line.clear();
             }
         });
         Ok(Self { child, group, input: Some(input), lines, errors, errors_read: Some(errors_read) })
@@ -344,9 +365,23 @@ pub fn allow_more_files() {
 pub async fn ask(mut run: Command, patience: Duration) -> Result<std::process::Output> {
     run.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let child = run.spawn().context(word!("Не удалось запустить программу", "The program could not be started"))?;
-    Ok(tokio::time::timeout(patience, child.wait_with_output())
-        .await
-        .context(word!("Программа не отвечает", "The program is not responding"))??)
+    in_time(child, patience).await
+}
+
+/// Whoever takes too long is asked to end before it is ended: `claude` may be keeping a login that it has just renewed, and git takes its
+/// lock away.
+async fn in_time(child: Child, patience: Duration) -> Result<std::process::Output> {
+    let pid = child.id();
+    let mut said = std::pin::pin!(child.wait_with_output());
+    if let Ok(said) = tokio::time::timeout(patience, &mut said).await {
+        return Ok(said?);
+    }
+    if let Some(pid) = pid {
+        // SAFETY: a plain number, of a child that nobody has waited for yet.
+        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+    }
+    let _ = tokio::time::timeout(ENDING, said).await;
+    bail!(word!("Программа не отвечает", "The program is not responding"))
 }
 
 /// The same with something to read. Written and heard at once: a long answer would fill the pipe while it still reads.
@@ -356,14 +391,42 @@ pub async fn ask_with(mut run: Command, input: Vec<u8>, patience: Duration) -> R
     let mut stdin = child.stdin.take().context("no input")?;
     // One that has read enough closes its input, and that is no mistake.
     let write = tokio::spawn(async move { stdin.write_all(&input).await });
-    let said = tokio::time::timeout(patience, child.wait_with_output()).await;
+    let said = in_time(child, patience).await;
     write.abort();
-    Ok(said.context(word!("Программа не отвечает", "The program is not responding"))??)
+    said
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{letters, works};
+    use std::path::Path;
+    use std::time::Duration;
+
+    use super::{ask, command, letters, next_line, works};
+
+    #[tokio::test]
+    async fn a_line_without_an_end_takes_no_more_room_than_the_longest_one() {
+        let said = [&b"first\n"[..], &[b'x'; 5_000], b"\nafter\n", &[b'y'; 5_000]].concat();
+        let (mut from, mut line) = (&said[..], Vec::new());
+        let mut all = Vec::new();
+        while let Some(is_whole) = next_line(&mut from, &mut line, 1_000).await {
+            assert!(line.len() <= 1_000, "{} bytes of it are held", line.len());
+            all.push((is_whole, String::from_utf8_lossy(&line[..line.len().min(6)]).into_owned()));
+        }
+        let all: Vec<(bool, &str)> = all.iter().map(|(is_whole, line)| (*is_whole, line.as_str())).collect();
+        assert_eq!(all, [(true, "first\n"), (false, "xxxxxx"), (true, "after\n"), (false, "yyyyyy")]);
+    }
+
+    #[tokio::test]
+    async fn whoever_takes_too_long_may_still_keep_what_it_was_keeping() {
+        let folder = tempfile::tempdir().unwrap();
+        let login = folder.path().join("login");
+        let mut run = command(Path::new("/bin/sh"));
+        run.args(["-c", "trap 'echo whole > login; exit' TERM; echo half > login; while :; do sleep 0.05; done"]);
+        run.current_dir(folder.path());
+        let said = ask(run, Duration::from_millis(700));
+        assert!(said.await.is_err());
+        assert_eq!(std::fs::read_to_string(login).unwrap(), "whole\n");
+    }
 
     #[test]
     fn an_agent_starts_as_before_where_a_lower_class_cannot_be_had() {
