@@ -16,6 +16,8 @@ interface Page {
 function start(language = "ru-RU") {
   const listeners = new Map<string, (event: unknown) => void>();
   const stores = new Map<string, Map<string, Response>>();
+  /** A phone without room takes nothing more. */
+  const disk = { isFull: false };
   /** What the Mac serves. Missing is a Mac that does not answer. */
   const files = new Map<string, string>();
   const fetch = vi.fn(async (request: string | { url: string }) => {
@@ -28,8 +30,12 @@ function start(language = "ru-RU") {
     stores.set(name, store);
     const cache = {
       match: async (request: string | { url: string }) => store.get(pathOf(request))?.clone(),
-      put: async (request: string | { url: string }, answer: Response) => void store.set(pathOf(request), answer),
+      put: async (request: string | { url: string }, answer: Response) => {
+        if (disk.isFull) throw new DOMException("no room", "QuotaExceededError");
+        store.set(pathOf(request), answer);
+      },
       addAll: async (names: string[]) => {
+        if (disk.isFull) throw new DOMException("no room", "QuotaExceededError");
         const answers = await Promise.all(names.map((name) => fetch(name)));
         names.forEach((name, place) => store.set(name, answers[place]!));
       },
@@ -75,7 +81,7 @@ function start(language = "ru-RU") {
   const kept = () => [...(stores.get("gorynych-page")?.keys() ?? [])].toSorted();
   const push = (said: unknown) => send("push", { data: { json: () => JSON.parse(said as string) } });
   const shown = () => self.registration.showNotification.mock.calls;
-  return { self, files, fetch, pages, stores, send, get, kept, push, shown, last };
+  return { self, files, fetch, pages, stores, disk, send, get, kept, push, shown, last };
 }
 
 const page = (url: string, visibilityState = "hidden"): Page => ({ url: HOME + url, visibilityState, postMessage: vi.fn(), focus: vi.fn() });
@@ -182,6 +188,13 @@ describe("a touch on a notice", () => {
     expect(await wish(one)).toBe("/chat/a%2Fb");
   });
 
+  it("leads there also on a phone that has no room to write anything down", async () => {
+    const one = start();
+    one.disk.isFull = true;
+    await touch(one, "c1");
+    expect(one.self.clients.openWindow).toHaveBeenCalledWith("/chat/c1");
+  });
+
   it("leads to the first page when it does not say where", async () => {
     const one = start();
     await touch(one);
@@ -271,6 +284,16 @@ describe("the page itself", () => {
     expect(await (await settle(get("/", "navigate"), 9000))!.text()).toBe(version(2));
     expect(last.took).toBe(2000);
     expect(await stores.get("gorynych-page")!.get("/")!.clone().text()).toBe(version(3));
+  });
+
+  it("opens on a phone that has no room for a copy: every file comes from the Mac", async () => {
+    const { files, send, get, kept, disk } = start();
+    disk.isFull = true;
+    serve(files, 1);
+    await settle(send("install"));
+    expect(await (await settle(get("/", "navigate")))!.text()).toBe(version(1));
+    expect(await (await settle(get("/assets/index-1.js")))!.text()).toBe("code 1");
+    expect(kept()).toEqual([]);
   });
 
   it("asks the Mac for nothing that has not changed", async () => {

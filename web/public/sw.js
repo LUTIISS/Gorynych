@@ -61,13 +61,16 @@ async function keep(answer) {
   }
 }
 
+/** On a full phone there is no room for a copy, and what it was made of is wanted all the same. */
+const lay = (name, request, answer) => caches.open(name).then((cache) => cache.put(request, answer)).catch(() => {});
+
 async function file(request, pathname) {
   const kept = await caches.match(request, { cacheName: PAGE });
   // The name of a built file changes with what is in it.
   if (kept && pathname.startsWith("/assets/")) return kept;
   try {
     const answer = await fetch(request);
-    if (answer.status === 200) await (await caches.open(PAGE)).put(request, answer.clone());
+    if (answer.status === 200) await lay(PAGE, request, answer.clone());
     return answer;
   } catch (error) {
     if (kept) return kept;
@@ -137,7 +140,7 @@ async function open(path) {
   // Written down before anything else. iOS may bring the app to the front without a word to the page, or begin it at its
   // first page (WebKit bugs 263687 and 268797), so the page looks here whenever it comes to the front.
   const wish = new Response(JSON.stringify({ path, at: Date.now() }));
-  await (await caches.open(WISH)).put("/wish", wish);
+  await lay(WISH, "/wish", wish);
   const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   // Not a window with a single chat: nothing leads from there to another one.
   const whole = pages.filter(({ url }) => !new URL(url).pathname.startsWith("/w/"));

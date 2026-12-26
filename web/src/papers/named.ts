@@ -70,19 +70,20 @@ function askAgain(chatId: string) {
 /** Most words name nothing, and for them nobody is asked. */
 export const mayName = (text: string) => /[/~\\]|[\p{L}\p{N}_-]\.[A-Za-z]|(^|\s|`)\.[\w-]/u.test(text);
 
-const watchers = new Map<Element | null, IntersectionObserver>();
+/** By the chat that they look at, and gone with it: whoever keeps a chat that has left the page keeps all of its answers. */
+const watchers = new WeakMap<Node, IntersectionObserver>();
 const comes = new WeakMap<Element, (isNear: boolean) => void>();
 
 /** Tells when an element comes near what is seen of its chat, and when it goes. */
 function watchNear(element: Element, tell: (isNear: boolean) => void): () => void {
   const root = element.closest(".scroller");
-  let watcher = watchers.get(root);
+  let watcher = watchers.get(root ?? document);
   if (!watcher) {
     watcher = new IntersectionObserver((entries) => entries.forEach((one) => comes.get(one.target)?.(one.isIntersecting)), {
       root,
       rootMargin: "800px 0px",
     });
-    watchers.set(root, watcher);
+    watchers.set(root ?? document, watcher);
   }
   comes.set(element, tell);
   watcher.observe(element);

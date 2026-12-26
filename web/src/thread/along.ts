@@ -166,21 +166,25 @@ export const answersIn = (chat: Element) => chat.querySelectorAll<HTMLElement>("
 
 let sizes: ResizeObserver | undefined;
 
+/** Apart from `watchAnswer`: made in there it would hold on to the first answer it was made for, and to all of that chat with it. */
+const watcher = () =>
+  (sizes ??= new ResizeObserver((entries) => {
+    const grown = entries.map(({ target }) => target as HTMLElement).filter(({ isConnected }) => isConnected);
+    const view = grown[0]?.closest(".scroller");
+    // Those beside it have more room now, or less.
+    const all = grown.flatMap((answer) => (answer.matches("[data-along]") ? rowOf(answer) : [answer]));
+    if (view) measureAll(new Set(all), view.clientHeight);
+  }));
+
 /**
  * For the frame of an answer, which is marked with `data-answer`. With `data-along` it goes along with a longer one beside it, and
  * what holds it has to be as high as the longest.
  */
 export function watchAnswer(answer: HTMLElement | null) {
   if (!answer) return;
-  sizes ??= new ResizeObserver((entries) => {
-    const grown = entries.map(({ target }) => target as HTMLElement).filter(({ isConnected }) => isConnected);
-    const view = grown[0]?.closest(".scroller");
-    // Those beside it have more room now, or less.
-    const all = grown.flatMap((answer) => (answer.matches("[data-along]") ? rowOf(answer) : [answer]));
-    if (view) measureAll(new Set(all), view.clientHeight);
-  });
+  const sizes = watcher();
   sizes.observe(answer);
-  return () => sizes?.unobserve(answer);
+  return () => sizes.unobserve(answer);
 }
 
 /** How much lower a piece of an answer is seen than where it lies, because its answer goes along. */
