@@ -116,7 +116,8 @@ test("a page that has slept for hours on the phone looks after its subscription 
   await pretendNews(page, { permission: "granted", subscribed: true, made: 1 });
   core.news.set("iphone", {});
   await page.goto(`${core.phoneUrl}/chats`);
-  await expect(page.getByRole("link", { name: /Порядок лимитов/ }).first()).toBeVisible();
+  // It has looked once by itself, as at every opening, and found everything in its place.
+  await expect.poll(() => core.sent("GET /api/push").length).toBeGreaterThan(0);
   await setNews(page, { subscribed: false });
   await comeBack(page);
   await page.waitForTimeout(300);
