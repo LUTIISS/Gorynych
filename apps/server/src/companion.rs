@@ -151,6 +151,9 @@ pub struct Around {
     /// Members whose words are coming or whose command runs.
     seen: HashSet<String>,
     words: Option<Instant>,
+    /// When the work in a chat has begun and when it has ended, as he has heard it. Of what went on before he came he knows neither.
+    began: HashMap<String, Instant>,
+    ended: HashMap<String, Instant>,
 }
 
 impl Around {
@@ -162,13 +165,26 @@ impl Around {
                 self.accounts = state.accounts.iter().map(|account| (account.id.clone(), account.clone())).collect();
                 let is_seen = live.iter().filter(|live| live.tool.is_some() || !live.text.is_empty());
                 self.seen = is_seen.map(|live| live.member_id.clone()).collect();
+                (self.began, self.ended) = Default::default();
             }
             Push::Chat { chat } => {
                 let idle = chat.members.iter().filter(|member| member.state == MemberState::Idle);
                 idle.for_each(|member| _ = self.seen.remove(&member.id));
-                self.chats.insert(chat.id.clone(), chat.clone());
+                let before = self.chats.insert(chat.id.clone(), chat.clone()).as_ref().map(is_over);
+                if is_over(chat) {
+                    self.began.remove(&chat.id);
+                    if before != Some(true) {
+                        self.ended.insert(chat.id.clone(), now);
+                    }
+                } else if before != Some(false) {
+                    self.began.insert(chat.id.clone(), now);
+                }
             }
-            Push::ChatGone { id } => _ = self.chats.remove(id),
+            Push::ChatGone { id } => {
+                self.chats.remove(id);
+                self.began.remove(id);
+                self.ended.remove(id);
+            }
             Push::Account { account } => _ = self.accounts.insert(account.id.clone(), account.clone()),
             Push::AccountGone { id } => _ = self.accounts.remove(id),
             // They come many times in a second, and only the first one changes anything.
@@ -213,21 +229,21 @@ impl Around {
             *head = (*head).max(self.doing(chat, member));
         }
         let waits = |chat: &&&Chat| chat.members.iter().any(|member| member.state == MemberState::Waiting);
-        let ended = |how| {
-            let has = |chat: &&&Chat| chat.unread && chat.outcome == Some(how) && chat.members.iter().all(is_free);
-            open.iter().rev().find(has)
-        };
+        let has_ended = |chat: &Chat, how| chat.unread && chat.outcome == Some(how) && is_over(chat);
+        // Whoever has given somebody new work since then has been here, and knows it.
+        let begun_last = self.began.values().max();
+        let is_news = |chat: &Chat| begun_last.is_none() || self.ended.get(&chat.id) > begun_last;
         let of = |chat: &Chat, mood| {
             let (id, title) = (chat.id.clone(), chat.title.clone());
             Shown { mood, chat: Some(Of { id, title }) }
         };
         if let Some(chat) = open.iter().find(waits) {
             of(chat, Mood::Needed(heads))
-        } else if let Some(chat) = ended(TurnStatus::Failed) {
+        } else if let Some(chat) = open.iter().rev().find(|chat| has_ended(chat, TurnStatus::Failed)) {
             // Which of them it was is written in the chat. The first one brings it.
             chat.members.first().inspect(|member| heads[member.provider as usize] = Some(Doing::Waits));
             of(chat, Mood::Needed(heads))
-        } else if let Some(chat) = ended(TurnStatus::Done) {
+        } else if let Some(chat) = open.iter().rev().find(|chat| has_ended(chat, TurnStatus::Done) && is_news(chat)) {
             of(chat, Mood::Ended)
         } else if heads.iter().any(Option::is_some) {
             Mood::Works(heads).into()
@@ -266,6 +282,11 @@ impl Around {
 
 fn is_free(member: &Member) -> bool {
     member.state == MemberState::Idle && member.queued == 0
+}
+
+/// Nobody in it is at work any more.
+fn is_over(chat: &Chat) -> bool {
+    chat.members.iter().all(is_free)
 }
 
 /// What the person can press under his words.
@@ -529,6 +550,31 @@ mod tests {
                 Mood::Rests,
             ]
         );
+    }
+
+    #[test]
+    fn work_that_was_begun_after_an_end_goes_before_it() {
+        let ended = || Chat { unread: true, ..chat("ended", vec![member("a", Claude, Idle)]) };
+        let works = |id: &str| chat(id, vec![member(id, Codex, Working)]);
+        let shown = |around: &Around| around.shown(at(), DAY).mood;
+        let start = Instant::now();
+        let mut around = Around::default();
+        let hear = |around: &mut Around, chat: Chat, second| {
+            around.hear(&Push::Chat { chat }, start + Duration::from_secs(second));
+        };
+        hear(&mut around, works("ended"), 0);
+        hear(&mut around, ended(), 1);
+        assert_eq!(shown(&around), Mood::Ended);
+        hear(&mut around, works("next"), 2);
+        assert!(matches!(shown(&around), Mood::Works(_)), "the person has seen the end, and gave somebody more to do");
+        // What goes on in a chat all the time says nothing new about when it has begun.
+        hear(&mut around, Chat { title: "Другой".into(), ..works("next") }, 3);
+        hear(&mut around, works("other"), 4);
+        hear(&mut around, Chat { unread: true, ..chat("other", vec![member("other", Codex, Idle)]) }, 5);
+        let of = around.shown(at(), DAY);
+        assert_eq!((of.mood, of.chat.unwrap().id.as_str()), (Mood::Ended, "other"), "an end is news again");
+        hear(&mut around, Chat { unread: true, ..chat("next", vec![member("next", Codex, Idle)]) }, 6);
+        assert_eq!(shown(&around), Mood::Ended);
     }
 
     #[test]
