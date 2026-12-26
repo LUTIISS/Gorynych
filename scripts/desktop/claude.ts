@@ -2,7 +2,7 @@
 // speaks English, takes as long as a picture needs, and asks for what people are really asked for. The protocol is the same, and as over there
 // nobody is signed in anywhere and nothing is run.
 //
-// Which words begin which scene stands in `scenes`. Whatever else it is told takes it two seconds.
+// Which words begin which scene stands in `scenes`, and the same in Russian below them. Whatever else it is told takes it two seconds.
 import { createInterface } from "node:readline";
 
 type Step =
@@ -33,7 +33,28 @@ const scenes: Record<string, Step[]> = {
     { says: "The delivery page is there: three countries, three prices, and a line about what happens when a mug breaks on its way.", for: 3 },
   ],
 };
-const usual: Step[] = [{ says: "Done, and nothing else was touched.", for: 2 }];
+const inRussian: Record<string, Step[]> = {
+  "Корзина теряет товары после перезагрузки. Найди, почему.": [
+    { runs: "grep -n loads index.html", about: "Найти, где хранится корзина", for: 0.4, gives: "17: const loads = Number(sessionStorage.loads ?? 0)" },
+    { says: "Страница записывает корзину раньше, чем прочитает, и пустая ложится поверх настоящей. Чинится одной строкой в `index.html`.", for: 0.8 },
+  ],
+  "Почини и запушь ветку.": [
+    { says: "Теперь страница сначала читает корзину, а записывает, только когда её изменил человек. Две кружки, перезагрузка, и обе на месте. Правка лежит коммитом в `guest-cart`, больше ничего не тронуто.", for: 4.1 },
+    { asks: "git push -u origin guest-cart", about: "Отправить ветку с правкой" },
+    { says: "Ветка `guest-cart` на GitHub. Перезагрузи страницу: в корзине обе кружки. Вливать или нет, решаешь ты.", for: 2.2 },
+  ],
+  "Добавь цены и запушь ветку.": [
+    { says: "В каждой строке письма теперь есть цена, а под ними сумма.", for: 1.6 },
+    { asks: "git push -u origin order-email", about: "Отправить ветку" },
+    { says: "Ветка на GitHub.", for: 1 },
+  ],
+  "Собери страницу доставки": [
+    { says: "У страницы есть шапка, а под ней пусто. Беру вид каталога и пишу, куда возим, сколько идёт и сколько стоит.", for: 3 },
+    { runs: "npm test", about: "Проверить страницы", for: 0.7, gives: "3 страницы, всё хорошо" },
+    { says: "Страница доставки готова: три страны, три цены и строка о том, что будет, если кружка разобьётся в дороге.", for: 3 },
+  ],
+};
+const usual = (said: string): Step[] => [{ says: /[а-я]/i.test(said) ? "Готово, больше ничего не тронул." : "Done, and nothing else was touched.", for: 2 }];
 
 const write = (message: object) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const wait = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
@@ -108,7 +129,7 @@ function talk(session: string | undefined) {
       tells(next.uuid, "started");
       // The words of the person stand at the end, behind what the app tells beside them.
       const said = next.text.trim();
-      await play(Object.entries(scenes).find(([begins]) => said.endsWith(begins))?.[1] ?? usual);
+      await play(Object.entries({ ...scenes, ...inRussian }).find(([begins]) => said.endsWith(begins))?.[1] ?? usual(said));
       write(isStopped ? { type: "result", subtype: "error_during_execution", is_error: true, errors: ["aborted"] } : { type: "result", subtype: "success", is_error: false, result: "ok" });
     }
     isAtWork = false;

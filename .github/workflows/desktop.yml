@@ -4,6 +4,10 @@ name: Desktop
 
 on:
   workflow_dispatch:
+    inputs:
+      language:
+        type: choice
+        options: [en, ru]
 
 permissions:
   contents: read
@@ -26,7 +30,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-on-failure: true
-      - run: scripts/desktop/film.sh "$RUNNER_TEMP/film"
+      - run: scripts/desktop/film.sh "$RUNNER_TEMP/film" "$LANGUAGE"
+        env:
+          LANGUAGE: ${{ inputs.language }}
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

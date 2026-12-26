@@ -104,7 +104,7 @@ func listen() { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02)) }
 
 func app(_ name: String) -> NSRunningApplication? {
     listen()
-    return NSWorkspace.shared.runningApplications.first { $0.localizedName == name || $0.bundleURL?.lastPathComponent == "\(name).app" }
+    return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.lastPathComponent == "\(name).app" || $0.localizedName == name }
 }
 
 func read(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -151,10 +151,46 @@ func windows() -> [[String: Any]] {
     let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     return all.compactMap { one in
         guard let bounds = one[kCGWindowBounds as String] as? NSDictionary, let rect = CGRect(dictionaryRepresentation: bounds) else { return nil }
+        // By the name of its bundle: what an app is called depends on the language of the Mac.
+        let owner = NSRunningApplication(processIdentifier: one[kCGWindowOwnerPID as String] as? pid_t ?? 0)?.bundleURL
         return shown(rect).merging([
-            "of": one[kCGWindowOwnerName as String] ?? "", "layer": one[kCGWindowLayer as String] ?? 0, "name": one[kCGWindowName as String] ?? "",
+            "of": owner?.deletingPathExtension().lastPathComponent ?? one[kCGWindowOwnerName as String] ?? "",
+            "layer": one[kCGWindowLayer as String] ?? 0, "name": one[kCGWindowName as String] ?? "",
         ]) { a, _ in a }
     }
+}
+
+/// How often macOS tells a program that a display is drawn anew, in one second. WebKit draws by that.
+func ticks(_ display: CGDirectDisplayID) -> [String: Any] {
+    final class Count: @unchecked Sendable {
+        private let lock = NSLock()
+        private var n = 0
+        func one() { lock.withLock { n += 1 } }
+        var all: Int { lock.withLock { n } }
+    }
+    let count = Count()
+    var link: CVDisplayLink?
+    let made = CVDisplayLinkCreateWithCGDisplay(display, &link)
+    guard let link else { return ["display": Int(display), "made": Int(made)] }
+    CVDisplayLinkSetOutputHandler(link) { _, _, _, _, _ in count.one(); return kCVReturnSuccess }
+    let began = CVDisplayLinkStart(link)
+    Thread.sleep(forTimeInterval: 1)
+    CVDisplayLinkStop(link)
+    return ["display": Int(display), "made": Int(made), "began": Int(began), "ticks": count.all]
+}
+
+/// Of how many colours a part of a picture is. A page that nobody has drawn has one or two.
+func colours(_ file: String, _ rect: CGRect, scale: Double) -> Int? {
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: file)), let image = NSBitmapImageRep(data: data) else { return nil }
+    var seen = Set<Int>()
+    for n in 0..<160 {
+        for k in 0..<100 {
+            let x = Int((rect.minX + rect.width * (Double(n) + 0.5) / 160) * scale), y = Int((rect.minY + rect.height * (Double(k) + 0.5) / 100) * scale)
+            guard x < image.pixelsWide, y < image.pixelsHigh, let one = image.colorAt(x: x, y: y) else { continue }
+            seen.insert(Int(one.redComponent * 31) << 10 | Int(one.greenComponent * 31) << 5 | Int(one.blueComponent * 31))
+        }
+    }
+    return seen.count
 }
 
 // One order after another
@@ -234,6 +270,12 @@ func does(_ order: Order) -> [String: Any] {
         return ["displays": NSScreen.screens.map { screen in
             shown(screen.frame).merging(["scale": Double(screen.backingScaleFactor), "name": screen.localizedName, "free": shown(screen.visibleFrame), "rate": screen.maximumFramesPerSecond]) { a, _ in a }
         }]
+    case "ticks":
+        listen()
+        return ["ticks": NSScreen.screens.compactMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }.map(ticks)]
+    case "colours":
+        let rect = CGRect(x: number("x", 0), y: number("y", 0), width: number("width", 0), height: number("height", 0))
+        return colours(text("file"), rect, scale: number("scale", 2)).map { ["count": $0] } ?? ["none": true]
     case "may":
         return ["reads": AXIsProcessTrusted(), "sees": CGPreflightScreenCaptureAccess(), "calm": NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "solid": NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency]
     default:

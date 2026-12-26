@@ -2,7 +2,8 @@
 // every letter is made of squares. macOS makes such displays for its own needs and promises nothing about it (CGVirtualDisplay), so nothing but
 // a film may be built on it. It lives as long as this program does.
 //
-// display WIDTH HEIGHT: says "ready" when it is the main one, or what went wrong, and ends then.
+// display WIDTH HEIGHT: says "ready" when it is the main one, or what went wrong, and ends then. With a USR1 the display that was there before
+// shows the same as the new one, and with another one it stands beside it again.
 // display WIDTH HEIGHT plain: without all that, gives the display that is there this size.
 #import <AppKit/AppKit.h>
 
@@ -114,6 +115,19 @@ int main(int count, char **words) {
         }
         if (!mode) return fail(@"it has no mode with four pixels in a point");
         if (!take(made, mode, before)) return 1;
+        signal(SIGUSR1, SIG_IGN);
+        __block BOOL mirrors = NO;
+        dispatch_source_t asked = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
+        dispatch_source_set_event_handler(asked, ^{
+            CGDisplayConfigRef change;
+            CGBeginDisplayConfiguration(&change);
+            CGConfigureDisplayMirrorOfDisplay(change, before, mirrors ? kCGNullDirectDisplay : made);
+            if (mirrors) CGConfigureDisplayOrigin(change, before, (int32_t)width, 0);
+            CGError went = CGCompleteDisplayConfiguration(change, kCGConfigureForSession);
+            mirrors = went == kCGErrorSuccess ? !mirrors : mirrors;
+            printf("mirrors: %d, macOS says %d, main %u\n", mirrors, went, CGMainDisplayID());
+        });
+        dispatch_resume(asked);
         [NSRunLoop.mainRunLoop run];
     }
     return 0;
