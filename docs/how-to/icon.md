@@ -13,6 +13,7 @@ Screen.
 3. **The app knows it by name**: a line in `drawn` in `apps/mac/src/dock.rs`, and the name in `ALL` of its test.
 4. **The page**: `icons` in `web/src/state/look.ts`.
 5. **Its name and a sentence about it** in `icons.all` in both languages. It does not compile without them.
+6. **If it comes with a deed** of the chronicle: `rewards` in `web/src/chronicle/rewards.ts`, as with a [theme](theme.md).
 
 The usual one, `heads`, is `packaging/icons/mark.svg` and lies in the bundle as `packaging/macos/icon.icns`. The signs in the menu bar are
 drawn beside it.

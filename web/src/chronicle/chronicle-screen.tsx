@@ -7,13 +7,14 @@ import { cn } from "@/lib/cn";
 import { useOverlay } from "@/lib/overlay";
 import { useSlow } from "@/lib/use-slow";
 import { Screen } from "@/shell/screen";
+import { settingsAddress } from "@/settings/map";
 import { useData } from "@/state/data";
 import { setSettings, setting, useSetting } from "@/state/settings";
 import { text } from "@/text";
 import { DeedWindow, type Held, smallOnPhone } from "./deed-window";
 import type { DeedId } from "./deeds";
 import { Biscuit, BiscuitOutline, Dough } from "./flat";
-import { lookUp, newOf, readHow, readNames, SEEN, type Shelves, shelvesOf, TOLD, useKnown } from "./known";
+import { lookUp, newOf, readHow, readNames, SEEN, type Shelves, shelvesOf, THINGS, TOLD, useKnown } from "./known";
 import { useThing } from "./use-thing";
 import { glued, tell, type Told } from "./words";
 
@@ -97,7 +98,10 @@ function Filled({ isOpen, shelves: { done, baking, riddle, boxes } }: { isOpen: 
             words.lead
           ) : (
             words.none
-          )}
+          )}{" "}
+          <Link href={settingsAddress("wardrobe")} className="rounded-sm text-foreground underline decoration-current/45 underline-offset-4 pointer-coarse:py-3.25">
+            {words.reward.toWardrobe}
+          </Link>
         </p>
         {all.length ? (
           <ul data-shelf className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:gap-x-7 lg:grid-cols-4 lg:gap-y-9">
@@ -156,7 +160,7 @@ function useFresh(done: Shelves["done"]): { fresh: ReadonlySet<string>; isFirst:
     if (!done.length) return;
     const names = done.map(({ id }) => id);
     const isKnown = (name: string) => newOf(done, setting(name, readNames)).length === 0;
-    if (!isKnown(SEEN) || !isKnown(TOLD)) void setSettings({ [SEEN]: names, [TOLD]: names });
+    if (!isKnown(SEEN) || !isKnown(TOLD)) void setSettings({ [SEEN]: names, [TOLD]: [...names, THINGS] });
   }, [done]);
   return { fresh, isFirst: before === undefined && done.length > 1 };
 }

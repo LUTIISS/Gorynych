@@ -124,6 +124,7 @@ const places = (): Place[] => [
   { name: "projects", path: "/projects" },
   { name: "the settings", path: "/settings" },
   { name: "the wardrobe", path: "/settings/wardrobe", before: (core) => (core.state.settings = { companion: "bear", icon: "egg" }) },
+  { name: "the wardrobe with everything that comes with a deed", path: "/settings/wardrobe", before: (core) => (core.state.settings = { chronicle: "all", palette: "smithy" }) },
   ...chroniclePlaces(),
   {
     name: "keys that are taken",

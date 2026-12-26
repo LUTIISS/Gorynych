@@ -180,9 +180,10 @@ test("a new one is told of in a chat, once, and never while the person writes", 
   await expect(row).toBeHidden();
   await field.fill("");
   await expect(row).toContainText(word("Испеклось: Колобок", "Baked: The runaway bun"));
+  await expect(row).toContainText(word("К прянику прилагается значок «Колобок».", "An icon comes with it: On the run."));
   await row.getByRole("button", { name: word("Потом", "Later") }).click();
   await expect(row).toBeHidden();
-  await expect.poll(() => core.state.settings.chronicleTold).toEqual(["fish", "check", "bun"]);
+  await expect.poll(() => core.state.settings.chronicleTold).toEqual(["fish", "check", "bun", "things"]);
   await page.reload();
   await page.clock.runFor(8_000);
   await expect(field).toBeVisible();
@@ -212,9 +213,33 @@ test("whoever has looked on another device is not told once more", async ({ page
   await page.clock.runFor(6_000);
   const news = page.getByText(word("Испеклось: Колобок", "Baked: The runaway bun"));
   await expect(news).toBeVisible();
-  core.putSettings({ chronicleTold: ["fish", "check", "bun"] });
+  core.putSettings({ chronicleTold: ["fish", "check", "bun", "things"] });
   await page.clock.runFor(1_000);
   await expect(news).toBeHidden();
+});
+
+test("what has come with a deed is put on right there, and taken off again", async ({ page, core }) => {
+  has(core, some(), { palette: "sand" });
+  await page.goto(`${core.url}/chronicle?open=deed&for=fish`);
+  const window = inTheHand(page, "Золотая рыбка", "The golden fish");
+  await expect(window).toContainText(word("Тема к этому прянику", "The theme that comes with it"));
+  await window.getByRole("button", { name: word("Надеть: Разбитое корыто", "Wear it: Square one") }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "trough");
+  await window.getByRole("button", { name: word("Снять: Разбитое корыто", "Take it off: Square one") }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-palette", "sand");
+});
+
+test("whoever had gingerbreads before anything came with them hears of it once", async ({ page, core }) => {
+  has(core, some(), { chronicleTold: ["fish", "check", "bun"], companion: "gorynych" });
+  await page.goto(`${core.url}/chat/safari`);
+  const words = page.getByText(word("В гардероб пришли 3 вещи", "3 things have come into the wardrobe"));
+  await expect(words).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("link", { name: word("Посмотреть", "Have a look") }).click();
+  await expect(page).toHaveURL(/\/settings\/wardrobe$/);
+  await expect.poll(() => core.state.settings.chronicleTold).toEqual(["fish", "check", "bun", "things"]);
+  await page.goto(`${core.url}/chat/safari`);
+  await page.waitForTimeout(6000);
+  await expect(words).toHaveCount(0);
 });
 
 test("whoever wants no chronicle has none, and gets all of it back", async ({ page, core }) => {

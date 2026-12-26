@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- For three months it lay there. Then it got up and went.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#aec2a2" />
+      <stop offset="1" stop-color="#6c8b6c" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#f3ecdd" d="M17.5 6H25.1V22H17.5Z" />
+      <path fill="#a0978b" d="M16.8 4.6H25.8A0.7 0.7 0 0 1 26.5 5.3V7.1A0.7 0.7 0 0 1 25.8 7.8H16.8A0.7 0.7 0 0 1 16.1 7.1V5.3A0.7 0.7 0 0 1 16.8 4.6Z" />
+      <path fill="#f3ecdd" d="M-3 20H29V56H-3Z" />
+      <path fill="#dcd2bd" d="M24.6 20H29V56H24.6Z" />
+      <path fill="#ffffff" d="M1.4 18.6C-0.2 14 1.6 11.6 4.2 12.6C6.2 14.6 8.8 14.6 10.6 12.4C13.6 11.8 14.8 14.6 13.2 18.6Z" />
+      <path fill="#c0647c" d="M11.4 18.6C13.6 14.6 16.8 14 19.6 15.6C21.2 16.4 22.4 17.6 23 18.6Z" />
+      <path fill="#a0978b" d="M-3 18H29.4A1 1 0 0 1 30.4 19V20.4A1 1 0 0 1 29.4 21.4H-3A1 1 0 0 1 -4 20.4V19A1 1 0 0 1 -3 18Z" />
+      <path fill="#c0647c" d="M13 21.4H22.6V29.6C21 31 19.6 30.8 18.2 29.8C16.6 31.2 14.6 31.2 13 30Z" />
+      <path fill="#f4dfe0" fill-rule="evenodd" d="M13 23.4H22.6V24.8H13ZM13 26.8H22.6V28.2H13Z" />
+      <path fill="#573826" d="M2.6 46V38.6A6.4 6.4 0 0 1 15.4 38.6V46Z" />
+      <path fill="#f2542d" d="M4.2 46C3.8 43.2 5.4 42.6 5.8 40.6C7 41.4 7.4 42.4 7.8 43.2C9 42 9 40.4 9.8 39C11.4 40.4 11.4 41.8 11.6 43.2C12.4 42.8 12.6 42.2 13 41.4C14.2 43 14.2 44.6 14 46Z" />
+      <path fill="#ffb25e" d="M6.6 46C6.4 44.8 7.2 44.2 7.6 43.6C8.4 44.2 8.6 44.6 9.2 44.6C10 44.2 10 43.2 10.4 42.6C11.6 43.8 12 45 11.6 46Z" />
+      <path fill="#a0978b" d="M1.3 46H16.7A0.7 0.7 0 0 1 17.4 46.7V47.9A0.7 0.7 0 0 1 16.7 48.6H1.3A0.7 0.7 0 0 1 0.6 47.9V46.7A0.7 0.7 0 0 1 1.3 46Z" />
+      <path fill="#3c5743" d="M-1 54.4H65V65H-1Z" />
+      <path fill="#e8efe2" d="M12.9 57.6a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0Z" />
+      <path fill="#e8efe2" d="M9.7 58.6a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0Z" />
+      <path fill="#e8efe2" d="M16.7 59.2a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0 -2.6 0Z" />
+      <path fill="#43100f" transform="translate(20.4 53) rotate(24) scale(0.9)" d="M-2 -23.6C0.4 -27.4 6.4 -29.4 10.8 -28C9.4 -24.6 2.4 -21.6 -2 -23.6Z" />
+      <path fill="#c03a32" transform="translate(20.4 53) rotate(24) scale(0.9)" d="M-2 -23.6C2.4 -21.6 9.4 -24.6 10.8 -28C10.8 -21 8.6 -14.6 10.8 -11C13.6 -8.8 18.6 -8.4 23 -15C24 -8.6 21 -2.8 15 -2.4H-0.4C-1.4 -9 1 -14.4 -2 -23.6Z" />
+      <path fill="#8f2828" transform="translate(20.4 53) rotate(24) scale(0.9)" d="M-2 -23.6C-0.6 -23 1 -22.9 2.6 -23.1C3.8 -16 1.8 -9 3.8 -2.4H-0.4C-1.4 -9 1 -14.4 -2 -23.6Z" />
+      <path fill="#dc9f4c" transform="translate(20.4 53) rotate(24) scale(0.9)" d="M-2 -23.6C2.4 -21.6 9.4 -24.6 10.8 -28C10.8 -26.6 10.71 -25.2 10.59 -23.87C8.4 -20.4 2.4 -18.4 -0.98 -19.7C-1.22 -20.93 -1.55 -22.22 -2 -23.6Z" />
+      <path fill="#43191a" transform="translate(20.4 53) rotate(24) scale(0.9)" d="M-0.5 -2.8H15.4C17.4 -2.8 17 -1 15.4 -1H6.6L5.8 0.8H-1C-1.3 -0.6 -1 -1.8 -0.5 -2.8Z" />
+      <path fill="#43100f" transform="translate(44.2 52.6) rotate(-17) scale(0.96)" d="M-2 -23.6C0.4 -27.4 6.4 -29.4 10.8 -28C9.4 -24.6 2.4 -21.6 -2 -23.6Z" />
+      <path fill="#dc4438" transform="translate(44.2 52.6) rotate(-17) scale(0.96)" d="M-2 -23.6C2.4 -21.6 9.4 -24.6 10.8 -28C10.8 -21 8.6 -14.6 10.8 -11C13.6 -8.8 18.6 -8.4 23 -15C24 -8.6 21 -2.8 15 -2.4H-0.4C-1.4 -9 1 -14.4 -2 -23.6Z" />
+      <path fill="#a92f2b" transform="translate(44.2 52.6) rotate(-17) scale(0.96)" d="M-2 -23.6C-0.6 -23 1 -22.9 2.6 -23.1C3.8 -16 1.8 -9 3.8 -2.4H-0.4C-1.4 -9 1 -14.4 -2 -23.6Z" />
+      <path fill="#f4b65f" transform="translate(44.2 52.6) rotate(-17) scale(0.96)" d="M-2 -23.6C2.4 -21.6 9.4 -24.6 10.8 -28C10.8 -26.6 10.71 -25.2 10.59 -23.87C8.4 -20.4 2.4 -18.4 -0.98 -19.7C-1.22 -20.93 -1.55 -22.22 -2 -23.6Z" />
+      <path fill="#43191a" transform="translate(44.2 52.6) rotate(-17) scale(0.96)" d="M-0.5 -2.8H15.4C17.4 -2.8 17 -1 15.4 -1H6.6L5.8 0.8H-1C-1.3 -0.6 -1 -1.8 -0.5 -2.8Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>

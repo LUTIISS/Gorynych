@@ -114,7 +114,7 @@
 
   /* As large as the page allows, and never without the words below it */
   .biscuit-table {
-    height: min(36rem, 100dvh - 12rem);
+    height: min(36rem, 100dvh - 16rem);
     min-height: 16rem;
     color: #fff6ea;
     cursor: default;
@@ -140,7 +140,7 @@
     }
 
     @media (width < 48rem) {
-      height: min((100vw - 2rem) * 1.2, 100dvh - 15rem - var(--safe-top) - var(--safe-bottom));
+      height: min((100vw - 2rem) * 1.2, 100dvh - 18.75rem - var(--safe-top) - var(--safe-bottom));
     }
   }
 

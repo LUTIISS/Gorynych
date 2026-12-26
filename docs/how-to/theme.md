@@ -15,6 +15,9 @@ two lists. Tests measure whether it can be read, so be bold and let them say no.
 4. **The two lists**: `web/src/themes/index.css`, and `experiments` in `web/src/state/look.ts`. The name is one word in small Latin letters:
    the service writes it into the page before the first frame (`dressed` in `apps/server/src/page.rs`) and lets nothing else through.
 5. **Its name** in `setup.palettes` in both languages. It does not compile without it.
+6. **If it comes with a deed** of the chronicle: `rewards` in `web/src/chronicle/rewards.ts`, one thing for each deed. Until then the wardrobe shows a
+   parcel. What was open to everybody stays so, and `web/src/chronicle/rewards.test.ts` holds the list of that.
+7. **The companion on the desktop** has its colours as well: `pnpm exec vitest run src/companion/flat.test.ts -u`.
 
 The wardrobe, the search in the settings and the profile take it by themselves.
 

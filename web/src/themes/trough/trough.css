@@ -1,0 +1,35 @@
+/* The shore of a grey sea after the last wish: the trough is broken again, and whoever could have helped has gone home. */
+[data-palette="trough"] {
+  --background: light-dark(#f7f8f4, #151712);
+  --sidebar: light-dark(#ebede5, #0e100c);
+  --card: light-dark(#ffffff, #1d1f19);
+  --raised: light-dark(#e1e4d9, #2a2d25);
+  --sunken: light-dark(#f1f2ec, #11130e);
+  --selected: light-dark(#ffffff, #2a2d25);
+
+  --border: light-dark(#d9dccf, #33372c);
+  --input: light-dark(#b0b5a2, #575d4c);
+  --track: light-dark(#d4d8c9, #373b30);
+  --bar: light-dark(#7a806b, #989f88);
+
+  --foreground: light-dark(#1a1d15, #f3f5ed);
+  --soft-foreground: light-dark(#393e30, #d1d5c6);
+  --muted-foreground: light-dark(#545a48, #aab09c);
+
+  --primary: light-dark(#2e3425, #ecf0df);
+  --primary-hover: light-dark(#474f3a, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #151712);
+  --primary-text: light-dark(#1a1d15, #f3f5ed);
+  --primary-tint: light-dark(#dde1d1, #32362b);
+  --ring: light-dark(#666d55, #a8b093);
+
+  --lit: light-dark(#e6eae0, #2c3029);
+  --lit-side: light-dark(#e3e7dc, #1f221c);
+  --sky: linear-gradient(to top, var(--lit), color-mix(in srgb, var(--lit) 45%, transparent) 20%, transparent 46%);
+  --wall: linear-gradient(to top, var(--lit-side), transparent 45%);
+  --sheen: linear-gradient(light-dark(#ffffff, #eef2e02b), light-dark(#ffffff, #eef2e02b)) top / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 745;
+}

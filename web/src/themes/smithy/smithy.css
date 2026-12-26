@@ -1,0 +1,35 @@
+/* Black iron, and the light of the hearth on it. */
+[data-palette="smithy"] {
+  --background: light-dark(#f8f7f5, #111112);
+  --sidebar: light-dark(#eceae7, #0a0a0b);
+  --card: light-dark(#ffffff, #1a1a1b);
+  --raised: light-dark(#e4e1dd, #29282a);
+  --sunken: light-dark(#f2f0ee, #0d0d0e);
+  --selected: light-dark(#ffffff, #29282a);
+
+  --border: light-dark(#dbd7d2, #312f31);
+  --input: light-dark(#b5afa9, #595557);
+  --track: light-dark(#d7d2cd, #373538);
+  --bar: light-dark(#827b75, #a09999);
+
+  --foreground: light-dark(#191716, #f7f4f2);
+  --soft-foreground: light-dark(#3d3936, #d6d0cd);
+  --muted-foreground: light-dark(#5b5551, #b2aaa6);
+
+  --primary: light-dark(#262221, #ffe6d9);
+  --primary-hover: light-dark(#45403d, #fff5ef);
+  --primary-foreground: light-dark(#ffffff, #111112);
+  --primary-text: light-dark(#191716, #f7f4f2);
+  --primary-tint: light-dark(#ece0d9, #3a2a24);
+  --ring: light-dark(#7d6257, #cf9f8a);
+
+  --lit: light-dark(#fbdccb, #4a2010);
+  --lit-side: light-dark(#f6e0d5, #3a1c10);
+  --sky: radial-gradient(38% 72% at 86% 100%, var(--lit), color-mix(in srgb, var(--lit) 44%, transparent) 40%, transparent);
+  --wall: radial-gradient(140% 38% at 0% 100%, var(--lit-side), color-mix(in srgb, var(--lit-side) 40%, transparent) 46%, transparent);
+  --sheen: linear-gradient(light-dark(#ffffff, #ff9f6b33), light-dark(#ffffff, #ff9f6b33)) bottom / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 745;
+}

@@ -37,6 +37,8 @@ export const readHow = oneOf(["on", "off", "all"], "on");
 /** Two lists of names in the settings: of which a chat has told already, and which were seen in the chronicle. Nobody has opened it yet: nothing. */
 export const TOLD = "chronicleTold";
 export const SEEN = "chronicleSeen";
+/** Among those of which a chat has told: that a thing to wear comes with each deed. Whoever had deeds before there were any hears of it once. */
+export const THINGS = "things";
 export const readNames = (value: unknown): string[] | undefined => (value === undefined || value === null ? undefined : list(value));
 
 export const newOf = (done: readonly KnownDeed[], names: readonly string[] | undefined) => done.filter(({ id }) => !names?.includes(id));

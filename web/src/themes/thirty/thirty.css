@@ -1,0 +1,35 @@
+/* The surf, and thirty-three heroes who come out of it. All of them look the same way. Nearly all. */
+[data-palette="thirty"] {
+  --background: light-dark(#f6fbf8, #0b1712);
+  --sidebar: light-dark(#e6f2ea, #07100c);
+  --card: light-dark(#ffffff, #11201a);
+  --raised: light-dark(#d9eae0, #1b3127);
+  --sunken: light-dark(#eef7f1, #09130f);
+  --selected: light-dark(#ffffff, #1b3127);
+
+  --border: light-dark(#cfe3d7, #213a2f);
+  --input: light-dark(#9fbdac, #3f6452);
+  --track: light-dark(#c9dfd2, #254134);
+  --bar: light-dark(#5f8a74, #7fae97);
+
+  --foreground: light-dark(#0c2118, #eef8f2);
+  --soft-foreground: light-dark(#244337, #c5dccf);
+  --muted-foreground: light-dark(#3f6050, #9cbfae);
+
+  --primary: light-dark(#12402c, #dcf6e8);
+  --primary-hover: light-dark(#205c43, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #0b1712);
+  --primary-text: light-dark(#0c2118, #eef8f2);
+  --primary-tint: light-dark(#cbe7d7, #1e3a2d);
+  --ring: light-dark(#437e63, #86c2a5);
+
+  --lit: light-dark(#d3eedd, #153a2a);
+  --lit-side: light-dark(#d8eee0, #0f2a1e);
+  --sky: radial-gradient(90% 56% at 50% 100%, var(--lit), color-mix(in srgb, var(--lit) 44%, transparent) 46%, transparent);
+  --wall: linear-gradient(to top, var(--lit-side), transparent 50%);
+  --sheen: linear-gradient(light-dark(#ffffff, #cff5e02b), light-dark(#ffffff, #cff5e02b)) top / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 759;
+}

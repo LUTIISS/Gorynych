@@ -3,7 +3,7 @@ import type { Chat } from "@/api/types";
 import { waiting, working } from "@/lib/chats";
 import { useData } from "@/state/data";
 import { setSettings, setting, useSetting } from "@/state/settings";
-import { askedAt, type KnownDeed, lookUp, newOf, readHow, readNames, TOLD, useKnown } from "./known";
+import { askedAt, type KnownDeed, lookUp, newOf, readHow, readNames, THINGS, TOLD, useKnown } from "./known";
 
 /** The Mac counts when the last word of an answer is written down. */
 const PAUSE = 4_000;
@@ -17,6 +17,8 @@ export interface Fresh {
   deeds: KnownDeed[];
   /** Nobody has told of any before: these are from the time when nothing was counted. */
   isFirst: boolean;
+  /** The person knows them all, and not that something to wear has come with each. */
+  isAboutThings: boolean;
   putAway(): void;
 }
 
@@ -32,13 +34,18 @@ export function useBaked(chat: Chat, isTyping: boolean): Fresh | undefined {
   useLookUps(isOn, isBusy, chat.id);
   const { done } = useKnown();
   const told = useSetting(TOLD, readNames);
-  const [shown, setShown] = useState<{ deeds: KnownDeed[]; isFirst: boolean; since: number }>();
+  const [shown, setShown] = useState<Omit<Fresh, "putAway"> & { since: number }>();
 
   const isFree = isOn && !isBusy && !isTyping;
   const fresh = done && isFree ? newOf(done, told) : [];
-  if (!shown && fresh.length > 0) setShown({ deeds: fresh, isFirst: told === undefined && fresh.length > 1, since: Date.now() });
+  const things = done && isFree && told && !told.includes(THINGS) && fresh.length === 0 ? done : [];
+  if (!shown && fresh.length > 0) {
+    setShown({ deeds: fresh, isFirst: told === undefined && fresh.length > 1, isAboutThings: false, since: Date.now() });
+  } else if (!shown && things.length > 0) {
+    setShown({ deeds: things, isFirst: false, isAboutThings: true, since: Date.now() });
+  }
   // Meanwhile the person has seen it on another device.
-  if (shown && newOf(shown.deeds, told).length === 0) setShown(undefined);
+  if (shown && (shown.isAboutThings ? told?.includes(THINGS) : newOf(shown.deeds, told).length === 0)) setShown(undefined);
 
   const latest = useRef(shown);
   useEffect(() => {
@@ -46,7 +53,7 @@ export function useBaked(chat: Chat, isTyping: boolean): Fresh | undefined {
   }, [shown]);
   const putAway = useCallback(() => {
     if (!latest.current) return;
-    const names = latest.current.deeds.map(({ id }) => id);
+    const names = [...latest.current.deeds.map(({ id }) => id), THINGS];
     void setSettings({ [TOLD]: [...new Set([...(setting(TOLD, readNames) ?? []), ...names])] });
     latest.current = undefined;
     setShown(undefined);
@@ -60,7 +67,7 @@ export function useBaked(chat: Chat, isTyping: boolean): Fresh | undefined {
     },
     [putAway],
   );
-  return shown && { deeds: shown.deeds, isFirst: shown.isFirst, putAway };
+  return shown && { deeds: shown.deeds, isFirst: shown.isFirst, isAboutThings: shown.isAboutThings, putAway };
 }
 
 function useLookUps(isOn: boolean, isBusy: boolean, chatId: string) {

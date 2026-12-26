@@ -263,6 +263,10 @@ const text = {
       village: "Деревня",
       mine: "Шахта",
       birch: "Берёста",
+      trough: "Разбитое корыто",
+      thirty: "Прибой",
+      smithy: "Кузница",
+      wolf: "Не волк",
     } satisfies Record<Palette, string>,
     experiments: "Опыты",
     experimentsHint: "Тут у темы свой свет, а рядом с полем что-нибудь стоит. Они ещё меняются, и их станет больше.",
@@ -2415,6 +2419,13 @@ const text = {
     companions: "Спутники",
     icons: "Значки",
     nobody: "Выбери спутника ниже, и он встанет на край поля.",
+    /** The part of a shelf that fills by itself: a thing for each deed in the chronicle. */
+    fromDeeds: "За дела",
+    fromDeedsHint: "Приходят сами, по одной вещи за каждое дело. Какие уже сделаны, помнит",
+    toChronicle: "Летопись",
+    parcel: "Свёрток",
+    byItself: "Развернётся сам. За что, не скажем.",
+    looking: "Смотрю, пришло ли",
     shows: (name: string) => `Что умеет ${name}`,
     poses: {
       rests: "Тихо",
@@ -2472,6 +2483,22 @@ const text = {
     chatIsGone: "Чата уже нет",
     said: (word: string) => `«${word}»`,
     baked: (title: string) => `Испеклось: ${title}`,
+    /** With each gingerbread comes something to wear. */
+    reward: {
+      icon: "Значок к этому прянику",
+      palette: "Тема к этому прянику",
+      wear: "Надеть",
+      giveBack: "Снять",
+      withIt: {
+        icon: (name: string) => `К прянику прилагается значок «${name}».`,
+        palette: (name: string) => `К прянику прилагается тема «${name}».`,
+      },
+      withThem: "К каждому прилагается вещь, она уже в гардеробе.",
+      /** Once, for whoever had gingerbreads before anything came with them. */
+      came: (many: number) => `В гардероб ${plural(many, "пришла", "пришли", "пришло")} ${many} ${plural(many, "вещь", "вещи", "вещей")}`,
+      cameText: "По одной за каждое дело, которое уже есть в Летописи.",
+      toWardrobe: "К каждому делу прилагается вещь для гардероба.",
+    },
     look: "Посмотреть",
     later: "Потом",
     deeds: {
@@ -2579,6 +2606,14 @@ const text = {
       dots: ["Точки", "Для тех, кто помнит первый монитор."],
       prince: ["Иду на вы", "Предупреждает, прежде чем прийти."],
       egg: ["Игла в яйце", "Где лежит твой вход? Там, где и лежал."],
+      choir: ["Хор", "Спелись. Только слова у всех разные."],
+      newhead: ["Отросла", "Ещё с пластырем, а уже с мнением."],
+      lens: ["Под лупой", "Сказано, что всё работает. Ну-ну."],
+      rooster: ["Кукареку", "Готово. Теперь об этом знают все."],
+      bun: ["Колобок", "От двоих ушёл. Про третьего ему не сказали."],
+      turnip: ["Репка", "В спринт не влезла. В значок тоже."],
+      boots: ["Встал и пошёл", "Три месяца лежал. Первыми не выдержали сапоги."],
+      unknown: ["Не знаю что", "Сделано строго по описанию."],
     } satisfies Record<Icon, readonly [name: string, about: string]>,
   },
 

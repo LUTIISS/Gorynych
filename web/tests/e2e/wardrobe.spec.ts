@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { someChronicle } from "../mock/chronicle.ts";
 import { word } from "../mock/language.ts";
 import { expect, isWide, test } from "./setup.ts";
 
@@ -96,4 +97,52 @@ test("the app takes another icon, and what each is about is told while the mouse
   await expect(of(word("Три головы", "Three heads"))).toBeChecked();
   await expect.poll(() => core.state.settings.icon ?? null).toBeNull();
   await expect(link).toHaveAttribute("href", "/icons/apple-touch-icon.png");
+});
+
+test("what comes with a deed is open once it is done, and until then lies there wrapped up", async ({ page, core }) => {
+  core.chronicle = someChronicle();
+  core.state.settings = { chronicleTold: ["bun", "fish", "check", "things"] };
+  await page.goto(`${core.url}/settings/wardrobe`);
+  const themes = shelf(page, "Палитра", "Palette");
+  const icons = page.getByRole("radiogroup", { name: word("Значок", "Icon"), exact: true });
+  await expect(themes.locator("[data-parcel]")).toHaveCount(3);
+  await expect(icons.locator("[data-parcel]")).toHaveCount(6);
+  // It says as much as the chronicle does: how far it is, a riddle for the next one, and of the others nothing.
+  await expect(themes.locator("[data-parcel=thirty]")).toContainText(word("21 коммит из 33", "21 commits of 33"));
+  await expect(themes.locator("[data-parcel=wolf]")).toContainText(word("Развернётся сам. За что, не скажем.", "It unwraps itself. What for, nobody says."));
+  const choir = icons.getByRole("button", { name: word(/^Свёрток\. Один ответ хорошо/, /^A parcel\. /) });
+  await choir.click();
+  await expect(icons.locator("xpath=following-sibling::p[1]")).toContainText(word("Один ответ хорошо", "One answer"));
+  expect(core.state.settings.icon).toBeUndefined();
+
+  await themes.getByRole("radio", { name: word("Разбитое корыто", "Square one") }).check();
+  await expect(html(page)).toHaveAttribute("data-palette", "trough");
+  await icons.getByRole("radio", { name: word("Колобок", "On the run") }).check();
+  await expect.poll(() => core.state.settings.icon).toBe("bun");
+
+  // Another one is done while the page lies open elsewhere, and what was wrapped up is there.
+  core.chronicle = { ...core.chronicle, done: [{ id: "iron", at: new Date().toISOString(), chatId: "safari" }, ...core.chronicle.done] };
+  await page.reload();
+  await expect(themes.getByRole("radio", { name: word("Кузница", "Forge") })).toBeVisible();
+});
+
+for (const chronicle of ["all", "off"]) {
+  test(`whoever does not want to play has everything at once: ${chronicle}`, async ({ page, core }) => {
+    core.state.settings = { chronicle };
+    await page.goto(`${core.url}/settings/wardrobe`);
+    await expect(shelf(page, "Палитра", "Palette").getByRole("radio")).toHaveCount(16);
+    await expect(page.getByRole("radiogroup", { name: word("Значок", "Icon"), exact: true }).getByRole("radio")).toHaveCount(19);
+    await expect(page.locator("[data-parcel]")).toHaveCount(0);
+  });
+}
+
+test("a thing that came along from another Mac stays on, and a chronicle that does not open shuts nothing", async ({ page, core }) => {
+  core.state.settings = { palette: "smithy" };
+  await page.goto(`${core.url}/settings/wardrobe`);
+  const themes = shelf(page, "Палитра", "Palette");
+  await expect(themes.getByRole("radio", { name: word("Кузница", "Forge") })).toBeChecked();
+  await expect(themes.locator("[data-parcel]")).toHaveCount(3);
+  core.failures.push({ request: "GET /api/chronicle", how: "refuse", problem: word("Летопись занята.", "The chronicle is busy.") });
+  await page.reload();
+  await expect(themes.getByRole("radio")).toHaveCount(16);
 });

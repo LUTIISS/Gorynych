@@ -33,6 +33,14 @@ fn drawn(icon: &str) -> Option<&'static [u8]> {
         "dots" => include_bytes!("../icons/dock/dots.png"),
         "prince" => include_bytes!("../icons/dock/prince.png"),
         "egg" => include_bytes!("../icons/dock/egg.png"),
+        "choir" => include_bytes!("../icons/dock/choir.png"),
+        "newhead" => include_bytes!("../icons/dock/newhead.png"),
+        "lens" => include_bytes!("../icons/dock/lens.png"),
+        "rooster" => include_bytes!("../icons/dock/rooster.png"),
+        "bun" => include_bytes!("../icons/dock/bun.png"),
+        "turnip" => include_bytes!("../icons/dock/turnip.png"),
+        "boots" => include_bytes!("../icons/dock/boots.png"),
+        "unknown" => include_bytes!("../icons/dock/unknown.png"),
         _ => return None,
     })
 }
@@ -41,7 +49,10 @@ fn drawn(icon: &str) -> Option<&'static [u8]> {
 mod tests {
     use super::*;
 
-    const ALL: [&str; 10] = ["hats", "asleep", "cough", "fire", "stove", "hut", "dark", "dots", "prince", "egg"];
+    const ALL: [&str; 18] = [
+        "hats", "asleep", "cough", "fire", "stove", "hut", "dark", "dots", "prince", "egg", "choir", "newhead", "lens",
+        "rooster", "bun", "turnip", "boots", "unknown",
+    ];
 
     #[test]
     fn every_icon_that_can_be_chosen_is_a_picture_with_corners_like_those_of_the_others_in_the_dock() {

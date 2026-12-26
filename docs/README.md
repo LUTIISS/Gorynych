@@ -86,7 +86,7 @@ and `web/src/text`.
 | updates of the app | `apps/mac/src/update.rs` | `web/src/state/update.ts` | the tests in `update.rs` |
 | the look: colours, sizes, companions, the wardrobe | `apps/mac/src/dock.rs` | `web/src/index.css`, `web/src/themes`, `web/src/companion`, `web/src/wardrobe` | `themes.test.ts`, `look.spec.ts`, `companion.spec.ts` |
 | a setting, its page, and how it is found | `set` in `core.rs`, `OF_THE_PERSON` in `profile.rs` | `web/src/state/settings.ts`, `web/src/settings`: `map.ts` has the sections, `pages.tsx` what stands on each, `find.ts` the words | `find.test.ts`, `settings.spec.ts` |
-| the chronicle | `chronicle.rs` | `web/src/chronicle` | `--test chronicle`, `chronicle.spec.ts` |
+| the chronicle, and what comes with a deed to wear | `chronicle.rs` | `web/src/chronicle`, `web/src/wardrobe` | `--test chronicle`, `chronicle.spec.ts`, `wardrobe.spec.ts`, `rewards.test.ts` |
 | what is written down when something breaks | `log.rs`, `apps/server/src/journal.rs` | `web/src/state/trouble.ts`, `web/src/components/broken.tsx` | `cargo test -p gorynych --test log`, `broken.spec.ts` |
 | how Gorynych itself is, and the page for when the page does not open | `health.rs`, `processes.rs`, `room.rs`, `apps/server/src/plain.rs` | `web/src/health` | `--test health`, the tests in `plain.rs`, `health.spec.ts` |
 | what runs for a project: servers and containers | `servers.rs`, `containers.rs`, `left.rs`, `processes.rs` | `web/src/servers`, `web/src/thread/left-running.tsx` | `--test servers`, `servers.spec.ts`, `left.spec.ts` |

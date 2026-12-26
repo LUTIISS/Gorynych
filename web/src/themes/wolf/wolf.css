@@ -1,0 +1,35 @@
+/* The edge of a wood in winter dusk. Somebody sits there and has nothing to do with it. */
+[data-palette="wolf"] {
+  --background: light-dark(#fafafb, #141318);
+  --sidebar: light-dark(#efedf1, #0d0c10);
+  --card: light-dark(#ffffff, #1d1b22);
+  --raised: light-dark(#e6e3e9, #2a2731);
+  --sunken: light-dark(#f5f4f7, #100f14);
+  --selected: light-dark(#ffffff, #2a2731);
+
+  --border: light-dark(#dedae2, #332f3a);
+  --input: light-dark(#b5b0bc, #565060);
+  --track: light-dark(#d9d5de, #38333f);
+  --bar: light-dark(#837c8b, #a097a9);
+
+  --foreground: light-dark(#1b181f, #f5f2f7);
+  --soft-foreground: light-dark(#3f3a46, #d3cdd8);
+  --muted-foreground: light-dark(#5c5665, #aea6b6);
+
+  --primary: light-dark(#322c3a, #f6e6e8);
+  --primary-hover: light-dark(#4c4456, #ffffff);
+  --primary-foreground: light-dark(#ffffff, #141318);
+  --primary-text: light-dark(#1b181f, #f5f2f7);
+  --primary-tint: light-dark(#ece0e6, #372e39);
+  --ring: light-dark(#766a80, #bfa9b8);
+
+  --lit: light-dark(#f8e1e0, #40292f);
+  --lit-side: light-dark(#f3e6e8, #271c23);
+  --sky: radial-gradient(82% 40% at 58% 100%, var(--lit), color-mix(in srgb, var(--lit) 46%, transparent) 48%, transparent);
+  --wall: linear-gradient(to top, var(--lit-side), transparent 42%);
+  --sheen: linear-gradient(light-dark(#ffffff, #ffe2e42b), light-dark(#ffffff, #ffe2e42b)) top / 100% 1px no-repeat;
+  --fade: 0;
+  --shore-day: url("./day.svg");
+  --shore-night: url("./night.svg");
+  --peek: 757;
+}

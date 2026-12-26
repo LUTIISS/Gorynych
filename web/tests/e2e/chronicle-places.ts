@@ -12,7 +12,7 @@ export function chroniclePlaces() {
   let before: Settings = {};
   const has = (core: MockCore, changes: Settings = {}) => {
     core.chronicle = someChronicle();
-    core.state.settings = { ...before, chronicleSeen: ["fish", "check"], chronicleTold: ["bun", "fish", "check"], ...changes };
+    core.state.settings = { ...before, chronicleSeen: ["fish", "check"], chronicleTold: ["bun", "fish", "check", "things"], ...changes };
   };
   return [
     {

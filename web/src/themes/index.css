@@ -8,4 +8,8 @@
 @import "./village/village.css";
 @import "./mine/mine.css";
 @import "./birch/birch.css";
+@import "./trough/trough.css";
+@import "./thirty/thirty.css";
+@import "./smithy/smithy.css";
+@import "./wolf/wolf.css";
 @import "./light.css";

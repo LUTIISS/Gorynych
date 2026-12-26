@@ -8,6 +8,7 @@ import { text } from "@/text";
 import type { DeedId } from "./deeds";
 import { Biscuit } from "./flat";
 import { recipeOf } from "./recipe";
+import { RewardRow } from "./reward-row";
 import { showOthers } from "./show-others";
 import type { Thing } from "./thing/thing";
 import { useHands } from "./use-hands";
@@ -159,7 +160,8 @@ function InTheHand({ held: { id, told, isToCome }, isLeaving, placeOf, take, onG
         >
           {thing === "none" ? <Flat id={id} told={told} side={side} /> : null}
         </div>
-        <div className={cn(around, "relative flex flex-col gap-x-8 gap-y-4 px-2 pt-4 pb-2 md:flex-row md:items-center md:justify-between md:px-4 md:pb-3")}>
+        <RewardRow id={id} className={cn(around, "relative mx-2 mt-3 flex items-center gap-3 border-b pb-3 md:mx-4")} />
+        <div className={cn(around, "relative flex flex-col gap-x-8 gap-y-4 px-2 pt-3 pb-2 md:flex-row md:items-center md:justify-between md:px-4 md:pb-3")}>
           <div className="min-w-0">
             <Dialog.Title className="text-title font-semibold text-balance">{glued(told.title)}</Dialog.Title>
             <Dialog.Description className="mt-0.5 text-pretty text-muted-foreground">{glued(told.line)}</Dialog.Description>

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Trust, but verify: one of them looks at what another has done.
+       The sheet and the units inside are those of mark.svg. -->
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b6b6c" />
+      <stop offset="1" stop-color="#132b2f" />
+    </linearGradient>
+    <clipPath id="sheet"><rect x="100" y="100" width="824" height="824" rx="186" /></clipPath>
+  </defs>
+  <g clip-path="url(#sheet)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#ground)" />
+    <g transform="translate(100 100) scale(12.875)">
+      <path fill="#e58c63" fill-rule="evenodd" transform="translate(13.4 43.4) scale(2.24)" d="M-4.5 40V0A11 11 0 0 1 7.27 -10.97L2.29 -13.76Q2.15 -13.84 2.3 -13.83L10.58 -13.25Q11.13 -13.21 11.46 -12.77L13.74 -9.73Q14.07 -9.29 14.62 -9.26L20.6 -8.84Q21.05 -8.81 20.91 -8.38L19.81 -4.97Q19.71 -4.64 19.36 -4.66L12.27 -5.16L12.21 -4.21L18.14 -3.8Q18.49 -3.77 18.36 -3.45L17.71 -1.84Q17.46 -1.24 16.81 -1.28L6.64 -2A2 2 0 0 0 4.5 0V40ZM8.13 -9.22A1.7 1.7 0 1 0 11.36 -8.99Z" />
+      <path fill="#8a5a3c" transform="translate(35.34 25.34) rotate(-34)" d="M-0.3 18H0.3A2.4 2.4 0 0 1 2.7 20.4V49.6A2.4 2.4 0 0 1 0.3 52H-0.3A2.4 2.4 0 0 1 -2.7 49.6V20.4A2.4 2.4 0 0 1 -0.3 18Z" />
+      <path fill="#5d3a27" transform="translate(35.34 25.34) rotate(-34)" d="M1.5 18H1.5A1.2 1.2 0 0 1 2.7 19.2V50.8A1.2 1.2 0 0 1 1.5 52H1.5A1.2 1.2 0 0 1 0.3 50.8V19.2A1.2 1.2 0 0 1 1.5 18Z" />
+      <path fill="#e6ebf3" transform="translate(35.34 25.34) rotate(-34)" d="M-1.2 13.6H1.2A0.8 0.8 0 0 1 2 14.4V19.2A0.8 0.8 0 0 1 1.2 20H-1.2A0.8 0.8 0 0 1 -2 19.2V14.4A0.8 0.8 0 0 1 -1.2 13.6Z" />
+      <path fill="#c2cad8" transform="translate(35.34 25.34) rotate(-34)" d="M0.2 13.6H2V19.2A0.8 0.8 0 0 1 1.2 20H0.2Z" />
+      <path fill="#e6ebf3" d="M20.14 25.34a15.2 15.2 0 1 0 30.4 0a15.2 15.2 0 1 0 -30.4 0Z" />
+      <path fill="#c2cad8" d="M47.32 15.98A15.2 15.2 0 0 1 25.99 37.32A17.6 17.6 0 0 0 47.32 15.98Z" />
+      <path fill="#f0a37e" d="M22.74 25.34a12.6 12.6 0 1 0 25.2 0a12.6 12.6 0 1 0 -25.2 0Z" />
+      <path fill="#ffffff" d="M26.28 23.69A9.5 9.5 0 1 0 44.41 23.69Z" />
+      <path fill="#132b2f" d="M32.73 23.69A5.6 5.6 0 1 0 42.36 23.69Z" />
+      <path fill="#ffffff" d="M38.34 25.74a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0 -2.8 0Z" />
+      <path fill="#ffffff" opacity="0.5" d="M24.14 23.74A11.3 11.3 0 0 1 31.94 14.54L32.34 15.94A9.9 9.9 0 0 0 25.54 23.84Z" />
+    </g>
+  </g>
+  <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="4" />
+</svg>
