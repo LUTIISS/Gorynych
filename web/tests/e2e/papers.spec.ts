@@ -680,6 +680,8 @@ for (const language of ["ru", "en"] as const) {
   test.describe(`in ${language}`, () => {
     test.use({ language });
     test("a file is within reach of everybody, on every ground", async ({ page, core, isMobile }) => {
+      // Eight times a page is opened and read whole. On a busy Mac that needs more than half a minute.
+      test.slow();
       const word = (ru: string, en: string) => (language === "ru" ? ru : en);
       const desk = "/Users/me/Desktop/deck.pdf";
       deck(core, desk);
