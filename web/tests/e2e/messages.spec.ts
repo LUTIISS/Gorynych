@@ -430,6 +430,9 @@ test.describe("a message that was sent long ago", () => {
     await expect(messageBox(page)).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(messageBox(page)).toBeFocused();
+    // Twice is twice at once, and whatever was before that is over by then.
+    await page.waitForTimeout(1000);
+    await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     const button = (n: number) => messages(page).nth(n).getByRole("button", { name: "Изменить сообщение" });
     await expect(button(1)).toBeFocused();

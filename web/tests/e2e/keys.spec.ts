@@ -30,8 +30,9 @@ test("the keys lead from chat to chat, first to those that wait", async ({ page,
   await page.getByRole("complementary").getByRole("link", { name: /Порядок лимитов/ }).click();
   await page.getByRole("button", { name: "Разрешить" }).click();
   await expect.poll(() => core.member(core.actor("order", 1).id).state).toBe("working");
-  // The page hears of it a moment later.
+  // The page hears of it a moment later: first that the question is answered, then that nobody waits there any more.
   await expect(page.getByRole("region", { name: "Codex просит разрешения Команда" })).toHaveCount(0);
+  await expect(page.getByRole("complementary").getByRole("link", { name: /Порядок лимитов.*работает/ })).toBeVisible();
   await page.keyboard.press(`${command}+j`);
   await expect(page.getByText("Больше никто не ждёт.")).toBeVisible();
 });

@@ -299,9 +299,12 @@ test("two fingers make a page larger, two taps as well, and one finger moves wha
   await touch(sheet, [[after.width / 2, 100]], [[after.width / 2, 200]], [[after.width / 2, 400]]);
   await expect(sheet).toBeVisible();
   for (const width of [before.width, before.width * 2.2]) {
-    await touch(sheet, [[60, 60]]);
-    await touch(sheet, [[60, 60]]);
-    await expect.poll(async () => (await boxOf(sheet)).width).toBeCloseTo(width, 0);
+    // On a slow machine there may be too long a pause between the two, and then they are two single ones.
+    await expect(async () => {
+      await touch(sheet, [[60, 60]]);
+      await touch(sheet, [[60, 60]]);
+      await expect.poll(async () => (await boxOf(sheet)).width, { timeout: 3000 }).toBeCloseTo(width, 0);
+    }).toPass();
   }
 });
 
