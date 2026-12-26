@@ -263,6 +263,10 @@ mod tests {
         };
         let Said::Seq(first) = core.say(&chat.id, "раз", std::slice::from_ref(id)).unwrap() else { panic!() };
         assert_eq!(ended().await, TurnStatus::Done);
+        // Whoever has just ended looks for the next message by themselves, and would find the one that is laid down here.
+        while core.state_of(id) != MemberState::Idle {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         core.going_on().insert(id.clone(), Between::Sudden);
         let to = vec![id.clone()];
         let after = Body::User { text: "два".into(), to, files: Vec::new(), repeated: false, offered: false };
