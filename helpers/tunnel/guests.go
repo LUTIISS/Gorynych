@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
@@ -44,6 +45,9 @@ type guests struct {
 	reached chan struct{}
 	// Stands in every question that we ask at our own address (watch.go). Whoever brings it is no guest.
 	ours string
+	// How many of those have come in here, and whether somebody else has answered the last one.
+	asked       atomic.Int64
+	isElsewhere atomic.Bool
 	// When somebody has last come by way of the internet, counted from the start of the program.
 	came atomic.Int64
 }
@@ -127,6 +131,21 @@ func (g *guests) lastCame() time.Time {
 	return born.Add(time.Duration(g.came.Load()))
 }
 
+// atOurDoor asks, and looks whether the question has come in here. Whoever gets into the account at Tailscale can give our name to a
+// machine of their own. A phone would show its cookie and its face there, and an answer alone would look as if all were well.
+func (g *guests) atOurDoor(ask func(context.Context) error) func(context.Context) error {
+	return func(ctx context.Context) error {
+		before := g.asked.Load()
+		err := ask(ctx)
+		isAnswered := err == nil || errors.Is(err, errBusy)
+		g.isElsewhere.Store(isAnswered && g.asked.Load() == before)
+		if g.isElsewhere.Load() {
+			return refusal("somebody else answers at this address")
+		}
+		return err
+	}
+}
+
 func (g *guests) goOut(one *guest) {
 	g.Lock()
 	defer g.Unlock()
@@ -161,6 +180,7 @@ func (g *guests) handOver(line net.Conn) {
 	line.SetDeadline(time.Time{})
 	first = first[:read]
 	if bytes.Contains(first, []byte(g.ours)) {
+		g.asked.Add(1)
 		g.goOut(one)
 	} else if !one.isDirect {
 		g.came.Store(int64(time.Since(born)))

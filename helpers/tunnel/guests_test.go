@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -282,4 +283,28 @@ func TestAFullHouseMakesRoomForWhoeverComes(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestSomebodyElseWhoAnswersAtOurAddressIsNoAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		house := newHouse(t)
+		var said error
+		here := house.atOurDoor(func(context.Context) error {
+			io.WriteString(house.comes("192.0.2.1"), "GET /api/hello HTTP/1.1\r\nUser-Agent: "+house.ours+"\r\n\r\n")
+			synctest.Wait()
+			return said
+		})
+		elsewhere := house.atOurDoor(func(context.Context) error { return said })
+		for _, said = range []error{nil, errBusy} {
+			if err := here(t.Context()); err != said || house.isElsewhere.Load() {
+				t.Fatal("our own door has answered, and it is not believed:", err)
+			}
+			if err := elsewhere(t.Context()); whyNot(err) != "refused" || !house.isElsewhere.Load() {
+				t.Fatal("somebody else passes for us:", err)
+			}
+		}
+		if said = errors.New("nobody answers"); elsewhere(t.Context()) != said {
+			t.Fatal("silence is silence")
+		}
+	})
 }

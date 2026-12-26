@@ -159,11 +159,12 @@ func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *
 	default:
 	}
 	go func() {
-		ask := askAt(address, guests.ours, nil)
+		ask := guests.atOurDoor(askAt(address, guests.ours, nil))
 		isAnswered := sayWhenOpen(ctx, client, name, address, ask, guests.reached)
 		watch := &watch{
 			ask: ask, others: reachesOthers, visited: guests.areThere, came: guests.lastCame, state: howItIs, tell: sayPause,
-			cut: cut, anew: anew, isFree: func() bool { return !guests.hasDirect() }, isTrusted: isAnswered,
+			// Whoever has taken the name comes to us from inside of the network, and must not keep us from beginning anew under our own.
+			cut: cut, anew: anew, isFree: func() bool { return guests.isElsewhere.Load() || !guests.hasDirect() }, isTrusted: isAnswered,
 		}
 		watch.run(ctx)
 	}()
