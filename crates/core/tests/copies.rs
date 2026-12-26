@@ -828,3 +828,25 @@ async fn all_chats_can_be_taken_away_as_files_that_anybody_can_read() {
     }
     assert!(text.find("Ты сказал").unwrap() < text.find("ответ оборвался").unwrap());
 }
+
+#[test(flavor = "multi_thread")]
+async fn after_a_return_that_has_failed_the_next_one_brings_everything_back() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "который раз");
+    desk.turns(&[&chat.members[0].id]).await;
+    let copy = desk.copy().await.list[0].name.clone();
+    desk.core.change_chat(&chat.id, &ChatChange { deleted: Some(true), ..ChatChange::default() }).unwrap();
+    desk.core.erase_chat(&chat.id).unwrap();
+    // No room for what comes first, and then somebody has emptied the trash of the Mac.
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(common::PATIENCE).unwrap();
+    let full = "CREATE TRIGGER full BEFORE INSERT ON setting BEGIN SELECT RAISE(ABORT, 'no room'); END;";
+    disk.execute_batch(full).unwrap();
+    let copies = ended(&desk.core, || desk.core.return_from_copy(&copy).unwrap()).await;
+    assert!(copies.problem.is_some());
+    disk.execute_batch("DROP TRIGGER full").unwrap();
+    let copies = ended(&desk.core, || desk.core.return_from_copy(&copy).unwrap()).await;
+    assert_eq!(copies.problem, None);
+    assert_eq!(desk.core.chat(&chat.id).unwrap().title, "который раз");
+}

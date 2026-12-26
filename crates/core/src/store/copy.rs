@@ -142,6 +142,8 @@ impl Store {
 
     /// Beside this store lies what `write` has made, opened once by itself, so that it has the tables of this version.
     pub fn attach(&self, copy: &Path) -> Result<()> {
+        // The one before it may have broken off in the middle, and would be in the way for as long as the app runs.
+        let _ = self.db.execute_batch("DETACH copy");
         self.db.execute("ATTACH ? AS copy", [copy.to_string_lossy()])?;
         Ok(())
     }
