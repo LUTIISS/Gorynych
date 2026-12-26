@@ -21,6 +21,8 @@ const (
 	mostGuests   = 400
 	mostFromOne  = 40
 	piecesOfData = 32 * 1024
+	// One customer of a provider may have 65536 networks as large as that of a home. Together they get as much as a few homes.
+	mostFromAStreet = 4 * mostFromOne
 	// An iPhone waits a minute for a page to begin. Whoever has said nothing for longer is not a browser.
 	timeToBegin = 75 * time.Second
 	// On a Mac that is short of memory everything stands still for a while, the service as well.
@@ -53,7 +55,8 @@ type guests struct {
 }
 
 type guest struct {
-	from string
+	// The house and the street, as `placeOf` tells them.
+	from, street string
 	// Has come through the network of Tailscale, and not by way of the internet.
 	isDirect bool
 	line     net.Conn
@@ -73,22 +76,30 @@ func newGuests(open func() (net.Conn, error)) *guests {
 
 func (g *guests) comeIn(line net.Conn) *guest {
 	_, isPublic := unsealed(line).(*ipn.FunnelConn)
-	one := &guest{from: addressOf(line), isDirect: !isPublic, line: line}
+	one := &guest{isDirect: !isPublic, line: line}
+	one.from, one.street = placeOf(line)
 	one.isHeard()
 	g.Lock()
 	defer g.Unlock()
-	var fromThere int
-	var silent, silentFromThere *guest
+	var fromThere, fromStreet int
+	var silent, silentFromThere, silentFromStreet *guest
 	for other := range g.inside {
 		silent = moreSilent(silent, other)
 		if other.from == one.from {
 			fromThere++
 			silentFromThere = moreSilent(silentFromThere, other)
 		}
+		if one.street != "" && other.street == one.street {
+			fromStreet++
+			silentFromStreet = moreSilent(silentFromStreet, other)
+		}
 	}
-	if fromThere >= mostFromOne {
+	switch {
+	case fromThere >= mostFromOne:
 		g.sendAway(silentFromThere)
-	} else if len(g.inside) >= mostGuests {
+	case fromStreet >= mostFromAStreet:
+		g.sendAway(silentFromStreet)
+	case len(g.inside) >= mostGuests:
 		g.sendAway(silent)
 	}
 	g.inside[one] = true
@@ -257,14 +268,23 @@ func (n *noted) Write(data []byte) (int, error) {
 	return n.Writer.Write(data)
 }
 
-// addressOf is who has really come, and not the relay on the way. A device of the same network has come without one.
-func addressOf(line net.Conn) string {
+// placeOf is where a guest has really come from, and not the relay on the way. A device of the person's own network has come without
+// one, and has no street: all of them are in the same.
+func placeOf(line net.Conn) (house, street string) {
 	line = unsealed(line)
 	if funnel, ok := line.(*ipn.FunnelConn); ok {
-		return houseOf(funnel.Src.Addr())
+		return houseOf(funnel.Src.Addr()), streetOf(funnel.Src.Addr())
 	}
 	if there, ok := line.RemoteAddr().(*net.TCPAddr); ok {
-		return there.AddrPort().Addr().Unmap().String()
+		return there.AddrPort().Addr().Unmap().String(), ""
+	}
+	return "", ""
+}
+
+// streetOf is the larger network of IPv6 in which a house stands. A provider gives it to one customer, or to some hundreds of homes.
+func streetOf(from netip.Addr) string {
+	if network, err := from.Unmap().Prefix(48); from.Unmap().Is6() && err == nil {
+		return network.String()
 	}
 	return ""
 }

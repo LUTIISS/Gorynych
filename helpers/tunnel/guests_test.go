@@ -248,6 +248,60 @@ func TestAStrangerWithANetworkOfHisOwnTakesNoMorePlacesThanAnybody(t *testing.T)
 	})
 }
 
+// Whoever rents a server gets a network of 2^80 addresses for nothing, and in it 65536 of the size that a home has.
+func TestAStrangerWithManyNetworksDoesNotFillTheHouse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		house := newHouse(t)
+		page := house.comes("2001:db8:1:1::1")
+		neighbour := house.comes("2001:db8:bad:ffff::1")
+		if !isInside(page) || !isInside(neighbour) {
+			t.Fatal("nobody has come yet")
+		}
+		network := netip.MustParseAddr("2001:db8:bad::1").As16()
+		for n := range 2 * mostGuests {
+			time.Sleep(time.Millisecond)
+			network[6], network[7] = byte(n>>8), byte(n)
+			if !isInside(house.comes(netip.AddrFrom16(network).String())) {
+				t.Fatal("the last one that comes is let in", n)
+			}
+			// A page that is open hears a word every 15 seconds. This one lives in the same large network.
+			if n%mostFromOne == 0 && !isInside(neighbour) {
+				t.Fatal("a neighbour was shut out", n)
+			}
+		}
+		if len(house.inside) != 1+4*mostFromOne {
+			t.Error("so many are inside:", len(house.inside))
+		}
+		if !isInside(page) {
+			t.Fatal("the page of the person was closed")
+		}
+	})
+}
+
+// The person's own devices are all in one such network when they come with the app of Tailscale.
+func TestTheNetworkOfThePersonIsNotCountedAsAStreet(t *testing.T) {
+	own := netip.MustParseAddr("fd7a:115c:a1e0::1")
+	line := &alongside{address: net.TCPAddrFromAddrPort(netip.AddrPortFrom(own, 1))}
+	if house, street := placeOf(line); house != own.String() || street != "" {
+		t.Fatal(house, street)
+	}
+	from := netip.AddrPortFrom(netip.MustParseAddr("2001:db8:1:2::3"), 1)
+	if house, street := placeOf(&ipn.FunnelConn{Src: from}); house != "2001:db8:1:2::/64" || street != "2001:db8:1::/48" {
+		t.Fatal(house, street)
+	}
+	from = netip.AddrPortFrom(netip.MustParseAddr("::ffff:192.0.2.1"), 1)
+	if house, street := placeOf(&ipn.FunnelConn{Src: from}); house != "192.0.2.1" || street != "" {
+		t.Fatal(house, street)
+	}
+}
+
+type alongside struct {
+	net.Conn
+	address net.Addr
+}
+
+func (a *alongside) RemoteAddr() net.Addr { return a.address }
+
 func TestAFullHouseMakesRoomForWhoeverComes(t *testing.T) {
 	for name, one := range map[string]struct {
 		places int
