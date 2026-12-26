@@ -4,7 +4,7 @@
 //! This is no wall either. A script of the project is looked into, and so is one in another language for the words `git push`; but a
 //! program can do all of it and say nothing. What nobody can read here, like an alias, is said to be unclear.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -601,24 +601,36 @@ impl Place<'_> {
         }
     }
 
-    /// The lines under `ship:` in a `Makefile`, and those of the rules that it needs.
+    /// The lines under `ship:` in a `Makefile`, and those of the rules that it needs. Each once: in a large project thousands of them need
+    /// the same ones, and somebody waits for this.
     fn rules_of_make(&self, folder: Option<PathBuf>, names: &[&str], found: &mut Acts) {
-        let Some(folder) = folder.filter(|_| self.depth < DEEPEST) else { return };
+        let Some(folder) = folder else { return };
         let files = ["GNUmakefile", "makefile", "Makefile"].map(|name| folder.join(name));
         let Some(text) = files.iter().find_map(|file| std::fs::read_to_string(file).ok()) else { return };
-        for name in names {
-            let mut lines = text.lines();
-            let is_rule = |line: &str| {
-                let head = line.split_once(':').filter(|_| !line.starts_with(['\t', ' ', '#', '.']));
-                head.filter(|(head, _)| head.split_whitespace().any(|one| one == *name))
-                    .map(|(_, needs)| needs.to_owned())
+        let lines: Vec<&str> = text.lines().collect();
+        let mut rules: HashMap<&str, (usize, &str)> = HashMap::new();
+        for (at, line) in lines.iter().enumerate().filter(|(_, line)| !line.starts_with(['\t', ' ', '#', '.'])) {
+            // `CC := gcc` is no rule.
+            let Some((head, needs)) = line.split_once(':').filter(|(_, needs)| !needs.starts_with('=')) else {
+                continue;
             };
-            let Some(needs) = lines.by_ref().find_map(is_rule) else { continue };
-            let own = lines.take_while(|line| line.starts_with('\t') || line.is_empty());
-            let own: Vec<&str> = own.map(|line| line.trim_start_matches(['\t', '@', '-', '+'])).collect();
-            self.script(&own.join("\n").replace("$$", "$"), Some(folder.clone()), found);
-            let needs: Vec<&str> = needs.split_whitespace().filter(|one| one != name).collect();
-            Place { depth: self.depth + 1, ..self.clone() }.rules_of_make(Some(folder.clone()), &needs, found);
+            head.split_whitespace().for_each(|name| _ = rules.entry(name).or_insert((at, needs)));
+        }
+        let mut next: Vec<&str> = names.iter().copied().filter(|name| !name.contains('=')).collect();
+        if next.is_empty() {
+            // Nobody has named one, and then it is the first.
+            next.extend(rules.iter().min_by_key(|(_, (at, _))| *at).map(|(name, _)| *name));
+        }
+        for depth in self.depth..DEEPEST {
+            let mut needed = Vec::new();
+            for (at, needs) in next.iter().filter_map(|name| rules.remove(name)) {
+                let own = lines[at + 1..].iter().take_while(|line| line.starts_with('\t') || line.is_empty());
+                let own: Vec<&str> = own.map(|line| line.trim_start_matches(['\t', '@', '-', '+'])).collect();
+                let place = Place { depth, ..self.clone() };
+                place.script(&own.join("\n").replace("$$", "$"), Some(folder.clone()), found);
+                needed.extend(needs.split_whitespace());
+            }
+            next = needed;
         }
     }
 
@@ -1052,6 +1064,8 @@ mod tests {
             ("source .env", &[Act::Keys]),
             ("make ship", &[Act::Push, Act::Publish]),
             ("make test", &[]),
+            ("make", &[Act::Push, Act::Publish]),
+            ("make -j4 V=1", &[Act::Push, Act::Publish]),
             ("cd web && pnpm ship", &[Act::Push, Act::Publish]),
             ("cd web/src && npm run ship", &[Act::Push, Act::Publish]),
             ("pnpm -C web run ship", &[Act::Push, Act::Publish]),
@@ -1062,6 +1076,23 @@ mod tests {
         ] {
             assert_eq!(seen(command), acts, "{command}");
         }
+    }
+
+    /// As `make depend` leaves it: each object names the same hundred headers, and all of them stand under one name.
+    #[test]
+    fn a_large_project_does_not_let_an_agent_wait_for_its_makefile() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path().canonicalize().unwrap();
+        let many = |name: &str| (0..120).map(|n| format!("{name}{n}")).collect::<Vec<_>>();
+        let mut text = format!("all: {}\n\techo done\n", many("lib").join(" "));
+        for (names, needs) in [("lib", "object"), ("object", "header"), ("header", "all")] {
+            many(names).iter().for_each(|name| text += &format!("{name}: {}\n\tcc $@\n", many(needs).join(" ")));
+        }
+        std::fs::write(site.join("Makefile"), text).unwrap();
+        let place = Place::new(Path::new("/Users/me"), &site);
+        let began = std::time::Instant::now();
+        acts_at(&Need::Command("make all".into(), None), &place);
+        assert!(began.elapsed() < std::time::Duration::from_secs(5), "{:?}", began.elapsed());
     }
 
     #[test]
