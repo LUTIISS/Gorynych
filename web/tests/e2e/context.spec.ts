@@ -172,9 +172,12 @@ test("a folder that is let go over a chat is offered to its project", async ({ p
   core.above.notes.gorynych = someNotes();
   await page.goto(`${core.url}/chat/safari`);
   await expect(messageBox(page)).toBeVisible();
-  await letGo(page, "archive", ["2026-12-24.md"]);
   const offer = page.getByRole("alert").filter({ hasText: "Зато агенты проекта «gorynych» могут читать в ней сами" });
-  await expect(offer).toContainText("archive");
+  // On a slow machine the field is there a moment before the page listens. Nobody lets go of a folder that quickly.
+  await expect(async () => {
+    await letGo(page, "archive", ["2026-12-24.md"]);
+    await expect(offer).toContainText("archive", { timeout: 2000 });
+  }).toPass();
   await offer.getByRole("button", { name: "Не надо" }).click();
   await expect(offer).toHaveCount(0);
 
