@@ -763,6 +763,11 @@ async fn a_chat_is_erased_only_out_of_the_trash_and_then_for_good() {
         let left: i64 = db.query_row(&sql, [&throw.id], |row| row.get(0)).unwrap();
         assert_eq!(left, 0, "{table}");
     }
+    // Where its conversation lies on the disk is written under the name of its member.
+    let about = |id: &str| -> i64 {
+        db.query_row("SELECT count(*) FROM own WHERE instr(name, ?) > 0", [id], |row| row.get(0)).unwrap()
+    };
+    assert_eq!((about(&throw.members[0].id), about(&throw.id)), (0, 0));
 }
 
 #[test(flavor = "multi_thread")]

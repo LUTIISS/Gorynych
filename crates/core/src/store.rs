@@ -1096,6 +1096,11 @@ impl Store {
         change.execute("UPDATE event SET chat = ?1 WHERE chat IN (SELECT id FROM way WHERE chat = ?1)", [id])?;
         change.execute("DELETE FROM words WHERE rowid IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
         change.execute("DELETE FROM turn WHERE seq IN (SELECT seq FROM event WHERE chat = ?)", [id])?;
+        // What is noted under the names of its members: where their conversations lie on the disk is among it.
+        for about in [&draft_of(""), &gone_on_of(""), crate::sessions::TERMINAL, crate::sessions::RETOLD] {
+            change
+                .execute("DELETE FROM own WHERE name IN (SELECT ?2 || id FROM member WHERE chat = ?1)", [id, about])?;
+        }
         for table in ["event", "member", "repeat", "line", "way"] {
             change.execute(&format!("DELETE FROM {table} WHERE chat = ?"), [id])?;
         }

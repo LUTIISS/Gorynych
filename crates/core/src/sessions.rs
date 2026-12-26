@@ -36,6 +36,9 @@ const TURNS: usize = 20;
 const MOST_SAID: usize = 2000;
 const PATIENCE: Duration = Duration::from_secs(60);
 const WATCH_EVERY: Duration = Duration::from_secs(4);
+/// Under these and the name of a member the store keeps how far its conversation is known, and that the words about its commands have come.
+pub(crate) const TERMINAL: &str = "terminal ";
+pub(crate) const RETOLD: &str = "retold ";
 /// The program gets a copy of its conversation, and the first one stays as it is.
 pub(crate) const COPY_OF: &str = "copy-of:";
 
@@ -954,7 +957,7 @@ impl Core {
         };
         for member in members.iter().filter(|member| member.account.provider == Provider::Claude) {
             let Some(session) = &member.session else { continue };
-            let mark = format!("retold {}", member.id);
+            let mark = format!("{RETOLD}{}", member.id);
             if self.lock().store.own(&mark)?.is_some() {
                 continue;
             }
@@ -1091,7 +1094,7 @@ pub(crate) struct Mark {
 
 impl Mark {
     fn name(member: &str) -> String {
-        format!("terminal {member}")
+        format!("{TERMINAL}{member}")
     }
 
     /// One that was begun here has none, and then everything from a terminal is new.
