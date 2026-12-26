@@ -3,15 +3,17 @@
 //! to undo, or that leaves this Mac.
 //!
 //! This is a list of what people regret, not a wall: a command can hide its intent. The wall is the program's own sandbox.
+//! Whatever has a name in `risk/acts.rs` is a reason to ask, but for everyday work: what leaves this Mac stands in one list and not in two.
 //! Commands that are asked about, and everyday ones that are not, are listed in `tests/commands`.
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use crate::model::Mode;
-use crate::shell::{self, Command, Step};
+use crate::shell::{self, Step};
 
 mod acts;
+use acts::Found;
 pub use acts::{Act, Acts, acts};
 
 /// What an agent asks for.
@@ -164,14 +166,14 @@ pub fn is_light(need: &Need, project: &Path, notes: &[PathBuf]) -> bool {
 /// `python3 -c '...'`: what it does stands there, but nobody reads that in passing. A script of the project is another matter, and what the
 /// shell cannot read is no light one either.
 fn is_told_in_another_language(command: &str) -> bool {
-    const LANGUAGES: [&str; 8] = ["python", "python3", "node", "deno", "ruby", "perl", "php", "osascript"];
+    let is_language = |word: &String| LANGUAGES.contains(&base(word)) || matches!(base(word), "bun" | "osascript");
     let is_code = |word: &String| match word.strip_prefix("--") {
         Some(long) => ["eval", "print"].iter().any(|name| long.starts_with(name)),
         None => word.strip_prefix('-').is_some_and(|short| short.contains(['c', 'e', 'p', 'r'])) || word == "eval",
     };
     let is_told = |step: &Step| {
         let Step::Run(shell::Command { words, given, .. }) = step else { return false };
-        let Some(at) = words.iter().position(|word| LANGUAGES.contains(&base(word))) else { return false };
+        let Some(at) = words.iter().position(is_language) else { return false };
         // Up to the script, or to the module behind `-m`. A word right behind another option may still belong to that one, as in
         // `python3 -W ignore -c '...'`.
         let own = &words[at + 1..];
@@ -256,34 +258,13 @@ pub(crate) fn is_secret_place(path: &str) -> bool {
     SECRETS.iter().any(|secret| path.contains(&secret.to_lowercase()))
 }
 
+/// Whether the mode that decides by itself asks about a command.
 fn is_risky(text: &str, start: &Place) -> bool {
-    // What cannot be read may be anything.
-    let Some(steps) = shell::read(text) else { return true };
-    let mut places = vec![Place { line: Line::default(), ..start.clone() }];
-    let mut asks = |step: &Step| match step {
-        Step::Enter => {
-            let outer = places[places.len() - 1].clone();
-            places.push(Place { line: Line::default(), ..outer });
-            false
-        }
-        Step::Leave => {
-            let has_fetched = places.pop().is_some_and(|inner| inner.has_fetched);
-            let outer = places.last_mut().expect("a shell ends after it has begun");
-            outer.has_fetched |= has_fetched;
-            false
-        }
-        Step::Run(command) => places.last_mut().expect("the first shell never ends").run(command),
-    };
-    is_secret(text)
-        || start.here.as_deref().is_some_and(is_secret_folder)
-        || steps.iter().any(&mut asks)
-        || takes_a_key_along(text, start)
-}
-
-/// A key that is opened and something that goes out, in one line: that is how one gets away.
-fn takes_a_key_along(text: &str, start: &Place) -> bool {
-    let acts = acts::acts_at(&Need::Command(text.to_owned(), None), start);
-    acts.contains(&Act::Keys) && acts.contains(&Act::Web)
+    let mut found = Found::default();
+    start.look_through(text, &mut found);
+    // A key that is opened and something that goes out, in one line: that is how one gets away.
+    let takes_a_key_along = found.acts.contains(&Act::Keys) && found.acts.contains(&Act::Web);
+    found.asks || takes_a_key_along || is_secret(text) || start.here.as_deref().is_some_and(is_secret_folder)
 }
 
 /// Where a command runs, and what is known there.
@@ -335,6 +316,11 @@ const MOST_WORDS: usize = 200;
 
 /// Words of the shell itself that stand before a command.
 const BEFORE: &[&str] = &["if", "then", "elif", "else", "while", "until", "do", "!", "{", "coproc"];
+
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish"];
+
+/// They run a file, or code that stands in the command itself.
+const LANGUAGES: &[&str] = &["python", "python3", "node", "tsx", "ts-node", "deno", "ruby", "perl", "php"];
 
 const NOWHERE: &[&str] = &["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "-"];
 
@@ -629,22 +615,6 @@ impl<'a> Place<'a> {
         !self.is_noted(&whole) && (self.is_temporary(&whole) || is_own)
     }
 
-    /// Goes through one command, and tells whether the person has to be asked about it.
-    fn run(&mut self, command: &Command) -> bool {
-        let words: Vec<String> = command.words.iter().flat_map(|word| self.told(word)).collect();
-        if !command.piped {
-            self.line = Line::default();
-        }
-        self.line.texts.extend_from_slice(&command.given);
-        let asks = command.writes.iter().flat_map(|to| self.told(to)).any(|to| !self.may_put(&to));
-        let words = after_words_of_the_shell(&words);
-        if asks || self.asks(words) {
-            return true;
-        }
-        self.remember(words, command.piped);
-        false
-    }
-
     /// What the next commands have to know about this one.
     fn remember(&mut self, words: &[String], is_piped: bool) {
         self.follow(words);
@@ -679,6 +649,12 @@ impl<'a> Place<'a> {
         }
     }
 
+    /// For the commands behind `-exec`: they get the names that this `find` finds.
+    fn with_finds(&self, rest: &[String]) -> Self {
+        let texts = self.line.texts.clone();
+        Place { line: Line { texts, ..self.finds("find", rest) }, ..self.clone() }
+    }
+
     /// About the names of files that a command prints: whether they may lead out of the project or into the notes, and
     /// whether they were chosen by their name.
     fn finds(&self, program: &str, rest: &[String]) -> Line {
@@ -703,25 +679,12 @@ impl<'a> Place<'a> {
         Line { texts: Vec::new(), is_far, is_noted, is_chosen: program == "find" && is_chosen }
     }
 
-    /// Whether the person has to be asked about this one, with its words after those of the shell.
-    fn asks(&self, words: &[String]) -> bool {
-        if self.is_granted(words) {
-            return false;
-        }
+    /// By the way it is done, and by the place, whatever it is called (`one` in `risk/acts.rs`). Commands in it are looked at by themselves.
+    fn is_regretted(&self, words: &[String]) -> bool {
         let Some((program, rest)) = words.split_first() else { return false };
         let name = base(program);
-        // These only change what is known here, and `command -v` only tells where a program is.
-        let is_look = name == "command" && Args::read(name, rest).has(&["v", "V"]);
-        if matches!(name, "cd" | "pushd" | "popd") || named(program).is_some() || is_look {
+        if does_nothing(program, rest) || runs_another(name).is_some() {
             return false;
-        }
-        if let Some(own) = runs_another(name) {
-            let mut inner = Args::inner(name, rest, own).to_vec();
-            if matches!(name, "xargs" | "parallel") && !inner.is_empty() {
-                inner = inner.iter().map(|word| word.replace("{}", FOUND)).collect();
-                inner.push(FOUND.into());
-            }
-            return self.asks(after_words_of_the_shell(&inner));
         }
         let args = Args::read(name, rest);
         let has = |names: &[&str]| args.has(names);
@@ -744,38 +707,21 @@ impl<'a> Place<'a> {
         }
         let lies_far = |path: &&str| !self.holds(path);
         match name {
-            "sh" | "bash" | "zsh" | "dash" | "source" | "." => {
-                let is_told = args.values(&["c"]).next().is_some();
-                let reads = first.is_empty() || has(&["s"]);
-                self.has_fetched
-                    || args.values(&["c"]).any(|text| is_risky(text, self))
-                    || !is_told && says_far(base(first))
-                    || !is_told && reads && self.line.texts.iter().any(|text| is_risky(text, self))
+            _ if SHELLS.contains(&name) || matches!(name, "source" | ".") => {
+                self.has_fetched || !has(&["c"]) && says_far(script_in(&args))
             }
-            "node" | "tsx" | "deno" | "python" | "python3" | "ruby" | "perl" | "php" => {
+            _ if LANGUAGES.contains(&name) => {
                 let is_told = has(&["c", "e", "m", "p", "r", "eval", "print"]);
                 let changes = name == "perl" && has(&["i"]) && args.plain.iter().any(lies_far);
-                changes || says_far(base(first)) || self.has_fetched && first.is_empty() && !is_told
+                changes || says_far(script_in(&args)) || self.has_fetched && first.is_empty() && !is_told
             }
-            "trap" => is_risky(first, self),
             // To end a server is everyday work, and to end everything of a kind is not.
             "pkill" | "killall" => args.plain.is_empty() || args.plain.iter().any(|word| is_of_many(word)),
             "kill" => has(&["1"]) && first.is_empty(),
-            "uv" | "poetry" | "pipenv" | "hatch" | "bundle" | "mise" => {
-                let at = rest.iter().position(|word| matches!(word.as_str(), "run" | "exec"));
-                at.is_some_and(|at| self.asks(Args::inner(name, &rest[at + 1..], 0)))
+            "npm" | "pnpm" | "yarn" | "bun" | "turbo" | "nx" | "lerna" => says_far(script_in(&args)),
+            "make" | "gmake" | "just" | "task" | "rake" | "rails" | "artisan" => {
+                args.plain.iter().any(|word| says_far(word))
             }
-            "npm" | "pnpm" | "yarn" | "bun" => {
-                let script = Args::inner(name, rest, 0);
-                match first {
-                    "exec" | "dlx" | "x" => self.asks(Args::inner("npx", &script[1..], 0)),
-                    "run" | "run-script" => says_far(second),
-                    "install" => false,
-                    // A script of the project, or a program among its packages.
-                    _ => says_far(first) || name != "npm" && self.asks(script),
-                }
-            }
-            "make" | "just" | "task" | "rake" | "rails" | "artisan" => args.plain.iter().any(|word| says_far(word)),
             "docker" | "docker-compose" | "podman" => {
                 let leaves = |word: &&str| ["push", "login", "prune", "rm", "rmi"].contains(word);
                 args.plain.iter().take(2).any(leaves) || args.plain.contains(&"down") && has(&["v", "volumes"])
@@ -789,7 +735,7 @@ impl<'a> Place<'a> {
             "rm" | "rmdir" | "unlink" | "shred" | "rimraf" | "trash" | "del" | "del-cli" => {
                 args.plain.iter().any(|path| !self.may_lose(path))
             }
-            "find" => self.find_asks(rest),
+            "find" => rest.iter().any(|word| word == "-delete") && !self.with_finds(rest).may_lose(FOUND),
             "mv" => {
                 let is_part_of_history = |path: &&str| self.whole(path).is_some_and(|whole| is_history(&whole));
                 args.plain.iter().any(|path| lies_far(path) || is_part_of_history(path))
@@ -830,7 +776,7 @@ impl<'a> Place<'a> {
             }
             "tar" | "unzip" => args.values(&["C", "d", "directory"]).any(|to| !self.may_put(to)),
             "git" => self.git_asks(&args),
-            "gh" => gh_asks(rest, &args),
+            "gh" | "glab" => gh_asks(rest, &args),
             "curl" | "wget" => {
                 let Request { sends, is_foreign, saves } = Request::read(name, rest);
                 sends && is_foreign || saves.iter().any(|to| !self.may_put(to))
@@ -839,18 +785,10 @@ impl<'a> Place<'a> {
         }
     }
 
-    fn find_asks(&self, rest: &[String]) -> bool {
-        let place = Place { line: self.finds("find", rest), ..self.clone() };
-        let is_run = |word: &String| matches!(word.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir");
-        let runs = rest.split(is_run).skip(1).any(|words| {
-            let words = words.iter().take_while(|word| !matches!(word.as_str(), ";" | "+"));
-            let words: Vec<String> = words.map(|word| word.replace("{}", FOUND)).collect();
-            place.asks(after_words_of_the_shell(&words))
-        });
-        runs || rest.iter().any(|word| word == "-delete") && !place.may_lose(FOUND)
-    }
-
     fn git_asks(&self, args: &Args) -> bool {
+        if let Some((there, args)) = self.where_git_runs(args) {
+            return there.git_asks(&args);
+        }
         let has = |names: &[&str]| args.has(names);
         let Some((act, others)) = args.plain.split_first() else { return false };
         let first = others.first().copied().unwrap_or_default();
@@ -890,6 +828,10 @@ impl<'a> Place<'a> {
     }
 }
 
+/// What `gh` and `glab` do without changing anything there.
+const READS: &[&str] =
+    &["view", "list", "diff", "checks", "status", "watch", "download", "clone", "checkout", "get", "lint", "trace"];
+
 fn gh_asks(rest: &[String], args: &Args) -> bool {
     let Some((group, others)) = args.plain.split_first() else { return false };
     match *group {
@@ -905,10 +847,7 @@ fn gh_asks(rest: &[String], args: &Args) -> bool {
             let has_fields = args.has(&["f", "F", "field", "raw-field", "input"]);
             method.map_or(has_fields && !is_question, |method| !only_asks(method))
         }
-        _ => {
-            let reads = ["view", "list", "diff", "checks", "status", "watch", "download", "clone", "checkout"];
-            !others.first().is_some_and(|verb| reads.contains(verb))
-        }
+        _ => !others.first().is_some_and(|verb| READS.contains(verb)),
     }
 }
 
@@ -929,7 +868,7 @@ fn only_reads(name: &str, rest: &[String], args: &Args) -> bool {
     let has = |names: &[&str]| args.has(names);
     match name {
         // They are looked into, unless a file says what they do.
-        "sh" | "bash" | "zsh" | "dash" => has(&["c"]) || args.plain.is_empty(),
+        _ if SHELLS.contains(&name) => has(&["c"]) || args.plain.is_empty(),
         "sort" => !has(&["o", "output"]),
         "yq" => !has(&["i", "inplace"]),
         "git" => matches!(
@@ -1090,6 +1029,13 @@ impl<'a> Args<'a> {
     }
 }
 
+/// These only change what is known here, and `command -v` only tells where a program is.
+fn does_nothing(program: &str, rest: &[String]) -> bool {
+    let name = base(program);
+    let is_look = name == "command" && Args::read(name, rest).has(&["v", "V"]);
+    matches!(name, "cd" | "pushd" | "popd") || named(program).is_some() || is_look
+}
+
 /// Programs that run another one, and how many words of their own stand before it.
 fn runs_another(program: &str) -> Option<usize> {
     match program {
@@ -1111,11 +1057,12 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "gh api" => ("XfFHqt", &["method", "field", "raw-field", "input", "header", "jq", "template", "hostname"]),
         "npm" => ("w", &["prefix", "workspace", "registry"]),
         "pnpm" => ("CF", &["dir", "filter", "registry"]),
-        "yarn" | "bun" => ("", &["cwd"]),
+        "yarn" => ("", &["cwd"]),
+        "bun" => ("ep", &["cwd", "eval", "print"]),
         "npx" | "bunx" | "pnpx" => ("pc", &["package", "call"]),
         "uvx" | "uv" => ("p", &["from", "with", "python"]),
         "docker" | "docker-compose" | "podman" => ("Hfp", &["context", "host", "file", "project-name", "profile"]),
-        "make" => ("Cf", &["directory", "file"]),
+        "make" | "gmake" => ("Cf", &["directory", "file", "makefile"]),
         "env" => ("uCPS", &["unset", "chdir"]),
         "arch" => ("ed", &[]),
         "sandbox-exec" => ("fnpD", &[]),
@@ -1129,10 +1076,11 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "caffeinate" => ("tw", &[]),
         "timeout" | "gtimeout" => ("sk", &["signal", "kill-after"]),
         "xargs" => ("InPLsEJRda", &["max-args", "max-procs", "delimiter", "arg-file"]),
-        "sh" | "bash" | "zsh" | "dash" | "ksh" | "csh" | "tcsh" | "fish" => ("coO", &[]),
+        _ if SHELLS.contains(&program) => ("coO", &[]),
         "python" | "python3" => ("cmWX", &[]),
-        "node" | "tsx" => ("epr", &["eval", "print", "require", "import", "env-file"]),
+        "node" | "tsx" | "ts-node" => ("epr", &["eval", "print", "require", "import", "env-file"]),
         "ruby" | "perl" => ("eI", &[]),
+        "php" => ("rfStd", &[]),
         "sed" => ("ef", &["expression", "file"]),
         "tar" => ("Cf", &["directory", "file"]),
         "unzip" => ("d", &[]),
@@ -1219,6 +1167,13 @@ fn is_of_many(name: &str) -> bool {
 
 fn base(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
+}
+
+/// `npm run deploy`, `yarn workspace web deploy`, `python3 scripts/deploy.py`: the script, by its name alone.
+fn script_in<'a>(args: &Args<'a>) -> &'a str {
+    let own = args.plain.strip_prefix(&["workspace"]).and_then(|rest| rest.get(1..)).unwrap_or(&args.plain);
+    let is_before = |word: &&&str| matches!(**word, "run" | "run-script" | "task");
+    base(own.iter().find(|word| !is_before(word)).copied().unwrap_or_default())
 }
 
 /// Scripts of a project have any names, and these ones say what they do.
@@ -1352,6 +1307,46 @@ mod tests {
         assert!(missed.is_empty(), "went through:\n{}", missed.join("\n===\n"));
     }
 
+    /// There were two lists once, and this one had never heard of GitLab, of `fish` and of a script that pushes.
+    #[test]
+    fn whatever_has_a_name_among_the_acts_is_asked_about_but_for_everyday_work() {
+        const EVERYDAY: [&str; 6] = ["-", "commit", "commit_main", "packages", "web", "keys"];
+        let list = commands(include_str!("../tests/commands/acts.txt")).map(|one| one.split_once('\n').unwrap());
+        // On a branch that nobody can see from here a commit is still a commit.
+        let (at_work, serious): (Vec<_>, Vec<_>) = list.partition(|(names, _)| {
+            *names == "commit unclear" || names.split_whitespace().all(|name| EVERYDAY.contains(&name))
+        });
+        let missed: Vec<_> = serious.into_iter().filter(|(_, command)| !risky(command)).collect();
+        assert!(missed.is_empty(), "went through: {missed:#?}");
+        // A key is one of `SECRETS`, or goes out in the same line.
+        let asked: Vec<_> = at_work.into_iter().filter(|(names, one)| !names.contains("keys") && risky(one)).collect();
+        assert!(asked.is_empty(), "asked about: {asked:#?}");
+    }
+
+    /// Whoever has let an agent go as far as a push is not asked about it, however it is written, and is about all else.
+    #[test]
+    fn what_the_person_has_allowed_is_not_asked_about_in_any_words() {
+        let granted = [Act::Commit, Act::Push].into();
+        let place =
+            Place { granted: &granted, ..Place::new(Path::new("/Users/me"), Path::new("/Users/me/no-such-site")) };
+        for command in [
+            "git push origin fix",
+            "fish -c 'git push origin fix'",
+            "op run -- git push origin fix",
+            "python3 -c \"run(['git', 'push', 'origin', 'fix'])\"",
+            "sh -c 'cat .env.local; git push origin fix'",
+        ] {
+            assert!(!is_risky(command, &place), "{command}");
+        }
+        for command in [
+            "git push --force origin fix",
+            "fish -c 'git push origin main'",
+            "find dist -exec git push origin fix ';' -exec rm -rf ~/x ';'",
+        ] {
+            assert!(is_risky(command, &place), "{command}");
+        }
+    }
+
     /// Within the boundaries a key is asked about in any case (`acts.txt`), and without them only where it could get away.
     #[test]
     fn a_key_that_is_opened_and_stays_on_this_mac_is_no_reason_to_ask() {
@@ -1452,6 +1447,8 @@ mod tests {
             "python3 -W ignore -c 'import shutil; shutil.rmtree(\"docs\")'",
             "node --import tsx -e 'await wipe()'",
             "cd web && node --input-type=module -e 'await fetch(\"https://example.com\")'",
+            "bun -e 'await wipe()'",
+            "npx tsx -e 'await wipe()'",
             "python3 - <<'EOF'\nprint(1)\nEOF",
             "rm -rf ~/Documents",
             "git reset --hard HEAD~3",
@@ -1616,6 +1613,8 @@ mod tests {
         for (command, asks) in [
             ("git checkout src/a.ts", true),
             ("cd src && git checkout a.ts", true),
+            ("git -C src checkout a.ts", true),
+            ("git checkout a.ts", false),
             ("git checkout src", true),
             ("git checkout -b src", false),
             ("git checkout feature/src", false),

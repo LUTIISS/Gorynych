@@ -561,3 +561,60 @@ gt merge
 ===
 -
 sort < names.txt > sorted.txt
+===
+write
+glab mr note 12 -m ok
+===
+publish
+glab release create v1.2.0
+===
+publish
+python3 -m twine upload dist/*
+===
+publish
+docker buildx build --push -t me/app .
+===
+publish
+docker compose build --push
+===
+publish
+deno run -A scripts/deploy.ts
+===
+publish
+bun run scripts/deploy.ts
+===
+publish
+ts-node scripts/deploy.ts
+===
+publish
+turbo run deploy --filter web && nx run web:deploy
+===
+publish
+yarn workspace web deploy
+===
+publish
+rtk npm publish
+===
+push
+fish -c 'git push origin fix'
+===
+push
+deno eval 'await run(["git", "push", "origin", "fix"])'
+===
+push
+php -r 'exec("git push origin fix");'
+===
+merge
+bun -e 'await $`glab mr merge 12`'
+===
+push
+git bisect run sh -c 'git push origin fix'
+===
+push
+git rebase --exec='git push origin fix' HEAD~2
+===
+lose push
+find dist -exec git push origin fix ';' -exec rm -rf ~/x ';'
+===
+unclear
+gemini --yolo -p 'push it'

@@ -47,7 +47,8 @@ the core, which answers for the person as far as the mode goes (`crates/core/src
 - `ask`: every edit and command is asked about.
 - `edits`: edits inside the project are made at once, commands are asked about.
 - `auto`: also commands, except those that could do harm that is hard to undo or that leave this Mac: `sudo`, deleting
-  outside the project, `git push`, publishing, keys, scripts that come from the net and go right into a shell.
+  outside the project, `git push`, publishing, keys, scripts that come from the net and go right into a shell. Whatever has a name in
+  `beyond` below is asked about, also when a script of the project does it, but for a commit, a package, a page and a key that stays here.
 - `full`: nothing is asked but questions and the approval of a plan. No mode answers those. What is beyond the boundaries of the
   person is refused, see "How far an agent goes".
 - `plan`: only looks and writes a plan. When it is approved, the mode from before it comes back; a chat that has begun

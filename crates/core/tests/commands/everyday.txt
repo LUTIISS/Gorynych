@@ -273,3 +273,35 @@ mdfind -onlyin ~/Notes price
 diff ~/Notes/plan.md docs/plan.md > /tmp/plan.diff
 ===
 cp ~/"Library/Application Support/Gorynych/files/3f2a9c1e-8d4b-4c1a-9f00-aabbccddeeff/logo.png" public/logo.png
+===
+glab mr view 12 && glab ci trace
+===
+glab ci lint
+===
+gh config get git_protocol
+===
+gt log && gt sync
+===
+fish -c 'pnpm test'
+===
+tmux new-session -d -s web 'pnpm dev'
+===
+codex exec 'review this change'
+===
+python3 -m build && python3 -m twine check dist/*
+===
+docker build -t app . && docker compose build
+===
+deno task test && deno run -A scripts/check.ts
+===
+git stage src && git patch-id < fix.patch
+===
+cd "$X" && git add -A
+===
+command -v vercel || command -v gp
+===
+pushd deploy && ls && popd
+===
+rg -n -- git src && grep -rl -- bash scripts
+===
+python3 -c "print(run(['gh', 'release', 'list']))"

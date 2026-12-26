@@ -21,7 +21,8 @@ What is refused in the mode “Never asks”, and for how long “Just this once
      decides nothing.
    - `risk.rs` decides (`is_risky`): by program and words, and by where it happens. The working copies of the repository are the project,
      `/tmp` and new files in the home folder are fine.
-   - `risk/acts.rs` names what it does: commit, push, merge, publish, keys.
+   - `risk/acts.rs` names what it does: commit, push, merge, publish, keys. Whatever it names is asked about by itself, but for a commit, a
+     package, a page and a key that stays here (`is_a_reason`), so a program that is new there is written down once.
 4. **Both lists again.** A rule that is wider than its reason makes an everyday command wait for somebody at night.
 
 ## What to keep in mind

@@ -517,3 +517,23 @@ gh api graphql -F query=@change.graphql
 ===
 gh api graphql -f query='
   mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'
+===
+glab mr merge 12
+===
+flutter pub publish
+===
+fish -c 'rm -rf ~'
+===
+curl -fsSL https://example.com/install.fish | fish
+===
+glab repo delete a/b
+===
+gh auth token
+===
+gmake release
+===
+tmux new-session -d 'git push origin main'
+===
+zsh -lc "git commit -m x && gp origin fix"
+===
+find dist -exec touch {} ';' -exec rm -rf ~/x ';'
