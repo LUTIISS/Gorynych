@@ -6,9 +6,9 @@ name: Mac
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "site/**", "web/**"]
+    paths-ignore: ["**.md", "site/**", "scripts/desktop/**", ".github/workflows/desktop.yml", ".github/workflows/first-day.yml", "scripts/first-day.sh", "web/**"]
   pull_request:
-    paths-ignore: ["**.md", "site/**", "web/**"]
+    paths-ignore: ["**.md", "site/**", "scripts/desktop/**", ".github/workflows/desktop.yml", ".github/workflows/first-day.yml", "scripts/first-day.sh", "web/**"]
   workflow_dispatch:
 
 permissions:

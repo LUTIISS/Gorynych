@@ -1,0 +1,26 @@
+# Pictures and films of Gorynych on a real desktop of macOS, for README.md and the landing page. On a Mac of GitHub, which nobody sits at and
+# which is thrown away afterwards: the app is shown with agents that only pretend, and nobody signs in anywhere. By hand.
+name: Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    if: github.repository == 'LUTIISS/Gorynych'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/desktop/film.sh "$RUNNER_TEMP/film"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: film
+          path: ${{ runner.temp }}/film
+          retention-days: 14
