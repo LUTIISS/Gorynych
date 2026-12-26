@@ -153,7 +153,8 @@ function InTheHand({ held: { id, told, isToCome }, isLeaving, placeOf, take, onG
           role="img"
           tabIndex={0}
           aria-label={`${sideInWords(told, side)} ${words.how}`}
-          className="biscuit-table relative touch-none rounded-xl select-none"
+          data-bare={real ? undefined : ""}
+          className="biscuit-table relative isolate touch-none rounded-xl select-none"
           {...hands}
         >
           {thing === "none" ? <Flat id={id} told={told} side={side} /> : null}

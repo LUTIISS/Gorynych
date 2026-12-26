@@ -64,6 +64,9 @@ test("a press takes one into the hand, it can be turned over, and it goes back t
   await expect(thing(page)).toHaveAccessibleName(new RegExp(word("Колобок. Долго ловили", "The runaway bun. Two hunted")));
   // While it is in the hand its place on the shelf is empty, unless this browser can only show a picture of it.
   await expect.poll(async () => (await page.locator("canvas").count()) === 0 || (await flat(page, "bun").isHidden())).toBe(true);
+  // The thing draws its own table. The brown one under it is only for a browser without a thing, or it would lie on the shelf like a sheet while the thing flies.
+  const brown = () => thing(page).evaluate((table) => getComputedStyle(table, "::before").opacity);
+  await expect.poll(async () => `${await page.locator("canvas").count()} thing, brown ${await brown()}`).toMatch(/^(0 thing, brown 1|1 thing, brown 0)$/);
 
   await page.keyboard.press("Enter");
   await expect(thing(page)).toHaveAccessibleName(onTheBack());
