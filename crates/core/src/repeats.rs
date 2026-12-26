@@ -117,18 +117,18 @@ impl Core {
     }
 
     pub fn say_what_is_due(self: &Arc<Self>, now: &ZonedDateTime) {
-        let due = {
-            let inner = self.lock();
-            let Ok(repeats) = inner.store.repeats() else { return };
-            let is_due = |repeat: &Repeat| {
-                let next = repeat.next.as_ref().and_then(|next| next.parse::<Timestamp>().ok());
-                repeat.on && next.is_some_and(|next| next <= now.timestamp())
-            };
-            repeats.into_iter().filter(is_due).collect::<Vec<_>>()
-        };
-        for mut repeat in due {
-            repeat.next = next(&repeat.rule, now).map(|moment| moment.to_string());
-            if let Err(problem) = self.say_what_repeats(&repeat, "") {
+        let Ok(repeats) = self.lock().store.repeats() else { return };
+        for mut repeat in repeats.into_iter().filter(|repeat| repeat.on) {
+            let Some(at) = repeat.next.as_ref().and_then(|next| next.parse::<Timestamp>().ok()) else { continue };
+            let after = next(&repeat.rule, now);
+            // It never lies further away than its rule names from now on, unless the clock of the Mac was set back: then it would be silent
+            // for as long as that.
+            let is_too_far = after.is_some_and(|after| after < at);
+            if at > now.timestamp() && !is_too_far {
+                continue;
+            }
+            repeat.next = after.map(|moment| moment.to_string());
+            if !is_too_far && let Err(problem) = self.say_what_repeats(&repeat, "") {
                 // The chat is in the trash, or nobody is left in it. The person switches it on again if it is wanted.
                 note!("a repeat was switched off: {problem:#}");
                 (repeat.on, repeat.next) = (false, None);

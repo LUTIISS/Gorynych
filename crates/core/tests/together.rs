@@ -306,6 +306,21 @@ async fn the_clock_speaks_for_the_person() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_clock_that_was_set_back_does_not_silence_what_repeats() {
+    let desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let to = [chat.members[0].id.clone()];
+    desk.core.keep_repeat(None, &chat.id, "который раз", &to, Rule::Every { minutes: 30 }, true).unwrap();
+    let said = || desk.core.events(&chat.id, None, 100).unwrap().0.len();
+    let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::system());
+    let yesterday = now - jiff::SignedDuration::from_hours(24);
+    desk.core.say_what_is_due(&yesterday);
+    assert_eq!(said(), 0, "it is not its time");
+    desk.core.say_what_is_due(&(yesterday + jiff::SignedDuration::from_mins(31)));
+    assert!(said() > 0, "it would have been silent for a whole day");
+}
+
+#[test(flavor = "multi_thread")]
 async fn what_the_clock_says_can_be_said_right_now_and_the_clock_does_not_mind() {
     let mut desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);

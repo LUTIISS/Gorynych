@@ -536,9 +536,10 @@ impl Core {
         }
         let kept = Kept::of(&self.lock().store)?;
         let folder = self.copies_folder(&kept);
-        let last = tokio::task::spawn_blocking(move || list(&folder)).await?.into_iter().next();
-        let last = last.and_then(|copy| Some(moment_of(&copy.name)?.0));
-        if last.is_some_and(|last| last.date() >= now.date()) {
+        let all = tokio::task::spawn_blocking(move || list(&folder)).await?;
+        // One of tomorrow was made while the clock of this Mac was wrong. There would be no other until its day has come.
+        let last = all.iter().filter_map(|copy| Some(moment_of(&copy.name)?.0)).find(|last| last.date() <= now.date());
+        if last.is_some_and(|last| last.date() == now.date()) {
             return Ok(false);
         }
         let is_late = last.is_none_or(|last| {

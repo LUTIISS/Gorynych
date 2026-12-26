@@ -156,6 +156,24 @@ async fn no_sign_in_no_key_and_no_device_goes_into_a_copy() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_copy_that_was_made_while_the_clock_was_wrong_does_not_stop_all_others() {
+    let desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    assert!(desk.core.copy_if_due(&in_days(0)).await.unwrap());
+    // The Mac believed that it was ten years later.
+    let folder = PathBuf::from(desk.core.copies().unwrap().folder);
+    let zips = std::fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().path());
+    for zip in zips.filter(|path| path.extension().is_some_and(|end| end == "zip")) {
+        let name = zip.file_name().unwrap().to_string_lossy().into_owned();
+        std::fs::rename(&zip, folder.join(format!("203{}", &name[3..]))).unwrap();
+    }
+    let title = ChatChange { title: Some("Другое имя".into()), ..ChatChange::default() };
+    desk.core.change_chat(&chat.id, &title).unwrap();
+    assert!(desk.core.copy_if_due(&in_days(0)).await.unwrap(), "there would be no other copy for ten years");
+    assert!(!desk.core.copy_if_due(&in_days(0)).await.unwrap(), "and still one a day is enough");
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_day_has_one_copy_while_nobody_works_and_only_when_something_is_new() {
     let mut desk = Desk::new().await;
     let core = desk.core.clone();
