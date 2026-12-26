@@ -1216,8 +1216,9 @@ other side is `mac.rs`). Agents, subscriptions and files stay where they are.
 | `DELETE /api/macs/:id` | | `{}`; everything of it goes here, and it takes this Mac off its list, now or when it is back |
 
 `{ type: "mac", mac }` comes right after every snapshot and whenever something about the whole has changed: `{ id, name, address, state,
-since?, rev, projects, roles, chats, live }`. `state` is `looking`, `here`, `away` with `since` (when it has last said something, if it ever
-has), or `strange`: it does not let this Mac in any more, and nothing of it is left here. A single change is `{ type: "there", mac, push }`,
+since?, opened?, rev, projects, roles, chats, live }`. `state` is `looking`, `here`, `away` with `since` (when it has last said something, if it
+ever has), or `strange`: it does not let this Mac in any more, and nothing of it is left here. `away` with `opened: true` means that it does
+answer and somebody opens the sealed line on the way ("Who is on the line"). A single change is `{ type: "there", mac, push }`,
 where `push` is `chat`, `chat_gone`, `event`, `live`, `live_tool`, `projects` or `roles` as for this Mac, and `{ type: "mac_gone", id }`
 ends it. Every id of its things begins with a mark, `~m3k9~`, and a request with such an id is passed on: the events of a chat, messages
 with files, `look`, `line`, answers to questions, `stop`, `again`, files, and everything under `/papers` but `open`. Anything else is
@@ -1237,7 +1238,16 @@ come through as it is (HMAC-SHA-256), and each keeps the public key (P-256) of t
 `POST /api/mac/hello` (`{ id, nonce }`): the one that is asked signs first, so another program at its port learns nothing but a number, and
 whoever is not on the list gets no signature at all. Then `POST /api/mac/enter` with a signature over its question brings a token, which only
 lives in the memory of both. Signatures and proofs name the address where the asked one is reached, so somebody in between who hands
-everything on gets no further. These three requests are open to anybody, and to a Gorynych of another account of this Mac also at the home
+everything on gets no further.
+
+**Who is on the line.** A virus scanner or an employer can have a certificate of its own that this Mac believes, and then stands in between under
+the right name. So behind its nonce, after a dot, each side writes the SHA-256 of the certificate that it has on this line (`with_seals` in
+`mac.rs`): the calling one what it was shown, the called one what `helpers/tunnel/seal.go` has shown, the last two while one is renewed. The
+nonces are signed or proven anyway, so nobody can take that out. When both say something and it is not the same, nothing goes over that
+line: `409 {"code":"opened_on_the_way"}`, a link is not used up, and the page is told `away` with `opened`. One from before 0.15.2 says
+nothing, and with it nothing is compared. Between two accounts of one Mac nothing is sealed.
+
+The three requests above are open to anybody, and to a Gorynych of another account of this Mac also at the home
 door: its lines pass there with these three and with such a token, and with nothing else, whatever cookie they bring (`whose.rs`).
 
 A device that is a Mac (`Device.mac`) has no passkey and never passes for a face. It may do what `MAY` in `mac.rs` names, everything else is

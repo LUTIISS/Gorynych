@@ -82,6 +82,20 @@ test("while it sleeps its chats can be read, and what is written meanwhile goes 
   await expect(thread(page)).toContainText("Сделано: Когда проснёшься", { timeout: 15_000 });
 });
 
+test("a line that somebody opens on the way is told as such, with what one can do about it", async ({ page, core }) => {
+  core.there.add("Mac mini", { state: "away", since: new Date().toISOString(), opened: true });
+  await page.goto(`${core.url}/chat/~mini~draft`);
+  await expect(main(page).getByRole("status").filter({ hasText: "Соединение с Mac mini кто-то вскрывает по дороге." })).toContainText(
+    "Исключи адрес gorynych.tail1.ts.net из проверки антивируса",
+  );
+  await expect(main(page)).not.toContainText("спит");
+  await page.goto(`${core.url}/settings/devices`);
+  const row = others(page).getByRole("listitem");
+  await expect(row).toContainText("Чаты через него не идут. Исключи адрес gorynych.tail1.ts.net из проверки или подключись из другой сети.");
+  core.there.change({ state: "here", since: undefined, opened: undefined });
+  await expect(row).toContainText("На связи, 2 чата");
+});
+
 test("a chat that could not be read while its Mac was asleep is there as soon as it is back", async ({ page, core }) => {
   core.there.add();
   core.failures.push({ request: "GET /api/chats/~mini~draft/events", how: "refuse", status: 503, code: "away", problem: "Mac mini сейчас не отвечает" });

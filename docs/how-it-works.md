@@ -73,6 +73,7 @@ days. The chat goes on all the same: the agent is told what stands in it.
 | The app crashes | The same. It does not come back by itself | A program that is still writing for nobody is ended before its conversation goes on |
 | The Mac sleeps | All there | While one writes, the Mac does not fall asleep by itself. A closed lid wins |
 | There is no net | Can be read as always | Fail with a reason, and a button to try again |
+| A virus scanner or a program of an employer opens the line to another Mac | They stay in the list, and what was read last can be read | Nothing goes over that line until the address is excluded there. Two Macs notice it when both have 0.15.2 or newer. A page in a browser cannot: there the one who looks after that computer can read along |
 | Another Mac whose chats stand here falls asleep | They stay in the list, and what was read last can be read | They are on that Mac. What is written to them meanwhile waits |
 | The disk is full | What is written is safe, and there is a word before it comes to that. A new message is refused in plain words. From then on files are not remembered before messages | Their words wait in memory and are written down as soon as there is room |
 | The app is deleted | Stay in the folder, and a new installation finds them. When a cleaner has taken the folder along, there are the copies | |

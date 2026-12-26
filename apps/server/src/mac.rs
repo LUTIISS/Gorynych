@@ -279,6 +279,10 @@ pub async fn meet(
     let at = called(&server, door)?;
     let open = server.core.open_links()?;
     let meant = open.iter().find(|code| is_proven(Side::Here, code, &at, &[nonce, said_key, name], proof));
+    // Before the link is used up: from another network it is still good.
+    if meant.is_some() && is_opened(nonce, &server.certificates(door)) {
+        return Ok(opened_on_the_way());
+    }
     let id = meant.map(|code| server.core.connect_mac(code, name, &key)).transpose()?.flatten();
     let (Some(code), Some(id)) = (meant, id) else {
         tokio::time::sleep(FOR_A_STRANGER).await;
@@ -326,6 +330,42 @@ fn nobody() -> Response {
     refuse(StatusCode::UNAUTHORIZED, NOBODY, words)
 }
 
+/// Behind a nonce stands which certificate its side has on this line. A program of an employer or a virus scanner that opens sealed lines
+/// shows one of its own, and then the two do not say the same. Both nonces are signed or proven in any case, so nobody on the way can take this
+/// out or put in another. One from before 0.15.2 says nothing here, and hands ours on as a part of the nonce.
+const SEAL: char = '.';
+
+pub fn with_seals<'a>(nonce: String, certificates: impl IntoIterator<Item = &'a String>) -> String {
+    certificates.into_iter().fold(nonce, |said, one| format!("{said}{SEAL}{one}"))
+}
+
+/// The nonce itself, and what stands behind it.
+fn seals_in(nonce: &str) -> (&str, Vec<&str>) {
+    let mut parts = nonce.split(SEAL);
+    (parts.next().unwrap_or_default(), parts.collect())
+}
+
+/// Whether the other side has another certificate on this line than we have. Where one of the two says nothing, nobody can tell.
+pub fn is_opened<'a>(nonce: &str, ours: impl IntoIterator<Item = &'a String>) -> bool {
+    let (_, theirs) = seals_in(nonce);
+    let mut ours = ours.into_iter().peekable();
+    !theirs.is_empty() && ours.peek().is_some() && !ours.any(|one| theirs.contains(&one.as_str()))
+}
+
+/// The code of an answer to whoever sees another certificate than ours.
+pub const OPENED: &str = "opened_on_the_way";
+
+fn opened_on_the_way() -> Response {
+    refuse(StatusCode::CONFLICT, OPENED, opened())
+}
+
+pub fn opened() -> &'static str {
+    word!(
+        "Соединение с этим Mac кто-то вскрывает по дороге. Так делают антивирусы и рабочие компьютеры. Исключи его адрес из проверки или подключись из другой сети",
+        "A program on the way opens the sealed line between the two Macs, as virus scanners and company computers do. Exclude the address of that Mac there, or use another network"
+    )
+}
+
 /// Strangers do not get to see a signature of ours: they could ask for any number of them and learn something from each.
 pub async fn hello(
     State(server): State<Arc<Server>>,
@@ -336,7 +376,8 @@ pub async fn hello(
         tokio::time::sleep(FOR_A_STRANGER).await;
         return Ok(nobody());
     }
-    let (at, nonce) = (called(&server, door)?, server.questions.ask());
+    let nonce = with_seals(server.questions.ask(), &server.certificates(door));
+    let at = called(&server, door)?;
     let words = Words { side: Side::There, at: &at, device: &id, asked: &asked, answered: &nonce };
     let signature = words.sign(&own_key(&server)?);
     Ok(Json(Answer { nonce, signature }).into_response())
@@ -355,7 +396,10 @@ pub async fn enter(
         return Ok(nobody());
     }
     // Each of our questions is good for one answer.
-    server.questions.answered(nonce)?;
+    server.questions.answered(seals_in(nonce).0)?;
+    if is_opened(asked, &server.certificates(door)) {
+        return Ok(opened_on_the_way());
+    }
     let _ = server.core.seen_device(id);
     Ok(Json(Inside { token: server.guests.let_in(id) }).into_response())
 }
@@ -587,6 +631,20 @@ mod tests {
         ] {
             assert!(!asks(&method, path), "{method} {path}");
         }
+    }
+
+    #[test]
+    fn what_stands_behind_a_nonce_says_who_has_which_certificate() {
+        let [ours, before, theirs] = ["ours", "before", "theirs"].map(str::to_owned);
+        let both = [ours.clone(), before.clone()];
+        let said = with_seals("nonce".to_owned(), &both);
+        assert_eq!((said.as_str(), seals_in(&said).0), ("nonce.ours.before", "nonce"));
+        assert!(!is_opened(&said, [&ours]) && !is_opened(&said, [&before]), "one that was renewed a moment ago");
+        assert!(is_opened(&said, [&theirs]) && is_opened("nonce.theirs", &both));
+        // An older one says nothing, and neither does another account of this Mac, where nothing is sealed.
+        assert!(!is_opened("nonce", &both) && !is_opened(&said, []));
+        let longest = with_seals(secret(), [&face::encode(&[0; 32])]);
+        assert!(longest.len() <= 100, "an older one takes no more: {}", longest.len());
     }
 
     #[test]

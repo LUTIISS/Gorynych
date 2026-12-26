@@ -112,6 +112,9 @@ pub enum How {
         /// When it has last said something. Missing when that was never.
         #[serde(skip_serializing_if = "Option::is_none")]
         since: Option<String>,
+        /// It is there, and somebody on the way opens the line to it. A page that does not know this yet takes it for asleep.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        opened: bool,
     },
     /// It does not know us any more: somebody has taken this Mac off its list.
     Strange,
@@ -594,9 +597,21 @@ impl std::fmt::Display for Away {
     }
 }
 
+/// Somebody opens the line on the way (`mac::is_opened`). Nothing goes over it then, and there is no button for that either.
+#[derive(Debug)]
+struct Opened;
+
+impl std::fmt::Display for Opened {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(mac::opened())
+    }
+}
+
+impl std::error::Error for Opened {}
+
 /// Everything but a clear no.
 fn away(why: anyhow::Error) -> anyhow::Error {
-    if why.is::<Refusal>() || why.is::<Stranger>() { why } else { why.context(Away) }
+    if why.is::<Refusal>() || why.is::<Stranger>() || why.is::<Opened>() { why } else { why.context(Away) }
 }
 
 fn somebody_else() -> &'static str {
@@ -605,13 +620,18 @@ fn somebody_else() -> &'static str {
 
 /// First the other one shows who it is, and only then we do. So a program that waits at its port learns nothing.
 async fn knock(server: &Server, known: &Known, address: &Address) -> Result<Way> {
-    let mut way = Way::open(address).await?;
-    let (id, asked) = (known.device.clone(), secret());
+    greet(server, known, address, Way::open(address).await?).await
+}
+
+async fn greet(server: &Server, known: &Known, address: &Address, mut way: Way) -> Result<Way> {
+    let (id, asked) = (known.device.clone(), mac::with_seals(secret(), way.certificate()));
     let hello = json!(Hello { id: id.clone(), nonce: asked.clone() });
     let answer: Answer = way.ask_a_stranger("/api/mac/hello", &hello).await.map_err(stranger)?;
     let at = address.as_host();
     let words = Words { side: Side::There, at: &at, device: &id, asked: &asked, answered: &answer.nonce };
     ensure!(words.are_signed(&face::decode(&known.key)?, &answer.signature), somebody_else());
+    // Before we show who we are: whoever sits on this line would be let in with that.
+    ensure!(!mac::is_opened(&answer.nonce, way.certificate()), Opened);
     let words = Words { side: Side::Here, ..words };
     let signature = words.sign(&mac::own_key(server)?);
     let enter = json!(Enter { id, asked, nonce: answer.nonce, signature });
@@ -634,8 +654,12 @@ fn too_old(why: anyhow::Error) -> anyhow::Error {
 
 /// Whoever is not on its list any more hears a plain no. Anybody at that address could say it, and could as well be silent.
 fn stranger(why: anyhow::Error) -> anyhow::Error {
-    let is_nobody = why.downcast_ref::<Refusal>().is_some_and(|no| no.code == mac::NOBODY);
-    if is_nobody { Stranger.into() } else { why }
+    let code = why.downcast_ref::<Refusal>().map(|no| no.code.as_str());
+    match code {
+        Some(mac::NOBODY) => Stranger.into(),
+        Some(mac::OPENED) => Opened.into(),
+        _ => why,
+    }
 }
 
 /// Lines of the stream of another Mac, as they come.
@@ -766,13 +790,13 @@ impl Server {
         };
         ensure!(address.far || address.port != self.port, only_there());
         let key = face::encode(&mac::open_part(&mac::own_key(self)?));
-        let (code, at, nonce) = (hash(&code), address.as_host(), secret());
+        let way = Way::open(&address).await;
+        let mut way = if address.far { way? } else { way.context(only_there())? };
+        let (code, at, nonce) = (hash(&code), address.as_host(), mac::with_seals(secret(), way.certificate()));
         let name = mac::name_of_this_mac(address.far).await;
         let proof = mac::prove(Side::Here, &code, &at, &[&nonce, &key, &name]);
         let meet = json!(Meet { name, key, nonce: nonce.clone(), proof });
-        let way = Way::open(&address).await;
-        let mut way = if address.far { way? } else { way.context(only_there())? };
-        let met: Met = way.ask_a_stranger("/api/mac/meet", &meet).await.map_err(too_old)?;
+        let met: Met = way.ask_a_stranger("/api/mac/meet", &meet).await.map_err(stranger).map_err(too_old)?;
         let is_it = mac::is_proven(Side::There, &code, &at, &[&nonce, &met.key, &met.id, &met.name], &met.proof);
         ensure!(is_it, somebody_else());
         // It was disconnected while it was away, and has not heard so yet. Now that would send this Mac away again.
@@ -911,7 +935,8 @@ async fn follow(server: Weak<Server>, other: Arc<Other>) {
         };
         // The other lines have most likely gone the same way, and would only keep the next question waiting.
         locked(&other.ways).clear();
-        let is_strange = why.is_err_and(|why| why.is::<Stranger>());
+        let is_because = |of: fn(&anyhow::Error) -> bool| why.as_ref().is_err_and(of);
+        let (is_strange, opened) = (is_because(|why| why.is::<Stranger>()), is_because(|why| why.is::<Opened>()));
         let has_met = locked(&other.picture).meetings != before;
         if has_met {
             failures = 0;
@@ -921,8 +946,8 @@ async fn follow(server: Weak<Server>, other: Arc<Other>) {
             let how = match &picture.how {
                 _ if is_strange => How::Strange,
                 // An app that is closed and opened again, or a net that has blinked, is no news for anybody.
-                How::Here if failures < 2 => How::Here,
-                _ => How::Away { since: picture.seen.map(|at| at.to_string()) },
+                How::Here if failures < 2 && !opened => How::Here,
+                _ => How::Away { since: picture.seen.map(|at| at.to_string()), opened },
             };
             let is_news = picture.how != how;
             if is_news {
@@ -1313,7 +1338,7 @@ fn in_words(other: &Other, why: &anyhow::Error) -> String {
 
 fn no(other: &Other, why: anyhow::Error, is_about_files: bool) -> Response {
     let words = in_words(other, &why);
-    if why.is::<Away>() {
+    if why.is::<Away>() || why.is::<Opened>() {
         return refuse(StatusCode::SERVICE_UNAVAILABLE, "away", &words);
     }
     match why.downcast_ref::<Refusal>() {
@@ -1516,6 +1541,132 @@ mod tests {
     fn event(seq: i64, text: &str) -> ChatEvent {
         let event = json!({ "seq": seq, "chatId": "c0", "memberId": "a", "at": "", "body": { "kind": "answer", "text": text } });
         serde_json::from_value(event).unwrap()
+    }
+
+    /// Two of them that know each other. The one that is called is reached from outside, as its tunnel hands on what comes.
+    struct Two {
+        here: Arc<Server>,
+        there: Arc<Server>,
+        known: Known,
+        door: std::net::SocketAddr,
+        _dirs: [tempfile::TempDir; 2],
+    }
+
+    impl Two {
+        async fn new() -> Self {
+            let dirs = [(); 2].map(|()| tempfile::tempdir().unwrap());
+            let [here, there] = [0, 1].map(|n| {
+                let core = gorynych_core::Core::open(&gorynych_core::Paths::new(dirs[n].path().join("data"))).unwrap();
+                Server::new(core, 8800, Some("https://mac.example"))
+            });
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let door = listener.local_addr().unwrap();
+            let router = crate::router(there.clone(), crate::Door::Outside);
+            tokio::spawn(async move { axum::serve(listener, router).await });
+            there.core.add_link("link", crate::guard::seconds() + 60, None).unwrap();
+            let key = |server: &Arc<Server>| mac::open_part(&mac::own_key(server).unwrap());
+            let device = there.core.connect_mac("link", "Mac", &key(&here)).unwrap().unwrap();
+            let address = Address { far: true, host: "mac.example".into(), port: 443 };
+            let known = Known { id: "m".into(), name: "Mac".into(), address, device, key: face::encode(&key(&there)) };
+            Self { here, there, known, door, _dirs: dirs }
+        }
+
+        /// `shown`: which certificate this side has seen on the line. An older one does not say.
+        async fn way(&self, shown: Option<&str>) -> Way {
+            let line = tokio::net::TcpStream::connect(self.door).await.unwrap();
+            Way::over(line, &self.known.address, shown.map(str::to_owned)).await.unwrap()
+        }
+
+        async fn meets(&self, shown: Option<&str>) -> Result<(), bool> {
+            let met = greet(&self.here, &self.known, &self.known.address, self.way(shown).await).await;
+            met.map(drop).map_err(|why| why.is::<Opened>())
+        }
+    }
+
+    #[tokio::test]
+    async fn two_macs_notice_whoever_opens_the_line_between_them() {
+        let two = Two::new().await;
+        // That Mac is older, or its tunnel has not said anything yet.
+        assert_eq!(two.meets(Some("ours")).await, Ok(()));
+        two.there.has_a_certificate("ours".into());
+        assert_eq!(two.meets(Some("ours")).await, Ok(()));
+        assert_eq!(two.meets(None).await, Ok(()), "this one is older");
+        assert_eq!(two.meets(Some("theirs")).await, Err(true));
+        // A new certificate, while a line is still open under the one before.
+        two.there.has_a_certificate("next".into());
+        for shown in ["ours", "next"] {
+            assert_eq!(two.meets(Some(shown)).await, Ok(()), "{shown}");
+        }
+        two.there.has_a_certificate("the one after".into());
+        assert_eq!(two.meets(Some("ours")).await, Err(true), "it is long over");
+    }
+
+    /// With what stands in the next question whoever sits on the line would be let in over there.
+    #[tokio::test]
+    async fn over_an_opened_line_this_mac_does_not_show_who_it_is() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        let mut two = Two::new().await;
+        let key = mac::own_key(&two.there).unwrap();
+        let greets = async move |Json(Hello { id, nonce: asked }): Json<Hello>| {
+            let nonce = mac::with_seals("a question".to_owned(), [&"ours".to_owned()]);
+            let words = Words { side: Side::There, at: "mac.example", device: &id, asked: &asked, answered: &nonce };
+            let signature = words.sign(&key);
+            Json(Answer { nonce, signature })
+        };
+        // This one lets everybody in, and only counts them.
+        let came = Arc::new(AtomicUsize::new(0));
+        let count = came.clone();
+        let lets_in = async move |Json(_): Json<Enter>| {
+            count.fetch_add(1, SeqCst);
+            Json(Inside { token: "token".into() })
+        };
+        let [hello, enter] = ["/api/mac/hello", "/api/mac/enter"];
+        let router = Router::new().route(hello, post(greets)).route(enter, post(lets_in));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        two.door = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        assert_eq!((two.meets(Some("theirs")).await, came.load(SeqCst)), (Err(true), 0));
+        assert_eq!((two.meets(Some("ours")).await, came.load(SeqCst)), (Ok(()), 1));
+    }
+
+    /// The other side looks by itself, so it is enough when one of the two does.
+    #[tokio::test]
+    async fn the_mac_that_is_called_lets_nobody_in_over_an_opened_line_and_the_link_stays_good() {
+        let two = Two::new().await;
+        two.there.has_a_certificate("ours".into());
+        let mut way = two.way(None).await;
+        let asked = mac::with_seals(secret(), [&"theirs".to_owned()]);
+        let hello = json!(Hello { id: two.known.device.clone(), nonce: asked.clone() });
+        let answer: Answer = way.ask_a_stranger("/api/mac/hello", &hello).await.unwrap();
+        let (id, at) = (two.known.device.clone(), two.known.address.as_host());
+        let words = Words { side: Side::Here, at: &at, device: &id, asked: &asked, answered: &answer.nonce };
+        let signature = words.sign(&mac::own_key(&two.here).unwrap());
+        // Nobody on the way can take out what stands behind the nonce.
+        let bare = answer.nonce.split('.').next().unwrap();
+        let there = face::decode(&two.known.key).unwrap();
+        assert!(Words { side: Side::There, ..words }.are_signed(&there, &answer.signature) && bare != answer.nonce);
+        assert!(!Words { side: Side::There, answered: bare, ..words }.are_signed(&there, &answer.signature));
+        let enter = json!(Enter { id: id.clone(), asked: asked.clone(), nonce: answer.nonce.clone(), signature });
+        let refused = way.ask_a_stranger::<Inside>("/api/mac/enter", &enter).await.err().unwrap();
+        assert!(stranger(refused).is::<Opened>());
+
+        let code = hash(&secret());
+        two.there.core.add_link(&code, crate::guard::seconds() + 60, None).unwrap();
+        let meets = |nonce: String| {
+            let key = face::encode(&mac::open_part(&mac::own_key(&two.here).unwrap()));
+            let proof = mac::prove(Side::Here, &code, &at, &[&nonce, &key, "Mac"]);
+            json!(Meet { name: "Mac".into(), key, nonce, proof })
+        };
+        let refused = way.ask_a_stranger::<Met>("/api/mac/meet", &meets(asked)).await.err().unwrap();
+        assert!(stranger(refused).is::<Opened>());
+        let nonce = mac::with_seals(secret(), [&"ours".to_owned()]);
+        way.ask_a_stranger::<Met>("/api/mac/meet", &meets(nonce)).await.expect("the link was used up");
+    }
+
+    #[test]
+    fn a_page_that_does_not_know_it_yet_takes_an_opened_line_for_a_mac_that_sleeps() {
+        assert_eq!(json!(How::Away { since: None, opened: true }), json!({ "state": "away", "opened": true }));
+        assert_eq!(json!(How::Away { since: None, opened: false }), json!({ "state": "away" }));
     }
 
     #[tokio::test(start_paused = true)]

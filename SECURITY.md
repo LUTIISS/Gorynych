@@ -9,6 +9,7 @@ and for five minutes, from outside a face is needed as well, and pages keep no k
 (`apps/server/src/entrance.rs`), and at a computer of somebody else one is a guest for an hour (`apps/server/src/visits.rs`). What agents write is foreign text and never
 becomes a command or a part of the page. On the Mac itself only programs of the same account get in (`apps/server/src/whose.rs`).
 Another Gorynych that is let in has a key of its own and a short list of what it may do (`apps/server/src/mac.rs`), and what it says is
-foreign text as well. What a folder brings along, hooks and servers, starts only after a yes (`crates/core/src/trust.rs`). Questions
+foreign text as well. Two of them notice a program that opens the sealed line between them, from 0.15.2 on. A page in a browser cannot notice that, on a
+computer or a phone that somebody else looks after. What a folder brings along, hooks and servers, starts only after a yes (`crates/core/src/trust.rs`). Questions
 before dangerous commands (`crates/core/src/risk.rs`) and boundaries (`crates/core/src/gate.rs`) are a help against mistakes and not a
 wall: an agent works with the rights of the person.

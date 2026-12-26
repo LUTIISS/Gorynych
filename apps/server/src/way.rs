@@ -15,11 +15,13 @@ use hyper_util::rt::TokioIo;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpStream, lookup_host};
 use tokio::time::timeout;
+use tokio_native_tls::TlsStream;
 
-use crate::{NAME, files, papers};
+use crate::{NAME, face, files, papers};
 
 const CONNECTS: Duration = Duration::from_secs(6);
 /// One name may lead to several places, and most of them to one of each kind.
@@ -149,6 +151,8 @@ pub struct Way {
     host: HeaderValue,
     /// What we were given when we came in.
     token: Option<HeaderValue>,
+    /// The one that was shown to us, as `helpers/tunnel/seal.go` calls it. None where nothing is sealed.
+    certificate: Option<String>,
 }
 
 impl Way {
@@ -161,13 +165,25 @@ impl Way {
         let mut problem = None;
         for place in places.into_iter().take(MOST_PLACES) {
             match timeout(CONNECTS, reach(address, place)).await.context(silent()).flatten() {
-                Ok(sender) => {
-                    return Ok(Self { sender, host: HeaderValue::from_str(&address.as_host())?, token: None });
+                Ok((sender, certificate)) => {
+                    let host = HeaderValue::from_str(&address.as_host())?;
+                    return Ok(Self { sender, host, token: None, certificate });
                 }
                 Err(why) => problem = problem.or(Some(why)),
             }
         }
         Err(problem.context(silent())?)
+    }
+
+    /// A line that is there already, as if this certificate had been shown on it.
+    #[cfg(test)]
+    pub async fn over(line: TcpStream, address: &Address, certificate: Option<String>) -> Result<Self> {
+        let host = HeaderValue::from_str(&address.as_host())?;
+        Ok(Self { sender: talk(line).await?, host, token: None, certificate })
+    }
+
+    pub fn certificate(&self) -> Option<&String> {
+        self.certificate.as_ref()
     }
 
     pub fn comes_in(&mut self, token: &str) -> Result<()> {
@@ -312,14 +328,21 @@ async fn whole(answer: Response<Incoming>, most: usize) -> Result<Bytes> {
     Ok(bytes)
 }
 
-async fn reach(address: &Address, place: SocketAddr) -> Result<SendRequest<Full<Bytes>>> {
+async fn reach(address: &Address, place: SocketAddr) -> Result<(SendRequest<Full<Bytes>>, Option<String>)> {
     let line = TcpStream::connect(place).await.context(silent())?;
     let _ = line.set_nodelay(true);
     if !address.far {
-        return talk(line).await;
+        return Ok((talk(line).await?, None));
     }
-    let seal = tokio_native_tls::TlsConnector::from(native_tls::TlsConnector::new()?);
-    talk(seal.connect(&address.host, line).await.context(silent())?).await
+    let (line, certificate) = sealed(line, &address.host, native_tls::TlsConnector::new()?).await?;
+    Ok((talk(line).await?, Some(certificate)))
+}
+
+/// This Mac believes whoever its system believes, and an employer can add somebody to that. So it is noted who has shown what.
+async fn sealed(line: TcpStream, host: &str, seal: native_tls::TlsConnector) -> Result<(TlsStream<TcpStream>, String)> {
+    let line = tokio_native_tls::TlsConnector::from(seal).connect(host, line).await.context(silent())?;
+    let shown = line.get_ref().peer_certificate()?.context(strange())?.to_der()?;
+    Ok((line, face::encode(&Sha256::digest(shown))))
 }
 
 async fn talk<T: AsyncRead + AsyncWrite + Send + Unpin + 'static>(line: T) -> Result<SendRequest<Full<Bytes>>> {
@@ -382,6 +405,48 @@ mod tests {
         let place = lookup_host(("www.apple.com", 443)).await.unwrap().find(SocketAddr::is_ipv4).unwrap().ip();
         let problem = Way::open(&at(&place.to_string())).await.err().expect("nobody has a certificate for a number");
         println!("{problem:#}");
+    }
+
+    /// `openssl` sits at the other end with a certificate that nobody but this test believes. All of it stays on this computer.
+    #[tokio::test]
+    async fn what_is_shown_on_a_sealed_line_is_known_by_its_sum() {
+        let dir = tempfile::tempdir().unwrap();
+        let openssl = |words: &str| {
+            let mut run = std::process::Command::new("openssl");
+            run.args(words.split(' ')).current_dir(dir.path()).stdin(std::process::Stdio::null());
+            run.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            run
+        };
+        let about = "[req]\ndistinguished_name=n\nx509_extensions=x\nprompt=no\n[n]\nCN=mac.example\n[x]\nsubjectAltName=DNS:mac.example\n\
+            extendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:true\n";
+        std::fs::write(dir.path().join("about"), about).unwrap();
+        let make = "req -x509 -newkey rsa:2048 -nodes -days 30 -sha256 -config about -keyout key.pem -out shown.pem";
+        assert!(openssl(make).status().unwrap().success());
+        assert!(openssl("x509 -in shown.pem -outform der -out shown.der").status().unwrap().success());
+        let [pem, der] = ["shown.pem", "shown.der"].map(|name| std::fs::read(dir.path().join(name)).unwrap());
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut other =
+            openssl(&format!("s_server -accept {port} -cert shown.pem -key key.pem -quiet -www")).spawn().unwrap();
+        let line = async || loop {
+            match TcpStream::connect(("127.0.0.1", port)).await {
+                Ok(line) => return line,
+                Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+            }
+        };
+        let believes = |builder: &mut native_tls::TlsConnectorBuilder| builder.build().unwrap();
+        let root = native_tls::Certificate::from_pem(&pem).unwrap();
+        let known = believes(native_tls::TlsConnector::builder().add_root_certificate(root));
+        let met = timeout(Duration::from_secs(20), async {
+            let shown = sealed(line().await, "mac.example", known).await.map(|(_, shown)| shown);
+            let stranger =
+                sealed(line().await, "mac.example", believes(&mut native_tls::TlsConnector::builder())).await;
+            (shown, stranger.is_err())
+        });
+        let met = met.await;
+        let _ = (other.kill(), other.wait());
+        let (shown, is_refused) = met.unwrap();
+        assert_eq!(shown.unwrap(), face::encode(&Sha256::digest(der)));
+        assert!(is_refused, "nobody believes it otherwise");
     }
 
     #[test]

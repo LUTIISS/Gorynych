@@ -68,6 +68,8 @@ export interface OtherMac {
   state: "looking" | "here" | "away" | "strange";
   /** With "away": when it has last said something. Missing when that was never. */
   since?: string;
+  /** With "away": it does answer, and something on the way opens the sealed line to it, so nothing goes over that. */
+  opened?: true;
   /** Grows when what was read of its chats does not count any more. */
   rev: number;
   projects: Named[];

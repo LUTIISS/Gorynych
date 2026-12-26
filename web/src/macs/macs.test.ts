@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { Chat, ChatEvent, OtherMac, Project, Push } from "@/api/types";
 import { arrange, placeName } from "@/lib/chats";
 import { applyPush, type Data, emptyData } from "@/state/reduce";
+import { text } from "@/text";
 import { everyProject, ownChats } from "./everywhere";
 import { isElsewhere, macOf } from "./mark";
+import { howWords } from "./words";
 
 const chat = (id: string, projectId: string, more: Partial<Chat> = {}) =>
   ({ id, projectId, title: id, updatedAt: "2026-12-25T10:00:00Z", members: [], archived: false, unread: false, rev: 1, ...more }) as unknown as Chat;
 const event = (chatId: string, seq: number, text = "да"): ChatEvent => ({ seq, chatId, memberId: "~mini~m", at: "", body: { kind: "answer", text } });
+
 const mini: OtherMac = { id: "mini", name: "Mac mini", address: "", state: "here", rev: 1, projects: [{ id: "~mini~p", name: "Блог" }], roles: [] };
 const here: Project = { id: "p", name: "Сайт", path: "/p" };
 
@@ -58,4 +61,12 @@ describe("another Mac in the page", () => {
     expect(data.macs[0]!.projects).toEqual([]);
     expect(after(data, there({ type: "chat_gone", id: "~mini~c" })).chats.map(({ id }) => id)).toEqual(["c", "~mini~d"]);
   });
+});
+
+it("an opened line is told as such, and a Mac that sleeps as before", () => {
+  const now = Date.parse("2026-12-26T12:00:00Z");
+  expect(howWords({ state: "away", opened: true }, now)).toBe(text.macs.states.opened);
+  expect(howWords({ state: "away", since: "2026-12-26T11:00:00Z", opened: true }, now)).toBe(text.macs.states.opened);
+  expect(howWords({ state: "away" }, now)).toBe(text.macs.states.away);
+  expect(text.macs.openedText("mac.example")).toContain("mac.example");
 });

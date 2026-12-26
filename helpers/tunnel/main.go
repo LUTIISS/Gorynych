@@ -12,6 +12,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -91,6 +92,7 @@ func main() {
 	}
 	guests := newGuests(func() (net.Conn, error) { return net.Dial("unix", os.Args[2]) })
 	entrances := readEntrances(filepath.Join(os.Args[1], "entrances.json"))
+	sealed := &tls.Config{GetCertificate: (&seal{tell: sayCertificate}).around(client.GetCertificate)}
 	go listenToTheService(node, client, guests, func() { sayTrial(tryBothDoors(node, client, guests.ours)) })
 	// For the entrances of Tailscale this node can be gone while everything looks well from here (tailscale/tailscale#21114), and then
 	// only joining the network anew helps. So the program ends as it does with the app, and the service starts another. The address
@@ -106,7 +108,7 @@ func main() {
 	say(said{Step: "starting"})
 	for wait := 2 * time.Second; ; wait = min(2*wait, time.Minute) {
 		began := time.Now()
-		if err := serve(node, client, guests, entrances, relays.cut, anew); err != nil {
+		if err := serve(node, client, sealed, guests, entrances, relays.cut, anew); err != nil {
 			say(said{Step: "broken", Problem: err.Error()})
 		}
 		if time.Since(began) > 10*time.Minute {
@@ -138,14 +140,14 @@ func listenToTheService(node *tsnet.Server, client *local.Client, guests *guests
 
 // serve opens the public address and hands over what comes, until something breaks. `cut` and `anew` are what may help when the
 // address falls silent (watch.go).
-func serve(node *tsnet.Server, client *local.Client, guests *guests, entrances *entrances, cut, anew func()) error {
+func serve(node *tsnet.Server, client *local.Client, sealed *tls.Config, guests *guests, entrances *entrances, cut, anew func()) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	name, err := getReady(ctx, client)
 	if err != nil {
 		return err
 	}
-	outside, err := openBothWays(node)
+	outside, err := openBothWays(node, tsnet.FunnelTLSConfig(sealed))
 	if err != nil {
 		return err
 	}

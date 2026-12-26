@@ -86,6 +86,19 @@ export const macPlaces = (): Place[] => [
     },
   },
   {
+    name: "a chat of a Mac to which somebody opens the line",
+    path: "/settings/devices",
+    act: async (page, core) => {
+      once(core);
+      Object.assign(core.there.macs[0]!, { state: "away", opened: true });
+      await page.reload();
+      await expect(others(page).getByRole("listitem")).toContainText(word("вскрывает по дороге", "opens the sealed line"));
+      await page.goto(`${core.url}/chat/~mini~draft`);
+      const line = page.getByRole("main").getByRole("status").filter({ hasText: word("вскрывает по дороге", "on the way opens the line") });
+      await expect(line).toBeVisible();
+    },
+  },
+  {
     name: "a chat of a Mac that does not let this one in any more",
     path: "/settings/devices",
     act: async (page, core) => {
@@ -140,6 +153,13 @@ export const macScenes: Scene[] = [
     path: "/chat/~mini~draft",
     before: (core) => void core.there.add("Mac mini", { state: "away", since: new Date(Date.now() - 40 * 60_000).toISOString() }),
     act: (page) => expect(thread(page)).toContainText(word("План", "A plan")),
+  },
+  { name: "macs-opened", path: "/chat/~mini~draft", before: (core) => void core.there.add("Mac mini", { state: "away", opened: true }) },
+  {
+    name: "macs-opened-settings",
+    path: "/settings/devices",
+    before: (core) => void core.there.add("Mac mini", { state: "away", opened: true }),
+    act: (page) => others(page).scrollIntoViewIfNeeded(),
   },
   { name: "macs-cut-off", path: "/chat/~mini~draft", before: (core) => void core.there.add("Mac mini", { state: "strange" }) },
 ];

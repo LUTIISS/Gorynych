@@ -95,6 +95,8 @@ pub struct Way {
     broken: Mutex<Option<Timestamp>>,
     /// What was noticed lies in files, and whoever changes one does so alone.
     writing: Mutex<()>,
+    /// The last certificates of the address, the newest first. While one is renewed there are lines under both.
+    certificates: Mutex<Vec<String>>,
     /// Leads to the program that keeps the address, as long as there is one.
     curious: Mutex<Option<mpsc::Sender<Curious>>>,
 }
@@ -127,8 +129,16 @@ struct Behind {
 #[serde(untagged)]
 enum Said {
     Step(Outside),
-    Pause { pause: Pause },
-    Trial { trial: Trial },
+    Pause {
+        pause: Pause,
+    },
+    Trial {
+        trial: Trial,
+    },
+    /// Under which certificate the lines to our address are opened from now on.
+    Certificate {
+        certificate: String,
+    },
 }
 
 /// Whoever wants to know whether the way is good waits for the answer here.
@@ -159,6 +169,19 @@ const NAME_BEFORE: &str = "fugue";
 impl Server {
     pub fn outside(&self) -> Outside {
         locked(&self.way.now).clone()
+    }
+
+    /// What stands on the lines that come through this door, as another Mac sees it. At home nothing is sealed.
+    pub(crate) fn certificates(&self, door: Door) -> Vec<String> {
+        if door == Door::Outside { locked(&self.way.certificates).clone() } else { Vec::new() }
+    }
+
+    pub(crate) fn has_a_certificate(&self, new: String) {
+        const KEPT: usize = 2;
+        let mut known = locked(&self.way.certificates);
+        known.retain(|one| *one != new);
+        known.insert(0, new);
+        known.truncate(KEPT);
     }
 
     /// Whether the address leads here. Without a way of our own somebody else takes care of it.
@@ -470,6 +493,7 @@ async fn run(
                         // Whoever looks at the way right now asks for the pauses again.
                         server.tell(News::Outside { outside: server.outside() });
                     }
+                    Ok(Said::Certificate { certificate }) => server.has_a_certificate(certificate),
                     Ok(Said::Trial { trial }) => waiting.drain(..).for_each(|one| drop(one.send(trial.clone()))),
                     Err(_) => {}
                 },
@@ -526,6 +550,14 @@ mod tests {
         std::fs::write(new.join(NAMED), "gorynych").unwrap();
         prepare(&new).unwrap();
         assert_eq!(name_in(&new), "gorynych", "as it was called up to 0.14");
+    }
+
+    #[test]
+    fn what_the_program_says_of_its_certificate_is_understood() {
+        let said = serde_json::from_str::<Said>(r#"{"certificate":"p5N7"}"#).unwrap();
+        assert!(matches!(said, Said::Certificate { certificate } if certificate == "p5N7"));
+        let program = include_str!("../../../helpers/tunnel/seal.go");
+        assert!(program.contains(r#"map[string]string{"certificate": certificate}"#));
     }
 
     #[test]

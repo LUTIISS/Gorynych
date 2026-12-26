@@ -3639,6 +3639,7 @@ const text = {
       away: "Спит или без сети",
       awaySince: (when: string) => `Спит или без сети. Был на связи ${when}`,
       strange: "Больше не пускает этот Mac",
+      opened: "Соединение вскрывают по дороге",
     },
     chats: (n: number) => `${n} ${plural(n, "чат", "чата", "чатов")}`,
     about: (name: string) => `Что сделать: ${name}`,
@@ -3650,6 +3651,11 @@ const text = {
     /** In a chat that lives there. */
     awayLine: (name: string, when: string | undefined) =>
       `${name} спит или без сети${when ? `, был на связи ${when}` : ""}. Что напишешь сейчас, подождёт его.`,
+    /** A virus scanner or a program of an employer opens the sealed line to it. In the settings, and shorter in a chat that lives there. */
+    openedText: (address: string) =>
+      `Соединение с этим Mac кто-то вскрывает по дороге. Так делают антивирусы и рабочие компьютеры. Чаты через него не идут. Исключи адрес ${address} из проверки или подключись из другой сети.`,
+    openedLine: (name: string, address: string) =>
+      `Соединение с ${name} кто-то вскрывает по дороге. Что напишешь сейчас, подождёт. Исключи адрес ${address} из проверки антивируса или подключись из другой сети.`,
     strangeLine: (name: string) => `${name} больше не пускает этот Mac. Подключить снова можно новой ссылкой, в настройках «Телефон и доступ».`,
     /** On the other side: among the devices, and under the link. */
     disconnectText: "Чаты с этого Mac там сразу пропадут. Подключить снова можно новой ссылкой.",

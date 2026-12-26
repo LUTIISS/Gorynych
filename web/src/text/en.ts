@@ -3279,6 +3279,7 @@ export const en: Words = {
         away: "Asleep or offline",
         awaySince: (when) => `Asleep or offline. Last seen ${when}`,
         strange: "Does not let this Mac in any more",
+        opened: "Its line is opened on the way",
       },
       chats: (n) => count(n, "chat"),
       about: (name) => `What to do with ${name}`,
@@ -3289,6 +3290,10 @@ export const en: Words = {
       removeText: (name) => `Its chats leave this list. On ${name} itself nothing changes.`,
       awayLine: (name, when) =>
         `${name} is asleep or offline${when ? `, last seen ${when}` : ""}. What you write now waits for it.`,
+      openedText: (address) =>
+        `A program on the way opens the sealed line to this Mac and could read along. Virus scanners do that, and company computers too. No chats are sent. Exclude ${address} there, or use another network.`,
+      openedLine: (name, address) =>
+        `A program on the way opens the line to ${name}, so what you write now waits. Exclude ${address} in your virus scanner, or use another network.`,
       strangeLine: (name) => `${name} does not let this Mac in any more. You can connect it again with a new link, under “Phone and access” in the settings.`,
       disconnectText: "The chats of this Mac disappear there at once. You can connect it again with a new link.",
       joinedText: "The chats of this Mac are there already.",
