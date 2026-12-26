@@ -966,10 +966,14 @@ async fn a_message_waits_is_changed_and_goes_before_the_others() {
         let message = json!({ "key": key, "text": text, "to": [to] });
         send("POST", &format!("/api/chats/{id}/messages"), message).await.body
     };
-    let texts =
-        |chat: &Value| chat["line"].as_array().unwrap().iter().map(|one| one["text"].clone()).collect::<Vec<_>>();
+    let texts = |chat: &Value| {
+        let line = chat["line"].as_array().unwrap_or_else(|| panic!("there is no line: {chat}"));
+        line.iter().map(|one| one["text"].clone()).collect::<Vec<_>>()
+    };
     let sent = say("a", "раз").await;
-    assert_eq!((&sent["waits"], texts(&sent["chat"])), (&json!("a"), vec![json!("раз")]), "under the name it has here");
+    let so_far = desk.get(&cookie, &format!("/api/chats/{id}/events")).await.body;
+    assert_eq!(sent["waits"], "a", "under the name it has here: {sent}, after {so_far}");
+    assert_eq!(texts(&sent["chat"]), ["раз"]);
     assert_eq!(say("b", "два").await["waits"], "b");
     let again = say("a", "раз").await;
     assert_eq!(
