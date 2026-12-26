@@ -148,9 +148,10 @@ const HELPER: &str = "gorynych-tunnel";
 const SILENCE: &str = "silence";
 /// Its presence says that the way is to be open.
 const ON: &str = "on";
-/// How the Mac is called in that network, with which its address begins.
-const NAME: &str = "gorynych";
-/// The name that an address was opened with. Without this file it is one from before the app had its name, and it stays:
+/// How the Mac is called in that network, with which its address begins. The names of all certificates are public, and as `mac` nobody finds it
+/// among thousands of others. As `gorynych` one search would list every Mac that has this app.
+const NAME: &str = "mac";
+/// The name that an address was opened with, for some it is `gorynych`. Without this file it is one from before the app had its name. It stays:
 /// phones know the Mac by it, and their keys belong to it.
 const NAMED: &str = "name";
 const NAME_BEFORE: &str = "fugue";
@@ -521,7 +522,10 @@ mod tests {
         }
         std::fs::create_dir(new.join("node")).unwrap();
         prepare(&new).unwrap();
-        assert_eq!((name_in(&old).as_str(), name_in(&new).as_str()), ("fugue", "gorynych"));
+        assert_eq!((name_in(&old).as_str(), name_in(&new).as_str()), ("fugue", "mac"));
+        std::fs::write(new.join(NAMED), "gorynych").unwrap();
+        prepare(&new).unwrap();
+        assert_eq!(name_in(&new), "gorynych", "as it was called up to 0.14");
     }
 
     #[test]
