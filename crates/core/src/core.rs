@@ -785,6 +785,13 @@ impl Core {
         self.lock().chat(id)
     }
 
+    /// For a test of what is told while nobody gets to the core: somebody has it for so long and does nothing with it.
+    #[doc(hidden)]
+    pub fn stand_still(&self, how_long: Duration) {
+        let _held = self.lock();
+        std::thread::sleep(how_long);
+    }
+
     /// Everything a page needs to begin or to catch up, and the channel with all that follows.
     pub fn subscribe(&self, after: Option<i64>) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
         self.subscribe_with(after, MOST_MISSED, MOST_BYTES)

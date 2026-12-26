@@ -657,16 +657,13 @@ async fn on_the_plain_page_somebody_who_waits_gets_a_yes_and_is_stopped() {
 async fn while_somebody_holds_the_core_the_plain_page_comes_all_the_same_and_says_so() {
     let desk = Desk::new().await;
     let mac = desk.device("Mac").await;
-    // Another program has the tables in its hand. Whoever writes waits a second for them and has the core meanwhile. Six of them are more than a page waits.
-    let other = rusqlite::Connection::open(desk.dir.path().join("data/gorynych.db")).unwrap();
-    other.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let dark = |core: Arc<Core>| move || drop(core.set(json!({ "theme": "dark" }).as_object().unwrap()));
-    let writers: Vec<_> = (0..6).map(|_| std::thread::spawn(dark(desk.core.clone()))).collect();
+    let core = desk.core.clone();
+    // Longer than the page waits.
+    let holds = std::thread::spawn(move || core.stand_still(Duration::from_secs(6)));
     tokio::time::sleep(Duration::from_millis(200)).await;
     let page = desk.get(&mac, "/state").await.body.as_str().unwrap().to_owned();
     assert!(page.contains("Служба жива, но чаты не отвечают"), "{page}");
-    drop(other);
-    writers.into_iter().for_each(|writer| writer.join().unwrap());
+    holds.join().unwrap();
     assert!(desk.get(&mac, "/state").await.body.as_str().unwrap().contains("Чаты: <span class=\"good\">на месте"));
 }
 
