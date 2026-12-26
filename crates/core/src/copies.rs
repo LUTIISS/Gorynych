@@ -6,6 +6,8 @@
 //! beside all copies.
 
 use std::collections::{BTreeSet, HashSet};
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -225,19 +227,93 @@ fn quietly(program: &str) -> Command {
     run
 }
 
+/// A copy as it lies there. Anybody may have packed it: only these names are looked at, and only when they are plain files.
+struct Packed(zip::ZipArchive<BufReader<File>>);
+
+const ABOUT: &str = "about.json";
+/// It is read into the memory. A line in it is a file from a chat, and this is enough for a million.
+const LONGEST_ABOUT: u64 = 64 * 1024 * 1024;
+const PIECE: usize = 1024 * 1024;
+
+/// The copy is good, and there is no room for what is in it.
+#[derive(Debug)]
+struct NoRoom {
+    needs: u64,
+    left: u64,
+}
+
+impl std::fmt::Display for NoRoom {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [needs, left] = [self.needs, self.left].map(room::gigabytes);
+        out.write_str(&say!(
+            "Чтобы открыть эту копию, нужно {needs} места, а на диске этого Mac свободно {left}. Освободи немного и повтори",
+            "This copy needs {needs} of room to be opened, and the disk of this Mac has {left} left. Free some and try again"
+        ))
+    }
+}
+
+impl std::error::Error for NoRoom {}
+
+impl Packed {
+    fn open(copy: &Path) -> Result<Self> {
+        Ok(Self(zip::ZipArchive::new(BufReader::with_capacity(PIECE, File::open(copy)?))?))
+    }
+
+    /// `None`: it is not in there.
+    fn part(&mut self, name: &str) -> Result<Option<zip::read::ZipFile<'_, BufReader<File>>>> {
+        let Some(place) = self.0.index_for_name(name) else { return Ok(None) };
+        let part = self.0.by_index(place)?;
+        ensure!(part.is_file(), "{name} is no plain file");
+        Ok(Some(part))
+    }
+
+    fn about(&mut self) -> Result<About> {
+        let mut said = Vec::new();
+        let part = self.part(ABOUT)?.context("it says nothing about itself")?;
+        part.take(LONGEST_ABOUT + 1).read_to_end(&mut said)?;
+        ensure!(said.len() as u64 <= LONGEST_ABOUT, "it says too much about itself");
+        Ok(serde_json::from_slice(&said)?)
+    }
+
+    /// Lays the tables down. `left`: so much room there is, and a tenth of it stays for whoever else is writing now.
+    fn lay_down(&mut self, to: &Path, left: u64) -> Result<()> {
+        // Whoever has no skills has no history of them.
+        let parts = [("chats.db", true), ("library.db", false)];
+        let mut needs = 0u64;
+        for (name, _) in parts {
+            needs = needs.saturating_add(self.part(name)?.map_or(0, |part| part.size()));
+        }
+        // More than a part says of its size never comes out of it, `zip` sees to that.
+        ensure!(needs <= left - left / 10, NoRoom { needs: needs.saturating_add(needs / 9), left });
+        for (name, is_needed) in parts {
+            let Some(mut part) = self.part(name)? else {
+                ensure!(!is_needed, "there is no {name} in it");
+                continue;
+            };
+            let mut file = BufWriter::with_capacity(PIECE, File::create_new(to.join(name))?);
+            std::io::copy(&mut part, &mut file)?;
+            file.flush()?;
+        }
+        Ok(())
+    }
+}
+
 fn about(copy: &Path) -> Result<About> {
-    let said = run(Command::new("unzip").arg("-p").arg(copy).arg("about.json"))?;
-    Ok(serde_json::from_slice(&said)?)
+    Packed::open(copy)?.about()
 }
 
 fn unpack(copy: &Path, to: &Path) -> Result<About> {
-    // Only what is ours, whatever else somebody has put in.
-    let take = |names: &[&str]| run(Command::new("unzip").args(["-qq", "-o"]).arg(copy).args(names).arg("-d").arg(to));
-    let unpacked = take(&["about.json", "chats.db"]);
-    // Whoever has no skills has no history of them.
-    let _ = take(&["library.db"]);
-    let read = unpacked.and_then(|_| Ok(serde_json::from_slice(&std::fs::read(to.join("about.json"))?)?));
-    let about: About = read.map_err(|why: anyhow::Error| {
+    let read = || -> Result<About> {
+        let mut packed = Packed::open(copy)?;
+        let about = packed.about()?;
+        packed.lay_down(to, room::left_beside(to).unwrap_or(u64::MAX))?;
+        Ok(about)
+    };
+    let about = read().map_err(|why| {
+        // That is no fault of the copy, and the person can do something about it.
+        if why.is::<NoRoom>() || room::is_full(&why) {
+            return why;
+        }
         note!("{} cannot be read: {why:#}", copy.display());
         anyhow::anyhow!(word!("Эта копия не читается", "This copy cannot be read"))
     })?;
@@ -841,6 +917,42 @@ mod tests {
         assert!(next(true).await.returned.is_some());
         core.return_from_copy(name).expect("whoever hears that it is over may begin the next one in the same moment");
         next(true).await;
+    }
+
+    /// `says`: how large the part is called, when that is not so. It stands in two places, and `zip` compares them.
+    fn packed(folder: &Path, size: usize, says: Option<u32>) -> PathBuf {
+        let copy = folder.join("copy.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&copy).unwrap());
+        zip.start_file("chats.db", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(&vec![b'x'; size]).unwrap();
+        zip.finish().unwrap();
+        if let Some(says) = says {
+            let mut bytes = std::fs::read(&copy).unwrap();
+            for (begins, size) in [(b"PK\x03\x04", 22), (b"PK\x01\x02", 24)] {
+                let at = bytes.windows(4).position(|here| here == begins).unwrap() + size;
+                bytes[at..at + 4].copy_from_slice(&says.to_le_bytes());
+            }
+            std::fs::write(&copy, bytes).unwrap();
+        }
+        copy
+    }
+
+    #[test]
+    fn a_copy_takes_no_more_room_than_there_is_whatever_it_says_of_itself() {
+        let dir = tempfile::tempdir().unwrap();
+        let laid = |says: Option<u32>, left: u64| {
+            let to = tempfile::tempdir_in(dir.path()).unwrap();
+            let done = Packed::open(&packed(dir.path(), 9_000, says)).unwrap().lay_down(to.path(), left);
+            let there = to.path().join("chats.db").metadata().map_or(0, |about| about.len());
+            (done.map_err(|why| (why.is::<NoRoom>(), why.to_string())), there)
+        };
+        assert_eq!(laid(None, 10_000), (Ok(()), 9_000), "a tenth of the room stays");
+        let (refused, there) = laid(None, 9_998);
+        assert_eq!((refused.as_ref().unwrap_err().0, there), (true, 0), "nothing is begun that does not fit");
+        assert!(refused.unwrap_err().1.contains("Освободи немного"));
+        assert_eq!(laid(Some(9_000), 10_000), (Ok(()), 9_000), "writing the size into it breaks nothing else");
+        let (refused, there) = laid(Some(1), 5_000);
+        assert!(refused.is_err() && there <= 1, "it says one byte and has nine thousand: {there}");
     }
 
     #[test]

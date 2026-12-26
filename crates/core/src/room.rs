@@ -8,8 +8,9 @@ use std::sync::Arc;
 use anyhow::Result;
 
 use crate::core::{Core, Inner};
+use crate::language::{self, Language};
 use crate::model::{Push, Room};
-use crate::{note, word};
+use crate::{note, say, word};
 
 /// From here on it is said. A build of an agent takes that much in a minute.
 pub(crate) const LITTLE: u64 = 2_000_000_000;
@@ -48,6 +49,13 @@ pub(crate) fn left_beside(path: &Path) -> Option<u64> {
         let mut about: libc::statvfs = std::mem::zeroed();
         (libc::statvfs(path.as_ptr(), &mut about) == 0).then(|| about.f_bavail as u64 * about.f_frsize as u64)
     }
+}
+
+/// "1,2 ГБ". Less than a tenth of one is told as a tenth.
+pub fn gigabytes(bytes: u64) -> String {
+    let size = format!("{:.1}", (bytes as f64 / 1e9).max(0.1));
+    let size = if language::now() == Language::Ru { size.replace('.', ",") } else { size };
+    say!("{size} ГБ", "{size} GB")
 }
 
 /// What went wrong, for the person. Of a full disk SQLite and macOS speak in English and in numbers.

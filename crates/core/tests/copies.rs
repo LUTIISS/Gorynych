@@ -877,3 +877,41 @@ async fn after_a_return_that_has_failed_the_next_one_brings_everything_back() {
     assert_eq!(copies.problem, None);
     assert_eq!(desk.core.chat(&chat.id).unwrap().title, "который раз");
 }
+
+/// Anybody may have packed it. What stands there under our names is looked at only when it is a plain file.
+#[test(flavor = "multi_thread")]
+async fn a_part_of_a_copy_that_is_a_link_is_not_followed() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "Раз");
+    desk.turns(&[&chat.members[0].id]).await;
+    let copy = desk.copy().await.list.remove(0);
+    let packed = desk.folder_of_copies().join(&copy.name);
+    let dir = tempfile::tempdir().unwrap();
+    let done = |command: &mut Command| assert!(command.status().unwrap().success());
+    done(Command::new("unzip").arg("-qq").arg(&packed).arg("-d").arg(dir.path()));
+    let [part, other] = ["chats.db", "other.db"].map(|name| dir.path().join(name));
+    std::fs::rename(&part, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &part).unwrap();
+    std::fs::remove_file(&packed).unwrap();
+    done(Command::new("zip").arg("-qy").arg(&packed).args(["about.json", "chats.db"]).current_dir(dir.path()));
+    let refused = desk.core.look_into_copy(&copy.name).map(|inside| inside.chats).unwrap_err().to_string();
+    assert!(refused.contains("не читается"), "{refused}");
+}
+
+/// `zip` writes like this by itself as soon as something in a copy has more than four gigabytes.
+#[test(flavor = "multi_thread")]
+async fn a_very_large_copy_is_packed_in_another_way_and_opens_as_well() {
+    let mut desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    desk.say(&chat, "Раз");
+    desk.turns(&[&chat.members[0].id]).await;
+    let copy = desk.copy().await.list.remove(0);
+    let packed = desk.folder_of_copies().join(&copy.name);
+    let dir = tempfile::tempdir().unwrap();
+    let done = |command: &mut Command| assert!(command.status().unwrap().success());
+    done(Command::new("unzip").arg("-qq").arg(&packed).arg("-d").arg(dir.path()));
+    std::fs::remove_file(&packed).unwrap();
+    done(Command::new("zip").args(["-q", "-fz"]).arg(&packed).args(["about.json", "chats.db"]).current_dir(dir.path()));
+    assert_eq!(desk.core.look_into_copy(&copy.name).unwrap().chats, 1);
+}
