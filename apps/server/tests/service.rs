@@ -1387,8 +1387,11 @@ async fn one_can_read_when_a_phone_could_not_have_come_in_and_why() {
     let noticed = json!({ "from": ago(90), "to": ago(19), "why": "memory", "load": 132 });
     std::fs::write(node.join("pause.new"), noticed.to_string()).unwrap();
     std::fs::rename(node.join("pause.new"), node.join("pause")).unwrap();
-    // An open page hears that there is something to ask for.
+    // An open page hears that there is something to ask for. The first word may still be the one that the way is open.
     until_step(&mut stream, "open").await;
+    while pauses().await["pauses"] == json!([]) {
+        until_step(&mut stream, "open").await;
+    }
     assert_eq!(pauses().await, json!({ "since": first["since"], "pauses": [noticed], "misses": [] }));
     // A break that is healed at once is not worth a word.
     std::fs::write(node.join("break"), "").unwrap();
