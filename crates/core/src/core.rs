@@ -838,9 +838,14 @@ impl Core {
         }
         let name = path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         let inner = self.lock();
+        let is_there = inner.store.is_project(&path.to_string_lossy())?;
         let project = inner.store.add_project(&Uuid::new_v4().to_string(), &name, &path.to_string_lossy())?;
-        self.send(Push::Projects { projects: inner.store.projects()? });
-        self.tell_places(&inner, &project.id)?;
+        // Every conversation out of a terminal asks for its project. With four hundred of one project each chat of it was told anew each time, eighty thousand
+        // in all, and whoever listens could not keep up.
+        if !is_there {
+            self.send(Push::Projects { projects: inner.store.projects()? });
+            self.tell_places(&inner, &project.id)?;
+        }
         Ok(project)
     }
 

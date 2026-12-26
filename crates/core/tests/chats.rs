@@ -807,6 +807,28 @@ async fn pages_that_come_together_get_one_picture_until_something_is_told() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_project_that_stands_in_the_list_is_not_told_again_with_all_of_its_chats() {
+    let desk = Desk::new().await;
+    let _chats = [desk.chat(&["claude/own"]), desk.chat(&["claude/own"])];
+    let folder = desk.folder.to_str().unwrap();
+    let (_, mut pushes) = desk.core.subscribe(None).unwrap();
+    let mut told = || {
+        let mut chats = 0;
+        while let Ok(push) = pushes.try_recv() {
+            chats += usize::from(matches!(*push, Push::Chat { .. }));
+        }
+        chats
+    };
+    // As with every conversation out of a terminal.
+    assert_eq!(desk.core.add_project(folder).unwrap().id, desk.project);
+    assert_eq!(told(), 0, "nothing has changed for anybody");
+    desk.core.remove_project(&desk.project).unwrap();
+    assert_eq!(told(), 2, "they say where they live now");
+    assert_eq!(desk.core.add_project(folder).unwrap().id, desk.project);
+    assert_eq!(told(), 2, "and that they need not say it any more");
+}
+
+#[test(flavor = "multi_thread")]
 async fn nobody_waits_until_the_whole_trash_is_empty() {
     let desk = Desk::new().await;
     let keep = desk.chat(&["claude/own"]);
