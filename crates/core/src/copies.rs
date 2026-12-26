@@ -91,6 +91,7 @@ pub enum Doing {
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Returned {
     /// When the copy was made.
     pub at: String,

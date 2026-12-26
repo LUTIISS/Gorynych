@@ -268,6 +268,7 @@ async fn a_new_mac_gets_everything_back_and_goes_on_from_there() {
     let after = mac.takes_back(&found.list[0].name).await;
     let returned = after.returned.unwrap();
     assert_eq!((after.problem, returned.chats, returned.asks_again), (None, 2, true));
+    assert_eq!(json!(returned)["asksAgain"], true, "the page reads it under this name and tells the person");
 
     let (before, now) = (by_title(&desk.core), by_title(&mac.core));
     assert_eq!(now.len(), 2, "what was in the trash is not wanted back");
