@@ -1,5 +1,6 @@
 //! Room on the disk. A Mac without any refuses every word that is written down, so the person hears of it early, and in words.
 
+use std::io::Read as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
 use std::sync::Arc;
@@ -26,7 +27,8 @@ fn keep_spare(data: &Path, left: u64) -> std::io::Result<()> {
     }
     // Under another name until all of it is there.
     let half = data.join("spare.half");
-    std::fs::write(&half, vec![1_u8; SPARE_SIZE])?;
+    let mut file = std::fs::File::create(&half)?;
+    std::io::copy(&mut std::io::repeat(1).take(SPARE_SIZE as u64), &mut file)?;
     std::fs::rename(half, spare)
 }
 
