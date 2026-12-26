@@ -43,6 +43,10 @@ fn answer(mut visitor: &TcpStream) -> Option<()> {
     lines.read_exact(&mut body).ok()?;
     let asked: Value = serde_json::from_slice(&body).unwrap_or_default();
     let path = first.split(' ').nth(1).unwrap_or_default().split('?').next().unwrap_or_default().to_owned();
+    if first.starts_with("GET") && path.ends_with("/responses") {
+        // Whoever is signed in tries a web socket first.
+        return visitor.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n").ok();
+    }
     let events = match path.rsplit('/').next() {
         Some("responses") => {
             let item = if let Some(command) = to_run(&asked, "input") {
@@ -80,7 +84,10 @@ fn answer(mut visitor: &TcpStream) -> Option<()> {
         }
         _ => Vec::new(),
     };
-    let (kind, said) = if events.is_empty() {
+    let (kind, said) = if path.ends_with("/accounts/check") {
+        let own = json!({"id":ACCOUNT,"workspace_backend_origin":"https://chatgpt.com","account_routing_override":"NO_CONSTRAINT"});
+        ("application/json", json!({"accounts":[own],"default_account_id":ACCOUNT}).to_string())
+    } else if events.is_empty() {
         ("application/json", r#"{"data":[],"models":[],"input_tokens":1}"#.to_owned())
     } else {
         let line = |event: &Value| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap());
@@ -184,6 +191,31 @@ pub fn furnish(home: &Path, folder: &Path, model: &str) {
         "model = \"pretended\"\nmodel_provider = \"pretended\"\ncheck_for_update_on_startup = false\n\n\
          [analytics]\nenabled = false\n\n[features]\ndaemon_updates = false\n\n[projects.{folder:?}]\ntrust_level = \"trusted\"\n\n\
          [model_providers.pretended]\nname = \"pretended\"\nbase_url = \"{model}/v1\"\nwire_api = \"responses\"\nrequires_openai_auth = false\n"
+    );
+    std::fs::write(home.join(".codex/config.toml"), config).unwrap();
+}
+
+const ACCOUNT: &str = "pretended";
+
+/// Codex as the most of us have it, with a sign-in of ChatGPT: before every request it looks up once more who is there and what holds for
+/// them. Nothing of it is real, neither the sign-in nor the backend that is asked about it, and both lie in the home of the test.
+pub fn sign_in(home: &Path, model: &str) {
+    use base64::Engine as _;
+    let part = |value: Value| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(value.to_string());
+    let whose = json!({"chatgpt_plan_type":"pro","chatgpt_user_id":"pretended","chatgpt_account_id":ACCOUNT});
+    let words = json!({"email":"user@example.com","exp":4_102_444_800_u32,"https://api.openai.com/auth":whose});
+    let token = format!("{}.{}.{}", part(json!({"alg":"none","typ":"JWT"})), part(words), part(json!("pretended")));
+    let tokens =
+        json!({"id_token":token,"access_token":token,"refresh_token":"pretended","account_id":ACCOUNT});
+    let now = jiff::Timestamp::now().to_string();
+    let kept = json!({"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":tokens,"last_refresh":now});
+    std::fs::write(home.join(".codex/auth.json"), kept.to_string()).unwrap();
+    // One name of this Mac for the backend and another one for the model: to a backend it would only speak over https.
+    let config = format!(
+        "model = \"pretended\"\ncheck_for_update_on_startup = false\ncli_auth_credentials_store = \"file\"\n\
+         chatgpt_base_url = \"{model}/backend-api/\"\nopenai_base_url = \"{}/backend-api/codex\"\n\n\
+         [analytics]\nenabled = false\n\n[features]\ndaemon_updates = false\nenable_request_compression = false\n",
+        model.replace("127.0.0.1", "localhost")
     );
     std::fs::write(home.join(".codex/config.toml"), config).unwrap();
 }

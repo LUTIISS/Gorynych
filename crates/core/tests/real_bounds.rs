@@ -9,6 +9,7 @@ mod common;
 #[path = "common/real.rs"]
 mod real;
 
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 use common::{Desk, member};
 use gorynych_core::bounds::{Bounds, Finish, Place};
 use gorynych_core::model::*;
-use real::{Daemons, RUN, asked, furnish, pretended_model, real_programs};
+use real::{Daemons, RUN, asked, furnish, pretended_model, real_programs, sign_in};
 use tokio::test;
 
 fn git(folder: &Path, words: &[&str]) -> String {
@@ -149,5 +150,48 @@ async fn codex_asks_before_it_opens_a_key_also_where_there_are_no_boundaries() {
         let asks = events.iter().filter(|event| matches!(event.body, Body::Ask { .. })).count();
         assert_eq!(asks, 2, "{mode:?}: about the key, and not about everything: {events:#?}");
         assert!(!events.iter().any(|event| matches!(event.body, Body::Note { .. })), "{mode:?}: {events:#?}");
+    }
+}
+
+/// With a sign-in of ChatGPT Codex reads the settings of a conversation anew before every request. The set of rights that closes the keys was
+/// not whole enough for that, and it answered nobody who had set a boundary: "failed to load workspace requirements: invalid input parameter".
+/// No other test signs in, so none of them had seen it. With Codex 0.178.0.
+#[test(flavor = "multi_thread")]
+#[ignore = "with the real programs, by hand and each test alone"]
+async fn codex_answers_within_the_boundaries_whoever_is_signed_in() {
+    if !asked().contains(&"codex") {
+        return;
+    }
+    let mut desk = Desk::new().await;
+    let home = desk.data.join("home");
+    let model = pretended_model();
+    let programs = real_programs(&home, &model);
+    furnish(&home, &desk.folder, &model);
+    sign_in(&home, &model);
+    let _daemons = Daemons(home.join(".codex"));
+    // SAFETY: this is the only test that runs in this program, and the core has not looked for a program yet.
+    unsafe { std::env::set_var("GORYNYCH_PROGRAMS", &programs) };
+    std::fs::write(desk.folder.join(".env"), "PRETENDED-KEY").unwrap();
+
+    for mode in [Mode::Full, Mode::Auto, Mode::Edits, Mode::Ask] {
+        let chat = desk.core.create_chat(&desk.project, &[NewMember { mode, ..member("codex/own") }], None).unwrap();
+        let id = chat.members[0].id.clone();
+        let bounds = Bounds { finish: Some(Finish::Draft), ..Bounds::default() };
+        desk.core.set_bounds(Place::Chat(&chat.id), &bounds).unwrap();
+        for words in ["привет", "и ещё раз"] {
+            desk.say(&chat, words);
+            assert_eq!(desk.turns(&[&id]).await, [(TurnStatus::Done, None)], "{mode:?}: {words}");
+            // Whoever begins in another folder writes this into the settings of the person, and those are read anew as well.
+            let mut settings = std::fs::OpenOptions::new().append(true).open(home.join(".codex/config.toml")).unwrap();
+            let folder = format!("/work/{}", uuid::Uuid::new_v4());
+            write!(settings, "\n[projects.{folder:?}]\ntrust_level = \"trusted\"\n").unwrap();
+        }
+        if mode == Mode::Full {
+            desk.say(&chat, &format!("{RUN}cat .env"));
+            desk.turns(&[&id]).await;
+            let events = desk.core.events(&chat.id, None, 500).unwrap().0;
+            let is_open = |event: &ChatEvent| serde_json::to_string(&event.body).unwrap().contains("PRETENDED");
+            assert!(!events.iter().any(is_open), "the key is still closed: {events:#?}");
+        }
     }
 }

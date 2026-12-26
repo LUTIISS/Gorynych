@@ -667,6 +667,9 @@ fn hold(open: &mut Value, fence: Fence) {
         let mut places = json!({ ":workspace_roots": closed });
         SIGN_INS.iter().for_each(|place| places[place] = json!("deny"));
         open["config"]["permissions"]["gorynych"] = json!({ "extends": ":workspace", "filesystem": places });
+        // Said once more: with a sign-in of ChatGPT it reads the settings of the conversation anew before every request, and then it knows
+        // these and not what has come beside them. Without a default it answers nothing at all (openai/codex#70892).
+        open["config"]["default_permissions"] = json!("gorynych");
     }
     if fence.web {
         open["config"]["web_search"] = json!("disabled");
@@ -997,6 +1000,7 @@ mod tests {
         let rights = &held["config"]["permissions"]["gorynych"];
         assert_eq!((&rights["extends"], &held["config"]["web_search"]), (&json!(":workspace"), &json!("disabled")));
         assert_eq!(rights["filesystem"][":workspace_roots"]["**/.env"], "deny");
+        assert_eq!(held["config"]["default_permissions"], "gorynych", "or it answers nobody who is signed in");
         for mode in [Mode::Ask, Mode::Program, Mode::Plan] {
             assert!(open(mode, all)["config"].is_null(), "{mode:?}");
         }
