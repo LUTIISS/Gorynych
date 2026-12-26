@@ -17,7 +17,7 @@ import {
   SquareKanban,
   SquareTerminal,
 } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, type Ref, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useRoute } from "wouter";
 import type { Chat } from "@/api/types";
 import { BegunDot, BegunMark, useNameWithBegun } from "@/begun/begun-mark";
@@ -30,7 +30,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { ReturningRow } from "@/copies/returning-row";
 import { placeOf } from "@/lib/chats";
 import { cn } from "@/lib/cn";
-import { useNow } from "@/lib/hooks";
+import { CALM, useInSight, useNow } from "@/lib/hooks";
 import { ariaCombo, type Combo, type ShortcutId, showCombo } from "@/lib/keys";
 import { later } from "@/lib/later";
 import { useOverlay } from "@/lib/overlay";
@@ -89,10 +89,13 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
   const now = useNow();
   const archived = chats.filter((chat) => placeOf(chat) === "archive").length;
   const seen = useStore(face, (value) => value);
+  const list = useRef<HTMLElement>(null);
+  const [waitingHead, setWaitingHead] = useState<HTMLElement | null>(null);
+  const isInSight = useInSight(waitingHead, true);
   return (
     <aside
       aria-label={text.nav.sidebar}
-      className="flex h-full w-full flex-col bg-sidebar pt-safe-top pb-safe-bottom"
+      className="theme-trunk flex h-full w-full flex-col bg-sidebar pt-safe-top pb-safe-bottom"
     >
       <div data-head className="flex h-header shrink-0 items-center gap-1 ps-4 pe-2.5">
         <Link
@@ -117,7 +120,12 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
             {inApp() ? <Hint combo={keysOf("new-chat")} /> : null}
           </Link>
         </Button>
-        <Faces value={seen} onChange={(next) => face.set(next)} />
+        <Faces
+          value={seen}
+          onChange={(next) => face.set(next)}
+          onAgain={() => list.current?.scrollTo({ top: 0, behavior: matchMedia(CALM).matches ? "auto" : "smooth" })}
+          seesWaiting={waitingHead !== null && isInSight}
+        />
       </div>
       {seen === "files" && ready ? (
         <TreeFace />
@@ -145,7 +153,7 @@ export function Sidebar({ onCollapse, children }: { onCollapse(): void; children
             </Tip>
           </div>
           {ready ? (
-            <Chats chats={chats} now={now} archived={archived} />
+            <Chats chats={chats} now={now} archived={archived} view={list} waitingHead={setWaitingHead} />
           ) : (
             <div className="min-h-24 flex-1 px-2.5">
               <SkeletonRows count={6} className="h-row" />
@@ -188,7 +196,16 @@ const MANY = 8;
 
 const asBefore = (before: boolean) => before;
 
-function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived: number }) {
+interface ChatsProps {
+  chats: Chat[];
+  now: number;
+  archived: number;
+  /** What scrolls. */
+  view: Ref<HTMLElement>;
+  waitingHead: Ref<HTMLDivElement>;
+}
+
+function Chats({ chats, now, archived, view, waitingHead }: ChatsProps) {
   const projects = useData((data) => data.projects);
   const terminal = useInTerminal();
   const [typed, setTyped] = useState("");
@@ -221,13 +238,13 @@ function Chats({ chats, now, archived }: { chats: Chat[]; now: number; archived:
           className="mx-2.5 mb-1.5 shrink-0"
         />
       ) : null}
-      <nav aria-label={text.nav.chats} className="scroller quiet-scrollbar fade-below min-h-24 flex-1 px-2.5 pb-8">
+      <nav ref={view} aria-label={text.nav.chats} className="scroller quiet-scrollbar fade-below min-h-24 flex-1 px-2.5 pb-8">
         {nothing || empty ? (
           <p role="status" className="px-2 py-1.5 text-small text-muted-foreground">
             {empty ? text.chats.sidebarEmpty : text.chats.filterNothing}
           </p>
         ) : (
-          <ChatList chats={found} terminal={foundOpen} now={now} dense found={words !== ""} />
+          <ChatList chats={found} terminal={foundOpen} now={now} dense found={words !== ""} waitingHead={waitingHead} />
         )}
         {words ? null : (
           <div className="mt-1.5">
@@ -283,7 +300,7 @@ export function Rail({ onExpand }: { onExpand(): void }) {
   return (
     <aside
       aria-label={text.nav.sidebar}
-      className="flex h-full w-rail flex-col items-center bg-sidebar pt-safe-top pb-safe-bottom"
+      className="theme-trunk flex h-full w-rail flex-col items-center bg-sidebar pt-safe-top pb-safe-bottom"
     >
       {/* A phone on its side is lower than the strip is long */}
       <nav aria-label={text.nav.label} className="scroller no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 py-3 *:shrink-0">

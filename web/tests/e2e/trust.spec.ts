@@ -7,7 +7,7 @@ test("a folder that brings commands asks once, and nobody waits for the answer",
   someCommands(core, "video");
   const project = core.chat("video").projectId;
   await page.goto(`${core.url}/chat/video`);
-  await expect(card(page)).toContainText("Этот проект приносит команды, которые запускаются сами: 2 хука и сервер docs. Пока работаем без них.");
+  await expect(card(page)).toContainText("Этот проект приносит команды, которые запускаются сами: 2 хука и сервер «docs». Пока работаем без них.");
   await send(page, "Начинай");
   await expect.poll(() => core.sent("POST /api/chats/video/messages").length).toBe(1);
 
@@ -29,7 +29,7 @@ test("without them is a way to go on, and the settings know the way back", async
   await page.getByRole("button", { name: "Настройки" }).and(page.locator("[data-notices] button")).click();
   const row = inSettings(page).getByRole("listitem");
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText("2 хука и сервер docs");
+  await expect(row).toContainText("2 хука и сервер «docs»");
   await expect(row).toContainText("работаем без них");
   const turn = row.getByRole("switch", { name: /^Запускать команды проекта/ });
   await expect(turn).not.toBeChecked();
@@ -102,7 +102,7 @@ test("an answer is only good for what was seen, and one from another device coun
   });
   await card(page).getByRole("button", { name: allow() }).click();
   await expect(card(page)).toContainText("Здесь только что стало другое. Посмотри ещё раз.");
-  await expect(card(page)).toContainText("хук и сервер docs");
+  await expect(card(page)).toContainText("хук и сервер «docs»");
   await page.unroute("**/api/chats/video/trust");
   core.trusts.settle(projectId, true);
   await expect(card(page)).toHaveCount(0);

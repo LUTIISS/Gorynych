@@ -27,6 +27,11 @@
 
 @layer components {
   .bg-sidebar {
+    background: var(--wall), var(--sidebar);
+  }
+
+  /* The sidebar itself, and the small ones of the wardrobe. Whatever else lies on that ground has words up to its edge */
+  .theme-trunk {
     background: var(--trunk-day) 0 0 / 100% 520px repeat-y, var(--wall), var(--sidebar);
   }
 
@@ -87,7 +92,7 @@
   }
 
   @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .bg-sidebar {
+    :root:not([data-theme="light"]) .theme-trunk {
       background-image: var(--trunk-night), var(--wall);
     }
 
@@ -96,7 +101,7 @@
     }
   }
 
-  :root[data-theme="dark"] .bg-sidebar {
+  :root[data-theme="dark"] .theme-trunk {
     background-image: var(--trunk-night), var(--wall);
   }
 

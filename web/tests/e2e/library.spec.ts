@@ -24,6 +24,8 @@ const written = (core: MockCore, id: string) => core.sent(`PUT /api/library/${id
 /** The history stands beside the text, or has a screen of its own. */
 async function history(page: Page) {
   const door = main(page).getByRole("link", { name: /^История/ });
+  // This part of the page comes a moment after the first screen.
+  await expect(door.or(versions(page).first())).toBeVisible();
   if (await door.isVisible()) await door.click();
   await expect(versions(page).first()).toBeVisible();
 }
@@ -623,6 +625,8 @@ test("the arrows lead through the list and open what they come to, and the open 
   test.skip(isMobile, "a phone has no arrows");
   manyBooks(core.books, 60);
   await page.goto(`${core.url}/skills`);
+  // The field is there before the skills are.
+  await expect(rows(page).first()).toBeVisible();
   await main(page).getByRole("searchbox").focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("heading", { level: 1, name: "design-critique" })).toBeVisible();

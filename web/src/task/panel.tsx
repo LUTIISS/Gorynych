@@ -74,6 +74,8 @@ function Beside({ url }: { url: string }) {
       most={MOST}
       onWidth={(wanted) => setWidth((kept = wanted))}
       onUsual={() => setWidth((kept = USUAL))}
+      // It begins under the head of the board, and that one leaves the strip of macOS free already
+      className="[--safe-top:0px]"
     >
       <div ref={box} className="flex min-h-0 flex-1 flex-col">
         <Broken key={url} where="task">

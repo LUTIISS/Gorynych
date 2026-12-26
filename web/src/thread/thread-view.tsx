@@ -217,7 +217,7 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
   const empty = events.length === 0 && outgoing.length === 0;
   const alone = chat.members.length === 1;
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div className="group/thread relative flex min-h-0 flex-1 flex-col">
       {/* Isolated, or the heads of answers that stay in sight would lie over the buttons below */}
       <div ref={view} className={cn("scroller unanchored quiet-scrollbar isolate min-h-0 flex-1", GUTTER)}>
         <div ref={top} />
@@ -287,7 +287,8 @@ export function ThreadView({ chat, history, goal, onGone }: ThreadViewProps) {
           </Button>
         ) : null}
         {away ? (
-          <Button className="rounded-full shadow-soft" onClick={goToEnd}>
+          // On a phone it would lie on the form in which a message is changed
+          <Button className="rounded-full shadow-soft max-md:group-has-[[data-changing]]/thread:hidden" onClick={goToEnd}>
             <ArrowDown />
             {hasGrown || (seen !== last && !isOther) ? text.chat.downToNew : text.chat.down}
           </Button>

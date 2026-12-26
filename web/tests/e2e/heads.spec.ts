@@ -44,3 +44,23 @@ test("a window of the app is moved by its head and by its upper edge, and by not
   expect(await isFree(page, width / 2, 12)).toBe(true);
   expect(await isFree(page, head.x + head.width / 2, head.y + head.height - 12)).toBe(false);
 });
+
+test("a chat with a schedule has a clock beside its title, and its head is as high as that of any other", async ({ page, core }) => {
+  core.state.repeats.push({
+    id: "repeat",
+    chatId: "video",
+    text: "Прогони тесты",
+    to: [core.chat("video").members[0]!.id],
+    rule: { kind: "every", minutes: 180 },
+    on: true,
+    next: new Date(Date.now() + 180 * 60_000).toISOString(),
+  });
+  const heights: number[] = [];
+  for (const id of ["safari", "video"]) {
+    await page.goto(core.url + chatAddress(id));
+    await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toHaveText(core.chat(id).title);
+    heights.push((await boxOf(page.getByRole("main").locator("[data-head]"))).height);
+  }
+  await expect(page.getByRole("button", { name: /^Повторяется: / })).toBeVisible();
+  expect(heights[1]).toBe(heights[0]);
+});

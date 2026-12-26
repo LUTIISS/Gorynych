@@ -8,6 +8,10 @@ import type { Face } from "./state";
 interface FacesProps {
   value: Face;
   onChange(face: Face): void;
+  /** The one that is shown already was pressed. */
+  onAgain(): void;
+  /** Those who wait stand first in the list of chats, and right now one sees them there. */
+  seesWaiting: boolean;
 }
 
 const faces: { face: Face; label: string }[] = [
@@ -16,7 +20,7 @@ const faces: { face: Face; label: string }[] = [
 ];
 
 /** What the list below shows: the chats, or the files in which they work. */
-export function Faces({ value, onChange }: FacesProps) {
+export function Faces({ value, onChange, onAgain, seesWaiting }: FacesProps) {
   const name = useId();
   const waiting = useWaitingCount();
   const one = (face: Face, label: ReactNode) => (
@@ -35,11 +39,12 @@ export function Faces({ value, onChange }: FacesProps) {
         value={face}
         checked={face === value}
         onChange={() => onChange(face)}
+        onClick={() => face === value && onAgain()}
         className="absolute inset-0 cursor-pointer appearance-none opacity-0"
       />
       {label}
-      {/* Among the files nobody sees the list in which they stand first */}
-      {face === "chats" && value !== "chats" && waiting > 0 ? (
+      {/* They stand first in that list. Whoever looks at the files, or further down, does not see it */}
+      {face === "chats" && !seesWaiting && waiting > 0 ? (
         <Pill tone="warning" className="px-1.5 py-0 text-label tabular-nums">
           <span aria-hidden="true">{waiting}</span>
           <span className="sr-only">{text.nav.needsMeCount(waiting)}</span>

@@ -121,10 +121,10 @@ several of them had stopped it for reasons that nobody could see.
 **Nothing runs from under the hand.** What is read, pressed or selected stays where it is while others write. Whatever changes the height of
 something above has to hold the line that is read (`web/src/thread/use-thread-scroll.ts`).
 
-**The first screen comes alone.** The frame, the list of chats and the connection are one script. The chat, the files and the other places are
-three more (`web/src/later`), fetched as soon as the first one stands, and a phone keeps all of them together with the page. The build ends
-when the first one is over its limit (`web/vite.config.ts`): once everything was one piece of 1.8 MB, and nobody had seen it grow. *Not:* a
-file for each place, which on a phone would be a wait at every press.
+**The first screen comes alone.** The frame, the list of chats, the field of the search and the connection are one script. The chat, the files
+and the other places are three more (`web/src/later`), fetched as soon as the first one stands, and a phone keeps all of them together with
+the page. The build ends when the first one is over its limit (`web/vite.config.ts`): once everything was one piece of 1.8 MB, and nobody had
+seen it grow. *Not:* a file for each place, which on a phone would be a wait at every press.
 
 **Dialogs live in the address** (`web/src/lib/overlay.ts`). A reload in the middle of a sign-in comes back to the same place, and the back
 key closes a dialog.

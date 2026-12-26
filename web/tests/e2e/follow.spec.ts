@@ -135,10 +135,12 @@ test("a message that has to wait for its turn leads to the end as well", async (
   await send(page, "Первое");
   await expect(messages(page).last()).toContainText("Первое");
   await scroll(page, -3000);
-  await expect(down(page)).toBeVisible();
+  // The first one may have reached the Mac in this very moment, and that is news as well.
+  const back = down(page).or(news(page));
+  await expect(back).toBeVisible();
   await send(page, "Второе");
   await isAtEnd(page);
-  await expect(down(page)).toHaveCount(0);
+  await expect(back).toHaveCount(0);
 });
 
 test("a hand that only trembles at the end does not stop the chat", async ({ page, long }) => {

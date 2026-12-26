@@ -5,12 +5,12 @@ import { later, Once } from "@/lib/later";
 import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { pointed } from "@/papers/pointed";
 import { PaperSheet } from "@/papers/sheet";
+import { SearchDialog } from "@/search/search-frame";
 import { wanted } from "@/sessions/to-terminal";
 import { asked } from "@/state/chat-actions";
 import { isCovered, useShortcut } from "@/state/shortcuts";
 import { useStore } from "@/state/store";
 
-const SearchDialog = later(() => import("@/later/places").then((file) => file.SearchDialog));
 const FoldersDialog = later(() => import("@/later/places").then((file) => file.FoldersDialog));
 const ChatSettingsDialog = later(() => import("@/later/chat").then((file) => file.ChatSettingsDialog));
 const ChatQuestions = later(() => import("@/later/places").then((file) => file.ChatQuestions));

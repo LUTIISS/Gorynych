@@ -111,6 +111,18 @@ person. *Now:* what begins in sight is held (`use-thread-scroll.ts`).
 **A long press opened an empty menu.** The menu had learned about its row from a right click, and a finger makes none. *Now:* try everything
 that hangs on `contextmenu` with a finger: `iphone` in the tests.
 
+**A piece that comes with its first use undid that use.** The preview of a file is mounted by the first name that somebody points at, and an
+effect of its own, "another page: close it", ran at once. So the first preview after every start was gone before it was seen, and the second
+one came. *Now:* it compares with the place before (`web/src/papers/preview.tsx`). Whatever stands in `Once` begins in the middle of something.
+
+**What comes later may lose the first letters.** Command K in the first second opened nothing yet, and the words went into the message.
+*Now:* the field of the search belongs to the first screen (`web/src/search/search-frame.tsx`), and `later` hands its props to what stands there
+meanwhile.
+
+**No motion, and everything came a frame late.** `transition-duration: 0.01ms` for every element gives every element a transition of
+everything, so each change was painted with its old values first, and the start showed a frame without styles. *Now:* `0s` in
+`web/src/index.css`. Nothing here waits for the end of a transition.
+
 **The window could not be moved.** The page reaches to its upper edge and got every press there. *Now:* `grip.rs` asks the page what lies
 under the pointer.
 

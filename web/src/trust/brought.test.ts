@@ -14,11 +14,11 @@ const thing = (kind: BroughtKind, name: string, more: Partial<BroughtThing> = {}
 });
 
 test("one of a kind has its name, and several are counted", () => {
-  expect(sumUp([thing("server", "docs"), thing("hook", "Stop")])).toBe("хук и сервер docs");
+  expect(sumUp([thing("server", "docs"), thing("hook", "Stop")])).toBe("хук и сервер «docs»");
   expect(sumUp([thing("hook", "Stop"), thing("hook", "SessionStart"), thing("server", "a"), thing("server", "b"), thing("variables", "")])).toBe("2 хука, 2 сервера и переменные");
   expect(sumUp(Array.from({ length: 5 }, () => thing("skill", "ship")))).toBe("5 скиллов");
   expect(sumUp([thing("skill", "ship"), thing("helper", "apiKeyHelper"), thing("unreadable", "config.toml")])).toBe(
-    "команда apiKeyHelper, скилл ship и файл, который не читается",
+    "команда «apiKeyHelper», скилл «ship» и файл, который не читается",
   );
 });
 

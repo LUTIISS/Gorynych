@@ -1,13 +1,11 @@
-import { BookOpen, Command as CommandIcon, CornerDownRight, Folder, Search, SquareTerminal } from "lucide-react";
-import { Dialog } from "radix-ui";
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { BookOpen, Command as CommandIcon, CornerDownRight, Folder, SquareTerminal } from "lucide-react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { useLocation } from "wouter";
 import type { Chat, Hit, Kept, Project } from "@/api/types";
 import { StatusSlot, useStatus } from "@/components/chat-status";
 import { Marked } from "@/components/marked";
 import { ProviderMark } from "@/components/provider-mark";
 import { Button } from "@/components/ui/button";
-import { useFocusReturn } from "@/components/ui/dialog";
 import { Keys } from "@/components/ui/tooltip";
 import { useWords } from "@/lib/address";
 import { headsOf, newestFirst, placeName, placeOf } from "@/lib/chats";
@@ -27,6 +25,7 @@ import { useEveryProject } from "@/macs/everywhere";
 import { useAgreed, useStands } from "@/overview/brief";
 import { type Offer, useOffer } from "@/pasted/act";
 import { isSecret } from "@/pasted/read";
+import { SearchLine, type SurfaceProps } from "@/search/search-frame";
 import { type Command, useCommands } from "@/search/use-commands";
 import { useConversation } from "@/search/use-found";
 import type { Arrived } from "@/settings/arrival";
@@ -43,52 +42,6 @@ const BY_PROJECT = 4;
 const BY_SKILL = 4;
 const BY_SETTING = 5;
 
-interface SearchDialogProps {
-  open: boolean;
-  /** The words it opens with. They live in the address, so a step back from a found message leads to the same list. */
-  words: string;
-  onWords(words: string): void;
-  onClose(): void;
-  /** Closes, and does something once the page under the search is the page again. */
-  onLeave(then: () => void): void;
-}
-
-/** One surface for finding: in the middle of a wide screen, over the whole of a phone. */
-export function SearchDialog({ open, onClose, ...content }: SearchDialogProps) {
-  // Opened again while it still fades away, it begins anew, without the words of the last time.
-  const [turn, setTurn] = useState({ open, count: 0 });
-  if (turn.open !== open) setTurn({ open, count: open ? turn.count + 1 : turn.count });
-  return (
-    <Dialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-x-0 top-app-top flex h-app justify-center bg-veil data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in md:p-6 md:pt-24">
-          <Panel>
-            <Surface key={turn.count} {...content} onClose={onClose} />
-          </Panel>
-        </Dialog.Overlay>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-}
-
-function Panel({ children }: { children: ReactNode }) {
-  const returnFocus = useFocusReturn();
-  return (
-    <Dialog.Content
-      aria-describedby={undefined}
-      onCloseAutoFocus={returnFocus}
-      className={cn(
-        "flex h-full w-full min-w-0 flex-col bg-card pt-safe-top text-body outline-none",
-        "md:h-fit md:max-h-full md:max-w-palette md:rounded-2xl md:border md:pt-0 md:shadow-soft",
-        "data-[state=closed]:animate-fade-out data-[state=open]:animate-pop-in",
-      )}
-    >
-      <Dialog.Title className="sr-only">{text.search.title}</Dialog.Title>
-      {children}
-    </Dialog.Content>
-  );
-}
-
 /** The pages with the list of chats. A step back leads there. */
 const isList = (path: string) => path === "/" || path === "/chats";
 
@@ -101,7 +54,8 @@ type Item =
   | { kind: "offer"; offer: Offer }
   | { kind: "hit"; hit: Hit; chat: Chat };
 
-function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogProps, "open">) {
+/** What is found, under the field of the search (search-frame.tsx). */
+export function SearchSurface({ words: kept, onWords, onClose, onLeave }: SurfaceProps) {
   const [path, navigate] = useLocation();
   const ready = useData((data) => data.ready);
   const chats = useData((data) => data.chats);
@@ -231,29 +185,15 @@ function Surface({ words: kept, onWords, onClose, onLeave }: Omit<SearchDialogPr
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-1 border-b ps-4 pe-1.5">
-        <Search aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
-        <input
-          type="search"
-          aria-label={text.search.placeholder}
-          placeholder={text.search.placeholder}
-          value={words}
-          onChange={(event) => {
-            setWords(event.target.value);
-            choice.reset();
-          }}
-          autoFocus
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          enterKeyHint="go"
-          className="h-14 min-w-0 flex-1 appearance-none bg-transparent px-2 text-field outline-none placeholder:truncate"
-          {...choice.field}
-        />
-        <Button variant="ghost" size="compact" onClick={onClose}>
-          {text.common.cancel}
-        </Button>
-      </div>
+      <SearchLine
+        words={words}
+        onWords={(next) => {
+          setWords(next);
+          choice.reset();
+        }}
+        onClose={onClose}
+        {...choice.field}
+      />
       <div
         tabIndex={0}
         role="region"

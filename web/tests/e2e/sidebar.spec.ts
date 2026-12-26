@@ -306,3 +306,22 @@ test("a list opens as it was left, and a press on it from itself shows all of it
   await toChats.click();
   await expect.poll(search).toBe("");
 });
+
+test("who waits is never out of sight: further down their number stands over the list, and a press on it leads back to them", async ({ page, core }) => {
+  add(core, 40);
+  await page.goto(`${core.url}/chat/safari`);
+  const list = side(page).getByRole("navigation", { name: "Чаты" });
+  const face = side(page).getByRole("radio", { name: /^Чаты/ });
+  await expect(list.getByRole("heading", { name: "Нужен я" })).toBeInViewport();
+  await expect(face).toHaveAccessibleName("Чаты");
+  // The list goes to the chat that was opened from elsewhere, and away from them.
+  await side(page).getByRole("button", { name: /^Показать все/ }).first().click();
+  await page.evaluate(() => history.pushState(null, "", "/chat/more-38"));
+  await expect(row(page, "Ещё чат 38")).toBeInViewport({ ratio: 1 });
+  await expect(list.getByRole("heading", { name: "Нужен я" })).not.toBeInViewport();
+  await expect(face).toHaveAccessibleName("Чаты 1 чат ждёт ответа");
+  await face.click();
+  await expect(list.getByRole("heading", { name: "Нужен я" })).toBeInViewport();
+  await expect(face).toHaveAccessibleName("Чаты");
+  await expect(page).toHaveURL(`${core.url}/chat/more-38`);
+});

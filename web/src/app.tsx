@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { Broken } from "@/components/broken";
 import { Message } from "@/components/states";
@@ -27,9 +27,6 @@ import { welcome } from "@/state/welcome";
 import { text } from "@/text";
 import { WayToTheMac } from "@/way/steps";
 
-/** With everything that a gingerbread in the hand is made of, and hardly anybody goes there every day. */
-const ChronicleScreen = lazy(() => import("@/chronicle/chronicle-screen"));
-
 /** A place that takes longer than the blink of an eye says that it is coming. */
 function OnItsWay() {
   return (
@@ -54,6 +51,8 @@ const LibraryScreen = later(() => import("@/later/places").then((file) => file.L
 const SessionsScreen = later(() => import("@/later/places").then((file) => file.SessionsScreen), OnItsWay);
 const OverviewWindow = later(() => import("@/later/places").then((file) => file.OverviewWindow), OnItsWay);
 const PaperWindow = later(() => import("@/later/files").then((file) => file.PaperWindow), OnItsWay);
+/** With everything that a gingerbread in the hand is made of, and hardly anybody goes there every day. */
+const ChronicleScreen = later(() => import("@/chronicle/chronicle-screen").then((file) => file.ChronicleScreen), OnItsWay, "rare");
 
 export function App() {
   const [path] = useLocation();
@@ -130,11 +129,7 @@ function Pages() {
       <Route path="/wardrobe">
         <ToSettings section="wardrobe" />
       </Route>
-      <Route path="/chronicle">
-        <Suspense>
-          <ChronicleScreen />
-        </Suspense>
-      </Route>
+      <Route path="/chronicle" component={ChronicleScreen} />
       {/* The settings have taken its place on the phone */}
       <Route path="/more">
         <Redirect to="/settings" replace />

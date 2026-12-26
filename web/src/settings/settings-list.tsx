@@ -107,7 +107,7 @@ export function SideList({ open }: { open: SettingsSection }) {
                     aria-current={open === section ? "page" : undefined}
                     className={cn(
                       "flex min-h-row scroll-my-3 items-center gap-2.5 rounded-lg px-2.5 text-small text-soft-foreground transition-colors duration-150",
-                      "hover:bg-hover hover:text-foreground aria-[current=page]:bg-selected aria-[current=page]:font-medium aria-[current=page]:text-foreground",
+                      "hover:bg-hover hover:text-foreground aria-[current=page]:bg-raised aria-[current=page]:font-medium aria-[current=page]:text-foreground",
                     )}
                   >
                     <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />

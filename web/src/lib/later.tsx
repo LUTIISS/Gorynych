@@ -3,7 +3,8 @@ import { hello } from "@/api/calls";
 import { language } from "@/lib/language";
 import { loadAnew, takesAlong } from "@/state/luggage";
 
-const all: (() => Promise<void>)[] = [];
+/** Those that come before anybody asks for them. */
+const ahead: (() => Promise<void>)[] = [];
 
 let isMissing = false;
 /** This very page has been loaded anew for a part that did not come. A second time would not help either. */
@@ -11,9 +12,14 @@ const hasTried = takesAlong("later", () => isMissing) === true;
 
 /**
  * A part of the page in a file of its own, so that the first screen does not have to wait for it. Most parts have come before
- * anybody asks for them (`fetchAhead`). `Meanwhile` stands in the place of one that has not, and without it nothing does.
+ * anybody asks for them (`fetchAhead`), and a `rare` one is asked for by whoever goes there. `Meanwhile` stands in the place of one
+ * that has not come, and without it nothing does.
  */
-export function later<P extends object>(load: () => Promise<ComponentType<P>>, Meanwhile?: ComponentType): ComponentType<P> {
+export function later<P extends object>(
+  load: () => Promise<ComponentType<P>>,
+  Meanwhile?: ComponentType<P>,
+  how?: "rare",
+): ComponentType<P> {
   let part: ComponentType<P> | undefined;
   let coming: Promise<void> | undefined;
   const come = () => {
@@ -28,7 +34,7 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>, M
     );
     return coming;
   };
-  all.push(come);
+  if (how !== "rare") ahead.push(come);
   return function Later(props: P) {
     const [, setHere] = useState(part !== undefined);
     useEffect(() => {
@@ -44,7 +50,7 @@ export function later<P extends object>(load: () => Promise<ComponentType<P>>, M
     }, []);
     const Part = part;
     if (Part) return <Part {...props} />;
-    return Meanwhile ? <Meanwhile /> : null;
+    return Meanwhile ? <Meanwhile {...props} /> : null;
   };
 }
 
@@ -66,7 +72,7 @@ async function comeBack(isWanted: () => boolean) {
 /** Everything else, one after another, once the first screen is there and nobody waits for anything. */
 export async function fetchAhead() {
   // Whoever needs a part that did not come asks for it again.
-  for (const come of all) await come().catch(() => {});
+  for (const come of ahead) await come().catch(() => {});
 }
 
 /** Comes with the first time that it is needed, and stays: a dialog has to fade away as well. */

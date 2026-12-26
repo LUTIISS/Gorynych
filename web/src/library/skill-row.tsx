@@ -41,7 +41,7 @@ export const SkillRow = memo(function SkillRow({ skill, of, href, isOpen, isUnsa
       className={cn(
         "flex min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 transition-colors duration-150",
         unseen,
-        isOpen ? "bg-selected" : "hover:bg-hover",
+        isOpen ? "bg-raised" : "hover:bg-hover",
       )}
     >
       <span className="flex min-w-0 items-center gap-2">

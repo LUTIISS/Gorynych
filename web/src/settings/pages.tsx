@@ -1,11 +1,13 @@
-import { type ComponentType, lazy, Suspense } from "react";
+import type { ComponentType } from "react";
 import { TasksSettings } from "@/board/tasks-settings";
 import { BoundsSettings } from "@/bounds/bounds-settings";
 import { BubblesSettings } from "@/bubbles/bubbles-settings";
 import { RepeatsSettings } from "@/clock/repeats-settings";
+import { SkeletonRows } from "@/components/states";
 import { ContextSettings } from "@/context/context-settings";
 import { CopiesSettings } from "@/copies/copies-settings";
 import { HealthSettings } from "@/health/health-settings";
+import { later } from "@/lib/later";
 import { TerminalSettings } from "@/sessions/bring/terminal-settings";
 import { OverviewSettings } from "@/overview/overview-settings";
 import { ProfileSettings } from "@/profile/profile-settings";
@@ -23,18 +25,22 @@ import { RolesSettings } from "@/together/roles-settings";
 import { TrustedProjects } from "@/trust/trusted-projects";
 import { VoiceSettings } from "@/voice/voice-settings";
 
-/** Pictures of every theme and every companion: only for whoever goes there. */
-const Wardrobe = lazy(() => import("@/wardrobe/wardrobe"));
+/** Pictures of every theme and every companion: only for whoever goes there. The mirror over them comes in the place of the grey one. */
+const Wardrobe = later(
+  () => import("@/wardrobe/wardrobe").then((file) => file.Wardrobe),
+  () => (
+    <div className="animate-fade-late">
+      <SkeletonRows count={1} className="h-80 rounded-2xl" />
+    </div>
+  ),
+  "rare",
+);
 
 /** What stands on the page of a section, under its name. */
 export const pages: Partial<Record<SettingsSection, ComponentType>> = {
   notices: () => <NoticesSettings {...useApp()} />,
   look: LookSettings,
-  wardrobe: () => (
-    <Suspense>
-      <Wardrobe />
-    </Suspense>
-  ),
+  wardrobe: Wardrobe,
   voice: VoiceSettings,
   keys: KeySettings,
   profile: ProfileSettings,

@@ -325,8 +325,8 @@ test("the search of the app finds settings too", async ({ page, core, isMobile }
 test("a line that comes only with an answer of the Mac is reached when it is there", async ({ page, core }) => {
   const letGo = core.hold("GET /api/health");
   await page.goto(`${core.url}/settings/state#programs`);
-  // What stands in the sidebar may be on its way as well.
-  await expect(page.getByRole("main").getByRole("status", { name: "Загружаю" })).toBeVisible();
+  // The sidebar and the settings themselves may still be on their way, and say the same.
+  await expect(page.getByRole("region", { name: "Состояние", exact: true }).getByRole("status", { name: "Загружаю" })).toBeVisible();
   // Longer than a line stays marked.
   await page.waitForTimeout(2500);
   letGo();

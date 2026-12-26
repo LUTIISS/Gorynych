@@ -34,9 +34,9 @@ export const SPACIOUS = "(width >= 80rem)";
 /** From here on a file stands beside the chat that speaks of it. A tablet that is held upright is as wide, and has no room. */
 export const BESIDE = "(width >= 64rem) and (pointer: fine), (width >= 64rem) and (orientation: landscape)";
 
-/** Whether an element is on the screen. Nothing has to move for somebody who cannot see it. */
-export function useInSight(element: Element | null): boolean {
-  const [inSight, setInSight] = useState(false);
+/** Whether an element is on the screen. Nothing has to move for somebody who cannot see it. `first`: until it is known. */
+export function useInSight(element: Element | null, first = false): boolean {
+  const [inSight, setInSight] = useState(first);
   useEffect(() => {
     if (!element) return;
     const observer = new IntersectionObserver((entries) => setInSight(entries.at(-1)!.isIntersecting));

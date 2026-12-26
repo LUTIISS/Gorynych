@@ -11,7 +11,8 @@
 
 1. **The component**, in a folder that is called like the thing. `Screen` from `web/src/shell/screen.tsx` gives it the head, the way back,
    the title of the tab and the place to which it was scrolled.
-2. **The address**: a `Route` in `web/src/app.tsx`. What hardly anybody needs every day is `lazy`.
+2. **The address**: a `Route` in `web/src/app.tsx`. What hardly anybody needs every day comes with whoever goes
+   there: `later(…, OnItsWay, "rare")` from `web/src/lib/later.tsx`.
 3. **The ways to it**: `places` in `web/src/search/use-commands.ts` (Command K), the sidebar (`web/src/shell/sidebar.tsx`), `paths` in
    `web/src/shell/tab-bar.tsx` for a phone, or `web/src/settings/map.ts`.
 4. **Its data**: asked for when it opens and kept in a small store beside it, see `web/src/chronicle/known.ts`. What was there stays on the

@@ -70,6 +70,19 @@ test.describe("files", () => {
     await expect(page.getByRole("button", { name: "Вернуть ещё раз" })).toBeVisible();
   });
 
+  test("are chosen on a phone with nothing lying over the form, and the way to the end is back after it", async ({ page, core, isMobile }) => {
+    test.skip(!isMobile, "elsewhere there is room beside it");
+    layMany(core);
+    await page.goto(`${core.url}/chat/safari`);
+    await messages(page).first().scrollIntoViewIfNeeded();
+    const down = page.getByRole("button", { name: /^(Вниз|Новое ниже)$/ });
+    await expect(down).toBeVisible();
+    await change(page, messages(page).first());
+    await expect(down).toBeHidden();
+    await page.getByRole("button", { name: "Отмена" }).first().click();
+    await expect(down).toBeVisible();
+  });
+
   test("that somebody has changed meanwhile stop everything, and the message stands in its form again", async ({ page, core, isMobile }) => {
     layMany(core);
     await page.goto(`${core.url}/chat/safari`);

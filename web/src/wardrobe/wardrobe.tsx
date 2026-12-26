@@ -6,7 +6,7 @@ import { Mirror } from "./mirror";
 import { ThemesShelf } from "./themes-shelf";
 
 /** What the app wears: a mirror that shows all of it together, and a shelf for each kind. A press puts something on at once. */
-export default function Wardrobe() {
+export function Wardrobe() {
   const words = text.wardrobe;
   return (
     <div className="flex flex-col gap-10 md:gap-12">

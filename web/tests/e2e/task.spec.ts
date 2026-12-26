@@ -272,6 +272,15 @@ test.describe("on a wide screen", () => {
     await expect(task(page)).toHaveCount(0);
   });
 
+  test("in the app it begins right under the head of the board, which has left the strip of macOS free already", async ({ page, core }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    core.app = { atLogin: false, notices: true };
+    await open(page, core);
+    await press(page, TAB);
+    const [panel, number] = [await boxOf(task(page)), await boxOf(task(page).getByRole("heading", { level: 2 }).first())];
+    expect(number.y - panel.y).toBeLessThan(20);
+  });
+
   test("in a window of its own it is read as well, and nothing leads from there to other places", async ({ page, core }) => {
     inTeam(core);
     await page.goto(`${core.url}/o/gorynych?open=task&for=${encodeURIComponent("github.com/example/gorynych/issues/18")}`);

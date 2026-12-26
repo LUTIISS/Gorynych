@@ -88,7 +88,7 @@ test("what went wrong in a week is told once for all the times, and the report o
   await health(page).getByRole("button", { name: "Скопировать отчёт" }).click();
   await expect(health(page).getByRole("button", { name: "Скопировано" })).toBeVisible();
   expect(await page.evaluate(() => (window as any).copied as string)).toBe(core.itself.report);
-  await expect(health(page).getByRole("link", { name: "Открыть её" })).toHaveAttribute("href", "/state");
+  await expect(health(page).getByRole("link", { name: "Открыть простую страницу" })).toHaveAttribute("href", "/state");
 });
 
 test("where something waits for this Mac, it is asked once whether the app opens with it", async ({ page, core }) => {

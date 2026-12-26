@@ -41,7 +41,7 @@ export function History({ opened: { skill, version: newest, versions }, shown, s
               aria-current={isShown ? "true" : undefined}
               className={cn(
                 "flex min-w-0 flex-col rounded-lg px-2.5 py-2 text-small transition-colors duration-150 hover:bg-hover",
-                isShown && "bg-selected hover:bg-selected",
+                isShown && "bg-raised hover:bg-raised",
               )}
             >
               <span className="flex items-baseline gap-2">

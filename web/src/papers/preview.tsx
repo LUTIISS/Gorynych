@@ -25,9 +25,9 @@ import { Written } from "./written";
 export function PaperPreview() {
   const now = useStore(pointed, (value) => value);
   const [place] = useLocation();
+  // It is there only from the first name on that somebody points at (dialogs/overlays.tsx), and that one has to stay.
   const before = useRef(place);
   useEffect(() => {
-    // It comes to the page with the first name that is pointed at, and that is no reason to close it.
     if (before.current !== place) closePreview();
     before.current = place;
   }, [place]);

@@ -20,7 +20,7 @@ import { glued, tell, type Told } from "./words";
 const words = text.chronicle;
 
 /** What the person and the agents have done together, as gingerbreads on a shelf. A press takes one into the hand. */
-export default function ChronicleScreen() {
+export function ChronicleScreen() {
   const how = useSetting("chronicle", readHow);
   return (
     <Screen title={words.title} back="/settings" isDeep>

@@ -15,7 +15,7 @@ export { ProfileTakeDialog } from "@/profile/take-dialog";
 export { ProjectScreen } from "@/project/project-screen";
 export { AccountsScreen } from "@/screens/accounts";
 export { ProjectsScreen } from "@/screens/projects";
-export { SearchDialog } from "@/search/search-dialog";
+export { SearchSurface } from "@/search/search-dialog";
 export { BringDialog } from "@/sessions/bring/bring-dialog";
 export { CommandDialog } from "@/sessions/command-dialog";
 export { SessionQuestion } from "@/sessions/question";

@@ -1,5 +1,5 @@
 import { CheckCheck } from "lucide-react";
-import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useId, useMemo, useRef } from "react";
 import { useRoute } from "wouter";
 import type { Away, Chat, Session } from "@/api/types";
 import { Extra } from "@/components/broken";
@@ -40,6 +40,8 @@ interface ChatListProps {
   dense?: boolean;
   /** Something was looked for, so everything that was found is seen: nothing folded, nothing left out. */
   found?: boolean;
+  /** Over those who wait: how many there are. */
+  waitingHead?: Ref<HTMLDivElement>;
 }
 
 const NONE: Session[] = [];
@@ -48,7 +50,7 @@ const NONE: Session[] = [];
  * First those that wait for the person, then what has ended while they were away, what they have pinned, what goes by the clock, and the
  * rest by project, the freshest at the top.
  */
-export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatListProps) {
+export function ChatList({ chats, terminal = NONE, now, dense, found, waitingHead }: ChatListProps) {
   const projects = useEveryProject();
   const pinned = usePinned();
   const apart = useApart();
@@ -69,7 +71,10 @@ export function ChatList({ chats, terminal = NONE, now, dense, found }: ChatList
     <div data-chats {...hands} className={cn("flex flex-col", dense ? "gap-1.5" : "gap-3")}>
       {needsMe.length > 0 ? (
         <section>
-          <div className={cn("flex items-center justify-between gap-2 ps-7.5 pe-2", dense ? "min-h-row" : ["min-h-control", GROUP_NAME])}>
+          <div
+            ref={waitingHead}
+            className={cn("flex items-center justify-between gap-2 ps-7.5 pe-2", dense ? "min-h-row" : ["min-h-control", GROUP_NAME])}
+          >
             <h2 className="min-w-0 truncate text-small font-medium text-warning">{text.nav.needsMe}</h2>
             <Pill tone="warning" className="px-2 tabular-nums" title={text.nav.needsMeCount(needsMe.length)}>
               {needsMe.length}

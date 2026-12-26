@@ -99,7 +99,7 @@ const Line = ({ className }: { className: string }) => <span className={cn("h-1.
 
 function List() {
   return (
-    <div className="flex w-44 shrink-0 flex-col gap-3 border-e bg-sidebar p-3 @max-2xl:hidden">
+    <div className="theme-trunk flex w-44 shrink-0 flex-col gap-3 border-e bg-sidebar p-3 @max-2xl:hidden">
       <span className="flex h-6 items-center rounded-md bg-selected px-2">
         <Line className="w-1/2 bg-soft-foreground" />
       </span>

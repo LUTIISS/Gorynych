@@ -52,7 +52,7 @@ function PalettePicture({ palette }: { palette: Palette }) {
   const line = "h-1 rounded-full";
   return (
     <span aria-hidden="true" data-palette={palette} className="theme-ground flex h-24 overflow-hidden rounded-lg border">
-      <span className="flex w-2/5 flex-col gap-2 border-e bg-sidebar p-2">
+      <span className="theme-trunk flex w-2/5 flex-col gap-2 border-e bg-sidebar p-2">
         <span className="h-2.5 rounded-sm bg-selected" />
         <Row mark="bg-warning-mark" wide />
         <Row mark="bg-claude" />

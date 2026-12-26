@@ -35,7 +35,8 @@ export function RepeatButton({ chatId }: { chatId: string }) {
       <Button
         variant="ghost"
         size="icon"
-        className="-my-1 text-muted-foreground [&_svg]:size-4"
+        // Larger than the line it stands in, and the head must not grow by it
+        className="-my-3 text-muted-foreground [&_svg]:size-4"
         aria-label={`${text.clock.repeats}: ${words}`}
         onClick={() => askToRepeat({ chatId, repeat: second ? undefined : first })}
       >

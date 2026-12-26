@@ -38,6 +38,8 @@ test("whoever waits is answered with the keys, one after the other, and then one
   // Both wait in one chat, Codex for longer.
   core.actor("order", 0).ask({ tool: "Команда", title: "pnpm add sharp", detail: "pnpm add sharp" });
   await page.goto(`${core.url}/chat/safari`);
+  // Before that the page does not know yet that anybody waits.
+  await expect(heading(page)).toHaveText(/Подложка вкладки/);
   const command = await commandKey(page);
   const card = (name: string) => page.getByRole("region", { name: `${name} просит разрешения Команда` });
   await page.keyboard.press(`${command}+j`);

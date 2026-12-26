@@ -1,4 +1,7 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { palettes } from "../../src/state/look.ts";
+import { fromLibrary } from "../mock/from-library.ts";
+import { openOverview } from "./overview-steps.ts";
 import { expect, isWide, test } from "./setup.ts";
 import { lanes } from "./steps.ts";
 
@@ -180,4 +183,75 @@ test("a chat goes out softly over the field, and only where light falls on it th
   await expect(html(page)).toHaveAttribute("data-palette", "stove");
   // A phone paints a mask anew with everything that scrolls beneath it, so it has none, and no strip where light comes from below.
   expect(await strip()).toEqual(isWide(viewport?.width) ? { hasMask: true, isSeen: true } : { hasMask: false, isSeen: false });
+});
+
+/** How far what is chosen stands out from what it lies on, in every palette by day and by night: 1 is not at all. */
+const standsOut = (chosen: Locator) =>
+  chosen.evaluate((row, palettes) => {
+    const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const lightOf = (colours: string[]) => {
+      for (const colour of colours) {
+        pen.fillStyle = colour;
+        pen.fillRect(0, 0, 1, 1);
+      }
+      const [red, green, blue] = [...pen.getImageData(0, 0, 1, 1).data].map((one) => (one / 255 <= 0.04045 ? one / 255 / 12.92 : ((one / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue! + 0.05;
+    };
+    const { dataset, style } = document.documentElement;
+    const found: Record<string, number> = {};
+    (row as HTMLElement).style.transition = "none";
+    for (const palette of palettes) {
+      dataset.palette = palette;
+      for (const theme of ["light", "dark"]) {
+        dataset.theme = theme;
+        style.colorScheme = theme;
+        const under: string[] = [];
+        for (let one = row.parentElement; one; one = one.parentElement) under.unshift(getComputedStyle(one).backgroundColor);
+        const [ground, own] = [lightOf(under), lightOf([...under, getComputedStyle(row).backgroundColor])];
+        found[`${palette}, ${theme}`] = Math.max(ground, own) / Math.min(ground, own);
+      }
+    }
+    return found;
+  }, palettes);
+
+test("which page of the settings, which skill and which of its versions is open can be seen in every palette", async ({ page, core, viewport }) => {
+  test.skip(!isWide(viewport?.width), "a phone shows one thing at a time");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  fromLibrary(core);
+  const main = page.getByRole("main");
+  const places: { path: string; chosen: Locator }[] = [
+    { path: "/settings/look", chosen: main.getByRole("navigation").getByRole("link", { name: "Вид", exact: true }) },
+    { path: "/skills/yours%3Aux-copy", chosen: main.locator("ul a[aria-current=page]") },
+    { path: "/skills/yours%3Aux-copy", chosen: main.locator("ol a[aria-current=true]") },
+  ];
+  for (const { path, chosen } of places) {
+    await page.goto(core.url + path);
+    // One of the older versions, because the newest is the skill itself
+    if (chosen === places[2]!.chosen) await main.locator("ol a").nth(2).click();
+    await expect(chosen).toHaveCount(1);
+    const weak = Object.entries(await standsOut(chosen)).filter(([, far]) => far < 1.1);
+    expect(weak, path).toEqual([]);
+  }
+});
+
+test("the bark of the birch is on the sidebar, and on nothing that has words up to its edge", async ({ page, core, viewport }) => {
+  core.state.settings = { palette: "birch", theme: "light" };
+  await page.goto(`${core.url}/chat/safari`);
+  // It stands beside the chat, and over it on a phone.
+  await openOverview(page);
+  const drawn = await page
+    .locator(".bg-sidebar")
+    .evaluateAll((all) => all.filter((one) => getComputedStyle(one).backgroundImage.includes("url(")).map((one) => one.getAttribute("aria-label")));
+  expect(drawn).toEqual(isWide(viewport?.width) ? ["Боковая панель"] : []);
+});
+
+test("for whoever wants no motion every change is there at once, and not a frame later", async ({ page, core }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${core.url}/chat/safari`);
+  await expect(lanes(page, "Claude").first()).toBeVisible();
+  const seen = await page.evaluate(() => {
+    document.body.style.paddingTop = "40px";
+    return getComputedStyle(document.body).paddingTop;
+  });
+  expect(seen).toBe("40px");
 });
