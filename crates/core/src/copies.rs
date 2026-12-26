@@ -22,7 +22,7 @@ use crate::accounts::AccountRef;
 use crate::core::{Core, store_in};
 use crate::model::{MemberState, Push};
 use crate::store::{self, Store};
-use crate::{library, note, profile, replies, say, word};
+use crate::{library, note, profile, replies, room, say, word};
 
 /// In the home folder, where everybody finds it. Whatever lies in the Library under the name of an app is what cleaners look
 /// for, and for the documents macOS would ask a question out of nowhere.
@@ -524,11 +524,40 @@ impl Core {
                 tokio::time::sleep(pause).await;
                 pause = LOOK_EVERY;
                 let Some(core) = core.upgrade() else { return };
-                if let Err(problem) = core.copy_if_due(&now()).await {
-                    note!("there is no copy of today: {problem:#}");
+                match core.copy_if_due(&now()).await {
+                    // With a copy beside it, and nobody at work.
+                    Ok(true) => core.make_store_anew_if_need_be().await,
+                    Ok(false) => {}
+                    Err(problem) => note!("there is no copy of today: {problem:#}"),
                 }
             }
         });
+    }
+
+    /// Once for whoever has the chats from before they could give room back (`store/smaller.rs`). For as long as it takes everybody waits, a second for each
+    /// sixty megabytes, and it has to be done while there still is room: on a full disk it would be too late.
+    async fn make_store_anew_if_need_be(self: &Arc<Self>) {
+        let core = self.clone();
+        let make = move || {
+            let _at_work = core.at_work();
+            core.make_store_anew(room::left_beside(core.data()).unwrap_or(0))
+        };
+        if let Ok(Err(problem)) = tokio::task::spawn_blocking(make).await {
+            note!("the chats cannot give back their room yet: {problem:#}");
+        }
+    }
+
+    /// Whether it was done. `left`: on the disk, in bytes.
+    fn make_store_anew(&self, left: u64) -> Result<bool> {
+        let inner = self.lock();
+        if inner.store.can_shrink()? || !inner.is_quiet(Timestamp::now() - QUIET)? {
+            return Ok(false);
+        }
+        // For a moment all of it is there three times.
+        if left < inner.store.size()? * 2 + room::LITTLE {
+            return Ok(false);
+        }
+        inner.store.make_anew().map(|()| true)
     }
 
     /// Whether there was one to be made.
@@ -747,6 +776,30 @@ impl crate::core::Inner {
 mod tests {
     use super::*;
     use crate::core::Paths;
+
+    #[tokio::test]
+    async fn chats_from_before_can_give_room_back_after_a_quiet_moment_with_enough_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir(&data).unwrap();
+        // With the first table it is decided, and this one was not made for it.
+        let before = rusqlite::Connection::open(data.join("gorynych.db")).unwrap();
+        before.execute_batch("CREATE TABLE a(b); DROP TABLE a").unwrap();
+        let core = Core::open(&Paths::new(data)).unwrap();
+        let can = || core.lock().store.can_shrink().unwrap();
+        {
+            let inner = core.lock();
+            inner.store.add_project("p", "сайт", "/tmp/x").unwrap();
+            inner.store.add_chat("c", "p", "Шапка", None).unwrap();
+        }
+        const MUCH: u64 = 100_000_000_000;
+        assert!(!core.make_store_anew(MUCH).unwrap() && !can(), "somebody was here a moment ago");
+        before.execute("UPDATE chat SET updated = '2026-01-01T00:00:00.000Z'", []).unwrap();
+        assert!(!core.make_store_anew(room::LITTLE).unwrap() && !can(), "the disk is nearly full");
+        assert!(core.make_store_anew(MUCH).unwrap() && can());
+        assert!(!core.make_store_anew(MUCH).unwrap(), "once is enough");
+        assert!(core.chat("c").is_ok());
+    }
 
     #[tokio::test]
     async fn whoever_presses_at_a_bad_moment_sees_it_begin_and_is_not_refused() {

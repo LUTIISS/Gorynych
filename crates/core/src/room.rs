@@ -11,7 +11,7 @@ use crate::model::{Push, Room};
 use crate::{note, word};
 
 /// From here on it is said. A build of an agent takes that much in a minute.
-const LITTLE: u64 = 2_000_000_000;
+pub(crate) const LITTLE: u64 = 2_000_000_000;
 /// A file with nothing in it, which holds some room for the day when there is none left. Before SQLite takes anything away it writes down what it is about
 /// to do, so on a full disk not even the trash could be emptied.
 const SPARE: &str = "spare";

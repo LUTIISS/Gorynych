@@ -21,6 +21,7 @@ use crate::sorting::Deed;
 use crate::{let_in, note, say, word};
 
 pub mod copy;
+mod smaller;
 
 pub struct Store {
     db: Connection,
@@ -454,12 +455,15 @@ impl Store {
             }
         };
         db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(look))?;
-        db.pragma_update(None, "journal_mode", "WAL")?;
         // The `gorynych link` command writes into the same file while the core runs.
         db.busy_timeout(std::time::Duration::from_secs(5))?;
         // To read one line again costs more than to look it up, and one chat is asked for in a dozen of them. Usually only 16 are kept.
         db.set_prepared_statement_cache_capacity(STATEMENTS);
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version == 0 {
+            smaller::begin(&db)?;
+        }
+        db.pragma_update(None, "journal_mode", "WAL")?;
         if version > VERSION {
             bail!(word!(
                 "Эти данные записал более новый Горыныч. Обнови приложение",

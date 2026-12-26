@@ -120,6 +120,9 @@ conversation in their folders; the events here are what the person sees.
   (`keep_event`, `write_owed`).
 - **A member** (`MemberRow`) knows its conversation (`session`), the last message it was given (`seen`) and how far its conversation knows the chat
   (`told`). Everything after `seen` that names it is its queue.
+- **What is erased makes the file smaller** (`store/smaller.rs`), in steps of a megabyte that need no room of their own. A file from before 0.15.2 cannot
+  do so until it was made anew once: after the copy of the day, while nobody works, and with enough room on the disk. On a full disk even
+  erasing needs room, and `spare` holds thirty-two megabytes for that (`room.rs`).
 - **Going back never deletes.** Events of a part that was put aside get the name of a `way` in place of that of the chat, so whoever reads a chat
   never meets them (`ways.rs`). `turn` keeps where the conversation of a program stood at each end, so a copy of it can end there.
 - **Small things** of the service lie in `own` under names (`draft:`, `bounds/`, `trust/`, `push`), settings of the page in `setting`.

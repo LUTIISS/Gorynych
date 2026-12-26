@@ -814,6 +814,7 @@ async fn nobody_waits_until_the_whole_trash_is_empty() {
         }
         all.commit().unwrap();
     }
+    let large = desk.data.join("gorynych.db").metadata().unwrap().len();
     let (began, core) = (std::time::Instant::now(), desk.core.clone());
     let empties = std::thread::spawn(move || core.empty_trash().unwrap());
     let mut longest = Duration::ZERO;
@@ -824,6 +825,9 @@ async fn nobody_waits_until_the_whole_trash_is_empty() {
     }
     let whole = began.elapsed();
     assert_eq!(desk.core.state().unwrap().chats.len(), 1);
+    // Whoever does it because the disk is full gains something by it. Two megabytes are left for what comes next.
+    let after = desk.data.join("gorynych.db").metadata().unwrap().len();
+    assert!(after + 1_000_000 < large, "{large} bytes before, {after} after");
     assert!(longest * 4 < whole, "somebody has waited for {longest:?} of {whole:?}");
 }
 

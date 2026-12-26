@@ -549,7 +549,7 @@ async fn change_chat(State(server): Shared, Path(id): Path<String>, Json(new): J
 }
 
 async fn erase_chat(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
-    server.core.erase_chat(&id)?;
+    tokio::task::spawn_blocking(move || server.core.erase_chat(&id)).await??;
     Ok(done())
 }
 

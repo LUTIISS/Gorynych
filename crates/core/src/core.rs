@@ -1105,6 +1105,7 @@ impl Core {
         }
         self.erase_now(id)?;
         self.forget_files(&self.lock());
+        self.give_room_back();
         self.tidy_before();
         Ok(())
     }
@@ -1122,6 +1123,27 @@ impl Core {
         })
     }
 
+    /// What was erased is free on the disk as well (`store/smaller.rs`). In steps, and between them come the others.
+    fn give_room_back(&self) {
+        let give = || -> Result<()> {
+            let mut has_given = false;
+            loop {
+                let inner = self.lock();
+                let began = Instant::now();
+                if !inner.store.give_back()? {
+                    // Only with this the disk hears of it.
+                    return if has_given { inner.store.settle() } else { Ok(()) };
+                }
+                drop(inner);
+                has_given = true;
+                std::thread::sleep(began.elapsed().min(Duration::from_millis(50)));
+            }
+        };
+        if let Err(problem) = give() {
+            note!("what was erased still takes its room: {problem:#}");
+        }
+    }
+
     /// Those of chats that are gone. When it cannot be known, nothing is thrown away.
     fn forget_files(&self, inner: &Inner) {
         let Ok(begun) = inner.begun() else { return };
@@ -1133,6 +1155,7 @@ impl Core {
     pub fn empty_trash(self: &Arc<Self>) -> Result<()> {
         self.erase_those_from(None)?;
         self.forget_files(&self.lock());
+        self.give_room_back();
         self.tidy_before();
         Ok(())
     }
@@ -1143,6 +1166,10 @@ impl Core {
         let gone = self.lock().store.trash(before)?;
         for id in gone {
             let began = self.erase_now(&id)?;
+            // On a full disk the next one needs what this one has had.
+            if room::left_beside(self.data()).is_some_and(|left| left < room::LITTLE) {
+                self.give_room_back();
+            }
             // The lock goes to the first who asks, and whoever waits for it has to wake up before that. So it rests as long as it has worked.
             std::thread::sleep(began.elapsed().min(Duration::from_millis(50)));
         }
@@ -1171,6 +1198,8 @@ impl Core {
         let inner = self.lock();
         self.sweep_line(&inner)?;
         self.forget_files(&inner);
+        drop(inner);
+        self.give_room_back();
         Ok(())
     }
 
