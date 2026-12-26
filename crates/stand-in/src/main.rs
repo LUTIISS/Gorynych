@@ -3,6 +3,7 @@
 //!
 //! - `медленно 20`: twenty pieces, one every 50 ms;     - `глухо`: writes for ever and does not hear a stop
 //! - `работай 20`: runs a command for twenty times 50 ms;     - `не отвлекаясь 20`: writes and looks at nothing until its end
+//! - `забывчиво 20`: writes, has something going in the background from then on, and loses what is said in the middle (only Claude)
 //! - `команда`, `опасная команда`: asks to run it;                  - `вопрос`: asks to choose a color
 //! - `выполни: КОМАНДА`: asks to run exactly this one;             - `правь: ПУТЬ`: changes this file (only Claude)
 //! - `выполни сразу: КОМАНДА`: the person has allowed it for good in the program itself, so it asks only when it was told to ask about
@@ -325,6 +326,8 @@ trait Wire {
     /// What it may do without asking.
     fn rights(&self) -> String;
     fn background(&mut self, _going: bool) {}
+    /// What it has heard and not read yet, without a word about it.
+    fn loses(&mut self) {}
     /// Begins to write a file. Whoever has no tool of its own for that does it with a command.
     fn begins_to_write(&mut self, path: &str, _text: &str) {
         self.tool(&format!("make {path}"));
@@ -686,6 +689,16 @@ fn answer(wire: &mut dyn Wire, text: &str) {
             wire.tool_done("ok", false);
             takes_in(wire, &more);
             say(wire, "Сделал.");
+        }
+        "забывчиво" => {
+            wire.background(true);
+            for n in 0..number {
+                wire.piece(&format!("кусок{n} "));
+                if let Some(Heard::Said(_)) = wire.hear(Some(Duration::from_millis(50))) {
+                    wire.loses();
+                }
+            }
+            wire.end_block();
         }
         "не отвлекаясь" => {
             for n in 0..number {
@@ -1286,6 +1299,10 @@ impl Wire for Claude {
     fn background(&mut self, going: bool) {
         let tasks = if going { json!([{"task_id":"t","task_type":"local_bash"}]) } else { json!([]) };
         write(json!({"type":"system","subtype":"background_tasks_changed","tasks":tasks}));
+    }
+
+    fn loses(&mut self) {
+        self.unread.clear();
     }
 }
 

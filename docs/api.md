@@ -548,8 +548,9 @@ comes on its open input at the next pause and tells when (`command_lifecycle`), 
 the message, `agy` answers the request before it at once and goes on under the new one. Until it is read the message stays in the line
 with `now: "given"` and cannot be changed any more. Then it becomes a `user` event, and a `read` event of the member (`{ of, during? }`: the number of
 the message, and of the one whose answer this was) stands at the place where it was read: what the member says from there on belongs to that message. Whoever is free begins
-with it as with any other. What was given a moment too late begins the next answer of Claude, and with a stop it is back in the line. A
-program that takes nothing in the middle leaves it there with `now: "refused"`, before all others.
+with it as with any other. What was given a moment too late begins the next answer of Claude, and with a stop it is back in the line. So is one
+of which the program has said nothing a minute after its answer. A program that takes nothing in the middle leaves it there with `now: "refused"`,
+before all others.
 
 **What could be said next.** `Member.suggestion` is a short message in the words of the person that its program proposes,
 until the next one is sent. Only Claude Code does this. It costs a little, and the setting `suggest: false` ends it.

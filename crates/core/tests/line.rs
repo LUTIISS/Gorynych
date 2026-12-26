@@ -523,6 +523,24 @@ async fn what_comes_too_late_for_an_answer_begins_the_next_one_and_is_answered_o
     assert_eq!(now(&desk, &chat).members[0].queued, 0);
 }
 
+/// Something of its own goes on beside it, so it is not put to rest either, and nobody would find out by that.
+#[test(flavor = "multi_thread")]
+async fn a_message_that_a_program_has_lost_in_the_middle_is_said_to_it_again() {
+    let mut desk = Desk::with_patience(Duration::from_secs(2)).await;
+    let chat = desk.chat(&["claude/own"]);
+    let id = chat.members[0].id.clone();
+    desk.say(&chat, "забывчиво 10");
+    desk.until("the first words", |push| matches!(push, Push::Live { .. }).then_some(())).await;
+    let one = wait(&desk, &chat, "раз", &[&id]);
+    wait(&desk, &chat, "два", &[&id]);
+    desk.core.say_now(&one).unwrap();
+    for _ in 0..3 {
+        assert_eq!(desk.turns(&[&id]).await[0].0, TurnStatus::Done);
+    }
+    assert_eq!(desk.said(&chat, &id)[1..], ["Ты сказал: раз", "Ты сказал: два"]);
+    assert!(line(&desk, &chat).is_empty());
+}
+
 #[test(flavor = "multi_thread")]
 async fn a_program_that_takes_nothing_in_the_middle_gets_it_first_after_its_answer() {
     for account in ALL {

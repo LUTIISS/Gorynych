@@ -195,6 +195,11 @@ impl Work {
                     // Whatever has stood between us and the program has fallen over, and nobody else says that this answer is over.
                     None => self.heard(Out::Gone(None)),
                 },
+                // It says nothing of it, so it has lost it, and the line of the chat has waited for that long enough. Nobody would find out by its
+                // rest either while it has something going in the background.
+                () = tokio::time::sleep_until(idle_since + self.core.patience() / LOST), if !self.busy && !self.given.is_empty() => {
+                    self.take_back();
+                }
                 // An idle program holds hundreds of megabytes. The conversation is taken up again when needed.
                 () = tokio::time::sleep_until(rest), if self.agent.is_some() && !self.busy && !self.background => self.close(),
             }
@@ -604,6 +609,9 @@ async fn heard(agent: &mut Option<Agent>) -> Option<Out> {
         None => std::future::pending().await,
     }
 }
+
+/// A program begins at once with what it was given at the end of its answer. In this part of the patience it would have done so on any Mac.
+const LOST: u32 = 5;
 
 /// How long a program is kept after its last answer. `claude` holds 130 MB before anybody has asked it anything and several
 /// hundred after a long conversation, and it is there again in a second or two: longer than one reads an answer is a waste.
