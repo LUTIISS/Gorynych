@@ -14,6 +14,7 @@ use crate::core::{Core, Inner};
 use crate::digest::{Change, Item, List, Lists, known_lines, nobody_writes, not_understood, one_line, read, renewed};
 use crate::digest::{OLD, is_old, lines_in, words_in};
 use crate::model::{Body, Chat, ChatEvent, MemberState, Push, TurnStatus, Yours};
+use crate::once::to_the_end;
 use crate::tools::shorten;
 
 /// The setting that the person gives once: from then on they are written by themselves.
@@ -320,23 +321,26 @@ impl Core {
             return Ok(());
         }
         let core = self.clone();
-        for Wanted { chat, .. } in &wanted {
-            self.tell_brief(&self.lock(), &chat.id)?;
+        let about: Vec<String> = wanted.iter().map(|Wanted { chat, .. }| chat.id.clone()).collect();
+        for id in &about {
+            // One that was erased at this very moment has nobody to tell it to, and the others are written all the same.
+            let _ = self.tell_brief(&self.lock(), id);
         }
         tokio::spawn(async move {
-            let written = core.write_about(&wanted).await;
-            for Wanted { chat, .. } in &wanted {
-                core.making().remove(&chat.id);
+            let writer = core.clone();
+            let written = to_the_end(async move { writer.write_about(&wanted).await }).await;
+            for id in &about {
+                core.making().remove(id);
                 let problem = match &written {
-                    Ok(ids) if ids.contains(&chat.id) => None,
+                    Ok(ids) if ids.contains(id) => None,
                     Ok(_) => Some(not_understood().to_owned()),
                     Err(problem) => Some(format!("{problem:#}")),
                 };
                 if let Some(problem) = problem {
                     let tried = Some(crate::store::now());
-                    let _ = core.keep_brief(&chat.id, |last| Brief { problem: Some(problem), tried, ..last });
+                    let _ = core.keep_brief(id, |last| Brief { problem: Some(problem), tried, ..last });
                 }
-                let _ = core.tell_brief(&core.lock(), &chat.id);
+                let _ = core.tell_brief(&core.lock(), id);
             }
         });
         Ok(())

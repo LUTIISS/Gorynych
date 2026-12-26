@@ -4,6 +4,7 @@ mod common;
 
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use common::{Desk, member};
 use gorynych_core::digest::{Change, Digest, List};
@@ -159,6 +160,43 @@ async fn the_overview_is_written_from_what_has_happened_and_the_person_has_the_l
     assert_eq!(desk.core.state().unwrap().chats.len(), 1);
     desk.restart();
     assert!(desk.core.digest(&project).unwrap().next[0].done);
+}
+
+/// It is read by whoever opens the other end, and until then the reader is held. There is one thread here, for everybody.
+#[test]
+async fn a_plan_on_a_drive_that_sleeps_holds_nobody_up_but_the_overview() {
+    let desk = Desk::new().await;
+    let plan = desk.folder.join("PLAN.md");
+    assert!(Command::new("/usr/bin/mkfifo").arg(&plan).status().unwrap().success());
+    desk.core.make_digest(&desk.project, false).unwrap();
+    let wakes_up = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        std::fs::write(&plan, "# План").unwrap();
+    });
+    let mut longest = Duration::ZERO;
+    while !wakes_up.is_finished() {
+        let began = std::time::Instant::now();
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        longest = longest.max(began.elapsed());
+    }
+    assert!(longest < Duration::from_millis(1500), "every page has waited for this drive: {longest:?}");
+}
+
+/// On one thread, so that nobody writes before the table has become as it is here for a moment: one that cannot be read.
+#[test]
+async fn what_the_person_has_written_down_does_not_go_with_an_overview_that_came_to_nothing() {
+    let desk = Desk::new().await;
+    let line = Change::Add { list: List::Remember, text: "Позвонить в банк".into() };
+    desk.core.change_digest(&desk.project, line).unwrap();
+    desk.core.make_digest(&desk.project, false).unwrap();
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    let becomes = |kind: &str| disk.execute(&format!("UPDATE digest SET body = CAST(body AS {kind})"), []).unwrap();
+    becomes("BLOB");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    becomes("TEXT");
+    let digest = desk.core.digest(&desk.project).unwrap();
+    let kept: Vec<&str> = digest.remember.iter().map(|item| item.text.as_str()).collect();
+    assert_eq!((digest.making, kept), (false, vec!["Позвонить в банк"]));
 }
 
 #[test(flavor = "multi_thread")]

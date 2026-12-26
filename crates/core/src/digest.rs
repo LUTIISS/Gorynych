@@ -16,6 +16,7 @@ use crate::agent::{self, In, Launch, Out};
 use crate::core::Core;
 use crate::model::{AccountStatus, Body, Mode, Push, TurnStatus};
 use crate::notes::Note;
+use crate::once::to_the_end;
 use crate::provider::Provider;
 use crate::tools::shorten;
 use crate::trees;
@@ -360,13 +361,16 @@ impl Core {
         }
         let (core, id) = (self.clone(), project.to_owned());
         tokio::spawn(async move {
-            let made = core.write_digest(&id, &folder).await;
+            let (writer, about) = (core.clone(), id.clone());
+            let made = to_the_end(async move { writer.write_digest(&about, &folder).await }).await;
             core.making().remove(&id);
             if let Err(problem) = made {
                 let inner = core.lock();
-                let mut digest = inner.store.digest(&id).unwrap_or_default();
-                digest.problem = Some(format!("{problem:#}"));
-                let _ = inner.store.keep_digest(&id, &digest);
+                // One that cannot be read at this moment has lines of the person in it, and an empty one must not take its place.
+                if let Ok(mut digest) = inner.store.digest(&id) {
+                    digest.problem = Some(format!("{problem:#}"));
+                    let _ = inner.store.keep_digest(&id, &digest);
+                }
             }
             let _ = core.tell_digest(&id);
         });
@@ -533,7 +537,15 @@ impl Core {
         let notes = self.all_notes(project).await?;
         let own: Vec<String> = self.lock().store.sources(project)?;
         let is_own = |note: &Note| own.iter().any(|folder| note.path.starts_with(folder));
-        let plan = PLANS.iter().find_map(|name| Some((*name, std::fs::read_to_string(folder.join(name)).ok()?)));
+        let mut plan = None;
+        for name in PLANS {
+            // Not on this thread: the drive may be asleep, and there are only as many of these as the Mac has processors.
+            let read = tokio::fs::read_to_string(folder.join(name)).await;
+            if let Ok(words) = read {
+                plan = Some((*name, words));
+                break;
+            }
+        }
         // Somebody may keep the plan beside the calls. A folder for all projects has plans of others as well.
         let noted = notes.iter().find(|note| plan.is_none() && is_own(note) && is_plan(&note.name()));
         if let Some((name, plan)) = plan {
