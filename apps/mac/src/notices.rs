@@ -193,8 +193,8 @@ impl Notices {
             .removeDeliveredNotificationsWithIdentifiers(&NSArray::from_retained_slice(&[NSString::from_str(name)]));
     }
 
-    /// Whether macOS shows them. `None` while the person has not been asked.
-    pub fn are_shown(&self, then: impl Fn(Option<bool>) + 'static) {
+    /// Whether macOS shows them. `None` while the person has not been asked. The answer comes on a thread of macOS.
+    pub fn are_shown(&self, then: impl Fn(Option<bool>) + Send + 'static) {
         let read = block2::RcBlock::new(move |settings: std::ptr::NonNull<UNNotificationSettings>| {
             // SAFETY: the system gives a live object for the time of the call.
             then(match unsafe { settings.as_ref() }.authorizationStatus() {

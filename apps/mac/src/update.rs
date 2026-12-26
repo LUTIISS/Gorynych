@@ -63,12 +63,26 @@ pub struct Updates {
     shelf: PathBuf,
     /// Where new versions are made ready: a folder of our own.
     bench: PathBuf,
-    /// A build that was no good. It is not tried again and again.
-    refused: Vec<(PathBuf, Option<SystemTime>)>,
+    /// Builds that were no good. They are not tried again and again.
+    refused: Vec<Bad>,
     releases: String,
     asked: Option<Instant>,
-    /// A release that was no good.
-    refused_release: Option<Version>,
+    /// A release that was no good, and since when that is known.
+    refused_release: Option<(Version, SystemTime)>,
+}
+
+struct Bad {
+    build: PathBuf,
+    changed: Option<SystemTime>,
+    since: SystemTime,
+}
+
+/// The disk may have been full, or the Mac had so much to do that the new one did not show its page in time. An app runs for weeks, and so long
+/// nobody should stay with an old one for that: after a day it is looked at once more.
+const ONCE_MORE: Duration = Duration::from_secs(24 * 3600);
+
+fn still_counts(since: SystemTime) -> bool {
+    since.elapsed().is_ok_and(|ago| ago < ONCE_MORE)
 }
 
 /// What GitHub says about the newest release.
@@ -156,7 +170,8 @@ impl Updates {
         self.asked = Some(Instant::now());
         let release: Release = serde_json::from_slice(&said).ok()?;
         let version = Version::read(release.tag_name.trim_start_matches('v'))?;
-        if version <= self.current || self.refused_release == Some(version) {
+        let is_no_good = |(known, since): &(Version, SystemTime)| *known == version && still_counts(*since);
+        if version <= self.current || self.refused_release.as_ref().is_some_and(is_no_good) {
             return None;
         }
         let build = release.assets.iter().find(|asset| asset.name.ends_with("-macOS.zip"))?;
@@ -173,7 +188,7 @@ impl Updates {
             // It has not come whole. That is no fault of the build, and in some hours it may.
             Err(problem) if problem.is::<NotCome>() => None,
             Err(problem) => {
-                self.refused_release = Some(version);
+                self.refused_release = Some((version, SystemTime::now()));
                 Some(Err(Refused { version: version.to_string(), problem }))
             }
         }
@@ -194,15 +209,18 @@ impl Updates {
         let changed = |build: &Path| build.metadata().and_then(|about| about.modified()).ok();
         let newer = builds(&self.shelf).into_iter().filter(|(version, _)| *version > self.current);
         // Those that were not looked at yet come first, however often a bad one is laid there anew.
-        let is_known = |build: &PathBuf| self.refused.iter().any(|(known, _)| known == build);
-        let is_the_same = |build: &PathBuf| self.refused.contains(&(build.clone(), changed(build)));
+        let is_known = |build: &PathBuf| self.refused.iter().any(|bad| bad.build == *build);
+        let is_the_same = |build: &PathBuf| {
+            let is_it = |bad: &Bad| bad.build == *build && bad.changed == changed(build) && still_counts(bad.since);
+            self.refused.iter().any(is_it)
+        };
         let mut newer: Vec<_> = newer.filter(|(_, build)| !is_the_same(build)).collect();
         newer.sort_by_key(|(_, build)| is_known(build));
         let (version, build) = newer.into_iter().next()?;
         let changed = changed(&build);
         let ready = self.prepare(&build).map_err(|problem| {
-            self.refused.retain(|(known, _)| *known != build);
-            self.refused.push((build, changed));
+            self.refused.retain(|bad| bad.build != build);
+            self.refused.push(Bad { build, changed, since: SystemTime::now() });
             Refused { version: version.to_string(), problem }
         });
         // The same one is not made ready twice.
@@ -589,6 +607,8 @@ mod tests {
         put_on(&shelf, "0.3.0");
         assert_eq!(updates.look(true).unwrap().unwrap_err().version, "0.3.0");
         assert!(updates.look(true).is_none(), "it is no better the second time");
+        updates.refused[0].since -= ONCE_MORE;
+        assert!(updates.look(true).is_some(), "it may have been for nothing, and this app runs for weeks");
         assert_eq!(version_of(&ours).unwrap().to_string(), "0.2.0");
     }
 
@@ -663,6 +683,8 @@ mod tests {
         assert!(refused.version == "0.3.0" && refused.problem.to_string().contains("signed"), "{refused:?}");
         updates.asked = None;
         assert!(updates.look(true).is_none(), "it is no better the second time");
+        (updates.asked, updates.refused_release.as_mut().unwrap().1) = (None, SystemTime::now() - ONCE_MORE);
+        assert!(updates.look(true).is_some(), "after a day it is looked at once more");
         assert!(fetch("http://example.com/latest", None).is_err(), "nothing that can be read on the way");
     }
 
