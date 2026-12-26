@@ -49,7 +49,14 @@ export interface History {
   /** What has come since. It follows on what is still to be read, and not on these. */
   late?: ChatEvent[];
   far?: Far;
+  /** Nobody looks at the chat. Agents may write in it for days, and of that it keeps only the end. */
+  left?: boolean;
 }
+
+/** So many events of a chat the page holds before it lets go of the beginning. */
+export const MOST_HELD = 500;
+/** And so many stay then. */
+export const KEPT = 200;
 
 const turnedOf = ({ chats }: Data, chatId: string) => chats.find(({ id }) => id === chatId)?.turned ?? 0;
 
@@ -323,16 +330,28 @@ function applyEvent(data: Data, event: ChatEvent): Data {
   const held = data.history[event.chatId];
   const isNew = event.seq > Math.max(data.cursor ?? 0, data.liveAsOf);
   const isLate = isOutdated(data, event.chatId);
-  const grown = held && (isLate ? { ...held, late: [...(held.late ?? []), event] } : { ...held, events: mergeEvents(held.events, [event]) });
   return {
     ...data,
-    history: grown ? { ...data.history, [event.chatId]: grown } : data.history,
+    history: held ? withEvent(data.history, held, event, isLate) : data.history,
     // One that is not shown yet is still shown as the one that is on its way.
     outbox: event.body.kind === "user" && !isLate ? undelivered(data.outbox, [event]) : data.outbox,
     // A replayed answer was finished before the snapshot: the text being written now is already the next one.
     live: isNew ? withoutFinished(data.live, event) : data.live,
     cursor: Math.max(data.cursor ?? 0, event.seq),
   };
+}
+
+function withEvent(history: Data["history"], held: History, event: ChatEvent, isLate: boolean): Data["history"] {
+  const { chatId } = event;
+  if (isLate && held.left) {
+    // It has to be read anew, and nobody does that before somebody opens it.
+    const { [chatId]: _outdated, ...others } = history;
+    return others;
+  }
+  if (isLate) return { ...history, [chatId]: { ...held, late: [...(held.late ?? []), event] } };
+  const events = mergeEvents(held.events, [event]);
+  if (!held.left || !held.loaded || events.length <= MOST_HELD) return { ...history, [chatId]: { ...held, events } };
+  return { ...history, [chatId]: { ...held, events: events.slice(-KEPT), more: true } };
 }
 
 function withoutFinished(live: Data["live"], { memberId, body }: ChatEvent): Data["live"] {

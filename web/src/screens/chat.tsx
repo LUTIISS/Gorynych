@@ -29,7 +29,7 @@ import { Screen, ScreenHeader } from "@/shell/screen";
 import { archive, restore, titleOf } from "@/state/chat-actions";
 import { useData } from "@/state/data";
 import { isOutdated } from "@/state/reduce";
-import { goFar, leaveFar, leaveHistory, openHistory, reaches, readAnew } from "@/state/history";
+import { comeTo, goFar, leaveFar, leaveHistory, openHistory, reaches, readAnew } from "@/state/history";
 import { showNotice } from "@/state/notice";
 import type { Place } from "@/state/places";
 import { useSession } from "@/state/session";
@@ -139,7 +139,10 @@ function OpenChat({ chat, alone }: { chat: Chat; alone: boolean }) {
   useEffect(() => {
     if (missing) void openHistory(chat.id);
   }, [chat.id, missing]);
-  useEffect(() => () => leaveHistory(chat.id), [chat.id]);
+  useEffect(() => {
+    comeTo(chat.id);
+    return () => leaveHistory(chat.id);
+  }, [chat.id]);
   useEffect(() => {
     // The files of another Mac are not gone through here.
     if (!isElsewhere(chat.projectId)) follow({ projectId: chat.projectId, at: chat.folder });

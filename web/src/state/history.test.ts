@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chat, ChatEvent } from "@/api/types";
 import { data } from "./data";
-import { goFar, leaveBeginning, leaveFar, leaveHistory, loadLater, loadOlder, reaches, readAnew } from "./history";
+import { comeTo, goFar, leaveBeginning, leaveFar, leaveHistory, loadLater, loadOlder, reaches, readAnew } from "./history";
 import { keepPlace } from "./places";
-import { emptyData } from "./reduce";
+import { applyPush, emptyData } from "./reduce";
 
 const events = (count: number): ChatEvent[] =>
   Array.from({ length: count }, (_, place) => ({
@@ -43,6 +43,30 @@ describe("a chat that somebody has left", () => {
     keepPlace("c", { seq: 40, top: 12, height: 80, last: 1200 });
     leaveHistory("c");
     expect(held()).toEqual({ from: 1101, to: 1200, more: true });
+  });
+
+  it("gathers only so much of what agents write there meanwhile, and all of it once somebody looks again", () => {
+    const say = (seq: number) => data.set(applyPush(data.get(), { type: "event", event: { ...events(1)[0]!, seq } }).data);
+    leaveHistory("c");
+    let most = 0;
+    for (let seq = 701; seq <= 2700; seq += 1) {
+      say(seq);
+      most = Math.max(most, data.get().history.c!.events.length);
+    }
+    expect(most).toBeLessThanOrEqual(500);
+    expect(held()).toMatchObject({ to: 2700, more: true });
+    comeTo("c");
+    const { from } = held();
+    for (let seq = 2701; seq <= 3700; seq += 1) say(seq);
+    expect(held()).toEqual({ from, to: 3700, more: true });
+  });
+
+  it("is forgotten when it has become another one meanwhile, and is read when somebody opens it", () => {
+    data.set({ ...data.get(), chats: [{ id: "c", turned: 1 } as Chat] });
+    const [event] = events(1);
+    expect(applyPush(data.get(), { type: "event", event: { ...event!, seq: 701 } }).data.history.c!.late).toHaveLength(1);
+    leaveHistory("c");
+    expect(applyPush(data.get(), { type: "event", event: { ...event!, seq: 701 } }).data.history).toEqual({});
   });
 
   it("is left as it is when that place is near its beginning", () => {
