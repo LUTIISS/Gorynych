@@ -72,6 +72,7 @@ and `web/src/text`.
 | copies, the profile, chats as files | `copies.rs`, `store/copy.rs`, `profile.rs`, `export.rs` | `web/src/copies`, `web/src/profile` | `--test copies`, `--test profile` |
 | the search | `search.rs`, `find` in `store.rs` | `web/src/search`, `find-bar.tsx` | `search.spec.ts` |
 | who may come in, and the way from outside | `guard.rs`, `whose.rs`, `face.rs`, `outside.rs` in `apps/server/src`; `helpers/tunnel` | `web/src/face`, `web/src/way`, `web/src/outside` | `cargo test -p gorynych`, `go test ./...`, `pnpm whole` |
+| the password, the codes, guests, and a word about whoever comes in | `entrance.rs`, `book.rs`, `knocks.rs`, `password.rs`, `visits.rs` in `apps/server/src`; `apps/mac/src/owner.rs` | `web/src/entrance` | `cargo test -p gorynych --test entrance`, `entrance.spec.ts` |
 | news on a phone and in the corner of the screen, and what they sound like | `news.rs`, `push.rs`, `sent.rs`, `somebody.rs` in `apps/server/src`; `apps/mac/src/notices.rs`; `packaging/sounds` | `web/src/news`, `web/public/sw.js` | `cargo test -p gorynych --test push`, `news.spec.ts`, `sounds.spec.ts` |
 | chats of another Mac, and what a pasted link means | `mac.rs`, `there.rs`, `way.rs`, `marks.rs` in `apps/server/src` | `web/src/macs`, `web/src/pasted` | `cargo test -p gorynych --test macs`, `macs.spec.ts`, `pasted.spec.ts` |
 | the connection, and what the page keeps | `stream.rs` in `apps/server/src`, `subscribe` in `core.rs` | `connection.ts`, `reduce.ts`, `history.ts` in `web/src/state` | the units beside them, `connection.spec.ts` |

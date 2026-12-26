@@ -19,6 +19,8 @@ mod menus;
 #[cfg(target_os = "macos")]
 mod notices;
 #[cfg(target_os = "macos")]
+mod owner;
+#[cfg(target_os = "macos")]
 mod panel;
 #[cfg(target_os = "macos")]
 mod sheet;

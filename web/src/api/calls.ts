@@ -23,6 +23,7 @@ import type {
   Device,
   Diary,
   Digest,
+  Entrance,
   Disk,
   Extent,
   Face,
@@ -38,6 +39,7 @@ import type {
   Hello,
   InsideCopy,
   KeyQuestion,
+  LetIn,
   Library,
   Login,
   Member,
@@ -82,6 +84,7 @@ import type {
   Tasks,
   TaskText,
   TeamBoard,
+  Ticket,
   Traces,
   Tree,
   Trial,
@@ -89,6 +92,7 @@ import type {
   Version,
   View,
   Voice,
+  WhyNot,
   Worktrees,
 } from "@/api/types";
 import { onThisMac } from "@/lib/link";
@@ -787,10 +791,56 @@ export const readDevices = () => request<Device[]>("GET", "/api/devices");
 export interface DeviceLink {
   url: string;
   expiresAt: string;
+  /** Eight of them, for a computer that cannot see the code. Only for a link to the public address. */
+  letters?: string;
+  lettersUntil?: string;
 }
 /** `here`: for a browser on this very Mac, though there is an address for others. */
 export const createDeviceLink = (here = false) =>
   request<DeviceLink>("POST", here ? "/api/devices/link?here=true" : "/api/devices/link");
+
+/** The entrance (apps/server/src/entrance.rs). The first three are for a browser that nobody knows yet. */
+
+/** Without a code the devices are asked, and `asks` is what to wait with. */
+export const enter = (password: string, code: string, guest: boolean) =>
+  request<LetIn & { asks?: Ticket }>("POST", "/api/entrance/enter", { body: { password, code, guest } });
+
+/** Answers after 20 seconds at the latest, with a yes or with how it stands. */
+export const waitForYes = (ticket: string, signal: AbortSignal) =>
+  request<LetIn & { state?: WhyNot | "waits" }>("POST", "/api/entrance/wait", { body: { ticket }, signal });
+
+export const enterWithLetters = (letters: string, guest: boolean) =>
+  request<LetIn>("POST", "/api/entrance/letters", { body: { letters, guest } });
+
+export const readEntrance = () => request<Entrance>("GET", "/api/entrance");
+
+/** What shows that it is the person, beside the face. On the Mac nothing is needed: macOS asks for a finger. */
+export interface Proof {
+  old?: string;
+  code?: string;
+}
+
+/** On the Mac it takes as long as the person needs to confirm it. */
+const FOR_THE_OWNER = 130_000;
+
+/** `null` takes it away. With the first one come the codes. */
+export const setPassword = (password: string | null, proof: Proof = {}) =>
+  request<{ codes?: string[] }>("POST", "/api/entrance/password", { body: { new: password, ...proof }, timeout: FOR_THE_OWNER });
+
+export const makeCodes = (proof: Proof = {}) =>
+  request<{ codes: string[] }>("POST", "/api/entrance/codes", { body: proof, timeout: FOR_THE_OWNER });
+
+/** Whether that was the number on the other screen. */
+export const answerKnock = (knockId: string, number: number) =>
+  request<{ in: boolean }>("POST", "/api/entrance/answer", { body: { id: knockId, number } });
+
+/** "This is not me." */
+export const refuseKnock = (knockId: string) => request("POST", "/api/entrance/refuse", { body: { id: knockId } });
+
+export const openEntrance = () => request("POST", "/api/entrance/open");
+
+/** What stands on this page for the printer comes out of it, with nothing else. Only in a window of the app: a browser does that by itself. */
+export const printPage = () => request("POST", "/api/app/print");
 
 export const removeDevice = (deviceId: string) => request("DELETE", `/api/devices/${id(deviceId)}`);
 

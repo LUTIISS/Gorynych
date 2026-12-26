@@ -48,6 +48,18 @@ SOFTWARE.
 
 The text of the MIT license is the one above.
 
+## Passwords that everybody tries first
+
+`apps/server/src/common-passwords.bin` is made by `scripts/common-passwords.ts` from the hundred thousand most used passwords of the National Cyber
+Security Centre of the United Kingdom, drawn from “Have I Been Pwned”, in the copy of SecLists, https://github.com/danielmiessler/SecLists.
+MIT license, Copyright (c) 2018 Daniel Miessler. Only the first five bytes of a hash are kept of each. The app never asks the net about a
+password.
+
+A password is looked at with Argon2id from the crate `argon2` of RustCrypto, https://github.com/RustCrypto/password-hashes, and macOS is asked for
+a finger by way of the crate `objc2-local-authentication`, https://github.com/madsmtm/objc2. Their licenses lie in `LICENSES.txt`.
+
+The text of the MIT license is the one above.
+
 ## Letters
 
 Under the SIL Open Font License 1.1, whose text lies beside the files where they are published (`site`) and in the packages

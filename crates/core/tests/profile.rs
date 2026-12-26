@@ -133,6 +133,7 @@ async fn a_file_has_the_ways_of_the_person_and_nothing_that_opens_a_door() {
     let desk = somebody().await;
     desk.core.create_account(Provider::Claude, "ТАЙНА-1").unwrap();
     desk.core.keep_own("the key for news", "ТАЙНА-2".as_bytes()).unwrap();
+    desk.core.keep_own("the entrance", "ТАЙНА-11".as_bytes()).unwrap();
     // The person has forgotten that keys lie among their skills.
     let skills = desk.data.join("home/.claude/skills");
     std::fs::write(skills.join("tidy/.env"), "ТАЙНА-3").unwrap();

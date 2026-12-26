@@ -23,6 +23,7 @@ use serde_json::Value;
 use sha2::Sha256;
 
 use crate::api::{Refused, refuse};
+use crate::entrance::Came;
 use crate::guard::{Visitor, hash, seconds, secret};
 use crate::{Door, NAME, News, Server, face, push};
 
@@ -85,13 +86,15 @@ pub fn is_about_a_told_one(server: &Server, path: &str) -> bool {
 }
 
 pub fn may(method: &Method, path: &str) -> bool {
+    MAY.iter().any(|(one, wanted)| one == method && is_path(wanted, path))
+}
+
+/// `wanted` has `*` for a name, and `path` is that of a request.
+pub fn is_path(wanted: &str, path: &str) -> bool {
     let path: Vec<&str> = path.trim_start_matches("/api").split('/').collect();
-    let fits = |wanted: &str| {
-        let wanted: Vec<&str> = wanted.split('/').collect();
-        let same = |(wanted, part): (&&str, &&str)| if *wanted == "*" { !part.is_empty() } else { wanted == part };
-        wanted.len() == path.len() && wanted.iter().zip(&path).all(same)
-    };
-    MAY.iter().any(|(one, wanted)| one == method && fits(wanted))
+    let wanted: Vec<&str> = wanted.split('/').collect();
+    let same = |(wanted, part): (&&str, &&str)| if *wanted == "*" { !part.is_empty() } else { wanted == part };
+    wanted.len() == path.len() && wanted.iter().zip(&path).all(same)
 }
 
 /// Those that are in at this moment.
@@ -278,6 +281,7 @@ pub async fn meet(
         tokio::time::sleep(FOR_A_STRANGER).await;
         return Ok(refuse(StatusCode::GONE, "bad_link", crate::guard::old_link()));
     };
+    server.somebody_is_in(&Came::Mac, name, &id);
     server.tell(News::Devices);
     let our_name = name_of_this_mac(door == Door::Outside).await;
     let proof = prove(Side::There, code, &at, &[nonce, &ours, &id, &our_name]);
@@ -567,6 +571,13 @@ mod tests {
             (Method::GET, "/profile/file"),
             (Method::POST, "/copies"),
             (Method::GET, "/members/m/terminal"),
+            (Method::DELETE, "/devices/d"),
+            (Method::GET, "/entrance"),
+            (Method::POST, "/entrance/password"),
+            (Method::POST, "/entrance/codes"),
+            (Method::POST, "/entrance/answer"),
+            (Method::POST, "/entrance/refuse"),
+            (Method::POST, "/entrance/open"),
             (Method::GET, "/chats//events"),
             (Method::GET, "/chats/c/papers/../../../settings"),
             (Method::GET, "/chats/c/events/more"),

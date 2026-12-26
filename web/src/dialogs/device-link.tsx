@@ -201,8 +201,28 @@ function Link({ kind, link, onMade }: { kind: Kind; link: Made | undefined; onMa
         {kind === "phone" ? <p>{text.fullAccess.short}</p> : null}
         <p>{kind === "phone" ? text.macs.sameLink : text.macs.sameLinkHere}</p>
       </div>
+      {link.letters && link.lettersUntil ? (
+        <Letters letters={link.letters} left={Date.parse(link.lettersUntil) - Math.max(now, link.since)} at={link.url} />
+      ) : null}
       {kind === "phone" && now - link.since > LONG ? <NobodyComes /> : null}
     </>
+  );
+}
+
+/** For a computer that has no camera: they are typed there, at the address of this Mac. */
+function Letters({ letters, left, at }: { letters: string; left: number; at: string }) {
+  const words = text.entrance;
+  if (left <= 0) return <p className="text-small text-pretty text-muted-foreground">{words.lettersOver}</p>;
+  return (
+    <div className="flex flex-col gap-1.5 border-t pt-4">
+      <p className="text-small text-soft-foreground">{words.letters}</p>
+      <p className="text-small wrap-anywhere select-all">{new URL(at).host}</p>
+      <div className="flex items-center gap-1">
+        <p className="font-mono text-heading font-semibold select-all">{letters}</p>
+        <CopyButton value={letters} label={words.copyLetters} />
+      </div>
+      <p className="text-small text-muted-foreground tabular-nums">{words.lettersLeft(countdown(left))}</p>
+    </div>
   );
 }
 

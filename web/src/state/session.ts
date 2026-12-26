@@ -1,6 +1,8 @@
 import { hello, turnPage } from "@/api/calls";
 import { whenHeldBack } from "@/api/request";
 import type { Hello, Needs } from "@/api/types";
+import { guest } from "@/entrance/guest";
+import { entranceAsOf, knock } from "@/entrance/knock";
 import { onThisMac } from "@/lib/link";
 import { asksTheMac, heardTheMac, lostTheMac, macRunsOn, putAside, tellTheMac } from "@/way/way";
 import { createConnection, DOUBT, isStranger } from "./connection";
@@ -64,6 +66,7 @@ const connection = createConnection({
       throw error;
     });
     hasEnded();
+    guest.set(said.guest ?? null);
     if (said.connected) heard = Date.now();
     if (said.connected && session.get().phase === "unknown") put({ phase: "connected" });
     return said;
@@ -75,6 +78,8 @@ const connection = createConnection({
     if (push.type === "power") macRunsOn(push.battery);
     if (push.type === "snapshot") void tellTheMac();
     if (push.type === "rings") rings.set(push);
+    if (push.type === "knock") knock.set(push.knock);
+    if (push.type === "entrance") entranceAsOf.set(entranceAsOf.get() + 1);
     const applied = applyPush(data.get(), push);
     data.setSoon(applied.data);
     return applied;
@@ -90,6 +95,8 @@ const connection = createConnection({
 /** The Mac does not let this device in, and this is what is missing. */
 function shut(needs: Needs | null) {
   connection.stop();
+  // Whoever is not let in lets nobody else in, and what was asked meanwhile comes with the next stream.
+  knock.set(null);
   if (needs === "show_face") return put({ phase: needs, lost: false });
   // A disconnected device must not go on showing the chats it has loaded.
   data.set(emptyData);
@@ -131,6 +138,7 @@ async function look(): Promise<Hello | undefined> {
   };
   const wasKnown = data.get().ready || session.get().phase === "show_face";
   const said = await ask();
+  if (said) guest.set(said.guest ?? null);
   if (!said || !isStranger(said) || !wasKnown) return said;
   await new Promise((resolve) => setTimeout(resolve, DOUBT));
   return ask();

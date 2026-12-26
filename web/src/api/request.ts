@@ -6,11 +6,14 @@ import { text } from "@/text";
 /** The Mac said no, or could not be reached. The message is ready to show. */
 export class Problem extends Error {
   readonly code: string;
+  /** In seconds, where it makes no sense to try again before that. */
+  readonly wait: number | undefined;
 
-  constructor(code: string, message: string, options?: ErrorOptions) {
+  constructor(code: string, message: string, options?: ErrorOptions & { wait?: number }) {
     super(message, options);
     this.name = "Problem";
     this.code = code;
+    this.wait = options?.wait;
   }
 }
 
@@ -75,7 +78,7 @@ async function ask<T>(method: Method, path: string, options: Options): Promise<T
   const { status, answer } = said;
   if (status >= 200 && status < 300) return answer as T;
   const refusal = answer as Partial<Refusal>;
-  throw new Problem(refusal.code ?? `http_${status}`, refusal.problem ?? text.problem.unknown(status));
+  throw new Problem(refusal.code ?? `http_${status}`, refusal.problem ?? text.problem.unknown(status), { wait: refusal.wait });
 }
 
 async function send(

@@ -65,11 +65,18 @@ async fn heard(power: &mut Option<mpsc::Receiver<bool>>) -> Option<bool> {
 }
 
 impl Flow {
-    /// On this Mac the app makes the sounds, together with its notices. A browser beside it would make each of them once more.
     fn is_for_this_page(&self, news: &News) -> bool {
-        let beside_the_app =
-            self.server.app.get().is_some() && self.visitor.is_on_this_mac() && !self.visitor.is_the_window();
-        !(beside_the_app && matches!(news, News::Rings { .. }))
+        match news {
+            // On this Mac the app makes the sounds, together with its notices. A browser beside it would make each of them once more.
+            News::Rings { .. } => {
+                let beside_the_app =
+                    self.server.app.get().is_some() && self.visitor.is_on_this_mac() && !self.visitor.is_the_window();
+                !beside_the_app
+            }
+            // A guest lets nobody in, and does not hear who comes.
+            News::Knock { .. } => self.visitor.visit.is_none(),
+            _ => true,
+        }
     }
 
     /// Everything about the other Macs of the person. Another Mac does not hear of them: they are not ours to tell.
@@ -141,7 +148,10 @@ fn flow(
         // for it and before anybody listened here, or while the line was broken for a moment, and nobody says such a thing twice.
         let update = flow.server.update().map(|update| told(&News::Update { update }));
         let outside = told(&News::Outside { outside: flow.server.outside() });
-        flow.waiting.extend(update.into_iter().chain([outside]));
+        // Somebody may wait at the door since before this page was opened, by a touch on the notice about it.
+        let knock = News::Knock { knock: flow.server.entrance.knocks.asked() };
+        let knock = flow.is_for_this_page(&knock).then(|| told(&knock));
+        flow.waiting.extend(update.into_iter().chain([outside]).chain(knock));
         flow.hear_of_others();
     }
     let stream = futures_util::stream::unfold(flow, |mut flow| async move {

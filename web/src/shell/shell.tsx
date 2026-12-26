@@ -5,6 +5,7 @@ import { Broken, CopyDetails } from "@/components/broken";
 import { Edge, usePull } from "@/components/side";
 import { Button } from "@/components/ui/button";
 import { useFocusReturn } from "@/components/ui/dialog";
+import { GuestLine } from "@/entrance/guest-line";
 import { waiting } from "@/lib/chats";
 import { ROOMY, useMedia, WIDE } from "@/lib/hooks";
 import { later } from "@/lib/later";
@@ -74,6 +75,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col pe-safe-right">
+        <GuestLine />
         <main className="flex min-h-0 flex-1 flex-col">{children}</main>
         {wide || inside ? null : <TabBar />}
       </div>

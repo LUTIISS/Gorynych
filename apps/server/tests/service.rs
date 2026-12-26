@@ -130,8 +130,12 @@ impl Desk {
             Wish::Renew => done.lock().unwrap().push("the newer version".into()),
             Wish::Restart => done.lock().unwrap().push("once more".into()),
             Wish::Microphone => done.lock().unwrap().push("the settings of the microphone".into()),
+            Wish::Print => done.lock().unwrap().push("the printer".into()),
             Wish::Slate(wish) => done.lock().unwrap().push(format!("{wish:?}").into()),
             Wish::Reveal(path) | Wish::Open(path) => done.lock().unwrap().push(path),
+            // What is told about the door is in entrance.rs.
+            Wish::Tell(_) | Wish::TakeBack(_) => {}
+            Wish::Owner { tell, .. } => tell.send(false).unwrap(),
             Wish::Facts { at_login, tell } => {
                 let facts = Facts { at_login: at_login.unwrap_or_default(), notices: Some(true), keys: None };
                 tell.send(Ok(facts)).unwrap();
@@ -797,6 +801,10 @@ async fn only_the_window_of_the_app_reaches_the_app() {
     assert_eq!(desk.post(&cookie, microphone, json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY, "a browser");
     assert_eq!(window("POST", microphone, json!({})).await.status, StatusCode::OK);
     assert_eq!(*done.lock().unwrap(), [PathBuf::from("the settings of the microphone")]);
+    done.lock().unwrap().clear();
+    assert_eq!(desk.post(&cookie, "/api/app/print", json!({})).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(window("POST", "/api/app/print", json!({})).await.status, StatusCode::OK);
+    assert_eq!(*done.lock().unwrap(), [PathBuf::from("the printer")]);
     done.lock().unwrap().clear();
 
     // The slate of the companion on the desktop.

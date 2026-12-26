@@ -550,6 +550,13 @@ async fn a_mac_that_somebody_has_taken_over_gets_no_further_than_the_chats() {
         (Method::GET, "/api/library"),
         (Method::GET, "/api/chats.zip"),
         (Method::POST, "/api/outside"),
+        // Whoever has taken over that Mac must neither let anybody in here nor change how one gets in.
+        (Method::GET, "/api/entrance"),
+        (Method::POST, "/api/entrance/password"),
+        (Method::POST, "/api/entrance/codes"),
+        (Method::POST, "/api/entrance/answer"),
+        (Method::POST, "/api/entrance/refuse"),
+        (Method::POST, "/api/entrance/open"),
     ] {
         let said = taken.asks(method.clone(), path, json!({})).await;
         assert_eq!(

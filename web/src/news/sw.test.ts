@@ -166,6 +166,15 @@ describe("a touch on a notice", () => {
     expect(notification.close).toHaveBeenCalled();
   });
 
+  it("leads to the devices when it was about the door, and nowhere but on this page", async () => {
+    for (const [there, wanted] of [["/settings/devices", "/settings/devices"], ["https://example.com", "/"], [undefined, "/"]]) {
+      const one = start();
+      const notification = { data: { chat: "", page: there }, close: vi.fn() };
+      await one.send("notificationclick", { notification });
+      expect(one.self.clients.openWindow).toHaveBeenCalledWith(wanted);
+    }
+  });
+
   it("opens a new page when there is none, and writes the way down, because iOS may lose it", async () => {
     const one = start();
     await touch(one, "a/b");

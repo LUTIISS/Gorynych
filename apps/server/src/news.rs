@@ -57,6 +57,38 @@ pub struct News {
     pub sound: Option<Sound>,
 }
 
+/// Words about the door and not about a chat (`entrance.rs`) have names that begin like this.
+const DOOR: &str = "door:";
+
+impl News {
+    pub fn name_of_the_door(what: &str) -> String {
+        format!("{DOOR}{what}")
+    }
+
+    pub fn of_the_door(what: &str, title: &str, text: String, sound: Option<Sound>) -> Self {
+        Self {
+            name: Self::name_of_the_door(what),
+            chat: String::new(),
+            title: title.to_owned(),
+            who: String::new(),
+            text,
+            can: Can::Open,
+            kind: Kind::Ended,
+            quiet: false,
+            sound,
+        }
+    }
+
+    /// Where a touch on it leads.
+    pub fn page(name: &str, chat: &str) -> String {
+        match (name, chat) {
+            (name, "") if name.starts_with(DOOR) => "/settings/devices".into(),
+            (_, "") => "/settings/notices".into(),
+            (_, chat) => format!("/chat/{chat}"),
+        }
+    }
+}
+
 /// What news are heard as. packaging/sounds/make.ts makes them.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -81,14 +113,19 @@ impl Sound {
         }
     }
 
-    /// Those that the person has switched off.
-    fn without(settings: &Map<String, Value>) -> Vec<Self> {
-        let name = |sound: &Self| match sound {
+    /// Whether the person has not switched it off.
+    pub fn is_wanted(self, setting: impl Fn(&str) -> Option<Value>) -> bool {
+        let name = match self {
             Self::Asks => "soundAsks",
             Self::Ready => "soundReady",
             Self::Wrong => "soundWrong",
         };
-        Self::ALL.into_iter().filter(|sound| settings.get(name(sound)) == Some(&Value::Bool(false))).collect()
+        setting(name) != Some(Value::Bool(false))
+    }
+
+    /// Those that the person has switched off.
+    fn without(settings: &Map<String, Value>) -> Vec<Self> {
+        Self::ALL.into_iter().filter(|sound| !sound.is_wanted(|name| settings.get(name).cloned())).collect()
     }
 }
 

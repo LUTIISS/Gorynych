@@ -2,6 +2,8 @@
 export class Refusal extends Error {
   readonly status: number;
   readonly code: string;
+  /** For so many seconds nothing else will be said. Only at the entrance. */
+  wait?: number;
 
   constructor(problem: string, status = 422, code = "refused") {
     super(problem);

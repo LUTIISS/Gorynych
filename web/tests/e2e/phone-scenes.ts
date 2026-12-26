@@ -23,6 +23,16 @@ export interface PhoneScene {
 }
 
 const CODE = "a1b2c3d4e5f6a7b8";
+const password = () => word("зелёный чайник поёт", "a green kettle sings");
+
+/** A computer of somebody else, right after the password. */
+async function knocking({ page, core }: Stage) {
+  core.entrance.set(password());
+  await page.goto(core.phoneUrl);
+  await page.getByLabel(word("Пароль", "Password"), { exact: true }).fill(password());
+  await page.getByRole("button", { name: word("Войти", "Come in"), exact: true }).click();
+  await expect(page.getByText(word("Число 47", "Number 47"))).toBeAttached();
+}
 const ADDRESS = "https://gorynych.tail1a2b3c.ts.net";
 const heading = (page: Page, name: string) => page.getByRole("heading", { name });
 
@@ -239,6 +249,130 @@ export const phoneScenes: PhoneScene[] = [
       await install(page);
       await page.goto(`${core.phoneUrl}/`);
       await expect(heading(page, word("Это ты?", "Is that you?"))).toBeVisible();
+    },
+  },
+  {
+    name: "door-number",
+    async go(stage) {
+      await knocking(stage);
+      await expect(heading(stage.page, word("Подтверди на телефоне", "Confirm on the phone"))).toBeVisible();
+    },
+  },
+  {
+    name: "door-with-a-code",
+    async go(stage) {
+      const { page } = stage;
+      await knocking(stage);
+      await page.getByRole("button", { name: word("Ввести код", "Enter a code") }).click();
+      await page.getByLabel(word("Код восстановления", "Recovery code")).fill("7KQ4 9FMT H3VX 6RDP");
+      await page.getByRole("button", { name: word("Войти", "Come in"), exact: true }).click();
+      await expect(page.getByText(word("Не подошло", "That was not right"))).toBeVisible();
+    },
+  },
+  {
+    name: "door-not-me",
+    async go(stage) {
+      await knocking(stage);
+      await expect(heading(stage.page, word("Подтверди на телефоне", "Confirm on the phone"))).toBeVisible();
+      stage.core.entrance.end("not_me");
+      await expect(heading(stage.page, word("Не впустили", "Not let in"))).toBeVisible();
+    },
+  },
+  {
+    name: "door-guest",
+    async go(stage) {
+      const { page, core } = stage;
+      core.entrance.set(password());
+      core.entrance.listens = 0;
+      await page.goto(core.phoneUrl);
+      await page.getByRole("button", { name: word("Телефона нет, есть код", "No phone, but a code") }).click();
+      await page.getByRole("checkbox", { name: word(/Забыть этот компьютер/, /Forget this computer/) }).setChecked(true, { force: true });
+      await page.getByLabel(word("Пароль", "Password"), { exact: true }).fill(password());
+      await page.getByLabel(word("Код восстановления", "Recovery code")).fill(core.entrance.codes[0]!.code);
+      await page.getByRole("button", { name: word("Войти", "Come in"), exact: true }).click();
+      await expect(page.getByRole("dialog", { name: word("Что из этого потерялось?", "Which of these is lost?") })).toBeVisible();
+      await expect(page.getByRole("button", { name: word("Отключить iPhone", "Disconnect iPhone") })).toBeVisible();
+    },
+  },
+  {
+    name: "door-let-in",
+    async go({ page, context, core, phone }) {
+      await letIn(context, core, phone);
+      core.entrance.set(password());
+      await page.goto(`${core.phoneUrl}/chats`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      core.entrance.knock(word("Chrome на Windows", "Chrome on Windows"), true);
+      core.entrance.knock(word("Chrome на Windows", "Chrome on Windows"), true);
+      await expect(page.getByRole("dialog", { name: word("Впустить новое устройство?", "Let in a new device?") })).toBeVisible();
+    },
+  },
+  {
+    name: "door-shut",
+    async go({ page, context, core, phone }) {
+      await letIn(context, core, phone);
+      core.entrance.set(password());
+      await page.goto(`${core.phoneUrl}/chats`);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      core.entrance.knock(word("Chrome на Windows", "Chrome on Windows"), true);
+      await page.getByRole("button", { name: word("Это не я", "This is not me") }).click();
+      await expect(page.getByRole("dialog", { name: word("Никого не впустили", "Nobody was let in") })).toBeVisible();
+    },
+  },
+  {
+    name: "door-settings",
+    async go({ page, core }) {
+      core.app = { atLogin: false, notices: true };
+      core.entrance.set(password(), Date.now() - 9 * 24 * 60 * 60_000);
+      core.entrance.codes[0]!.used = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
+      core.entrance.shut = true;
+      core.entrance.guests.set("guest-x", { id: "g", name: word("Chrome на Windows", "Chrome on Windows"), since: Date.now(), ends: Date.now() + 42 * 60_000, byCode: false });
+      await page.goto(`${core.url}/settings/devices#password`);
+      await expect(page.getByText(word("Осталось 7 из 8", "7 of 8 left"))).toBeVisible();
+    },
+  },
+  {
+    name: "door-offer",
+    async go({ page, core }) {
+      core.app = { atLogin: false, notices: true };
+      await page.goto(`${core.url}/settings/devices`);
+      const offer = page.getByText(word("А если телефона нет под рукой?", "And without the phone at hand?"));
+      await offer.scrollIntoViewIfNeeded();
+      await expect(offer).toBeVisible();
+    },
+  },
+  {
+    name: "door-password",
+    async go({ page, context, core, phone }) {
+      await letIn(context, core, phone);
+      core.entrance.set(password());
+      await page.goto(`${core.phoneUrl}/settings/devices?open=password`);
+      const dialog = page.getByRole("dialog", { name: word("Новый пароль", "New password") });
+      await dialog.getByLabel(word("Новый пароль", "New password")).fill("qwertyuiop");
+      await dialog.getByLabel(word("Старый пароль", "Old password")).fill(password());
+      await dialog.getByRole("button", { name: word("Сохранить", "Save") }).click();
+      await expect(dialog.getByRole("alert")).toBeVisible();
+    },
+  },
+  {
+    name: "door-codes",
+    async go({ page, core }) {
+      core.app = { atLogin: false, notices: true };
+      core.entrance.set(password());
+      await page.goto(`${core.url}/settings/devices?open=codes`);
+      await page.getByRole("button", { name: word("Сделать новые", "Make new ones") }).click();
+      const paper = page.getByRole("dialog", { name: word("Сохрани эти коды", "Keep these codes") });
+      await expect(paper.getByRole("listitem")).toHaveCount(8);
+      await page.keyboard.press("Escape");
+      await expect(paper.getByRole("alert")).toBeVisible();
+    },
+  },
+  {
+    name: "door-letters",
+    async go({ page, core }) {
+      await page.goto(`${core.url}/settings/devices?open=device-link`);
+      const letters = page.getByRole("button", { name: word("Скопировать буквы", "Copy the letters") });
+      await letters.scrollIntoViewIfNeeded();
+      await expect(letters).toBeVisible();
     },
   },
   { name: "locked", go: locked },

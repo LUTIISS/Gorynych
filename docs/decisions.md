@@ -142,11 +142,9 @@ silence.
 at once are heard once, and then it is quiet for five seconds: with three agents in five chats it would ring all day. Only a question breaks
 that, because somebody waits. *Not:* a sound for each agent, and sounds that a page decides on by itself.
 
-**A chat that lies open counts as read only when somebody is there** (`apps/server/src/somebody.rs`). The window lies in front with the lid
-closed and before an empty chair as well, and the phone would hear nothing of the very chat that was left open. So the screen has to be
-open and awake, this account in use, and a key, the mouse or the trackpad touched in the last three minutes. That is long enough to read an
-answer without a touch, and who has read for longer gets one notice too many. With ten minutes whoever has left would hear of it too late.
-*Not:* the window that has the focus, which it has for nobody too.
+**A chat that lies open counts as read only when somebody is there** (`apps/server/src/somebody.rs`): the screen is open, this account in use, and
+something was touched in the last three minutes. The window lies before an empty chair as well, and the phone would hear nothing of that chat.
+Whoever has read for longer gets one notice too many; with ten minutes, whoever has left would hear of it too late.
 
 **A notice that nobody has taken goes again, one that was refused does not** (`Pace` in `apps/server/src/push.rs`): after 10 seconds, a minute and
 five minutes, as long as it is news. *Not:* for hours. A notice about something that was answered long ago is worse than none.
@@ -193,21 +191,23 @@ first words, and the script that asks again, stand in `web/index.html` itself.
 (`helpers/tunnel/ports.go`). A socket for UDP stays, as every browser has one: through it a phone is reached without a relay, and it does
 not answer strangers.
 
-**What a connected phone can do is said before the first link** (`web/src/components/full-access.tsx`), once: all that this Mac can, what protects
-it, what to do when the phone is lost. There is no link until somebody has agreed, and the phone says the same before it is connected. *Not:*
-a line under the code, which nobody reads with the camera in the hand.
+**A link connects once, and from outside a face is needed too.** The name of the address is public, so it protects nothing. What a connected phone can do
+is said before the first link and agreed to (`web/src/components/full-access.tsx`). *Not:* in a line under the code, which nobody reads then.
 
-**A link connects once, and from outside a face is needed too.** The name of the address is public, so it protects nothing. The data has
-only hashes, and a disconnected device is cut off at once.
+**A password never lets anybody in by itself** (`apps/server/src/entrance.rs`): it can be read over a shoulder or typed into a copy of our page. So a
+device says yes, with the number from the other screen, or a code from paper is right as well. Every no is the same after the same time, and a
+right code goes through while the door rests: no stranger can lock the person out. *Not:* mail, messages, a yes without a number.
+
+**The first password is set on the Mac, and a phone needs the old one beside the face.** Whoever has stolen a phone with its passcode has the face, and
+could make himself a way in that outlives the phone. What lets agents do more needs a face as well, but for one chat in the middle of an answer.
 
 **Another Mac is a guest with a short list, and no second home.** The service comes in there with a key of its own and hands on what the person
 does in its chats; the page speaks with its own service only (`apps/server/src/there.rs`). What it may do there is written down in one place,
 `MAY` in `mac.rs`: talk, answer, stop, look at files of a chat. Nothing on that list lets anybody new in, because the Mac at the other end may
 have been taken over, and for the same reason everything that comes from there is read as foreign. But whoever talks to the agents and says yes
 for them can do what they can, and that is what the person reads beside it in the list of devices. It gets no page of this Mac, and nothing of a
-chat that was put away. *Not:* a frame with the page of the other Mac, which
-would be a foreign page inside of ours; the cookie of a phone, which could do everything; one history for all Macs, which needs somebody in
-between.
+chat that was put away. *Not:* a frame with the page of the other Mac, which would be a foreign page inside of ours; the cookie of a phone, which
+could do everything; one history for all Macs, which needs somebody in between.
 
 ## Speech
 

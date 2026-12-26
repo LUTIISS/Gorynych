@@ -822,7 +822,48 @@ export interface Device {
   current: boolean;
   /** Another Gorynych that comes in here, and no browser. */
   mac?: true;
+  /** A guest at a computer of somebody else, let in until then. */
+  endsAt?: string;
 }
+
+// Getting in without the phone, or without the Mac in reach. See "The entrance" in docs/api.md.
+
+/** How it is set up. Without `setAt` there is no password, and nobody gets in like this. */
+export interface Entrance {
+  setAt?: string;
+  codes?: { left: number; of: number; madeAt: string; usedAt?: string };
+  /** Somebody has said "This is not me", and since then a password with a yes opens nothing. */
+  shut: boolean;
+  /** After five failures in a row nobody gets an answer until then. */
+  restsUntil?: string;
+}
+
+/** Somebody outside has said the right password and waits for a yes, with one of these numbers on the screen. */
+export interface Knock {
+  id: string;
+  /** The browser and the system that it says it has, in the words of the Mac. */
+  name: string;
+  /** For an hour, and not for good. */
+  guest: boolean;
+  choices: number[];
+  endsAt: string;
+  /** It has taken the place of another one that was waiting. */
+  again: boolean;
+}
+
+/** What the one outside waits with. */
+export interface Ticket {
+  ticket: string;
+  number: number;
+  endsAt: string;
+}
+
+/** `code` is that of a link. A guest has got a cookie instead, and nothing is said. */
+export interface LetIn {
+  code?: string;
+}
+
+export type WhyNot = "not_me" | "wrong_number" | "late" | "replaced";
 
 // The way from outside. See "From outside" and "Notices" in docs/api.md.
 
@@ -833,6 +874,8 @@ export interface Hello {
   connected: boolean;
   /** Always null on the Mac itself, also for a device that it does not know. */
   needs: Needs | null;
+  /** This is one, for so long. Until `takesOffUntil` it may take devices off: it has come with a code, so one of them is lost. */
+  guest?: { id: string; endsAt: string; takesOffUntil: string | null };
 }
 
 /** To be signed with a key that this device has. Bytes are base64url without padding, here and below. */
@@ -966,7 +1009,7 @@ export interface NewsHere {
 /** What has become of a push. No word of a chat is in it. */
 export interface Sent {
   at: string;
-  what: "ask" | "done" | "try";
+  what: "ask" | "done" | "try" | "door";
   /** What the service of the browser has answered, in the numbers of HTTP. Missing when it has not. */
   status?: number;
   /** Why not, in its own words, English. */
@@ -1163,6 +1206,10 @@ export type Push =
   | { type: "library" }
   /** One has come or gone: `GET /api/devices` has the new list. */
   | { type: "devices" }
+  /** The password, the codes, or whether anybody is listened to: `GET /api/entrance` knows. */
+  | { type: "entrance" }
+  /** Somebody waits at the door, or nobody any more. A guest does not hear of it. */
+  | { type: "knock"; knock: Knock | null }
   /** Something about this chat is worth telling the person, and an open page makes this sound. */
   | { type: "rings"; chatId: string; sound: Sound }
   | { type: "update"; update: Update };
@@ -1899,4 +1946,6 @@ export interface FolderList {
 export interface Refusal {
   code: string;
   problem: string;
+  /** For so many seconds the answer will be the same, whatever is asked. Only at the entrance. */
+  wait?: number;
 }

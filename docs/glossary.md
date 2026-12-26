@@ -89,6 +89,11 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | device | A browser or a phone that was connected by a link | «Подключить устройство», “Connect a device” |
 | door, visitor | Where a request came in, and who has sent it. The listener knows it, not the request | |
 | fresh face | Face ID of a moment ago. From outside it is needed for whatever lets somebody in, and before an agent stops asking | |
+| entrance | Getting in with a password, and with a yes on a device or a code beside it (`entrance.rs`) | «Вход без телефона», “Getting in without your phone” |
+| book, run, rest | What is kept about it: the password, the codes, wrong ones in a row, and the time in which nobody gets an answer after that (`book.rs`) | |
+| knock | Somebody outside has the right password, and the devices are asked about him (`knocks.rs`) | «Впустить новое устройство?», “Let in a new device?” |
+| visit, guest | An hour at a computer of somebody else (`visits.rs`). In `mac.rs` `Guests` are other Macs, and in `helpers/tunnel` a guest is any line from outside | «Гость», “Guest” |
+| letters | A link with a name of eight letters, to be typed | «Восемь букв или ссылка», “Eight letters or a link” |
 | wish | What only the app can do and a page may ask for (`Wish`) | |
 | outside | The public address of this Mac (`outside.rs`, `helpers/tunnel`) | «Доступ снаружи», “Access from anywhere” |
 | relay, entrance, guest | In `helpers/tunnel`: a server of Tailscale that passes sealed bytes on, the one that a phone comes in by, and who is inside | |

@@ -7,10 +7,12 @@ import { Failure, SkeletonRows } from "@/components/states";
 import { Button } from "@/components/ui/button";
 import { Confirm } from "@/components/ui/dialog";
 import { Pill } from "@/components/ui/pill";
+import { EntranceSettings } from "@/entrance/entrance-settings";
+import { useGuest } from "@/entrance/guest";
 import { useNow } from "@/lib/hooks";
 import { onThisMac } from "@/lib/link";
 import { useOverlay } from "@/lib/overlay";
-import { ago, day } from "@/lib/time";
+import { ago, day, span } from "@/lib/time";
 import { MacsSettings } from "@/macs/macs-settings";
 import { OutsideBlock } from "@/outside/outside-block";
 import { useOutside } from "@/outside/use-outside";
@@ -23,6 +25,7 @@ export function DevicesSettings() {
   const overlay = useOverlay();
   const now = useNow();
   const way = useOutside();
+  const guest = useGuest();
   // On the Mac the next step to a phone stands in the block below, and a page has one main button.
   const isMain = !onThisMac() || way?.step === "missing";
   const [devices, setDevices] = useState<Device[]>();
@@ -53,6 +56,12 @@ export function DevicesSettings() {
       {way ? (
         <Line id="outside">
           <OutsideBlock way={way} />
+        </Line>
+      ) : null}
+      {/* Somebody at the computer of somebody else sees none of it */}
+      {way && way.step !== "missing" && !guest ? (
+        <Line id="password">
+          <EntranceSettings />
         </Line>
       ) : null}
       {problem !== undefined ? (
@@ -87,8 +96,9 @@ function iconOf(name: string): LucideIcon {
   return Laptop;
 }
 
-function leavingText({ current, name, mac }: Device): string {
+function leavingText({ current, name, mac, endsAt }: Device): string {
   if (mac) return text.macs.disconnectText;
+  if (endsAt) return text.entrance.guest.leaveText;
   if (current) return text.devices.disconnectSelfText;
   return /iphone|ipad/i.test(name) ? text.devices.disconnectPhoneText : text.devices.disconnectText;
 }
@@ -103,11 +113,18 @@ function DeviceRow({ device, now, onGone }: { device: Device; now: number; onGon
         <p className="flex flex-wrap items-center gap-x-2">
           <span className="min-w-0 truncate font-medium">{device.name}</span>
           {device.current ? <Pill tone="primary">{text.devices.current}</Pill> : null}
+          {device.endsAt ? <Pill tone="warning">{text.entrance.guest.mark}</Pill> : null}
         </p>
         {device.mac ? <p className="text-small text-soft-foreground">{text.macs.seesChats}</p> : null}
         <p className="text-small text-muted-foreground tabular-nums">
-          {device.current ? text.devices.seenNow : text.devices.seen(ago(device.seenAt, now))}
-          <span className="ms-3 max-sm:hidden">{text.devices.since(day(device.createdAt, now))}</span>
+          {device.endsAt ? (
+            text.entrance.guest.stays(span(Date.parse(device.endsAt) - now))
+          ) : (
+            <>
+              {device.current ? text.devices.seenNow : text.devices.seen(ago(device.seenAt, now))}
+              <span className="ms-3 max-sm:hidden">{text.devices.since(day(device.createdAt, now))}</span>
+            </>
+          )}
         </p>
       </div>
       <Button

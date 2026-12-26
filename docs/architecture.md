@@ -178,6 +178,11 @@ flowchart LR
 - **Who may come in**: a link works once and for five minutes; from outside the phone also makes a key behind Face ID (`apps/server/src/face.rs`). The
   face is asked for again after an hour without use, once a day, and right before anything that opens the door wider or lets an agent do
   everything without a question.
+- **Without the phone, or without the Mac in reach** (`entrance.rs`): a password, and beside it a yes on a connected device with the number from
+  the screen outside (`knocks.rs`), or a code from the paper of the person. Both lead to what a link leads to. The password is kept as an Argon2id
+  string and the codes as hashes (`password.rs`), with the count of failures (`book.rs`), among what the service keeps for itself. Somebody at
+  a computer that is not his own is a guest for an hour (`visits.rs`), who is on no disk and never shows a face.
+- **Whatever comes in is told** on the Mac and on the phones, by whatever way it has come (`somebody_is_in` in `entrance.rs`).
 - **What is kept**: only hashes of cookies and codes. The window of the app has a key in its `User-Agent`, new at every start and written nowhere.
 - **News** to a closed page are sealed for the phone and handed to its push service, which sees whom to wake and not what for (`push.rs`).
   What has become of each is kept for a week (`sent.rs`). A chat that lies open on the Mac counts as read only when somebody is there

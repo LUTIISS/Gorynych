@@ -77,6 +77,11 @@ days. The chat goes on all the same: the agent is told what stands in it.
 | The disk is full | What is written is safe, and there is a word before it comes to that. A new message is refused in plain words. From then on files are not remembered before messages | Their words wait in memory and are written down as soon as there is room |
 | The app is deleted | Stay in the folder, and a new installation finds them. When a cleaner has taken the folder along, there are the copies | |
 
+**When the phone is lost**: on the Mac, or on any other connected device, take it off under “Phone and access”, and it is out at once. Far from the
+Mac and without another device, open the address of the Mac on any computer and come in with your password and one of the recovery codes. The
+first thing it asks then is what you have lost. Without a password, or without the codes, only the Mac itself can let you in: somebody else
+would come in just as you would.
+
 After a restart the Mac waits for the password. Until somebody has typed it nothing runs, and no phone gets in. That is how a Mac protects itself.
 
 All of this can be looked up: Settings, Status. There it says who works at the moment and for which chat, how much each holds, what lies on the

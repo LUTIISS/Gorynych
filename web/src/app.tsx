@@ -11,10 +11,6 @@ import { ROOMY, useMedia } from "@/lib/hooks";
 import { fetchAhead, later } from "@/lib/later";
 import { onThisMac } from "@/lib/link";
 import { ChatsScreen } from "@/screens/chats";
-import { ConnectScreen } from "@/screens/connect";
-import { HomeScreenStep } from "@/screens/home-screen";
-import { NewKeyScreen } from "@/screens/new-key";
-import { StrangerScreen } from "@/screens/stranger";
 import { type SettingsSection, settingsAddress } from "@/settings/map";
 import { Notices } from "@/shell/notices";
 import { Screen } from "@/shell/screen";
@@ -35,6 +31,12 @@ function OnItsWay() {
     </div>
   );
 }
+
+// Whoever is not let in yet begins with one of these.
+const ConnectScreen = later(() => import("@/later/door").then((file) => file.ConnectScreen), Splash);
+const StrangerScreen = later(() => import("@/later/door").then((file) => file.StrangerScreen), Splash);
+const NewKeyScreen = later(() => import("@/later/door").then((file) => file.NewKeyScreen), Splash);
+const HomeScreenStep = later(() => import("@/later/door").then((file) => file.HomeScreenStep), Splash);
 
 // The frame and the list of chats come at once: a phone begins with them. These follow, the most wanted first.
 const ChatScreen = later(() => import("@/later/chat").then((file) => file.ChatScreen), OnItsWay);

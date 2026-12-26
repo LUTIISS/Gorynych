@@ -196,6 +196,9 @@
   --text-display: 1.75rem;
   --text-display--line-height: 2.125rem;
   --text-display--letter-spacing: -0.022em;
+  /* One number to be compared with another screen, maybe across a table */
+  --text-number: 3.5rem;
+  --text-number--line-height: 1;
   /* Never below 16 px: see the note on touch above */
   --text-field: max(1rem, calc(1rem * var(--type)));
   --text-field--line-height: 1.5rem;
@@ -941,5 +944,22 @@
     tr:last-child td {
       border-bottom: 0;
     }
+  }
+}
+
+/* Recovery codes on paper (src/entrance/paper.tsx): of the whole page the printer gets this alone, black on white. */
+[data-printed] {
+  display: none;
+}
+
+@media print {
+  html[data-prints] body > :not([data-printed]) {
+    display: none !important;
+  }
+
+  html[data-prints] [data-printed] {
+    display: block;
+    color: black;
+    background: white;
   }
 }

@@ -1,7 +1,8 @@
 //! Who may come in. This service runs commands on the Mac, so a request has to come from our own page (`from_our_page`)
 //! and from a connected device (`connected`). A device is connected with a link that works once and only for minutes.
 //! From outside, over the public address, the person has to show a face as well (`face.rs`): when the device is
-//! connected, when it comes back after a while, and right before what could open the door wider.
+//! connected, when it comes back after a while, and right before what could open the door wider. How one gets in without the phone or
+//! without the Mac is in `entrance.rs`, and it leads to the same place as a link; a guest for an hour is in `visits.rs`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -20,8 +21,10 @@ use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
 use crate::api::{Refused, refuse};
+use crate::entrance::{Came, NEEDS_A_FACE};
 use crate::face::{self, Place, bad_key};
 use crate::page::RULES;
+use crate::visits::{self, OF_A_GUEST, Visit, day, not_for_a_guest};
 use crate::{Door, NAME, News, Server, mac};
 
 const COOKIE: &str = "gorynych";
@@ -30,7 +33,7 @@ const COOKIE_BEFORE: &str = "fugue";
 /// The cookie of a browser on this Mac begins like this, and at the other door it is worth nothing. A browser hands it to any program that
 /// listens under our name, and there whoever has it could make a key of their own in the first minutes.
 const OF_THIS_MAC: &str = "home-";
-const LINK_LIVES: i64 = 5 * 60;
+pub const LINK_LIVES: i64 = 5 * 60;
 /// Browsers do not keep a cookie longer than this.
 const COOKIE_LIVES: Duration = Duration::from_secs(400 * 24 * 3600);
 
@@ -91,7 +94,7 @@ pub fn seconds() -> i64 {
     jiff::Timestamp::now().as_second()
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub fn random<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).expect("the system has no random numbers");
     bytes
@@ -210,6 +213,8 @@ pub struct Visitor {
     pub device: String,
     /// Another Gorynych (`mac.rs`).
     pub is_a_mac: bool,
+    /// It is here for an hour (`visits.rs`).
+    pub visit: Option<Visit>,
     door: Door,
     headers: HeaderMap,
 }
@@ -227,9 +232,13 @@ impl Visitor {
         matches!(pass(server, self.door, &self.headers, false), Pass::Yes(_))
     }
 
-    /// For a request that opens the door wider only by what stands in it.
-    pub fn may_open_wider(&self, server: &Server) -> bool {
-        matches!(pass(server, self.door, &self.headers, true), Pass::Yes(_))
+    /// For a request that opens the door wider only by what stands in it. Gives what to answer instead, when a face is needed first.
+    pub fn is_held_back(&self, server: &Server) -> Option<Response> {
+        match pass(server, self.door, &self.headers, true) {
+            Pass::Yes(_) => None,
+            Pass::Guest => Some(not_for_a_guest()),
+            _ => Some(once_more()),
+        }
     }
 }
 
@@ -242,6 +251,8 @@ pub enum Pass {
     /// Connected a moment ago and has no key yet.
     MakeKey(String),
     ShowFace,
+    /// A guest who asks for something that needs a face. He has none, and is not asked for it.
+    Guest,
 }
 
 fn cookie(headers: &HeaderMap) -> Option<String> {
@@ -256,6 +267,12 @@ fn host(headers: &HeaderMap) -> &str {
     headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default()
 }
 
+/// Somebody at the computer of somebody else. Only at the outer door: on this Mac nobody is a guest.
+fn visit(server: &Server, door: Door, headers: &HeaderMap) -> Option<Visit> {
+    let token = cookie(headers).filter(|token| door == Door::Outside && token.starts_with(OF_A_GUEST))?;
+    server.visits.who(&token)
+}
+
 /// `fresh`: the face must have been shown just now.
 pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pass {
     if door == Door::Home && is_window(server, headers) {
@@ -265,6 +282,9 @@ pub fn pass(server: &Server, door: Door, headers: &HeaderMap, fresh: bool) -> Pa
         // It may have been taken off the list meanwhile. And what opens a door needs a face, which it does not have.
         let is_known = server.core.mac_of(&mac).is_ok_and(|key| key.is_some());
         return if is_known && !fresh { Pass::Yes(mac) } else { Pass::Stranger };
+    }
+    if let Some(visit) = visit(server, door, headers) {
+        return if fresh { Pass::Guest } else { Pass::Yes(visit.id) };
     }
     let token = cookie(headers).filter(|token| door == Door::Home || !token.starts_with(OF_THIS_MAC));
     let known = token.and_then(|token| server.core.device_of(&hash(&token)).ok().flatten());
@@ -288,6 +308,7 @@ fn opens_wider(request: &Request) -> bool {
         // A conversation from a terminal can bring a new project along.
         Method::POST => {
             ["/devices/link", "/projects", "/accounts", "/macs", "/sessions/open", "/sessions/bring"].contains(&path)
+                || NEEDS_A_FACE.contains(&path)
         }
         Method::DELETE => path.starts_with("/accounts/"),
         _ => false,
@@ -306,6 +327,7 @@ pub async fn connected(
     let device = match pass(&server, door, request.headers(), fresh) {
         Pass::Yes(device) => device,
         Pass::ShowFace if fresh => return once_more(),
+        Pass::Guest => return not_for_a_guest(),
         other => return not_let_in(&other),
     };
     let headers = request.headers().clone();
@@ -313,8 +335,12 @@ pub async fn connected(
     if is_a_mac && !(mac::may(request.method(), path) && mac::is_about_a_told_one(&server, path)) {
         return mac::not_from_there();
     }
+    let visit = visit(&server, door, &headers).filter(|_| !is_a_mac);
+    if visit.is_some() && !visits::may(request.method(), request.uri().path()) {
+        return not_for_a_guest();
+    }
     let _ = server.core.seen_device(&device);
-    request.extensions_mut().insert(Visitor { device, is_a_mac, door, headers });
+    request.extensions_mut().insert(Visitor { device, is_a_mac, visit, door, headers });
     next.run(request).await
 }
 
@@ -341,26 +367,31 @@ pub async fn hello(
 ) -> Json<Value> {
     let pass = pass(&server, door, &headers, false);
     let needs = match pass {
-        Pass::Yes(_) => None,
+        Pass::Yes(_) | Pass::Guest => None,
         Pass::MakeKey(_) => Some("make_key"),
         Pass::ShowFace => Some("show_face"),
         // A page installed on the phone does not know what its browser knew, but the key is there for both.
         Pass::Stranger => (door == Door::Outside).then_some("link_or_face"),
     };
-    Json(json!({ "connected": matches!(pass, Pass::Yes(_)), "needs": needs }))
+    let mut said = json!({ "connected": matches!(pass, Pass::Yes(_)), "needs": needs });
+    if let Some(visit) = visit(&server, door, &headers) {
+        said["guest"] = json!({ "id": visit.id, "endsAt": day(visit.ends), "takesOffUntil": visit.takes_off_until() });
+    }
+    Json(said)
 }
 
-fn with_cookie(door: Door, token: &str) -> Result<Response, Refused> {
+/// `lives`: how long a browser keeps it. Without that it is gone when the browser is closed, as it should be on the computer of somebody else.
+pub fn with_cookie(door: Door, token: &str, lives: Option<Duration>) -> Result<Response> {
     // Safari does not keep a Secure cookie from http, and only this Mac itself comes by http.
     let secure = if door == Door::Home { "" } else { "; Secure" };
-    let cookie =
-        format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", COOKIE_LIVES.as_secs());
+    let lives = lives.map(|lives| format!("; Max-Age={}", lives.as_secs())).unwrap_or_default();
+    let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict{lives}{secure}");
     let mut response = Json(json!({})).into_response();
     response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&cookie)?);
     Ok(response)
 }
 
-fn only_outside(server: &Server, door: Door) -> Result<Arc<Place>> {
+pub fn only_outside(server: &Server, door: Door) -> Result<Arc<Place>> {
     server
         .place()
         .filter(|_| door == Door::Outside)
@@ -415,10 +446,13 @@ pub async fn show_face(
             // Streams that were opened with the old one end, and the page opens its own again.
             let _ = server.cut.send(known.device);
         }
-        None => server.core.connect_with_passkey(&face.id, &face.name, &hash(&token))?,
+        None => {
+            let (id, name) = server.core.connect_with_passkey(&face.id, &face.name, &hash(&token))?;
+            server.somebody_is_in(&Came::Key, &name, &id);
+        }
     }
     server.tell(News::Devices);
-    with_cookie(door, &token)
+    Ok(with_cookie(door, &token, Some(COOKIE_LIVES))?)
 }
 
 /// A question for a key that is made now, right after the link.
@@ -461,6 +495,8 @@ pub async fn keep_key(
     server.questions.answered(&question)?;
     server.core.add_passkey(&new.id, &new.key, new.counter)?;
     server.core.prove_device(&device, &new.id, None)?;
+    let known = server.core.devices(&device)?.into_iter().find(|one| one.current);
+    server.somebody_is_in(&Came::Device { is_here: false }, &known.map(|one| one.name).unwrap_or_default(), &device);
     server.tell(News::Devices);
     Ok(Json(json!({})))
 }
@@ -493,10 +529,14 @@ pub async fn pair(
         ));
     }
     let token = if door == Door::Home { format!("{OF_THIS_MAC}{}", secret()) } else { secret() };
-    if !server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? {
+    let Some((id, name)) = server.core.connect_device(&hash(&pair.code), &pair.name, &hash(&token))? else {
         tokio::time::sleep(Duration::from_millis(400)).await;
         return Ok(refuse(StatusCode::GONE, "bad_link", old_link()));
+    };
+    // From outside it is not in before it has a key.
+    if door == Door::Home {
+        server.somebody_is_in(&Came::Device { is_here: true }, &name, &id);
     }
     server.tell(News::Devices);
-    with_cookie(door, &token)
+    Ok(with_cookie(door, &token, Some(COOKIE_LIVES))?)
 }

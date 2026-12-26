@@ -128,6 +128,8 @@ async fn no_sign_in_no_key_and_no_device_goes_into_a_copy() {
     // Everything of the kind that lies in the data, with a word by which it is found again.
     std::fs::write(desk.data.join("accounts/claude/Работа/.credentials.json"), "ТАЙНА-1").unwrap();
     desk.core.keep_own("the key for news", "ТАЙНА-2".as_bytes()).unwrap();
+    // The password and the codes that let somebody in from outside, under the name that the service has for them (book.rs).
+    desk.core.keep_own("the entrance", "ТАЙНА-11".as_bytes()).unwrap();
     let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
     db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
     db.execute_batch(

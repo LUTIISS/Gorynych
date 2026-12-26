@@ -146,7 +146,7 @@ pub fn follow(server: &Arc<Server>, pace: Pace) -> Result<()> {
                                 bell.rings(sound, Instant::now())
                             };
                             news.quiet = news.quiet || !news.sound.is_some_and(rings);
-                            tell(&server, &news, says_more, count, pace).await;
+                            tell(&server, &news, says_more, Some(count.max(1)), None, pace).await;
                         });
                         if let Some(older) = waiting.insert(name, task.abort_handle()) {
                             older.abort();
@@ -171,15 +171,23 @@ struct Letter {
 }
 
 /// `says_more`: only about what was told already.
-async fn tell(server: &Arc<Server>, news: &News, says_more: bool, count: usize, pace: Pace) {
+async fn tell(
+    server: &Arc<Server>,
+    news: &News,
+    says_more: bool,
+    count: Option<usize>,
+    except: Option<&str>,
+    pace: Pace,
+) {
     let Ok(phones) = server.core.pushes() else { return };
+    let phones = phones.into_iter().filter(|(device, _)| Some(device.as_str()) != except);
     let origin = server.place().map(|place| place.origin.clone());
-    let said = in_words(news, Some(count.max(1)), origin.as_deref()).to_string();
+    let said = in_words(news, count, origin.as_deref()).to_string();
     let urgency = if says_more { "normal" } else { "high" };
     let letter = Arc::new(Letter { name: news.name.clone(), said, urgency });
     // Each for itself: one that does not get through makes nobody else wait. All of them end with this one.
     let mut all = JoinSet::new();
-    for (device, to) in phones.into_iter().filter(|(_, to)| !says_more || takes_the_place(&to.endpoint)) {
+    for (device, to) in phones.filter(|(_, to)| !says_more || takes_the_place(&to.endpoint)) {
         let (server, letter) = (server.clone(), letter.clone());
         all.spawn(async move {
             for pause in [Duration::ZERO].into_iter().chain(pace.again) {
@@ -236,6 +244,16 @@ pub async fn try_it(server: &Arc<Server>, device: &str) -> Result<Sent> {
     Ok(send(server, device, &to, &Letter { name: news.name, said, urgency: "high" }).await)
 }
 
+/// Words about the door, to every phone but the one that they are about. They do not wait whether somebody sees them on the Mac first, and
+/// they leave the number on the icon alone: it counts chats.
+pub fn tell_at_once(server: &Arc<Server>, mut news: News, except: Option<&str>) {
+    let (server, except) = (server.clone(), except.map(str::to_owned));
+    news.quiet = news.quiet || news.sound.is_none();
+    tokio::spawn(async move {
+        tell(&server, &news, false, None, except.as_deref(), Pace::default()).await;
+    });
+}
+
 const TRY: &str = "try";
 
 /// In the shape that iOS understands by itself from 18.4 on (Declarative Web Push): it shows the notice also when it could
@@ -249,7 +267,8 @@ fn in_words(news: &News, count: Option<usize>, origin: Option<&str>) -> Value {
             "tag": news.name,
             "lang": language::now(),
             "silent": news.quiet,
-            "data": { "chat": news.chat },
+            // Where the worker of the page leads to (web/public/sw.js).
+            "data": { "chat": news.chat, "page": News::page(&news.name, &news.chat) },
         },
     });
     if let Some(count) = count {
@@ -260,8 +279,7 @@ fn in_words(news: &News, count: Option<usize>, origin: Option<&str>) -> Value {
     // Without an address to lead to it would be a broken one. Then the worker of the page shows it.
     if let Some(origin) = origin {
         said["web_push"] = json!(8030);
-        let there = if news.chat.is_empty() { "settings/notices".into() } else { format!("chat/{}", news.chat) };
-        said["notification"]["navigate"] = json!(format!("{origin}/{there}"));
+        said["notification"]["navigate"] = json!(format!("{origin}{}", News::page(&news.name, &news.chat)));
     }
     said
 }

@@ -40,6 +40,7 @@ const LATER = new Set([
   "notices/phone",
   "voice/microphone",
   "devices/outside",
+  "devices/password",
   "devices/awake",
   "app/login",
   "state/programs",

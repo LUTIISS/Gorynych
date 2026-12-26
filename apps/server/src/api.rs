@@ -53,6 +53,7 @@ use tokio::sync::oneshot;
 use crate::before;
 use crate::changes;
 use crate::copies;
+use crate::entrance;
 use crate::face::BadKey;
 use crate::files;
 use crate::folders::{self, FolderList};
@@ -69,6 +70,7 @@ use crate::profile;
 use crate::sent::Sent;
 use crate::there;
 use crate::trust;
+use crate::visits::not_for_a_guest;
 use crate::{App, Facts, Outside, Server, SlateWish, Wish, home_address, push, stream};
 
 type Shared = State<Arc<Server>>;
@@ -138,6 +140,7 @@ pub fn open_routes() -> Router<Arc<Server>> {
         .route("/face/done", post(guard::show_face))
         .route("/face/new", post(guard::ask_key))
         .route("/face/new/done", post(guard::keep_key))
+        .merge(entrance::open_routes())
         // Anybody may ask these, and a key with all its papers is no larger than this.
         .layer(DefaultBodyLimit::max(MOST_FROM_A_STRANGER))
 }
@@ -209,6 +212,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/log/reveal", post(reveal_log))
         .route("/health/report", get(report))
         .route("/app/microphone", post(allow_microphone))
+        .route("/app/print", post(print))
         .route("/app/slate", post(from_the_slate))
         .route("/trouble", post(trouble))
         .route("/chats/{id}/events", get(events))
@@ -258,6 +262,7 @@ pub fn routes() -> Router<Arc<Server>> {
         .route("/outside/try", post(try_the_way))
         .merge(copies::routes())
         .merge(profile::routes())
+        .merge(entrance::routes())
         .merge(files::routes())
         .merge(there::routes())
         .merge(library::routes())
@@ -328,6 +333,20 @@ struct CreateChat {
     bounds: Bounds,
 }
 
+/// What lets agents do more from now on, and so wants a fresh face from a phone. Each of them can be turned around here and nowhere else.
+const A_BOUNDARY_NEEDS_A_FACE: bool = true;
+/// "Allow for good" under a question of an agent.
+const FOR_GOOD_NEEDS_A_FACE: bool = true;
+/// "In this chat" under something that was refused. It is pressed in the middle of an answer, and the chat is all that it holds for.
+const IN_ONE_CHAT_NEEDS_A_FACE: bool = false;
+
+/// More tools that nobody is asked about any more. The page only takes some of them away.
+fn allows_for_good(server: &Server, changes: &serde_json::Map<String, Value>) -> bool {
+    let named = |value: Option<&Value>| value.and_then(Value::as_array).cloned().unwrap_or_default();
+    let now = named(server.core.setting("allowed").as_ref());
+    FOR_GOOD_NEEDS_A_FACE && named(changes.get("allowed")).iter().any(|tool| !now.contains(tool))
+}
+
 /// Whether an agent would do everything without a question from now on. Nobody who has picked up an open phone may say that for the person.
 /// Where new chats begin like this anyway, the person has said it for all of them.
 fn stops_asking(server: &Server, modes: impl IntoIterator<Item = Mode>) -> bool {
@@ -340,8 +359,11 @@ async fn create_chat(
     Extension(visitor): Extension<Visitor>,
     Json(new): Json<CreateChat>,
 ) -> Result<Response, Refused> {
-    if stops_asking(&server, new.members.iter().map(|member| member.mode)) && !visitor.may_open_wider(&server) {
-        return Ok(guard::once_more());
+    let goes_further = A_BOUNDARY_NEEDS_A_FACE && server.core.lifts_in_a_new_chat(&new.project_id, &new.bounds)?;
+    if (goes_further || stops_asking(&server, new.members.iter().map(|member| member.mode)))
+        && let Some(first) = visitor.is_held_back(&server)
+    {
+        return Ok(first);
     }
     let core = &server.core;
     let folder = match &new.folder {
@@ -598,8 +620,10 @@ async fn add_member(
     Path(id): Path<String>,
     Json(new): Json<NewMember>,
 ) -> Result<Response, Refused> {
-    if stops_asking(&server, [new.mode]) && !visitor.may_open_wider(&server) {
-        return Ok(guard::once_more());
+    if stops_asking(&server, [new.mode])
+        && let Some(first) = visitor.is_held_back(&server)
+    {
+        return Ok(first);
     }
     Ok(Json(server.core.add_member(&id, &new)?).into_response())
 }
@@ -618,8 +642,10 @@ async fn change_member(
     Json(new): Json<ChangeMember>,
 ) -> Result<Response, Refused> {
     let now = server.core.mode_of(&id)?;
-    if stops_asking(&server, new.mode.filter(|mode| *mode != now)) && !visitor.may_open_wider(&server) {
-        return Ok(guard::once_more());
+    if stops_asking(&server, new.mode.filter(|mode| *mode != now))
+        && let Some(first) = visitor.is_held_back(&server)
+    {
+        return Ok(first);
     }
     if let Some(role) = &new.role {
         // An empty one ends the part.
@@ -718,23 +744,42 @@ async fn set_shared_sources(State(server): Shared, Json(new): Json<SharedSources
     Ok(done())
 }
 
-async fn set_bounds(State(server): Shared, Json(new): Json<Bounds>) -> Answer<Value> {
-    server.core.set_bounds(Place::Everywhere, &new)?;
-    Ok(done())
+/// A line can be drawn from anywhere. To take one away needs a face.
+fn bound(server: &Server, visitor: &Visitor, place: Place, new: &Bounds) -> Result<Response, Refused> {
+    if A_BOUNDARY_NEEDS_A_FACE
+        && server.core.lifts(place, new)?
+        && let Some(first) = visitor.is_held_back(server)
+    {
+        return Ok(first);
+    }
+    server.core.set_bounds(place, new)?;
+    Ok(done().into_response())
+}
+
+async fn set_bounds(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Json(new): Json<Bounds>,
+) -> Result<Response, Refused> {
+    bound(&server, &visitor, Place::Everywhere, &new)
 }
 
 async fn set_bounds_of_project(
     State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
     Path(id): Path<String>,
     Json(new): Json<Bounds>,
-) -> Answer<Value> {
-    server.core.set_bounds(Place::Project(&id), &new)?;
-    Ok(done())
+) -> Result<Response, Refused> {
+    bound(&server, &visitor, Place::Project(&id), &new)
 }
 
-async fn set_bounds_of_chat(State(server): Shared, Path(id): Path<String>, Json(new): Json<Bounds>) -> Answer<Value> {
-    server.core.set_bounds(Place::Chat(&id), &new)?;
-    Ok(done())
+async fn set_bounds_of_chat(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(new): Json<Bounds>,
+) -> Result<Response, Refused> {
+    bound(&server, &visitor, Place::Chat(&id), &new)
 }
 
 #[derive(Deserialize)]
@@ -1040,14 +1085,17 @@ async fn answer(
     Extension(visitor): Extension<Visitor>,
     Path(id): Path<String>,
     Json(given): Json<GiveAnswer>,
-) -> Answer<Value> {
+) -> Result<Response, Refused> {
     mac::nothing_for_good(visitor.is_a_mac, given.always)?;
     if given.allow && given.always {
+        if FOR_GOOD_NEEDS_A_FACE && let Some(first) = visitor.is_held_back(&server) {
+            return Ok(first);
+        }
         server.core.allow_for_good(&id)?;
     } else {
         server.core.answer(&id, given.allow, given.note, given.answers)?;
     }
-    Ok(done())
+    Ok(done().into_response())
 }
 
 #[derive(Deserialize)]
@@ -1057,9 +1105,21 @@ struct LetThrough {
     always: bool,
 }
 
-async fn let_through(State(server): Shared, Path(id): Path<String>, Json(how): Json<LetThrough>) -> Answer<Value> {
+async fn let_through(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+    Json(how): Json<LetThrough>,
+) -> Result<Response, Refused> {
+    // A guest may say yes, but nothing of his stays when he has gone.
+    if how.always
+        && (IN_ONE_CHAT_NEEDS_A_FACE || visitor.visit.is_some())
+        && let Some(first) = visitor.is_held_back(&server)
+    {
+        return Ok(first);
+    }
     server.core.let_through(&id, how.always)?;
-    Ok(done())
+    Ok(done().into_response())
 }
 
 #[derive(Deserialize)]
@@ -1117,8 +1177,10 @@ async fn give_code(State(server): Shared, Path(id): Path<String>, Json(given): J
     Ok(Json(server.core.give_code(&id, &given.code)?))
 }
 
+/// Guests come first: whoever looks for somebody who should not be there finds him at the top.
 async fn devices(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Vec<Device>> {
-    Ok(Json(server.core.devices(&visitor.device)?))
+    let guests = server.visits.all().into_iter().map(|visit| visit.as_device(&visitor.device));
+    Ok(Json(guests.chain(server.core.devices(&visitor.device)?).collect()))
 }
 
 #[derive(Deserialize)]
@@ -1136,12 +1198,25 @@ async fn link(
     let keep = |code: &str, ends| server.core.add_link(code, ends, Some(&visitor.device));
     let address = if place.here { home_address(server.port) } else { server.address() };
     let (url, expires_at) = guard::new_link(&address, keep)?;
-    Ok(Json(json!({ "url": url, "expiresAt": expires_at })))
+    let mut said = json!({ "url": url, "expiresAt": expires_at });
+    // For a computer that cannot see the code on this screen. On this Mac nobody has to type anything.
+    if let Some((_, code)) = url.split_once('#').filter(|_| !url.starts_with("http://")) {
+        let (letters, until) = server.entrance.letters_for(code);
+        (said["letters"], said["lettersUntil"]) = (letters.into(), until.into());
+    }
+    Ok(Json(said))
 }
 
-async fn remove_device(State(server): Shared, Path(id): Path<String>) -> Answer<Value> {
+async fn remove_device(
+    State(server): Shared,
+    Extension(visitor): Extension<Visitor>,
+    Path(id): Path<String>,
+) -> Result<Response, Refused> {
+    if visitor.visit.is_some_and(|visit| !visit.may_take_off(&id)) {
+        return Ok(not_for_a_guest());
+    }
     server.disconnect(&id)?;
-    Ok(done())
+    Ok(done().into_response())
 }
 
 /// Whether news come to this device, and the key that its browser wants to know first.
@@ -1430,8 +1505,10 @@ async fn set(
     // From then on conversations bring their projects along, as if somebody had added all of them.
     let brings = changes.get(bring::SETTING).is_some_and(|since| !since.is_null());
     let mode: Option<Mode> = changes.get("mode").and_then(|mode| serde_json::from_value(mode.clone()).ok());
-    if (brings || stops_asking(&server, mode)) && !visitor.may_open_wider(&server) {
-        return Ok(guard::once_more());
+    if (brings || stops_asking(&server, mode) || allows_for_good(&server, &changes))
+        && let Some(first) = visitor.is_held_back(&server)
+    {
+        return Ok(first);
     }
     server.core.set(&changes)?;
     if changes.contains_key("awake") {
@@ -1590,6 +1667,12 @@ async fn report(State(server): Shared) -> Answer<Value> {
     let way = plain::step(&server.outside());
     let write = move || server.core.report(Some((&server.core.health(), &server.core.disk())), way);
     Ok(Json(json!({ "report": tokio::task::spawn_blocking(write).await? })))
+}
+
+/// A page in a window of the app has no printer. It shows what is to be printed, and nothing else, for as long as that takes.
+async fn print(State(server): Shared, Extension(visitor): Extension<Visitor>) -> Answer<Value> {
+    app(&server, &visitor)?(Wish::Print);
+    Ok(done())
 }
 
 /// After a no macOS never asks again: it can only be allowed in its settings, and a page cannot open them.

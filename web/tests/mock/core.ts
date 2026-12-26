@@ -56,6 +56,7 @@ import { findFolders, lookInto } from "./folders.ts";
 import { Guard, OUTSIDE, type Visit } from "./guard.ts";
 import { HowItIs } from "./health.ts";
 import { action, type Language, speak, spoken, translated, word } from "./language.ts";
+import { EntranceOfTheMac } from "./entrance.ts";
 import { Ground } from "./ground.ts";
 import { Line } from "./line.ts";
 import { Papers } from "./papers.ts";
@@ -166,7 +167,8 @@ export class MockCore {
   /** What the service of the browser says to a push, and what has become of the last one of each device. */
   service: Pick<Sent, "status" | "why"> = { status: 201 };
   readonly lastPush = new Map<string, Sent>();
-  readonly guard = new Guard(() => this.devices);
+  readonly entrance = new EntranceOfTheMac(this);
+  readonly guard = new Guard(() => this.devices, (token) => this.entrance.guestOf(token));
   readonly itself = new HowItIs(() => this.state);
   /** How long the answer to a face is on its way. The cookie from before is dead from the moment the face has come. */
   slowness = 60;
@@ -380,7 +382,10 @@ export class MockCore {
   push(said: Push) {
     const push = said.type === "settings" ? this.told(said) : said;
     const event = push.type === "event" ? `id: ${push.event.seq}\n` : "";
-    for (const stream of this.streams.keys()) stream.write(`${event}data: ${JSON.stringify(push)}\n\n`);
+    for (const [stream, visit] of this.streams) {
+      // A guest lets nobody in, and does not hear who comes.
+      if (push.type !== "knock" || !this.entrance.guestOf(visit.token)) stream.write(`${event}data: ${JSON.stringify(push)}\n\n`);
+    }
   }
 
   /** It never goes back, also when the last events have been put aside. */
@@ -774,6 +779,11 @@ export class MockCore {
 
     try {
       if (path.startsWith("/api/face")) return await this.face(path, body, visit, response);
+      if (/^\/api\/entrance\/(enter|wait|letters)$/.test(path)) {
+        const given = await this.entrance.stranger(path, body, word("Chrome на Windows", "Chrome on Windows"));
+        if (given.cookie) response.setHeader("set-cookie", `${COOKIE}=${given.cookie}; Path=/; HttpOnly; SameSite=Strict`);
+        return json(response, given.body);
+      }
       const device = this.guard.letIn(visit, method, path, changes && this.stopsAsking(path, body));
       if (path === "/api/stream") return this.stream(url, visit, response);
       const fileId = path.split("/")[3] ?? "";
@@ -825,7 +835,7 @@ export class MockCore {
       json(response, answer);
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      json(response, { code: error.code, problem: error.message }, error.status);
+      json(response, { code: error.code, problem: error.message, ...(error.wait && { wait: error.wait }) }, error.status);
     }
   }
 
@@ -839,6 +849,7 @@ export class MockCore {
     write({ type: "snapshot", state, live: [...this.live.values()], lastSeq: this.lastSeq });
     if (this.update) write({ type: "update", update: this.update });
     write({ type: "outside", outside: this.outside });
+    if (!this.entrance.guestOf(visit.token)) write({ type: "knock", knock: this.entrance.told() });
     if (visit.outside) write({ type: "power", battery: this.onBattery });
     for (const push of this.there.told()) write(push);
     const after = url.searchParams.get("after");
@@ -906,6 +917,8 @@ export class MockCore {
     const [, , what = "", rawId = "", rest] = path.split("/");
     const id = decodeURIComponent(rawId);
     const place = path === "/api/devices/link" ? "devices/link" : `${what}${id ? "/:id" : ""}${rest ? `/${rest}` : ""}`;
+    const ofTheEntrance = what === "entrance" ? this.entrance.answer(`${method} ${path}`, body, fromOutside) : undefined;
+    if (ofTheEntrance) return ofTheEntrance;
     for (const part of [this.there, this.trusts, this.sorter, this.above, this.briefs, this.terminals, this.copies, this.books, this.profile, this.itself]) {
       const answer = part.answer(`${method} ${place}`, id, url, body);
       if (answer !== undefined) return answer;
@@ -1007,7 +1020,7 @@ export class MockCore {
       case "POST trouble":
         return {};
       case "POST app/:id":
-        if (this.app && id === "microphone") return {};
+        if (this.app && (id === "microphone" || id === "print")) return {};
         if (this.app && id === "slate") {
           this.wishes.push((body as { wish: SlateWish }).wish);
           return {};
@@ -1184,13 +1197,14 @@ export class MockCore {
         this.push({ type: "login_gone", id });
         return {};
       case "GET devices":
-        return this.devices.map((one) => ({ ...one, current: one.id === device }));
+        return [...this.entrance.asDevices(), ...this.devices].map((one) => ({ ...one, current: one.id === device }));
       case "POST devices/link": {
         const code = randomUUID().replaceAll("-", "");
         this.codes.add(code);
         const isHere = url.searchParams.get("here") === "true" || !("address" in this.outside);
         const address = isHere ? this.url : (this.outside as { address: string }).address;
-        return { url: `${address}/connect#${code}`, expiresAt: new Date(Date.now() + this.linkLives).toISOString() };
+        const expiresAt = new Date(Date.now() + this.linkLives).toISOString();
+        return { url: `${address}/connect#${code}`, expiresAt, ...(isHere ? {} : this.entrance.lettersFor(code)) };
       }
       case "POST health/:id":
         if (fromOutside) throw new Refusal(word("Это можно только на самом Mac", "This can only be done on the Mac itself"));
@@ -1237,6 +1251,11 @@ export class MockCore {
         this.refuse(device, true);
         return {};
       case "DELETE devices/:id":
+        if (this.entrance.putOut(id)) {
+          this.push({ type: "devices" });
+          this.dropStreams();
+          return {};
+        }
         for (const gone of this.guard.goneWith(id)) {
           this.devices = this.devices.filter((one) => one.id !== gone);
           this.news.delete(gone);

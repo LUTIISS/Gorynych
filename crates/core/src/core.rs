@@ -1923,14 +1923,20 @@ impl Core {
         self.lock().store.add_link(code_hash, expires, device)
     }
 
-    /// A good code turns into a device, once.
-    pub fn connect_device(&self, code_hash: &str, name: &str, token_hash: &str) -> Result<bool> {
+    /// A good code turns into a device, once. Gives how it is called here, by us and by the person.
+    pub fn connect_device(&self, code_hash: &str, name: &str, token_hash: &str) -> Result<Option<(String, String)>> {
         let inner = self.lock();
         if !inner.store.use_link(code_hash)? {
-            return Ok(false);
+            return Ok(None);
         }
-        inner.store.add_device(&Uuid::new_v4().to_string(), &device_name(name), token_hash, None)?;
-        Ok(true)
+        let (id, name) = (Uuid::new_v4().to_string(), device_name(name));
+        inner.store.add_device(&id, &name, token_hash, None)?;
+        Ok(Some((id, name)))
+    }
+
+    /// Whether the code was good. It is gone after this.
+    pub fn use_link(&self, code_hash: &str) -> Result<bool> {
+        self.lock().store.use_link(code_hash)
     }
 
     /// The hashes of the codes that still open the door.
@@ -1953,11 +1959,12 @@ impl Core {
     }
 
     /// Another browser of the same person: the key was shown, so no link is needed.
-    pub fn connect_with_passkey(&self, passkey: &str, name: &str, token_hash: &str) -> Result<()> {
-        let id = Uuid::new_v4().to_string();
+    pub fn connect_with_passkey(&self, passkey: &str, name: &str, token_hash: &str) -> Result<(String, String)> {
+        let (id, name) = (Uuid::new_v4().to_string(), device_name(name));
         let inner = self.lock();
-        inner.store.add_device(&id, &device_name(name), token_hash, Some(passkey))?;
-        inner.store.prove_device(&id, passkey, None)
+        inner.store.add_device(&id, &name, token_hash, Some(passkey))?;
+        inner.store.prove_device(&id, passkey, None)?;
+        Ok((id, name))
     }
 
     pub fn device_of(&self, token_hash: &str) -> Result<Option<Presence>> {
@@ -1994,6 +2001,7 @@ impl Core {
                 created_at: row.created,
                 seen_at: row.seen,
                 mac: row.mac,
+                ends_at: None,
             })
             .collect())
     }

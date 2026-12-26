@@ -11,7 +11,7 @@ const COOKIE = "gorynych";
 const MINUTE = 60_000;
 const OLD = () => word("Проверка устарела. Попробуй ещё раз", "That check has expired. Try again");
 
-type Pass = "yes" | "stranger" | "make_key" | "show_face";
+type Pass = "yes" | "stranger" | "make_key" | "show_face" | "guest";
 
 interface Presence {
   passkey?: string;
@@ -39,9 +39,12 @@ export class Guard {
   private readonly dead = new Set<string>();
   private readonly questions = new Map<string, number>();
   private readonly devices: () => Device[];
+  /** Somebody at a computer of somebody else, by his cookie. */
+  private readonly guest: (token: string | undefined) => { id: string; since: number; ends: number; byCode: boolean } | undefined;
 
-  constructor(devices: () => Device[]) {
+  constructor(devices: () => Device[], guest: Guard["guest"] = () => undefined) {
     this.devices = devices;
+    this.guest = guest;
   }
 
   visit(request: IncomingMessage): Visit {
@@ -49,7 +52,7 @@ export class Guard {
     const token = new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`).exec(request.headers.cookie ?? "")?.[1];
     // Until a face brings another one, the cookie is the id of the device.
     const id = token === undefined || this.dead.has(token) ? undefined : (this.tokens.get(token) ?? token);
-    const device = this.devices().find((one) => one.id === id)?.id;
+    const device = this.devices().find((one) => one.id === id)?.id ?? this.guest(token)?.id;
     return { outside: host.startsWith(OUTSIDE), device, origin: `http://${host}`, token };
   }
 
@@ -62,9 +65,10 @@ export class Guard {
   }
 
   /** `fresh`: the face must have been shown just now. */
-  pass({ outside, device }: Visit, fresh = false): Pass {
+  pass({ outside, device, token }: Visit, fresh = false): Pass {
     if (!device) return "stranger";
     if (!outside) return "yes";
+    if (this.guest(token)) return fresh ? "guest" : "yes";
     const { passkey, born, proven, used } = this.of(device);
     const now = Date.now();
     if (!passkey) return now - born < 10 * MINUTE ? "make_key" : "stranger";
@@ -75,7 +79,12 @@ export class Guard {
 
   hello(visit: Visit): Hello {
     const pass = this.pass(visit);
-    if (pass === "yes") return { connected: true, needs: null };
+    const guest = this.guest(visit.token);
+    if (guest) {
+      const takesOffUntil = guest.byCode ? new Date(guest.since + 10 * MINUTE).toISOString() : null;
+      return { connected: true, needs: null, guest: { id: guest.id, endsAt: new Date(guest.ends).toISOString(), takesOffUntil } };
+    }
+    if (pass === "yes" || pass === "guest") return { connected: true, needs: null };
     if (pass === "stranger") return { connected: false, needs: visit.outside ? "link_or_face" : null };
     return { connected: false, needs: pass };
   }
@@ -84,9 +93,11 @@ export class Guard {
   letIn(visit: Visit, method: string, path: string, stopsAsking = false): string {
     const wider =
       stopsAsking ||
+      (method === "POST" && /^\/api\/entrance\/(password|codes|answer|open)$/.test(path)) ||
       (method === "POST" && ["/api/devices/link", "/api/projects", "/api/accounts", "/api/sessions/bring", "/api/profile/take", "/api/macs"].includes(path)) ||
       (method === "DELETE" && path.startsWith("/api/accounts/"));
-    const pass = this.pass(visit, wider);
+    const pass = this.pass(visit, wider || (this.guest(visit.token) !== undefined && /^\/api\/(entrance|push|profile\/file|chats\.zip)/.test(path)));
+    if (pass === "guest") throw new Refusal(word("Гостю это нельзя. Сделай это на телефоне или на Mac", "A guest cannot do that. Do it on your phone or on the Mac"), 403, "not_for_a_guest");
     if (pass === "yes") {
       this.of(visit.device!).used = Date.now();
       return visit.device!;

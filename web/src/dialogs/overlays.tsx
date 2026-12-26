@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useRoute } from "wouter";
 import { wish } from "@/clock/wish";
+import { askWhatIsLost } from "@/entrance/guest";
+import { knock } from "@/entrance/knock";
 import { later, Once } from "@/lib/later";
 import { type OverlayName, overlayNow, useOverlay } from "@/lib/overlay";
 import { pointed } from "@/papers/pointed";
@@ -20,6 +22,9 @@ const PictureViewer = later(() => import("@/later/files").then((file) => file.Pi
 const SignInDialog = later(() => import("@/later/places").then((file) => file.SignInDialog));
 const AddAccountDialog = later(() => import("@/later/places").then((file) => file.AddAccountDialog));
 const DeviceLinkDialog = later(() => import("@/later/places").then((file) => file.DeviceLinkDialog));
+const EntranceDialog = later(() => import("@/later/places").then((file) => file.EntranceDialog));
+const LetIn = later(() => import("@/later/places").then((file) => file.LetIn));
+const WhatIsLost = later(() => import("@/later/places").then((file) => file.WhatIsLost));
 const RepeatDialog = later(() => import("@/later/chat").then((file) => file.RepeatDialog));
 const CommandDialog = later(() => import("@/later/places").then((file) => file.CommandDialog));
 const SessionQuestion = later(() => import("@/later/places").then((file) => file.SessionQuestion));
@@ -67,6 +72,9 @@ export function Overlays() {
   const hasCommand = useStore(wanted, (now) => now !== undefined);
   const isAsked = useStore(asked, (now) => now !== null);
   const isWished = useStore(wish, (now) => now !== null);
+  const isKnocked = useStore(knock, (now) => now !== null);
+  const isLost = useStore(askWhatIsLost, (now) => now);
+  const ofTheEntrance = (["password", "password-gone", "codes"] as const).find((one) => one === name);
   return (
     <>
       <Once when={is("sign-in")}>
@@ -85,6 +93,9 @@ export function Overlays() {
       </Once>
       <Once when={is("device-link")}>
         <DeviceLinkDialog open={is("device-link")} onClose={close} />
+      </Once>
+      <Once when={ofTheEntrance !== undefined}>
+        <EntranceDialog what={ofTheEntrance} onClose={close} />
       </Once>
       <Once when={is("settings")}>
         <ChatSettingsDialog open={is("settings")} chatId={chat?.id} onClose={close} />
@@ -143,6 +154,13 @@ export function Overlays() {
       </Once>
       <Once when={isWished}>
         <RepeatDialog />
+      </Once>
+      <Once when={isLost}>
+        <WhatIsLost />
+      </Once>
+      {/* Over all the others: somebody stands at the door and waits */}
+      <Once when={isKnocked}>
+        <LetIn />
       </Once>
     </>
   );

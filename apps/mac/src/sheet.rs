@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use gorynych_core::papers::opens_in_its_program;
-use gorynych_core::word;
+use gorynych_core::{note, word};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSWindow, NSWorkspace,
@@ -191,6 +191,13 @@ impl Sheet {
     pub fn go(&self, path: &str) {
         let _ = self.page.evaluate_script(&format!("history.pushState(null, '', '{path}')"));
         self.show();
+    }
+
+    /// The window of macOS for printing opens over this one.
+    pub fn print(&self) {
+        if let Err(problem) = self.page.print() {
+            note!("the page was not printed: {problem}");
+        }
     }
 
     /// Back or forward among the pages that were seen in this window. Where there is none, nothing happens.

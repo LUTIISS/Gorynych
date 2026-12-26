@@ -119,6 +119,8 @@ const OF_THIS_MAC: &[&str] = &[
     "noNewsOn",
     "notices",
     "overviewOut",
+    // Asked once on every Mac, when the way from outside is opened there.
+    "passwordOffered",
     "pinned",
     "pinnedChats",
     "present",

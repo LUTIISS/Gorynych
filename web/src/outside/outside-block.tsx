@@ -10,6 +10,7 @@ import { Confirm } from "@/components/ui/dialog";
 import { MoreButton } from "@/components/ui/menu";
 import { Pill } from "@/components/ui/pill";
 import { Switch } from "@/components/ui/switch";
+import { PasswordOffer } from "@/entrance/entrance-settings";
 import { onThisMac } from "@/lib/link";
 import { EndsSoon } from "@/outside/ends-soon";
 import { LastDay } from "@/outside/last-day";
@@ -183,6 +184,7 @@ function Opened({ name, way }: { name: string; way: Outside }) {
       </div>
       {said}
       {isSetUp ? <WhatWasTried {...tried} until={until} /> : null}
+      {isOpen ? <PasswordOffer /> : null}
       <Confirm
         open={leaving}
         onClose={() => setLeaving(false)}

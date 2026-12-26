@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::process::exit;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
@@ -39,7 +39,7 @@ use crate::sheet::{
     show_in_finder, without_place,
 };
 use crate::update::{self, Ready, Refused, Updates};
-use crate::{alert, dock, login, panel};
+use crate::{alert, dock, login, owner, panel};
 
 const MAIN: Kind = Kind { path: "/", size: (1240.0, 820.0), check: false };
 const CHAT_SIZE: (f64, f64) = (560.0, 780.0);
@@ -345,7 +345,7 @@ impl Desk {
                         let done = match reply {
                             Reply::Allow { ask, yes } => server.answer_there(&ask, yes).await,
                             Reply::Say { chat, text } => server.say_there(&chat, &text).await,
-                            Reply::Open(_) => Ok(()),
+                            Reply::Open(_) | Reply::Page(_) => Ok(()),
                         };
                         if let Err(problem) = done {
                             let _ = wishes.send_event(Wish::Failed(format!("{problem:#}")));
@@ -669,6 +669,10 @@ impl Desk {
                 }
                 Ok(())
             }
+            Reply::Page(path) => {
+                self.main.go(&path);
+                Ok(())
+            }
             Reply::Allow { ask, yes } => core.answer(&ask, yes, None, Default::default()),
             Reply::Say { chat, text } => core.say_again(&chat, &text).map(drop),
         };
@@ -837,6 +841,18 @@ impl Desk {
             Asked::Renew => self.renew(core),
             Asked::Restart => {}
             Asked::Microphone => open_microphone_settings(),
+            Asked::Print => self.in_front().print(),
+            Asked::Owner { why, tell } => {
+                let tell = Mutex::new(Some(tell));
+                owner::ask(&why, move |yes| {
+                    if let Some(tell) = tell.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
+                        let _ = tell.send(yes);
+                    }
+                });
+            }
+            // Also while the window is in front: nothing on the page tells of it by itself.
+            Asked::Tell(news) => self.notices.iter().for_each(|notices| notices.tell(&news)),
+            Asked::TakeBack(name) => self.notices.iter().for_each(|notices| notices.take(&name)),
             Asked::Folder(chosen) => panel::choose_folder(self.in_front().native(), move |path| {
                 let _ = chosen.send(path);
             }),

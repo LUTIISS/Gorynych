@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::Server;
 use crate::api::Refused;
 use crate::files::attached;
-use crate::guard::{self, Visitor};
+use crate::guard::Visitor;
 
 type Shared = State<Arc<Server>>;
 type Answer<T> = Result<Json<T>, Refused>;
@@ -67,8 +67,10 @@ async fn take(
     Json(take): Json<Take>,
 ) -> Result<Response, Refused> {
     // Skills are commands for agents, and a rule or a mode lets them do more.
-    if server.core.opens_a_door(&take) && !visitor.may_open_wider(&server) {
-        return Ok(guard::once_more());
+    if server.core.opens_a_door(&take)
+        && let Some(first) = visitor.is_held_back(&server)
+    {
+        return Ok(first);
     }
     let taken = tokio::task::spawn_blocking(move || server.core.take_profile(&take)).await??;
     Ok(Json(taken).into_response())

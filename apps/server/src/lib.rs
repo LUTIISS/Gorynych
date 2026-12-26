@@ -2,14 +2,17 @@
 
 mod api;
 mod before;
+mod book;
 mod changes;
 pub mod companion;
 mod copies;
+mod entrance;
 mod face;
 mod files;
 mod folders;
 mod guard;
 mod journal;
+mod knocks;
 mod library;
 mod mac;
 mod marks;
@@ -18,6 +21,7 @@ pub mod news;
 mod outside;
 mod page;
 mod papers;
+mod password;
 mod pauses;
 mod plain;
 mod power;
@@ -28,6 +32,7 @@ mod somebody;
 mod stream;
 mod there;
 mod trust;
+mod visits;
 mod way;
 mod whose;
 
@@ -44,8 +49,10 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, oneshot};
 
+pub use book::Pace;
 pub use guard::new_link;
 pub use outside::Outside;
+pub use password::Cost;
 pub use there::{Everything, is_there};
 pub use whose::home_door;
 
@@ -74,6 +81,10 @@ pub struct Server {
     questions: guard::Questions,
     /// Other Macs that are in at this moment.
     guests: mac::Guests,
+    /// People at the computer of somebody else, for an hour.
+    visits: visits::Visits,
+    /// The password, and whoever knocks with it.
+    pub entrance: entrance::Entrance,
     /// Those where this one comes in.
     others: there::Others,
     /// The key of the window of the app, as a hash.
@@ -97,6 +108,12 @@ pub enum News {
     },
     /// One more device, or one less, or its key: ask again.
     Devices,
+    /// The password, the codes, or whether the door rests: ask again.
+    Entrance,
+    /// Somebody outside has said the password, and waits for a yes. Without one: nobody waits any more.
+    Knock {
+        knock: Option<knocks::Asked>,
+    },
     /// Whether the Mac runs on its battery. Only whoever comes from outside is told.
     Power {
         battery: bool,
@@ -139,6 +156,17 @@ pub enum Wish {
     Restart,
     /// Opens the settings of macOS where it is allowed to use the microphone.
     Microphone,
+    /// The page in the window that is in front goes to the printer, by way of the window of macOS for that.
+    Print,
+    /// Asks for a finger or the password of the Mac, in a window of macOS. `why` goes on after "Gorynych wants to".
+    Owner {
+        why: String,
+        tell: oneshot::Sender<bool>,
+    },
+    /// Something about the door that the person has to know, whatever lies in front (`entrance.rs`).
+    Tell(news::News),
+    /// It is over. By its name.
+    TakeBack(String),
     Slate(SlateWish),
 }
 
@@ -180,6 +208,8 @@ impl Server {
             way: Default::default(),
             questions: Default::default(),
             guests: Default::default(),
+            visits: Default::default(),
+            entrance: Default::default(),
             others: Default::default(),
             window: OnceLock::new(),
             cut: broadcast::channel(16).0,
@@ -233,6 +263,10 @@ impl Server {
             self.guests.put_out(&gone);
             let _ = self.cut.send(gone);
         }
+        if self.visits.put_out(device) {
+            let _ = self.cut.send(device.to_owned());
+        }
+        self.entrance.knocks.forget(device);
         self.tell(News::Devices);
         Ok(())
     }

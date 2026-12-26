@@ -5,15 +5,15 @@ use std::time::Duration;
 
 use aes_gcm::aead::Aead as _;
 use aes_gcm::{Aes128Gcm, KeyInit as _};
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64;
 use gorynych_core::model::{Mode, NewMember};
 use gorynych_core::{Core, Paths, log};
-use gorynych_server::{Server, push};
+use gorynych_server::{Door, Server, new_link, push, router};
 use hmac::{Hmac, Mac as _};
 use p256::elliptic_curve::sec1::ToSec1Point as _;
 use p256::{PublicKey, SecretKey, ecdh};
@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 use tokio::io::AsyncReadExt as _;
 use tokio::test;
+use tower::util::ServiceExt as _;
 
 const SECRET: [u8; 16] = [5; 16];
 
@@ -145,8 +146,9 @@ async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     let name = notice["tag"].as_str().unwrap().to_owned();
     assert_eq!(
         notice,
-        &json!({ "title": "команда", "body": body, "tag": name, "lang": "ru", "silent": false, "data": { "chat": chat },
-            "app_badge": "1", "navigate": format!("https://hq.example.com/chat/{chat}") })
+        &json!({ "title": "команда", "body": body, "tag": name, "lang": "ru", "silent": false,
+            "data": { "chat": chat, "page": format!("/chat/{chat}") }, "app_badge": "1",
+            "navigate": format!("https://hq.example.com/chat/{chat}") })
     );
     let ask = name.strip_prefix("ask:").unwrap();
     desk.core.answer(ask, true, None, Default::default()).unwrap();
@@ -155,6 +157,30 @@ async fn a_closed_page_hears_that_somebody_waits_and_that_it_is_done() {
     // Anything less than high may wait until somebody takes the phone into the hand.
     assert_eq!((&headers["urgency"], &done["tag"]), (&"high".parse().unwrap(), &json!(format!("done:{chat}"))));
     assert_eq!(done["body"], "Claude закончил\nОтвет был: да");
+}
+
+/// Whoever wants to hear nothing of agents has not meant the lock of the door.
+#[test(flavor = "multi_thread")]
+async fn whoever_comes_in_is_told_on_the_phones_that_are_there_and_leaves_the_number_on_the_icon_alone() {
+    let (desk, phone) = (Desk::new(), Phone::new().await);
+    desk.give(&phone);
+    let quiet = json!({ "notices": "none", "soundAsks": false });
+    desk.core.set(quiet.as_object().unwrap()).unwrap();
+    push::follow(&desk.server, pace(Duration::ZERO)).unwrap();
+    let keep = |code: &str, ends| desk.core.add_link(code, ends, None);
+    let (url, _) = new_link("http://gorynych.localhost:8800", keep).unwrap();
+    let pair = json!({ "code": url.split_once('#').unwrap().1, "name": "Safari" });
+    let request = Request::post("/api/pair").header("host", "gorynych.localhost:8800").header("x-gorynych", "1");
+    let request = request.header("content-type", "application/json").body(Body::from(pair.to_string())).unwrap();
+    let said = router(desk.server.clone(), Door::Home).oneshot(request).await.unwrap();
+    assert_eq!(said.status(), StatusCode::OK);
+    let (headers, said) = phone.next().await;
+    assert_eq!((&headers["urgency"], &said["app_badge"]), (&"high".parse().unwrap(), &Value::Null));
+    let notice = &said["notification"];
+    assert_eq!((&notice["title"], &notice["silent"]), (&json!("Подключился браузер на этом Mac"), &json!(true)));
+    assert!(notice["body"].as_str().unwrap().starts_with("Safari, "), "{notice}");
+    assert_eq!(notice["navigate"], "https://hq.example.com/settings/devices");
+    assert_eq!(notice["data"], json!({ "chat": "", "page": "/settings/devices" }));
 }
 
 /// Up to 0.12.0 the line to Apple was opened and closed again without a word, because the library had not been told with what to seal

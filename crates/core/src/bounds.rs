@@ -220,6 +220,31 @@ impl InForce {
         }
     }
 
+    /// Whether something is allowed here that was refused before. Words of the person cannot be measured: where some of them are gone, a line
+    /// may be gone with them.
+    fn goes_further_than(&self, before: &Self) -> bool {
+        const EACH: [Act; 13] = [
+            Act::Commit,
+            Act::CommitMain,
+            Act::Push,
+            Act::PushMain,
+            Act::Draft,
+            Act::Ready,
+            Act::Merge,
+            Act::Write,
+            Act::Publish,
+            Act::Lose,
+            Act::Packages,
+            Act::Keys,
+            Act::Web,
+        ];
+        let is_kept = |(_, words): &(&str, String)| self.own.iter().any(|(_, now)| now.contains(words.as_str()));
+        EACH.into_iter().any(|act| before.forbids(act) && !self.forbids(act))
+            // What costs money only the agent can see, so no act belongs to it.
+            || !before.never.is_subset(&self.never)
+            || !before.own.iter().all(is_kept)
+    }
+
     /// What of it goes too far, the furthest at the end.
     pub(crate) fn beyond(&self, acts: &Acts) -> Vec<Act> {
         acts.iter().copied().filter(|act| self.forbids(*act) && !self.once.contains(act)).collect()
@@ -528,6 +553,35 @@ impl Inner {
 }
 
 impl Core {
+    /// Whether agents could go further there with these than they can now.
+    pub fn lifts(&self, place: Place, bounds: &Bounds) -> Result<bool> {
+        let new = bounds.checked()?;
+        let inner = self.lock();
+        let chat = match place {
+            Place::Chat(id) => inner.store.chat(id)?,
+            _ => None,
+        };
+        let project = match place {
+            Place::Project(id) => Some(id),
+            _ => chat.as_ref().map(|chat| chat.project.as_str()),
+        };
+        // Places that lie nearer only ever follow this one, so what holds here is all that has to be compared.
+        let above = [(place != Place::Everywhere).then_some(Place::Everywhere), project.map(Place::Project)];
+        let above = above.into_iter().flatten().filter(|above| *above != place);
+        let above: Vec<Bounds> = above.map(|above| inner.bounds_at(above)).collect::<Result<_>>()?;
+        let with = |own: Bounds| InForce::new(above.iter().cloned().chain([own]).map(|one| ("", one)).collect(), false);
+        Ok(with(new).goes_further_than(&with(inner.bounds_at(place)?)))
+    }
+
+    /// The same for a chat that is about to begin in this project.
+    pub fn lifts_in_a_new_chat(&self, project: &str, bounds: &Bounds) -> Result<bool> {
+        let new = bounds.checked()?;
+        let inner = self.lock();
+        let above = [inner.bounds_at(Place::Everywhere)?, inner.bounds_at(Place::Project(project))?];
+        let with = |own: Bounds| InForce::new(above.iter().cloned().chain([own]).map(|one| ("", one)).collect(), false);
+        Ok(with(new).goes_further_than(&with(Bounds::default())))
+    }
+
     pub fn set_bounds(&self, place: Place, bounds: &Bounds) -> Result<()> {
         let bounds = bounds.checked()?;
         let inner = self.lock();
@@ -700,6 +754,28 @@ mod tests {
         // Nothing gets a line that had none.
         let only = here(Bounds { never: [(Never::Main, true)].into(), ..Bounds::default() });
         assert_eq!(only.opened(&Bounds::default(), &[Act::PushMain]).unwrap().finish, None);
+    }
+
+    #[test]
+    fn it_is_known_whether_somebody_draws_a_line_or_takes_one_away() {
+        let further = |new: Bounds, before: Bounds| here(new).goes_further_than(&here(before));
+        let lines = [Finish::Files, Finish::Commit, Finish::Branch, Finish::Draft, Finish::Ready];
+        for (at, near) in lines.into_iter().enumerate() {
+            for (other, far) in lines.into_iter().enumerate() {
+                assert_eq!(further(line(far), line(near)), other > at, "from {near:?} to {far:?}");
+            }
+            assert!(further(line(Finish::Task), line(near)) && further(Bounds::default(), line(near)));
+            assert!(!further(line(near), Bounds::default()));
+        }
+        for what in Never::ALL {
+            let set = |on| Bounds { never: BTreeMap::from([(what, on)]), ..line(Finish::Ready) };
+            assert_eq!((further(set(false), set(true)), further(set(true), set(false))), (true, false), "{what:?}");
+        }
+        let said = |words: &str| own(words);
+        assert!(
+            further(Bounds::default(), said("Базу не трогай")) && further(said("Базу можно"), said("Базу не трогай"))
+        );
+        assert!(!further(said("Базу не трогай. И письма тоже"), said("Базу не трогай")));
     }
 
     #[test]

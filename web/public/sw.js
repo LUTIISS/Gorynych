@@ -127,9 +127,10 @@ async function count(chats) {
 }
 
 self.addEventListener("notificationclick", (event) => {
-  const { chat } = event.notification.data ?? {};
+  // Words about the door belong to no chat and have a page of their own.
+  const { chat, page } = event.notification.data ?? {};
   event.notification.close();
-  event.waitUntil(open(chat ? `/chat/${encodeURIComponent(chat)}` : "/"));
+  event.waitUntil(open(chat ? `/chat/${encodeURIComponent(chat)}` : page?.startsWith("/") ? page : "/"));
 });
 
 async function open(path) {

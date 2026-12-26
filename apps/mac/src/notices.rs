@@ -25,15 +25,23 @@ use gorynych_server::news::{ASK, Bell, Can, News, Sound};
 #[derive(PartialEq, Debug)]
 pub enum Reply {
     Open(String),
-    Allow { ask: String, yes: bool },
-    Say { chat: String, text: String },
+    /// A page that is not a chat.
+    Page(String),
+    Allow {
+        ask: String,
+        yes: bool,
+    },
+    Say {
+        chat: String,
+        text: String,
+    },
 }
 
 impl Reply {
     /// What is said to a chat of another Mac goes there. To open one is done here.
     pub fn goes_there(&self) -> bool {
         match self {
-            Self::Open(_) => false,
+            Self::Open(_) | Self::Page(_) => false,
             Self::Allow { ask: id, .. } | Self::Say { chat: id, .. } => is_there(id),
         }
     }
@@ -105,6 +113,7 @@ fn reply(pressed: &str, name: &str, chat: &str, said: Option<String>) -> Option<
             Some(Reply::Allow { ask, yes: pressed == YES })
         }
         (SAY, Some(text)) if !text.trim().is_empty() => Some(Reply::Say { chat: chat.to_owned(), text }),
+        (pressed, _) if pressed == open && chat.is_empty() => Some(Reply::Page(News::page(name, chat))),
         (pressed, _) if pressed == open => Some(Reply::Open(chat.to_owned())),
         // Thrown away.
         _ => None,
@@ -273,6 +282,10 @@ mod tests {
         assert_eq!(
             pressed("com.apple.UNNotificationDefaultActionIdentifier", "done:c", None),
             Some(Reply::Open("c".into()))
+        );
+        assert_eq!(
+            reply("com.apple.UNNotificationDefaultActionIdentifier", "door:in:d", "", None),
+            Some(Reply::Page("/settings/devices".into()))
         );
         assert_eq!(pressed("com.apple.UNNotificationDismissActionIdentifier", "done:c", None), None);
     }

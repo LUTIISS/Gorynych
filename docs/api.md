@@ -11,8 +11,9 @@ another: [working together](#working-together), [conversations from a terminal](
 [windows](#windows), [from outside](#from-outside).
 
 - Times are ISO 8601 strings in UTC. Ids are opaque strings.
-- Every request except `GET /api/hello`, `POST /api/pair` and those under `/api/face` needs the cookie of a connected
-  device. Without it the answer is `401 {"code":"not_connected"}` and the page shows how to connect.
+- Every request except `GET /api/hello`, `POST /api/pair`, those under `/api/face`, three with which two Macs meet ("Other Macs") and three
+  for whoever wants to come in ("The entrance") needs the cookie of a connected device. Without it the answer is
+  `401 {"code":"not_connected"}` and the page shows how to connect.
 - Browsers on the Mac open `http://gorynych.localhost:<port>`. A cookie goes to every port of a name, so under plain
   `localhost` any other local server would be given the key: there a page is sent on to the right name, and a link is
   refused.
@@ -200,7 +201,7 @@ and is written anew from what stands there now.
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/hello` | `{ connected: boolean, needs: null \| "make_key" \| "show_face" \| "link_or_face" }`, see "From outside" |
+| `GET /api/hello` | `{ connected: boolean, needs: null \| "make_key" \| "show_face" \| "link_or_face", guest? }`, see "From outside" and "The entrance" |
 | `GET /api/state` | `State` |
 | `GET /api/chats/:id/events?before=SEQ&limit=100` | `{ events: ChatEvent[], more: boolean }`, oldest first |
 | `GET /api/chats/:id/ways/:way` | `View`, see "Going back"; changes nothing |
@@ -224,7 +225,7 @@ and is written anew from what stands there now.
 | `GET /api/boards/:id?view=ID&all=true&anew=true` | `TeamBoard`: the cards of the person, with `all` everybody's. Without a `view` it is the first one of the team. With `none` as the id what stands on no board |
 | `GET /api/projects/:id/notes?q=WORDS` | `Note[]`, up to 40 |
 | `GET /api/limits?days=7` | `Spent[]` |
-| `GET /api/devices` | `Device[]` |
+| `GET /api/devices` | `Device[]`, guests first. `endsAt` is there for a guest, see "The entrance" |
 | `GET /api/outside` | `Outside`, see "From outside" |
 | `GET /api/outside/pauses` | `Pauses`, see "From outside" |
 | `GET /api/push` | `{ key, on, refused, last? }`: what `applicationServerKey` has to be, whether news come to this device, whether the person has said no there, and what has become of the last one, a `Sent`: see "Notices" |
@@ -414,6 +415,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/app/restart` | | `{}`; closes the app and opens it again. Answers that have begun go on by themselves, and nobody is asked: it is there for when the core does not answer. Only for a window of the app |
 | `POST /api/log/reveal` | | `{}`; shows the file of the log in the Finder. Only for a window of the app |
 | `POST /api/app/update` | | `{}`; closes the app and opens the newer version of it. While somebody works the app asks in a window of macOS first. Only for a window of the app |
+| `POST /api/app/print` | | `{}`; the window of macOS for printing, with the page in it as `@media print` shows it. A browser does that by itself. Only for a window of the app |
 | `POST /api/app/microphone` | | `{}`; opens the settings of macOS where the microphone is allowed. Only for a window of the app |
 | `POST /api/app/slate` | `{ wish }`: `"close"`, `"app"`, `{ chat }` or `{ begun }`, both with the id of a chat | `{}`; what the slate of the companion on the desktop wants: to be closed, the window of the app, a chat in that window, or to be closed because something was said in that chat. Only for a window of the app |
 | `DELETE /api/projects/:id` | | `{}`; the folder itself is never touched |
@@ -430,7 +432,7 @@ here either. When the core does not answer within four seconds the page comes wi
 | `POST /api/voice/:id?at=SAMPLE` | sound | `{ have, text, done?, loading? }`; a piece of what somebody is saying, see "Speech" |
 | `DELETE /api/voice/:id` | | `{}`; nobody wants to have it written down any more |
 | `POST /api/voice?language=ru&words=NAMES` | a WAV file | `{ text }`; a recording as a whole, up to half an hour. A page that was opened before the app was renewed still sends that |
-| `POST /api/devices/link?here=true` | | `{ url, expiresAt }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac |
+| `POST /api/devices/link?here=true` | | `{ url, expiresAt, letters?, lettersUntil? }`: a link that works once. It leads to the public address if there is one, with `here` always to this Mac. `letters` are eight of them that stand for a link to the public address, see "The entrance" |
 | `POST /api/push` | what `PushSubscription.toJSON()` gives | `{}`; news come to this device from now on |
 | `DELETE /api/push` | | `{}`; no more of them, and the page does not ask for another address by itself |
 | `POST /api/push/try` | `{ device? }` | `Sent`; one to look at, once the service has answered. To the device itself it goes after 5 seconds, so that Gorynych can be put away. Another device only from the Mac |
@@ -1351,12 +1353,66 @@ that the key belongs to. Every face brings a new cookie, so a copy of the old on
 - `make_key`: the link was good, and the key has to be made within 10 minutes.
 - `show_face`: nobody has used the page for an hour, or a day has passed since the face was last shown. It also comes as
   `403 {"code":"show_face"}` before a new link, a new project, conversations from a terminal, one or all of them or new ones by
-  themselves (they may bring new projects along), what opens a door in a profile, another Mac, a new or removed subscription, and before an agent stops
-  asking (`mode: "full"` for a member, a new one, a new chat or as the usual one, unless it is the usual one already), when the face was
-  shown more than 5 minutes ago.
+  themselves (they may bring new projects along), what opens a door in a profile, another Mac, a new or removed subscription, whatever changes
+  how one gets in, and before agents may do more: `mode: "full"` for a member, a new one, a new chat or as the usual one, unless it is the
+  usual one already; `Bounds` that take away a line; a tool that is allowed for good. All of this when the face was shown more than 5 minutes
+  ago. What was refused can be allowed for one chat without one: `POST /api/refusals/:id`.
   The page asks for the face and repeats the request.
 - `link_or_face`: nothing is known about this browser. A page installed on an iPhone does not share cookies with Safari,
   but the key is there for both.
 
 Disconnecting a device also disconnects everything that came in with the same key, and the key is forgotten: a face shown
 with it is refused with the code `forgotten_key`.
+
+### The entrance
+
+How one gets in without the phone in the hand, or without the Mac in reach (`apps/server/src/entrance.rs`). A password alone lets nobody in.
+Beside it is needed a device that says yes, or one of eight codes that the person has on paper. What comes of it is what a link gives, a device
+that has to make its key; or, with `guest: true`, an hour.
+
+For anybody at the outer door:
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `POST /api/entrance/enter` | `{ password, code?, guest? }` | Without `code`: `{ asks: { ticket, number, endsAt } }`, and the connected devices are asked. With both right: as after a yes |
+| `POST /api/entrance/wait` | `{ ticket }` | After at most 20 seconds `{ state }`: `waits`, `not_me`, `wrong_number`, `late` or `replaced`. After a yes `{ code }`, that of a link for `POST /api/pair`, or for a guest `{}` with a cookie. It can be asked again when the answer got lost, and is the same one then |
+| `POST /api/entrance/letters` | `{ letters, guest? }` | As after a yes. The letters stand beside the link on a connected device, for three minutes and five tries |
+
+Every no is `403 {"code":"no_entry"}` in the same words, after the same second, also when no password is set at all: a stranger must not learn
+which it was. After five in a row, from all addresses together, the door rests for 15 minutes, then for 30, then for an hour, over a restart as
+well, and `wait` says for how many seconds. A question that nobody has answered and a wrong number count as well. Whoever brings a right code
+is listened to meanwhile, or a stranger could lock the person out; a code is worn out after five wrong passwords beside it. A look at a
+password takes 64 MB and a tenth of a second (Argon2id), so there is one at a time and four wait in line. Everybody else gets
+`429 {"code":"too_many"}`.
+
+For a connected device:
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /api/entrance` | | `{ setAt?, codes?, shut, restsUntil? }`: without `setAt` there is no password. `codes` is `{ left, of, madeAt, usedAt? }`. `shut`: somebody has said "This is not me" |
+| `POST /api/entrance/password` | `{ new, old?, code? }` | `{ codes? }`; with the first password the eight codes, once and never again. `new: null` takes the password away, and the codes with it. `422 {"code":"too_easy"}` with the reason |
+| `POST /api/entrance/codes` | `{ old?, code? }` | `{ codes }`; those from before are worth nothing any more. `422 {"code":"no_password"}` while there is no password |
+| `POST /api/entrance/answer` | `{ id, number }` | `{ in }`: whether that was the number. `410 {"code":"over"}` when somebody was quicker or the time is over |
+| `POST /api/entrance/refuse` | `{ id }` | `{}`; "This is not me". The password with a yes opens nothing until there is another password or somebody opens the door again. With a code it still does |
+| `POST /api/entrance/open` | | `{}`; opens it again after that |
+
+`{ type: "knock", knock }` comes to every page of the person when somebody waits for a yes, and right after a `snapshot` to one that comes
+later: `{ id, name, guest, choices, endsAt, again }`. `choices` are three numbers, and only the screen outside shows the right one. `name` is the
+browser and the system that it says it has, in our words and never in its own. `again`: it has taken the place of another question. Without a
+`knock` nobody waits any more. `{ type: "entrance" }` says that something about the password, the codes or the rest has changed: ask again.
+
+To change the password or the codes, a window of the app makes macOS ask for a finger or the password of the Mac (`not_the_owner` when that
+is called off, `asks_already` while it is asking), and nobody types an old one. A browser on the Mac gets `403 {"code":"in_the_window"}`. A phone needs a face of a moment ago and
+`old`, or `code` when it is forgotten: a thief may know the passcode of the phone. It counts its wrong ones apart from strangers. The first
+password can only be set on the Mac (`on_the_mac`), so that a stolen phone cannot make a way in that is still there when it is disconnected.
+With a new password all guests go.
+
+**A guest** (`visits.rs`) lives in the memory of the service, for an hour or until the app is closed, and its cookie is gone with the browser.
+`hello.guest` is `{ id, endsAt, takesOffUntil }`. It never makes a key, so whatever needs a face is `403 {"code":"not_for_a_guest"}`, and so are
+notices, everything about the entrance, and what would take all chats along in one file. It goes with `DELETE /api/devices/:id` of its own `id`. Other
+devices it takes off only in the ten minutes after a code has let it in, until `takesOffUntil`: then the phone is gone, and that is what it
+has come for.
+
+**Whatever comes in is told**, by a link, by a key that was known, by a password, as a guest or as another Mac: on the Mac and on every phone
+that takes notices, also when the person wants to hear nothing of agents. The same goes for a password or codes that have changed, for five
+failures in a row, once for each run of them, and for a code that is worn out.

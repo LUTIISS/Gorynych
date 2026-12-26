@@ -833,6 +833,9 @@ pub struct Device {
     /// Another Gorynych, and not a browser.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub mac: bool,
+    /// A guest is let in until then, and is no device of the person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ends_at: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Deserialize)]
