@@ -1,6 +1,7 @@
 //! The core: one place that knows everything, behind one lock. What is stored and what is pushed to the pages happens
 //! under that lock together, so a page that connects gets a state and every later change of it, with nothing between.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -162,6 +163,8 @@ pub(crate) fn store_in(data: &Path) -> PathBuf {
 pub struct Core {
     inner: Mutex<Inner>,
     push: broadcast::Sender<Arc<Push>>,
+    /// How often anybody was told of a change.
+    told: AtomicU64,
     accounts: Accounts,
     data: PathBuf,
     patience: Duration,
@@ -257,6 +260,8 @@ pub(crate) struct Inner {
     /// What agents have left running, and how much room there is, as the pages know it.
     pub left: Vec<Left>,
     pub room: Option<Room>,
+    /// What the last page got, how much had been told by then, and when that was.
+    pictured: RefCell<Option<(State, u64, Instant)>>,
     rev: AtomicU64,
 }
 
@@ -410,12 +415,14 @@ impl Core {
             here: Here::default(),
             left: Vec::new(),
             room: None,
+            pictured: RefCell::default(),
             // Later than anything an earlier core has given out.
             rev: AtomicU64::new(jiff::Timestamp::now().as_millisecond().unsigned_abs()),
         };
         let core = Arc::new(Self {
             inner: Mutex::new(inner),
             push: broadcast::channel(8192).0,
+            told: AtomicU64::new(0),
             accounts,
             data,
             patience,
@@ -489,6 +496,10 @@ impl Core {
     }
 
     pub(crate) fn send(&self, push: Push) {
+        // The picture of everything (`Inner::state`) has nothing of the words that are being written.
+        if !matches!(push, Push::Live { .. } | Push::LiveTool { .. }) {
+            self.told.fetch_add(1, Ordering::Relaxed);
+        }
         let _ = self.push.send(Arc::new(push));
     }
 
@@ -761,7 +772,7 @@ impl Core {
 
     pub fn state(&self) -> Result<State> {
         let voice = self.voice();
-        self.lock().state(voice)
+        self.lock().state(self, voice)
     }
 
     pub fn chat(&self, id: &str) -> Result<Chat> {
@@ -799,7 +810,7 @@ impl Core {
             after.map_or_else(|| Ok(Some(Vec::new())), |after| inner.store.events_after(after, most, bytes))?;
         let anew = missed.is_none();
         let mut first =
-            vec![Push::Snapshot { state: Box::new(inner.state(voice)?), live: live.collect(), last_seq, anew }];
+            vec![Push::Snapshot { state: Box::new(inner.state(self, voice)?), live: live.collect(), last_seq, anew }];
         first.extend(missed.into_iter().flatten().map(|event| Push::Event { event }));
         Ok((first, self.push.subscribe()))
     }
@@ -2197,6 +2208,18 @@ impl Core {
     }
 }
 
+/// Without what is another each time that somebody looks: the number of a chat. And whether a message is being changed ends by the clock.
+fn told_of(state: &State) -> serde_json::Value {
+    let mut told = serde_json::to_value(state).unwrap_or_default();
+    for chat in told["chats"].as_array_mut().into_iter().flatten() {
+        chat["rev"] = 0.into();
+        for waits in chat["line"].as_array_mut().into_iter().flatten() {
+            waits["editing"] = false.into();
+        }
+    }
+    told
+}
+
 /// The setting with the tools that nobody is asked about any more.
 const ALLOWED: &str = "allowed";
 
@@ -2315,7 +2338,28 @@ impl Inner {
         self.tell_begun(core, None)
     }
 
-    fn state(&self, voice: voice::Voice) -> Result<State> {
+    /// Whatever changes is told under this lock. So as long as nobody was told anything, the next page gets what the last one got: when the Mac wakes up all
+    /// of them come at once, and with thousands of chats everybody waited for each.
+    fn state(&self, core: &Core, voice: voice::Voice) -> Result<State> {
+        const FRESH: Duration = Duration::from_secs(10);
+        let told = core.told.load(Ordering::Relaxed);
+        let kept = self.pictured.borrow().as_ref().and_then(|(state, then, at)| {
+            (*then == told && at.elapsed() < FRESH).then(|| State { voice: voice.clone(), ..state.clone() })
+        });
+        if let Some(kept) = kept {
+            debug_assert_eq!(
+                told_of(&kept),
+                told_of(&self.state_now(voice)?),
+                "something has changed and nobody was told"
+            );
+            return Ok(kept);
+        }
+        let state = self.state_now(voice)?;
+        *self.pictured.borrow_mut() = Some((state.clone(), told, Instant::now()));
+        Ok(state)
+    }
+
+    fn state_now(&self, voice: voice::Voice) -> Result<State> {
         let chats = self.store.chats()?.into_iter().map(|row| self.chat(&row.id)).collect::<Result<_>>()?;
         Ok(State {
             accounts: self.known.values().cloned().collect(),
@@ -2643,5 +2687,20 @@ mod one_lock {
         let taken = taken(&core, || assert!(core.begin("m", seq, None, MemberState::Working)));
         assert_eq!(taken, 1, "whoever looks in between sees nobody at work and nothing that waits");
         assert_eq!((member().queued, member().state), (0, MemberState::Working));
+    }
+
+    #[tokio::test]
+    async fn the_picture_of_everything_stays_while_words_are_being_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, _) = with_a_message(dir.path());
+        // Whoever looks at a chat anew gives it another number.
+        let rev = || core.state().unwrap().chats[0].rev;
+        let before = rev();
+        let (chat_id, member_id, text) = ("c".to_owned(), "m".to_owned(), "при".to_owned());
+        core.send(Push::Live { chat_id: chat_id.clone(), member_id: member_id.clone(), block: 0, at: 0, text });
+        core.send(Push::LiveTool { chat_id, member_id, tool: None });
+        assert_eq!(rev(), before);
+        core.send(Push::ChatGone { id: "another".into() });
+        assert_ne!(rev(), before, "whatever else is told may have changed it");
     }
 }

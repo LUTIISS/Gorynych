@@ -792,6 +792,21 @@ async fn the_trash_empties_itself_after_a_month() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn pages_that_come_together_get_one_picture_until_something_is_told() {
+    let desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    // Whoever looks at a chat anew gives it another number.
+    let page = || desk.core.state().unwrap().chats.remove(0);
+    let first = page();
+    assert_eq!((page().rev, page().rev), (first.rev, first.rev), "it was made anew for each of them");
+    let title = ChatChange { title: Some("Другое имя".into()), ..ChatChange::default() };
+    desk.core.change_chat(&chat.id, &title).unwrap();
+    let after = page();
+    assert_eq!(after.title, "Другое имя");
+    assert!(after.rev > first.rev && page().rev == after.rev);
+}
+
+#[test(flavor = "multi_thread")]
 async fn nobody_waits_until_the_whole_trash_is_empty() {
     let desk = Desk::new().await;
     let keep = desk.chat(&["claude/own"]);
