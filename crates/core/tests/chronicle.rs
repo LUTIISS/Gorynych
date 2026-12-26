@@ -51,3 +51,26 @@ async fn what_was_done_before_counts_as_well_and_stays_when_its_chat_is_gone() {
     desk.core.set(json!({ "chronicle": null }).as_object().unwrap()).unwrap();
     assert_eq!(names(&desk), ["wolf", "three"]);
 }
+
+#[test(flavor = "multi_thread")]
+async fn what_was_found_while_the_disk_was_full_is_told_and_written_down_as_soon_as_there_is_room() {
+    let mut desk = Desk::new().await;
+    let both = desk.chat(&["claude/own", "codex/own"]);
+    let ids: Vec<String> = both.members.iter().map(|member| member.id.clone()).collect();
+    desk.say(&both, "Что скажете");
+    desk.turns(&ids.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let disk = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    // Long ago, so it is read once and never again.
+    disk.execute("UPDATE event SET at = strftime('%Y-%m-%dT%H:%M:%fZ', at, '-12 days')", []).unwrap();
+    disk.execute_batch("CREATE TRIGGER full BEFORE INSERT ON own BEGIN SELECT RAISE(ABORT, 'no room'); END;").unwrap();
+    let told = desk.core.chronicle();
+    assert!(
+        told.as_ref().is_ok_and(|told| told.done.len() == 1),
+        "there is no room for it, and so nobody is told: {told:?}"
+    );
+    disk.execute_batch("DROP TRIGGER full").unwrap();
+    assert_eq!(found(&desk).len(), 1, "the chat counts as read, and what was found in it is gone");
+    let written = desk.core.own("chronicle").unwrap().unwrap_or_default();
+    assert!(String::from_utf8(written).unwrap().contains("three"));
+}

@@ -520,7 +520,9 @@ impl Core {
         let ids: HashSet<&str> = alive.iter().map(|chat| chat.id.as_str()).collect();
         let before = memory.chats.len();
         memory.chats.retain(|id, _| ids.contains(id.as_str()));
-        let mut is_new = memory.chats.len() != before;
+        if memory.chats.len() != before {
+            memory.found = None;
+        }
         for chat in &alive {
             let head = heads.get(&chat.id).copied().unwrap_or_default();
             let heard = memory.chats.entry(chat.id.clone()).or_insert_with(|| Heard {
@@ -533,42 +535,44 @@ impl Core {
             if head <= heard.up_to || chat.updated < oldest {
                 continue;
             }
-            let mut news = Vec::new();
+            // It counts as heard only when all of it is: what comes after a piece that cannot be read is asked for again, and so is this.
+            let (mut news, mut up_to, mut follow) = (Vec::new(), heard.up_to, heard.follow.clone());
             loop {
-                let events = self.lock().store.outline(&chat.id, heard.up_to, &oldest, AT_A_TIME)?;
+                let events = self.lock().store.outline(&chat.id, up_to, &oldest, AT_A_TIME)?;
                 for event in &events {
-                    heard.up_to = event.seq;
+                    up_to = event.seq;
                     if let Body::User { text, files, repeated: false, offered, .. } = &event.body {
                         news.push(Said {
                             chat: chat.id.clone(),
                             seq: event.seq,
                             project: heard.project.clone(),
                             at: event.at.parse::<Timestamp>().map_or(0, Timestamp::as_second),
-                            moment: heard.follow.moment(),
+                            moment: follow.moment(),
                             short: Short::of(text).filter(|_| files.is_empty()),
                             offered: *offered,
                         });
                     }
-                    heard.follow.hear(&event.body);
+                    follow.hear(&event.body);
                 }
                 if events.len() < AT_A_TIME {
                     break;
                 }
             }
             // The last ones may be too old to be read.
-            heard.up_to = heard.up_to.max(head);
+            (heard.up_to, heard.follow) = (up_to.max(head), follow);
             heard.said.extend(news.iter().cloned());
-            is_new |= !news.is_empty();
+            if !news.is_empty() {
+                memory.found = None;
+            }
             let had = memory.learned.as_ref().map(|learned| learned.offers.clone());
             news.iter().for_each(|said| memory.note(said));
             if let Some(learned) = memory.learned.clone()
                 && had.is_some_and(|had| had != learned.offers)
+                && let Err(problem) = self.keep_learned(memory, learned)
             {
-                self.keep_learned(memory, learned)?;
+                // It is known here all the same, and written down with the next one that changes something.
+                note!("what was offered is not written down: {problem:#}");
             }
-        }
-        if is_new {
-            memory.found = None;
         }
         self.forget_the_gone(memory, &there)
     }

@@ -121,6 +121,32 @@ async fn a_reply_that_is_not_wanted_never_comes_back_and_everything_can_be_forgo
     assert!(desk.core.learned().unwrap().is_empty());
 }
 
+/// A row that cannot be read for a moment, some way behind the words that count.
+#[test(flavor = "multi_thread")]
+async fn what_was_said_before_something_that_could_not_be_read_is_heard_when_it_can_be() {
+    let mut desk = Desk::new().await;
+    let mut last = None;
+    for days in [9, 5, 2] {
+        last = Some(said(&mut desk, days, &["Начнём", "дальше"]).await);
+    }
+    anew(&mut desk);
+    let store = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    let (chat, at) = (last.unwrap().id, (jiff::Timestamp::now() - jiff::SignedDuration::from_hours(24)).to_string());
+    let add = |kind: &str, body: &str| {
+        let row = [&chat, &at, kind, body];
+        store.execute("INSERT INTO event(chat, at, kind, body) VALUES(?, ?, ?, ?)", row).unwrap();
+        store.last_insert_rowid()
+    };
+    for _ in 0..50 {
+        add("note", r#"{"kind":"note","text":""}"#);
+    }
+    let broken = add("tool", "{");
+    desk.core.learned().unwrap_err();
+    store.execute("DELETE FROM event WHERE seq = ?", [broken]).unwrap();
+    let known = desk.core.learned().unwrap();
+    assert_eq!(words(&known), ["Дальше", "Начнём"], "they were said on three days, and one of these is forgotten");
+}
+
 /// What the core keeps for itself about it.
 fn kept(desk: &Desk) -> String {
     let store = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();

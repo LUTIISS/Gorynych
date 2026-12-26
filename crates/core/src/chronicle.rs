@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::accounts::AccountRef;
 use crate::core::Core;
 use crate::model::{Body, ChatEvent, Relayed, TurnStatus};
+use crate::note;
 use crate::provider::Provider;
 use crate::traces;
 
@@ -59,6 +60,8 @@ pub struct Chronicle {
 pub struct Memory {
     chats: HashMap<String, Read>,
     done: Option<Vec<Done>>,
+    /// So many of them are on the disk.
+    written: usize,
 }
 
 /// What a chat says about its project and about the person.
@@ -399,14 +402,14 @@ impl Core {
             return Ok(Chronicle::default());
         }
         let mut memory = self.chapters();
-        let mut done = match memory.done.take() {
-            Some(done) => done,
-            None => {
-                let kept = self.lock().store.own(KEPT)?;
-                kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default()
-            }
-        };
-        let had = done.len();
+        let memory = &mut *memory;
+        if memory.done.is_none() {
+            let kept = self.lock().store.own(KEPT)?;
+            let kept: Vec<Done> = kept.and_then(|kept| serde_json::from_slice(&kept).ok()).unwrap_or_default();
+            (memory.written, memory.done) = (kept.len(), Some(kept));
+        }
+        // Whatever is found stands there at once: a chat that has been read is not read again, also when something after it does not work out.
+        let done = memory.done.get_or_insert_default();
         let (chats, heads) = {
             let inner = self.lock();
             (inner.store.chats()?, inner.store.heads()?)
@@ -444,16 +447,21 @@ impl Core {
             memory.chats.insert(chat.id.clone(), chapter);
         }
         let (of_all, near) = memory.of_all_chats();
+        let done = memory.done.get_or_insert_default();
         for one in of_all {
             if done.iter().all(|known| known.id != one.id) {
                 done.push(one);
             }
         }
         done.sort_by(|one, other| other.at.cmp(&one.at));
-        if done.len() != had {
-            self.lock().store.keep_own(KEPT, &serde_json::to_vec(&done)?)?;
+        let done = done.clone();
+        if done.len() != memory.written {
+            // Without room on the disk they are told all the same, and written down the next time.
+            match self.lock().store.keep_own(KEPT, &serde_json::to_vec(&done)?) {
+                Ok(()) => memory.written = done.len(),
+                Err(problem) => note!("the chronicle was not written down: {problem:#}"),
+            }
         }
-        memory.done = Some(done.clone());
         Ok(Chronicle { done, near })
     }
 
