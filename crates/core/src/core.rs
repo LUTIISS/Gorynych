@@ -350,8 +350,9 @@ struct Now {
 const NOTED_AFTER: Duration = Duration::from_secs(2);
 
 const LONGEST_MESSAGE: usize = 200_000;
-/// Hundreds of conversations from the terminal may have come while a phone slept (bring.rs).
-const MOST_MISSED: usize = 10_000;
+/// An hour of work, or hundreds of conversations from the terminal (bring.rs), may have come while a phone slept. One by one they would
+/// cost the page a millisecond each and hold all of them in it. To read the end of the open chat anew is one request.
+const MOST_MISSED: usize = 500;
 const DAYS_IN_THE_TRASH: i64 = 30;
 
 impl Core {

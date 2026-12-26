@@ -267,7 +267,7 @@ all of that from the file of its conversation when it is opened for the first ti
 `GET /api/stream?after=SEQ` is Server-Sent Events. Each `data:` is one `Push`. The first is always `snapshot`: the
 whole `State`, the answers being written right now, and `lastSeq`. With `after`, every stored event with a greater
 `seq` follows, then live ones. Stored events have the SSE `id` equal to `seq`, so nothing is lost or doubled after
-a break: merge by `seq`. When more than ten thousand were missed, as after adding everything from a terminal, none of them
+a break: merge by `seq`. When more than five hundred were missed, as after an hour of work or after adding everything from a terminal, none of them
 follows and the `snapshot` has `anew: true`: the page forgets the events it holds and reads the open chat again.
 
 `live` is a piece of the answer being written. `at` is its place in the text of that `block`, counted in UTF-16

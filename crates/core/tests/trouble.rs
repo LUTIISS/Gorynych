@@ -506,7 +506,7 @@ async fn a_page_that_was_away_for_long_gets_everything() {
     db.busy_timeout(Duration::from_secs(5)).unwrap();
     db.execute(
         "INSERT INTO event(chat, member, at, kind, body)
-         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6000)
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
          SELECT ?, ?, '2026-12-23T20:00:00Z', 'answer', json_object('kind', 'answer', 'text', 'ответ ' || i) FROM n",
         [&chat.id, &chat.members[0].id],
     )
@@ -514,12 +514,12 @@ async fn a_page_that_was_away_for_long_gets_everything() {
     let (first, _) = desk.core.subscribe(Some(0)).unwrap();
     let Push::Snapshot { last_seq, anew: false, .. } = &first[0] else { panic!() };
     let Some(Push::Event { event }) = first.last() else { panic!() };
-    assert_eq!((event.seq, first.len()), (*last_seq, 6001));
-    // As many as come with all the conversations of a terminal are not sent to a phone one by one.
+    assert_eq!((event.seq, first.len()), (*last_seq, 301));
+    // As many as come in an hour of work, or with all the conversations of a terminal, are not sent to a phone one by one.
     db.execute_batch("INSERT INTO event(chat, member, at, kind, body) SELECT chat, member, at, kind, body FROM event")
         .unwrap();
     let (first, _) = desk.core.subscribe(Some(0)).unwrap();
-    assert!(matches!(first.as_slice(), [Push::Snapshot { last_seq: 12000, anew: true, .. }]), "{}", first.len());
+    assert!(matches!(first.as_slice(), [Push::Snapshot { last_seq: 600, anew: true, .. }]), "{}", first.len());
 }
 
 #[test(flavor = "multi_thread")]

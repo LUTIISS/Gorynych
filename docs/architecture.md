@@ -98,7 +98,7 @@ A chat is a list of **events** (`Body` in `model.rs`: `user`, `answer`, `tool`, 
 numbers for all chats, never given out twice. What is not finished yet has no number and is only **live**.
 
 - **A page that was away** opens `GET /api/stream?after=SEQ`. It gets a `snapshot` (the whole `State`, what is being written, the last number),
-  then every event it has missed, then the live ones. It merges by `seq`, so nothing is lost or doubled. After more than ten thousand missed
+  then every event it has missed, then the live ones. It merges by `seq`, so nothing is lost or doubled. After more than five hundred missed
   ones the snapshot says `anew`, and the open chat is read again.
 - **A piece of live text** says where it begins. If the page has less than that, it has missed something and connects again.
 - **Two ways, one truth.** The answer to a request may come after the news in the stream. Chats, accounts and sign-ins carry `rev`, and the page

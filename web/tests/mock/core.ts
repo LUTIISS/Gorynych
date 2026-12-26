@@ -76,6 +76,8 @@ const COOKIE = "gorynych";
 const PLANS = ["План", "Plan"];
 /** What a chat is called until somebody has said something in it. */
 const newChat = () => word("Новый чат", "New chat");
+/** More missed events than that are not told one by one, as `MOST_MISSED` in crates/core/src/core.rs. */
+const MOST_MISSED = 500;
 /** The shortest zip there is. */
 const EMPTY_ZIP = Buffer.concat([Buffer.from("PK\x05\x06", "latin1"), Buffer.alloc(18)]);
 /** Of a real pair of keys, whose secret half is known to nobody. A browser takes nothing else. */
@@ -846,16 +848,16 @@ export class MockCore {
       response.write(`${id}data: ${JSON.stringify(push)}\n\n`);
     };
     const state = this.told({ ...this.state, logins: this.logins });
-    write({ type: "snapshot", state, live: [...this.live.values()], lastSeq: this.lastSeq });
+    const after = url.searchParams.get("after");
+    const missed = after === null ? [] : this.events.filter(({ seq }) => seq > Number(after));
+    const anew = missed.length > MOST_MISSED;
+    write({ type: "snapshot", state, live: [...this.live.values()], lastSeq: this.lastSeq, anew });
     if (this.update) write({ type: "update", update: this.update });
     write({ type: "outside", outside: this.outside });
     if (!this.entrance.guestOf(visit.token)) write({ type: "knock", knock: this.entrance.told() });
     if (visit.outside) write({ type: "power", battery: this.onBattery });
     for (const push of this.there.told()) write(push);
-    const after = url.searchParams.get("after");
-    if (after !== null) {
-      for (const event of this.events) if (event.seq > Number(after)) write({ type: "event", event });
-    }
+    if (!anew) for (const event of missed) write({ type: "event", event });
     this.streams.set(response, visit);
     const breath = setInterval(() => this.breathe(), 15_000);
     response.on("close", () => {
