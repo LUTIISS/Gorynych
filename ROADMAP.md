@@ -2,11 +2,6 @@
 
 In the order in which it is likely to come. What is done stands in the [releases](https://github.com/LUTIISS/Gorynych/releases).
 
-## Being built
-
-- [ ] A password for coming in from outside beside the face, and a way back in for whoever has lost both
-- [ ] A second look at everything that is there: what is slow, what is double, what breaks when nobody looks
-
 ## Being drawn
 
 - [ ] Jira, GitLab and other services of a team, for the agents and beside the tasks of GitHub

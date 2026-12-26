@@ -5,7 +5,8 @@ use [Report a vulnerability](https://github.com/LUTIISS/Gorynych/security/adviso
 Say what one has to do and what happens then. The newest version is the one that gets corrected.
 
 What protects it is described in [docs/api.md](docs/api.md), "From outside": no port is open, a link connects one device once
-and for five minutes, from outside a face is needed as well, and pages keep no key. What agents write is foreign text and never
+and for five minutes, from outside a face is needed as well, and pages keep no key. A password never lets anybody in by itself
+(`apps/server/src/entrance.rs`), and at a computer of somebody else one is a guest for an hour (`apps/server/src/visits.rs`). What agents write is foreign text and never
 becomes a command or a part of the page. On the Mac itself only programs of the same account get in (`apps/server/src/whose.rs`).
 Another Gorynych that is let in has a key of its own and a short list of what it may do (`apps/server/src/mac.rs`), and what it says is
 foreign text as well. What a folder brings along, hooks and servers, starts only after a yes (`crates/core/src/trust.rs`). Questions

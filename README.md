@@ -242,6 +242,17 @@ The very first opening from the Home Screen has none yet and needs an answer. If
 Secure" then, nothing is wrong with the address: it says that whenever a page has not come at all. Swipe Gorynych away in the
 app switcher and open it again. “Phone and access” tells when a phone could not get in during the last day, for how long and why.
 
+## Without your phone, or at a computer that is not yours
+
+While the phone is with you any computer will do. “Connect a device” on the phone shows ten letters, and they are typed over there at the
+address of your Mac. In an hour that computer has forgotten you, unless you say on the phone that it stays.
+
+For the day on which the phone is gone, set a password in the app, “Settings”, “Phone and access”, “Getting in without your phone”, and put
+the eight recovery codes on paper. The password alone lets nobody in. With a phone at hand that one asks whether it is you, and which
+number stands on the other screen; without it one of the codes does. Whoever comes in with a code is asked first what was lost, and it is
+disconnected on the spot. If a phone has let in other devices, they are named before you take it off the list. And every new device is told of, on the Mac and on
+your phones, however it has come in.
+
 ## How it is built
 
 A Rust core that knows and decides everything, a service around it that listens on the Mac only, and one page in React that the window of the app, a
