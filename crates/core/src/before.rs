@@ -26,7 +26,7 @@ use serde_json::Value;
 
 pub(crate) use self::kept::NAME;
 use self::kept::{Kept, Kind as Why, Moment, Step};
-use self::look::{But as Closed, Stand};
+use self::look::{But as Closed, Pieces, Seen, Stand};
 use self::put::{New, joined, put};
 use self::whose::{Deed, Who, earlier, whole, whose};
 use crate::core::{Core, Inner};
@@ -55,6 +55,8 @@ struct Place {
     looking: tokio::sync::Mutex<()>,
     /// When the last one began that was written down.
     looked: Mutex<Option<SystemTime>>,
+    /// The same by a clock that nobody sets.
+    begun: Mutex<Option<Instant>>,
     deeds: Mutex<Vec<Deed>>,
     /// Somebody looks in a moment, so nobody else has to.
     is_due: AtomicBool,
@@ -421,11 +423,23 @@ impl Core {
         (chat, seq, why): (&str, i64, Why),
         late: Option<&AtomicBool>,
     ) -> Result<Option<i64>> {
-        let place = self.before.place(folder);
+        let (place, asked) = (self.before.place(folder), Instant::now());
         let _one = place.looking.lock().await;
         let name = folder.to_string_lossy().into_owned();
         let last = self.at_kept(|kept| kept.last(&name))?;
-        let (is_first, began) = (last.is_none(), SystemTime::now());
+        // Several begin and end at the same moment. Whoever has waited here while another one began to look was seen by that one as well. In
+        // a large folder each look takes seconds, and the last of them would come long after its agent has done something.
+        let is_seen = matches!(why, Why::Before | Why::After) && lock(&place.begun).is_some_and(|begun| begun > asked);
+        let last = match last {
+            Some(now) if is_seen => {
+                let why = if late.is_some_and(|late| late.load(Ordering::Relaxed)) { Why::Late } else { why };
+                let seen = Seen { now, changes: Vec::new(), pieces: Pieces::default(), breaks: false };
+                let keep = |kept: &Kept| kept.keep(&name, &seen, &[], (chat, seq, why));
+                return why.is_a_place().then(|| self.at_kept(keep)).transpose();
+            }
+            last => last,
+        };
+        let (is_first, began, begun) = (last.is_none(), SystemTime::now(), Instant::now());
         let seen = look::look(folder, last).await?;
         let took = began.elapsed().unwrap_or_default().as_millis();
         place.took.store(u64::try_from(took).unwrap_or(u64::MAX), Ordering::Relaxed);
@@ -441,6 +455,7 @@ impl Core {
         // Not before it is written down: otherwise the next look finds the same once more and has to know whose it was.
         lock(&place.deeds).retain(|deed| !deed.is_over(began));
         *lock(&place.looked) = Some(began);
+        *lock(&place.begun) = Some(begun);
         Ok(moment)
     }
 
