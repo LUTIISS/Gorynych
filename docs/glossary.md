@@ -124,7 +124,7 @@ Where the third column is empty nobody reads anything: say it in other words whe
 | scribe, actor | In the pretended Mac of the page: who writes a history, and a member that does something now |
 | walk, place | A test that goes through all screens, and one of them |
 | `word!`, `say!`, `note!` | A text in both languages, one with something filled in, a line for the log |
-| `emit`, `keep_deed` | Store and push what an agent did, and what the person did |
+| `emit`, `keep_done` | Store and push what an agent did, and what the person did |
 | hold | Whoever has it is alone with the data |
 | step | In `store.rs` what leads from one version of the tables to the next. In `bounds.rs` a commit, a push, a pull request: each goes one further |
 | lead | Whoever brings the work of several agents together, commits and releases |

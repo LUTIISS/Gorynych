@@ -698,13 +698,13 @@ impl Core {
             bail!(word!("Чат в корзине. Верни его, чтобы продолжить", "The chat is in the trash. Restore it to go on"));
         }
         let reach = self.reach(chat)?;
-        let folder = reach.folder().to_owned();
-        let name = Path::new(path).strip_prefix(&folder).map_err(|_| Why::NotNamed)?.to_owned();
+        let top = reach.folder().to_owned();
+        let name = Path::new(path).strip_prefix(&top).map_err(|_| Why::NotNamed)?.to_owned();
         no_order(&name)?;
         if lines.iter().any(|line| line.contains(['\n', '\r', '\0'])) {
             bail!("a line has no other lines in it");
         }
-        let place = PathBuf::from(path);
+        let (place, folder) = (PathBuf::from(path), top.clone());
         let seen = version.to_owned();
         let new = lines.clone();
         let write = move || -> Result<(String, Vec<String>)> {
@@ -738,13 +738,14 @@ impl Core {
             Ok((papers::version_of(&real.metadata()?), was))
         };
         let (version, was) = tokio::task::spawn_blocking(write).await??;
-        self.has_written_by_hand(self.reach(chat)?.folder(), Path::new(path));
+        // It stands there now, and nothing that does not work from here on may say that it does not.
+        self.has_written_by_hand(&top, Path::new(path));
         let detail = format!("{path}\n\n{}", tools::change(&was.join("\n"), &lines.join("\n")));
         let title = name.to_string_lossy().into_owned();
         let id = uuid::Uuid::new_v4().to_string();
         let name = word!("Правка", "Edit").to_owned();
         let detail = tools::detail(&detail);
-        self.keep_deed(chat, &Body::Tool { id, name, title, about: None, whole: None, detail, failed: false })?;
+        self.keep_done(chat, &Body::Tool { id, name, title, about: None, whole: None, detail, failed: false });
         Ok(Mended { version, was })
     }
 }

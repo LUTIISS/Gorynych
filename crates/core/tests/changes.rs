@@ -5,6 +5,7 @@ mod common;
 use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use common::Desk;
 use gorynych_core::changes::{But, Change, Changes, Outdated, State};
@@ -413,6 +414,22 @@ async fn the_person_puts_lines_back_and_can_undo_it_and_the_chat_knows() {
     assert_ne!(undone.version, back.version);
     let change = here.change("src/tokens.css").await;
     assert_eq!(change.steps.last().unwrap().member_id, None, "the line is the person's now");
+}
+
+#[test(flavor = "multi_thread")]
+async fn lines_that_were_written_are_told_as_written_also_when_there_is_no_room_for_a_word_about_them() {
+    let mut here = Chat::new().await;
+    let path = here.put("src/tokens.css", TOKENS.replace("6px", "8px"));
+    let version = here.change("src/tokens.css").await.version.unwrap();
+    let disk = rusqlite::Connection::open(here.desk.data.join("gorynych.db")).unwrap();
+    disk.busy_timeout(Duration::from_secs(5)).unwrap();
+    disk.execute_batch("CREATE TRIGGER full BEFORE INSERT ON event BEGIN SELECT RAISE(ABORT, 'no room'); END;")
+        .unwrap();
+    let said = here.mend("src/tokens.css", &version, 3, 3, &["  --radius: 6px;"]).await;
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), TOKENS);
+    assert!(said.is_ok(), "the person reads that nothing was written, and has no way back: {said:?}");
+    let has_come = |push: &Push| matches!(push, Push::Event { event } if matches!(event.body, Body::Tool { .. }));
+    here.desk.until("an edit by hand", |push| has_come(push).then_some(())).await;
 }
 
 #[test(flavor = "multi_thread")]

@@ -1918,16 +1918,8 @@ impl Core {
         self.lock().emit(self, member, &body);
     }
 
-    /// Something that the person has done with their own hand. It stands in the chat like what an agent does, without a member.
-    pub(crate) fn keep_deed(&self, chat: &str, body: &Body) -> Result<()> {
-        let inner = self.lock();
-        let event = inner.store.add_event(chat, None, body)?;
-        self.send(Push::Event { event });
-        self.send(Push::Chat { chat: inner.chat(chat)? });
-        Ok(())
-    }
-
-    /// The same for what cannot be refused any more, because it is done. Without room on the disk it waits like the words of an agent.
+    /// Something that the person has done with their own hand. It stands in the chat like what an agent does, without a member. It is done, so
+    /// it cannot be refused any more: without room on the disk it waits like the words of an agent.
     pub(crate) fn keep_done(&self, chat: &str, body: &Body) {
         let mut inner = self.lock();
         let event = inner.store.keep_event(chat, None, body);

@@ -8,8 +8,8 @@ An event is stored for good, has a number, and every page draws it. So first ask
 1. **The shape**: a variant of `Body` in `crates/core/src/model.rs` and of `EventBody` in `web/src/api/types.ts`. The tag is its `kind`, a
    word in small letters. What may be missing has a `default`: old events are read with the same shape for ever. Then the events in
    `docs/api.md`.
-2. **Who writes it down.** What an agent does: `Core::emit`, which waits in memory on a full disk. What the person does: `keep_deed` or
-   `Store::add_event`, which is refused then. Always under the lock, and in the order in which a page has to hear it: first the state of the
+2. **Who writes it down.** What an agent does: `Core::emit`, which waits in memory on a full disk. What the person asks for: `Store::add_event`,
+   which is refused then. What they have done already, like lines in a file: `keep_done`, which waits as well. Always under the lock, and in the order in which a page has to hear it: first the state of the
    member, then the ask.
 3. **Who reads the kinds.** The compiler finds the places that match all of them. These do not fail and are easily forgotten:
    - `store.rs`: the lists of kinds in its questions (`said_after`, `marks`, `is_unread`, `outline`), and `words_of` for the search;
