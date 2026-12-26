@@ -221,7 +221,8 @@ impl Core {
                 processor,
                 silent_since: silent.map(|heard| as_of(heard, now)),
                 rests_until: doing.rests.map(|quiet| {
-                    let left = (quiet + self.patience()).saturating_duration_since(now);
+                    // Not since `now`: somebody may have come to rest while the others were looked at.
+                    let left = (quiet + self.patience()).saturating_duration_since(Instant::now());
                     let left = jiff::SignedDuration::try_from(left).unwrap_or_default();
                     Timestamp::now().checked_add(left).unwrap_or(Timestamp::MAX).to_string()
                 }),
