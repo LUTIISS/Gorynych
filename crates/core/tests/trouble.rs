@@ -279,6 +279,21 @@ async fn an_answer_that_comes_to_a_full_disk_waits_and_nothing_overtakes_it() {
     assert_eq!(ends(&desk.after_a_sudden_end()), 2);
 }
 
+#[test(flavor = "multi_thread")]
+async fn a_program_that_dies_with_an_address_right_behind_a_foreign_letter_is_gone_like_any_other() {
+    let mut desk = Desk::new().await;
+    let logs = tempfile::tempdir().unwrap();
+    gorynych_core::log::begin(logs.path());
+    let chat = desk.chat(&["claude/own"]);
+    let me = chat.members[0].id.clone();
+    desk.say(&chat, "упади: →http://localhost:5173");
+    let (status, problem) = desk.turns(&[&me]).await.remove(0);
+    assert_eq!(status, TurnStatus::Failed);
+    assert!(problem.unwrap().contains("5173"), "the person may read all of it");
+    desk.say(&chat, "который раз");
+    assert_eq!(desk.turns(&[&me]).await[0].0, TurnStatus::Done);
+}
+
 /// Only macOS tells what runs, and for whom.
 #[cfg(target_os = "macos")]
 #[test(flavor = "multi_thread")]

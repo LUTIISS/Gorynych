@@ -191,10 +191,8 @@ impl Work {
                 },
                 out = heard(&mut self.agent) => match out {
                     Some(out) => self.heard(out),
-                    None => {
-                        self.agent = None;
-                        self.take_back();
-                    }
+                    // Whatever has stood between us and the program has fallen over, and nobody else says that this answer is over.
+                    None => self.heard(Out::Gone(None)),
                 },
                 // An idle program holds hundreds of megabytes. The conversation is taken up again when needed.
                 () = tokio::time::sleep_until(rest), if self.agent.is_some() && !self.busy && !self.background => self.close(),

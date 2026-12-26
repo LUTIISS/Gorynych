@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::bounds::Fence;
+use crate::core::AtWork;
 use crate::gate::{self, Gate};
 use crate::log::{self, Speaker};
 use crate::model::{Answers, LimitWindow, Mode, Question, TurnStatus};
@@ -244,11 +245,11 @@ pub struct Agent {
 pub fn start(launch: Launch) -> Agent {
     let (input, orders) = mpsc::unbounded_channel();
     let (said, output) = mpsc::unbounded_channel();
-    let running = launch.running.clone();
-    running.fetch_add(1, Ordering::Relaxed);
+    // Over also when something in there falls over: otherwise the end of the app would wait for it to the last second.
+    let at_work = AtWork::begins(&launch.running);
     tokio::spawn(async move {
         run(launch, orders, said).await;
-        running.fetch_sub(1, Ordering::Relaxed);
+        drop(at_work);
     });
     Agent { input, output }
 }
@@ -317,8 +318,9 @@ async fn run(mut launch: Launch, mut orders: mpsc::UnboundedReceiver<In>, said: 
                 None => {
                     let words = program.last_words().await;
                     let how = format!("has ended by itself, {}", program.status().await);
+                    // Before it is written down: whatever comes of that, nobody waits for a program that is gone.
+                    let _ = said.send(Out::Gone(Some(words.clone())));
                     log::heard(Speaker::Program, &place, &how, &words);
-                    let _ = said.send(Out::Gone(Some(words)));
                     return;
                 }
             },

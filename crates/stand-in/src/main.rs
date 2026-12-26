@@ -12,7 +12,7 @@
 //! - `среда`: says what it sees in its environment;     - `что слышал`: repeats the whole message it was given
 //! - `что видишь`: which pictures have come with the message, by their first bytes
 //! - `который раз`: how many messages this conversation has had, to see that it is the same one
-//! - `ошибка`: fails politely;  `упади`: dies in the middle;  `лимит`: tells that 93% is spent
+//! - `ошибка`: fails politely;  `упади`: dies in the middle, `упади: СЛОВА` with these last words;  `лимит`: tells that 93% is spent
 //! - `лимит кончился`: tells that all of it is spent until 2099, and fails for that
 //! - `план`: shows a plan and, when it is approved, goes on in another mode by itself
 //! - `права`: says what it may do without asking;  `мусор`: prints a byte that is no letter among its errors
@@ -518,6 +518,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         "командой",
         "Разрешаю один раз",
         "Разрешаю в этом чате",
+        "упади",
     ];
     let own = order.split_once(": ").filter(|(order, _)| commands.contains(order));
     // What the person has allowed by a press stands in quotes: it was written by an agent.
@@ -855,7 +856,7 @@ fn answer(wire: &mut dyn Wire, text: &str) {
         }
         "упади" => {
             wire.piece("Начал и ");
-            eprintln!("everything is lost");
+            eprintln!("{}", own.as_deref().unwrap_or("everything is lost"));
             std::thread::sleep(Duration::from_millis(50));
             std::process::exit(3);
         }

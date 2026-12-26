@@ -481,7 +481,9 @@ fn clean_word(word: &str, from: Speaker, user: Option<&str>) -> String {
     }
     if let Some(at) = core.find("://") {
         // `Lane@http://localhost:8800/assets/chat-1a2b.js:1:234`: which file of ours it was says where to look.
-        let scheme = core[..at].rfind(|letter: char| !letter.is_ascii_alphanumeric()).map_or(0, |before| before + 1);
+        let before = core[..at].char_indices().rfind(|(_, letter)| !letter.is_ascii_alphanumeric());
+        // An arrow, or the colon of a Chinese sentence: it may be longer than one byte.
+        let scheme = before.map_or(0, |(place, letter)| place + letter.len_utf8());
         let named = &core[..scheme];
         let named = if named.is_ascii() { named } else { "" };
         return match core.find("/assets/") {
@@ -668,6 +670,8 @@ mod tests {
             ("lookup gorynych.tail1a2b3c.ts.net: no such host", "lookup <address>: no such host"),
             ("https://api.anthropic.com/v1/messages said 529", "<address> said 529"),
             ("no answer from api.anthropic.com:443", "no answer from api.anthropic.com:443"),
+            ("Local: →http://localhost:5173", "Local: <address>"),
+            ("not there：https://example.com/a", "not <address>"),
             ("mail to anna@example.com was refused", "mail to <mail> was refused"),
             ("key sk-ant-api03-abc is wrong", "key <key> is wrong"),
             ("Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "Bearer <key>"),

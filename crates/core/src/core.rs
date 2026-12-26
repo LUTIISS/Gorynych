@@ -253,6 +253,14 @@ pub(crate) struct Inner {
 
 pub(crate) struct AtWork(Arc<AtomicUsize>);
 
+impl AtWork {
+    /// Counts among those for whom the end of the app waits, until it is dropped.
+    pub(crate) fn begins(running: &Arc<AtomicUsize>) -> Self {
+        running.fetch_add(1, Ordering::Relaxed);
+        Self(running.clone())
+    }
+}
+
 /// Somebody has a page open. Over when it is dropped.
 pub struct Looking {
     core: Arc<Core>,
@@ -595,8 +603,7 @@ impl Core {
 
     /// As long as this lives, closing waits. For programs that would be cut off in the middle of saving a login.
     pub(crate) fn at_work(&self) -> AtWork {
-        self.running.fetch_add(1, Ordering::Relaxed);
-        AtWork(self.running.clone())
+        AtWork::begins(&self.running)
     }
 
     /// An empty folder for programs that are only asked about themselves.
