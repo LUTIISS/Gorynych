@@ -57,6 +57,8 @@ const connection = createConnection({
   },
   // From outside a connection alone takes a second, and on a busy Mac or in a train many more.
   patience: onThisMac() ? 1500 : 5000,
+  // It says something every 15 seconds, and between a page and its own Mac there is nobody who could cut the line.
+  trust: onThisMac() ? 20_000 : 0,
   hello: async (signal) => {
     const hasEnded = asksTheMac();
     // Several of them wait side by side, and Safari opens only six connections to one Mac.
@@ -196,10 +198,11 @@ export async function comeInWith(hand: () => Promise<unknown>) {
   goOn();
 }
 
-export async function tryNow() {
+/** `anew`: also when the line seems to be alive. */
+export async function tryNow(anew = false) {
   await handing;
   const { phase } = session.get();
-  if (phase === "connected") connection.wake();
+  if (phase === "connected") connection.wake(anew);
   else if (phase === "unknown") connection.start();
   else await lookAgain();
 }
@@ -217,17 +220,17 @@ const IDLE = 60 * 60_000;
 
 export function watchPage() {
   whenHeldBack(heldBack);
-  const wake = () => {
+  const wake = (anew = false) => {
     // The page behind a connection link has no session yet.
     if (!begun) return;
     const wasLongAgo = !onThisMac() && Date.now() - heard >= IDLE;
     // The Mac would say the same a moment later, and until then the chats would be seen.
     if (wasLongAgo && session.get().phase === "connected") shut("show_face");
-    else void tryNow();
+    else void tryNow(anew);
   };
   document.addEventListener("visibilitychange", () => {
-    // Without an answer nothing is lost: the next stream says it once more.
-    if (begun) turnPage(page, isSeen()).catch(() => {});
+    // Without an answer nothing is lost: the next stream says it once more. On this Mac the old one goes on, so there it is asked for.
+    if (begun) turnPage(page, isSeen()).catch(() => onThisMac() && isSeen() && wake(true));
     if (isSeen()) wake();
     else putAside();
   });
@@ -236,9 +239,9 @@ export function watchPage() {
     const { phase } = session.get();
     if (begun && phase !== "connected" && phase !== "unknown") void tryNow();
   });
-  window.addEventListener("online", wake);
+  window.addEventListener("online", () => wake());
   // Safari may bring back a page frozen as a whole, with a stream that is long dead.
   window.addEventListener("pageshow", (event) => {
-    if (event.persisted) wake();
+    if (event.persisted) wake(true);
   });
 }

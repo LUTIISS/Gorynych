@@ -1,3 +1,4 @@
+import { device } from "../mock/core.ts";
 import { expect, test } from "./setup.ts";
 import { lanes, messages, send } from "./steps.ts";
 import { arrived, card } from "./waiting-steps.ts";
@@ -105,8 +106,32 @@ test("a missed piece of an answer is noticed and brought back", async ({ page, c
   await expect(lanes(page, "Claude").last()).toContainText("Один два три");
 });
 
-test("coming back to the page catches up at once", async ({ page, core }) => {
+test("a window that is seen again goes on with its line, and nothing is loaded anew", async ({ page, core }) => {
   await page.goto(`${core.url}/chat/video`);
+  await expect(lanes(page, "Claude")).toContainText("Обрыв не случайный");
+  await expect.poll(() => core.listeners).toBe(1);
+  const before = core.sent("GET /api/stream").length;
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => core.sent("POST /api/page").length, "the Mac hears that somebody looks").toBe(1);
+  core.actor("video").say("Уже снова видно.");
+  await expect(page.getByText("Уже снова видно.")).toHaveCount(1);
+  expect(core.sent("GET /api/stream")).toHaveLength(before);
+});
+
+test("a window that is seen again and cannot say so begins a new line, which says it", async ({ page, core }) => {
+  await page.goto(`${core.url}/chat/video`);
+  await expect(lanes(page, "Claude")).toContainText("Обрыв не случайный");
+  const before = core.sent("GET /api/stream").length;
+  core.failures.push({ request: "POST /api/page", how: "drop" });
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect.poll(() => core.sent("GET /api/stream").length).toBe(before + 1);
+  expect(core.sent("GET /api/stream").at(-1)!.path).toContain("seen=true");
+});
+
+test("coming back to the page on a phone catches up at once", async ({ page, context, core }) => {
+  core.devices.push(device("iphone", "iPhone"));
+  await context.addCookies([core.phoneCookie()]);
+  await page.goto(`${core.phoneUrl}/chat/video`);
   await expect(lanes(page, "Claude")).toContainText("Обрыв не случайный");
   await expect.poll(() => core.listeners).toBe(1);
   const after = core.lastSeq;

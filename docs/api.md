@@ -286,7 +286,8 @@ calling off the question before: when the stream speaks first, the line was only
 stream is dead, and the page opens another.
 
 iOS closes the connection in the background. On `visibilitychange` to visible and on `online` the page reconnects
-with the last `seq` it has.
+with the last `seq` it has. On the Mac itself nobody cuts the line, so a page there goes on with a stream that has spoken
+within the last 20 seconds: a `snapshot` is long, and all that is seen would be drawn anew each time a window comes to the front.
 
 `update` tells of a newer version of the app that lies on this Mac: `Update` is `{ version, problem? }`. Without a problem
 it is ready, and `POST /api/app/update` changes to it. It comes when it is found, and right after every `snapshot`. With the setting

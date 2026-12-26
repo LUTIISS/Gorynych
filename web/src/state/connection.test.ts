@@ -37,7 +37,7 @@ const snapshot = (lastSeq: number): Push => ({
 
 const never = () => new Promise<Hello>(() => {});
 
-function setUp(options: { cursor?: number | null; gap?: () => boolean; patience?: number } = {}) {
+function setUp(options: { cursor?: number | null; gap?: () => boolean; patience?: number; trust?: number } = {}) {
   const lines: Line[] = [];
   /** For every question, whether it was called off. */
   const questions: AbortSignal[] = [];
@@ -65,6 +65,7 @@ function setUp(options: { cursor?: number | null; gap?: () => boolean; patience?
     onLost: vi.fn(),
     onShut: vi.fn(),
     patience: options.patience ?? 1500,
+    trust: options.trust ?? 0,
   } satisfies Wires;
   return { connection: createConnection(wires), wires, lines, questions, mac, last: () => lines.at(-1)! };
 }
@@ -321,6 +322,33 @@ describe("coming back to the page", () => {
     connection.wake();
     expect(lines[0]!.closed).toBe(true);
     expect(last().url).toBe("/api/stream?after=20");
+  });
+
+  it("keeps the line on the Mac itself when it has spoken a moment ago, and what is told goes on over it", async () => {
+    const { connection, lines, last, wires } = await comeIn({ trust: 20_000 });
+    await pass(15_000);
+    last().breathe();
+    await pass(10_000);
+    connection.wake();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.closed).toBe(false);
+    wires.apply.mockClear();
+    last().send(snapshot(8));
+    expect(wires.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("begins a new line there when the old one has been silent for longer, as after a sleep, or when it is asked to", async () => {
+    const { connection, lines } = await comeIn({ trust: 20_000 });
+    vi.setSystemTime(Date.now() + 8 * 3_600_000);
+    connection.wake();
+    expect(lines).toHaveLength(2);
+    expect(lines[0]!.closed).toBe(true);
+    // Not a word has come over the new one yet, so nothing is known of it.
+    connection.wake();
+    expect(lines).toHaveLength(3);
+    lines[2]!.send(snapshot(9));
+    connection.wake(true);
+    expect(lines).toHaveLength(4);
   });
 
   it("does not wait for the pause that was already running", async () => {

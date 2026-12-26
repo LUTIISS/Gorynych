@@ -15,12 +15,17 @@ export interface Wires {
   onShut(needs: Needs | null): void;
   /** A break that is shorter than this, in milliseconds, is not worth a word. */
   patience: number;
+  /**
+   * A stream that has spoken this lately, in milliseconds, is alive also after nobody has looked at the page. 0 where it cannot be known: a
+   * phone cuts it in the background without telling the page.
+   */
+  trust: number;
 }
 
 export interface Connection {
   start(): void;
-  /** Connects again at once: iOS cuts the stream in the background without telling the page. */
-  wake(): void;
+  /** Somebody looks at the page again. Connects at once, unless the stream is known to be alive (`trust`). `anew`: in any case. */
+  wake(anew?: boolean): void;
   stop(): void;
 }
 
@@ -54,6 +59,8 @@ export function createConnection(wires: Wires): Connection {
   let isFresh = false;
   /** So many streams one after another have not said anything at all. */
   let mute = 0;
+  /** When this line has spoken last, by the clock: a Mac that has slept has another one. */
+  let spoke = Number.NEGATIVE_INFINITY;
   let close = () => {};
   let questions = new AbortController();
   let retry: Timer;
@@ -165,6 +172,7 @@ export function createConnection(wires: Wires): Connection {
   function heard() {
     askNoMore();
     mute = 0;
+    spoke = Date.now();
     if (isFresh) present();
     clearTimeout(silence);
     silence = setTimeout(wonder, SILENCE);
@@ -191,7 +199,9 @@ export function createConnection(wires: Wires): Connection {
       missing();
       ask();
     },
-    wake() {
+    wake(anew = false) {
+      // To begin another one costs everything there is: the Mac tells how all chats are, and all that is seen of them is drawn again.
+      if (!anew && isFresh && Date.now() - spoke < wires.trust) return;
       failures = 0;
       mute = 0;
       listen();

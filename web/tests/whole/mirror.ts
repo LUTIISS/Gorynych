@@ -73,6 +73,7 @@ export class Mirror {
         throw new Error(`shut out: ${needs}`);
       },
       patience: 0,
+      trust: 0,
     });
     this.#line.start();
   }
