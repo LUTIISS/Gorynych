@@ -22,7 +22,7 @@ import { trustPlaces } from "./trust-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
 import { boxOf, lanes, leftBelow, messageBox, openFilters, send, thread } from "./steps.ts";
 import { pretend, speak, speakIntoNothing } from "./voice-steps.ts";
-import { type Place, walkThrough } from "./walk.ts";
+import { ofAll, PIECES, type Place, walkThrough } from "./walk.ts";
 
 /** What an agent may write to break a narrow page. */
 const awkward = () =>
@@ -172,48 +172,48 @@ const places = (): Place[] => [
   },
 ];
 
-for (const width of [320, 390, 834, 1280]) {
-  test(`nothing goes past the edge of the screen at ${width} px`, async ({ page, core }) => {
-    test.setTimeout(180_000 * SLOWER);
-    await page.setViewportSize({ width, height: 800 });
-    await walkThrough(page, core, places(), async ({ name }) => {
-      expect(await pastTheEdge(page), name).toEqual({ past: [], sideways: [] });
-    });
-  });
-}
+/** For one piece of the walk. The machines of GitHub are several times slower than any Mac. */
+const LONG = 90_000 * SLOWER;
 
-test("everything that can be pressed on a phone is at least 44 px", async ({ page, core, isMobile }) => {
-  test.skip(!isMobile, "a mouse needs less");
-  test.setTimeout(120_000 * SLOWER);
-  await walkThrough(page, core, places(), async ({ name }) => {
-    expect(await tooSmall(page), name).toEqual([]);
-  });
-});
-
-for (const size of [{ width: 1180, height: 820 }, { width: 834, height: 1194 }]) {
-  test(`and so is everything on an iPad of ${size.width} px`, async ({ page, core, isMobile }) => {
-    test.skip(!isMobile, "a mouse needs less");
-    test.setTimeout(120_000 * SLOWER);
-    await page.setViewportSize(size);
-    await walkThrough(page, core, places(), async ({ name }) => {
-      expect(await tooSmall(page), name).toEqual([]);
+for (const piece of PIECES) {
+  for (const width of [320, 390, 834, 1280]) {
+    test(`nothing goes past the edge of the screen at ${width} px ${ofAll(piece)}`, async ({ page, core }) => {
+      test.setTimeout(LONG);
+      await page.setViewportSize({ width, height: 800 });
+      await walkThrough(page, core, places(), piece, async ({ name }) => {
+        expect(await pastTheEdge(page), name).toEqual({ past: [], sideways: [] });
+      });
     });
-  });
+  }
+
+  // A phone, and an iPad in either direction.
+  for (const size of [{ width: 393, height: 659 }, { width: 1180, height: 820 }, { width: 834, height: 1194 }]) {
+    test(`everything that can be pressed with a finger is at least 44 px, on a screen of ${size.width} px ${ofAll(piece)}`, async ({ page, core, isMobile }) => {
+      test.skip(!isMobile, "a mouse needs less");
+      test.setTimeout(LONG);
+      await page.setViewportSize(size);
+      await walkThrough(page, core, places(), piece, async ({ name }) => {
+        expect(await tooSmall(page), name).toEqual([]);
+      });
+    });
+  }
 }
 
 test.describe("in English", () => {
   test.use({ language: "en" });
 
   // Its words are longer in some places and shorter in others.
-  for (const width of [320, 390, 834, 1280]) {
-    test(`everything has its place at ${width} px as well, and a finger finds it`, async ({ page, core, isMobile }) => {
-      test.setTimeout(240_000 * SLOWER);
-      await page.setViewportSize({ width, height: 800 });
-      await walkThrough(page, core, places(), async ({ name }) => {
-        expect.soft(await pastTheEdge(page), name).toEqual({ past: [], sideways: [] });
-        if (isMobile) expect.soft(await tooSmall(page), `${name}, for a finger`).toEqual([]);
+  for (const piece of PIECES) {
+    for (const width of [320, 390, 834, 1280]) {
+      test(`everything has its place at ${width} px as well, and a finger finds it ${ofAll(piece)}`, async ({ page, core, isMobile }) => {
+        test.setTimeout(LONG);
+        await page.setViewportSize({ width, height: 800 });
+        await walkThrough(page, core, places(), piece, async ({ name }) => {
+          expect.soft(await pastTheEdge(page), name).toEqual({ past: [], sideways: [] });
+          if (isMobile) expect.soft(await tooSmall(page), `${name}, for a finger`).toEqual([]);
+        });
       });
-    });
+    }
   }
 });
 

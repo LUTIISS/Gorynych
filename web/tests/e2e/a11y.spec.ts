@@ -21,7 +21,7 @@ import { settingsPlaces } from "./settings-places.ts";
 import { togetherPlaces } from "./together-places.ts";
 import { trustPlaces } from "./trust-places.ts";
 import { waitingPlaces } from "./waiting-places.ts";
-import { type Place, walkThrough } from "./walk.ts";
+import { ofAll, type Piece, PIECES, type Place, walkThrough } from "./walk.ts";
 import { lanes, messageBox, send } from "./steps.ts";
 import { chooser, finishButton, microphone, pretend, speak, speakIntoNothing } from "./voice-steps.ts";
 
@@ -323,11 +323,12 @@ function begin(core: MockCore) {
   core.app = undefined;
 }
 
-/** Every screen there is, one after another. */
-async function walk({ page, context, core }: { page: Page; context: BrowserContext; core: MockCore }, check: (name: string, part?: string) => Promise<void>) {
+/** Every screen of this piece, one after another, and at the end those without a connection. */
+async function walk({ page, context, core }: { page: Page; context: BrowserContext; core: MockCore }, piece: Piece, check: (name: string, part?: string) => Promise<void>) {
   // The machines of GitHub are several times slower than any Mac.
-  test.setTimeout(240_000 * SLOWER);
-  await walkThrough(page, core, places(), ({ name, part }) => check(name, part));
+  test.setTimeout(120_000 * SLOWER);
+  await walkThrough(page, core, places(), piece, ({ name, part }) => check(name, part));
+  if (piece !== PIECES.at(-1)) return;
   await test.step("without connection", async () => {
     await context.clearCookies();
     await page.goto(core.url);
@@ -339,25 +340,29 @@ async function walk({ page, context, core }: { page: Page; context: BrowserConte
   });
 }
 
-for (const colorScheme of ["dark", "light"] as const) {
-  test(`every screen is readable and reachable for everyone, ${colorScheme}`, async ({ page, context, core }) => {
-    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-    await walk({ page, context, core }, async (name, part) => {
-      expect.soft(await hindrances(page, part), name).toEqual([]);
+for (const piece of PIECES) {
+  for (const colorScheme of ["dark", "light"] as const) {
+    test(`every screen is readable and reachable for everyone, ${colorScheme} ${ofAll(piece)}`, async ({ page, context, core }) => {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await walk({ page, context, core }, piece, async (name, part) => {
+        expect.soft(await hindrances(page, part), name).toEqual([]);
+      });
     });
-  });
+  }
 }
 
 test.describe("in English", () => {
   test.use({ language: "en" });
 
-  test("every screen is as readable and reachable, and nothing Russian is left on it", async ({ page, context, core }) => {
-    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-    await walk({ page, context, core }, async (name, part) => {
-      expect.soft(await inRussian(page), name).toEqual([]);
-      expect.soft(await hindrances(page, part), name).toEqual([]);
+  for (const piece of PIECES) {
+    test(`every screen is as readable and reachable, and nothing Russian is left on it ${ofAll(piece)}`, async ({ page, context, core }) => {
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+      await walk({ page, context, core }, piece, async (name, part) => {
+        expect.soft(await inRussian(page), name).toEqual([]);
+        expect.soft(await hindrances(page, part), name).toEqual([]);
+      });
     });
-  });
+  }
 });
 
 test("a dialog keeps the focus inside and gives it back", async ({ page, core, isMobile }) => {

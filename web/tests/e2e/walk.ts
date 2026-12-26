@@ -32,14 +32,25 @@ const stands = (page: Page) =>
     await Promise.race([Promise.allSettled(ends.map(({ finished }) => finished)), late]);
   });
 
-/** Every place there is, one after another with one Mac. `look`: what is wrong there. */
-export async function walkThrough(page: Page, core: MockCore, places: readonly Place[], look: (place: Place) => Promise<void>) {
+/**
+ * The walk goes in pieces, each with a page of its own: WebKit keeps a hundred megabytes of every page that it has shown, and in one go all
+ * of them took an hour on the machines of GitHub. Whatever the places before a piece bring to the Mac is there all the same.
+ */
+export const PIECES = [1, 2, 3, 4, 5, 6] as const;
+export type Piece = (typeof PIECES)[number];
+
+/** For the name of a test. */
+export const ofAll = (piece: Piece) => `(${piece} of ${PIECES.length})`;
+
+/** The places of a piece, one after another with one Mac. `look`: what is wrong there. */
+export async function walkThrough(page: Page, core: MockCore, places: readonly Place[], piece: Piece, look: (place: Place) => Promise<void>) {
+  const isHere = (index: number) => Math.floor((index * PIECES.length) / places.length) === piece - 1;
   page.setDefaultTimeout(PATIENCE);
   // What was typed in one place would come back in the next one, from the Mac or out of the history of the tab. So the Mac forgets it,
   // and the way leads over a picture: that is a step of its own in the history, and unlike an empty page it may have a microphone.
   core.unsent.forgets = true;
-  for (const place of places) {
-    if (ONLY && !ONLY.test(place.name)) {
+  for (const [index, place] of places.entries()) {
+    if (!isHere(index) || (ONLY && !ONLY.test(place.name))) {
       place.before?.(core);
       // Some of it comes a moment later, as from a real program.
       await pause(20);
