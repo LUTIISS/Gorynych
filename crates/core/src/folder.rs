@@ -406,8 +406,8 @@ impl Core {
             None => folder,
             Some(at) => self.copy_of(project, Path::new(at)).await?,
         };
-        // git and the disk know it without links.
-        top.canonicalize().with_context(|| {
+        // git and the disk know it without links. The drive may be asleep, and nobody else waits for it.
+        tokio::fs::canonicalize(&top).await.with_context(|| {
             let gone = word!("Этой папки нет на месте", "This folder is not there");
             format!("{gone}: {}", top.display())
         })

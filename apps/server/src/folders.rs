@@ -1,8 +1,11 @@
 //! Folders to choose a project from: the person's home and the drives beside it. Files are never shown.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::os::unix::ffi::OsStrExt as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -52,6 +55,54 @@ fn as_written(home: &Path, wanted: &Path) -> PathBuf {
     }
 }
 
+/// Drives that were asked something and have not answered in time: one that sleeps, or a folder of another Mac that is gone.
+static ASLEEP: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn asleep() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    ASLEEP.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Something that is asked of one drive, on a thread of its own: whoever looks into one that sleeps is held until it wakes up.
+struct Asked<T> {
+    drive: PathBuf,
+    answer: Receiver<T>,
+}
+
+/// Nothing as long as somebody still waits there.
+fn ask<T: Send + 'static>(drive: &Path, act: impl FnOnce() -> T + Send + 'static) -> Option<Asked<T>> {
+    if asleep().contains(drive) {
+        return None;
+    }
+    let (tell, answer) = channel();
+    let place = drive.to_owned();
+    std::thread::spawn(move || {
+        let done = catch_unwind(AssertUnwindSafe(act));
+        // Under the lock: whoever gives up looks there whether it was too early.
+        let mut asleep = asleep();
+        if let Ok(done) = done {
+            let _ = tell.send(done);
+        }
+        asleep.remove(&place);
+    });
+    Some(Asked { drive: drive.to_owned(), answer })
+}
+
+impl<T> Asked<T> {
+    fn until(self, end: Instant) -> Option<T> {
+        match self.answer.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            Ok(said) => return Some(said),
+            Err(RecvTimeoutError::Disconnected) => return None,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        let mut asleep = asleep();
+        let late = self.answer.try_recv().ok();
+        if late.is_none() {
+            asleep.insert(self.drive);
+        }
+        late
+    }
+}
+
 /// Folders that are never the project somebody is looking for, and take the longest to look through.
 const SKIPPED: [&str; 8] = ["Library", "node_modules", "target", "dist", "build", "vendor", "Pods", "venv"];
 const DEEPEST: usize = 6;
@@ -83,7 +134,8 @@ fn which_in(from: &[PathBuf], name: &str, inside: &[String], patience: Duration)
     if name.is_empty() {
         return Vec::new();
     }
-    let has_all = |folder: &Path| {
+    let (called_so, inside) = (whole_letters(name), inside.to_owned());
+    let has_all = move |folder: &Path| {
         let there: Vec<String> = std::fs::read_dir(folder)
             .into_iter()
             .flatten()
@@ -92,8 +144,7 @@ fn which_in(from: &[PathBuf], name: &str, inside: &[String], patience: Duration)
             .collect();
         inside.iter().all(|one| there.contains(&whole_letters(one)))
     };
-    let name = whole_letters(name);
-    let is_it = |path: &Path, called: &str| whole_letters(called) == name && has_all(path);
+    let is_it = move |path: &Path, called: &str| whole_letters(called) == called_so && has_all(path);
     // Calls and plans of a project may lie in it.
     walk(from, patience, true, is_it).into_iter().map(|row| row.path).collect()
 }
@@ -103,7 +154,7 @@ fn find_in(from: &[PathBuf], words: &str, patience: Duration) -> Vec<FolderRow> 
     if words.is_empty() {
         return Vec::new();
     }
-    let has_words = |_: &Path, called: &str| {
+    let has_words = move |_: &Path, called: &str| {
         let lower = called.to_lowercase();
         words.iter().all(|word| lower.contains(word))
     };
@@ -114,16 +165,38 @@ fn find_in(from: &[PathBuf], words: &str, patience: Duration) -> Vec<FolderRow> 
     found
 }
 
-/// Folders that are wanted, the nearest to the beginning first.
+/// Folders that are wanted, the nearest to the beginning first. Each place is gone through by itself, so that one that sleeps takes no time
+/// from the others.
 fn walk(
     from: &[PathBuf],
     patience: Duration,
     into_projects: bool,
-    is_wanted: impl Fn(&Path, &str) -> bool,
+    is_wanted: impl Fn(&Path, &str) -> bool + Clone + Send + 'static,
 ) -> Vec<FolderRow> {
+    // Whoever is awake comes to an end at the end of the time and gives what it has.
+    const AND_A_MOMENT: Duration = Duration::from_millis(200);
     let until = Instant::now() + patience;
-    let mut found: Vec<FolderRow> = Vec::new();
-    let mut waiting: VecDeque<(PathBuf, usize)> = from.iter().map(|folder| (folder.clone(), 0)).collect();
+    let walks = from.iter().filter_map(|top| {
+        let (start, is_wanted) = (top.clone(), is_wanted.clone());
+        ask(top, move || walk_from(start, until, into_projects, is_wanted))
+    });
+    let walks: Vec<_> = walks.collect();
+    let mut found: Vec<(usize, FolderRow)> =
+        walks.into_iter().filter_map(|walk| walk.until(until + AND_A_MOMENT)).flatten().collect();
+    found.sort_by_key(|(depth, _)| *depth);
+    found.truncate(MOST);
+    found.into_iter().map(|(_, row)| row).collect()
+}
+
+/// Each with how far it is from there.
+fn walk_from(
+    top: PathBuf,
+    until: Instant,
+    into_projects: bool,
+    is_wanted: impl Fn(&Path, &str) -> bool,
+) -> Vec<(usize, FolderRow)> {
+    let mut found = Vec::new();
+    let mut waiting = VecDeque::from([(top, 0)]);
     while let Some((folder, depth)) = waiting.pop_front() {
         if found.len() >= MOST || Instant::now() > until {
             break;
@@ -141,14 +214,13 @@ fn walk(
             let path = entry.path();
             let git = !is_asked_about && path.join(".git").exists();
             if is_wanted(&path, &name) {
-                found.push(FolderRow { name, path: path.clone(), git });
+                found.push((depth, FolderRow { name, path: path.clone(), git }));
             }
             if (into_projects || !git) && !is_asked_about && depth < DEEPEST {
                 waiting.push_back((path, depth + 1));
             }
         }
     }
-    found.truncate(MOST);
     found
 }
 
@@ -202,9 +274,15 @@ fn list_in(home: &Path, drives: &Path, wanted: Option<&Path>) -> Result<FolderLi
 
 /// Drives to work on. The system's own is a link here, and an opened installer cannot be written to.
 fn drives_in(drives: &Path) -> Vec<FolderRow> {
+    let until = Instant::now() + Duration::from_millis(500);
+    // One that says nothing is there all the same: the person may want to wake it up.
+    let is_ours = |path: PathBuf| {
+        let asked = ask(&path.clone(), move || can_be_written(&path));
+        asked.and_then(|asked| asked.until(until)).unwrap_or(true)
+    };
     let entries = std::fs::read_dir(drives).into_iter().flatten().flatten();
     let mut rows: Vec<FolderRow> = entries
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()) && can_be_written(&entry.path()))
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()) && is_ours(entry.path()))
         .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
         .filter(|(name, _)| !name.starts_with('.'))
         .map(|(name, path)| FolderRow { name: say!("Диск {name}", "Drive {name}"), path, git: false })
@@ -223,6 +301,8 @@ fn can_be_written(path: &Path) -> bool {
 mod tests {
     use std::fs::{Permissions, create_dir_all, set_permissions, write};
     use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
 
@@ -330,6 +410,35 @@ mod tests {
         assert_eq!(find("студ сайт"), ["Сайт студии"]);
         assert!(find("").is_empty() && find("нет такой").is_empty());
         assert!(find_in(&from, "сайт", Duration::ZERO).is_empty(), "it does not go on for ever");
+    }
+
+    /// It has to spin up first, or it belongs to a Mac that is gone: whoever looks into it is held there.
+    #[test]
+    fn a_drive_that_sleeps_hides_nothing_of_the_others_and_nobody_else_is_held_there() {
+        let mac = mac();
+        let drive = mac.drives.join("HDD");
+        let held = Arc::new(AtomicUsize::new(0));
+        let look = || {
+            let (sleeping, held) = (drive.clone(), held.clone());
+            let has_words = move |path: &Path, called: &str| {
+                if path.starts_with(&sleeping) {
+                    held.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_secs(3));
+                }
+                called == "code"
+            };
+            let began = Instant::now();
+            let from = [drive.clone(), mac.home.clone()];
+            let found: Vec<String> =
+                walk(&from, Duration::from_millis(300), false, has_words).into_iter().map(|row| row.name).collect();
+            (found, began.elapsed())
+        };
+        for _ in 0..2 {
+            let (found, took) = look();
+            assert_eq!(found, ["code"], "all of the time went to the one that sleeps");
+            assert!(took < Duration::from_secs(2), "{took:?}");
+        }
+        assert_eq!(held.load(Ordering::SeqCst), 1, "each letter that one types would hold another one there");
     }
 
     #[test]
