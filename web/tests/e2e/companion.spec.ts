@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf, isApart } from "./steps.ts";
+import { boxOf, isApart, noonOf } from "./steps.ts";
 import { card, wait } from "./waiting-steps.ts";
 
 // Whoever stands on the edge of the field and shows how things are.
@@ -11,7 +11,7 @@ const companion = (page: Page) => page.locator("[data-companion]");
 const pose = (page: Page) => companion(page).locator("[data-pose]");
 const field = (page: Page) => page.getByRole("textbox", { name: word("Сообщение", "Message") });
 /** Day, so that nobody sleeps because the test runs at night. */
-const byDay = (page: Page) => page.clock.setFixedTime(new Date("2026-12-24T12:00:00Z"));
+const byDay = async (page: Page) => page.clock.setFixedTime(await noonOf(page, "2026-12-24"));
 const choose = (core: MockCore, who: string) => {
   core.state.settings = { ...core.state.settings, companion: who };
 };
@@ -76,7 +76,7 @@ test("he salutes what was hard and has ended well before one's eyes, and nothing
   const [claude] = core.chat("safari").members;
   core.setMember(claude!.id, { state: "working" });
   await expect(pose(page)).toHaveAttribute("data-pose", "works");
-  await page.clock.setFixedTime(new Date("2026-12-24T12:04:00Z"));
+  await page.clock.setFixedTime(await noonOf(page, "2026-12-24", 4));
   core.actor("safari", 0).finish();
   await expect(pose(page)).toHaveAttribute("data-pose", "done");
   await expect(pose(page)).toHaveAttribute("data-pose", "rests");
@@ -190,7 +190,8 @@ test("the wardrobe offers the desktop once, as soon as somebody was chosen, and 
 test("whoever was hidden until tomorrow is called back with one press, and stays in sight for others when one wants that", async ({ page, core }) => {
   core.app = { atLogin: false, notices: true };
   await byDay(page);
-  core.state.settings = { companion: "cat", companionOut: true, companionAway: "2026-12-25T06:00:00Z" };
+  const at = async (day: string) => new Date(await noonOf(page, day)).toISOString();
+  core.state.settings = { companion: "cat", companionOut: true, companionAway: await at("2026-12-25") };
   await page.goto(`${core.url}/settings/wardrobe`);
   await expect(page.getByText(word("Скрыт до завтра", "Hidden until tomorrow"))).toBeVisible();
   await page.getByRole("button", { name: word("Показать", "Show"), exact: true }).click();
@@ -203,7 +204,7 @@ test("whoever was hidden until tomorrow is called back with one press, and stays
   await settings(core).toEqual({ companion: "cat", companionOut: true, companionOffered: true, companionStays: true });
 
   // Tomorrow has come.
-  core.state.settings = { companion: "cat", companionOut: true, companionAway: "2026-12-24T06:00:00Z" };
+  core.state.settings = { companion: "cat", companionOut: true, companionAway: await at("2026-12-23") };
   await page.reload();
   await expect(where(page)).toBeVisible();
   await expect(page.getByText(word("Скрыт до завтра", "Hidden until tomorrow"))).toHaveCount(0);

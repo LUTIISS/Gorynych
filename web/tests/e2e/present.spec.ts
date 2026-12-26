@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { MockCore } from "../mock/core.ts";
 import { word } from "../mock/language.ts";
 import { expect, isWide, test } from "./setup.ts";
-import { boxOf } from "./steps.ts";
+import { boxOf, noonOf } from "./steps.ts";
 
 // Before the New Year a box stands on the edge of the field. Nobody has to open it.
 
@@ -18,7 +18,7 @@ const isApart = async (a: Locator, b: Locator) => {
 async function onThe(day: string, page: Page, core: MockCore, settings: Record<string, unknown> = {}) {
   core.hasPresents = true;
   core.state.settings = settings;
-  await page.clock.setFixedTime(new Date(`${day}T12:00:00Z`));
+  await page.clock.setFixedTime(await noonOf(page, day));
   await page.goto(`${core.url}/chat/safari`);
   await expect(page.getByRole("textbox", { name: word("Сообщение", "Message") })).toBeVisible();
 }

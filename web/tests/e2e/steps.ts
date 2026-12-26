@@ -85,6 +85,10 @@ export const thread = (page: Page) => page.locator(".unanchored");
 export const commandKey = (page: Page) =>
   page.evaluate(() => (/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Meta" : "Control"));
 
+/** Noon of a day where the page lives, whatever zone that is (playwright.config.ts), or so many minutes later. */
+export const noonOf = (page: Page, day: string, later = 0): Promise<number> =>
+  page.evaluate(([day, later]) => new Date(`${day}T12:00:00`).getTime() + later * 60_000, [day, later] as const);
+
 export async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();
   expect(box, `${locator} is on the page`).not.toBeNull();
