@@ -57,7 +57,22 @@ pub fn in_words(problem: &anyhow::Error) -> String {
         )
         .into();
     }
+    if is_held(problem) {
+        return word!(
+            "Файл с чатами сейчас занят другой программой. Закрой её или повтори через минуту",
+            "Another program is using the file with the chats right now. Close it, or try again in a minute"
+        )
+        .into();
+    }
     format!("{problem:#}")
+}
+
+/// Something that looks into the file from outside, or makes a copy of it, and has not let go of it.
+fn is_held(problem: &anyhow::Error) -> bool {
+    problem.chain().any(|cause| {
+        let of_sqlite = cause.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
+        matches!(of_sqlite, Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+    })
 }
 
 pub fn is_full(problem: &anyhow::Error) -> bool {

@@ -508,6 +508,27 @@ async fn a_core_that_is_closed_lets_a_check_finish() {
 }
 
 #[test(flavor = "multi_thread")]
+async fn a_page_that_has_missed_a_few_very_long_answers_reads_its_chat_anew() {
+    let desk = Desk::new().await;
+    let chat = desk.chat(&["claude/own"]);
+    let db = rusqlite::Connection::open(desk.data.join("gorynych.db")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let said = serde_json::json!({ "kind": "answer", "text": "x".repeat(1_000_000) }).to_string();
+    for _ in 0..6 {
+        let row = "INSERT INTO event(chat, member, at, kind, body) VALUES(?, ?, '', 'answer', ?)";
+        db.execute(row, [&chat.id, &chat.members[0].id, &said]).unwrap();
+    }
+    let missed = |after: i64| {
+        let (first, _) = desk.core.subscribe(Some(after)).unwrap();
+        let Push::Snapshot { anew, .. } = first[0] else { panic!("no snapshot") };
+        (anew, first.len() - 1)
+    };
+    assert_eq!((missed(3), missed(0)), ((false, 3), (true, 0)));
+    // Whoever tells the person what is news gets all of them.
+    assert_eq!(desk.core.subscribe_again(0).unwrap().0.len(), 7);
+}
+
+#[test(flavor = "multi_thread")]
 async fn a_page_that_was_away_for_long_gets_everything() {
     let desk = Desk::new().await;
     let chat = desk.chat(&["claude/own"]);

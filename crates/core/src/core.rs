@@ -108,7 +108,10 @@ impl Paths {
         if !store.exists() {
             bail!(word!("Сначала запусти службу: gorynych serve", "Start the service first: gorynych serve"));
         }
-        Store::open(&store)?.add_link(code_hash, expires, None)
+        // It may be busy for some seconds with what nobody else has to wait for (`store/smaller.rs`).
+        let store = Store::open(&store)?;
+        store.waits(Duration::from_secs(20))?;
+        store.add_link(code_hash, expires, None)
     }
 
     /// The same for what a service has kept for itself.
@@ -362,6 +365,8 @@ const LONGEST_MESSAGE: usize = 200_000;
 /// An hour of work, or hundreds of conversations from the terminal (bring.rs), may have come while a phone slept. One by one they would
 /// cost the page a millisecond each and hold all of them in it. To read the end of the open chat anew is one request.
 const MOST_MISSED: usize = 500;
+/// A few of them may be long, and they are held in memory for each page that comes back, until it has read them.
+const MOST_BYTES: usize = 4_000_000;
 const DAYS_IN_THE_TRASH: i64 = 30;
 
 impl Core {
@@ -764,16 +769,21 @@ impl Core {
 
     /// Everything a page needs to begin or to catch up, and the channel with all that follows.
     pub fn subscribe(&self, after: Option<i64>) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
-        self.subscribe_with(after, MOST_MISSED)
+        self.subscribe_with(after, MOST_MISSED, MOST_BYTES)
     }
 
     /// The same for whoever tells the person what is news: there nothing may be missing, however much it was.
     pub fn subscribe_again(&self, after: i64) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
-        const EVERYTHING: usize = 1_000_000;
-        self.subscribe_with(Some(after), EVERYTHING)
+        const EVERYTHING: usize = 1_000_000_000;
+        self.subscribe_with(Some(after), EVERYTHING, EVERYTHING)
     }
 
-    fn subscribe_with(&self, after: Option<i64>, most: usize) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
+    fn subscribe_with(
+        &self,
+        after: Option<i64>,
+        most: usize,
+        bytes: usize,
+    ) -> Result<(Vec<Push>, broadcast::Receiver<Arc<Push>>)> {
         let voice = self.voice();
         let inner = self.lock();
         let last_seq = inner.store.last_seq()?;
@@ -784,14 +794,12 @@ impl Core {
             text: now.text.clone(),
             tool: now.tool.clone(),
         });
-        let mut missed = after.map_or_else(|| Ok(Vec::new()), |after| inner.store.events_after(after, most + 1))?;
-        let anew = missed.len() > most;
-        if anew {
-            missed.clear();
-        }
+        let missed =
+            after.map_or_else(|| Ok(Some(Vec::new())), |after| inner.store.events_after(after, most, bytes))?;
+        let anew = missed.is_none();
         let mut first =
             vec![Push::Snapshot { state: Box::new(inner.state(voice)?), live: live.collect(), last_seq, anew }];
-        first.extend(missed.into_iter().map(|event| Push::Event { event }));
+        first.extend(missed.into_iter().flatten().map(|event| Push::Event { event }));
         Ok((first, self.push.subscribe()))
     }
 

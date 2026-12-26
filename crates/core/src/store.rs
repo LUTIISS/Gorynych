@@ -440,6 +440,11 @@ fn missed() -> String {
     format!("{EVENT} WHERE seq > ? AND EXISTS (SELECT 1 FROM chat WHERE id = event.chat) ORDER BY seq LIMIT ?")
 }
 
+/// How long the core waits for somebody else who writes into its file, like `gorynych link`. Everybody waits with it, for its lock.
+const PATIENCE: Duration = Duration::from_secs(1);
+/// As soon as that was too long once, what agents say waits in memory, and until it is written down nobody waits anew with every word.
+const BRIEFLY: Duration = Duration::from_millis(20);
+
 /// Words as they are written in the table.
 fn as_stored(words: &str) -> Result<String> {
     Ok(serde_json::to_string(words)?.trim_matches('"').to_owned())
@@ -456,7 +461,7 @@ impl Store {
         };
         db.trace_v2(TraceEventCodes::SQLITE_TRACE_PROFILE, Some(look))?;
         // The `gorynych link` command writes into the same file while the core runs.
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        db.busy_timeout(PATIENCE)?;
         // To read one line again costs more than to look it up, and one chat is asked for in a dozen of them. Usually only 16 are kept.
         db.set_prepared_statement_cache_capacity(STATEMENTS);
         let version: i64 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -1331,6 +1336,7 @@ impl Store {
     pub fn keep_event(&self, chat: &str, member: Option<&str>, body: &Body) -> ChatEvent {
         self.add_event(chat, member, body).unwrap_or_else(|problem| {
             note!("an event waits to be stored: {problem:#}");
+            let _ = self.waits(BRIEFLY);
             let (chat_id, member_id) = (chat.to_owned(), member.map(str::to_owned));
             let event = ChatEvent { seq: self.next_seq(), chat_id, member_id, at: now(), body: body.clone() };
             self.owed.borrow_mut().push(event.clone());
@@ -1346,6 +1352,9 @@ impl Store {
 
     /// Writes down what had to wait. An error says that there is still no room.
     pub fn write_owed(&self) -> Result<()> {
+        if self.owed.borrow().is_empty() && self.rested.borrow().is_empty() {
+            return Ok(());
+        }
         loop {
             let Some(event) = self.owed.borrow().first().cloned() else { break };
             let ChatEvent { seq, chat_id, member_id, at, body } = &event;
@@ -1357,7 +1366,12 @@ impl Store {
             self.set_busy(&id, false)?;
             self.rested.borrow_mut().remove(&id);
         }
-        Ok(())
+        self.waits(PATIENCE)
+    }
+
+    /// For somebody else who writes into the same file.
+    pub fn waits(&self, how_long: Duration) -> Result<()> {
+        Ok(self.db.busy_timeout(how_long)?)
     }
 
     /// How much waits to be written down.
@@ -1549,9 +1563,19 @@ impl Store {
         Ok(self.owed.borrow().last().map_or(last, |owed| owed.seq))
     }
 
-    pub fn events_after(&self, seq: i64, most: usize) -> Result<Vec<ChatEvent>> {
-        let found = self.all(&missed(), params![seq, most as i64], event)?;
-        Ok(self.with_owed(found, |owed| owed.seq > seq))
+    /// `None`: there are more of them than `most`, or they have more `bytes` than anybody wants to read one after another.
+    pub fn events_after(&self, seq: i64, most: usize, bytes: usize) -> Result<Option<Vec<ChatEvent>>> {
+        let mut query = self.db.prepare_cached(&missed())?;
+        let mut rows = query.query(params![seq, most as i64 + 1])?;
+        let (mut found, mut size) = (Vec::new(), 0);
+        while let Some(row) = rows.next()? {
+            size += row.get_ref(4)?.as_bytes().unwrap_or_default().len();
+            if found.len() == most || size > bytes {
+                return Ok(None);
+            }
+            found.push(event(row)?);
+        }
+        Ok(Some(self.with_owed(found, |owed| owed.seq > seq)))
     }
 
     pub fn page(&self, chat: &str, before: i64, most: usize) -> Result<Vec<ChatEvent>> {
@@ -2213,6 +2237,27 @@ mod tests {
     }
 
     #[test]
+    fn whoever_else_holds_the_file_is_waited_for_once_and_not_with_every_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gorynych.db");
+        let store = Store::open(&path).unwrap();
+        store.add_project("p", "сайт", "/tmp/x").unwrap();
+        store.add_chat("c", "p", "Шапка", None).unwrap();
+        let other = Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let began = std::time::Instant::now();
+        let said = |n: usize| store.keep_event("c", Some("m"), &Body::Answer { text: format!("слово {n}") }).seq;
+        let kept: Vec<i64> = (0..8).map(said).collect();
+        assert!(began.elapsed() < PATIENCE * 4, "{:?} for eight words, and everybody waits", began.elapsed());
+        let problem = store.add_event("c", None, &Body::Note { text: "и я".into() }).unwrap_err();
+        assert!(crate::room::in_words(&problem).contains("другой программ"), "{problem:#}");
+        other.execute_batch("ROLLBACK").unwrap();
+        store.add_event("c", None, &Body::Note { text: "и я".into() }).unwrap();
+        let there: Vec<i64> = store.page("c", i64::MAX, 100).unwrap().iter().map(|event| event.seq).collect();
+        assert_eq!((&there[..8], there.len(), store.owes()), (&kept[..], 9, 0));
+    }
+
+    #[test]
     fn data_of_a_newer_version_is_left_alone() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("gorynych.db");
@@ -2422,7 +2467,10 @@ mod tests {
         };
         store.add_way(&way, &seqs).unwrap();
         assert_eq!((store.page("c", i64::MAX, 9).unwrap().len(), store.ways("c").unwrap()), (0, vec![way.clone()]));
-        assert!(store.events_after(0, 9).unwrap().is_empty(), "a page would not know what to do with it");
+        assert!(
+            store.events_after(0, 9, 1000).unwrap().is_some_and(|missed| missed.is_empty()),
+            "a page would not know what to do with it"
+        );
         assert_eq!(store.these("c", &seqs).unwrap().len(), seqs.len(), "it can still be read");
         assert_eq!(store.ever_after("c", seqs[0]).unwrap().len(), seqs.len() - 1);
         store.bring_back(&way).unwrap();
