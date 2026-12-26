@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { pretendOthers } from "../mock/others.ts";
 import { install, letIn, test } from "./face-steps.ts";
 import { news, pretendNews, setNews } from "./news-steps.ts";
+import { pretendDisk } from "./phone-scenes.ts";
 import { expect } from "./setup.ts";
 import { lanes, messageBox } from "./steps.ts";
 
@@ -229,6 +230,7 @@ test("whoever opens a chat has seen its news: the notice goes, and the number on
 
 test("a touched notice leads to its chat, and what was typed in another one stays", async ({ page, context, core, phone }) => {
   await letIn(context, core, phone);
+  await pretendDisk(page, core);
   await page.goto(`${core.phoneUrl}/chat/safari`);
   await expect(lanes(page, "Codex").last()).toContainText("Не теряется");
   await messageBox(page).fill("Недописанное");

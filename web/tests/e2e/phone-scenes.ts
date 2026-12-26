@@ -124,7 +124,7 @@ export const isKept = (page: Page) =>
 export async function pretendDisk(page: Page, core: MockCore) {
   const other = await page.context().newPage();
   await other.goto(`${core.phoneUrl}/sw.js`);
-  await other.evaluate(async () => Object.assign(globalThis, { held: await caches.open("gorynych-way") }));
+  await other.evaluate(async () => Object.assign(globalThis, { held: [await caches.open("gorynych-way"), await caches.open("gorynych-wish")] }));
 }
 
 /** A phone that knows the Mac and does not get through to it any more. `how` breaks the way. */

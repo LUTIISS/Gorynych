@@ -7,6 +7,10 @@ const PAGE = "gorynych-page";
 const WISH = "gorynych-wish";
 /** After so many milliseconds without an answer the kept page is better than nothing. A good line needs one second. */
 const PATIENCE = 2000;
+/** A page that has asked for nothing for so long has what it needs. */
+const REST = 1000;
+/** What an open page has asked for and does not have yet. */
+const wanted = new Set();
 
 self.addEventListener("install", (event) => {
   // The page that has brought us here was loaded past us, so it is fetched once more. News work without it, too.
@@ -30,10 +34,14 @@ self.addEventListener("fetch", (event) => {
     const fresh = Promise.resolve(event.preloadResponse).then((answer) => answer ?? fetch(request));
     // Copied before anybody reads it, and kept also when it comes too late for this time.
     const copy = fresh.then((answer) => answer.clone());
-    event.waitUntil(copy.then(keep).catch(() => {}));
+    event.waitUntil(copy.then((answer) => atRest().then(() => keep(answer))).catch(() => {}));
     event.respondWith(page(fresh));
   } else {
-    event.respondWith(file(request, pathname));
+    const answer = file(request, pathname);
+    const hasCome = () => wanted.delete(answer);
+    wanted.add(answer);
+    answer.then(hasCome, hasCome);
+    event.respondWith(answer);
   }
 });
 
@@ -44,6 +52,17 @@ async function page(fresh) {
   // Whoever is not let in (whose.rs) is told why, and the kept page would only say that it cannot reach the Mac.
   if (answer?.ok || answer?.status === 403) return answer;
   return (await caches.match("/", { cacheName: PAGE })) ?? answer ?? fresh;
+}
+
+/**
+ * After an update nothing of the page is here. If all of it came at once, the first script would be the last one there, and over a slow line that is
+ * seconds. So the page that is opening goes first, and most of the rest comes with it (`file`).
+ */
+async function atRest() {
+  do {
+    await Promise.allSettled(wanted);
+    await new Promise((resolve) => setTimeout(resolve, REST));
+  } while (wanted.size > 0);
 }
 
 /** Everything the page needs before the page itself, so that what is kept is never half of a version. */

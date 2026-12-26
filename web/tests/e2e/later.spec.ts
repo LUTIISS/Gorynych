@@ -3,10 +3,15 @@ import { commandKey, messageBox } from "./steps.ts";
 
 const LATER = /\/assets\/(chat|places|files)-[^/]+\.js$/;
 
-test("the list of chats is there before anything else has come, and the rest follows by itself", async ({ page, core }) => {
+test("the list of chats is there before anything else has come, and the rest follows by itself, the chat first", async ({ page, core }) => {
   const asked: string[] = [];
-  let letGo = () => {};
+  let [begin, letGo] = [() => {}, () => {}];
+  const begun = new Promise<void>((go) => (begin = go));
   const held = new Promise<void>((go) => (letGo = go));
+  await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+    await begun;
+    await route.continue();
+  });
   await page.route(LATER, async (route) => {
     asked.push(route.request().url().split("/").at(-1)!.split("-")[0]!);
     await held;
@@ -14,8 +19,12 @@ test("the list of chats is there before anything else has come, and the rest fol
   });
   // Safari calls a page whole only when these are there as well.
   await page.goto(`${core.url}/chats`, { waitUntil: "commit" });
+  // Whatever came beside the first script would make it late on a slow line.
+  await page.waitForTimeout(500);
+  expect(asked).toEqual([]);
+  begin();
   await expect(page.getByRole("main").getByRole("link", { name: /Загрузка видео/ }).first()).toBeVisible();
-  await expect.poll(() => asked).toContain("chat");
+  await expect.poll(() => asked).toEqual(["chat"]);
   letGo();
   await expect.poll(() => new Set(asked)).toEqual(new Set(["chat", "places", "files"]));
 });

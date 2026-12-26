@@ -206,8 +206,9 @@ describe("the page itself", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
+  /** What is kept is only kept when the page has been at rest for a second. */
   const settle = async <T>(work: Promise<T>, ms = 0) => {
-    await vi.advanceTimersByTimeAsync(ms);
+    await vi.advanceTimersByTimeAsync(ms + 1000);
     return work;
   };
 
@@ -237,6 +238,33 @@ describe("the page itself", () => {
     expect(kept()).toEqual(["/", "/assets/geist-1.woff2", "/assets/index-2.css", "/assets/index-2.js"]);
   });
 
+  it("comes first after an update, and what is only kept for later comes when it has all that it needs", async () => {
+    const { files, send, get, kept, fetch } = start();
+    serve(files, 1);
+    await settle(send("install"));
+    serve(files, 2);
+    files.set("/", `${version(2)}<link href="/assets/chat-2.js"><link href="/assets/rare-2.js">`);
+    files.set("/assets/chat-2.js", "the chat").set("/assets/rare-2.js", "what hardly anybody opens");
+    const real = fetch.getMockImplementation()!;
+    fetch.mockClear();
+    fetch.mockImplementation(async (request) => {
+      if (pathOf(request).endsWith(".js")) await new Promise((resolve) => setTimeout(resolve, 3000));
+      return real(request);
+    });
+    const asked = () => fetch.mock.calls.map(([request]) => pathOf(request));
+
+    const opening = [get("/", "navigate")];
+    await vi.advanceTimersByTimeAsync(50);
+    opening.push(get("/assets/index-2.js"), get("/assets/index-2.css"));
+    await vi.advanceTimersByTimeAsync(3500);
+    opening.push(get("/assets/chat-2.js"));
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(asked()).toEqual(["/", "/assets/index-2.js", "/assets/index-2.css", "/assets/chat-2.js"]);
+    await settle(Promise.all(opening), 3500);
+    expect(asked().slice(4)).toEqual(["/assets/rare-2.js"]);
+    expect(kept()).toEqual(["/", "/assets/chat-2.js", "/assets/index-2.css", "/assets/index-2.js", "/assets/rare-2.js"]);
+  });
+
   it("stays as it was when a file of the new version did not come: half a page is worse than an old one", async () => {
     const { files, send, get, kept } = start();
     serve(files, 1);
@@ -252,7 +280,7 @@ describe("the page itself", () => {
     files.set("/", "<main>Gorynych</main>");
     await send("install");
     fetch.mockResolvedValue(new Response("<h1>Another account</h1>", { status: 403 }));
-    const said = await get("/chat/a", "navigate");
+    const said = await settle(get("/chat/a", "navigate"));
     expect([said!.status, await said!.text()]).toEqual([403, "<h1>Another account</h1>"]);
   });
 

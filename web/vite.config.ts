@@ -47,7 +47,10 @@ const lightAtFirst = (): Plugin => ({
   },
 });
 
-/** The files that come later stand in the page by name, so that the worker of a phone keeps them together with it (public/sw.js). */
+/**
+ * The files that come later stand in the page by name, so that the worker of a phone keeps them together with it (public/sw.js). "later" means nothing
+ * to a browser, and that is wanted: with "prefetch" Chrome loads all of them beside the first script, and over a slow line that one is late.
+ */
 const laterByName = (): Plugin => ({
   name: "later-by-name",
   apply: "build",
@@ -56,7 +59,7 @@ const laterByName = (): Plugin => ({
     handler(_, { bundle }) {
       const first = firstOf((bundle ?? {}) as Files);
       const later = Object.values(bundle ?? {}).filter(({ type, fileName }) => type === "chunk" && !first.includes(fileName));
-      return later.map(({ fileName }) => ({ tag: "link", attrs: { rel: "prefetch", href: `/${fileName}` }, injectTo: "head" as const }));
+      return later.map(({ fileName }) => ({ tag: "link", attrs: { rel: "later", href: `/${fileName}` }, injectTo: "head" as const }));
     },
   },
 });
