@@ -140,6 +140,46 @@ export function buildThread(events: ChatEvent[], several?: ReadonlySet<number>):
   return { parts, at, queue };
 }
 
+/** What a round that is over is told of its thread: nobody is in it, and it is not the last one. */
+export const OVER: Thread = { parts: [], at: {}, queue: {} };
+
+/**
+ * A thread is made anew with every event, and all of its rounds but one are what they were. They stay the same objects as before, so that
+ * nobody has to draw them again.
+ */
+export function createThreads(): typeof buildThread {
+  let held: Thread | undefined;
+  return (events, several) => (held = keepSame(held, buildThread(events, several)));
+}
+
+function keepSame(before: Thread | undefined, now: Thread): Thread {
+  if (!before) return now;
+  const known = new Map(before.parts.map((part) => [part.key, part]));
+  const same = new Map<Round, Round>();
+  const parts = now.parts.map((part) => {
+    const was = known.get(part.key);
+    if (part.type === "remark") return was?.type === "remark" && was.event === part.event ? was : part;
+    if (was?.type !== "round" || !isSameRound(was, part)) return part;
+    same.set(part, was);
+    return was;
+  });
+  const kept = (round: Round) => same.get(round) ?? round;
+  const at = Object.fromEntries(Object.entries(now.at).map(([id, round]) => [id, kept(round)]));
+  const queue = Object.fromEntries(Object.entries(now.queue).map(([id, rounds]) => [id, rounds.map(kept)]));
+  return { parts, at, queue };
+}
+
+const isSameRound = (one: Round, other: Round) =>
+  one.question === other.question &&
+  one.lanes.length === other.lanes.length &&
+  one.lanes.every((lane, place) => isSameLane(lane, other.lanes[place]!));
+
+const isSameLane = (one: Lane, other: Lane) =>
+  one.memberId === other.memberId &&
+  one.goesOn === other.goesOn &&
+  one.events.length === other.events.length &&
+  one.events.every((event, place) => event === other.events[place]);
+
 function laneOf(round: Round, memberId: string): Lane {
   let lane = round.lanes.find((other) => other.memberId === memberId);
   if (!lane) {
@@ -168,6 +208,12 @@ export function answersToAsks(events: ChatEvent[]): Map<string, AskDone> {
   for (const { body } of events) if (body.kind === "ask_done") answers.set(body.id, body);
   return answers;
 }
+
+/** What was asked in a part of a chat, and what was refused there: somebody may allow it later. */
+export const asksIn = (part: Thread["parts"][number]): string[] =>
+  part.type === "remark"
+    ? []
+    : part.lanes.flatMap(({ events }) => events.flatMap(({ body }) => (body.kind === "ask" || body.kind === "refused" ? [body.id] : [])));
 
 /** What a lane shows, top to bottom. */
 export type LaneItem =

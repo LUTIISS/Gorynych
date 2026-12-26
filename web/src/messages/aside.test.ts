@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatEvent, EventBody, Member } from "@/api/types";
 import { buildThread } from "@/thread/rounds";
 import { asideOf, hasDeedsAfter, hasWritten } from "./aside";
-import { laterAsked } from "./later-asked";
+import { isLaterAsked } from "./later-asked";
 
 let seq = 0;
 const add = (body: EventBody, memberId?: string): ChatEvent => ({ seq: ++seq, chatId: "c", memberId, at: "2026-12-24T10:00:00Z", body });
@@ -75,7 +75,8 @@ describe("what goes aside when the chat goes on from another place", () => {
 
   it("knows who was asked something later and cannot be asked about an old message", () => {
     const first = say("a");
-    const isLater = laterAsked(buildThread([first, end("a"), say("a", "b"), end("a"), end("b")]));
+    const thread = buildThread([first, end("a"), say("a", "b"), end("a"), end("b")]);
+    const isLater = (id: string, after: number) => isLaterAsked(thread, id, after);
     expect([isLater("b", first.seq), isLater("c", first.seq), isLater("b", seq)]).toEqual([true, false, false]);
   });
 });

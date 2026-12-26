@@ -56,6 +56,21 @@ export function useNow(every = 20_000): number {
   return now;
 }
 
+const midnight = () => new Date().setHours(0, 0, 0, 0);
+
+/**
+ * When this day has begun, for times that are written with their date from tomorrow on. Whoever shows hundreds of them is drawn anew at
+ * midnight, and when the Mac has come into another time zone.
+ */
+export function useToday(): number {
+  const [today, setToday] = useState(midnight);
+  useEffect(() => {
+    const timer = setInterval(() => setToday(midnight()), 20_000);
+    return () => clearInterval(timer);
+  }, []);
+  return today;
+}
+
 /**
  * Does something now, again and again while the page is seen, and at once when it comes back into view. For another `of` it
  * begins anew. A page that nobody looks at asks for nothing.

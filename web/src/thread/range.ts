@@ -25,6 +25,8 @@ const holds = (part: Part, seq: number) =>
     ? part.event.seq === seq
     : part.question?.seq === seq || part.lanes.some(({ events }) => events.some((event) => event.seq === seq));
 
+export const partWith = (parts: Part[], seq: number) => parts.find((part) => holds(part, seq));
+
 /** The part with an event. An event that is not shown by itself, like the answer to an ask, is near the one before it. */
 function placeOf(parts: Part[], seq: number): number {
   const exact = parts.findIndex((part) => holds(part, seq));

@@ -23,6 +23,23 @@ export function usePeople(): People {
   return people;
 }
 
+/**
+ * A chat without what every word in it changes: who is at work, what waits, what is unread. For as long as the rest of it is the same, a round
+ * that is over is the same as well.
+ */
+export const atRest = (chat: Chat): Chat => ({
+  ...chat,
+  rev: 0,
+  updatedAt: chat.createdAt,
+  unread: false,
+  outcome: undefined,
+  line: undefined,
+  held: undefined,
+  stands: undefined,
+  yours: undefined,
+  members: chat.members.map((member) => ({ ...member, state: "idle", queued: 0, suggestion: undefined })),
+});
+
 export function PeopleOfChat({ chat, children }: { chat: Chat; children: React.ReactNode }) {
   const people = useMemo<People>(() => {
     const everybody = [...chat.members, ...(chat.former ?? [])];

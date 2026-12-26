@@ -36,7 +36,7 @@ interface LaneViewProps {
   answers: ReadonlyMap<string, AskDone>;
   /** Of its answer in this round. */
   versions?: Versions;
-  now: number;
+  today: number;
   /** The only member of the chat: nothing to tell it apart from, so its answer lies on the page without a frame. */
   alone: boolean;
 }
@@ -45,7 +45,7 @@ interface LaneViewProps {
  * One member's side of a round. Its name stays in sight while the answer is read, so on a phone, where answers go one
  * under another, it is always clear whose words these are. Beside a longer answer all of it stays in sight (along.ts).
  */
-export function LaneView({ lane, round, thread, answers, versions, now, alone }: LaneViewProps) {
+export function LaneView({ lane, round, thread, answers, versions, today, alone }: LaneViewProps) {
   const { member, name, chat } = usePeople();
   const { memberId, events } = lane;
   const status = laneStatus(member(memberId), lane, round, thread);
@@ -90,7 +90,7 @@ export function LaneView({ lane, round, thread, answers, versions, now, alone }:
             dateTime={last.at}
             className={cn("shrink-0 text-small text-muted-foreground tabular-nums", !judged.verdict && "ms-auto")}
           >
-            {moment(last.at, now)}
+            {moment(last.at, today)}
           </time>
         ) : null}
         <OtherAnswers round={round} of={memberId} className={(last && status !== "busy") || judged.verdict ? undefined : "ms-auto"} />
@@ -113,7 +113,7 @@ export function LaneView({ lane, round, thread, answers, versions, now, alone }:
         ) : null}
         {status === "over" ? (
           <Broken where="acts" instead={() => null}>
-            <AnswerActs lane={lane} round={round} thread={thread} versions={versions} stays={thread.parts.at(-1) === round} />
+            <AnswerActs lane={lane} round={round} versions={versions} stays={thread.parts.at(-1) === round} />
           </Broken>
         ) : null}
       </div>

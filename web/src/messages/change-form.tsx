@@ -12,8 +12,8 @@ import { sendMessage } from "@/state/send";
 import { unlessNo, useSetting } from "@/state/settings";
 import { MemberChip } from "@/thread/member-chip";
 import { MessageBox } from "@/thread/message-box";
-import { usePeople } from "@/thread/people";
-import type { Thread } from "@/thread/rounds";
+import { useLiving } from "@/thread/living";
+import { PeopleOfChat, usePeople } from "@/thread/people";
 import { text } from "@/text";
 import { asideOf } from "./aside";
 import { endChange, filesOfChange, goOnChanging, takeUpAgain, useChanging } from "./changing";
@@ -28,14 +28,19 @@ export function toNextField() {
   if (!matchMedia(TOUCH).matches) document.querySelector<HTMLElement>("textarea[name=message]")?.focus({ preventScroll: true });
 }
 
-interface ChangeFormProps {
-  question: ChatEvent;
-  thread: Thread;
+/** A message is written anew in the place where it stands. What will happen to what came after it is said before. */
+export function ChangeForm({ question }: { question: ChatEvent }) {
+  // Its round may be over, and whom it would stop is at work further down.
+  return (
+    <PeopleOfChat chat={useLiving().chat}>
+      <Form question={question} />
+    </PeopleOfChat>
+  );
 }
 
-/** A message is written anew in the place where it stands. What will happen to what came after it is said before. */
-export function ChangeForm({ question: { seq }, thread }: ChangeFormProps) {
+function Form({ question: { seq } }: { question: ChatEvent }) {
   const { chat, name } = usePeople();
+  const { thread } = useLiving();
   const { words, to, returns = NONE, problem } = useChanging(chat.id)!;
   const way = useWay(chat.id);
   const id = useId();

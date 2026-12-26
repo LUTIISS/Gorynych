@@ -5,10 +5,11 @@ import { newKey } from "@/lib/key";
 import { shortName } from "@/lib/names";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
+import { useLiving } from "@/thread/living";
 import { usePeople } from "@/thread/people";
 import type { Round } from "@/thread/rounds";
 import { text } from "@/text";
-import { useLaterAsked } from "./later-asked";
+import { isLaterAsked } from "./later-asked";
 
 interface Other {
   name: string;
@@ -21,9 +22,9 @@ interface Other {
  * other subscriptions, which join it with that. Whoever has been asked something since then would have to forget it.
  */
 export function useOthers({ question }: Round, way: string | undefined): Other[] {
-  const { chat, name } = usePeople();
+  const { name } = usePeople();
+  const { chat, thread } = useLiving();
   const accounts = useData((data) => data.accounts);
-  const isLaterAsked = useLaterAsked();
   if (question?.body.kind !== "user") return [];
   const { seq, body } = question;
 
@@ -36,7 +37,7 @@ export function useOthers({ question }: Round, way: string | undefined): Other[]
     }
   };
   const here = chat.members
-    .filter(({ id }) => !body.to.includes(id) && !isLaterAsked(id, seq))
+    .filter(({ id }) => !body.to.includes(id) && !isLaterAsked(thread, id, seq))
     .map((member) => {
       const who = name(member.id);
       return { name: who, provider: member.provider, ask: () => void ask(who, () => member) };

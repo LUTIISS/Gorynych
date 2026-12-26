@@ -81,3 +81,13 @@ export function sameWhileSame<T>(): (next: T[]) => T[] {
     return held;
   };
 }
+
+/** For what comes anew with every word about a chat, though mostly the same is written in it: the one that was there first. */
+export function sameInWords<T>(): (next: T) => T {
+  let held: { value: T; words: string } | undefined;
+  return (value) => {
+    const words = JSON.stringify(value);
+    if (held?.words !== words) held = { value, words };
+    return held.value;
+  };
+}

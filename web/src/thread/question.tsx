@@ -19,7 +19,7 @@ import { useChanging } from "@/messages/changing";
 import { useWay } from "@/messages/looking";
 import { Ways } from "@/messages/ways";
 import { foldOf } from "@/thread/fold";
-import type { Round, Thread } from "@/thread/rounds";
+import type { Round } from "@/thread/rounds";
 import { text } from "@/text";
 
 /** So many characters of a message are enough to know it again. */
@@ -124,7 +124,6 @@ function Said({ words }: { words: string }) {
 
 interface SentQuestionProps {
   round: Round;
-  thread: Thread;
   versions?: Versions;
   /** The last message of the person. */
   isLast: boolean;
@@ -133,17 +132,17 @@ interface SentQuestionProps {
   words: string;
   files?: Attachment[];
   at: string;
-  now: number;
+  today: number;
   /** Not the person has said it, but the clock for the person. */
   byClock?: boolean;
   isFound: boolean;
 }
 
-export function SentQuestion({ round, thread, versions, isLast, chatId, seq, words, files, at, now, byClock, isFound }: SentQuestionProps) {
+export function SentQuestion({ round, versions, isLast, chatId, seq, words, files, at, today, byClock, isFound }: SentQuestionProps) {
   const { place, papers } = useNamed(chatId, seq, words);
   const isChanged = useChanging(chatId)?.seq === seq;
-  const time = <time dateTime={at}>{moment(at, now)}</time>;
-  if (isChanged && round.question) return <ChangeForm question={round.question} thread={thread} />;
+  const time = <time dateTime={at}>{moment(at, today)}</time>;
+  if (isChanged && round.question) return <ChangeForm question={round.question} />;
   return (
     <div ref={place}>
       <NamedPapers chatId={chatId} papers={papers}>
@@ -152,7 +151,7 @@ export function SentQuestion({ round, thread, versions, isLast, chatId, seq, wor
           isFound={isFound}
           files={files?.length ? <MessageFiles files={files} /> : undefined}
           side={
-            <MessageActs words={words} round={round} thread={thread} isLast={isLast}>
+            <MessageActs words={words} round={round} isLast={isLast}>
               {byClock ? (
                 <span className="flex items-center gap-1.5">
                   <AlarmClock aria-hidden="true" className="size-3.5" />

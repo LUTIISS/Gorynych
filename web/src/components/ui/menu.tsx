@@ -1,6 +1,6 @@
 import { Ellipsis, type LucideIcon } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
-import { type ComponentProps, type ComponentType, type ReactNode, useRef } from "react";
+import { type ComponentProps, type ComponentType, createContext, type ReactNode, use, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
@@ -91,6 +91,15 @@ function Items({ kind: Menu, about, groups, onSelect }: ItemsProps) {
   );
 }
 
+const ChooseContext = createContext<((action: MenuAction) => void) | null>(null);
+
+/** In a `MoreButton`: the actions of a menu that are found out only while it is open. */
+export function MenuItems({ groups }: { groups: MenuGroups }) {
+  const choose = use(ChooseContext);
+  if (!choose) throw new Error("MenuItems need a menu around them");
+  return <Items kind={DropdownMenu} groups={groups} onSelect={choose} />;
+}
+
 interface MoreButtonProps {
   label: string;
   /** On pointing, when there is more to say than the name. */
@@ -100,7 +109,9 @@ interface MoreButtonProps {
   /** Which of its sides stands over the same side of the button. */
   align?: "start" | "end";
   about?: string;
-  groups: MenuGroups;
+  groups?: MenuGroups;
+  /** Instead of `groups`, with `MenuItems` in it. A long chat has hundreds of menus, and nobody asks what is in them until one is opened. */
+  children?: ReactNode;
   /** In a list that the arrows lead through, only one of them is reached with Tab. */
   tabIndex?: number;
   /** For whoever shows the button only for a while. */
@@ -116,7 +127,8 @@ export function MoreButton({
   icon: Icon = Ellipsis,
   align = "end",
   about,
-  groups,
+  groups = [],
+  children,
   tabIndex,
   onOpenChange,
   variant = "ghost",
@@ -156,7 +168,11 @@ export function MoreButton({
           onCloseAutoFocus={leaveFocus}
           className={cn(menuPanel, menuWidth)}
         >
-          <Items kind={DropdownMenu} about={about} groups={groups} onSelect={choose} />
+          {children ? (
+            <ChooseContext value={choose}>{children}</ChooseContext>
+          ) : (
+            <Items kind={DropdownMenu} about={about} groups={groups} onSelect={choose} />
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChatEvent, EventBody } from "@/api/types";
-import { answersToAsks, brokenOff, buildThread, laneItems, openAsks, type Round, type Thread } from "./rounds";
+import { answersToAsks, asksIn, brokenOff, buildThread, createThreads, laneItems, openAsks, type Round, type Thread } from "./rounds";
 
 let seq = 0;
 /** In minutes. It stands still unless a test says otherwise. */
@@ -367,5 +367,45 @@ describe("an answer that has broken off", () => {
   it("is over when something else has been said since", () => {
     expect(left([say("Раз", "a"), end("a", "failed"), say("Два", "a")])).toEqual([[undefined], [undefined]]);
     expect(left([say("Раз", "a"), end("a", "failed"), say("Два", "a"), end("a", "failed")])).toEqual([[undefined], ["nothing"]]);
+  });
+});
+
+describe("a thread that grows", () => {
+  const first = [say("Раз", "a", "b"), answer("a", "первое"), end("a"), answer("b", "первое"), end("b")];
+  const second = [say("Два", "a"), answer("a", "второе")];
+  const third = say("Три", "a", "b");
+
+  it("keeps every round in which nothing was said, so that nobody has to draw it again", () => {
+    const threadOf = createThreads();
+    const events = [...first, ...second, third];
+    const before = threadOf(events);
+    const more = [...events, answer("a", "дальше")];
+    const now = threadOf(more);
+    expect(now).toEqual(buildThread(more));
+    expect(now.parts.map((part, place) => part === before.parts[place])).toEqual([true, false, true]);
+    expect([now.at.a, now.at.b, now.queue.a]).toEqual([now.parts[1], now.parts[2], [now.parts[2]]]);
+    expect(now.at.a, "whoever works at it is found in the parts").toBe(now.parts[1]);
+    expect(now.queue.a![0]).toBe(now.parts[2]);
+  });
+
+  it("has another round where an answer goes on in the next one, though not a word was added to it", () => {
+    const threadOf = createThreads();
+    const [before] = threadOf([...second, third]).parts;
+    const read = add({ kind: "read", of: third.seq, during: second[0]!.seq }, "a");
+    const [now] = threadOf([...second, third, read]).parts;
+    expect((now as Round).lanes).toMatchObject([{ goesOn: true }]);
+    expect(now).not.toBe(before);
+  });
+
+  it("is made of new rounds when they were read anew, because the words may be others", () => {
+    const threadOf = createThreads();
+    const [before] = threadOf(first).parts;
+    expect(threadOf(first.map((event) => ({ ...event }))).parts[0]).not.toBe(before);
+  });
+
+  it("tells what was asked and what was refused in each part", () => {
+    const refused = add({ kind: "refused", id: "no", tool: "Bash", title: "rm", detail: "rm -r", beyond: ["push"] }, "a");
+    const events = [say("Раз", "a"), ask("a", "yes"), askDone("a", "yes", true), refused, end("a"), ...second];
+    expect(buildThread(events).parts.map(asksIn)).toEqual([["yes", "no"], []]);
   });
 });

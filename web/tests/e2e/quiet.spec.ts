@@ -1,20 +1,14 @@
+import type { Page } from "@playwright/test";
+import type { MockCore } from "../mock/core.ts";
 import { chat, claudeOwn } from "../mock/world.ts";
-import { expect, isWide, test } from "./setup.ts";
+import { expect, isWide, ROUNDS, test } from "./setup.ts";
+import { lanes } from "./steps.ts";
 
-test("news of other chats do not have the open one drawn anew", async ({ page, long, viewport }) => {
-  const other = chat("other", "Второй чат", [claudeOwn()]);
-  long.state.chats.push(other);
-  await page.goto(`${long.url}/chat/long`);
-  await expect(page.getByText("Ответ 150.")).toBeVisible();
-  // Every message and every answer says when it was. So the times that are written tell how much of the chat was drawn.
-  await page.evaluate(() => {
+/** Every message and every answer says when it was. So the times that the page writes tell how much of the chat was drawn. */
+async function openCounted(page: Page, long: MockCore) {
+  await page.addInitScript(() => {
     const counted = { times: 0 };
     Object.assign(window, { counted });
-    const write = Date.prototype.toLocaleTimeString;
-    Date.prototype.toLocaleTimeString = function (locales?: Intl.LocalesArgument, how?: Intl.DateTimeFormatOptions) {
-      counted.times += 1;
-      return write.call(this, locales, how);
-    };
     const format = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format")!;
     Object.defineProperty(Intl.DateTimeFormat.prototype, "format", {
       get() {
@@ -23,9 +17,17 @@ test("news of other chats do not have the open one drawn anew", async ({ page, l
       },
     });
   });
+  await page.goto(`${long.url}/chat/long`);
+  await expect(page.getByText(`Ответ ${ROUNDS}.`)).toBeVisible();
   const times = () => page.evaluate(() => (window as unknown as { counted: { times: number } }).counted.times);
-  long.pushChat("long");
-  await expect.poll(times, "its own news do").toBeGreaterThan(50);
+  expect(await times(), "the first time all of it is drawn, and that is counted").toBeGreaterThan(50);
+  return times;
+}
+
+test("news of other chats do not have the open one drawn anew", async ({ page, long, viewport }) => {
+  const other = chat("other", "Второй чат", [claudeOwn()]);
+  long.state.chats.push(other);
+  const times = await openCounted(page, long);
   const before = await times();
   for (let turn = 1; turn <= 5; turn += 1) {
     other.title = `Второй чат, ${turn}`;
@@ -35,4 +37,24 @@ test("news of other chats do not have the open one drawn anew", async ({ page, l
     else await page.waitForTimeout(150);
   }
   expect((await times()) - before).toBeLessThan(50);
+});
+
+test("what is said and done in a long chat has nothing drawn anew that was over before it", async ({ page, long }) => {
+  const times = await openCounted(page, long);
+  const claude = long.actor("long");
+  long.store("long", { kind: "user", text: "Ещё одно", to: [claude.id] });
+  long.setMember(claude.id, { state: "working" });
+  const answer = lanes(page, "Claude").last();
+  await expect(page.getByText("Ещё одно")).toBeVisible();
+  const before = await times();
+  for (let step = 1; step <= 10; step += 1) {
+    claude.tool("Чтение", `src/view-${step}.ts`);
+    claude.write(`Шаг ${step} из `);
+    await expect(answer).toContainText(`Шаг ${step} из `);
+    claude.say("десяти.");
+    await expect(answer).toContainText(`Шаг ${step} из десяти.`);
+  }
+  claude.finish();
+  await expect(answer.locator("time")).toHaveCount(1);
+  expect((await times()) - before, "it would be a hundred times and more for each step").toBeLessThan(150);
 });
