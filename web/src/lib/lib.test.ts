@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Account, Provider } from "@/api/types";
 import { guessDeviceName, kindOf } from "./device";
 import { type Hands, type KeyPress, sendsMessage } from "./keys";
-import { codeOfLink, onThisMac } from "./link";
+import { codeOfLink, leadsElsewhere, onThisMac } from "./link";
 import { initialsOf, shortName, signOf, toolName } from "./names";
 import { shortPath } from "./path";
 import { plural } from "./plural";
@@ -88,6 +88,27 @@ describe("the kind of the device", () => {
     expect(kind("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 5)).toBe("ipad");
     expect(kind("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")).toBe("other");
     expect(kind("Mozilla/5.0 (Linux; Android 16) Mobile", 5)).toBe("other");
+  });
+});
+
+describe("a link that is called by an address", () => {
+  it("says where it leads when that is somewhere else", () => {
+    for (const [called, href, elsewhere] of [
+      ["github.com/good/repo", "https://evil.example/x", "evil.example"],
+      ["https://github.com", "https://github.com.evil.example:8443/", "github.com.evil.example:8443"],
+      ["bank.ru", "https://bаnk.ru", "xn--bnk-6cd.ru"],
+      // The letters "а" of the first one are Russian, and it says so itself.
+      ["gіthub.com", "https://github.com/", "github.com"],
+      ["www.example.com", "https://example.com/", undefined],
+      ["example.com/a", "http://EXAMPLE.com/a", undefined],
+      ["Задача 12", "https://tracker.example/12", undefined],
+      ["src/main.rs", "https://github.com/a/b/blob/main/src/main.rs", undefined],
+      ["README.md", "https://github.com/a/b", undefined],
+      ["", "https://example.com", undefined],
+      ["example.com", "mailto:somebody@example.com", undefined],
+    ] as const) {
+      expect(leadsElsewhere(called, href), `${called} ${href}`).toBe(elsewhere);
+    }
   });
 });
 

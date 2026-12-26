@@ -333,6 +333,7 @@ test("text from an agent stays text: no foreign tags, pictures or links to nowhe
       `<img src="https://evil.example/x.png" onerror="window.broken = true"> <script>window.broken = true</script>`,
       "![схема](https://evil.example/pixel.png)",
       "[сайт](https://example.com) [файл](/Users/me/app.tsx) [ловушка](javascript:window.broken=true)",
+      "Возьми **[github.com/good/repo](https://good.example/repo)** и [README.md](https://github.com/good/repo).",
       "```sh\npnpm test\n```",
     ].join("\n\n"),
   );
@@ -345,6 +346,8 @@ test("text from an agent stays text: no foreign tags, pictures or links to nowhe
   await expect(lane.getByRole("link", { name: "Картинка: схема" })).toBeVisible();
   await expect(lane.getByText("файл")).toBeVisible();
   await expect(lane.getByRole("link", { name: /файл|ловушка/ })).toHaveCount(0);
+  // One that calls itself by another address says where it leads. The window of the app has no line for that.
+  await expect(lane.getByRole("paragraph").filter({ hasText: "Возьми" })).toHaveText("Возьми github.com/good/repo (good.example) и README.md.");
   expect(await page.evaluate(() => "broken" in window)).toBe(false);
   expect(asked.filter((url) => url.includes("evil.example"))).toEqual([]);
 });

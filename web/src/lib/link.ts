@@ -16,6 +16,25 @@ export function codeOfLink(words: string): string | undefined {
   return /^[\w-]{8,}$/.test(code) ? code : undefined;
 }
 
+/** Names that agents give to files, and that are names of countries as well: `main.rs`, `README.md`, `run.sh`. */
+const FILES = /^[^/]+\.(md|rs|py|sh|pl|so|cc|ml|ps|mk|zip|mov|app|java|bz)$/i;
+
+/**
+ * What stands behind a link that calls itself by another address: `github.com/good` may lead anywhere, and the window of the app has no line
+ * at its edge that says where to. Nothing for a link that is called by some words.
+ */
+export function leadsElsewhere(called: string, href: string): string | undefined {
+  const name = called.trim();
+  const said = /^(?:https?:\/\/)?((?:[\p{L}\p{N}_-]+\.)+[\p{L}]{2,})(?=$|[/:?#])/iu.exec(name)?.[1];
+  if (said === undefined || FILES.test(name) || !URL.canParse(href)) return undefined;
+  const plain = (host: string) => host.toLowerCase().replace(/^www\./, "");
+  const { host, hostname } = new URL(href);
+  // As the browser writes it, so that letters which only look like others are seen as what they are.
+  const meant = URL.canParse(`https://${said}`) ? new URL(`https://${said}`).hostname : said;
+  // A letter to somebody has no such place.
+  return host === "" || plain(hostname) === plain(meant) ? undefined : host;
+}
+
 /** Leads into the web, or to somebody's letters, and not to a file of the Mac. */
 export const isWebLink = (address: string | undefined): address is string =>
   address !== undefined && /^(https?:\/\/|mailto:)/i.test(address);

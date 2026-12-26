@@ -1,9 +1,9 @@
 import { Square, SquareCheck } from "lucide-react";
-import { type ComponentProps, memo, useMemo } from "react";
+import { Children, type ComponentProps, isValidElement, memo, type ReactNode, useMemo } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Paper } from "@/api/types";
-import { isWebLink } from "@/lib/link";
+import { isWebLink, leadsElsewhere } from "@/lib/link";
 import { PaperMark } from "@/papers/paper-name";
 import { MARK, markPapers } from "@/papers/said";
 import { CodeBlock } from "@/thread/code-block";
@@ -14,12 +14,21 @@ type Props<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<Tag> 
 /** Agents often link to files on the Mac. Those that are there have been marked before (`Marked`), any other is only its words. */
 export function Link({ href, children }: Props<"a">) {
   if (!isWebLink(href)) return <span title={href}>{children}</span>;
+  const elsewhere = leadsElsewhere(wordsOf(children), href);
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-    </a>
+    <>
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+      {elsewhere === undefined ? null : <span className="text-warning"> ({elsewhere})</span>}
+    </>
   );
 }
+
+const wordsOf = (node: ReactNode): string =>
+  Children.toArray(node)
+    .map((one) => (isValidElement<{ children?: ReactNode }>(one) ? wordsOf(one.props.children) : String(one)))
+    .join("");
 
 /** A picture from an address the agent has written would tell its owner that the answer is being read. */
 function Picture({ src, alt }: Props<"img">) {
