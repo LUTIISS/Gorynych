@@ -36,7 +36,7 @@ impl Phone {
     }
 
     pub fn attestation(&self, host: &str) -> Vec<u8> {
-        let point = self.secret.verifying_key().to_encoded_point(false);
+        let point = self.secret.verifying_key().to_sec1_point(false);
         let int = |n: i64| Cbor::Integer(n.into());
         let cose = Cbor::Map(vec![
             (int(1), int(2)),

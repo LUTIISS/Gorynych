@@ -15,7 +15,7 @@ use hmac::{Hmac, Mac as _};
 use jiff::Timestamp;
 use p256::ecdsa::signature::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
-use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
 use p256::{PublicKey, SecretKey, ecdh};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
@@ -94,7 +94,7 @@ pub fn own_key(server: &Server, name: &str) -> Result<SigningKey> {
 }
 
 fn open_part(key: &SigningKey) -> String {
-    encode(key.verifying_key().to_encoded_point(false).as_bytes())
+    encode(key.verifying_key().to_sec1_point(false).as_bytes())
 }
 
 pub fn public_key(server: &Server) -> Result<String> {
@@ -394,7 +394,7 @@ fn hmac(key: &[u8], said: &[&[u8]]) -> [u8; 32] {
 fn seal(plaintext: &[u8], to: &PushTo, ours: &SecretKey, salt: &[u8; 16]) -> Result<Vec<u8>> {
     const RECORD: u32 = 4096;
     let ua_public = PublicKey::from_sec1_bytes(&to.key).context("the key of the phone is broken")?;
-    let as_public = ours.public_key().to_encoded_point(false);
+    let as_public = ours.public_key().to_sec1_point(false);
     let ecdh_secret = ecdh::diffie_hellman(ours.to_nonzero_scalar(), ua_public.as_affine());
     let prk_key = hmac(&to.secret, &[ecdh_secret.raw_secret_bytes()]);
     let ikm = hmac(&prk_key, &[b"WebPush: info\0", &to.key, as_public.as_bytes(), &[1]]);
@@ -473,7 +473,7 @@ mod tests {
     fn apple_reads_what_we_hand_over_and_knows_no_such_phone() {
         let ours = SigningKey::from_slice(&[7; 32]).unwrap();
         let phone = SecretKey::from_slice(&[3; 32]).unwrap();
-        let key = phone.public_key().to_encoded_point(false).as_bytes().to_vec();
+        let key = phone.public_key().to_sec1_point(false).as_bytes().to_vec();
         let to =
             PushTo { endpoint: format!("https://web.push.apple.com/{}", encode(&[1; 96])), key, secret: vec![5; 16] };
         let sealed = seal(b"{}", &to, &secret_key(), &random()).unwrap();

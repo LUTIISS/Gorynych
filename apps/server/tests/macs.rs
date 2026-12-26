@@ -494,7 +494,7 @@ struct Taken<'a> {
 impl<'a> Taken<'a> {
     async fn comes_in(of: &'a Mac) -> Self {
         let key = SigningKey::from_slice(&[7; 32]).unwrap();
-        let open = BASE64.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+        let open = BASE64.encode(key.verifying_key().to_sec1_point(false).as_bytes());
         let (link, _) = of.link();
         let mut mac = Self { of, key, id: String::new(), token: String::new() };
         let proof = proven(&link, &format!("here\n{}\nb\n{open}\nЧужой", of.host()));
@@ -750,7 +750,7 @@ async fn a_code_is_never_said_and_whoever_cannot_show_it_is_not_believed() {
     let here = Mac::new().await;
     let heard = Arc::new(Mutex::new(String::new()));
     let (remembers, key) = (heard.clone(), SigningKey::from_slice(&[9; 32]).unwrap());
-    let open = BASE64.encode(key.verifying_key().to_encoded_point(false).as_bytes());
+    let open = BASE64.encode(key.verifying_key().to_sec1_point(false).as_bytes());
     let lies = move |request: axum::extract::Request| {
         let (remembers, open) = (remembers.clone(), open.clone());
         async move {

@@ -15,7 +15,7 @@ use gorynych_core::model::{Mode, NewMember};
 use gorynych_core::{Core, Paths, log};
 use gorynych_server::{Server, push};
 use hmac::{Hmac, Mac as _};
-use p256::elliptic_curve::sec1::ToEncodedPoint as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
 use p256::{PublicKey, SecretKey, ecdh};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -50,7 +50,7 @@ impl Phone {
     }
 
     fn open_key(&self) -> Vec<u8> {
-        self.key.public_key().to_encoded_point(false).as_bytes().to_vec()
+        self.key.public_key().to_sec1_point(false).as_bytes().to_vec()
     }
 
     /// Waits for the next one and opens it as the browser does.

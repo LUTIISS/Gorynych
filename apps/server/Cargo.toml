@@ -30,7 +30,7 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 jiff = { workspace = true, features = ["serde"] }
 libc.workspace = true
 native-tls = "0.2"
-p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 rust-embed = "8"
 serde.workspace = true
 serde_json.workspace = true

@@ -143,7 +143,7 @@ pub fn own_key(server: &Server) -> Result<SigningKey> {
 }
 
 pub fn open_part(key: &SigningKey) -> Vec<u8> {
-    key.verifying_key().to_encoded_point(false).as_bytes().to_vec()
+    key.verifying_key().to_sec1_point(false).as_bytes().to_vec()
 }
 
 #[derive(Clone, Copy, PartialEq)]
