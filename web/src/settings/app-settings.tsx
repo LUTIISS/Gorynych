@@ -8,6 +8,7 @@ import { Card, Line } from "@/settings/parts";
 import { useData } from "@/state/data";
 import { showNotice } from "@/state/notice";
 import { useSession } from "@/state/session";
+import { setSettings, unlessNo, useSetting } from "@/state/settings";
 import { useStore } from "@/state/store";
 import { isRenewing, renew } from "@/state/update";
 import { text } from "@/text";
@@ -59,11 +60,12 @@ export function AppSettings({ facts, openAtLogin }: App) {
         </Card>
       ) : null}
       <Line id="update" className="flex flex-col gap-3">
-        <Card below={facts?.window ? <NoNewer /> : undefined}>
+        <Card>
           <p className="flex min-h-12 items-center justify-between gap-4 px-4">
             {words.version}
             <span className="text-muted-foreground tabular-nums">{facts?.version}</span>
           </p>
+          {facts?.window ? <LooksForNewer /> : null}
         </Card>
         {facts?.window ? <Newer /> : null}
       </Line>
@@ -71,7 +73,21 @@ export function AppSettings({ facts, openAtLogin }: App) {
   );
 }
 
-const NoNewer = () => (useData((data) => data.update) ? null : text.update.comes);
+/** The only thing for which the app itself goes into the net without being asked, so it can be switched off. */
+function LooksForNewer() {
+  const looks = useSetting("updates", unlessNo);
+  const words = text.update;
+  return (
+    <Line id="looks" className="px-4 py-1.5">
+      <Switch
+        label={words.looks}
+        hint={looks ? words.comes : words.looksNot}
+        on={looks}
+        onChange={(on) => void setSettings({ updates: on ? null : false })}
+      />
+    </Line>
+  );
+}
 
 function Newer() {
   const update = useData((data) => data.update);

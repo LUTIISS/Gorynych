@@ -58,11 +58,13 @@ themselves and wait for a press.
 ## What leaves your Mac
 
 Nothing by way of us: there is no server of ours and no telemetry. The three programs talk to their makers as they do in a
-terminal. The app itself goes into the net for a newer version of itself, once in six hours, and for what you turn on: the model
-for speech, the address for your phone through Tailscale Funnel, and notifications on it. What goes through that address is sealed
-on the phone and opened on the Mac. A notification is sealed on the Mac and opened on the phone: the service of Apple that brings
+terminal. The app itself goes into the net for a newer version of itself, once in six hours unless you switch that off, and for
+what you turn on: the model for speech, the address for your phone through Tailscale Funnel, and notifications on it. What goes
+through that address is sealed on the phone and opened on the Mac. A notification is sealed on the Mac and opened on the phone: the service of Apple that brings
 it sees when it comes and for which phone, and not what it says. A phone that cannot reach your Mac asks Apple and Tailscale
 whether there is a net at all, so that it can say where the way ends. That request says nothing about you.
+
+Every address it can go to, what it is built with, and where it runs and does not: [docs/platforms.md](docs/platforms.md).
 
 It never reads, copies or keeps a login. Signing in is done by the programs, and limits are asked from them.
 

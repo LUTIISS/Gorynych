@@ -107,7 +107,15 @@ test("a newer version of the app waits for a press, and a browser is not asked",
   core.update = undefined;
   core.app = { atLogin: false };
   await page.reload();
-  await expect(app).toContainText("Новую версию Горыныч найдёт сам и предложит здесь.");
+  const looks = app.getByRole("switch", { name: "Искать новые версии" });
+  await expect(looks).toBeChecked();
+  await expect(app).toContainText("Раз в шесть часов спрашивает GitHub, нет ли версии новее");
+  await looks.click();
+  await expect(app).toContainText("Сам Горыныч не спрашивает.");
+  await page.reload();
+  await expect(looks).not.toBeChecked();
+  await looks.click();
+  await expect(looks).toBeChecked();
   core.setUpdate({ version: "0.3.0", problem: "Подпись не наша" });
   await expect(app).toContainText("Версия 0.3.0 не подошла. Подпись не наша");
   await expect(waits).toHaveCount(0);

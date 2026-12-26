@@ -110,6 +110,7 @@ export const places: readonly Place[] = [
   page("app"),
   { section: "app", line: "login", name: ({ setup }) => setup.atLogin },
   { section: "app", line: "update", name: ({ setup }) => setup.lines.update },
+  { section: "app", line: "looks", name: ({ update }) => update.looks, says: ({ update }) => update.comes, app: true },
   // It takes along what others set, so it has their words as well, and they are meant first.
   { ...page("profile"), says: ({ profile }) => profile.lead, find: ({ profile }) => profile.find },
 ];

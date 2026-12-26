@@ -43,6 +43,7 @@ const LATER = new Set([
   "devices/password",
   "devices/awake",
   "app/login",
+  "app/looks",
   "state/programs",
   "state/disk",
   "state/failures",

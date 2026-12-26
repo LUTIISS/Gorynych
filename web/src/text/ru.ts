@@ -221,6 +221,7 @@ const text = {
       app: "программа запуск",
       "app/login": "автозапуск запускать при включении старт",
       "app/update": "обновить новая версия апдейт какая версия",
+      "app/looks": "проверять обновления автоматически интернет сеть",
     } as Readonly<Record<string, string>>,
     /** At the right of a row in the list: how things are now, in a word. */
     now: {
@@ -3129,7 +3130,9 @@ const text = {
     renew: "Обновить",
     renewTo: (version: string) => `Обновить до ${version}`,
     hint: "Горыныч закроется и сразу откроется новым. Чаты и окна останутся на месте.",
-    comes: "Новую версию Горыныч найдёт сам и предложит здесь.",
+    looks: "Искать новые версии",
+    comes: "Раз в шесть часов спрашивает GitHub, нет ли версии новее, и предлагает её здесь. О тебе ничего не сообщает.",
+    looksNot: "Сам Горыныч не спрашивает. Новые версии лежат на github.com/LUTIISS/Gorynych.",
     refused: (version: string, problem: string) => `Версия ${version} не подошла. ${problem}`,
     failed: (problem: string) => `Обновить не получилось. ${problem}`,
   },

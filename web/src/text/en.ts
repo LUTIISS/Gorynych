@@ -167,6 +167,7 @@ export const en: Words = {
         app: "program start",
         "app/login": "autostart launch startup boot",
         "app/update": "upgrade new version which version",
+        "app/looks": "check for updates automatic internet network privacy",
       },
       now: {
         off: "Off",
@@ -2803,7 +2804,9 @@ export const en: Words = {
       renew: "Update",
       renewTo: (version) => `Update to ${version}`,
       hint: "Gorynych closes and opens again right away as the new version. The chats and the windows stay where they are.",
-      comes: "Gorynych finds new versions on its own and offers them here.",
+      looks: "Look for new versions",
+      comes: "Asks GitHub every six hours whether there is a newer one, and offers it here. Nothing about you is sent.",
+      looksNot: "Gorynych does not ask by itself. New versions are at github.com/LUTIISS/Gorynych.",
       refused: (version, problem) => `Version ${version} could not be used. ${problem}`,
       failed: (problem) => `The update did not work. ${problem}`,
     },
