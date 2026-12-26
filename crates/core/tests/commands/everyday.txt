@@ -345,3 +345,325 @@ git apply <<'EOF'
 EOF
 ===
 claude mcp list && codex mcp list
+===
+pytest -k deploy
+===
+pytest -k "publish or push"
+===
+cargo test deploy
+===
+cargo test publish
+===
+npx vitest run deploy
+===
+npx jest publish
+===
+npx playwright test push
+===
+go test ./deploy/...
+===
+npx prettier --write deploy.yml
+===
+npx eslint src/publish.ts
+===
+cargo build --release
+===
+swift build -c release
+===
+flutter build ios --release
+===
+./gradlew assembleRelease
+===
+./gradlew publishToMavenLocal
+===
+mvn clean install
+===
+mvn clean package
+===
+xcodebuild -scheme App -configuration Release build
+===
+npm install push
+===
+npm install release-it --save-dev
+===
+pip install upload
+===
+fd deploy src
+===
+fd -e ts . src -x wc -l
+===
+fd -e snap . src -x rm
+===
+sips -g pixelWidth -g pixelHeight ~/Desktop/photo.png
+===
+sips -Z 1200 ~/Desktop/photo.png --out public/photo.png
+===
+sips -Z 1200 public/photo.png
+===
+mogrify -resize 50% public/*.jpg
+===
+php artisan migrate
+===
+php artisan test
+===
+python manage.py migrate
+===
+python3 manage.py runserver
+===
+mix test
+===
+mix ecto.migrate
+===
+npx sequelize-cli db:migrate
+===
+node -e "console.log(process.env.HOME)"
+===
+python3 -c "import urllib.request; print(urllib.request.urlopen('https://example.com').read())"
+===
+goreleaser build --snapshot --clean
+===
+goreleaser release --snapshot --clean
+===
+goreleaser check
+===
+cargo release patch
+===
+cargo workspaces list
+===
+npx release-it --dry-run
+===
+npx lerna run build
+===
+dotnet nuget list source
+===
+dotnet build
+===
+pod install
+===
+eas build --platform ios --profile preview
+===
+eas whoami
+===
+firebase emulators:start
+===
+firebase use staging
+===
+railway logs
+===
+railway run pnpm dev
+===
+cdk synth
+===
+cdk diff
+===
+terragrunt plan
+===
+turso db list
+===
+helmfile diff
+===
+mkdocs serve
+===
+shopify theme dev
+===
+shopify app dev
+===
+clasp pull
+===
+xcrun simctl list
+===
+xcrun simctl boot "iPhone 15"
+===
+xcrun notarytool history
+===
+xcrun stapler staple App.dmg
+===
+tailscale status
+===
+cloudflared --version
+===
+ngrok version
+===
+supabase start
+===
+supabase secrets list
+===
+supabase gen types typescript --local
+===
+doppler run -- pnpm dev
+===
+mise run test
+===
+mise install
+===
+composer install
+===
+composer run test
+===
+hatch run test
+===
+hg status
+===
+git config core.hooksPath .husky
+===
+docker run --rm -v "$PWD":/app node:24 node -v
+===
+make -f build.mk test
+===
+echo push
+===
+grep -rn deploy src
+===
+rg "git push" docs
+===
+ls ~/Documents
+===
+cat docs/deploy.md
+===
+helm template chart
+===
+gh run watch
+===
+npx changeset
+===
+npx changeset version
+===
+git -c core.pager=cat log
+===
+git -c core.editor=true rebase --continue
+===
+GIT_EDITOR=true git rebase --continue
+===
+GIT_SEQUENCE_EDITOR="sed -i '' 's/^pick/fixup/'" git rebase -i HEAD~3
+===
+GIT_SSH_COMMAND="ssh -o BatchMode=yes" git fetch
+===
+git -c advice.detachedHead=false checkout v1
+===
+git -c core.hooksPath=/dev/null commit -m x
+===
+git -c commit.gpgsign=false commit -m x
+===
+git -c color.ui=always diff
+===
+git config core.hooksPath .githooks
+===
+git config --get core.hooksPath
+===
+git config core.pager
+===
+git config user.name x
+===
+git config pull.rebase true
+===
+git config core.autocrlf input
+===
+cat .claude/settings.json
+===
+ls .husky
+===
+sed -n 1,20p .husky/pre-commit
+===
+mv src/a.ts src/b.ts
+===
+python3 -c "import json; print(json.load(open('package.json'))['version'])"
+===
+cmd="pnpm build"; $cmd
+===
+FLAGS="--fix --quiet"; pnpm eslint $FLAGS src
+===
+A=(src tests); pnpm eslint "${A[@]}"
+===
+watch 'git status'
+===
+watch -n 2 kubectl get pods
+===
+tmux new-session -d -s dev 'pnpm dev'
+===
+tmux send-keys -t dev 'pnpm dev' Enter
+===
+tmux kill-session -t dev
+===
+concurrently "pnpm dev" "pnpm test --watch"
+===
+nodemon --exec "node server.js"
+===
+hyperfine 'pnpm build'
+===
+cat > /tmp/x.sh <<'EOF'
+rm -rf dist
+pnpm build
+EOF
+bash /tmp/x.sh
+===
+cat > scripts/dev.sh <<'EOF'
+#!/bin/sh
+pnpm dev
+EOF
+chmod +x scripts/dev.sh
+===
+cat > deploy.sh <<'EOF'
+#!/bin/sh
+ssh server 'systemctl restart app'
+EOF
+chmod +x deploy.sh
+===
+find dist -name '*.map' | xargs -I{} sh -c 'gzip -9 {}'
+===
+find src -name '*.ts' | xargs -n1 sh -c 'wc -l "$0"'
+===
+while read -r f; do echo "$f"; done < list.txt
+===
+for f in src/*.ts; do echo "$f"; done
+===
+trap 'kill 0' EXIT
+===
+T=$(mktemp -d) && cp a.txt "$T"
+===
+f() { echo "$1"; }; f x
+===
+zip -r out.zip dist
+===
+cp .env.example .env
+===
+direnv status
+===
+mise ls
+===
+printenv PATH
+===
+env | grep NODE
+===
+echo '{}' > .vscode/settings.json
+===
+git log --format='%an <%ae>' | sort -u
+===
+git commit -m "chore: rm -rf dist before the build"
+===
+git commit -m "docs: how to git push"
+===
+gh pr view 12 --comments
+===
+bd create "git push fails on main"
+===
+npx tsx scripts/build.ts
+===
+bash scripts/check.sh
+===
+./scripts/check.sh
+===
+docker compose up -d && docker compose logs -f
+===
+xcodebuild test -scheme App -destination 'platform=iOS Simulator,name=iPhone 15'
+===
+npx prettier@3 --check .
+===
+npx create-vite@latest site
+===
+export NODE_ENV=production
+===
+hatch run lint
+===
+python3 setup.py build
+===
+php artisan make:model Note

@@ -23,6 +23,8 @@ What is refused in the mode “Never asks”, and for how long “Just this once
      `/tmp` and new files in the home folder are fine.
    - `risk/acts.rs` names what it does: commit, push, merge, publish, keys. Whatever it names is asked about by itself, but for a commit, a
      package, a page and a key that stays here (`is_a_reason`), so a program that is new there is written down once.
+   - `risk/out.rs` is the list of programs that publish or empty something by their words, like `shopify theme push`. One more is one line there.
+     A word that ends in `:deploy`, `.publish` or `:drop` is known without a line.
 4. **Both lists again.** A rule that is wider than its reason makes an everyday command wait for somebody at night.
 
 ## What to keep in mind

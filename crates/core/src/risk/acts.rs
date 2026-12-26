@@ -13,7 +13,8 @@ use serde_json::Value;
 
 use super::{
     Args, FOUND, LANGUAGES, Line, Need, Place, READS, Request, SHELLS, WITH, after_words_of_the_shell, base,
-    does_nothing, gh_asks, is_here, is_history, is_secret, runs_another, says_it_leaves, script_in, words_in,
+    does_nothing, gh_asks, is_here, is_history, is_secret, named, out, runs_another, said_by, says_it_leaves,
+    script_in, without_version, words_in,
 };
 use crate::shell::{self, Command, Step};
 
@@ -298,6 +299,32 @@ const OF_A_SCRIPT: [Act; 9] = [
     Act::Write,
     Act::Publish,
 ];
+/// They are given whole command lines to run, each in one word.
+const GIVEN_LINES: &[&str] =
+    &["chokidar", "concurrently", "entr", "expect", "hyperfine", "nodemon", "onchange", "screen", "tmux", "watchexec"];
+
+/// Settings of git, and names around it, that are a program. In small letters.
+const PROGRAMS_OF_GIT: &[&str] = &[
+    "core.askpass",
+    "core.editor",
+    "core.fsmonitor",
+    "core.gitproxy",
+    "core.pager",
+    "core.sshcommand",
+    "diff.external",
+    "git_askpass",
+    "git_editor",
+    "git_external_diff",
+    "git_pager",
+    "git_proxy_command",
+    "git_sequence_editor",
+    "git_ssh",
+    "git_ssh_command",
+    "interactive.difffilter",
+    "sequence.editor",
+    "uploadpack.packobjectshook",
+];
+
 /// These are no reason to ask.
 const EVERYDAY: [Act; 4] = [Act::Commit, Act::CommitMain, Act::Packages, Act::Web];
 
@@ -404,6 +431,9 @@ impl Place<'_> {
         let mut own = Found::default();
         own.extend((!writes.iter().all(|to| self.may_put(to))).then_some(Act::Lose));
         own.extend(writes.iter().chain(&reads).any(|path| has_keys(path)).then_some(Act::Keys));
+        for (name, value) in words.iter().skip_while(|word| *word == "export").map_while(|word| named(word)) {
+            self.setting_of_git(&name.to_lowercase(), value, &mut own);
+        }
         self.take(own, found);
         // `bash < ship.sh`
         let given: Vec<String> = reads.iter().filter_map(|from| self.text_of(from, LARGEST_SCRIPT)).collect();
@@ -419,7 +449,7 @@ impl Place<'_> {
         let Some((program, rest)) = words.split_first() else { return };
         let (name, plain) = (base(program), Args::read(base(program), rest).plain);
         let text = match name {
-            "echo" | "printf" => rest.join(" ").replace("\\n", "\n"),
+            "echo" | "printf" => said_by(name, rest),
             _ => given.join("\n"),
         };
         if text.is_empty() {
@@ -437,6 +467,10 @@ impl Place<'_> {
 
     /// One command with its words, after those of the shell.
     fn one(&self, words: &[String], found: &mut Found) {
+        // `watch 'git push'`, or `$run` for a whole line. A path may have a space in it.
+        if words.first().is_some_and(|word| word.contains(' ') && !word.starts_with(['/', '.', '~'])) {
+            return self.look_through(&words.join(" "), found);
+        }
         let mut own = Found::default();
         self.look_up(words, &mut own);
         if self.is_regretted(words) {
@@ -469,7 +503,7 @@ impl Place<'_> {
             return;
         }
         if let Some(own) = runs_another(name) {
-            let mut inner = Args::inner(name, rest, own).to_vec();
+            let mut inner = without_version(Args::inner(name, rest, own));
             if matches!(name, "xargs" | "parallel") && !inner.is_empty() {
                 inner = inner.iter().map(|word| word.replace("{}", FOUND)).collect();
                 inner.push(FOUND.into());
@@ -484,20 +518,21 @@ impl Place<'_> {
             found.insert(Act::Packages);
         }
         let publishes = WITH.iter().any(|(program, words)| {
-            let is_for_packages = matches!(*program, "brew" | "defaults" | "mysqladmin");
-            *program == name && !is_for_packages && words.contains(&first)
+            let is_for_this_mac =
+                matches!(*program, "brew" | "defaults" | "direnv" | "gorynych" | "mise" | "mysqladmin");
+            *program == name && !is_for_this_mac && words.contains(&first)
         });
         let is_script = match name {
             "make" | "gmake" | "just" | "task" | "rake" => args.plain.iter().any(|word| says_it_leaves(word)),
-            "npm" | "pnpm" | "yarn" | "bun" | "turbo" | "nx" | "lerna" => says_it_leaves(script_in(&args)),
+            "npm" | "pnpm" | "yarn" | "bun" | "turbo" | "nx" | "lerna" | "composer" | "hatch" | "mise" | "pdm"
+            | "poe" => says_it_leaves(script_in(&args)),
             _ if SHELLS.contains(&name) || LANGUAGES.contains(&name) => says_it_leaves(script_in(&args)),
             _ => program.contains('/') && says_it_leaves(name),
         };
-        let is_deploy = matches!(first, "deploy" | "publish") && !super::ONLY_NAMES.contains(&name)
-            || first == "pub" && second == "publish";
-        if publishes || is_deploy || is_script {
+        if publishes || is_script {
             found.insert(Act::Publish);
         }
+        found.extend(out::says(name, &args));
         match name {
             "git" => self.git_does(&args, found),
             "gh" => gh_does(rest, &args, found),
@@ -519,7 +554,7 @@ impl Place<'_> {
                 } else if said.is_empty()
                     && let Some(text) = self.text_of(first, LARGEST_LIST)
                 {
-                    self.script(&text, self.here.clone(), found);
+                    self.script_at(first, &text, found);
                 }
             }
             // Graphite: branches that lie on each other, each with a pull request.
@@ -533,10 +568,21 @@ impl Place<'_> {
                 _ => {}
             },
             "trap" => self.look_through(first, found),
-            // They are given a whole command line to run.
-            "tmux" | "screen" | "script" | "expect" | "jj" => self.named_in(&rest.join(" "), found),
+            _ if GIVEN_LINES.contains(&name) => {
+                self.named_in(&rest.join(" "), found);
+                rest.iter().filter(|word| word.contains(' ')).for_each(|line| self.look_through(line, found));
+            }
+            "jj" => self.named_in(&rest.join(" "), found),
+            "fd" | "fdfind" => {
+                let is_run = |word: &String| matches!(word.as_str(), "-x" | "--exec" | "-X" | "--exec-batch");
+                if let Some(at) = rest.iter().position(is_run) {
+                    let mut words: Vec<String> = rest[at + 1..].iter().map(|word| word.replace("{}", FOUND)).collect();
+                    words.push(FOUND.into());
+                    self.with_found(name, &rest[..at]).one(after_words_of_the_shell(&words), found);
+                }
+            }
             "find" => {
-                let place = self.with_finds(rest);
+                let place = self.with_found("find", rest);
                 let is_run = |word: &String| matches!(word.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir");
                 for words in rest.split(is_run).skip(1) {
                     let words = words.iter().take_while(|word| !matches!(word.as_str(), ";" | "+"));
@@ -550,7 +596,7 @@ impl Place<'_> {
                 }
             }
             "npm" | "pnpm" | "yarn" | "bun" if matches!(first, "exec" | "dlx" | "x") => {
-                self.one(Args::inner("npx", &Args::inner(name, rest, 0)[1..], 0), found);
+                self.one(&without_version(Args::inner("npx", &Args::inner(name, rest, 0)[1..], 0)), found);
             }
             "bun" if args.has(&["e", "p", "eval", "print"]) => self.another_language(&args, found),
             // It makes a commit, and many let their own script push it.
@@ -576,6 +622,14 @@ impl Place<'_> {
                 let folder = there.map_or(self.here.clone(), |there| self.whole(there));
                 let files: Vec<&str> = args.values(&["f", "file", "makefile"]).collect();
                 self.rules_of_make(folder, &files, &args.plain, found);
+                if files.contains(&"-") {
+                    self.line.texts.iter().for_each(|text| self.named_in(text, found));
+                }
+            }
+            // The frameworks have a program of their own behind it.
+            "php" | "python" | "python3" if matches!(base(first), "artisan" | "manage.py" | "setup.py") => {
+                let at = rest.iter().position(|word| word == first).unwrap_or_default();
+                self.one(&rest[at..], found);
             }
             // `python -m pip install x`
             "python" | "python3" if rest.iter().any(|word| word == "-m") => {
@@ -611,11 +665,13 @@ impl Place<'_> {
             }
             _ if FAR.contains(&name) && self.is_regretted(words) => _ = found.insert(Act::Publish),
             _ if program.contains('/') => {
-                let text = self.text_of(program, LARGEST_LIST).filter(|text| text.starts_with("#!"));
-                let Some(text) = text else { return };
+                // Without a first line that names a program the shell runs it.
+                let is_of_the_shell = self.is_new(program) || name.ends_with(".sh");
+                let is_one = |text: &String| text.starts_with("#!") || is_of_the_shell;
+                let Some(text) = self.text_of(program, LARGEST_LIST).filter(is_one) else { return };
                 let runs = text.lines().next().unwrap_or_default();
-                if runs.ends_with("sh") || runs.contains("sh ") {
-                    self.script(&text, self.here.clone(), found);
+                if !runs.starts_with("#!") || runs.ends_with("sh") || runs.contains("sh ") {
+                    self.script_at(program, &text, found);
                 } else if text.len() as u64 <= LARGEST_SCRIPT {
                     self.named_in(&text, found);
                 }
@@ -649,6 +705,20 @@ impl Place<'_> {
             return Some(text.clone());
         }
         words_in(&whole, most)
+    }
+
+    /// Whether the commands before this one have written it.
+    fn is_new(&self, path: &str) -> bool {
+        self.whole(path).is_some_and(|whole| self.written.contains_key(&whole))
+    }
+
+    /// One that was written a moment ago is no script of the project: all that it does was told here.
+    fn script_at(&self, path: &str, text: &str, found: &mut Found) {
+        if self.is_new(path) && self.depth < DEEPEST {
+            Place { depth: self.depth + 1, line: Line::default(), ..self.clone() }.look_through(text, found);
+        } else {
+            self.script(text, self.here.clone(), found);
+        }
     }
 
     /// Commands that stand somewhere else and run in this folder.
@@ -742,6 +812,10 @@ impl Place<'_> {
         }
         for text in &said {
             self.named_in(text, found);
+            // A key in the same text gets away with it (`is_risky`).
+            let mut addresses = text.split("://").skip(1);
+            let is_far = text.contains("http") && addresses.any(|rest| !is_here(rest));
+            found.extend(is_far.then_some(Act::Web));
             let mut names = text.split(|letter: char| letter.is_whitespace() || "\"'`()[]{},;=".contains(letter));
             found.extend(names.any(has_keys).then_some(Act::Keys));
         }
@@ -905,6 +979,47 @@ impl Place<'_> {
         Some((Place { here: Some(there), branch: None, ..self.clone() }, args))
     }
 
+    /// `-c core.sshCommand=...`, `git config alias.p '!git push'`, `GIT_EDITOR=... git rebase -i`: a program that git runs, now or with the
+    /// next command of the person.
+    fn setting_of_git(&self, name: &str, value: &str, found: &mut Found) {
+        // They only show something or wait for the person, or are what git takes by itself.
+        const KNOWN: &[&str] = &[
+            "",
+            ":",
+            "cache",
+            "cat",
+            "code",
+            "delta",
+            "false",
+            "less",
+            "nano",
+            "osxkeychain",
+            "ssh",
+            "store",
+            "true",
+            "vi",
+            "vim",
+        ];
+        let ends = [".clean", ".cmd", ".command", ".driver", ".helper", ".process", ".program", ".smudge", ".textconv"];
+        let runs = PROGRAMS_OF_GIT.contains(&name)
+            || name.starts_with("alias.") && value.starts_with('!')
+            || name.starts_with("pager.")
+            || ends.iter().any(|end| name.contains('.') && name.ends_with(end));
+        if name == "core.hookspath" {
+            found.extend((value != "/dev/null" && !self.holds(value)).then_some(Act::Lose));
+        }
+        let line = value.trim_start_matches('!');
+        let leads_somewhere = line.split(' ').any(|word| word.len() > 1 && word.starts_with(['/', '.', '~']));
+        let is_one = !leads_somewhere && !line.contains([';', '&', '|', '$', '`', '\n']);
+        let is_known = is_one && KNOWN.contains(&line.split(' ').next().unwrap_or_default());
+        if !runs || is_known || line == "gh auth git-credential" {
+            return;
+        }
+        self.look_through(line, found);
+        // A program of nobody knows whom, or a file that it reads. Beside a commit something unclear would pass for one.
+        found.extend(leads_somewhere.then_some(Act::Lose));
+    }
+
     fn git_does(&self, args: &Args, found: &mut Found) {
         let Some((act, others)) = args.plain.split_first() else { return };
         let has = |names: &[&str]| args.has(names);
@@ -913,6 +1028,12 @@ impl Place<'_> {
         }
         if !OF_GIT.contains(act) {
             found.insert(Act::Unclear);
+        }
+        for (name, value) in args.values(&["c"]).filter_map(|setting| setting.split_once('=')) {
+            self.setting_of_git(&name.to_lowercase(), value, found);
+        }
+        if let ("config", [name, value, ..]) = (*act, others) {
+            self.setting_of_git(&name.to_lowercase(), value, found);
         }
         // In a folder that only the shell knows it may be the main branch.
         let is_unknown =

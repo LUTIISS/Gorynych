@@ -14,6 +14,7 @@ use crate::orders;
 use crate::shell::{self, Step};
 
 mod acts;
+mod out;
 use acts::Found;
 pub use acts::{Act, Acts, acts};
 
@@ -112,9 +113,13 @@ impl Need {
         };
         let from = words.iter().take_while(is_owner).count();
         let own = &words[from..];
-        let is_look = KNOWN.contains(&own.join(" ").as_str())
-            || own.first().is_some_and(|word| is_one(LOOKS, word)) && !words.iter().any(|word| is_one(DOES, word));
-        let is_browser = BROWSERS.iter().any(|name| whose.contains(name));
+        // `search_and_book`: two things in one.
+        let does_both = own.iter().any(|word| word == "and");
+        let looks = own.first().is_some_and(|word| is_one(LOOKS, word)) && !words.iter().any(|word| is_one(DOES, word));
+        let is_look = !does_both && (looks || KNOWN.contains(&own.join(" ").as_str()));
+        // A file of this Mac that goes to a page, and code that is no part of one.
+        let is_browser = BROWSERS.iter().any(|name| whose.contains(name))
+            && !words.iter().any(|word| ["code", "file", "install", "upload"].contains(&word.as_str()));
         match (is_look || is_browser, server.is_empty() || tool.is_empty()) {
             (true, _) => Self::Look,
             (_, true) => Self::Other,
@@ -331,8 +336,10 @@ const NOWHERE: &[&str] = &["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"
 const ALWAYS: &[&str] = &[
     "ansible",
     "ansible-playbook",
+    "at",
     "aws",
     "az",
+    "batch",
     "chown",
     "chsh",
     "crontab",
@@ -418,6 +425,9 @@ const WITH: &[(&str, &[&str])] = &[
     ("twine", &["upload"]),
     ("brew", &["uninstall", "remove", "services"]),
     ("defaults", &["write", "delete", "import"]),
+    // From then on what stands in a file of the folder runs whenever somebody goes there.
+    ("direnv", &["allow", "grant", "permit"]),
+    ("mise", &["trust"]),
     // A link with which one comes in here, and can answer for the person.
     ("gorynych", &["link"]),
     ("mysqladmin", &["drop"]),
@@ -639,7 +649,7 @@ impl<'a> Place<'a> {
                 };
             }
             "popd" => self.here = self.left.pop().flatten(),
-            "echo" | "printf" => self.line.texts.push(rest.join(" ")),
+            "echo" | "printf" => self.line.texts.push(said_by(base(program), rest)),
             "curl" | "wget" => self.has_fetched |= Request::read(base(program), rest).is_foreign,
             _ => {}
         }
@@ -657,19 +667,20 @@ impl<'a> Place<'a> {
     }
 
     /// For the commands behind `-exec`: they get the names that this `find` finds.
-    fn with_finds(&self, rest: &[String]) -> Self {
+    fn with_found(&self, program: &str, rest: &[String]) -> Self {
         let texts = self.line.texts.clone();
-        Place { line: Line { texts, ..self.finds("find", rest) }, ..self.clone() }
+        Place { line: Line { texts, ..self.finds(program, rest) }, ..self.clone() }
     }
 
     /// About the names of files that a command prints: whether they may lead out of the project or into the notes, and
     /// whether they were chosen by their name.
     fn finds(&self, program: &str, rest: &[String]) -> Line {
         let plain = Args::read(program, rest).plain;
+        let plain_first = plain.first().copied().unwrap_or_default();
         let from: Vec<&str> = match program {
             "find" => rest.iter().map(String::as_str).take_while(|word| !word.starts_with(['-', '!', '('])).collect(),
             // The first word is what it looks for.
-            "grep" | "rg" | "ag" => plain.into_iter().skip(1).collect(),
+            "grep" | "rg" | "ag" | "fd" | "fdfind" => plain.into_iter().skip(1).collect(),
             _ => plain,
         };
         let is_far = !self.holds(".") || from.iter().any(|path| !self.holds(path));
@@ -682,9 +693,13 @@ impl<'a> Place<'a> {
             let may_be_history = pattern.starts_with(".g") && (pattern.starts_with(".git") || pattern.contains('*'));
             matches!(two[0].as_str(), "-name" | "-iname") && !is_everything(pattern) && !may_be_history
         };
-        let is_chosen = rest.windows(2).any(is_named) && !has(&["!", "-not", "-o", "-or"]) || has(&["-empty"]);
+        let is_chosen = match program {
+            "find" => rest.windows(2).any(is_named) && !has(&["!", "-not", "-o", "-or"]) || has(&["-empty"]),
+            "fd" | "fdfind" => has(&["-e", "--extension", "-g", "--glob"]) || !matches!(plain_first, "" | "."),
+            _ => false,
+        };
         let gives_orders = from.iter().any(|path| self.is_ordering(path));
-        Line { texts: Vec::new(), is_far, is_noted, is_chosen: program == "find" && is_chosen, gives_orders }
+        Line { texts: Vec::new(), is_far, is_noted, is_chosen, gives_orders }
     }
 
     /// By the way it is done, and by the place, whatever it is called (`one` in `risk/acts.rs`). Commands in it are looked at by themselves.
@@ -706,7 +721,6 @@ impl<'a> Place<'a> {
         let is_named = ALWAYS.contains(&name) && !only_tells
             || name.starts_with("mkfs")
             || WITH.iter().any(|(program, words)| *program == name && words.contains(&first))
-            || !ONLY_NAMES.contains(&name) && matches!(first, "deploy" | "publish")
             || program.contains('/') && says_far(name);
         let empties = has(&["force-reset", "accept-data-loss"])
             || matches!((first, second), ("migrate" | "db" | "database", "reset" | "drop"));
@@ -723,8 +737,14 @@ impl<'a> Place<'a> {
                 let is_told = has(&["c", "e", "m", "p", "r", "eval", "print"]);
                 let is_changed = |path: &&str| lies_far(path) || self.is_ordering(path);
                 let changes = matches!(name, "perl" | "ruby") && has(&["i"]) && args.plain.iter().any(is_changed);
-                let is_an_order = rest.iter().chain(&self.line.texts).any(|text| orders::are_changed_by(text));
-                changes || is_an_order || says_far(script_in(&args)) || self.has_fetched && first.is_empty() && !is_told
+                let code = || rest.iter().chain(&self.line.texts);
+                let is_far = code().any(|text| self.deletes_far(text));
+                let is_an_order = code().any(|text| orders::are_changed_by(text));
+                changes
+                    || is_far
+                    || is_an_order
+                    || says_far(script_in(&args))
+                    || self.has_fetched && first.is_empty() && !is_told
             }
             // An agent that gives itself or another one a server, a right or a program that is started with it.
             "agy" | "claude" | "codex" | "gemini" | "opencode" => {
@@ -752,7 +772,7 @@ impl<'a> Place<'a> {
             "rm" | "rmdir" | "unlink" | "shred" | "rimraf" | "trash" | "del" | "del-cli" => {
                 args.plain.iter().any(|path| !self.may_lose(path))
             }
-            "find" => rest.iter().any(|word| word == "-delete") && !self.with_finds(rest).may_lose(FOUND),
+            "find" => rest.iter().any(|word| word == "-delete") && !self.with_found("find", rest).may_lose(FOUND),
             "mv" => {
                 let is_part_of_history = |path: &&str| self.whole(path).is_some_and(|whole| is_history(&whole));
                 args.plain.iter().any(|path| lies_far(path) || is_part_of_history(path) || self.is_ordering(path))
@@ -787,6 +807,9 @@ impl<'a> Place<'a> {
                 let is_mode = |word: &str| word.chars().all(|c| c.is_ascii_digit() || "ugoa+-=rwxXst,".contains(c));
                 args.plain.iter().any(|path| !is_mode(path) && lies_far(path))
             }
+            // They write over the picture they are given.
+            "mogrify" | "rename" => args.plain.iter().any(lies_far),
+            "sips" => !has(&["g", "getProperty", "o", "out"]) && args.plain.iter().any(lies_far),
             // In place, and not only shown.
             "sed" if has(&["i", "in-place"]) => {
                 let own = usize::from(!has(&["e", "f", "expression", "file"]));
@@ -806,6 +829,15 @@ impl<'a> Place<'a> {
             }
             _ => false,
         }
+    }
+
+    /// `shutil.rmtree('/Users/me/Documents/old')`: code that deletes, and a path in it that leads out of the project.
+    fn deletes_far(&self, code: &str) -> bool {
+        const DELETES: &[&str] =
+            &["rmtree", "rmSync", "rmdir", "rm_rf", "unlink", "os.remove", "fs.rm(", "File.delete", "FileUtils.rm"];
+        let leads_out = |word: &str| word.len() > 1 && word.starts_with(['/', '~']) && !self.holds(word);
+        let mut words = code.split(|letter: char| letter.is_whitespace() || "\"'`()[]{},;=".contains(letter));
+        DELETES.iter().any(|word| code.contains(word)) && words.any(leads_out)
     }
 
     /// `+++ b/.claude/settings.json`
@@ -1081,6 +1113,8 @@ fn runs_another(program: &str) -> Option<usize> {
         | "watch" | "xargs" | "parallel" | "npx" | "bunx" | "pnpx" | "uvx" => Some(0),
         // Those of macOS.
         "arch" | "sandbox-exec" | "ssh-agent" | "taskpolicy" | "xcrun" => Some(0),
+        "busybox" | "chronic" | "sshpass" | "toybox" | "unbuffer" => Some(0),
+        "script" => Some(1),
         _ => None,
     }
 }
@@ -1104,6 +1138,8 @@ fn with_value(program: &str) -> (&'static str, &'static [&'static str]) {
         "arch" => ("ed", &[]),
         "sandbox-exec" => ("fnpD", &[]),
         "ssh-agent" => ("aEPt", &[]),
+        "sshpass" => ("dfpP", &[]),
+        "script" => ("t", &[]),
         "taskpolicy" => ("cdglpt", &[]),
         "xcrun" => ("", &["sdk", "toolchain"]),
         "exec" => ("a", &[]),
@@ -1185,6 +1221,24 @@ fn after_words_of_the_shell(words: &[String]) -> &[String] {
         Some(at) => &words[at..],
         None => words,
     }
+}
+
+/// `npx vercel@latest`, `npx @vscode/vsce@3 publish`: the version says nothing of what it does.
+fn without_version(words: &[String]) -> Vec<String> {
+    let mut words = words.to_vec();
+    if let Some(program) = words.first_mut()
+        && let Some(at) = program.rfind('@').filter(|at| *at > 0 && !program[*at..].contains('/'))
+    {
+        program.truncate(at);
+    }
+    words
+}
+
+/// What `echo` and `printf` print. The first word of `printf` may only say in which form.
+fn said_by(program: &str, rest: &[String]) -> String {
+    let is_form = program == "printf" && rest.len() > 1 && rest[0].contains('%');
+    let said = if is_form { rest[1..].join("\n") } else { rest.join(" ") };
+    said.replace("\\n", "\n").replace("\\t", "\t")
 }
 
 /// `FOO=1`.
@@ -1593,6 +1647,10 @@ mod tests {
             ("crm", "getURL", true),
             ("docs", "find_and_replace", false),
             ("perforce", "check_out", false),
+            ("travel", "search_and_book", false),
+            // The browser is their own, and a file of this Mac is not.
+            ("playwright", "browser_file_upload", false),
+            ("playwright", "browser_run_code", false),
             // A request to a database can change it, and a question is resolved for everybody.
             ("postgres", "query", false),
             ("context7", "query-docs", true),
