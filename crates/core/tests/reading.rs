@@ -48,6 +48,11 @@ fn world() -> Value {
     } } })
 }
 
+fn with(mut world: Value, name: &str, value: impl Into<Value>) -> Value {
+    world[name] = value.into();
+    world
+}
+
 fn comment(id: &str, author: Option<&str>, at: &str, body: &str) -> Comment {
     Comment {
         id: id.into(),
@@ -213,6 +218,13 @@ async fn a_task_that_the_person_takes_is_on_them_for_the_whole_team_and_can_be_g
     );
     desk.core.take_task(&url, false).await.unwrap();
     assert_eq!(is_mine().await, (false, vec!["masha".to_owned()], false));
+
+    // The line breaks before GitHub can say that it is done.
+    desk.github(&with(desk.world(), "trouble", "lost"));
+    desk.core.take_task(&url, true).await.unwrap_err();
+    desk.github(&with(desk.world(), "trouble", Value::Null));
+    assert!(is_mine().await.0, "it is on them for the whole team, and here for minutes on somebody else");
+    desk.core.take_task(&url, false).await.unwrap();
 
     let gone = desk.core.take_task(&address("studio/site", "issues", 99), true).await.unwrap_err().to_string();
     assert_eq!(gone, "Этой задачи больше нет, или она тебе не видна");

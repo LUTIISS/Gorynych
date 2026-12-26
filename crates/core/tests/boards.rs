@@ -198,6 +198,23 @@ async fn a_card_is_put_into_another_column_where_the_whole_team_sees_it() {
     desk.core.move_card("PVT_1", "", "i3", None).await.unwrap();
     assert_eq!(desk.world()["boards"]["PVT_1"]["items"][0]["option"], Value::Null);
 
+    // The line breaks before GitHub can say that it is done.
+    let with_trouble = |trouble: Value| {
+        let mut world = desk.world();
+        world["trouble"] = trouble;
+        desk.github(&world);
+    };
+    assert_ne!(seen(&desk.core.team_board("PVT_1", "", false, false).await.unwrap()), as_seen(expected));
+    with_trouble("lost".into());
+    desk.core.move_card("PVT_1", "", "i3", Some("c3")).await.unwrap_err();
+    with_trouble(Value::Null);
+    let after = desk.core.team_board("PVT_1", "", false, false).await.unwrap();
+    assert_eq!(
+        seen(&after),
+        as_seen(expected),
+        "the team sees it there, and here it stood in the old column for minutes"
+    );
+
     // Whatever does not fit is not even asked.
     let before = (desk.world(), desk.questions());
     for (board, card, column) in [("PVT_1", "i3", "zz"), ("PVT_1", "i3\") { id } }", "c3"), ("PVT_1\"", "i3", "c3")] {

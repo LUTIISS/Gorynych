@@ -294,10 +294,11 @@ impl Core {
     pub async fn move_card(self: &Arc<Self>, board: &str, view: &str, card: &str, column: Option<&str>) -> Result<()> {
         let mine = self.my_tasks(false).await?;
         let (host, frame) = self.frame(board, &mine.boards).await?;
-        let folder = self.quiet_folder();
-        github::move_card(&host, &folder, board, frame.view(view), card, column).await.map_err(words)?;
-        // What was known about it is over, also about the statuses of the tasks.
+        let change = github::change_of(board, frame.view(view), card, column).map_err(words)?;
+        let done = github::move_card(&host, &self.quiet_folder(), &change).await;
+        // What was known about it is over, also about the statuses of the tasks. And also when nobody says that it is done: GitHub may have
+        // heard it, and only the answer was lost.
         self.heard_tasks().forget(board);
-        Ok(())
+        done.map_err(words)
     }
 }

@@ -403,28 +403,25 @@ pub async fn cards(
     })
 }
 
-/// Puts a card into another column, or into none. The whole team sees it.
-pub async fn move_card(
-    host: &str,
-    folder: &Path,
-    board: &str,
-    view: &View,
-    card: &str,
-    column: Option<&str>,
-) -> Result<(), Refused> {
+/// What GitHub has to be told to put a card into another column, or into none. Whatever does not fit is not even asked.
+pub fn change_of(board: &str, view: &View, card: &str, column: Option<&str>) -> Result<String, Refused> {
     let is_known = column.is_none_or(|column| view.columns.iter().any(|one| one.id == column));
     if ![board, card, &view.field].into_iter().all(is_id) || !is_known {
         return Err(unknown_board());
     }
     let place = format!("projectId: \"{board}\", itemId: \"{card}\", fieldId: \"{}\"", view.field);
-    let change = match column {
+    Ok(match column {
         Some(column) => {
             format!(
                 "updateProjectV2ItemFieldValue(input: {{ {place}, value: {{ singleSelectOptionId: \"{column}\" }} }})"
             )
         }
         None => format!("clearProjectV2ItemFieldValue(input: {{ {place} }})"),
-    };
+    })
+}
+
+/// Does what `change_of` says. The whole team sees it.
+pub async fn move_card(host: &str, folder: &Path, change: &str) -> Result<(), Refused> {
     match run(host, folder, &format!("mutation {{ {change} {{ projectV2Item {{ id }} }} }}"), &[]).await {
         Ok(_) => Ok(()),
         Err(Refused { lacks: Some((Lacks::Boards, _)), .. }) => {

@@ -111,9 +111,10 @@ impl Core {
         let (repository, number) =
             github::place_of(url).context(word!("Это не адрес задачи", "This is not the address of a task"))?;
         self.copies_from(&repository.host).await?;
-        github::assign(&repository, &self.quiet_folder(), number, is_theirs).await.map_err(words)?;
+        let done = github::assign(&repository, &self.quiet_folder(), number, is_theirs).await;
+        // Also when nobody says that it is done: GitHub may have heard it, and only the answer was lost.
         self.heard_tasks().forget_whose();
-        Ok(())
+        done.map_err(words)
     }
 
     /// A picture in the text of a task. Those of a private repository are given out only to whoever is signed in, and that is `gh`.

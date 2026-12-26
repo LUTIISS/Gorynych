@@ -12,7 +12,8 @@
 //!   `filter`. It understands `is:open`, `assignee:@me` and `label:NAME`. Without boards a task may have `projectItems` of its own.
 //! - `blind`: without the right to read boards, `mayMove: false`: without the one to change them, `mayTake: false`: a stranger in a
 //!   repository, who cannot put themselves on a task. `trouble`: `forgotten`,
-//!   `offline`, `slow` or `limit`. Without a world nobody is signed in.
+//!   `offline`, `slow`, `limit`, or `lost`: what was to be changed is changed, and the line breaks before anybody hears of it. Without a
+//!   world nobody is signed in.
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -419,8 +420,16 @@ fn assign(mut world: Value, question: &str, to_them: bool) -> i32 {
     if to_them {
         people.push(json!({ "login": login }));
     }
+    has_changed(&world, &json!({ doing: { "assignable": { "__typename": "Issue" } } }))
+}
+
+fn has_changed(world: &Value, data: &Value) -> i32 {
     std::fs::write(".gh/world.json", world.to_string()).unwrap();
-    say(&json!({ doing: { "assignable": { "__typename": "Issue" } } }), &[])
+    if world["trouble"] == "lost" {
+        eprintln!("unexpected end of JSON input");
+        return 1;
+    }
+    say(data, &[])
 }
 
 /// Puts a card into another column, in the world itself.
@@ -443,6 +452,5 @@ fn change(mut world: Value, question: &str) -> i32 {
         return say(&json!({ DOING: null }), &[not_there(DOING, message)]);
     };
     found["option"] = option.map_or(Value::Null, Value::from);
-    std::fs::write(".gh/world.json", world.to_string()).unwrap();
-    say(&json!({ DOING: { "projectV2Item": { "id": item } } }), &[])
+    has_changed(&world, &json!({ DOING: { "projectV2Item": { "id": item } } }))
 }
