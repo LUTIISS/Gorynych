@@ -58,9 +58,10 @@ more orders: `refuse`, `slow`, `deaf`, `starts`. If you need another behaviour, 
 `gh` is played too: its GitHub is a file (`crates/stand-in/src/github.rs`). The one that plays Whisper understands numbers in a sound
 (`crates/stand-in/src/sound.rs`).
 
-**With the real ones** three files run by hand, above all after a new version of a program:
-`cargo test -p gorynych-core --test real -- --ignored`, `--test real_line` and `--test real_bounds`. They have a home of their own and talk to a small server on
-this Mac that plays the model, so there is no login and no limit in them.
+**With the real ones** three files run every Monday on GitHub, with the newest `claude` and `codex` that there are, and by hand after a change in
+how a program is spoken to: `cargo test -p gorynych-core --test real -- --ignored`, `--test real_line` and `--test real_bounds`, each test alone.
+They have a home of their own and talk to a small server that plays the model, so there is no login and no limit in them. `GORYNYCH_REAL` names a
+folder with others than those of this Mac, and `GORYNYCH_REAL_ONLY` one of the two.
 
 ## The Mac that pretends
 
@@ -112,6 +113,12 @@ them was wrong. A change of nothing but documents runs only `.github/workflows/d
 cancelled after a quarter of an hour, and then the Mac of whoever makes the build has to tell. `.github/workflows/windows.yml` tries the core
 on Microsoft Windows, by hand or with the label `windows`, and may be red. All of them can be started by hand for any branch:
 `gh workflow run Tests --ref BRANCH`, with `--repo LUTIISS/Gorynych` when the clone comes from somewhere else.
+
+**What changes elsewhere** is looked at every Monday, because nobody here pushes anything when it does: `.github/workflows/weekly.yml` with
+`scripts/weekly.ts`. It fetches the newest programs of the agents for the tests that start them, and asks what is known by now against our
+crates, the packages of the page, the helper for the way from outside and whisper.cpp. What is red stands over the page of the run, with its
+version and the test. It says nothing about the last push. A hole that does not reach us gets a line with the reason into `KNOWN`. By hand it
+is `gh workflow run Weekly`, or `node scripts/weekly.ts packages` here. GitHub stops it when nobody has pushed for sixty days.
 
 **Reading a red run.** They are at https://github.com/LUTIISS/Gorynych/actions. In a clone that comes from somewhere else every line wants
 `--repo LUTIISS/Gorynych`:

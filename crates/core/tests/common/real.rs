@@ -136,19 +136,34 @@ fn words(messages: &Value) -> String {
     format!("раз {}: {last}{more}", said.len())
 }
 
+/// A folder with the ones to try, in place of those of this Mac. `scripts/weekly.ts` has the newest there.
+const PLACE: &str = "GORYNYCH_REAL";
+/// Only this one of them, so that what does not work with one of them says nothing about the other.
+const ONLY: &str = "GORYNYCH_REAL_ONLY";
+
+/// Whom to try, one after the other.
+pub fn asked() -> Vec<&'static str> {
+    let only = std::env::var(ONLY).ok();
+    ["claude", "codex"].into_iter().filter(|name| only.as_ref().is_none_or(|only| only == name)).collect()
+}
+
+fn of_this_mac(name: &str) -> String {
+    let found = Command::new("/bin/zsh").args(["-lc", &format!("command -v {name}")]).output().unwrap();
+    String::from_utf8(found.stdout).unwrap().trim().to_owned()
+}
+
 /// The real programs, found before anything else, with homes in this folder.
 pub fn real_programs(home: &Path, model: &str) -> PathBuf {
     let programs = home.join("programs");
     std::fs::create_dir_all(&programs).unwrap();
     for (name, home_of, folder) in [("claude", "CLAUDE_CONFIG_DIR", ".claude"), ("codex", "CODEX_HOME", ".codex")] {
-        let found = Command::new("/bin/zsh").args(["-lc", &format!("command -v {name}")]).output().unwrap();
-        let real = String::from_utf8(found.stdout).unwrap().trim().to_owned();
-        assert!(!real.is_empty(), "there is no {name} on this Mac");
+        let real = std::env::var(PLACE).map_or_else(|_| of_this_mac(name), |place| format!("{place}/{name}"));
+        assert!(Path::new(&real).is_file(), "there is no {name} here: {real:?}");
         let folder = home.join(folder);
         std::fs::create_dir_all(&folder).unwrap();
         let script = format!(
             "#!/bin/sh\nexport {home_of}=\"${{{home_of}:-{}}}\"\nexport ANTHROPIC_BASE_URL={model}\n\
-             export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec {real} \"$@\"\n",
+             export DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nexec '{real}' \"$@\"\n",
             folder.display()
         );
         let file = programs.join(name);

@@ -110,6 +110,7 @@ link at `http://localhost:5290/connect#CODE`, with the code out of the link.
 | `GORYNYCH_PORT` | Another port than 8800 for `gorynych serve`. The app takes any free one when 8800 is taken |
 | `GORYNYCH_LANGUAGE` | `ru` or `en` instead of the language of the Mac |
 | `GORYNYCH_PROGRAMS` | The folder that all programs come from. Tests put the stand-ins there |
+| `GORYNYCH_REAL`, `GORYNYCH_REAL_ONLY` | For the tests that start the real programs, see [testing.md](testing.md) |
 | `GORYNYCH_UPDATES`, `GORYNYCH_RELEASES` | Another shelf and other releases to look for a newer app |
 | `GORYNYCH_SIGNING`, `GORYNYCH_REPLACES` | For the build, see [releasing.md](releasing.md) |
 | `GORYNYCH_PICTURES` | Where a test by hand puts pictures of the companion on the desktop, see [how-to/companion.md](how-to/companion.md) |

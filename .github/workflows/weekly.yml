@@ -1,0 +1,77 @@
+# What has changed elsewhere since last week, and whether something here breaks of it: the newest Claude Code and Codex with the tests that
+# start the real ones, and what is known by now about the packages that we take from others. Nobody signs in there and no secret is at hand:
+# the model only pretends. What is red stands over the page of the run, with its name, its version and the test (scripts/weekly.ts). Every
+# Monday, and by hand, for example before a release. GitHub stops what goes by the clock when nobody has pushed anything for sixty days. A fork
+# runs nothing by itself.
+name: Weekly
+
+on:
+  schedule:
+    # Not at the full hour, when everybody wants a machine.
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  programs:
+    name: The newest Claude Code and Codex
+    if: github.repository == 'LUTIISS/Gorynych'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      # What runs here is brand new and from others. It does not find the key with which this was fetched.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo test -p gorynych-core --test real --test real_line --test real_bounds --no-run
+      - run: node scripts/weekly.ts programs
+
+  packages:
+    name: What is known about our packages
+    if: github.repository == 'LUTIISS/Gorynych'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # The newest: an older one may not understand what is written about crates today.
+      - run: cargo install cargo-audit --locked
+      - run: node scripts/weekly.ts packages
+
+  tunnel:
+    name: The way from outside
+    if: github.repository == 'LUTIISS/Gorynych'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: helpers/tunnel/go.mod
+          cache-dependency-path: helpers/tunnel/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: node scripts/weekly.ts tunnel

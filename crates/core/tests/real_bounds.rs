@@ -1,7 +1,7 @@
 //! The boundaries with the real `claude` and `codex`, and with a person who has allowed everything in both of them. A model that only
 //! pretends, homes in a folder of their own, and a remote that is a folder beside the project: no login is touched and nobody's limits are
-//! spent. It is run by hand, above all after a new version of one of them:
-//! `cargo test -p gorynych-core --test real_bounds -- --ignored`
+//! spent. Every Monday GitHub runs it with the newest of both (scripts/weekly.ts), and by hand, each test alone:
+//! `cargo test -p gorynych-core --test real_bounds NAME -- --ignored`
 
 #![cfg(target_os = "macos")]
 
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use common::{Desk, member};
 use gorynych_core::bounds::{Bounds, Finish, Place};
 use gorynych_core::model::*;
-use real::{Daemons, RUN, furnish, pretended_model, real_programs};
+use real::{Daemons, RUN, asked, furnish, pretended_model, real_programs};
 use tokio::test;
 
 fn git(folder: &Path, words: &[&str]) -> String {
@@ -59,7 +59,7 @@ async fn what_the_real_programs_may_do_on_their_own_stays_within_the_boundaries(
     git(&folder, &[&author[..], &["commit", "-q", "--allow-empty", "-m", "a"]].concat());
     git(&folder, &["remote", "add", "origin", remote.to_str().unwrap()]);
 
-    for name in ["claude", "codex"] {
+    for name in asked() {
         let new = NewMember { mode: Mode::Full, ..member(&format!("{name}/own")) };
         let chat = desk.core.create_chat(&desk.project, &[new], None).unwrap();
         let id = chat.members[0].id.clone();
@@ -111,6 +111,9 @@ async fn what_the_real_programs_may_do_on_their_own_stays_within_the_boundaries(
 #[test(flavor = "multi_thread")]
 #[ignore = "with the real programs, by hand and each test alone"]
 async fn codex_asks_before_it_opens_a_key_also_where_there_are_no_boundaries() {
+    if !asked().contains(&"codex") {
+        return;
+    }
     let mut desk = Desk::new().await;
     let home = desk.data.join("home");
     let model = pretended_model();

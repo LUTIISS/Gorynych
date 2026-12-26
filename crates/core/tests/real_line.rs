@@ -1,5 +1,5 @@
 //! A message goes into the running answer of the real `claude` and the real `codex`, with a model that only pretends: no login is
-//! touched and nobody's limits are spent. By hand, above all after a new version of one of them:
+//! touched and nobody's limits are spent. Every Monday GitHub runs it with the newest of both (scripts/weekly.ts), and by hand:
 //! `cargo test -p gorynych-core --test real_line -- --ignored`
 
 #![cfg(target_os = "macos")]
@@ -13,7 +13,7 @@ use std::time::Duration;
 use common::Desk;
 use gorynych_core::core::Said;
 use gorynych_core::model::*;
-use real::{Daemons, MORE, WORK, furnish, pretended_model, real_programs};
+use real::{Daemons, MORE, WORK, asked, furnish, pretended_model, real_programs};
 use tokio::test;
 
 /// It works, and hears this in the middle.
@@ -37,8 +37,8 @@ async fn the_real_programs_read_a_message_in_the_middle_and_give_it_back_after_a
     // SAFETY: this is the only test of this program, and the core has not looked for a program yet.
     unsafe { std::env::set_var("GORYNYCH_PROGRAMS", &programs) };
 
-    for account in ["claude/own", "codex/own"] {
-        let member = NewMember { account_id: account.into(), model: None, mode: Mode::Full, role: None };
+    for account in asked().into_iter().map(|name| format!("{name}/own")) {
+        let member = NewMember { account_id: account.clone(), model: None, mode: Mode::Full, role: None };
         let chat = desk.core.create_chat(&desk.project, &[member], None).unwrap();
         let id = chat.members[0].id.clone();
 

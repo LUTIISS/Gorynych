@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net"
 	"reflect"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,13 +16,15 @@ import (
 type away struct {
 	*watch
 	began time.Time
-	spans [][2]int
 	// How long a good answer takes.
 	takes time.Duration
 	// Whoever asks then is refused at once and does not have to wait.
 	refuses bool
-	asked   int
 	heard   []pause
+	// For the two below: several questions are out at once.
+	one   sync.Mutex
+	spans [][2]int
+	asked int
 	// What was done about it, in seconds from the beginning.
 	cuts, begins []int
 }
@@ -29,6 +32,8 @@ type away struct {
 func (a *away) now() int { return int(time.Since(a.began) / time.Second) }
 
 func (a *away) isGone() bool {
+	a.one.Lock()
+	defer a.one.Unlock()
 	now := a.now()
 	for _, span := range a.spans {
 		if now >= span[0] && now < span[1] {
@@ -38,11 +43,20 @@ func (a *away) isGone() bool {
 	return false
 }
 
+// comesBack ends every span, while some still ask.
+func (a *away) comesBack() {
+	a.one.Lock()
+	defer a.one.Unlock()
+	a.spans = nil
+}
+
 func newAway(spans ...[2]int) *away {
 	a := &away{began: time.Now(), spans: spans, takes: time.Second}
 	a.watch = &watch{
 		ask: func(ctx context.Context) error {
+			a.one.Lock()
 			a.asked++
+			a.one.Unlock()
 			for began := time.Now(); time.Since(began) < time.Minute; time.Sleep(time.Second) {
 				if !a.isGone() {
 					time.Sleep(a.takes)
@@ -183,12 +197,12 @@ func TestAnAddressThatFallsSilentGetsNewLinesSoonAndBeginsAnewOnlyWhenThatHasNot
 				cut, anew := a.cut, a.anew
 				a.cut = func() {
 					if cut(); one.helps == "cut" {
-						a.spans = nil
+						a.comesBack()
 					}
 				}
 				a.anew = func() {
 					anew()
-					a.spans = nil
+					a.comesBack()
 				}
 				a.passes(time.Hour)
 				if len(a.cuts) != one.cuts || len(a.begins) != one.begins {

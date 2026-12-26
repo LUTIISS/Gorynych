@@ -28,6 +28,8 @@ A Mac on which somebody has put a build of `main` with a higher number does not 
 
 - The run of the tests for this very commit is green on GitHub ([testing.md](testing.md)). It begins by itself for `main`, and by hand for a
   branch.
+- The last run of `Weekly` is green, or it is known why not. The programs of the agents may be newer than on Monday, so start it by hand:
+  `gh workflow run Weekly --repo LUTIISS/Gorynych`.
 - Words for the person, in English: what they get, and what was wrong before. They are the text of the release, with how to install at the
   end.
 - `README.md`, `docs/api.md` and the landing page speak of what is new, and `THIRD-PARTY.md` of what was taken from others.

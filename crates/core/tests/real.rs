@@ -1,5 +1,5 @@
 //! There and back with the real `claude` and `codex`, each in a folder of its own and with a model that only pretends: no login
-//! is touched and nobody's limits are spent. It is run by hand, above all after a new version of one of them:
+//! is touched and nobody's limits are spent. Every Monday GitHub runs it with the newest of both (scripts/weekly.ts), and by hand:
 //! `cargo test -p gorynych-core --test real -- --ignored`
 
 #![cfg(target_os = "macos")]
@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use common::Desk;
 use gorynych_core::model::*;
 use gorynych_core::sessions::Session;
-use real::{Daemons, furnish, pretended_model, real_programs, until};
+use real::{Daemons, asked, furnish, pretended_model, real_programs, until};
 use terminal::open;
 use tokio::test;
 
@@ -186,7 +186,8 @@ async fn the_real_claude_and_the_real_codex_go_there_and_back() {
     // SAFETY: this is the only test of this program, and the core has not looked for a program yet.
     unsafe { std::env::set_var("GORYNYCH_PROGRAMS", &programs) };
 
-    for (name, kept) in [("claude", ".claude/projects"), ("codex", ".codex/sessions")] {
+    for name in asked() {
+        let kept = if name == "claude" { ".claude/projects" } else { ".codex/sessions" };
         let (folder, kept) = (desk.folder.clone(), home.join(kept));
         let there = |words: &str, answer: &str, command: &str| {
             let mut terminal = Terminal::run(&folder, &programs, command);
