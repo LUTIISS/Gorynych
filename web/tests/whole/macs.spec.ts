@@ -41,7 +41,7 @@ test("a chat of another Mac is gone on with here, waits while that one is closed
   await expect(lane(page, "Claude").last()).toContainText("раз 3", { timeout: 20_000 });
 
   await over.goto(`${cupboard.url}/settings/devices`);
-  const guest = over.getByRole("listitem").filter({ hasText: "Видит чаты и пишет в них" });
+  const guest = over.getByRole("listitem").filter({ hasText: "Видит чаты и их файлы" });
   await guest.getByRole("button", { name: /^Отключить/ }).click();
   await over.getByRole("alertdialog").getByRole("button", { name: "Отключить", exact: true }).click();
   await expect(guest).toHaveCount(0);

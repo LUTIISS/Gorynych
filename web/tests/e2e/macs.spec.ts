@@ -149,7 +149,7 @@ test("where it has come in it stands among the devices, with what it may do and 
   core.devices.push({ id: "other", name: "MacBook", createdAt: day, seenAt: day, current: false, mac: true });
   await page.goto(`${core.url}/settings/devices`);
   const row = main(page).getByRole("listitem").filter({ hasText: "MacBook" });
-  await expect(row).toContainText("Видит чаты и пишет в них");
+  await expect(row).toContainText("пишет агентам и может разрешить им всё, что можно разрешить здесь");
   await row.getByRole("button", { name: "Отключить MacBook" }).click();
   const asked = page.getByRole("alertdialog");
   await expect(asked).toContainText("Чаты с этого Mac там сразу пропадут.");

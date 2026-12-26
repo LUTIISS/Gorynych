@@ -32,6 +32,17 @@ export const test = base.extend<Options & Fixtures>({
   /** Nobody beside this machine ever hears a test. */
   browser: [({ browser }, use) => use(withoutSpeakers(browser)), { scope: "worker" }],
 
+  /** Where something filters the net of a Mac, a line of Chrome breaks now and then before the first word, also one to that very Mac. */
+  page: async ({ page }, use) => {
+    const go = page.goto.bind(page);
+    page.goto = (...where) =>
+      go(...where).catch((problem: Error) => {
+        if (!problem.message.includes("ERR_SOCKET_NOT_CONNECTED")) throw problem;
+        return go(...where);
+      });
+    await use(page);
+  },
+
   language: ["ru", { option: true }],
   /** Whoever has the Mac in English has the browser in it as well, with a clock of twelve hours. */
   locale: ({ language }, use) => use(language === "en" ? "en-US" : "ru-RU"),
